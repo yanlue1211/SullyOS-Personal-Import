@@ -20,7 +20,7 @@ import { createPersonaSimLog, getPersonaSimBeatIndex } from '../utils/personaSim
 import { getLastInnerState } from '../utils/emotionApply';
 import { trackEvent } from '../utils/analytics';
 import { normalizePhoneEvidence, phoneFieldToText } from '../utils/phoneEvidence';
-import { appendPhoneTurnTimes, phoneTimeDivider, resolvePhoneTurnTimes } from '../utils/phoneTimeline';
+import { appendPhoneTurnTimes, phoneTimeDivider, resolveGeneratedPhoneTurnTimes, resolvePhoneTurnTimes } from '../utils/phoneTimeline';
 import { resolveCharTimeZone } from '../utils/timezone';
 import { normalizePhoneAiSession } from '../utils/phoneTranscript';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -1174,7 +1174,7 @@ ${service === 'tavern' ? `【已有卡片】${JSON.stringify(candidateCards.map(
                     }
                     updated.add(old.id);
                     const lastKnown = old.turnTimes?.slice().reverse().find(time => time != null)?.occurredAt;
-                    const times = resolvePhoneTurnTimes(turns.length, observedAt, lastKnown ?? observedAt - 7 * 86_400_000,
+                    const times = resolveGeneratedPhoneTurnTimes(turns.length, observedAt, lastKnown ?? observedAt - 7 * 86_400_000,
                         allowTime ? raw.minutesAgo : undefined);
                     const turnTimes = appendPhoneTurnTimes(old.turnTimes, history.length, times, observedAt);
                     return { old, turns, next: { ...old, turnTimes, lastObservedAt: observedAt,
@@ -1210,7 +1210,7 @@ ${service === 'tavern' ? `【已有卡片】${JSON.stringify(candidateCards.map(
                 const previousPlay = card && (aiSessions.some(session => session.cardId === card.id)
                     || firstCardPlays.has(card.id));
                 if (card) firstCardPlays.add(card.id);
-                const times = resolvePhoneTurnTimes(turns.length, observedAt, observedAt - 7 * 86_400_000,
+                const times = resolveGeneratedPhoneTurnTimes(turns.length, observedAt, observedAt - 7 * 86_400_000,
                     allowTime ? raw.minutesAgo : undefined);
                 const next = normalizePhoneAiSession({
                     id: `ai-${now}-${rid()}`, service,

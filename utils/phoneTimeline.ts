@@ -31,6 +31,17 @@ export function resolvePhoneTurnTimes(
     });
 }
 
+/** Model timestamps are optional metadata for an already validated transcript. */
+export function resolveGeneratedPhoneTurnTimes(
+    count: number, observedAt: number, earliest: number, minutesAgo: unknown,
+): number[] {
+    try {
+        return resolvePhoneTurnTimes(count, observedAt, earliest, minutesAgo);
+    } catch {
+        return resolvePhoneTurnTimes(count, observedAt, earliest, undefined);
+    }
+}
+
 export function phoneTimeDivider(current?: PhoneTurnTime | null, previous?: PhoneTurnTime | null): string {
     if (!current || !Number.isFinite(current.occurredAt)) return '';
     const date = new Date(current.occurredAt);
