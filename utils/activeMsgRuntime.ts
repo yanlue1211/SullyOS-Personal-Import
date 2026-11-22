@@ -1220,8 +1220,7 @@ export const shouldRenderInstantly = (
  * 用户隔几分钟才点进来，消息就会被标成他点进来的那一刻。而在线送达时 sentAt 距落库
  * 只有几秒，标 sentAt 一样显示「刚刚」，观感没有差别。
  *
- * 标 sentAt 不会打乱聊天流的顺序：气泡位置只看自增 id（db.ts 按 charId 索引游标读、
- * Chat.tsx 的 displayMessages 不排序），timestamp 只决定气泡上显示的那个数字。
+ * 私聊默认按自增 id 展示；定时消息可按原发送时间排到较晚的彼方活动卡前面。
  * 唯一要防的是「位置在下、数字往回走」的倒挂，那个交给 resolveBackfillTimestamp
  * 精确判定，实际落库口径以 resolveInboxPersistTimestampForMessage 为准。
  *
@@ -1277,8 +1276,13 @@ const resolveInboxPersistTimestampForMessage = async (
   if (persistTimestamp === undefined) return undefined;
   try {
     const recent = await DB.getRecentMessagesByCharId(message.charId, 200);
+    // 彼方活动卡可在私聊显示时排回定时消息后面，无需把定时消息改成补收时间。
+    // 其他聊天记录仍保留原有防倒挂规则。
+    const timestampAnchors = message.source === 'scheduled'
+      ? recent.filter(m => m.type !== 'vr_card')
+      : recent;
     // 取最大值而不是最后一条：本地消息按自增 id 排，时间戳本来就可能不是单调的。
-    const latest = recent.reduce(
+    const latest = timestampAnchors.reduce(
       (max, m) => (typeof m.timestamp === 'number' && m.timestamp > max ? m.timestamp : max),
       0,
     );

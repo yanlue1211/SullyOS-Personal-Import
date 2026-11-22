@@ -26,3 +26,23 @@ export const isVisibleChatMessage = (message: Message, hideSystemLogs = false): 
 export const isChatPreviewMessage = (message: Message): boolean => (
     message.role !== 'system' && isVisibleChatMessage(message)
 );
+
+/** 只允许定时主动消息越过较晚且相邻的彼方卡，保留真实对话和同一批气泡的顺序。 */
+export const orderChatMessagesAroundKanata = (messages: Message[]): Message[] => {
+    const ordered: Message[] = [];
+    for (const message of messages) {
+        const active = message.metadata?.activeMsg2;
+        let index = ordered.length;
+        if (message.metadata?.source === 'active_msg_2'
+            && (active?.messageType === 'fixed' || active?.messageType === 'prompted' || active?.messageType === 'auto')
+            && message.timestamp === active.sentAt) {
+            while (index > 0
+                && ordered[index - 1].type === 'vr_card'
+                && ordered[index - 1].timestamp > message.timestamp) {
+                index--;
+            }
+        }
+        ordered.splice(index, 0, message);
+    }
+    return ordered;
+};

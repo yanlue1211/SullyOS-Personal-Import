@@ -22,7 +22,7 @@ import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallba
 import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
-import { isVisibleChatMessage } from '../utils/chatMessageVisibility';
+import { isVisibleChatMessage, orderChatMessagesAroundKanata } from '../utils/chatMessageVisibility';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
@@ -2791,7 +2791,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setVisibleCount(LARGE);
         const allMsgs = await DB.getMessagesByCharId(requestCharId, true);
         if (activeCharIdRef.current !== requestCharId) return;
-        const browseableMessages = allMsgs.filter(message => isVisibleChatMessage(message, !!char?.hideSystemLogs));
+        const browseableMessages = orderChatMessagesAroundKanata(
+            allMsgs.filter(message => isVisibleChatMessage(message, !!char?.hideSystemLogs)),
+        );
         const targetIndex = browseableMessages.findIndex(message => message.id === messageId);
         if (targetIndex < 0) {
             visibleCountRef.current = LOAD_BATCH_SIZE;
@@ -3569,7 +3571,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 真正想从聊天记录里抹掉，应该走"删除"。
     // 旧消息定位模式仍然维护一个有限 DOM 窗口，但窗口会随着上下滚动持续扩展。
     const chatDisplayMessages = useMemo(
-        () => messages.filter(message => isVisibleChatMessage(message, !!char?.hideSystemLogs)),
+        () => orderChatMessagesAroundKanata(messages.filter(message => isVisibleChatMessage(message, !!char?.hideSystemLogs))),
         [messages, char?.id, char?.hideSystemLogs],
     );
 

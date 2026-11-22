@@ -1,3 +1,4 @@
+import { orderChatMessagesAroundKanata } from './chatMessageVisibility';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   AMSG2_TASKS_ADOPTED_EVENT,
@@ -1811,6 +1812,27 @@ describe('离线补收落库时间戳与本地历史的先后（走真库）', (
     const msgs = await assistantMsgs(charId);
     expect(msgs).toHaveLength(1);
     expect(msgs[0].timestamp, '修复前这里落的是昨晚 23:00，排在「早安」下面').toBeGreaterThanOrEqual(before);
+  }, 20000);
+
+  it('彼方卡先写入时，定时主动消息保留发送时间并显示在卡片前', async () => {
+    const charId = 'char-backfill-after-kanata';
+    const sentAt = Date.now() - 3_600_000;
+    await DB.saveCharacter({ id: charId, name: '守夜角色' } as any);
+    const cardId = await DB.saveMessage({
+      charId, role: 'assistant', type: 'vr_card', content: '在彼方散步', timestamp: sentAt + 60_000,
+    });
+    await ActiveMsgStore.saveInboxMessage({
+      charId, charName: '守夜角色', messageId: 'backfill-kanata',
+      source: 'scheduled', messageType: 'fixed', body: '早点睡',
+      sentAt, receivedAt: Date.now(), metadata: { amsgOutboxBackfill: true },
+    });
+
+    await flushInboxToChat('SW通知');
+
+    const messages = await assistantMsgs(charId);
+    expect(messages.map(m => m.content)).toEqual(['在彼方散步', '早点睡']);
+    expect(messages[1].timestamp).toBe(sentAt);
+    expect(orderChatMessagesAroundKanata(messages).map(m => m.id)).toEqual([messages[1].id, cardId]);
   }, 20000);
 
   it('用户没说话 → 照旧落 sentAt（跟正文里角色说的晚上的话对得上）', async () => {
