@@ -3496,6 +3496,8 @@ export interface GroupProfile {
      * false/undefined = 全员统一（现状白色）。
      */
     memberBubbleIndependent?: boolean;
+    /** 本群头像显示频率。缺省继承全局设置，旧群聊保持原效果。 */
+    chatAvatarMode?: 'grouped' | 'every_message';
     /** 用户在本群的气泡主题 id（预设或 customThemes，取 user 侧）；undefined = 现状紫色 */
     userBubbleThemeId?: string;
     /** 群聊白框自定义 CSS（.sully-chat-* 钩子），与私聊 char.chromeCustomCss 同机制 */
