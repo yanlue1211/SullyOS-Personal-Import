@@ -113,10 +113,13 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
         : '';
     const buffs: CharacterBuff[] = hideBuffs ? [] : (activeCharacter.activeBuffs || []);
     const [openBuff, setOpenBuff] = useState<CharacterBuff | null>(null);
+    const [isLifeStatusExpanded, setIsLifeStatusExpanded] = useState(false);
     const [isBuffListExpanded, setIsBuffListExpanded] = useState(false);
     const [confirmDeleteBuff, setConfirmDeleteBuff] = useState<CharacterBuff | null>(null);
     const [collapsedVisibleCount, setCollapsedVisibleCount] = useState(() => Math.min(COLLAPSED_BUFF_MAX, buffs.length));
     const cardRef = useRef<HTMLDivElement>(null);
+    const lifeStatusButtonRef = useRef<HTMLButtonElement>(null);
+    const lifeStatusPanelRef = useRef<HTMLDivElement>(null);
     const buffPanelRef = useRef<HTMLDivElement>(null);
     const buffPreviewRef = useRef<HTMLDivElement>(null);
     const measureChipRefs = useRef<Array<HTMLSpanElement | null>>([]);
@@ -126,6 +129,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     const hiddenBuffCount = Math.max(0, buffs.length - collapsedVisibleCount);
 
     const toggleBuff = (buff: CharacterBuff) => {
+        setIsLifeStatusExpanded(false);
         setOpenBuff((prev) => (prev?.id === buff.id ? null : buff));
     };
 
@@ -152,23 +156,38 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     };
 
     useEffect(() => {
-        if (!openBuff && !isBuffListExpanded) return;
-        const handler = (e: MouseEvent) => {
+        if (!openBuff && !isBuffListExpanded && !isLifeStatusExpanded) return;
+        const handler = (e: PointerEvent) => {
             const target = e.target as Node;
             const clickedInsideCard = !!cardRef.current?.contains(target);
             const clickedInsideBuffPanel = !!buffPanelRef.current?.contains(target);
-            if (!clickedInsideCard && !clickedInsideBuffPanel) {
+            const clickedInsideLifeStatus = !!lifeStatusButtonRef.current?.contains(target)
+                || !!lifeStatusPanelRef.current?.contains(target);
+            if (!clickedInsideCard && !clickedInsideBuffPanel && !clickedInsideLifeStatus) {
                 setOpenBuff(null);
                 setIsBuffListExpanded(false);
+                setIsLifeStatusExpanded(false);
             }
         };
-        document.addEventListener('mousedown', handler);
-        return () => document.removeEventListener('mousedown', handler);
-    }, [openBuff, isBuffListExpanded]);
+        const onEscape = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOpenBuff(null);
+                setIsBuffListExpanded(false);
+                setIsLifeStatusExpanded(false);
+            }
+        };
+        document.addEventListener('pointerdown', handler);
+        document.addEventListener('keydown', onEscape);
+        return () => {
+            document.removeEventListener('pointerdown', handler);
+            document.removeEventListener('keydown', onEscape);
+        };
+    }, [openBuff, isBuffListExpanded, isLifeStatusExpanded]);
 
     useEffect(() => {
         setIsBuffListExpanded(false);
         setOpenBuff(null);
+        setIsLifeStatusExpanded(false);
         setCollapsedVisibleCount(Math.min(COLLAPSED_BUFF_MAX, buffs.length));
     }, [activeCharacter.id, buffs.length]);
 
@@ -306,10 +325,20 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                     ref={buffPreviewRef}
                     className={`flex w-full min-w-0 max-w-full items-center gap-0.5 overflow-x-auto whitespace-nowrap pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${centered ? 'justify-center' : ''}`}
                 >
-                    {lifeStatusText && <span aria-label={`当前状态：${lifeStatusText}`} title={lifeStatusText}
-                        className="sully-chat-life-status shrink-0 max-w-[8rem] truncate rounded-[10px] border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-[3px] text-[9px] font-bold leading-none text-emerald-700 dark:text-emerald-200">
+                    {lifeStatusText && <button type="button" ref={lifeStatusButtonRef}
+                        aria-label={`查看完整生活状态：${lifeStatusText}`}
+                        aria-expanded={isLifeStatusExpanded}
+                        aria-controls="sully-chat-life-status-detail"
+                        title={lifeStatusText}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setIsLifeStatusExpanded((prev) => !prev);
+                            setOpenBuff(null);
+                            setIsBuffListExpanded(false);
+                        }}
+                        className="sully-chat-life-status shrink-0 max-w-[8rem] truncate rounded-[10px] border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-[3px] text-left text-[9px] font-bold leading-none text-emerald-700 dark:text-emerald-200 cursor-pointer">
                         {statusLabel}
-                    </span>}
+                    </button>}
                     {visibleBuffs.map((buff) => (
                         <button
                             key={buff.id}
@@ -508,6 +537,19 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                             ))}
                         </div>
                     </div>
+                </div>
+            )}
+
+            {isLifeStatusExpanded && lifeStatusText && (
+                <div id="sully-chat-life-status-detail" ref={lifeStatusPanelRef} role="dialog"
+                    aria-label="完整生活状态"
+                    className="absolute top-full left-4 right-4 mt-1 rounded-xl border border-emerald-200 bg-white p-3 shadow-lg z-50 text-slate-800">
+                    <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-emerald-700">当前生活状态</span>
+                        <button type="button" className="text-xs text-slate-500 px-2 py-1"
+                            onClick={() => setIsLifeStatusExpanded(false)} aria-label="关闭生活状态详情">关闭</button>
+                    </div>
+                    <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{lifeStatusText}</p>
                 </div>
             )}
 

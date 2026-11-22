@@ -213,8 +213,8 @@ export const ChatPrompts = {
         if (diffMins < 10) return ''; 
         if (diffMins < 60) return `[系统提示: 距离上一条消息: ${diffMins} 分钟。短暂的停顿。]`;
         if (diffHours < 6) {
-            if (isNight) return `[系统提示: 距离上一条消息: ${diffHours} 小时。现在是深夜/清晨。沉默是正常的（正在睡觉）。]`;
-            return `[系统提示: 距离上一条消息: ${diffHours} 小时。用户离开了一会儿。]`;
+            if (isNight) return `[系统提示: 距离上一条消息: ${diffHours} 小时。现在是深夜/清晨。]`;
+            return `[系统提示: 距离上一条消息: ${diffHours} 小时。]`;
         }
         if (diffHours < 24) return `[系统提示: 距离上一条消息: ${diffHours} 小时。很长的间隔。]`;
         const days = Math.floor(diffHours / 24);
@@ -1102,7 +1102,7 @@ ${voiceActingGuide()}`;
         // prompt bytes, worldbook ordering and cache breakpoints unchanged.
         const emojiNameReminder = promptOptions?.appRules === undefined && emojis.length > 0 ? buildEmojiNameReminder() : '';
         const timestampReminder = promptOptions?.appRules === undefined && char.timeAwarenessEnabled !== false
-            ? '\n【回复前核对时间】未归档的原始聊天也属于有日期的历史：每条消息的时间戳是发言时间，不一定是事件发生时间；先核对事件实际日期，再重新理解当时说的“今天、昨天、昨晚”，不能照搬旧回复里的相对称呼，也不能把发言日期当成事件日期。区分两种表达：①“今天、昨天、前天、某日凌晨”通常按日历日期；②“昨晚、前天那晚”等按日常语言里连续的一整夜理解，晚上与次日凌晨可以属于同一晚，零点不强行切断。当天白天回忆当天凌晨的事，可以自然称为“昨晚”，实际日期不变。例如以12日凌晨1点为参照：10日凌晨4点是前天凌晨，11日凌晨3点是昨天凌晨；9日晚上9点可与10日凌晨4点视作前天那晚，10日晚上9点按日期是前天晚上。到了12日下午2点，再提12日凌晨1点的事可称昨晚。按当前时间与事件语境自然措辞；拿不准就说具体日期或“那晚”，不在回复或心声展示换算过程。\n' : '';
+            ? '\n【回复前核对时间】当前时间、历史消息与记忆记录均可能包含完整年月日。理解未归档的原始聊天或召回的旧事时，必须先核对当前日期与相关记录的完整年、月、日、时、分；不能只比较几点几分，也不能因钟点接近就把不同日期的事当成刚刚发生。历史对话里的“今天、昨天、今晚、刚才、现在”是当时的称呼，重新提起时要根据当前日期与事件时间理解，不能照搬旧回复的相对时间。消息时间戳表示发言时间，不一定等于事件发生时间；不能把发言日期当成事件日期，应结合正文和有日期的记忆判断，无法确认时不要擅自补时间。过去的对话、话题和感受可以自然延续，但话题延续不表示旧事件仍在发生。按日历日理解“今天、昨天、前天、某日凌晨”；“昨晚、前天那晚”可按一整夜的自然语义跨越零点，零点不强行切断，但也不能据此把一天前的事当成此刻刚发生。自然选择称呼，不需要根据个人休息情况猜测夜晚的边界；拿不准就说具体日期或“那晚”，回复和心声都不展示核对过程。\n' : '';
         const recencyTail = timestampReminder + emojiNameReminder + (humanStyle ? (promptOptions?.appRules === undefined ? IM_FRAGMENTED_CHAT_TAIL : '') + buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
 
         if (!humanStyle && char.memoryPalaceEnabled && char.memoryPalaceInjection) volatileState += '\n' + char.memoryPalaceInjection;
