@@ -1979,7 +1979,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
           instantReplyFinished: isInstantReply && isFinalInstantSegment && looksLikeAssistantText,
         },
       }));
-      if (fallbackCall) void ringAfterReply(message.charId, fallbackCall.mode, message.sentAt, fallbackCall.messageId, replyRun?.signal);
+      if (fallbackCall) void ringAfterReply(message.charId, fallbackCall.mode, eventSentAt, fallbackCall.messageId, replyRun?.signal);
       activeMsgTrace('runtime-active-msg-received-dispatched', {
         sessionId: (message as any).sessionId || (message.metadata as any)?.sessionId,
         messageId: message.messageId,

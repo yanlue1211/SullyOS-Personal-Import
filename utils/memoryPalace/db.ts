@@ -745,7 +745,7 @@ export const EventBoxDB = {
                     }
                     for (const entry of entries) {
                         if (entry.node.id === plan.correction.id) nodes.add(entry.node);
-                        else nodes.put(entry.node);
+                        else nodes.put({ ...currentSummary, content: entry.node.content, embedded: true });
                         vectors.put({ ...entry.vector, vector: vecForStorage(entry.vector.vector) });
                     }
                     boxes.put(plan.updatedBox);

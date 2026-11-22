@@ -2261,7 +2261,9 @@ export const useChatAI = ({
                     const arrivalId = await saveCharacterArrival(char, userProfile, apiConfig, replyRun.signal);
                     if (arrivalId != null) {
                         setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
-                        void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 到访锁同步失败', error));
+                        if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
+                            void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 到访锁同步失败', error));
+                        }
                     }
                 } catch (error) {
                     if (!replyRun.signal.aborted) {
