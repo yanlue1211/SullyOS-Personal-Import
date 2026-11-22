@@ -48,3 +48,11 @@ it.each(aligns)('puts the life status before emotion chips with %s alignment', h
     render({ activeCharacter, headerAlign, lifeStatusText: '正在录制', hideBuffs: true });
     expect(container.querySelector('.sully-chat-buffs')?.textContent).toBe('正在录制');
 });
+
+it('limits long life status labels while keeping the full text accessible', () => {
+    const status = '在名创优品直播后台刚做完妆造';
+    render({ lifeStatusText: status });
+    const chip = container.querySelector('.sully-chat-life-status')!;
+    expect(chip.textContent?.trim()).toBe('在名创优品直播…');
+    expect(chip.getAttribute('title')).toBe(status);
+});

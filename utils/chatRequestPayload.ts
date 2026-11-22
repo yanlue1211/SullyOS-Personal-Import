@@ -562,6 +562,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const persistedChar = await DB.getCharacter(char.id);
         volatileTail += buildLifeStatusContext(newestLifeStatus(char.lifeStatus, persistedChar?.lifeStatus), Date.now(),
             input.recallEntryPoint === 'proactive_chat');
+        volatileTail += '生活状态的 text 只写 2–8 个字的短标签，例如「后台化妆」「录制中」「刚睡醒」。省掉具体地点、品牌和前因后果。';
     }
     if (input.appPrompt) volatileTail += input.appPrompt.scene;
     volatileTail += parts.recencyTail;

@@ -293,6 +293,11 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
         ? <Stop className="w-5 h-5" weight="fill" />
         : <Lightning className="w-5 h-5" weight="bold" />;
 
+    const statusCharacters = Array.from(lifeStatusText || '');
+    const statusLabel = statusCharacters.length > 8
+        ? statusCharacters.slice(0, 7).join('') + '…'
+        : lifeStatusText;
+
     const renderBuffRow = (centered: boolean) => {
         if (!lifeStatusText && buffs.length === 0) return null;
         return (
@@ -303,7 +308,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                 >
                     {lifeStatusText && <span aria-label={`当前状态：${lifeStatusText}`} title={lifeStatusText}
                         className="sully-chat-life-status shrink-0 max-w-[8rem] truncate rounded-[10px] border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-[3px] text-[9px] font-bold leading-none text-emerald-700 dark:text-emerald-200">
-                        {lifeStatusText}
+                        {statusLabel}
                     </span>}
                     {visibleBuffs.map((buff) => (
                         <button
