@@ -143,7 +143,7 @@ export default function ChatCharacterProfile({ character, schedule, initialTab =
                         </div>
                         <h2>{character.name}</h2>
                         <p className="chat-profile-remark"><span>备注</span>{characterRemark(character.description) || '未填写'}</p>
-                        {!preview && <p className="chat-profile-remark"><span>当前状态</span>{lifeStatus ? (now - lifeStatus.occurredAt >= 12 * 3600_000 ? lifeStatus.text + "（上次记录）" : lifeStatus.text) : "暂无记录"}</p>}
+                        {!preview && <p className="chat-profile-remark"><span>当前状态</span>{lifeStatus ? (now.getTime() - lifeStatus.occurredAt >= 12 * 3600_000 ? lifeStatus.text + "（上次记录）" : lifeStatus.text) : "暂无记录"}</p>}
                         <span className="chat-profile-divider" aria-hidden="true">✦</span>
                     </header>
                     {scheduleOn && character.emotionConfig?.enabled && <ProfileEmotion preview={preview} key={character.id} character={character} fallback={slots[current]?.innerThought} />}
