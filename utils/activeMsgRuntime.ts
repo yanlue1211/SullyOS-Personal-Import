@@ -7,7 +7,7 @@ import { createReplyRun, isReplyStopped, withReplyCancellation, type ReplyRun } 
 import { loadCharacterContextMessages } from './chatContextRange';
 import { ActiveMsg2InboxMessage, ActiveMsg2TaskRecord, APIConfig, RealtimeConfig, UserProfile } from '../types';
 import { DB } from './db';
-import { consumeIncomingCallInvites } from '../features/personal/calls/incoming';
+import { parseIncomingCallInvite, ringAfterReply, type IncomingCallMode } from '../features/personal/calls/incoming';
 import { extractInnerVoice } from '../features/personal/innerVoice/protocol';
 import { restoreAmsgInnerVoice, stripAmsgInnerVoiceTransport } from './amsgInnerVoice';
 import { ChatPrompts } from './chatPrompts';
@@ -1847,6 +1847,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
         }
       }
 
+      let fallbackCall: { mode: IncomingCallMode; messageId: number } | undefined;
       if (!routed) {
         // 2.0 fallback: even when the rich post-processing pipeline fails, never
         // persist the raw inner-voice protocol as a public chat bubble.
@@ -1857,11 +1858,13 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
             what: '心声', whenMissing: '正文照常显示',
           }, fallbackHeartCleanups),
         ));
-        const recoveredVoice = extractInnerVoice(await replyStep(() => consumeIncomingCallInvites(isProactiveStatusDelivery(message)?proactiveResponseText(fallbackBody):fallbackBody,message.charId,persistTimestamp)));
+        const fallbackInvite = parseIncomingCallInvite(isProactiveStatusDelivery(message) ? proactiveResponseText(fallbackBody) : fallbackBody);
+        const recoveredVoice = extractInnerVoice(fallbackInvite.text);
         const recoveredStatus=extractResponseStatus(recoveredVoice.text);
         const heartEnabled = (await replyStep(() => DB.getCharacter(message.charId)))?.innerVoiceEnabled !== false;
         try {
-          if(recoveredVoice.text.trim())await replyStep(async () => (replyRun?.saveMessage ?? DB.saveMessage)({
+          if (recoveredVoice.text.trim()) {
+            const messageId = await replyStep(async () => (replyRun?.saveMessage ?? DB.saveMessage)({
             charId: message.charId,
             role: 'assistant',
             type: recoveredStatus?'score_card':'text',
@@ -1888,6 +1891,8 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
               })(),
             },
           }));
+            if (fallbackInvite.mode) fallbackCall = { mode: fallbackInvite.mode, messageId };
+          }
         } catch (e) {
           if (replyRun?.signal.aborted || isReplyStopped(message.taskUuid)) continue;
           log.warn('saveMessage failed, requeue to inbox', { messageId: message.messageId, error: e });
@@ -1974,6 +1979,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
           instantReplyFinished: isInstantReply && isFinalInstantSegment && looksLikeAssistantText,
         },
       }));
+      if (fallbackCall) void ringAfterReply(message.charId, fallbackCall.mode, message.sentAt, fallbackCall.messageId, replyRun?.signal);
       activeMsgTrace('runtime-active-msg-received-dispatched', {
         sessionId: (message as any).sessionId || (message.metadata as any)?.sessionId,
         messageId: message.messageId,

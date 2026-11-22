@@ -1,3 +1,4 @@
+import { getCorrectionRequests } from './characterCorrection';
 import { isChatConversationEntry } from './trace';
 
 import { readMaintenanceSettings } from './maintenanceMode';
@@ -1115,7 +1116,11 @@ export async function retrieveMemories(
         const anticipations = await tRetrieve('AnticipationDB.getByCharId', 'IDB', AnticipationDB.getByCharId(charId));
 
         // 10. 格式化
-        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, { omitDates: recallOptions?.omitDates }));
+        let injectedIds: string[] | undefined;
+        const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, {
+            omitDates: recallOptions?.omitDates,
+            onInjectedIds: ids => { injectedIds = ids; },
+        }));
 
         // ── 汇总打印 ──
         const perfTotal = Math.round(performance.now() - perfRetrieveT0);
@@ -1130,6 +1135,7 @@ export async function retrieveMemories(
         onTelemetry?.({
             outcome: formatted ? 'success' : 'empty',
             reason: formatted ? undefined : 'formatted_empty',
+            injectedIds,
             explicitEntity: explicitEntityTelemetry,
             eventBoxMetadata: eventBoxMetadataTelemetry,
         });
@@ -1415,6 +1421,7 @@ export async function injectMemoryPalace(
             char.memoryPalaceInjection = context || '';
         }
         trace.retrievalReason = retrievalTelemetry?.reason;
+        trace.injectedIds = retrievalTelemetry?.injectedIds;
         if (retrievalTelemetry?.explicitEntity) {
             const entity = retrievalTelemetry.explicitEntity;
             trace.explicitEntityRecall = {
@@ -1844,6 +1851,12 @@ async function extractAndStoreMemories(
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
         const allCharNodes = await MemoryNodeDB.getByCharId(charId);
+        const pendingCorrectionTargets = new Set((await getCorrectionRequests(charId).catch(() => [])).map(request => request.targetId));
+        const approvedCorrections = allCharNodes.filter(node => node.confirmedCorrection);
+        for (const node of approvedCorrections) {
+            pendingCorrectionTargets.add(node.confirmedCorrection!.targetId);
+            pendingCorrectionTargets.add(node.id);
+        }
         const pinnedRefs: PinnedMemoryRef[] = allCharNodes
             .filter(n => n.pinnedUntil && n.pinnedUntil > now)
             .map(n => ({ id: n.id, content: n.content.slice(0, 80) }));
@@ -1873,11 +1886,12 @@ async function extractAndStoreMemories(
             try {
                 const extractionResult = await extractMemoriesFromBuffer(
                     chunk, charId, charName, llmConfig, charContext, userName, relatedMemoryRefs, pinnedRefs,
+                    approvedCorrections.filter(node => chunk.some(message => message.id === node.confirmedCorrection?.evidenceMessageId)),
                 );
                 allMemories.push(...extractionResult.memories);
                 allCrossTimeLinks.push(...extractionResult.crossTimeLinks);
                 allEventBoxHints.push(...extractionResult.eventBoxHints);
-                allCorrections.push(...extractionResult.corrections);
+                allCorrections.push(...extractionResult.corrections.filter(item => !pendingCorrectionTargets.has(item.targetId)));
                 extractionResult.unpinIds.forEach(id => allUnpinIds.add(id));
                 batchResults.push({ index: ci + 1, total: chunks.length, extracted: extractionResult.memories.length, ok: true });
             } catch (e: any) {

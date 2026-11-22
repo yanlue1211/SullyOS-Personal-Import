@@ -1,3 +1,4 @@
+import { afterReplyPaint } from '../features/personal/calls/incoming';
 import EditableInnerVoice from '../features/personal/messageEditing/EditableInnerVoice';
 import { INNER_VOICE_SYSTEM, type InnerVoice } from '../features/personal/innerVoice/protocol';
 import { editRecordingText } from '../features/personal/chatMedia/editRecording';
@@ -313,6 +314,7 @@ const prepareCallAssistantReply = (reply: ParsedCallReply, enhanceBasicTimeline 
   }
   return {
     text,
+    hangup: reply.hangup,
     thinkingChain: reply.thinkingChain,
     innerVoice: reply.innerVoice,
     speechEmotion,
@@ -604,6 +606,12 @@ const CallApp: React.FC = () => {
   const [bubbles, setBubbles] = useState<CallBubble[]>([]);
   const [callRecords, setCallRecords] = useState<CallRecord[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>(() => `call-${Date.now()}`);
+  const finishingSession = useRef<string | null>(null);
+  const pendingHangup = useRef<{ sessionId: string; cancelPlaybackWait?: () => void } | null>(null);
+  useEffect(() => () => {
+    pendingHangup.current?.cancelPlaybackWait?.();
+    pendingHangup.current = null;
+  }, [currentSessionId, selectedCharId, viewMode]);
   const streamingVoice = useStreamingVoice(`${selectedCharId}:${currentSessionId}:${viewMode}`);
   const [incrementalVoice, setIncrementalVoice] = useState(() => {
     try { return localStorage.getItem('sully-call-incremental-voice') !== 'off'; } catch { return true; }
@@ -1813,14 +1821,18 @@ const CallApp: React.FC = () => {
     try { localStorage.setItem(CALL_SETUP_GUIDE_KEY, 'complete'); } catch { /* private WebView */ }
     beginSelectedCall(setupCameraMode);
   };
-  const finishCall = async () => {
+  const finishCall = async (endedBy: 'user' | 'character', finalBubbles = bubbles) => {
+    if (finishingSession.current === currentSessionId) return;
+    finishingSession.current = currentSessionId;
+    pendingHangup.current?.cancelPlaybackWait?.();
+    pendingHangup.current = null;
     const finishingChar = selectedChar;
     const explicitHangupAt = Date.now();
     let saved = !finishingChar;
     try {
       if (finishingChar) {
-        const userTurns = bubbles.filter(b => b.role === 'user').length;
-        const keepsakeLine = summarizeKeepsakeLine(bubbles, finishingChar.name);
+        const userTurns = finalBubbles.filter(b => b.role === 'user').length;
+        const keepsakeLine = summarizeKeepsakeLine(finalBubbles, finishingChar.name);
         const payload = {
           characterId: finishingChar.id,
           characterName: finishingChar.name,
@@ -1829,7 +1841,8 @@ const CallApp: React.FC = () => {
           turnCount: userTurns,
           keepsakeLine,
           callMode,
-          endedAt: Date.now(),
+          endedAt: explicitHangupAt,
+          endedBy,
         };
         await DB.saveMessage({
           charId: finishingChar.id,
@@ -2087,6 +2100,7 @@ ${sentencePlan}`;
     pendingTouches: AvatarTouchRecord[] = [],
     includeUserCameraContext = false,
     userCameraSnapshotForTurn?: string,
+    allowHangup = false,
   ): Promise<ParsedCallReply> => {
     callTextAbortRef.current?.abort();
     const textAbort = new AbortController();
@@ -2140,6 +2154,7 @@ ${sentencePlan}`;
         ?? buildCallPrompt(userName, undefined, undefined, voiceLang || undefined, callMode);
       const baseSystemPrompt = [
         baseCallPrompt,
+        allowHangup ? '你可以自行结束这通电话。先自然说完最后一句，再另起一行输出 [[CALL_HANGUP]]。仅在决定现在挂断时使用。' : '',
         callMode === 'video' && !highQualityPerformance ? buildAvatarPerformancePrompt(allowedModelActions) : '',
         userCameraEmotionContext,
         thinkingPrompt,
@@ -2376,14 +2391,16 @@ ${sentencePlan}`;
     return playbackAttempt;
   };
 
-  const playAudio = (url?: string, cues?: AvatarPerformanceCue[], fallbackMs?: number, forceAudible = false) => {
+  const playAudio = (url?: string, cues?: AvatarPerformanceCue[], fallbackMs?: number, forceAudible = false, onComplete?: () => void) => {
     const targetUrl = url || audioUrl;
     const estimatedDurationMs = fallbackMs || 4000;
     if (!targetUrl || !audioRef.current) {
       if (callMode === 'video') playSilentAvatarSpeech('', cues, estimatedDurationMs);
+      onComplete?.();
       return;
     }
     if (streamedAutoPlayed.current.delete(targetUrl)) {
+      onComplete?.();
       setCallState(previous => ['idle', 'ended'].includes(previous) ? previous : 'listening');
       return;
     }
@@ -2392,8 +2409,11 @@ ${sentencePlan}`;
       audioRef.current.pause();
       if (forceAudible) streamingVoice.setMuted(false);
       pendingCueScheduleRef.current = cues?.length ? { cues, fallbackMs: recording.duration * 1000 } : null;
-      void streamingVoice.replay('call', recording).catch(error => {
-        if (error?.name !== 'AbortError') addToast(voicePlaybackErrorMessage(error, '重播语音'), 'info');
+      void streamingVoice.replay('call', recording).then(onComplete).catch(error => {
+        if (error?.name !== 'AbortError') {
+          addToast(voicePlaybackErrorMessage(error, '重播语音'), 'info');
+          onComplete?.();
+        }
       });
       return;
     }
@@ -2412,8 +2432,22 @@ ${sentencePlan}`;
     audioFeedRef.current?.setActive(callMode === 'video' && audio === localCallAudioRef.current);
     audio.src = targetUrl;
     audio.currentTime = 0;
+    const detach = () => {
+      audio.removeEventListener('ended', completePlayback);
+      audio.removeEventListener('error', completePlayback);
+    };
+    const completePlayback = () => {
+      detach();
+      if (audio.src === targetUrl) onComplete?.();
+    };
+    if (onComplete && pendingHangup.current) {
+      pendingHangup.current.cancelPlaybackWait = detach;
+      audio.addEventListener('ended', completePlayback, { once: true });
+      audio.addEventListener('error', completePlayback, { once: true });
+    }
     startCallAudioElement(audio, forceAudible).catch(error => {
       if (audioRef.current !== audio || audio.src !== targetUrl) return;
+      completePlayback();
       pendingCueScheduleRef.current = null;
       if (callMode === 'video') playSilentAvatarSpeech('', cues, estimatedDurationMs);
       else setCallState('listening');
@@ -2858,6 +2892,7 @@ ${sentencePlan}`;
     setTraceId('');
     setErrorMessage('');
     let assistantText = '';
+    let charWantsHangup = false;
     let assistantThinkingChain: string | undefined;
     let assistantInnerVoice: InnerVoice | undefined;
     let turnSpeechEmotion: string | undefined;
@@ -2866,7 +2901,7 @@ ${sentencePlan}`;
     try {
       setCallState('thinking');
       const reply = prepareCallAssistantReply(
-        await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn),
+        await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true),
         callMode === 'video' && selectedChar?.videoCallPerformanceQuality !== 'high',
       );
       if (pendingTouchesForTurn.length) {
@@ -2879,6 +2914,7 @@ ${sentencePlan}`;
       }
       if (selectedChar?.innerVoiceEnabled === false) reply.innerVoice = undefined;
       assistantText = reply.text;
+      charWantsHangup = reply.hangup === true;
       assistantThinkingChain = reply.thinkingChain;
       assistantInnerVoice = reply.innerVoice;
       turnSpeechEmotion = reply.speechEmotion;
@@ -2892,6 +2928,7 @@ ${sentencePlan}`;
       setCallState('error');
       return addToast(`文本回复失败：${err?.message || '未知错误'}`, 'error');
     }
+    if (finishingSession.current === currentSessionId) return;
     const assistantBubbleId = `${Date.now()}-a`;
     const assistantBubble: CallBubble = {
       id: assistantBubbleId,
@@ -2929,8 +2966,22 @@ ${sentencePlan}`;
       markCallTurnDirty();
       runCallMemoryPalaceHook(selectedChar);
     }
+    const hangup = charWantsHangup && assistantDbId != null && finishingSession.current !== currentSessionId
+      ? { sessionId: currentSessionId, cancelPlaybackWait: undefined as (() => void) | undefined }
+      : null;
+    if (hangup) pendingHangup.current = hangup;
+    const finishCharacterHangup = () => {
+      if (!hangup || pendingHangup.current !== hangup) return;
+      afterReplyPaint(() => {
+        if (pendingHangup.current === hangup) {
+          const preceding = isRetry ? bubbles : [...bubbles, userBubble];
+          void finishCall('character', [...preceding, assistantBubble]);
+        }
+      });
+    };
     if (!callPreferences.voiceAutoPlay) {
       setCallState('listening');
+      finishCharacterHangup();
       return;
     }
     if (!canSpeakVoice()) {
@@ -2940,6 +2991,7 @@ ${sentencePlan}`;
         setCallState('listening');
       }
       if (isSpeakerOn) addToast('语音未配置，先用文字聊吧', 'info');
+      finishCharacterHangup();
       return;
     }
     try {
@@ -2947,7 +2999,10 @@ ${sentencePlan}`;
       if (!finalUrl) throw new Error('未获得可播放音频');
       trackBlobUrl(finalUrl);
       setAudioUrl(finalUrl);
-      setTimeout(() => playAudio(finalUrl, turnPerformanceCues, estimateSpeechMs(assistantText)), 0);
+      setTimeout(() => {
+        if (finishingSession.current === currentSessionId || (hangup && pendingHangup.current !== hangup)) return;
+        playAudio(finalUrl, turnPerformanceCues, estimateSpeechMs(assistantText), false, hangup ? finishCharacterHangup : undefined);
+      }, 0);
       setTraceId(traceIds.filter(Boolean).join(' | '));
       setBubbles(prev => prev.map(b => (b.id === assistantBubbleId ? { ...b, audioUrl: finalUrl } : b)));
       if (assistantDbId) {
@@ -2961,6 +3016,7 @@ ${sentencePlan}`;
       if (callMode === 'video') playSilentAvatarSpeech(assistantText, turnPerformanceCues);
       else setCallState('listening');
       addToast(`TTS失败：${e?.message || '语音生成失败'}，已保留文本并启用无声表演`, 'info');
+      finishCharacterHangup();
     }
   };
   const toggleCallRecording = async () => {
@@ -4387,7 +4443,7 @@ ${sentencePlan}`;
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <button onClick={() => setShowHangupConfirm(false)} className="py-2.5 rounded-2xl border border-white/20 text-white/80 transition active:scale-[0.97]">再聊会儿</button>
-                <button onClick={finishCall} className="py-2.5 rounded-2xl bg-rose-500/20 border border-rose-300/40 text-rose-200 font-semibold transition active:scale-[0.97]">挂了吧</button>
+                <button onClick={() => void finishCall('user')} className="py-2.5 rounded-2xl bg-rose-500/20 border border-rose-300/40 text-rose-200 font-semibold transition active:scale-[0.97]">挂了吧</button>
               </div>
             </div>
           </div>

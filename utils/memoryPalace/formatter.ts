@@ -1,3 +1,4 @@
+import { getLocalDateKey } from '../localDate';
 /**
  * Memory Palace — 召回结果格式化（EventBox 感知）
  *
@@ -57,7 +58,7 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { omitDates?: boolean },
+    options?: { omitDates?: boolean; onInjectedIds?: (ids: string[]) => void },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
@@ -129,13 +130,11 @@ export async function expandAndFormat(
     // ── 召回回执：把这次实际注入 prompt 的 memoryId 落到 localStorage ──
     // 用途见 ./recallReceipts.ts。便利贴也算注入（用户对某条便利贴可能纠正）。
     // 截断/过期记忆不计入（cut 部分没进 prompt，pinnedIds 已经过 archived 过滤）。
+    const injectedIds = [...new Set([...finalItems.flatMap(item => item.sourceIds), ...pinnedIds])];
+    options?.onInjectedIds?.(injectedIds);
     try {
-        const injectedIds: string[] = [];
-        for (const it of finalItems) injectedIds.push(...it.sourceIds);
-        for (const id of pinnedIds) injectedIds.push(id);
         recordRecallReceipt(charId, injectedIds);
     } catch (e) {
-        // 回执只是 extraction 阶段的辅助，写失败不影响本次召回输出
         console.warn('🏰 [MemoryPalace] recordRecallReceipt failed:', e);
     }
 
@@ -252,6 +251,25 @@ export async function expandAndFormat(
         output += `\n`;
     }
 
+    const injected = new Set(injectedIds);
+    const recalledBoxes = new Set(finalItems.filter(item => item.debugLabel.startsWith('box '))
+        .map(item => item.debugLabel.slice(4).split(' ')[0]));
+    const confirmed = allCharNodes.filter(node => {
+        const correction = node.confirmedCorrection;
+        if (!correction) return false;
+        const currentSourceBox = localNodeMap.get(correction.targetId)?.eventBoxId;
+        return injected.has(node.id) || injected.has(correction.targetId)
+            || !!(currentSourceBox && recalledBoxes.has(currentSourceBox))
+            || !!(correction.originalBoxId && recalledBoxes.has(correction.originalBoxId));
+    }).sort((a, b) => a.createdAt - b.createdAt);
+    if (confirmed.length) {
+        output += '\n### 已确认的认知更新\n以下只更新对应事实。旧记录反映当时的理解，当前情况以日期较新的确认为准。\n';
+        for (const node of confirmed) {
+            const target = localNodeMap.get(node.confirmedCorrection!.targetId);
+            output += `- ${getLocalDateKey(new Date(node.createdAt))} · ${node.content}${target ? `（对应历史记忆：${target.content}）` : ''}\n`;
+        }
+        options?.onInjectedIds?.([...new Set([...injectedIds, ...confirmed.map(node => node.id)])]);
+    }
     const trimmed = output.trim();
     console.log(`🏰 [MemoryPalace] 本次召回 ${finalItems.length} 条 (${boxHits.size} 个 box + ${standaloneItems.length} 条独立)，${trimmed.length} 字`);
     return trimmed;

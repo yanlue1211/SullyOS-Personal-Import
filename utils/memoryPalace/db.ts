@@ -1,3 +1,4 @@
+import type { CorrectionContext, CorrectionPlan, CorrectionRequest } from './characterCorrection';
 /**
  * Memory Palace — IndexedDB CRUD 操作
  *
@@ -695,6 +696,74 @@ export const TopicBoxDB = {
 // ─── EventBox CRUD ────────────────────────────────────
 
 export const EventBoxDB = {
+    commitCharacterCorrection: async (
+        request: CorrectionRequest,
+        context: CorrectionContext,
+        plan: CorrectionPlan,
+        entries: { node: MemoryNode; vector: MemoryVector }[],
+    ): Promise<void> => {
+        const db = await openDB();
+        const linkedOriginal = await new Promise<MemoryNode | undefined>((resolve, reject) => {
+            const tx = db.transaction([STORE_EVENT_BOXES, STORE_MEMORY_NODES, STORE_MEMORY_VECTORS, STORE_ROOM_PLATES, 'assets'], 'readwrite');
+            const boxes = tx.objectStore(STORE_EVENT_BOXES);
+            const nodes = tx.objectStore(STORE_MEMORY_NODES);
+            const vectors = tx.objectStore(STORE_MEMORY_VECTORS);
+            const plates = tx.objectStore(STORE_ROOM_PLATES);
+            const assets = tx.objectStore('assets');
+            const receipt = assets.get(request.id);
+            const original = nodes.get(context.target.id);
+            const box = context.box ? boxes.get(context.box.id) : undefined;
+            const summary = context.summary ? nodes.get(context.summary.id) : undefined;
+            const plateReads = context.plates.map(plate => plates.get(plate.id));
+            const reads = [receipt, original, ...(box ? [box] : []), ...(summary ? [summary] : []), ...plateReads];
+            let remaining = reads.length;
+            let failure: unknown;
+            let linked: MemoryNode | undefined;
+            tx.oncomplete = () => resolve(linked);
+            tx.onabort = () => reject(failure || tx.error || new Error('记忆纠错未保存'));
+            for (const read of reads) read.onsuccess = () => {
+                if (--remaining) return;
+                try {
+                    const current = original.result as MemoryNode | undefined;
+                    const storedRequest = receipt.result?.data ? JSON.parse(receipt.result.data) : null;
+                    if (!storedRequest || storedRequest.targetId !== request.targetId
+                        || storedRequest.originalContent !== request.originalContent) throw new Error('此申请已处理');
+                    if (!current || current.content !== context.target.content
+                        || current.createdAt !== context.target.createdAt || current.eventBoxId !== context.target.eventBoxId
+                        || current.charId !== request.charId || current.archived !== context.target.archived) {
+                        throw new Error('原记忆已变化，请重新检查预览');
+                    }
+                    const currentSummary = summary?.result as MemoryNode | undefined;
+                    if ((box && JSON.stringify(box.result) !== JSON.stringify(context.box))
+                        || (summary && currentSummary?.content !== context.summary?.content)
+                        || plateReads.some((read, i) => JSON.stringify(read.result) !== JSON.stringify(context.plates[i]))) {
+                        throw new Error('事件盒或门牌已变化，请返回重开预览');
+                    }
+                    if (!context.box) {
+                        linked = { ...current, eventBoxId: plan.updatedBox.id };
+                        nodes.put(linked);
+                    }
+                    for (const entry of entries) {
+                        if (entry.node.id === plan.correction.id) nodes.add(entry.node);
+                        else nodes.put(entry.node);
+                        vectors.put({ ...entry.vector, vector: vecForStorage(entry.vector.vector) });
+                    }
+                    boxes.put(plan.updatedBox);
+                    for (const plate of plan.plates) plates.put(plate);
+                    assets.delete(request.id);
+                } catch (error) { failure = error; tx.abort(); }
+            };
+        });
+        bm25Index.onNodesSaved([...entries.map(entry => entry.node), ...(linkedOriginal ? [linkedOriginal] : [])]);
+        if (linkedOriginal) syncNodeMetadataToRemote(linkedOriginal);
+        notifyMemoryNodesChanged(request.charId);
+        if (plan.plates.length && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, {
+                detail: { charId: request.charId, rooms: plan.plates.map(plate => plate.room) },
+            }));
+        }
+    },
+
     /** Manual full regeneration: summary/vector, member flags and box lists commit together. */
     commitRegeneration: async (
         snapshot: EventBox,

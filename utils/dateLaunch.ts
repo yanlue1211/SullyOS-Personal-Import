@@ -2,6 +2,7 @@ export interface DateLaunchIntent {
     surface: 'companion' | 'story';
     /** Only the explicit return banner restores the suspended screen. */
     resume?: boolean;
+    arrival?: { charId: string; encounterId: string; opening: string };
 }
 
 type DateLaunchListener = (intent: DateLaunchIntent) => void;
