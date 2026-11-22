@@ -28,6 +28,9 @@ export const recurrencePeriodMs = (recurrenceType: string | undefined): number |
 export interface RealUserMessageLike {
   role: string;
   timestamp: number;
+  type?: string;
+  content?: string;
+  groupId?: string;
   metadata?: Record<string, unknown> | null;
 }
 
@@ -42,12 +45,26 @@ export function getLastRealUserMessageAt(messages: RealUserMessageLike[]): numbe
   return null;
 }
 
-/** 2.0 空闲计时专属：角色最后一次聊天发言。用户只发消息不重置它。 */
-export function getLastRealCharMessageAt(messages: RealUserMessageLike[]): number | null {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'assistant' && Number.isFinite(messages[i].timestamp)) {
-      return messages[i].timestamp;
-    }
+const CHAT_REPLY_TYPES = new Set(['text', 'audio', 'voice', 'emoji', 'image']);
+const NON_CHAT_SOURCES = new Set(['date', 'meeting', 'story', 'companionship', 'call', 'call-end-popup', 'home', 'story_theater_memory',
+  'personal-commerce', 'song-archive-recall']);
+
+export function isRealCharReply(message: RealUserMessageLike): boolean {
+  const meta = message.metadata;
+  return message.role === 'assistant' && !message.groupId
+    && Number.isFinite(message.timestamp) && message.timestamp > 0
+    && (!message.type || CHAT_REPLY_TYPES.has(message.type))
+    && (message.content === undefined || !!message.content.trim())
+    && !meta?.responseStatus && !meta?.proactiveHint && !meta?.hidden && !meta?.awayMessage
+    && !meta?.amsgAwayMessage
+    && !NON_CHAT_SOURCES.has(String(meta?.source));
+}
+
+/** 2.0 空闲计时只使用真实私聊发言时间，补收顺序可能不同于事件顺序。 */
+export function getLastRealCharMessageAt(messages: readonly RealUserMessageLike[]): number | null {
+  let latest: number | null = null;
+  for (const message of messages) {
+    if (isRealCharReply(message) && (latest === null || message.timestamp > latest)) latest = message.timestamp;
   }
-  return null;
+  return latest;
 }

@@ -1,3 +1,4 @@
+import { getLastRealCharMessageAt } from './amsg2ExpireGuard';
 /**
  * 将作者的线下见面 / 实时通话「在场事实」接入个人版离开后消息。
  * 不改变个人 B 模式对普通私聊的角色发言锚点；
@@ -5,6 +6,7 @@
  */
 export interface AwayPresenceMessage {
   role: string;
+  type?: string;
   timestamp: number;
   metadata?: Record<string, unknown> | null;
 }
@@ -57,19 +59,18 @@ export const findNativeAwayGapStartWithPresence = (
 ): number | null => {
   const ended = typeof sceneEndedAt === 'number' && Number.isFinite(sceneEndedAt)
     && sceneEndedAt > 0 ? sceneEndedAt : 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message.metadata?.awayMessage) {
-      // 同一次离开已经补过；仅明确更晚的见面/通话结束可重开一段离开。
-      if (message.timestamp >= ended) return null;
-      continue;
-    }
-    const genuineOnlineUser = message.role === 'user' && !message.metadata?.proactiveHint
-      && !message.metadata?.hidden && Number.isFinite(message.timestamp) && message.timestamp > 0;
-    if (genuineOnlineUser || isAwayInPersonActivity(message)) {
-      const anchor = Math.max(message.timestamp, ended);
-      return nowMs - anchor >= delayMs ? anchor : null;
-    }
-  }
-  return null;
+  const charAt = getLastRealCharMessageAt(messages);
+  const latestPresence = getLatestAwayInPersonActivity(messages)?.timestamp ?? 0;
+  // Legacy conversations with no Char reply can still start from real user history.
+  const legacyUserAt = charAt === null ? messages.reduce((latest, message) => {
+    if (message.role !== 'user' || message.type?.endsWith('_card')
+      || message.metadata?.proactiveHint || message.metadata?.hidden
+      || !Number.isFinite(message.timestamp)) return latest;
+    return Math.max(latest, message.timestamp);
+  }, 0) : 0;
+  const lastInteraction = Math.max(charAt ?? 0, latestPresence, legacyUserAt);
+  if (!lastInteraction) return null;
+  const anchor = Math.max(lastInteraction, ended);
+  if (messages.some(message => message.metadata?.awayMessage && message.timestamp >= anchor)) return null;
+  return nowMs - anchor >= delayMs ? anchor : null;
 };

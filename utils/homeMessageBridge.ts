@@ -1,4 +1,5 @@
 import type {CharacterProfile, Message} from '../types';
+import { newestLifeStatus } from './characterLifeStatus';
 import {assignHomeTurns} from './homeTurns';
 import {assignHomeContextSegments,homeSegmentMessages as homeTurnMessages} from './homeContextSegments';
 import {homeRecords} from './homeRecords';
@@ -23,7 +24,7 @@ export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterP
   request.onsuccess=()=>{
    const previous=request.result as CharacterProfile|undefined;
    if(typeof input==='string'&&(!previous||previous.homeContextBridgeVersion===3))return;
-   const character=typeof input==='string'?previous!:input;
+   const character=typeof input==='string'?previous!:{...input,lifeStatus:newestLifeStatus(previous?.lifeStatus,input.lifeStatus)};
    const oldRecords=homeRecords(previous?.home3D),inputRecords=preserveHomeSharedIdentity(oldRecords,homeRecords(character.home3D));
    if(!oldRecords.length&&!inputRecords.length){characters.put({...character,homeContextBridgeVersion:3});return;}
    const persist=(last:Message|undefined,hwm:number,legacy:Message[])=>{

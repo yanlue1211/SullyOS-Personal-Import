@@ -22,6 +22,20 @@ describe('共用叶子', () => {
     expect(getLastRealUserMessageAt([assistantPush(12), user(13)])).toBe(13);
   });
 
+  it('keeps the real private-chat anchor across late backfill, cards and automatic away outreach', () => {
+    const speech = { role: 'assistant', type: 'text', timestamp: 100, content: '回来了' };
+    const nonSpeech = [
+      { type: 'vr_card' },
+      { type: 'score_card', metadata: { responseStatus: { kind: 'unread' } } },
+      { type: 'score_card', metadata: { responseStatus: { kind: 'read' } } },
+      { type: 'text', metadata: { amsgAwayMessage: true } },
+      { type: 'system' },
+      { type: 'text', metadata: { source: 'date' } },
+    ].map(row => ({ ...row, role: 'assistant', timestamp: 200, content: '活动' }));
+    expect(getLastRealCharMessageAt([speech, ...nonSpeech, { ...speech, timestamp: 90 }])).toBe(100);
+    expect(getLastRealCharMessageAt(nonSpeech)).toBeNull();
+  });
+
   it('recurrencePeriodMs：每日 / 每周有周期，一次性没有', () => {
     expect(recurrencePeriodMs('daily')).toBe(24 * 3600_000);
     expect(recurrencePeriodMs('weekly')).toBe(7 * 24 * 3600_000);

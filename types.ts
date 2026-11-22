@@ -2929,6 +2929,7 @@ export interface MemoryPalaceWaterlineConfig {
 }
 
 export interface CharacterProfile {
+  lifeStatus?: import('./utils/characterLifeStatus').CharacterLifeStatus;
   /** Controls new workroom chat abilities; historical events remain readable. */
   workroomLinkEnabled?: boolean;
   /** Local default for this character's dialogue; absent means follow Settings. Never shared in cards. */

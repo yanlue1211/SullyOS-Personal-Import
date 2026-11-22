@@ -390,6 +390,20 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         expect(profile.perCharAvatars).toEqual(userProfile.perCharAvatars);
     });
 
+    it('角色生活状态随文字备份往返，并拒绝较旧的补收', async () => {
+        const status = { text: '录制中', occurredAt: 200, updatedAt: 220, source: 'scheduled' as const };
+        const character = { id: 'life-restore', name: '角色', avatar: '', lifeStatus: status };
+        const zip = new FakeZip();
+        const manifest = await writeV2Backup(zip, { characters: [character] } as any, { mode: 'text_only' });
+        await DB.importFullData(await assembleV2Backup(zip, manifest));
+        await DB.saveCharacterLifeStatus(character.id, {
+            text: '睡觉中', occurredAt: 100, updatedAt: 500, source: 'away',
+        }, true);
+        expect((await DB.getCharacter(character.id))?.lifeStatus).toEqual(status);
+        await DB.saveCharacterLifeStatus(character.id, { ...status, text: '已经下班', occurredAt: 600, updatedAt: 620 });
+        expect((await DB.getCharacter(character.id))?.lifeStatus?.text).toBe('已经下班');
+    });
+
     it('AI 原文范围设置随角色备份完整往返', async () => {
         const char = {
             id: 'ctx1',

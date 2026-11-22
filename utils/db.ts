@@ -1,3 +1,4 @@
+import { LIFE_STATUS_EVENT, newestLifeStatus, type CharacterLifeStatus } from './characterLifeStatus';
 import { pendingBackupField, readBackupField } from './backupFormat';
 import {amsgDeliveryKey} from './amsgDeliveryKey';
 import { recordProactiveUserActivity } from './proactiveActivity';
@@ -641,6 +642,31 @@ export const DB = {
     const db = await openDB();
     const library = await DB.getAllWorldbooks();
     return persistCharacterWithHomeMessages(db, reconcileWorldbookMounts(character, library), clearStaleMemoryMirror);
+  },
+
+  saveCharacterLifeStatus: async (charId: string, status: CharacterLifeStatus, fromCloud = false): Promise<void> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_CHARACTERS, 'readwrite');
+      const store = tx.objectStore(STORE_CHARACTERS);
+      const request = store.get(charId);
+      let changed = false;
+      request.onsuccess = () => {
+        const current = request.result as CharacterProfile | undefined;
+        if (!current) return;
+        const latest = newestLifeStatus(current.lifeStatus, status);
+        if (!latest || latest.occurredAt === current.lifeStatus?.occurredAt) return;
+        store.put({ ...current, lifeStatus: latest });
+        changed = true;
+      };
+      tx.oncomplete = () => {
+        if (changed && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(LIFE_STATUS_EVENT, { detail: { charId, status, fromCloud } }));
+        }
+        resolve();
+      };
+      tx.onabort = () => reject(tx.error || new Error('角色状态保存失败'));
+    });
   },
 
   /** An asynchronous evaluation updates only emotion fields, never its stale home/history snapshot. */

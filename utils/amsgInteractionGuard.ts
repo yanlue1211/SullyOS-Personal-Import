@@ -5,6 +5,9 @@
 export type AmsgInteractionLock = 'date' | 'call' | null;
 export interface AmsgInteractionMessage {
   role: string;
+  type?: string;
+  content?: string;
+  timestamp?: number;
   metadata?: Record<string, unknown> | null;
 }
 
@@ -140,6 +143,8 @@ export function resolveAmsgInteractionLock(
     const src = m.metadata?.source;
     if (src === 'call-end-popup') return null;
     if (m.role !== 'user' && m.role !== 'assistant') continue;
+    if (m.metadata?.responseStatus || m.type?.endsWith('_card')) continue;
+    if (src === 'active_msg_2' && (m.metadata?.activeMsg2 as { messageType?: string } | undefined)?.messageType !== 'instant') continue;
     if (src === 'date' || src === 'meeting' || src === 'story' || src === 'companionship') return dateStillActive ? 'date' : null;
     if (src === 'call') return callStillActive ? 'call' : null;
     // 正常私聊的下一条真实消息代表已切回线上。

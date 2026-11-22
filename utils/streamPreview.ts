@@ -1,3 +1,4 @@
+import { takeLifeStatus } from './characterLifeStatus';
 /**
  * 流式回复的「预览气泡」计算 —— 纯函数，无副作用。
  *
@@ -52,7 +53,8 @@ export function computeStreamPreviewBubbles(fullText: string): string[] {
     if (!fullText) return [];
     // Share the exact parser with final persistence: multiple explicit thought
     // blocks on the same line cannot expose their trailing lines in preview.
-    fullText = splitInlineThinking(fullText).content;
+    fullText = takeLifeStatus(splitInlineThinking(fullText).content).body;
+    fullText = fullText.replace(/<生(?:活(?:状(?:态)?)?)?$/, '');
     // An incomplete opening tag may be spread over several SSE chunks/lines.
     fullText = fullText.replace(/<(?:think|thinking|thought)(?=\s|>)[^>]*$/i, '');
     // A status replaces the entire response; never preview its JSON or trailing speech.

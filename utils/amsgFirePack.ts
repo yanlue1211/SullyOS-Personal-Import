@@ -424,7 +424,7 @@ export const BEFORE_SPEAK_LINES: readonly string[] = [
   '2. 你们正聊着别的，这条插进来明显会打断正在说的事，而且晚点再说也不耽误。',
   '正聊着不等于不说：对方正等着这条、或者它跟眼下聊的接得上，就顺着话头把它说出来，像聊天里自然接上的一句，别像另起一段的通知。',
   '拿不准就说。「怕打扰」「时机好像不太对」这种笼统的顾虑不算理由。',
-  `决定不说 → 整段输出只写 ${AMSG_SILENT_MARK} 这一个标记，别的一个字都不要写，也不要解释。`,
+  `决定不说 → 整段输出只写 ${AMSG_SILENT_MARK} 这一个标记作为正文，不写解释。若本轮另有生活状态协议，可单独附状态字段。`,
 ];
 
 /** 对方最后一次开口在这么久之内，就算「你们此刻正聊着」。 */
@@ -460,6 +460,7 @@ export interface AmsgFirePackChat {
 }
 
 export interface AmsgFirePack {
+  lifeStatus?: import('./characterLifeStatus').CharacterLifeStatus;
   petCloudCoveredIds?: string[];
   receivedCloudOccurrences?: string[];
   /** 模板是否含用户指定的内心独白协议；旧包缺省不回传原始推理。 */

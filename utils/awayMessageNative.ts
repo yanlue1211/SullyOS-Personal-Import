@@ -1,3 +1,8 @@
+import { shouldSkipAwayForQuietHours } from './awayMessageQuietHours';
+import { getLastRealUserMessageAt } from './amsg2ExpireGuard';
+import { takeLifeStatus } from './characterLifeStatus';
+import { AMSG_SILENT_MARK } from './amsgFirePack';
+import { wasLocalAwayTickChecked, markLocalAwayTickChecked } from './awayMessageLocalTick';
 /**
  * 关闭 2.0 的角色保留作者原版「离开后消息」：切回前台时，
  * 超过等待时长就用一次本地 API 生成最多三段、时间戳分散在离开期间；
@@ -28,15 +33,21 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
   const recent = await DB.getRecentMessagesByCharId(char.id, 50, true);
   // 历史与静默规则遵循作者原生本地模式；仍尊重个人版持久化线下/通话保护。
   if (resolveAmsgInteractionLock(recent, isAmsgActiveCall(char.id), isAmsgActiveDate(char.id))) return;
-  const lastUserAt = findNativeAwayGapStartWithPresence(recent, delayMs, now, getAmsgLastSceneEndedAt(char.id));
-  if (lastUserAt == null) return;
+  const anchor = findNativeAwayGapStartWithPresence(recent, delayMs, now, getAmsgLastSceneEndedAt(char.id));
+  if (anchor == null) return;
+  const lastUserAt = getLastRealUserMessageAt(recent) ?? anchor;
+  const tick = anchor + Math.floor((now - anchor) / delayMs) * delayMs;
+  if (shouldSkipAwayForQuietHours({
+    quietHours: char.awayMessage?.quietHours, dueMs: tick, nowMs: now,
+    userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  })) return;
   const userProfile = deps.getUserProfile();
   const api = resolveScheduledMessageApi(deps.getApiConfig(), char, char.activeMsg2Config);
   if (!userProfile || !api.baseUrl) return;
 
   // 时刻不早于最后一条消息：显示顺序看 id，时间戳倒挂会让气泡上的钟跳回去。
-  const lastMsgAt = recent.at(-1)?.timestamp ?? lastUserAt;
-  const slots = planAwaySlots(lastUserAt, delayMs, now).map(t => Math.max(t, lastMsgAt + 1));
+  const slots = planAwaySlots(anchor, delayMs, now);
+  if (wasLocalAwayTickChecked(char.id, anchor, tick)) return;
   const userName = userProfile.name || '对方';
 
   const range = await loadCharacterContextRange(char);
@@ -57,7 +68,8 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
   // 在所有原文范围筛选之后注入本轮任务；负数假 ID 会被水位线、窗口或用户断点滤掉。
   // 只加到 API 请求，不落库、不占历史条数，也不让范围外原文混入。保留末尾的人格提示。
   payload.fullMessages.splice(payload.volatileTailIndex >= 0 ? payload.volatileTailIndex : payload.fullMessages.length, 0, {
-    role: 'user', content: buildNativeLocalAwayHint(char, userName, lastUserAt, slots, recent, now),
+    role: 'user', content: buildNativeLocalAwayHint(char, userName, lastUserAt, slots, recent, now)
+      + '\n可自行决定本轮不联系，此时输出 [[SILENT]]，也可附生活状态。',
   });
 
   const baseUrl = api.baseUrl.replace(/\/+$/, '');
@@ -67,15 +79,25 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
     method: 'POST', headers,
     body: JSON.stringify({ model: api.model, messages: payload.fullMessages, temperature: api.temperature ?? 0.85, stream: false }),
   }, 2, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
-  const segments = splitAwaySegments(extractContent(data), slots.length);
-  if (!segments.length) return;
+  const lifeStatus = takeLifeStatus(extractContent(data));
+  const silent = lifeStatus.body.trim() === AMSG_SILENT_MARK;
+  const segments = silent ? [] : splitAwaySegments(lifeStatus.body, slots.length);
+  if (!silent && !segments.length) return;
 
   // 生成期间对方回来说了话：这段离开已经结束，补的消息作废。
   const refreshed = await DB.getRecentMessagesByCharId(char.id, 50, true);
-  if (findNativeAwayGapStartWithPresence(refreshed, delayMs, Date.now(), getAmsgLastSceneEndedAt(char.id)) !== lastUserAt
+  if (findNativeAwayGapStartWithPresence(refreshed, delayMs, Date.now(), getAmsgLastSceneEndedAt(char.id)) !== anchor
+      || getLastRealUserMessageAt(refreshed) !== getLastRealUserMessageAt(recent)
       || deps.isBusyWith(char.id)
       || resolveAmsgInteractionLock(refreshed, isAmsgActiveCall(char.id), isAmsgActiveDate(char.id))) return;
 
+  if (lifeStatus.text) await DB.saveCharacterLifeStatus(char.id, {
+    text: lifeStatus.text, occurredAt: now, updatedAt: Date.now(), source: 'away',
+  });
+  if (silent) {
+    markLocalAwayTickChecked(char.id, anchor, tick);
+    return;
+  }
   const notifyProgress = () => window.dispatchEvent(new CustomEvent('active-msg-progress'));
   for (let i = 0; i < segments.length; i++) {
     await applyAssistantPostProcessing(segments[i], {

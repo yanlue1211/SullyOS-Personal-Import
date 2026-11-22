@@ -115,6 +115,7 @@ describe('amsg2 audit regressions', () => {
     const task = { id: 51, uuid: '99999999-9999-4999-8999-999999999999', contactName: '角色',
       nextSendAt: new Date(now).toISOString(), recurrenceType: 'none',
       metadata: {charId, amsgMode: 'auto', amsgClientTaskId: 'ordinary-before-date',
+        amsgDateExitEncounterId: 'meet-current',
         amsgTaskInstruction: '六点半起床轻手轻脚出门后报备', amsgExpirePolicy: 'expire'} };
     const result = await start({task, limits:{awaySceneLock:'date', awayDateEncounterId:'meet-current'}});
     expect(result.plan.skip).toBeUndefined();
@@ -269,6 +270,38 @@ describe('amsg2 audit regressions', () => {
     const update = calls.flatMap(([, entries]: any[]) => entries).find((entry: any) => entry.key === AMSG_LIMITS_KEY);
     expect(update).toBeTruthy();
     expect(JSON.parse(update.value)).toMatchObject({ awaySceneLock: null, awayDateEncounterId: null, awayDateEndedAt: now });
+  });
+
+  it.each([
+    ['matching', 'meet-123', true, true],
+    ['different', 'meet-new', true, false],
+    ['failed', 'meet-123', false, false],
+  ])('fixed manual appointment: %s encounter', async (_label, encounter, outboxed, expected) => {
+    const { ctx } = await start({ limits: { awaySceneLock: 'date', awayDateEncounterId: encounter } });
+    const writeState = vi.fn(async () => ({ upserted: 1, skipped: 0, deleted: 0 }));
+    const emitResult = vi.fn(async () => ({ messageId: 'fixed-receipt', pushed: false }));
+    await amsgFireSettled({
+      status: 'failed', sentCount: 0, outboxed, scratch: {}, writeState, emitResult,
+      metadata: { charId, amsgMode: 'fixed', amsgDateExitEncounterId: 'meet-123' },
+      readState: ctx.readState,
+    });
+    expect(writeState).toHaveBeenCalledTimes(expected ? 1 : 0);
+    expect(emitResult).toHaveBeenCalledTimes(expected ? 1 : 0);
+  });
+
+  it('a declined appointment persists status and queues a silent result', async () => {
+    const { ctx } = await start();
+    const decision = await amsgHooks.onLLMOutput({
+      ...ctx, iteration: 0, sessionId: 'silent-state', llmResponse: {},
+      llmOutputText: AMSG_SILENT_MARK + '\n<生活状态>{"text":"还在补觉"}</生活状态>',
+    } as any);
+    expect(decision.decision).toBe('skip-push');
+    const emitResult = vi.fn(async () => ({ messageId: 'life-status', pushed: false }));
+    await amsgFireSettled({ status: 'skipped', scratch: ctx.scratch, writeState: ctx.writeState, emitResult });
+    expect(emitResult).toHaveBeenCalledWith(expect.objectContaining({
+      resultKind: 'life_status_v1', state: expect.objectContaining({ text: '还在补觉', occurredAt: now }),
+      notification: { show: false },
+    }));
   });
 
   it('no spoken online message or a stale encounter cannot release the meeting lock', async () => {

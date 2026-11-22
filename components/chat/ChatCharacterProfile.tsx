@@ -1,3 +1,5 @@
+import { DB } from '../../utils/db';
+import { LIFE_STATUS_EVENT, parseLifeStatus } from '../../utils/characterLifeStatus';
 import { trackEvent } from '../../utils/analytics';
 import React, { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { CaretRight, LinkSimple, SlidersHorizontal, X } from '@phosphor-icons/react';
@@ -90,6 +92,21 @@ export default function ChatCharacterProfile({ character, schedule, initialTab =
         return () => element?.close();
     }, [preview]);
     useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [tab]);
+    const [lifeStatus, setLifeStatus] = useState(() => parseLifeStatus(character.lifeStatus));
+    useEffect(() => {
+        if (preview) return;
+        let active = true;
+        setLifeStatus(parseLifeStatus(character.lifeStatus));
+        const refresh = () => {
+            void DB.getCharacter(character.id).then(saved => {
+                if (active) setLifeStatus(parseLifeStatus(saved?.lifeStatus));
+            }).catch(console.warn);
+        };
+        refresh();
+        window.addEventListener(LIFE_STATUS_EVENT, refresh);
+        return () => { active = false; window.removeEventListener(LIFE_STATUS_EVENT, refresh); };
+    }, [character.id, character.lifeStatus, preview]);
+
 
     return <dialog ref={dialog} open={preview || undefined} data-section={tab} className="chat-profile-dialog" aria-label={`${character.name}的角色名片`}
         onCancel={event => { event.preventDefault(); handleLocalBack(); }}
@@ -126,6 +143,7 @@ export default function ChatCharacterProfile({ character, schedule, initialTab =
                         </div>
                         <h2>{character.name}</h2>
                         <p className="chat-profile-remark"><span>备注</span>{characterRemark(character.description) || '未填写'}</p>
+                        {!preview && <p className="chat-profile-remark"><span>当前状态</span>{lifeStatus ? (now - lifeStatus.occurredAt >= 12 * 3600_000 ? lifeStatus.text + "（上次记录）" : lifeStatus.text) : "暂无记录"}</p>}
                         <span className="chat-profile-divider" aria-hidden="true">✦</span>
                     </header>
                     {scheduleOn && character.emotionConfig?.enabled && <ProfileEmotion preview={preview} key={character.id} character={character} fallback={slots[current]?.innerThought} />}
