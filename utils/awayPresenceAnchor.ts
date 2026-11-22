@@ -16,7 +16,7 @@ const IN_PERSON_SOURCES = new Set(['date', 'call', 'call-end-popup']);
 /** 真实见面、通话、挂断记录；不把普通系统通知或后台主动消息误当在线互动。 */
 export const isAwayInPersonActivity = (message: AwayPresenceMessage): boolean => {
   if (!Number.isFinite(message.timestamp) || message.timestamp <= 0) return false;
-  if (message.metadata?.proactiveHint || message.metadata?.hidden || message.metadata?.awayMessage) return false;
+  if (message.metadata?.characterArrival || message.metadata?.proactiveHint || message.metadata?.hidden || message.metadata?.awayMessage) return false;
   return typeof message.metadata?.source === 'string' && IN_PERSON_SOURCES.has(message.metadata.source);
 };
 

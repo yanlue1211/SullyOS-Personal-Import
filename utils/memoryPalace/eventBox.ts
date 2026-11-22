@@ -25,7 +25,7 @@ function generateBoxId(): string {
 
 // ─── 内部 helpers ──────────────────────────────────────
 
-function newEventBox(charId: string, name: string, tags: string[]): EventBox {
+export function newEventBox(charId: string, name: string, tags: string[]): EventBox {
     const now = Date.now();
     return {
         id: generateBoxId(),

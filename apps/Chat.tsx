@@ -1,3 +1,6 @@
+import { stripObservation } from '../utils/datePrompts';
+import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
+import { dateLaunch } from '../utils/dateLaunch';
 import { LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
 import ChatCharacterProfile from '../components/chat/ChatCharacterProfile';
 import { ChatTrialControls, type ChatDecorationTrial } from '../components/chat/ChatDecorationTrial';
@@ -13,7 +16,7 @@ import {avatarFrameLayer} from '../utils/avatarFrameTarget';
 import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
 import {homePhoneAppearance,HOME_PHONE_BUBBLES} from './room3d/homePhoneAppearance';
 
-import { publishReplyDisplay, stopReplyRuns } from '../utils/chatReplyCancellation';
+import { mountReplyDisplay, publishReplyDisplay, stopReplyRuns } from '../utils/chatReplyCancellation';
 import { stopInstantChat } from '../utils/amsgInstantChat';
 import {resolvePsycheAppearance} from '../utils/psycheAppearance';
 import { computeTimeSegmentStarts, startsNewMessageGroup, startsNewTimeSegment } from '../utils/chatMessageGrouping';
@@ -114,7 +117,7 @@ import { normalizeTranslationLangLabel, isTranslationLangPreset } from '../utils
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { trackEvent, noteMessageSent, presetOrCustom } from '../utils/analytics';
 import { markAmsgStateDirty, markAmsgStateDirtyForAll } from '../utils/amsgStateSync';
-import { endAmsgDateFromOnlineUserMessage } from '../utils/amsgInteractionGuard';
+import { endAmsgDateFromOnlineUserMessage, getAmsgActiveDateEncounterId } from '../utils/amsgInteractionGuard';
 import { AMSG_INSTANT_CHAT_PENDING_EVENT, AMSG_INSTANT_CHAT_PENDING_LS_KEY, getInstantChatPending } from '../utils/amsgInstantChat';
 import { formatAmsgToolTrace } from '../utils/amsgToolTrace';
 import { formatHours } from '../utils/format';
@@ -3684,6 +3687,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [renderedMessages]);
 
     useLayoutEffect(() => {
+        if (activeCharacterId && (activeApp === AppID.Chat || homePhone)) return mountReplyDisplay(activeCharacterId);
+    }, [activeCharacterId, activeApp, homePhone]);
+    useLayoutEffect(() => {
         publishReplyDisplay(activeCharacterId, renderedMessages.map(message => message.id), streamingBubbles);
     }, [activeCharacterId, renderedMessages, streamingBubbles]);
 
@@ -4055,7 +4061,23 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                                 if (animatingIds.has(m.id)) setAnimatingIds(prev => { const next = new Set(prev); next.delete(m.id); return next; });
                             }}
                         >
-                        <MessageItem
+                        {m.metadata?.characterArrival === true && !selectionMode ? (
+                            <section className="mx-auto my-3 max-w-[85%] rounded-2xl border border-emerald-300/60 bg-emerald-50 p-4 text-slate-800">
+                                <h3 className="font-semibold">🚪 {char.name}来见你了</h3>
+                                <p className="my-3 whitespace-pre-wrap break-words text-sm">{stripObservation(m.content, { lenient: true })}</p>
+                                <button type="button" className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-medium text-white"
+                                    onClick={() => {
+                                        const encounterId = m.metadata.dateEncounterId;
+                                        if (getAmsgActiveDateEncounterId(char.id) !== encounterId || !encounterId) {
+                                            addToast('这次见面已经结束', 'info');
+                                            return;
+                                        }
+                                        setActiveCharacterId(char.id);
+                                        dateLaunch.request({ surface: 'companion', arrival: { charId: char.id, encounterId, opening: m.content } });
+                                        openApp(AppID.Date);
+                                    }}>进入见面</button>
+                            </section>
+                        ) : <MessageItem
                             msg={m}
                             isFirstInGroup={breaksWithPrevious}
                             isLastInGroup={breaksWithNext}
@@ -4096,7 +4118,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onResolveLifeRecord={handleResolveLifeRecord}
                             onOpenCollaborationFile={handleOpenCollaborationFile}
                             thinkingChainOptions={thinkingChainOptions}
-                        />
+                        />}
                         {showToolTrace && (
                             <div className={`px-3 mb-4 ${breaksWithNext ? toolTracePullClass : ''}`}>
                                 <div className="ml-12 text-[10px] leading-relaxed text-slate-400">
@@ -4107,6 +4129,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         </div>
                     );
                 })}
+                {!homePhone && windowedFocusMsgId === null && (
+                    <MemoryCorrectionCard key={char.id} charId={char.id} name={char.name}
+                        embedding={memoryPalaceConfig?.embedding} remote={remoteVectorConfig} />
+                )}
                 {windowedFocusMsgId !== null && (
                     <div className="flex justify-center mt-2 mb-4 px-4">
                         {hasNewerHistoryWindow ? (

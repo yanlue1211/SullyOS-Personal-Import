@@ -690,6 +690,7 @@ export const DatePrompts = {
         emojis: Emoji[];
         useVisionDescriptions?: boolean;
         openingMode?: 'approach' | 'invite';
+        autonomousArrival?: boolean;
     }): Promise<{ messages: ApiMessage[] }> => {
 
         const { char, userProfile, allMsgs, emojis } = input;
@@ -749,6 +750,7 @@ ${dateTimeOn ? `当前时间: ${timeStr}\n时间上下文: ${gapHint}\n` : ''}
 
 ### 任务
 ${invite ? `由你主动以合理的方式与 ${userProfile?.name || '对方'} 见面。根据已有上下文中的地点、约定、关系和你自己的动机，写出你如何走近或来到对方面前；如果已经在一起，就从当前场景自然靠近、开口，不另编一次到访。未知的地点或安排不要当成已知事实，也不代写用户答应、移动或回应。` : '你现在并不在和用户直接对话。用户正在悄悄靠近你所在的地点。'}
+${input.autonomousArrival ? '你已经决定直接到访。写到你完成到访并停在用户可以接续的位置。可以扑空；不要代写用户所在位置、动作或回应，也不要假设对方已经与你相处。' : ''}
 请用**第三人称**描写一段话。
 ${invite ? '描写角色自己的到来、动作与必要的开场台词，停在留给用户回应的位置。' : `描述：${char.name} 此时此刻正在做什么？周围环境是怎样的？状态如何？`}
 

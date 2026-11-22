@@ -1048,3 +1048,24 @@ describe('library-only sticker delivery',()=>{
   expect(rows.some(m=>m.role==='assistant'&&m.content.includes('[表情'))).toBe(false);
  });
 });
+
+it('开头的来电动作等正文落库并进入聊天可见列表后才响铃', async () => {
+    const { readIncomingCall } = await import('../features/personal/calls/incoming');
+    const { mountReplyDisplay, publishReplyDisplay } = await import('./chatReplyCancellation');
+    const charId = 'call-after-visible-reply';
+    const ctx = makeCtx(charId, []);
+    await DB.saveCharacter({ ...ctx.char, allowIncomingVoiceCalls: true });
+    ctx.instantRender = true;
+    const unmount = mountReplyDisplay(charId);
+    try {
+        await applyAssistantPostProcessing('[[CALL_INVITE:voice]]\n我想听听你说话。', ctx);
+        const rows = await DB.getRecentMessagesByCharId(charId, 10);
+        expect(rows.map(row => row.content)).toEqual(['我想听听你说话。']);
+        expect(readIncomingCall()).toBeNull();
+        publishReplyDisplay(charId, rows.map(row => row.id), []);
+        await vi.waitFor(() => expect(readIncomingCall()?.charId).toBe(charId));
+    } finally {
+        unmount();
+        localStorage.clear();
+    }
+});

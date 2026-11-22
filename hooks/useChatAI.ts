@@ -1,3 +1,8 @@
+import { getProactiveUserActivity } from '../utils/proactiveActivity';
+import { correctionGuide, parseCorrection, requestMemoryCorrection } from '../utils/memoryPalace/characterCorrection';
+import { CHARACTER_ARRIVAL_GUIDE, parseCharacterArrival, saveCharacterArrival } from '../utils/characterArrival';
+import { isAmsgActiveDate } from '../utils/amsgInteractionGuard';
+import { ActiveMsgClient } from '../utils/activeMsgClient';
 import { resolveThinkingChainSettings } from '../utils/thinkingChainPrompt';
 import {momentsEnabled} from '../features/moments/gate';
 import { isEmotionFeatureOn } from '../utils/scheduleFeature';
@@ -988,6 +993,8 @@ export const useChatAI = ({
 
             // Debug: Log context composition
             const systemPromptLength = systemPrompt.length;
+            const allowCharacterArrival = !homePhoneContext && !mcdInheritMeta && !isAmsgActiveDate(char.id);
+            const arrivalUserActivity = getProactiveUserActivity(char.id);
             const historyMsgCount = cleanedApiMessages.length;
             const historyTotalChars = cleanedApiMessages.reduce((sum: number, m: any) => sum + (typeof m.content === 'string' ? m.content.length : JSON.stringify(m.content).length), 0);
             console.log(`📊 [Context Debug] system_prompt_chars=${systemPromptLength} | history_msgs=${historyMsgCount} | history_chars=${historyTotalChars} | total_msgs_in_array=${fullMessages.length} | contextLimit=${limit}`);
@@ -1127,9 +1134,15 @@ export const useChatAI = ({
             const apiT0 = performance.now();
             const userTemp = (effectiveApi as any).temperature ?? apiConfig.temperature ?? 0.85;
             const userStream = (effectiveApi as any).stream ?? apiConfig.stream ?? false;
+            const correction = !instantChatRoute && !homePhoneContext && !mcdInheritMeta && payload.recallTrace?.outcome === 'success'
+                ? await replyStep(() => correctionGuide(char.id, payload.recallTrace?.injectedIds ?? []))
+                : { ids: [], text: '' };
+            const localActionGuides = [allowCharacterArrival ? CHARACTER_ARRIVAL_GUIDE : '', correction.text].filter(Boolean);
             const baseReqBody: any = {
                 model: effectiveApi.model,
-                messages: fullMessages,
+                messages: localActionGuides.length
+                    ? insertAmsg2TaskContextBlock(fullMessages, { role: 'system', content: localActionGuides.join('\n\n') }, payload.volatileTailIndex)
+                    : fullMessages,
                 temperature: userTemp,
                 max_tokens: dialogueMaxTokens(effectiveApi),
                 stream: userStream,
@@ -2166,7 +2179,10 @@ export const useChatAI = ({
             const rawAiContent = amsg2LeadIns.length
                 ? mergeToolRoundLeadIns(amsg2LeadIns, data.choices?.[0]?.message?.content || '')
                 : data.choices?.[0]?.message?.content || '';
-            const sarReply = parseSARModuleReply(rawAiContent, sarModulePlan);
+            const learnedAt = Date.now();
+            const proposedCorrection = parseCorrection(rawAiContent);
+            const arrival = parseCharacterArrival(proposedCorrection.text);
+            const sarReply = parseSARModuleReply(arrival.text, sarModulePlan);
             const latestUserMessage = findSARTurnUserMessage(currentMsgs);
             const sarModuleEvents = createSARModuleEventMeta(sarModulePlan);
             const userSurfaces = parseSARUserSurfaces(sarReply.userSurface,
@@ -2235,6 +2251,27 @@ export const useChatAI = ({
             // 最后一批正式消息已交给 setMessages；同一轮更新撤掉预览，不再逐条补弹。
             setStreamingBubbles([]);
             setStreamingThinking('');
+            if (proposedCorrection.draft) {
+                const draft = proposedCorrection.draft;
+                await requestMemoryCorrection(char.id, draft, correction.ids, learnedAt, replyRun.signal, latestUserMessage?.id)
+                    .catch(error => console.warn('[MemoryPalace] 纠错申请未保存', error));
+            }
+            if (allowCharacterArrival && arrival.requested && getProactiveUserActivity(char.id) <= arrivalUserActivity) {
+                try {
+                    const arrivalId = await saveCharacterArrival(char, userProfile, apiConfig, replyRun.signal);
+                    if (arrivalId != null) {
+                        setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
+                        if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
+                            void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 到访锁同步失败', error));
+                        }
+                    }
+                } catch (error) {
+                    if (!replyRun.signal.aborted) {
+                        console.warn('[DateApp] 主动到访未能保存', error);
+                        addToast('这次到访的开场未能保存', 'info');
+                    }
+                }
+            }
 
             // 到这里说明正文已成功落库。失败 / 中断不会经过；重掷是替换旧回合，不重复扣寿命。
             if (!skipEmotionInjection) {

@@ -1,6 +1,6 @@
 import { isOracleControl, saveOracleControl } from '../features/experience/oracle';
 import { armDateLeaveReminder, disarmDateLeaveReminder, startLocalDateLeaveTimer, isDateLeaveCloudReady } from '../utils/dateLeaveReminder';
-import {resolveBlobRefsInRequestBody} from '../utils/apiBlobRefs';
+import { requestDateReply } from '../utils/dateModel';
 import type {ExperienceMessage} from '../features/experience/media';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { useDateMessageHistory } from '../utils/useDateMessageHistory';
@@ -16,7 +16,6 @@ import { processNewMessagesWithAutoArchive } from '../utils/memoryPalace/autoArc
 import type { PipelineResult } from '../utils/memoryPalace/pipeline';
 import { incrementDigestRound, runCognitiveDigestion } from '../utils/memoryPalace';
 import { getRoomLabel } from '../utils/memoryPalace/types';
-import { safeResponseJson, extractContent } from '../utils/safeApi';
 import Modal from '../components/os/Modal';
 import TokenImg from '../components/os/TokenImg';
 import DateSession from '../components/date/DateSession';
@@ -36,7 +35,7 @@ import { isAmsg2EnabledForChar } from '../utils/amsg2Tasks';
 import { prepareInPersonScheduling, applyInPersonSchedules } from '../utils/inPersonScheduling';
 import { insertInPersonScheduleContext } from '../utils/inPersonPromptContext';
 import StoryTheater from '../components/date/story/StoryTheater';
-import { dateLaunch } from '../utils/dateLaunch';
+import { dateLaunch, type DateLaunchIntent } from '../utils/dateLaunch';
 import { getLocalDateKey } from '../utils/localDate';
 import { materializeVisionDescriptions } from '../utils/visionApi';
 import { shareOrDownloadFile } from '../utils/shareExport';
@@ -96,7 +95,25 @@ const DateApp: React.FC = () => {
     // 全局更新弹窗等入口可直接落到「剧情」。peek 让首次渲染就显示目标页，
     // subscribe 则覆盖 DateApp 已经打开的情况；应用后立即消费，绝不污染下次普通打开。
     useEffect(() => {
-        const applyLaunchIntent = (intent: { surface: 'companion' | 'story'; resume?: boolean }) => {
+        const applyLaunchIntent = (intent: DateLaunchIntent) => {
+            if (intent.arrival) {
+                dateLaunch.consume();
+                const { charId, encounterId, opening } = intent.arrival;
+                if (getAmsgActiveDateEncounterId(charId) !== encounterId) return;
+                const saved = suspendedSnapshotRef.current;
+                const sameSnapshot = saved?.charId === charId && saved.encounterId === encounterId;
+                setResumed(sameSnapshot ? saved : null);
+                if (sameSnapshot) takeSuspendedDate();
+                setActiveCharacterId(charId);
+                encounterIdRef.current = encounterId;
+                setCameFromChat(true);
+                setMeetSurface('companion');
+                setOpeningMode('invite');
+                setPeekStatus(opening);
+                setHasSavedOpening(true);
+                setMode('session');
+                return;
+            }
             if (intent.resume) {
                 const saved = suspendedSnapshotRef.current;
                 if (saved && getAmsgActiveDateEncounterId(saved.charId) === saved.encounterId) {
@@ -293,30 +310,8 @@ const DateApp: React.FC = () => {
     const formatTime = () => `${virtualTime.hours.toString().padStart(2, '0')}:${virtualTime.minutes.toString().padStart(2, '0')}`;
 
     // peek / send / reroll 共用的 LLM 调用（提示词构建统一在 utils/datePrompts.ts）
-    const callLLM = async (messages: ApiMessage[], temperature: number, speaker = char): Promise<string> => {
-        const dialogueApi = resolveDialogueApi(apiConfig, speaker);
-        const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey}` },
-            body: await resolveBlobRefsInRequestBody(JSON.stringify({
-                model: dialogueApi.model,
-                messages,
-                temperature,
-                // max_tokens 是 Claude 原生 API 的必填字段；缺了它，糯米机/Csy 等
-                // OpenAI→Claude 中转会被上游打回，再包成 502 / bad_response_status_code。
-                // 与私聊 (useChatAI.ts) 对齐，统一带 8000。
-                max_tokens: 8000,
-                stream: dialogueApi.stream ?? false,
-            })) as string
-        });
-        if (!response.ok) throw new Error(`API Error ${response.status}`);
-        const data = await safeResponseJson(response);
-        // 思考型渠道会把正文塞进 reasoning_content、content 留空——直接取 content
-        // 会拿到空串且不报错：感知页黑屏卡死（无按钮可退），会话里则落库空消息。
-        const content = extractContent(data);
-        if (!content) throw new Error('模型返回了空回复，请重试或检查渠道/模型设置');
-        return content;
-    };
+    const callLLM = (messages: ApiMessage[], temperature: number, speaker = char) =>
+        requestDateReply(apiConfig, messages, temperature, speaker);
 
     // 每次进入独立记次；模型上下文仍由共享管线决定。
     const handleCharClick = (c: CharacterProfile) => {

@@ -51,3 +51,18 @@ it('removes leaked source labels including fullwidth and Markdown-wrapped forms 
  }
  expect(parseCallAssistantMessage({content:'［通话］喂，听得到吗？'}).text).toBe('喂，听得到吗？');
 });
+
+describe('角色挂断动作', () => {
+  it('把明确的挂断和最后一句分开，也能处理标记在开头', () => {
+    for (const content of ['晚点找你。\n[[CALL_HANGUP]]', '[[CALL_HANGUP]]\n晚点找你。']) {
+      expect(parseCallAssistantMessage({ content })).toEqual({ text: '晚点找你。', hangup: true });
+    }
+  });
+
+  it('普通告别、引用、心声和隐藏思考都不会挂断', () => {
+    for (const content of ['拜拜。', '> [[CALL_HANGUP]]', '<think>[[CALL_HANGUP]]</think>\n晚点找你。', '`[[CALL_HANGUP]]`']) {
+      expect(parseCallAssistantMessage({ content }).hangup).toBeUndefined();
+    }
+    expect(parseCallAssistantMessage({ reasoning_content: '[[CALL_HANGUP]]\n晚点找你。' }).hangup).toBeUndefined();
+  });
+});

@@ -9,7 +9,7 @@ import { dateLaunch } from '../utils/dateLaunch';
 import { consumePhotoChoices } from '../utils/photoChoice';
 import { PROACTIVE_ACTIVITY_EVENT, getProactiveUserActivity, isProactiveUserReply } from '../utils/proactiveActivity';
 import { reconcileWorldbookMounts } from '../utils/worldbookScope';
-import { consumeIncomingCallInvites } from '../features/personal/calls/incoming';
+import { parseIncomingCallInvite, ringAfterReply } from '../features/personal/calls/incoming';
 import {SONGWRITING_UPDATED} from '../features/songwriting/model';
 import {streamMoments} from '../features/moments/backup';
 import {stripResponseStatus} from '../features/personal/responseStatus/protocol';
@@ -2732,7 +2732,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // Proactive 1.0 is an online chat reply: use the same heart parser
               // before chunking or HTML rendering, never expose raw <心声> tags.
               const proactiveHeart = extractInnerVoice(aiContent);
-              aiContent = await consumeIncomingCallInvites(proactiveHeart.text, charId);
+              const incomingInvite = parseIncomingCallInvite(proactiveHeart.text);
+              aiContent = incomingInvite.text;
 
               let lastProactiveAssistantId: number | undefined;
               const saveProactiveMessage: typeof DB.saveMessage = async msg => {
@@ -2934,6 +2935,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   window.dispatchEvent(new CustomEvent('proactive-message-sent', {
                       detail: { charId, charName: char.name, body: preview }
                   }));
+                  const mode = incomingInvite.mode;
+                  if (mode && lastProactiveAssistantId != null) {
+                      void ringAfterReply(charId, mode, baseTimestamp, lastProactiveAssistantId);
+                  }
               } else if (hintMsgId != null) {
                   await DB.deleteMessage(hintMsgId).catch(() => {});
               }

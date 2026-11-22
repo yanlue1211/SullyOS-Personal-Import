@@ -118,11 +118,13 @@ export interface RecallTrace {
     /** @deprecated context-m1.4 前的旧 Trace 字段。 */
     recallRouter?: RecallRouterTrace;
     outcome?: RecallOutcome;
+    injectedIds?: string[];
     retrievalReason?: RecallRetrievalTelemetry['reason'];
     failureReason?: RecallFailureReason;
 }
 
 export interface RecallRetrievalTelemetry {
+    injectedIds?: string[];
     outcome: 'success' | 'empty' | 'error';
     reason?: 'no_effective_query' | 'no_results' | 'formatted_empty' | 'exception';
     explicitEntity?: {

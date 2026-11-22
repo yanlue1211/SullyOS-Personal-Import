@@ -6,6 +6,41 @@ const runs = new Set<ReplyRun>();
 type Display = { ids: Set<number>; previews: string[] };
 const displays = new Map<string, Display>();
 const stoppedInMemory = new Set<string>();
+const mountedDisplays = new Map<string, Set<symbol>>();
+const displayWaiters = new Map<string, Set<() => void>>();
+
+export function mountReplyDisplay(charId: string): () => void {
+    const id = Symbol(charId);
+    const mounted = mountedDisplays.get(charId) ?? new Set<symbol>();
+    mounted.add(id);
+    mountedDisplays.set(charId, mounted);
+    return () => {
+        mounted.delete(id);
+        if (!mounted.size) {
+            mountedDisplays.delete(charId);
+            displayWaiters.get(charId)?.forEach(notify => notify());
+        }
+    };
+}
+
+export function waitForReplyDisplay(charId: string, messageId: number): Promise<boolean> {
+    const ready = () => !mountedDisplays.has(charId) || displays.get(charId)?.ids.has(messageId) === true;
+    if (ready()) return Promise.resolve(true);
+    return new Promise(resolve => {
+        const listeners = displayWaiters.get(charId) ?? new Set<() => void>();
+        const finish = (displayed: boolean) => {
+            clearTimeout(timeout);
+            listeners.delete(notify);
+            if (!listeners.size) displayWaiters.delete(charId);
+            resolve(displayed);
+        };
+        const notify = () => { if (ready()) finish(true); };
+        const timeout = setTimeout(() => finish(false), 15_000);
+        listeners.add(notify);
+        displayWaiters.set(charId, listeners);
+    });
+}
+
 
 export const replyAbortError = () => new DOMException('Reply stopped', 'AbortError');
 export const isReplyAbort = (error: unknown): boolean => (error as any)?.name === 'AbortError';
@@ -38,6 +73,7 @@ export function markReplyStopped(uuid: string): void {
 /** Called after React commits the chat view, rather than when a DB write finishes. */
 export function publishReplyDisplay(charId: string, ids: number[], previews: string[]): void {
     displays.set(charId, { ids: new Set([...(displays.get(charId)?.ids ?? []), ...ids]), previews: [...previews] });
+    displayWaiters.get(charId)?.forEach(notify => notify());
 }
 
 export function stopReplyRuns(charId: string): void {

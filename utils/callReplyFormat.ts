@@ -3,6 +3,7 @@ import { extractAvatarPerformanceTimeline, type AvatarPerformanceCue, type Avata
 
 export interface ParsedCallReply {
   text: string;
+  hangup?: boolean;
   innerVoice?: InnerVoice;
   thinkingChain?: string;
   /** 第一条演出指令（立即生效）。 */
@@ -59,10 +60,13 @@ export const parseCallAssistantMessage = (message: any, keepThinking = false): P
   cleaned = cleaned.replace(/<\/?(?:think|thinking|thought)\b[^>]*>/gi, '');
 
   const heart = extractInnerVoice(cleaned);
-  const { text, cues } = extractAvatarPerformanceTimeline(heart.text);
+  const unquoted = heart.text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|^[ \t]*>[^\n]*/gm, '');
+  const hangup = !!directContent && /^[ \t]*\[\[CALL_HANGUP\]\][ \t]*$/im.test(unquoted);
+  const { text, cues } = extractAvatarPerformanceTimeline(heart.text.replace(/\[\[CALL_HANGUP\]\]/gi, ''));
   const uniqueChains = [...new Set([nativeChain, ...inlineChains].map(item => item.trim()).filter(Boolean))];
   return {
     text:stripCallSourceLabels(text),
+    ...(hangup ? { hangup: true } : {}),
     ...(heart.innerVoice ? { innerVoice: heart.innerVoice } : {}),
     ...(keepThinking && uniqueChains.length ? { thinkingChain: uniqueChains.join('\n\n') } : {}),
     ...(cues.length ? { performance: cues[0].direction, performanceCues: cues } : {}),

@@ -1,3 +1,4 @@
+import { waitForReplyDisplay } from '../../../utils/chatReplyCancellation';
 import type { CharacterProfile } from '../../../types';
 import { DB } from '../../../utils/db';
 export type IncomingCallMode = 'voice' | 'video';
@@ -53,11 +54,37 @@ export function queueIncomingCallLaunch(call:IncomingCall) { localStorage.setIte
 export function takeIncomingCallLaunch():IncomingCall|null {
   try{const raw=localStorage.getItem(LAUNCH_KEY);localStorage.removeItem(LAUNCH_KEY);const v=raw?JSON.parse(raw):null;return v&&Date.now()-v.createdAt<90_000&&['voice','video'].includes(v.mode)?v:null;}catch{return null;}
 }
-export async function consumeIncomingCallInvites(text:string,charId:string,sourceTime?:number):Promise<string> {
+export function parseIncomingCallInvite(text: string): { text: string; mode?: IncomingCallMode } {
   // Ignore quoted/hidden thinking and private heart content: only top-level final actions execute.
   const hidden=/<(think|thinking|thought|心声)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)|```[\s\S]*?```|`[^`\n]*`|^>[^\n]*/gim;
   const visible=text.replace(hidden,'');
-  const matches=[...visible.matchAll(/\[\[CALL_INVITE\s*:\s*(voice|video)\s*\]\]/gi)];
-  if(matches.length)await requestIncomingCall(charId,matches[0][1].toLowerCase() as IncomingCallMode,sourceTime);
-  return text.replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi,'').trim();
+  const match = visible.match(/\[\[CALL_INVITE\s*:\s*(voice|video)\s*\]\]/i);
+  return {
+    text: text.replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, '').trim(),
+    mode: match?.[1].toLowerCase() as IncomingCallMode | undefined,
+  };
+}
+
+/** Allow the message list to paint before presenting the full-screen call UI. */
+export function afterReplyPaint(action: () => void) {
+  if (typeof requestAnimationFrame === 'function' && typeof document !== 'undefined' && !document.hidden) {
+    requestAnimationFrame(() => requestAnimationFrame(action));
+  } else {
+    setTimeout(action, 0);
+  }
+}
+
+export async function ringAfterReply(
+  charId: string, mode: IncomingCallMode, sourceTime: number, messageId: number, signal?: AbortSignal,
+): Promise<void> {
+  if (!await waitForReplyDisplay(charId, messageId) || signal?.aborted) return;
+  afterReplyPaint(() => {
+    if (!signal?.aborted) void requestIncomingCall(charId, mode, sourceTime);
+  });
+}
+
+export async function consumeIncomingCallInvites(text: string, charId: string, sourceTime?: number): Promise<string> {
+  const invite = parseIncomingCallInvite(text);
+  if (invite.mode) await requestIncomingCall(charId, invite.mode, sourceTime);
+  return invite.text;
 }
