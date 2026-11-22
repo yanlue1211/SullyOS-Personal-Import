@@ -60,6 +60,7 @@ interface ChatInputAreaProps {
     actionsContent?: React.ReactNode;
     onPanelAction: (type: string, payload?: any) => void;
     onImageSelect: (file: File) => void;
+    onVideoSelect?: (file: File) => void;
     isSummarizing: boolean;
     // Categories Support
     categories?: EmojiCategory[];
@@ -106,7 +107,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     customThemes = [], onUpdateTheme = () => {}, onRemoveTheme = () => {}, activeThemeId = '',
     actionsContent,
     previewActionsPage=0,
-    onPanelAction, onImageSelect, isSummarizing,
+    onPanelAction, onImageSelect, onVideoSelect, isSummarizing,
     categories = [], activeCategory = 'default',
     onReroll, canReroll,
     isProactiveActive,
@@ -262,12 +263,12 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         }
     };
 
-    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>, type: 'chat' | 'bg') => {
+    const handleMediaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (e.target) e.target.value = '';
-        if (file) {
-            onImageSelect(file);
-        }
+        if (!file) return;
+        if (file.type.startsWith('video/')) onVideoSelect?.(file);
+        else onImageSelect(file);
     };
 
     // --- Unified Touch/Long-Press Logic ---
@@ -563,7 +564,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     const mediaTile = (key: string, label: string, icon: React.ReactNode) => <button key={key} onClick={() => onPanelAction(key)} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}><span className={`w-14 h-14 rounded-2xl grid place-items-center border shadow-sm ${isDiscordStyle ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>{icon}</span><span className="text-xs font-bold">{label}</span></button>;
     const firstPageOrder = ['voice-input', 'virtual-media', 'image', 'transfer', 'poke', 'reroll', 'meetup', 'settings'];
     const actionTiles = [
-        mediaTile('video','视频',<Images className="w-6 h-6"/>),
         mediaTile('oracle','我谕',<Sparkle className="w-6 h-6"/>),
         mediaTile('archived-cleanup','清理旧缓存',<Trash className="w-6 h-6"/>),
         ...(personalMediaEnabled ? [mediaTile('voice-input', '语音', <Microphone className="w-6 h-6" />), mediaTile('virtual-media', '图片／视频', <Images className="w-6 h-6" />), mediaTile('emotion', '情绪', <Sparkle className="w-6 h-6" />)] : []),
@@ -767,7 +767,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         )}
         {exportEmojis && <EmojiExportDialog emojis={exportEmojis} onClose={() => setExportEmojis(null)} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
-        <input type="file" ref={chatImageInputRef} className="hidden" accept="image/*" onChange={(e) => handleImageChange(e, 'chat')} />
+        <input type="file" ref={chatImageInputRef} className="hidden" accept={onVideoSelect ? "image/*,video/*" : "image/*"} onChange={handleMediaChange} />
         {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (
