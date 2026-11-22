@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolveChatTheme, scopeBubbleThemeCss } from './theme';
+import { resolveChatTheme, resolveGroupAvatarMode, scopeBubbleThemeCss } from './theme';
 import { ChatTheme } from '../../types';
 
 const presets: Record<string, ChatTheme> = {
@@ -51,5 +51,19 @@ describe('scopeBubbleThemeCss', () => {
     it('空 CSS 不产生样式', () => {
         expect(scopeBubbleThemeCss('', '.group-theme-a')).toBe('');
         expect(scopeBubbleThemeCss(undefined, '.group-theme-a')).toBe('');
+    });
+});
+
+
+describe('群头像显示方式：独立设置/继承', () => {
+    it('旧群和“跟随通用”保留原全局模式', () => {
+        expect(resolveGroupAvatarMode(undefined, 'every_message')).toBe('every_message');
+        expect(resolveGroupAvatarMode(undefined, 'grouped')).toBe('grouped');
+        expect(resolveGroupAvatarMode(undefined, undefined)).toBe('grouped');
+    });
+    it('群设置独立于全局模式，可随时覆盖或恢复跟随', () => {
+        expect(resolveGroupAvatarMode('every_message', 'grouped')).toBe('every_message');
+        expect(resolveGroupAvatarMode('grouped', 'every_message')).toBe('grouped');
+        expect(resolveGroupAvatarMode(undefined, 'every_message')).toBe('every_message');
     });
 });

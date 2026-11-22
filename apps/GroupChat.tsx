@@ -21,7 +21,7 @@ import { deleteGroupMemoriesByGroupId } from '../utils/memoryPalace/groupPipelin
 import { processImage } from '../utils/file';
 import { stickerNameFromUrl } from '../utils/messageFormat';
 import { PRESET_THEMES } from '../components/chat/ChatConstants';
-import { resolveChatTheme, scopeBubbleThemeCss } from '../utils/groupChat/theme';
+import { resolveChatTheme, resolveGroupAvatarMode, scopeBubbleThemeCss } from '../utils/groupChat/theme';
 import { resolveBubbleCornerRadii, shouldHideBubbleTail } from '../utils/bubbleAppearance';
 import { computeTimeSegmentStarts, formatChatTimeDivider, formatChatTimestamp } from '../utils/chatMessageGrouping';
 import { buildChatFineTuneCss } from '../utils/chatFineTuneCss';
@@ -620,6 +620,7 @@ const GroupChat: React.FC = () => {
     const [tempMemberTimelineCap, setTempMemberTimelineCap] = useState<number>(DEFAULT_MEMBER_TIMELINE_CAP);
     const [tempReplyMode, setTempReplyMode] = useState<'director' | 'roundRobin'>('director');
     const [tempMemberBubbleIndependent, setTempMemberBubbleIndependent] = useState(false);
+    const [tempAvatarMode, setTempAvatarMode] = useState<'inherit' | 'grouped' | 'every_message'>('inherit');
     const [tempUserBubbleThemeId, setTempUserBubbleThemeId] = useState<string>('');
     const [selectedMembers, setSelectedMembers] = useState<Set<string>>(new Set());
     const [memberGroupId, setMemberGroupId] = useState(GROUP_FILTER_ALL); // 建群选成员的分组筛选
@@ -864,6 +865,7 @@ const GroupChat: React.FC = () => {
             memberTimelineCap: tempMemberTimelineCap,
             replyMode: tempReplyMode,
             memberBubbleIndependent: tempMemberBubbleIndependent,
+            chatAvatarMode: tempAvatarMode === 'inherit' ? undefined : tempAvatarMode,
             // 空串 = 默认紫，存 undefined 保持向后兼容语义
             userBubbleThemeId: tempUserBubbleThemeId || undefined,
         };
@@ -1176,6 +1178,7 @@ const GroupChat: React.FC = () => {
         setTempMemberTimelineCap(activeGroup?.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP);
         setTempReplyMode(activeGroup?.replyMode ?? 'director');
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
+        setTempAvatarMode(activeGroup?.chatAvatarMode ?? 'inherit');
         setTempUserBubbleThemeId(activeGroup?.userBubbleThemeId ?? '');
         if (activeGroup) void loadTopicBoxStats(activeGroup);
         setModalType('settings');
@@ -1967,7 +1970,7 @@ ${memberTimeline || '(暂无互动记录)'}
                             isLastInGroup={isLastInGroup}
                             avatarShape={osTheme.chatAvatarShape}
                             avatarSize={osTheme.chatAvatarSize}
-                            avatarMode={osTheme.chatAvatarMode}
+                            avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
                             bubbleVariant={osTheme.chatBubbleStyle}
                             messageSpacing={osTheme.chatMessageSpacing}
                             showTimestamp={osTheme.chatShowTimestamp}
@@ -2167,6 +2170,27 @@ ${memberTimeline || '(暂无互动记录)'}
                             >
                                 <div className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-all ${tempMemberBubbleIndependent ? 'left-[22px]' : 'left-0.5'}`} />
                             </div>
+                        </div>
+                        <div className="mb-4">
+                            <div className="text-xs font-bold text-slate-700 mb-2">头像显示方式（仅本群）</div>
+                            <div className="grid grid-cols-3 gap-1.5">
+                                {([
+                                    { value: 'inherit', label: '跟随通用' },
+                                    { value: 'every_message', label: '每条都有' },
+                                    { value: 'grouped', label: '连续合并' },
+                                ] as const).map(option => (
+                                    <button
+                                        key={option.value}
+                                        type="button"
+                                        aria-pressed={tempAvatarMode === option.value}
+                                        onClick={() => setTempAvatarMode(option.value)}
+                                        className={`rounded-xl border px-1 py-2.5 text-[11px] font-bold transition-colors ${tempAvatarMode === option.value ? 'border-violet-500 bg-violet-50 text-violet-700' : 'border-slate-200 bg-white text-slate-500'}`}
+                                    >
+                                        {option.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <p className="text-[10px] text-slate-400 mt-1.5">每条都有＝每个气泡都显示头像；连续合并＝同一人连续发言只显示一次。跟随通用则不影响旧设置。</p>
                         </div>
                         <div className="text-xs font-bold text-slate-700 mb-2">我的气泡</div>
                         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
