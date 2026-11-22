@@ -1,3 +1,4 @@
+import { LIFE_STATUS_EVENT, parseLifeStatus } from '../utils/characterLifeStatus';
 import type { BackupZipReader } from '../utils/backupZipReader';
 import { decorationSelection } from '../utils/decorationPriority';
 import { resolveThinkingChainSettings } from '../utils/thinkingChainPrompt';
@@ -2352,6 +2353,15 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const char = charactersRef.current.find(c => c.id === charId);
           if (char) syncCommittedAmsgUserTurn({char,userProfile:userProfileRef.current,groups:groupsRef.current,realtimeConfig:realtimeConfigRef.current},getProactiveUserActivity(charId));
       };
+      const syncLifeStatus = (event: Event) => {
+          const detail = (event as CustomEvent).detail;
+          if (detail?.fromCloud) return;
+          const status = parseLifeStatus(detail?.status);
+          const char = charactersRef.current.find(candidate => candidate.id === detail?.charId);
+          if (char && status) void ActiveMsgClient.syncCharacterLifeStatus(char, status)
+              .catch(error => console.warn('[生活状态] 云端暂未更新', error));
+      };
+      window.addEventListener(LIFE_STATUS_EVENT, syncLifeStatus);
       window.addEventListener(PROACTIVE_ACTIVITY_EVENT, committedUserTurnHandler);
       window.addEventListener(HOME_SECRETS_UPDATED, secretSyncHandler);
       window.addEventListener('friend-feed-history-updated', secretSyncHandler);
@@ -2368,6 +2378,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           window.removeEventListener('active-msg-backfill-stale', backfillStaleHandler);
           window.removeEventListener('active-msg-progress', progressHandler);
           window.removeEventListener('active-msg-open', openHandler);
+          window.removeEventListener(LIFE_STATUS_EVENT, syncLifeStatus);
           window.removeEventListener(PROACTIVE_ACTIVITY_EVENT, committedUserTurnHandler);
           window.removeEventListener(HOME_SECRETS_UPDATED, secretSyncHandler);
           window.removeEventListener('friend-feed-history-updated', secretSyncHandler);

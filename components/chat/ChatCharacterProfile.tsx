@@ -91,6 +91,7 @@ export default function ChatCharacterProfile({ character, schedule, initialTab =
     }, [preview]);
     useEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [tab]);
 
+
     return <dialog ref={dialog} open={preview || undefined} data-section={tab} className="chat-profile-dialog" aria-label={`${character.name}的角色名片`}
         onCancel={event => { event.preventDefault(); handleLocalBack(); }}
         onClick={event => { if (event.target === event.currentTarget) onClose(); }}>

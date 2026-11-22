@@ -1,3 +1,4 @@
+import { takeLifeStatus } from './characterLifeStatus';
 import { consumePhotoChoices } from './photoChoice';
 import { resolveEmojiForSend } from './emojiNameResolver';
 import { consumeIncomingCallInvites } from '../features/personal/calls/incoming';
@@ -563,6 +564,7 @@ export interface PostProcessCtx {
      * 在线送达 vs 离线补收的判定见 activeMsgRuntime.resolveInboxPersistTimestamp。
      */
     messageTimestamp?: number;
+    lifeStatusOccurredAt?: number;
     /** SAR 模块的纯展示层。canonical 正文仍走 rawAiContent 的完整后处理与落库。 */
     sarModuleSurface?: SARModuleSurfaceMeta;
 }
@@ -629,6 +631,14 @@ export async function applyAssistantPostProcessing(
                 },
             }));
         } finally { hooks.setSearchStatus?.(''); }
+    }
+    const lifeStatus = takeLifeStatus(rawAiContent);
+    rawAiContent = lifeStatus.body;
+    if (lifeStatus.text) {
+        const occurredAt = ctx.lifeStatusOccurredAt || spokenAt || Date.now();
+        await replyStep(() => DB.saveCharacterLifeStatus(char.id, {
+            text: lifeStatus.text, occurredAt, updatedAt: Math.max(Date.now(), occurredAt), source: 'chat',
+        }));
     }
     const responseStatusAllowed=ctx.isProactive!==true&&!(mcdInheritMeta?.source==='active_msg_2'&&isProactiveStatusDelivery(mcdInheritMeta.activeMsg2||{}));
     if(!responseStatusAllowed)rawAiContent=proactiveResponseText(rawAiContent);

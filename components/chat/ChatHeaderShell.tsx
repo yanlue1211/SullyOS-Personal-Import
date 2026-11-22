@@ -45,6 +45,7 @@ interface ChatHeaderShellProps {
     onDeleteBuff?: (buffId: string) => void;
     /** 隐藏顶栏情绪 buff 栏（Appearance 里的「显示情绪栏」开关）。 */
     hideBuffs?: boolean;
+    lifeStatusText?: string;
     headerStyle?: 'default' | 'minimal' | 'gradient' | 'wechat' | 'telegram' | 'discord' | 'pixel';
     avatarShape?: 'circle' | 'rounded' | 'square';
     headerAlign?: 'left' | 'center';
@@ -90,6 +91,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     triggerIcon = 'lightning',
     hideTrigger = false,
     hideBuffs = false,
+    lifeStatusText,
     headerStyle = 'default',
     avatarShape = 'circle',
     headerAlign = 'left',
@@ -189,7 +191,9 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
             }
 
             const hiddenChipWidth = buffs.length > candidateCount ? 30 : 0;
-            const totalWidth = widths.reduce((sum, width) => sum + width, 0)
+            const lifeChip = previewNode?.querySelector<HTMLElement>('.sully-chat-life-status');
+            const lifeWidth = lifeChip ? lifeChip.offsetWidth + CHIP_GAP_PX : 0;
+            const totalWidth = lifeWidth + widths.reduce((sum, width) => sum + width, 0)
                 + CHIP_GAP_PX * Math.max(0, widths.length - 1)
                 + hiddenChipWidth
                 + (hiddenChipWidth > 0 ? CHIP_GAP_PX : 0);
@@ -211,7 +215,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
             resizeObserver?.disconnect();
             window.removeEventListener('resize', updateCollapsedCount);
         };
-    }, [activeCharacter.id, buffs.length]);
+    }, [activeCharacter.id, buffs.length, lifeStatusText]);
 
     const isDarkHeader = headerStyle === 'discord';
     const isPixelHeader = headerStyle === 'pixel';
@@ -290,13 +294,17 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
         : <Lightning className="w-5 h-5" weight="bold" />;
 
     const renderBuffRow = (centered: boolean) => {
-        if (buffs.length === 0) return null;
+        if (!lifeStatusText && buffs.length === 0) return null;
         return (
             <div className={`sully-chat-buffs relative w-full min-w-0 max-w-full ${centered ? 'flex justify-center' : ''}`}>
                 <div
                     ref={buffPreviewRef}
                     className={`flex w-full min-w-0 max-w-full items-center gap-0.5 overflow-x-auto whitespace-nowrap pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${centered ? 'justify-center' : ''}`}
                 >
+                    {lifeStatusText && <span aria-label={`当前状态：${lifeStatusText}`} title={lifeStatusText}
+                        className="sully-chat-life-status shrink-0 max-w-[8rem] truncate rounded-[10px] border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-[3px] text-[9px] font-bold leading-none text-emerald-700 dark:text-emerald-200">
+                        {lifeStatusText}
+                    </span>}
                     {visibleBuffs.map((buff) => (
                         <button
                             key={buff.id}
@@ -372,7 +380,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
             <div className="sully-chat-status flex items-center justify-center gap-2 flex-wrap">
                 {onlineStatusNode}
             </div>
-            {buffs.length > 0 && (
+            {(lifeStatusText || buffs.length > 0) && (
                 <div className="mt-1 min-h-[18px] w-full">
                     {renderBuffRow(true)}
                 </div>
@@ -398,7 +406,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                         </div>
                     )}
                 </div>
-                {buffs.length > 0 && (
+                {(lifeStatusText || buffs.length > 0) && (
                     <div className="mt-1 w-full">
                         {renderBuffRow(false)}
                     </div>

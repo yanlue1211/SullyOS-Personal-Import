@@ -38,3 +38,13 @@ describe('chat header online appearance', () => {
         expect(container.textContent).not.toContain('Online');
     });
 });
+
+it.each(aligns)('puts the life status before emotion chips with %s alignment', headerAlign => {
+    const activeCharacter = { id: 'qa', name: '角色', avatar: '',
+        activeBuffs: [{ id: 'happy', label: '开心', intensity: 1 }] } as Props['activeCharacter'];
+    render({ activeCharacter, headerAlign, lifeStatusText: '正在录制' });
+    const row = container.querySelector('.sully-chat-buffs')!;
+    expect(row.querySelector('.sully-chat-life-status')?.nextElementSibling?.textContent).toBe('开心');
+    render({ activeCharacter, headerAlign, lifeStatusText: '正在录制', hideBuffs: true });
+    expect(container.querySelector('.sully-chat-buffs')?.textContent).toBe('正在录制');
+});

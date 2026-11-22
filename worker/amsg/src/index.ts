@@ -1,3 +1,5 @@
+import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
+import { buildLifeStatusContext, LIFE_STATUS_KEY, newestLifeStatus, takeLifeStatus, type CharacterLifeStatus } from '../../../utils/characterLifeStatus';
 import { buildRescueReport, handleRescueRequest, isRescueActive, matchRescueRoute, observeRescueQuietly, type RescueDeps } from './rescue';
 import {AMSG_USER_TURN_KEY,readAmsgUserTurnAt} from '../../../utils/amsgUserTurn';
 import { buildAmsgInPersonContext, resolveAmsgDateExitEncounter } from '../../../utils/amsgInPersonContext';
@@ -441,6 +443,7 @@ interface FireStash {
   thinkingChainEnabled?: boolean;
   actionResultCommitted?: boolean;
   /** 线下预约：仅这一场见面成功发出线上正文，才允许解除锁。 */
+  lifeStatus?: CharacterLifeStatus;
   dateExitEncounterId?: string | null;
   /** 避免模型只执行工具/保存卡片但不发聊天正文时错误结束见面。 */
   dateExitHadVisibleMessage?: boolean;
@@ -1174,6 +1177,9 @@ export const amsgFireSettled = async (
      * 也补收得到——所以这种「失败」对用户来说就是发出去了，只是晚点到。
      */
     outboxed?: unknown;
+    metadata?: Record<string, unknown> | null;
+    readState?: FireCtx['readState'];
+    emitResult?: EmitResult;
     scratch: Record<string, unknown>;
     writeState: WriteState;
   },
@@ -1181,7 +1187,26 @@ export const amsgFireSettled = async (
   if (await settlePetCloud(info)) return;
   if (await settleReproduction(info)) return;
   const stash = getFireStash(info.scratch);
-  if (!stash) return;   // onBeforeFire 没走到挂 stash 那步（比如取 fire_pack 就失败了）
+  if (!stash) {
+    // 固定文案由上游直接投递，从不经过生成 hooks。只有可靠入箱或推送成功才能解锁。
+    const meta = info.metadata;
+    if (meta?.amsgMode === 'fixed' && typeof meta.charId === 'string'
+      && typeof meta.amsgDateExitEncounterId === 'string'
+      && info.status !== 'cancelled' && (info.outboxed === true || (info.sentCount ?? 0) > 0)
+      && info.readState) {
+      const namespace = amsgStateNamespace(meta.charId);
+      const rows = await info.readState(namespace, { key: AMSG_LIMITS_KEY });
+      const current = parseAmsgLimitsRecord(rows.find(row => row.key === AMSG_LIMITS_KEY)?.value);
+      if (current?.awaySceneLock === 'date' && current.awayDateEncounterId === meta.amsgDateExitEncounterId) {
+        await info.writeState(namespace, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
+          ...current, awaySceneLock: null, awayDateEncounterId: null, awayDateEndedAt: Date.now(),
+        }) }]);
+        await info.emitResult?.({ resultKind: 'scheduled-meeting-ended', charId: meta.charId,
+          encounterId: meta.amsgDateExitEncounterId, endedAt: Date.now(), notification: { show: false } });
+      }
+    }
+    return;
+  }
 
   // 内容已经落定（见 info.outboxed）：之后的重试只补推送，而且补推那一跳不会再调任何
   // hook——这是记账的最后机会，按「全部发出去了」记，别等一个不会来的回执。
@@ -1206,6 +1231,20 @@ export const amsgFireSettled = async (
       }
     } catch (error) {
       console.warn('[amsg:date-exit] 自主线上消息已发出，但云端结束见面状态失败', error);
+    }
+  }
+
+  if (!cancelled && stash.lifeStatus && (delivered || info.status === 'skipped')) {
+    try {
+      await info.writeState(amsgStateNamespace(stash.charId), [{
+        key: LIFE_STATUS_KEY, value: JSON.stringify(stash.lifeStatus), updatedAt: stash.lifeStatus.occurredAt,
+      }]);
+      await info.emitResult?.({
+        v: 1, resultKind: LIFE_STATUS_KEY, charId: stash.charId, state: stash.lifeStatus,
+        notification: { show: false },
+      });
+    } catch (error) {
+      console.warn('[amsg:life-status] 状态结果同步失败', error);
     }
   }
 
@@ -1340,6 +1379,15 @@ export const amsgFireSettled = async (
   if (stateWrites.length > 0) {
     try {
       await info.writeState(amsgStateNamespace(stash.charId), stateWrites);
+      if (stateWrites.some(row => row.key === AMSG_LIMITS_KEY) && stash.dateExitEncounterId) {
+        try {
+          await info.emitResult?.({ resultKind: 'scheduled-meeting-ended', charId: stash.charId,
+            encounterId: stash.dateExitEncounterId, endedAt: Date.now(), notification: { show: false } });
+        } catch (error) {
+          console.warn('[amsg:date-exit] 独立见面回执未送达，保留正文回执', error);
+        }
+      }
+
     } catch (error) {
       console.warn('[amsg:self-log] 写入失败（这次照常发送，但下一次到点角色不会知道说过这句，每日计数也少记一次）', error);
     }
@@ -2121,6 +2169,9 @@ export const amsgHooks = {
     // 用户给这个角色定的「频率与额度」（客户端同步上来的那份，见 amsgLimits）。没有或读不出来
     // 就按默认值——默认值本身就是偏严的那一侧，丢了记录不会把闸打开。
     const limitsRecord = parseAmsgLimitsRecord(charRows.find((r) => r.key === AMSG_LIMITS_KEY)?.value);
+    let cloudLifeStatus: unknown;
+    try { cloudLifeStatus = JSON.parse(charRows.find(r => r.key === LIFE_STATUS_KEY)?.value ?? 'null'); }
+    catch { /* Ignore an invalid stored observation. */ }
     const recordLimits = resolveAmsgLimits(limitsRecord);
     // 角色自己排的「到点必发」，用户没放开时按普通的处理：碰上用户正在聊天就让路。
     // 放开之前排下的那些也一样，不用等角色重排。
@@ -2645,7 +2696,7 @@ export const amsgHooks = {
       firePack: pack,
       writeState: ctx.writeState,
       readState: ctx.readState,
-      dateExitEncounterId: !instant && !away && !dateLeave && (policy === 'expire' || typeof taskMeta.amsgDateExitEncounterId === 'string')
+      dateExitEncounterId: !instant && !away && !dateLeave && typeof taskMeta.amsgDateExitEncounterId === 'string'
         ? resolveAmsgDateExitEncounter(limitsRecord?.awaySceneLock, limitsRecord?.awayDateEncounterId,
           taskMeta.amsgDateExitEncounterId) : null,
       session: createFireSessionState(),
@@ -2906,6 +2957,7 @@ export const amsgHooks = {
       // 到点的自动续排、禁发零LLM均已在 onBeforeFire 完成；这里绝不额外调用模型。
       mustSpeak: dateLeave,
     }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext
+      + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : '')
       // 放在动态尾段，同时适用于旧版 fire_pack；不更改稳定前缀、不多调一次模型。
       + (!away && !dateLeave && policy === 'expire' ? '\n\n' + buildAmsgInPersonContext(
         (limitsRecord?.awaySceneLock !== undefined ? limitsRecord.awaySceneLock : pack.awaySceneLock) === 'date',
@@ -2930,7 +2982,8 @@ export const amsgHooks = {
       return handler.llmOutput({ ctx, state: kindFire.state });
     }
 
-    const content = stripReasoningTags(ctx.llmOutputText || '').trim();
+    const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ''));
+    const content = lifeStatus.body.trim();
 
     // 任务身份直接从 ctx 上读（sessionId 是给日志和去重用的不透明串，不拿它切）。
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
@@ -3033,6 +3086,13 @@ export const amsgHooks = {
     ctx.iteration,
     stash.maxToolIterations);
 
+    if (decision.decision !== 'tool-request' && lifeStatus.text) {
+      const occurredAt = Date.now();
+      stash.lifeStatus = {
+        text: lifeStatus.text, occurredAt, updatedAt: occurredAt,
+        source: stash.instant ? 'chat' : stash.away ? 'away' : 'scheduled',
+      };
+    }
     if (decision.decision === 'tool-request') {
       console.log('[amsg:agentic]', {
         type: 'tool_request',
@@ -3213,7 +3273,7 @@ export const amsgHooks = {
       // scratch 上，等 onAfterSend 按真正送出去的段数落盘。
       stash.selfLogTexts = decision.pushPayloads.map(
         (p) => (typeof p.message === 'string' ? p.message : ''));
-      stash.dateExitHadVisibleMessage = stash.selfLogTexts.some((message) => message.trim().length > 0);
+      stash.dateExitHadVisibleMessage = stash.selfLogTexts.some(message => !extractResponseStatus(message) && !!stripResponseStatus(message).trim());
 
       // 角色这次给自己排的任务，随最后一条 push 带回客户端认领——不然它们只活在 D1 里，
       // 面板看不到、用户也没法取消。任务本身照常触发，客户端上线补进清单即可。

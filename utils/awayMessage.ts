@@ -1,3 +1,4 @@
+import { takeLifeStatus } from './characterLifeStatus';
 /**
  * 离开后消息 B 方案：用户没有重新开口时，每经过 X 分钟给 Char 一次机会。
  * 云端由 Worker 幂等排下下一条；跳过时不调 LLM、不追补；本地仅处理当前有效节拍。
@@ -467,7 +468,8 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
     method: 'POST', headers,
     body: JSON.stringify({ model: api.model, messages: payload.fullMessages, temperature: api.temperature ?? 0.85, stream: false }),
   }, 2, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
-  const generatedText = extractContent(data).trim();
+  const lifeStatus = takeLifeStatus(extractContent(data));
+  const generatedText = lifeStatus.body.trim();
   const decidedSilent = generatedText === AMSG_SILENT_MARK;
   const segments = decidedSilent ? [] : splitAwaySegments(generatedText, slots.length);
   // 空正文 / 解析失败不是角色主动选择静默，不能把它记成已处理节拍。
@@ -484,6 +486,9 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
 
   // 明确选择静默也消费这一节拍，防止用户多次切回前台重复烧 API。
   // 下一节拍仍可重新判断；用户新消息/结束见面改变 anchor 也能重新开始。
+  if (lifeStatus.text) await DB.saveCharacterLifeStatus(char.id, {
+    text: lifeStatus.text, occurredAt: now, updatedAt: Date.now(), source: 'away',
+  });
   if (decidedSilent) {
     markLocalAwayTickChecked(char.id, awayAnchor, tick);
     return;

@@ -3021,7 +3021,7 @@ var init_amsgFirePack = __esm({
       "2. \u4F60\u4EEC\u6B63\u804A\u7740\u522B\u7684\uFF0C\u8FD9\u6761\u63D2\u8FDB\u6765\u660E\u663E\u4F1A\u6253\u65AD\u6B63\u5728\u8BF4\u7684\u4E8B\uFF0C\u800C\u4E14\u665A\u70B9\u518D\u8BF4\u4E5F\u4E0D\u803D\u8BEF\u3002",
       "\u6B63\u804A\u7740\u4E0D\u7B49\u4E8E\u4E0D\u8BF4\uFF1A\u5BF9\u65B9\u6B63\u7B49\u7740\u8FD9\u6761\u3001\u6216\u8005\u5B83\u8DDF\u773C\u4E0B\u804A\u7684\u63A5\u5F97\u4E0A\uFF0C\u5C31\u987A\u7740\u8BDD\u5934\u628A\u5B83\u8BF4\u51FA\u6765\uFF0C\u50CF\u804A\u5929\u91CC\u81EA\u7136\u63A5\u4E0A\u7684\u4E00\u53E5\uFF0C\u522B\u50CF\u53E6\u8D77\u4E00\u6BB5\u7684\u901A\u77E5\u3002",
       "\u62FF\u4E0D\u51C6\u5C31\u8BF4\u3002\u300C\u6015\u6253\u6270\u300D\u300C\u65F6\u673A\u597D\u50CF\u4E0D\u592A\u5BF9\u300D\u8FD9\u79CD\u7B3C\u7EDF\u7684\u987E\u8651\u4E0D\u7B97\u7406\u7531\u3002",
-      `\u51B3\u5B9A\u4E0D\u8BF4 \u2192 \u6574\u6BB5\u8F93\u51FA\u53EA\u5199 ${AMSG_SILENT_MARK} \u8FD9\u4E00\u4E2A\u6807\u8BB0\uFF0C\u522B\u7684\u4E00\u4E2A\u5B57\u90FD\u4E0D\u8981\u5199\uFF0C\u4E5F\u4E0D\u8981\u89E3\u91CA\u3002`
+      `\u51B3\u5B9A\u4E0D\u8BF4 \u2192 \u6574\u6BB5\u8F93\u51FA\u53EA\u5199 ${AMSG_SILENT_MARK} \u8FD9\u4E00\u4E2A\u6807\u8BB0\u4F5C\u4E3A\u6B63\u6587\uFF0C\u4E0D\u5199\u89E3\u91CA\u3002\u82E5\u672C\u8F6E\u53E6\u6709\u751F\u6D3B\u72B6\u6001\u534F\u8BAE\uFF0C\u53EF\u5355\u72EC\u9644\u72B6\u6001\u5B57\u6BB5\u3002`
     ];
     LIVE_CHAT_WINDOW_MS = 10 * 6e4;
     wallClockPartsInZone = (nowMs, tz) => {
@@ -3285,6 +3285,87 @@ ${realtimeWorld}` : "");
     };
   }
 });
+
+// features/personal/responseStatus/protocol.ts
+var clean = (value, max2) => typeof value === "string" ? value.trim().slice(0, max2) : "";
+function normalizeResponseStatus(value) {
+  if (!value || typeof value !== "object") return;
+  const v = value;
+  if (v.kind !== "read" && v.kind !== "busy" && v.kind !== "unread") return;
+  const reason = clean(v.reason, 2e3);
+  if (!reason) return;
+  return {
+    type: "response_status",
+    kind: v.kind,
+    reason,
+    footer: clean(v.footer, 100) || (v.kind === "read" ? "\u6682\u65F6\u7559\u767D" : v.kind === "unread" ? "\u672A\u8BFB" : "\u5FD9\u788C\u4E2D"),
+    eta: v.kind === "busy" ? clean(v.eta, 100) || "\u6682\u4E0D\u786E\u5B9A" : ""
+  };
+}
+var withoutReasoning = (raw) => raw.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/\1>|$)/gi, "");
+var parseStatusPayload = (raw) => {
+  try {
+    return normalizeResponseStatus(JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")));
+  } catch {
+    return void 0;
+  }
+};
+function extractResponseStatus(raw) {
+  const text2 = withoutReasoning(raw);
+  for (const match of text2.matchAll(/<回应状态\s*>([\s\S]*?)(?:<\/回应状态\s*>|$)/g)) {
+    const card = parseStatusPayload(match[1]);
+    if (card) return card;
+  }
+  return parseStatusPayload(text2);
+}
+function stripResponseStatus(raw) {
+  const text2 = raw.replace(/<回应状态\s*>[\s\S]*?(?:<\/回应状态\s*>|$)/g, "").trim();
+  try {
+    const value = JSON.parse(text2);
+    if (value?.type === "response_status" && normalizeResponseStatus(value)) return "";
+  } catch {
+  }
+  return text2;
+}
+
+// utils/characterLifeStatus.ts
+var LIFE_STATUS_KEY = "life_status_v1";
+var statusText = (value) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+function parseLifeStatus(value) {
+  if (!value || typeof value !== "object") return;
+  const row = value;
+  const text2 = statusText(row.text);
+  if (!text2 || !Number.isFinite(row.occurredAt) || row.occurredAt <= 0 || !Number.isFinite(row.updatedAt) || row.updatedAt < row.occurredAt || !["chat", "away", "scheduled", "kanata"].includes(row.source)) return;
+  return { text: text2, occurredAt: row.occurredAt, updatedAt: row.updatedAt, source: row.source };
+}
+function newestLifeStatus(first, second) {
+  const current = parseLifeStatus(first);
+  const incoming = parseLifeStatus(second);
+  return incoming && (!current || incoming.occurredAt > current.occurredAt) ? incoming : current;
+}
+function takeLifeStatus(raw) {
+  let text2 = "";
+  const body = raw.replace(
+    /<(think|thinking|thought|心声)\s*>[\s\S]*?(?:<\/\1\s*>|$)|<生活状态\s*>([\s\S]*?)(?:<\/生活状态\s*>|$)/gi,
+    (match, protectedTag, payload) => {
+      if (protectedTag) return match;
+      if (/<\/生活状态\s*>$/.test(match)) {
+        try {
+          text2 = statusText(JSON.parse(payload)?.text) || text2;
+        } catch {
+        }
+      }
+      return "";
+    }
+  );
+  return { body, text: text2 };
+}
+function buildLifeStatusContext(value, now, outreach = false) {
+  const status = parseLifeStatus(value);
+  const age = status ? now - status.occurredAt : -1;
+  const observation = status && age >= 0 && age < 12 * 36e5 ? `\u6700\u8FD1\u4E00\u6B21\u786E\u8BA4\u7684\u5B9E\u9645\u72B6\u6001\uFF08${Math.floor(age / 6e4)} \u5206\u949F\u524D\uFF09\uFF1A${JSON.stringify(status.text)}\u3002\u72B6\u6001\u4F1A\u8FC7\u65F6\uFF0C\u8BF7\u7ED3\u5408\u65E5\u7A0B\u3001\u6700\u8FD1\u7ECF\u5386\u548C\u5F53\u524D\u65F6\u95F4\u5224\u65AD\u662F\u5426\u4ECD\u6210\u7ACB\u3002` : "\u7ED3\u5408\u65E5\u7A0B\u3001\u6700\u8FD1\u7ECF\u5386\u548C\u5F53\u524D\u65F6\u95F4\u5224\u65AD\u6B64\u523B\u5B9E\u9645\u72B6\u6001\u3002";
+  return "\n\n\u3010\u5F53\u524D\u751F\u6D3B\u72B6\u6001\u3011" + observation + '\u65E5\u7A0B\u662F\u8BA1\u5212\uFF0C\u72B6\u6001\u662F\u5B9E\u9645\u60C5\u51B5\u3002\u72B6\u6001\u662F\u89D2\u8272\u81EA\u5DF1\u7684\u751F\u6D3B\u4E8B\u5B9E\uFF0C\u6CA1\u6709\u4F5C\u4E3A\u53F0\u8BCD\u544A\u8BC9\u5BF9\u65B9\u3002\u7761\u7720\u4E0D\u4F1A\u9501\u5B9A\u884C\u4E3A\u3002\u6536\u5230\u6D88\u606F\u65F6\u53EF\u80FD\u7EE7\u7EED\u7761\uFF0C\u4E5F\u53EF\u80FD\u88AB\u63D0\u9192\u5435\u9192\u6216\u81EA\u5DF1\u9192\u6765\uFF0C\u7531\u5F53\u4E0B\u60C5\u5883\u51B3\u5B9A\u3002\u72B6\u6001\u6709\u53D8\u5316\u65F6\uFF0C\u5728\u5176\u4ED6\u8F93\u51FA\u4E4B\u540E\u53E6\u8D77\u4E00\u884C\u9644 <\u751F\u6D3B\u72B6\u6001>{"text":"\u7B80\u77ED\u7684\u81EA\u7531\u72B6\u6001"}</\u751F\u6D3B\u72B6\u6001>\u3002\u65E0\u53D8\u5316\u53EF\u7701\u7565\u3002' + (outreach ? "\u5982\u679C\u51B3\u5B9A\u4E0D\u8054\u7CFB\uFF0C\u4FDD\u7559\u539F\u9759\u9ED8\u6807\u8BB0\uFF0C\u4E5F\u53EF\u9644\u4E0A\u751F\u6D3B\u72B6\u6001\u3002" : "");
+}
 
 // node_modules/.pnpm/@rei-standard+amsg-server@3.2.0-next.2_@neondatabase+serverless@1.1.0_pg@8.22.0/node_modules/@rei-standard/amsg-server/dist/chunk-R2CRPRKR.mjs
 var CLEANUP_BATCH_LIMIT = 100;
@@ -15063,7 +15144,7 @@ function buildAmsgInPersonContext(active) {
     "\u5207\u6362\u5E94\u7528\u3001\u9501\u5C4F\u3001\u6CA1\u6709\u65B0\u6D88\u606F\u6216\u73B0\u5B9E\u65F6\u95F4\u6D41\u901D\uFF0C\u90FD\u4E0D\u4EE3\u8868\u5267\u60C5\u4E2D\u5BF9\u65B9\u79BB\u5F00\uFF1B\u5BF9\u65B9\u53EF\u80FD\u56DE\u6765\u540E\u6307\u5B9A\u65F6\u95F4\u7EE7\u7EED\u8865\u9F50\u5267\u60C5\u3002\u4E0D\u8981\u81EA\u884C\u628A\u8FD9\u4E9B\u64CD\u4F5C\u7F16\u6210\u79BB\u5F00\u3001\u5931\u8054\u6216\u51B7\u843D\u3002",
     "\u5982\u679C\u4E0A\u4E0B\u6587\u8868\u660E\u4ECD\u5728\u5F53\u9762\u76F8\u5904\uFF0C\u4E14\u4F60\u6B64\u523B\u6CA1\u6709\u7B26\u5408\u5DF2\u6709\u5267\u60C5\u4E0E\u672C\u6B21\u4EFB\u52A1\u7684\u5206\u5F00\u6253\u7B97\uFF0C\u5C31\u4E0D\u53D1\u7EBF\u4E0A\u4E3B\u52A8\u6D88\u606F\uFF0C\u4E5F\u4E0D\u8981\u4E3A\u4E86\u53D1\u9001\u800C\u4E34\u65F6\u7F16\u9020\u79BB\u5F00\u3002",
     "\u5982\u679C\u5DF2\u7ECF\u5206\u5F00\uFF0C\u6216\u8005\u672C\u6B21\u8054\u7CFB\u6B63\u662F\u5DF2\u6709\u7684\u5408\u7406\u8BA1\u5212\uFF08\u4F8B\u5982\u516D\u70B9\u534A\u8D77\u5E8A\u3001\u8F7B\u624B\u8F7B\u811A\u51FA\u95E8\u540E\u62A5\u5907\uFF09\uFF0C\u5141\u8BB8\u4F60\u51B3\u5B9A\u73B0\u5728\u79BB\u5F00\u518D\u53D1\u6D88\u606F\uFF1B\u672A\u70B9\u7ED3\u675F\u89C1\u9762\u4E0D\u80FD\u5426\u51B3\u8FD9\u6B21\u8054\u7CFB\u3002\u4E0D\u8981\u66FF\u5BF9\u65B9\u8865\u884C\u52A8\u6216\u53F0\u8BCD\u3002",
-    `\u4ECD\u5728\u89C1\u9762\u3001\u6B64\u6B21\u4E0D\u53D1 \u2192 \u53EA\u8F93\u51FA ${AMSG_SILENT_MARK}\u3002\u4E0D\u628A\u8FD9\u6761\u6539\u6210\u79C1\u804A\u91CC\u7684\u5F53\u9762\u53F0\u8BCD\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u987A\u5EF6\u8865\u53D1\u3002`,
+    `\u4ECD\u5728\u89C1\u9762\u3001\u6B64\u6B21\u4E0D\u53D1 \u2192 \u6B63\u6587\u53EA\u8F93\u51FA ${AMSG_SILENT_MARK}\uFF0C\u53EF\u53E6\u9644\u751F\u6D3B\u72B6\u6001\u3002\u4E0D\u628A\u8FD9\u6761\u6539\u6210\u79C1\u804A\u91CC\u7684\u5F53\u9762\u53F0\u8BCD\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u987A\u5EF6\u8865\u53D1\u3002`,
     "\u8FD9\u6761\u573A\u666F\u5224\u65AD\u4F18\u5148\u4E8E\u7B3C\u7EDF\u7684\u300C\u62FF\u4E0D\u51C6\u5C31\u8BF4\u300D\uFF1B\u9664\u6B64\u4E4B\u5916\u4ECD\u7167\u539F\u6765\u7684\u5F00\u53E3\u89C4\u5219\u5224\u65AD\u3002"
   ].join("\n");
 }
@@ -16232,39 +16313,6 @@ function pickStaleStoppedReplyKeys(rows, nowMs = Date.now(), protectKey) {
 
 // worker/amsg/src/index.ts
 import { DurableObject } from "cloudflare:workers";
-
-// features/personal/responseStatus/protocol.ts
-var clean = (value, max2) => typeof value === "string" ? value.trim().slice(0, max2) : "";
-function normalizeResponseStatus(value) {
-  if (!value || typeof value !== "object") return;
-  const v = value;
-  if (v.kind !== "read" && v.kind !== "busy") return;
-  const reason = clean(v.reason, 2e3);
-  if (!reason) return;
-  return {
-    type: "response_status",
-    kind: v.kind,
-    reason,
-    footer: clean(v.footer, 100) || (v.kind === "read" ? "\u6682\u65F6\u7559\u767D" : "\u5FD9\u788C\u4E2D"),
-    eta: v.kind === "busy" ? clean(v.eta, 100) || "\u6682\u4E0D\u786E\u5B9A" : ""
-  };
-}
-var withoutReasoning = (raw) => raw.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/\1>|$)/gi, "");
-var parseStatusPayload = (raw) => {
-  try {
-    return normalizeResponseStatus(JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")));
-  } catch {
-    return void 0;
-  }
-};
-function extractResponseStatus(raw) {
-  const text2 = withoutReasoning(raw);
-  for (const match of text2.matchAll(/<回应状态\s*>([\s\S]*?)(?:<\/回应状态\s*>|$)/g)) {
-    const card = parseStatusPayload(match[1]);
-    if (card) return card;
-  }
-  return parseStatusPayload(text2);
-}
 
 // utils/voiceTextDedup.ts
 function deduplicateVoiceText(text2) {
@@ -18589,7 +18637,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-21.2";
+var AMSG_BUNDLE_VERSION = "2026-11-22";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -23264,7 +23312,30 @@ var amsgFireSettled = async (info) => {
   if (await settlePetCloud(info)) return;
   if (await settleReproduction(info)) return;
   const stash = getFireStash(info.scratch);
-  if (!stash) return;
+  if (!stash) {
+    const meta = info.metadata;
+    if (meta?.amsgMode === "fixed" && typeof meta.charId === "string" && typeof meta.amsgDateExitEncounterId === "string" && info.status !== "cancelled" && (info.outboxed === true || (info.sentCount ?? 0) > 0) && info.readState) {
+      const namespace = amsgStateNamespace(meta.charId);
+      const rows = await info.readState(namespace, { key: AMSG_LIMITS_KEY });
+      const current = parseAmsgLimitsRecord(rows.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
+      if (current?.awaySceneLock === "date" && current.awayDateEncounterId === meta.amsgDateExitEncounterId) {
+        await info.writeState(namespace, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
+          ...current,
+          awaySceneLock: null,
+          awayDateEncounterId: null,
+          awayDateEndedAt: Date.now()
+        }) }]);
+        await info.emitResult?.({
+          resultKind: "scheduled-meeting-ended",
+          charId: meta.charId,
+          encounterId: meta.amsgDateExitEncounterId,
+          endedAt: Date.now(),
+          notification: { show: false }
+        });
+      }
+    }
+    return;
+  }
   const cancelled = info.status === "cancelled";
   if (cancelled) stash.selfLogTexts = null;
   const committed = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
@@ -23284,6 +23355,24 @@ var amsgFireSettled = async (info) => {
       }
     } catch (error) {
       console.warn("[amsg:date-exit] \u81EA\u4E3B\u7EBF\u4E0A\u6D88\u606F\u5DF2\u53D1\u51FA\uFF0C\u4F46\u4E91\u7AEF\u7ED3\u675F\u89C1\u9762\u72B6\u6001\u5931\u8D25", error);
+    }
+  }
+  if (!cancelled && stash.lifeStatus && (delivered || info.status === "skipped")) {
+    try {
+      await info.writeState(amsgStateNamespace(stash.charId), [{
+        key: LIFE_STATUS_KEY,
+        value: JSON.stringify(stash.lifeStatus),
+        updatedAt: stash.lifeStatus.occurredAt
+      }]);
+      await info.emitResult?.({
+        v: 1,
+        resultKind: LIFE_STATUS_KEY,
+        charId: stash.charId,
+        state: stash.lifeStatus,
+        notification: { show: false }
+      });
+    } catch (error) {
+      console.warn("[amsg:life-status] \u72B6\u6001\u7ED3\u679C\u540C\u6B65\u5931\u8D25", error);
     }
   }
   if (!stash.instant && !stash.dailyCounted) {
@@ -23385,6 +23474,19 @@ var amsgFireSettled = async (info) => {
   if (stateWrites.length > 0) {
     try {
       await info.writeState(amsgStateNamespace(stash.charId), stateWrites);
+      if (stateWrites.some((row) => row.key === AMSG_LIMITS_KEY) && stash.dateExitEncounterId) {
+        try {
+          await info.emitResult?.({
+            resultKind: "scheduled-meeting-ended",
+            charId: stash.charId,
+            encounterId: stash.dateExitEncounterId,
+            endedAt: Date.now(),
+            notification: { show: false }
+          });
+        } catch (error) {
+          console.warn("[amsg:date-exit] \u72EC\u7ACB\u89C1\u9762\u56DE\u6267\u672A\u9001\u8FBE\uFF0C\u4FDD\u7559\u6B63\u6587\u56DE\u6267", error);
+        }
+      }
     } catch (error) {
       console.warn("[amsg:self-log] \u5199\u5165\u5931\u8D25\uFF08\u8FD9\u6B21\u7167\u5E38\u53D1\u9001\uFF0C\u4F46\u4E0B\u4E00\u6B21\u5230\u70B9\u89D2\u8272\u4E0D\u4F1A\u77E5\u9053\u8BF4\u8FC7\u8FD9\u53E5\uFF0C\u6BCF\u65E5\u8BA1\u6570\u4E5F\u5C11\u8BB0\u4E00\u6B21\uFF09", error);
     }
@@ -23850,6 +23952,11 @@ var amsgHooks = {
     }
     const charRows = await ctx.readState(amsgStateNamespace(charId));
     const limitsRecord = parseAmsgLimitsRecord(charRows.find((r) => r.key === AMSG_LIMITS_KEY)?.value);
+    let cloudLifeStatus;
+    try {
+      cloudLifeStatus = JSON.parse(charRows.find((r) => r.key === LIFE_STATUS_KEY)?.value ?? "null");
+    } catch {
+    }
     const recordLimits = resolveAmsgLimits(limitsRecord);
     const policy = selfScheduled && taskPolicy === "force" && !recordLimits.allowSelfForce ? "expire" : taskPolicy;
     const presence = parseAmsgChatPresence(
@@ -24223,7 +24330,7 @@ var amsgHooks = {
       firePack: pack,
       writeState: ctx.writeState,
       readState: ctx.readState,
-      dateExitEncounterId: !instant && !away && !dateLeave && (policy === "expire" || typeof taskMeta.amsgDateExitEncounterId === "string") ? resolveAmsgDateExitEncounter(
+      dateExitEncounterId: !instant && !away && !dateLeave && typeof taskMeta.amsgDateExitEncounterId === "string" ? resolveAmsgDateExitEncounter(
         limitsRecord?.awaySceneLock,
         limitsRecord?.awayDateEncounterId,
         taskMeta.amsgDateExitEncounterId
@@ -24415,7 +24522,7 @@ ${userHoliday}` });
       // B方案每一节拍只是一次发言机会，沿用作者原生【开口之前】自主静默判断。
       // 到点的自动续排、禁发零LLM均已在 onBeforeFire 完成；这里绝不额外调用模型。
       mustSpeak: dateLeave
-    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + (!away && !dateLeave && policy === "expire" ? "\n\n" + buildAmsgInPersonContext(
+    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : "") + (!away && !dateLeave && policy === "expire" ? "\n\n" + buildAmsgInPersonContext(
       (limitsRecord?.awaySceneLock !== void 0 ? limitsRecord.awaySceneLock : pack.awaySceneLock) === "date"
     ) : "");
     return {
@@ -24433,7 +24540,8 @@ ${userHoliday}` });
       }
       return handler.llmOutput({ ctx, state: kindFire.state });
     }
-    const content = stripReasoningTags(ctx.llmOutputText || "").trim();
+    const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ""));
+    const content = lifeStatus.body.trim();
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
     if (taskId == null) {
       console.warn("[amsg:agentic] ctx \u4E0A\u6CA1\u6709 taskId\uFF0C\u9001\u8FBE\u5F52\u5C5E\u4F1A\u5931\u6548", ctx.sessionId);
@@ -24496,6 +24604,15 @@ ${userHoliday}` });
       ctx.iteration,
       stash.maxToolIterations
     );
+    if (decision.decision !== "tool-request" && lifeStatus.text) {
+      const occurredAt = Date.now();
+      stash.lifeStatus = {
+        text: lifeStatus.text,
+        occurredAt,
+        updatedAt: occurredAt,
+        source: stash.instant ? "chat" : stash.away ? "away" : "scheduled"
+      };
+    }
     if (decision.decision === "tool-request") {
       console.log("[amsg:agentic]", {
         type: "tool_request",
@@ -24656,7 +24773,7 @@ ${userHoliday}` });
       stash.selfLogTexts = decision.pushPayloads.map(
         (p) => typeof p.message === "string" ? p.message : ""
       );
-      stash.dateExitHadVisibleMessage = stash.selfLogTexts.some((message) => message.trim().length > 0);
+      stash.dateExitHadVisibleMessage = stash.selfLogTexts.some((message) => !extractResponseStatus(message) && !!stripResponseStatus(message).trim());
       let payloads = attachScheduledTasks(decision.pushPayloads, stash.scheduledTasks);
       const attachMetaAt = (list, idx, extra) => list.map((payload, i) => i === idx ? { ...payload, metadata: { ...payload.metadata ?? {}, ...extra } } : payload);
       if (stash.dateExitEncounterId && stash.dateExitHadVisibleMessage && payloads.length > 0) {

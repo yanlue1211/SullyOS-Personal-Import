@@ -77,7 +77,7 @@ describe('author local away mode vs personal 2.0 B mode', () => {
     const fullPrompt = args.messages.map((m: any) => String(m.content)).join('\n');
     expect(fullPrompt).toContain('请把这 3 次按时间先后分别写出来');
     expect(fullPrompt).toContain('随手拍的照片');
-    expect(fullPrompt).not.toContain('[[SILENT]]');
+    expect(fullPrompt).toContain('[[SILENT]]');
     expect(applyAssistantPostProcessing).toHaveBeenCalledTimes(3);
     const writes = vi.mocked(applyAssistantPostProcessing).mock.calls;
     expect(writes.map(([text]) => text)).toEqual(['第1次联系', '第2次联系', '第3次联系']);
@@ -90,6 +90,21 @@ describe('author local away mode vs personal 2.0 B mode', () => {
       content: '第3次联系', timestamp: NOW, metadata: { awayMessage: true } });
     await run();
     expect(safeFetchJson).toHaveBeenCalledOnce();
+  });
+
+  it('2.0 OFF: saves a silent state once per opportunity and shows no bubble', async () => {
+    const saveStatus = vi.spyOn(DB, 'saveCharacterLifeStatus').mockResolvedValue(undefined);
+    vi.mocked(safeFetchJson).mockResolvedValue({ choices: [{ message: {
+      content: '[[SILENT]]\n<生活状态>{"text":"录制中"}</生活状态>',
+    } }] });
+    await run();
+    await run();
+    expect(safeFetchJson).toHaveBeenCalledOnce();
+    expect(saveStatus).toHaveBeenCalledWith(char.id, expect.objectContaining({ text: '录制中', source: 'away' }));
+    expect(applyAssistantPostProcessing).not.toHaveBeenCalled();
+    vi.mocked(Date.now).mockReturnValue(NOW + 90 * 60_000);
+    await run();
+    expect(safeFetchJson).toHaveBeenCalledTimes(2);
   });
 
   it('2.0 ON without Worker: keep personal local B tick, one chance, silence once per tick', async () => {

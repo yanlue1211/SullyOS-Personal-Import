@@ -1,3 +1,4 @@
+import { buildLifeStatusContext, newestLifeStatus } from './characterLifeStatus';
 import { amsgRecallInputKey, type AmsgPreparedRecall } from './amsgPreparedRecall';
 import { buildSongArchiveKeywordBlock } from '../features/personal/songArchive/keywords';
 import {orderPetCloudBackfill} from './tapnestCloud';
@@ -556,6 +557,12 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     // 「关于对方的表达」+「回到你自己」必须是易变尾段的最后内容：修复旧版把双语/HTML/
     // 思考链/点单块拼在钢印之后、模型开口前最后读到的是格式说明书的问题。
     if(humanStyle&&!input.appPrompt&&(!input.recallEntryPoint||['chat_app','chat_payload','proactive_chat'].includes(input.recallEntryPoint)))volatileTail+=await oracleContext(char.id);
+    if (!input.appPrompt && (!input.recallEntryPoint || ['chat_app', 'chat_payload', 'proactive_chat'].includes(input.recallEntryPoint))) {
+        const { DB } = await import('./db');
+        const persistedChar = await DB.getCharacter(char.id);
+        volatileTail += buildLifeStatusContext(newestLifeStatus(char.lifeStatus, persistedChar?.lifeStatus), Date.now(),
+            input.recallEntryPoint === 'proactive_chat');
+    }
     if (input.appPrompt) volatileTail += input.appPrompt.scene;
     volatileTail += parts.recencyTail;
 

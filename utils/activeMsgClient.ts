@@ -1,3 +1,4 @@
+import { LIFE_STATUS_KEY, type CharacterLifeStatus } from './characterLifeStatus';
 import { recordRescueFromConfigCheck } from './amsgRescueAlert';
 import { resolveThinkingChainSettings } from './thinkingChainPrompt';
 import { amsgRecallInputKey, formatAmsgRecalledHistory, type AmsgPreparedRecall } from './amsgPreparedRecall';
@@ -1015,6 +1016,7 @@ export const buildFirePack = async (
     thinkingChainEnabled: outputStyle.thinkingActive,
     lastUserMessageAt,
     lastCharMessageAt,
+    lifeStatus: (await DB.getCharacter(char.id))?.lifeStatus,
     awaySceneLock: resolveAmsgInteractionLock(activityMessages, isAmsgActiveCall(char.id), isAmsgActiveDate(char.id)),
     // 角色的时间参照系（见上面的 tzId / userTzId）：前者是角色自己的钟，后者是用户那边的，
     // worker 渲染时两者各管各的一行，绝不混用。
@@ -2906,6 +2908,8 @@ export const ActiveMsgClient = {
   }) {
     const assertWriteCurrent = captureCloudWriteCheck([params.char.id]);
     const { char, config, task, replaceTaskUuid, userProfile, groups, realtimeConfig, apiConfig } = params;
+    const dateExitEncounterId = task.dateExitEncounterId ?? (!task.selfScheduled && !task.away && !task.dateLeave
+      ? getAmsgActiveDateEncounterId(char.id) : null);
     const globalConfig = await ensureWorkerReady();
     const client = await initializeClient(globalConfig);
     assertWriteCurrent();
@@ -2969,7 +2973,7 @@ export const ActiveMsgClient = {
         amsgExpirePolicy: resolveExpirePolicy(task.mode, task.expirePolicy),
         // 自排标记：到点兜底闸只拦带它的任务（用户面板排的不带、不受连发上限管）。
         ...(task.selfScheduled ? { amsgSelfScheduled: true } : {}),
-        ...(task.selfScheduled && task.dateExitEncounterId ? { amsgDateExitEncounterId: task.dateExitEncounterId } : {}),
+        ...(dateExitEncounterId ? { amsgDateExitEncounterId: dateExitEncounterId } : {}),
         ...(task.away ? { [AMSG_AWAY_MESSAGE_META]: true, [AMSG_AWAY_DELAY_META]: task.away.delayMinutes } : {}),
         ...(task.dateLeave ? { [AMSG_DATE_LEAVE_META]: true, [AMSG_DATE_LEAVE_DELAY_META]: task.dateLeave.delayMinutes } : {}),
       },
@@ -4398,6 +4402,19 @@ export const ActiveMsgClient = {
    * 写失败会抛错（内部带网络抖动重试），交调用方决定是重试还是放弃——静默吞掉的话
    * 云端留的就是上一份旧内容，而调用方以为自己已经写成功了。
    */
+  async syncCharacterLifeStatus(char: CharacterProfile, status: CharacterLifeStatus): Promise<void> {
+    const assertWriteCurrent = captureCloudWriteCheck([char.id]);
+    const config = await ActiveMsgStore.getGlobalConfig();
+    if (!isAmsg2WorkerActive(config) || (!isAmsg2EnabledForChar(char) && !char.awayMessage?.enabled)) return;
+    const client = await initializeClient(config);
+    assertWriteCurrent();
+    await putClientStateOrThrow(client, [{
+      namespace: amsgStateNamespace(char.id),
+      owner: { type: 'character', id: char.id, label: char.name },
+      key: LIFE_STATUS_KEY, value: JSON.stringify(status), updatedAt: status.occurredAt,
+    }], '同步角色生活状态');
+  },
+
   async writeClientStateValue(namespace: string, key: string, value: string): Promise<void> {
     const config = await ensureWorkerReady();
     const client = await initializeClient(config);

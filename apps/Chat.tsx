@@ -1,3 +1,4 @@
+import { LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
 import ChatCharacterProfile from '../components/chat/ChatCharacterProfile';
 import { ChatTrialControls, type ChatDecorationTrial } from '../components/chat/ChatDecorationTrial';
 import { resolveThinkingChainSettings } from '../utils/thinkingChainPrompt';
@@ -206,7 +207,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 角色切换「登场」过场是否显示。切换/进入角色时由 useLayoutEffect 在绘制前置真，覆盖住加载、避免闪到新聊天。
     const [showEntry, setShowEntry] = useState(false);
     const [input, setInput] = useState('');
-    const [experienceOpen,setExperienceOpen]=useState<false|'video'|'oracle'|'cleanup'>(false);
+    const [experienceOpen,setExperienceOpen]=useState<false|'oracle'|'cleanup'>(false);
     const [personalMediaPanel, setPersonalMediaPanel] = useState<'voice' | 'visual' | null>(null);
     useEffect(() => {setPersonalMediaPanel(null);setExperienceOpen(false);}, [activeCharacterId]);
     const [isInputFocused, setIsInputFocused] = useState(false);
@@ -402,6 +403,43 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [messages]);
     const charDateKey = useLocalDateKey(resolveCharTimeZone(char));
     charRef.current = char; // Keep ref in sync for async callbacks
+    const [lifeState, setLifeState] = useState<{ charId: string; status: ReturnType<typeof parseLifeStatus> }>();
+    const [lifeClock, setLifeClock] = useState(Date.now);
+    const lifeStatus = lifeState?.charId === char?.id ? lifeState?.status : undefined;
+    const videoRunRef = useRef<AbortController | null>(null);
+    const [videoProgress, setVideoProgress] = useState<{ done: number; total: number } | null>(null);
+    useEffect(() => {
+        if (!char?.id || homePhone) return;
+        const charId = char.id;
+        let active = true;
+        const apply = (status: unknown) => {
+            if (active) setLifeState(previous => ({
+                charId,
+                status: newestLifeStatus(previous?.charId === charId ? previous.status : undefined, status),
+            }));
+        };
+        void DB.getCharacter(charId).then(saved => apply(saved?.lifeStatus)).catch(console.warn);
+        const onLifeStatus = (event: Event) => {
+            const detail = (event as CustomEvent).detail;
+            if (detail?.charId === charId) apply(detail.status);
+        };
+        window.addEventListener(LIFE_STATUS_EVENT, onLifeStatus);
+        const clock = window.setInterval(() => setLifeClock(Date.now()), 60_000);
+        return () => {
+            active = false;
+            window.clearInterval(clock);
+            window.removeEventListener(LIFE_STATUS_EVENT, onLifeStatus);
+        };
+    }, [char?.id, !!homePhone]);
+
+    useEffect(() => {
+        setVideoProgress(null);
+        return () => {
+            videoRunRef.current?.abort();
+            videoRunRef.current = null;
+        };
+    }, [char?.id]);
+
     const historyContextRange = useMemo(() => {
         if (!char) return undefined;
         return computeContextRangeSnapshot(
@@ -1836,6 +1874,37 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     };
 
+    const handleVideoSelect = async (file: File) => {
+        if (!char || videoRunRef.current || isTyping) return;
+        const ownerId = char.id;
+        const run = new AbortController();
+        videoRunRef.current = run;
+        const finish = autoReply.beginSend(ownerId);
+        setShowPanel('none');
+        setVideoProgress({ done: 0, total: 6 });
+        try {
+            const { prepareRealMedia } = await import('../features/experience/media');
+            const message = await prepareRealMedia(file, false, {
+                signal: run.signal,
+                onProgress: (done, total) => {
+                    if (!run.signal.aborted) setVideoProgress({ done, total });
+                },
+            });
+            if (!run.signal.aborted && charRef.current?.id === ownerId) {
+                setVideoProgress(null);
+                await handleSendText(message.content, 'text', message.metadata);
+            }
+        } catch (error) {
+            if (!run.signal.aborted) addToast(error instanceof Error ? error.message : '视频处理失败', 'error');
+        } finally {
+            if (videoRunRef.current === run) {
+                videoRunRef.current = null;
+                setVideoProgress(null);
+            }
+            finish(false);
+        }
+    };
+
     const exportingChatRef = useRef(false);
     const handleExportChat = async () => {
         if (!char || exportingChatRef.current) return;
@@ -1868,7 +1937,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             trackEvent('打开聊天功能面板项', { action: type });
         }
         switch (type) {
-            case 'video': case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
+            case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
             case 'voice-input': setShowPanel('none'); setPersonalMediaPanel('voice'); break;
             case 'virtual-media': setShowPanel('none'); setPersonalMediaPanel('visual'); break;
             case 'export-chat': void handleExportChat(); break;
@@ -3680,7 +3749,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const handleCharSelectCallback = useCallback((id: string) => { setActiveCharacterId(id); setShowPanel('none'); }, []);
     const autoReply = useChatAutoReply({
         enabled: inputPreferences.autoReply,
-        mediaComposerOpen: !!personalMediaPanel || !!experienceOpen,
+        mediaComposerOpen: !!personalMediaPanel || !!experienceOpen || !!videoProgress,
         conversationId: activeCharacterId || null,
         active: (activeApp === AppID.Chat || !!homePhone) && !!char,
         blocked: isInputFocused || !!input.trim() || showPanel !== 'none' || modalType !== 'none'
@@ -3916,6 +3985,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 statusStyle={osTheme.chatStatusStyle}
                 chromeStyle={osTheme.chatChromeStyle}
                 hideBuffs={osTheme.chatHideHeaderBuffs}
+                lifeStatusText={lifeStatus && (lifeClock - lifeStatus.occurredAt >= 12 * 3600_000
+                    ? lifeStatus.text + '（上次记录）' : lifeStatus.text)}
                 acnh={acnh}
              />}
 
@@ -4200,6 +4271,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 {/* 开关写着「已开启」、这一轮却在本地生成时，把原因说给用户听 */}
                 <InstantChatRouteNotice charId={activeCharacterId} />
 
+                {videoProgress && createPortal(<div role="status" className="fixed bottom-4 right-4 z-[120] rounded-2xl bg-stone-800 px-4 py-3 text-xs text-white shadow-lg">
+                    视频处理中 {videoProgress.done}/{videoProgress.total}
+                    <button type="button" className="ml-3 underline" onClick={() => videoRunRef.current?.abort()}>取消</button>
+                </div>, document.body)}
                 {experienceOpen&&<ExperienceTools key={char.id} scopeId={char.id} disabled={isTyping} initialTool={experienceOpen||'menu'} initialOpen onClose={()=>setExperienceOpen(false)} onSend={async message=>{if(isOracleControl(message)){autoReply.cancel();await saveOracleControl(char.id,message);await reloadMessages(visibleCountRef.current);setExperienceOpen(false);return;}await handleSendText(message.content,'text',message.metadata);}}/>}
                 {!selectionMode && personalMediaPanel && <PersonalMediaComposer key={`${char.id}:${personalMediaPanel}`} sheet visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
                     if (blob) {
@@ -4241,6 +4316,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     onRemoveTheme={removeCustomTheme} activeThemeId={currentThemeId}
                     onPanelAction={handlePanelAction}
                     onImageSelect={handleImageSelect}
+                    onVideoSelect={handleVideoSelect}
                     isSummarizing={isSummarizing}
                     categories={visibleCategories}
                     activeCategory={activeCategory}

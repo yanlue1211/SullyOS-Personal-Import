@@ -1,3 +1,4 @@
+import { buildLifeStatusContext, takeLifeStatus, newestLifeStatus } from '../characterLifeStatus';
 import { resolveDialogueApi } from '../characterApi';
 import { acquireCharacterModule, consumeCharacterModule, characterModuleAllowance, characterModuleCount } from './sarCharacterCommerce';
 import { rollSARActivity, sarActivityPool } from './activityChoices';
@@ -608,6 +609,10 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         // 闸的基准点是「真的发出去了」，而不是「被调度触发了」——没书没歌那些早退的轮次
         // 一个 token 都没花，不该占掉下一次的额度。
         if (!manual) { lastAutoCallAt.set(char.id, callStart); throttledCount.delete(char.id); }
+        const persisted = await DB.getCharacter(char.id);
+        const lifeContext = buildLifeStatusContext(newestLifeStatus(char.lifeStatus, persisted?.lifeStatus), callStart)
+            + (manual ? '这是用户安排的活动，照常进行。'
+                : '这是自主活动。若近期确认的生活状态和现在的情境表明不会参加，输出 [[SILENT]]，可附实际生活状态。睡觉不是硬锁，可以醒来或改变计划。');
         let data: any;
         try {
             data = await safeFetchJson(`${baseUrl}/chat/completions`, {
@@ -615,7 +620,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${vrApi.apiKey || 'sk-none'}` },
                 body: JSON.stringify({
                     model: vrApi.model,
-                    messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn }],
+                    messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn + lifeContext }],
                     temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false,
                 }),
             }, 2, 0, { appName: '彼方', charId: char.id, charName: char.name, purpose: '自由活动' });
@@ -633,6 +638,14 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         // Only a final answer can authorize a transaction. Never use hidden reasoning here.
         let aiContent = typeof content === 'string' ? content : extractContent({choices:[{message:{content}}]});
         aiContent = aiContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        const lifeStatus = takeLifeStatus(aiContent);
+        aiContent = lifeStatus.body.trim();
+        if (!manual && aiContent === '[[SILENT]]') {
+            if (lifeStatus.text) await DB.saveCharacterLifeStatus(char.id, {
+                text: lifeStatus.text, occurredAt: callStart, updatedAt: Date.now(), source: 'kanata',
+            });
+            return { ok: false, room: room.id, reason: 'character-declined' };
+        }
         const titleProposal = extractKanataTitle(aiContent, sarMode === 'fishing' || sarMode === 'garden' || (sarMode === 'market' && !/<ACTION>/i.test(aiContent)));
         aiContent = titleProposal.content;
         if (!aiContent.trim()) return { ok: false, room: room.id, reason: 'empty' };
@@ -1019,6 +1032,10 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         }
 
         if (!(room.id === 'sar' && sarMode === 'fishing')) await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'vr_card', content: cardLines.join('\n'), metadata: meta });
+        if (lifeStatus.text || activity) await DB.saveCharacterLifeStatus(char.id, {
+            text: (lifeStatus.text || activity).slice(0, 80),
+            occurredAt: callStart, updatedAt: Date.now(), source: 'kanata',
+        });
         // Only a successfully parsed and saved activity can change the title, and only its actor.
         if (titleUnlocked && titleProposal.title !== undefined) {
             try { await deps.updateCharacter(char.id, current => applyKanataTitle(current, char.vrState, titleProposal.title!)); }

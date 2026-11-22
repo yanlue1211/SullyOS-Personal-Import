@@ -1,3 +1,4 @@
+import { LIFE_STATUS_KEY, parseLifeStatus } from './characterLifeStatus';
 import { AMSG_RESCUE_RESULT_KIND } from './amsgRescueState';
 /**
  * 云端结果的分发口（`resultKind` → 谁来消化）
@@ -108,6 +109,24 @@ const dispatchOne = async (payload: unknown, context?: AmsgResultContext): Promi
 
   try {
     switch (resultKind) {
+      case 'scheduled-meeting-ended': {
+        const { charId, encounterId, endedAt } = payload as Record<string, unknown>;
+        if (typeof charId === 'string' && typeof encounterId === 'string'
+            && typeof endedAt === 'number' && Number.isFinite(endedAt) && endedAt > 0) {
+          const { endAmsgDateFromScheduledMessage } = await import('./amsgInteractionGuard');
+          endAmsgDateFromScheduledMessage(charId, encounterId, endedAt);
+        }
+        return true;
+      }
+      case LIFE_STATUS_KEY: {
+        const result = payload as Record<string, unknown>;
+        const status = parseLifeStatus(result.state);
+        if (status && typeof result.charId === 'string' && result.charId) {
+          const { DB } = await import('./db');
+          await DB.saveCharacterLifeStatus(result.charId, status, true);
+        }
+        return true;
+      }
       case AMSG_RESCUE_RESULT_KIND: {
         const { handleRescuePush } = await import('./amsgRescueProbe');
         await handleRescuePush(Date.now());

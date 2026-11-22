@@ -827,6 +827,7 @@ const processInboxMessageWithPostProcessing = async (
     // 这条 push 拆出的每条气泡共用一个时间戳 (跟降级存原稿路径同口径), 见
     // resolveInboxPersistTimestampForMessage。
     messageTimestamp: persistTimestamp,
+    lifeStatusOccurredAt: message.sentAt,
     // 三种情况跳过拟人打字延迟、一次性回填，共同点是「用户已经读过这句话了，再演一遍
     // 打字过程只剩干等」：
     //   1. 补收：内容几小时前就在云端生成完了，慢放期间用户插的话还会把时间戳倒挂的
@@ -845,7 +846,9 @@ const processInboxMessageWithPostProcessing = async (
     await ActiveMsgStore.clearCommerceContinuation(char.id, message.taskUuid).catch(() => {});
   }
   // 只有真正落库的线上主动消息才能结束对应线下见面；旧任务不能结束新见面。
-  const endedEncounterId = (message.metadata as any)?.amsgDateEndedEncounterId;
+  const exitMetadata = message.metadata as Record<string, unknown> | undefined;
+  const endedEncounterId = exitMetadata?.amsgDateEndedEncounterId
+    ?? (message.messageType === 'fixed' && message.body?.trim() ? exitMetadata?.amsgDateExitEncounterId : undefined);
   if (typeof endedEncounterId === 'string' && endedEncounterId
       && endAmsgDateFromScheduledMessage(message.charId, endedEncounterId, message.sentAt || Date.now())) {
     // Worker 自己已清云端锁，这里清本机持久化状态，避免下次上传旧锁将其覆盖。

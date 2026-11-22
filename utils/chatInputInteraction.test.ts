@@ -293,12 +293,13 @@ describe('private chat input controls', () => {
         expect(box.checked).toBe(true);
     });
 
-    it('opens the native photo file input when tapping gallery in the portal chooser despite outside pointerdown', () => {
+    it('opens one native photo and video picker and dispatches each file to its own flow', () => {
         vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
         const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+        const onVideoSelect = vi.fn();
         const StatefulHarness = () => {
             const [showPanel, setShowPanel] = React.useState<'none' | 'actions' | 'emojis' | 'chars'>('actions');
-            return React.createElement(ChatInputArea, { ...props, showPanel, setShowPanel });
+            return React.createElement(ChatInputArea, { ...props, showPanel, setShowPanel, onVideoSelect });
         };
         act(() => root.render(React.createElement(StatefulHarness)));
 
@@ -317,12 +318,18 @@ describe('private chat input controls', () => {
 
         // 即使随后用户点消息区收起了面板，系统相册选完图回传 change 事件时 input 仍在 DOM 内。
         pointerdown(container);
-        const fileInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!;
+        const fileInput = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*,video/*"]')!;
         expect(fileInput).not.toBeNull();
         const photo = new File(['jpeg-bytes'], 'photo.jpg', { type: 'image/jpeg' });
         Object.defineProperty(fileInput, 'files', { configurable: true, value: [photo] });
         act(() => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
         expect(props.onImageSelect).toHaveBeenCalledWith(photo);
+        const video = new File(['video-bytes'], 'clip.mp4', { type: 'video/mp4' });
+        Object.defineProperty(fileInput, 'files', { configurable: true, value: [video] });
+        act(() => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
+        expect(onVideoSelect).toHaveBeenCalledWith(video);
+        expect(props.onImageSelect).toHaveBeenCalledTimes(1);
+
     });
 
     it('does not dismiss the open toolbar when interacting with a modal dialog above chat', () => {
@@ -369,4 +376,4 @@ it('consumes the opening touch click instead of activating a tile that moved und
  renderInput({showPanel:'none'});pointerdown(container.querySelector('[aria-label="聊天功能"]')!);renderInput({showPanel:'actions'});const tile=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='我谕')!;
  act(()=>tile.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})));expect(props.onPanelAction).not.toHaveBeenCalled();pointerdown(tile);act(()=>tile.click());expect(props.onPanelAction).toHaveBeenLastCalledWith('oracle');
 });
-it('has separate video and oracle entries and puts cleanup on the final page',()=>{renderInput({showPanel:'actions'});const groups=[...container.querySelectorAll('[aria-label^="聊天功能第"]')];const last=groups.at(-1)!;expect(last.textContent).toContain('清理旧缓存');expect(container.textContent).toContain('视频');expect(container.textContent).toContain('我谕');expect(container.textContent).not.toContain('真实视频／我谕');});
+it('keeps oracle without a separate real-video entry and puts cleanup on the final page',()=>{renderInput({showPanel:'actions'});const groups=[...container.querySelectorAll('[aria-label^="聊天功能第"]')];const last=groups.at(-1)!;expect(last.textContent).toContain('清理旧缓存');expect([...container.querySelectorAll('button')].some(button => button.textContent?.trim() === '视频')).toBe(false);expect(container.textContent).toContain('我谕');expect(container.textContent).not.toContain('真实视频／我谕');});
