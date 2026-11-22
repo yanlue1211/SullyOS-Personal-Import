@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatHeaderShell from '../components/chat/ChatHeaderShell';
 
 let container: HTMLDivElement, root: Root;
@@ -55,4 +55,26 @@ it('limits long life status labels while keeping the full text accessible', () =
     const chip = container.querySelector('.sully-chat-life-status')!;
     expect(chip.textContent?.trim()).toBe('在名创优品直播…');
     expect(chip.getAttribute('title')).toBe(status);
+});
+
+it.each(aligns)('opens complete life status without opening the character panel (%s)', headerAlign => {
+    const onShowCharsPanel = vi.fn();
+    const status = '在名创优品直播后台刚做完妆造';
+    render({ headerAlign, lifeStatusText: status, onShowCharsPanel });
+    const chip = container.querySelector('.sully-chat-life-status') as HTMLButtonElement;
+    expect(chip.tagName).toBe('BUTTON');
+    expect(chip.textContent?.trim()).toBe('在名创优品直播…');
+    act(() => chip.click());
+    const panel = container.querySelector('[role="dialog"][aria-label="完整生活状态"]');
+    expect(panel?.textContent).toContain(status);
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(onShowCharsPanel).not.toHaveBeenCalled();
+    act(() => chip.click());
+    expect(container.querySelector('[role="dialog"][aria-label="完整生活状态"]')).toBeNull();
+});
+
+it('keeps exactly eight status characters visible without shortening the saved text', () => {
+    const status = '前往直播场地途中';
+    render({ lifeStatusText: status });
+    expect(container.querySelector('.sully-chat-life-status')?.textContent?.trim()).toBe(status);
 });
