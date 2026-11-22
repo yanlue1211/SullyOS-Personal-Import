@@ -395,7 +395,7 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         const character = { id: 'life-restore', name: '角色', avatar: '', lifeStatus: status };
         const zip = new FakeZip();
         const manifest = await writeV2Backup(zip, { characters: [character] } as any, { mode: 'text_only' });
-        await DB.importFullData(await assembleV2Backup(zip, manifest));
+        await DB.importFullData(await assembleV2Backup(zip, manifest) as import('../types').FullBackupData);
         await DB.saveCharacterLifeStatus(character.id, {
             text: '睡觉中', occurredAt: 100, updatedAt: 500, source: 'away',
         }, true);
