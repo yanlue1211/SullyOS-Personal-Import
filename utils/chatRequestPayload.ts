@@ -410,11 +410,14 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     ));
     input.signal?.throwIfAborted();
     let systemPrompt = parts.stable;
+    let momentsHistory = '';
     let volatileTail = parts.volatileState;
     if(humanStyle && momentsEnabled() && !input.appPrompt && (!input.recallEntryPoint || ['chat_app','proactive_chat','chat_payload'].includes(input.recallEntryPoint))){
         const {chatMomentsContext}=await import('../features/moments/bridge');
         const moments=await chatMomentsContext(char.id,[...historyMsgsForPrompt].reverse().find(m=>m.role==='user')?.id);
-        systemPrompt+=moments.stable;volatileTail+=moments.dynamic;
+        systemPrompt += moments.stable;
+        momentsHistory = moments.history;
+        volatileTail += moments.dynamic;
     }
     if (humanStyle && !input.appPrompt && char.workroomLinkEnabled === true && (!input.recallEntryPoint || ['chat_app','proactive_chat','chat_payload'].includes(input.recallEntryPoint))) {
         const { buildWorkroomGuide } = await import('../features/workroom/bridge');
@@ -577,6 +580,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     if(input.homePhoneContext) volatileTail += `\n\n${input.homePhoneContext}`;
     const stableMessages: Array<{role:string;content:any;name?:string}> = [
         { role: 'system', content: systemPrompt },
+        ...(momentsHistory ? [{ role: 'system', name: 'sully_moments_history', content: momentsHistory }] : []),
     ];
     let fullMessages: Array<{ role: string; content: any; name?:string }> = [
         ...stableMessages,

@@ -49,6 +49,14 @@ export async function transaction<T>(
     throw e;
   }
 }
+/** Derived chat context only. It does not change the feed or notify feed UI. */
+export async function witnessTransaction<T>(fn: (s: IDBObjectStore) => Promise<T>): Promise<T> {
+  const db = await openDB();
+  const tx = db.transaction(TABLE, 'readwrite');
+  const work = fn(tx.objectStore(TABLE));
+  const [value] = await Promise.all([work, completed(tx)]);
+  return value;
+}
 export async function getConfig(s?: IDBObjectStore): Promise<Config> {
   if (s) return (await result(s.get("config"))) || emptyConfig();
   const config = await transaction((store) => getConfig(store));

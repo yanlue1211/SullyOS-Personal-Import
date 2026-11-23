@@ -42,6 +42,7 @@ export function toAnthropicRequest(body: any): any {
     const stableHistory: Block[] = [];
     let sawReminder = false;
     let hasAnnotations = false;
+    let fixedBeforeMoments: Block | undefined;
     const append = (role: 'user'|'assistant', blocks: Block[]) => {
         if (!blocks.length) return;
         const previous = messages.at(-1);
@@ -52,6 +53,7 @@ export function toAnthropicRequest(body: any): any {
         if (message.role === 'system' || message.role === 'developer') {
             const blocks = contentBlocks(message.content);
             if (!messages.length) {
+                if (message.name === 'sully_moments_history') fixedBeforeMoments = system.at(-1);
                 system.push(...blocks);
             }
             else {
@@ -110,8 +112,10 @@ export function toAnthropicRequest(body: any): any {
             block.cache_control = {...cacheControl};
         }
     };
+    checkpoint(fixedBeforeMoments);
     checkpoint(system.at(-1));
     checkpoint(stableHistory.at(-1));
+    if (fixedBeforeMoments) checkpoint(tools.at(-1));
     if (stableHistory.length >= 8) checkpoint(stableHistory[Math.floor((stableHistory.length - 1) * 0.7)]);
     checkpoint(tools.at(-1));
     const thinking = body.thinking || body.extra_body?.thinking;

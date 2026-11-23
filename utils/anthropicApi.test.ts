@@ -194,3 +194,20 @@ describe('Anthropic native transport',()=>{
   expect(toAnthropicRequest({...body,model:'claude-sonnet-4-5'}).thinking).toEqual(body.thinking);
  });
 });
+
+it('keeps the independent fixed checkpoint when private Moments history changes', () => {
+ const make = (witness: string, delta: string) => toAnthropicRequest({ model: 'claude-test', messages: [
+  { role: 'system', content: 'fixed' },
+  { role: 'system', name: 'sully_moments_history', content: witness },
+  { role: 'user', content: 'latest dialogue' },
+  { role: 'system', name: 'sully_live_context', content: delta },
+ ] });
+ const first = make('old witness', 'fresh one');
+ const next = make('old witness', 'fresh two');
+ const compacted = make('organized witnesses', '');
+ expect(first.system[0]).toMatchObject({ text: 'fixed', cache_control: { type: 'ephemeral' } });
+ expect(compacted.system[0]).toEqual(first.system[0]);
+ expect(next.system).toEqual(first.system);
+ expect(first.messages[0].content[0]).toMatchObject({ text: 'latest dialogue', cache_control: { type: 'ephemeral' } });
+ expect(first.messages[0].content[1]).not.toHaveProperty('cache_control');
+});

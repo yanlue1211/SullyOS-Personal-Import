@@ -483,13 +483,15 @@ function splitSystemBlocks(text: string): PromptBlockStat[] {
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         const header = headers.get(i);
+        const lineChars = line.length + (i < lines.length - 1 ? 1 : 0);
         if (header) {
-            if (chars > 0) out.push({ label, chars });
+            if (chars > 0 && (sawHeader || text.slice(0, chars).trim())) out.push({ label, chars });
+            const leadingWhitespace = sawHeader || text.slice(0, chars).trim() ? 0 : chars;
             label = header.slice(0, BLOCK_LABEL_MAX);
-            chars = line.length + 1;
+            chars = lineChars + leadingWhitespace;
             sawHeader = true;
         } else {
-            chars += line.length + 1;
+            chars += lineChars;
         }
     }
     if (chars > 0) out.push({ label, chars });

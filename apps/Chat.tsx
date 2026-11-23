@@ -1,3 +1,4 @@
+import { MemoryCorrectionTrace, useMemoryCorrectionTraces } from '../components/chat/MemoryCorrectionTrace';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
@@ -406,6 +407,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [messages]);
     const charDateKey = useLocalDateKey(resolveCharTimeZone(char));
     charRef.current = char; // Keep ref in sync for async callbacks
+    const correctionTraces = useMemoryCorrectionTraces(char?.id);
     const [lifeState, setLifeState] = useState<{ charId: string; status: ReturnType<typeof parseLifeStatus> }>();
     const [lifeClock, setLifeClock] = useState(Date.now);
     const lifeStatus = lifeState?.charId === char?.id ? lifeState?.status : undefined;
@@ -4127,6 +4129,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onOpenCollaborationFile={handleOpenCollaborationFile}
                             thinkingChainOptions={thinkingChainOptions}
                         />}
+                        {!selectionMode && !homePhone && correctionTraces?.filter(record => record.anchorId === m.id)
+                            .map(record => <MemoryCorrectionTrace key={record.id} record={record} />)}
                         {showToolTrace && (
                             <div className={`px-3 mb-4 ${breaksWithNext ? toolTracePullClass : ''}`}>
                                 <div className="ml-12 text-[10px] leading-relaxed text-slate-400">

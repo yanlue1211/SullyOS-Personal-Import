@@ -1,4 +1,5 @@
 import { DB } from '../db';
+import { bm25Search } from './bm25';
 import { EventBoxDB, MemoryNodeDB, RoomPlateDB } from './db';
 import { newEventBox } from './eventBox';
 import { EVENT_BOX_LIVE_HARD_CAP } from './types';
@@ -15,19 +16,81 @@ export type CorrectionRequest = Draft & {
     learnedAt: number;
     originalContent: string;
     evidenceMessageId?: number;
+    searchId?: string;
 };
 
-export async function correctionGuide(charId: string, ids: string[]) {
-    const nodes = await Promise.all(ids.map(id => MemoryNodeDB.getById(id)));
-    const recalled = nodes.filter((node): node is MemoryNode => node?.charId === charId);
-    return {
-        ids: recalled.map(node => node.id),
-        text: recalled.length ? `本轮实际召回的记忆索引。如果当前对话明确纠正了你过去的误解，或说明事实后来变了，可另起一行输出 [[MEMORY_CORRECTION:{"targetId":"实际ID","content":"第三人称记忆，交代之前的认知和今天才确认的信息","oldFact":"原记忆中那条事实的原文短句","currentFact":"纠正后的独立事实短句"}]]。只提议一条。尚存疑问可正常聊。\n${recalled.map(node => `${node.id} · ${node.content.slice(0, 100)}`).join('\n')}` : '',
-    };
+export const CORRECTION_GUIDE = '发现旧认知可能有误或事实后来变了时，可以先正常回复，再单独一行输出 [[SEARCH_MEMORY_FOR_CORRECTION:{"query":"要核对的旧事实"}]]。只有明确需要核对时才搜索。';
+
+export type CorrectionSearchRecord = {
+    id: string;
+    query: string;
+    anchorId: number;
+    startedAt: number;
+    status: 'searching' | 'pending' | 'unchanged' | 'missing' | 'failed' | 'confirmed' | 'rejected';
+    candidates: { id: string; content: string; createdAt: number }[];
+    reason?: string;
+};
+const searchPrefix = (charId: string) => `memory-correction-search:${charId}:`;
+
+export function parseCorrectionSearch(text: string) {
+    const visible = text.replace(/<(think|thinking|thought|心声)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|(?![\s\S]))|```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]*`|^[ \t]*>[^\n]*/gim, '');
+    const match = visible.match(/^[ \t]*\[\[SEARCH_MEMORY_FOR_CORRECTION:[ \t]*(\{[^\n]*\})[ \t]*\]\][ \t]*$/im);
+    let query: string | undefined;
+    try {
+        const value = match && JSON.parse(match[1]).query;
+        if (typeof value === 'string') query = value.trim().slice(0, 160) || undefined;
+    } catch { /* Ignore malformed directives. */ }
+    return { query, text: text.replace(/\[\[SEARCH_MEMORY_FOR_CORRECTION:[^\n]*?(?:\]\]|$)/gim, '').trim() };
+}
+
+export async function searchCorrectionMemories(
+    charId: string, query: string, embedding?: EmbeddingConfig, signal?: AbortSignal,
+): Promise<CorrectionSearchRecord['candidates']> {
+    const eligible = (node: MemoryNode) => node.charId === charId && node.content?.trim() && !node.isBoxSummary;
+    const nodes = (await MemoryNodeDB.getByCharId(charId)).filter(eligible);
+    signal?.throwIfAborted();
+    let matches = bm25Search(query, nodes, 4).map(result => result.node);
+    if (!matches.length && nodes.length && embedding?.baseUrl && embedding.apiKey) {
+        const [{ getEmbedding }, { vectorSearch }] = await Promise.all([import('./embedding'), import('./vectorSearch')]);
+        const vector = await getEmbedding(query, embedding);
+        signal?.throwIfAborted();
+        matches = (await vectorSearch(vector, charId, 0.5, 8)).map(result => result.node).filter(eligible).slice(0, 4);
+    }
+    return matches.map(({id, content, createdAt}) => ({ id, content, createdAt }));
+}
+
+export function newCorrectionSearch(charId: string, anchorId: number, query: string): CorrectionSearchRecord {
+    return { id: searchPrefix(charId) + crypto.randomUUID(), anchorId, startedAt: Date.now(), query, candidates: [], status: 'searching' };
+}
+
+export async function saveCorrectionSearch(charId: string, record: CorrectionSearchRecord) {
+    await DB.saveAsset(record.id, JSON.stringify(record));
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CORRECTION_REQUEST_EVENT, { detail: charId }));
+}
+
+export async function getCorrectionSearches(charId: string): Promise<CorrectionSearchRecord[]> {
+    const rows = await DB.getAllAssets(searchPrefix(charId));
+    return rows.flatMap(row => {
+        try {
+            const value = JSON.parse(row.data);
+            if (value.id !== row.id || !Number.isSafeInteger(value.anchorId)) return [];
+            if (value.status === 'searching' && Date.now() - value.startedAt > 10 * 60_000) {
+                return [{ ...value, status: 'failed', reason: '上次核对未完成' }];
+            }
+            return [value];
+        } catch { return []; }
+    });
+}
+
+export async function resolveCorrectionSearch(request: CorrectionRequest, status: 'confirmed' | 'rejected') {
+    if (!request.searchId?.startsWith(searchPrefix(request.charId))) return;
+    const raw = await DB.getAsset(request.searchId);
+    if (!raw) return;
+    await saveCorrectionSearch(request.charId, { ...JSON.parse(raw), status });
 }
 
 export function parseCorrection(text: string): { text: string; draft?: Draft } {
-    const visible = text.replace(/<(think|thinking|thought|心声)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|```[\s\S]*?(?:```|$)|`[^`\n]*`|^[ \t]*>[^\n]*/gim, '');
+    const visible = text.replace(/<(think|thinking|thought|心声)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|(?![\s\S]))|```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]*`|^[ \t]*>[^\n]*/gim, '');
     const match = visible.match(/^[ \t]*\[\[MEMORY_CORRECTION:[ \t]*(\{[^\n]*\})[ \t]*\]\][ \t]*$/im);
     const cleaned = text.replace(/\[\[MEMORY_CORRECTION:[^\n]*?\]\]/gi, '').trim();
     if (match) {
@@ -56,18 +119,23 @@ export async function getCorrectionRequests(charId: string): Promise<CorrectionR
 }
 
 export async function requestMemoryCorrection(
-    charId: string, draft: Draft, recalledIds: string[], learnedAt: number, signal: AbortSignal, evidenceMessageId?: number,
-): Promise<void> {
+    charId: string, draft: Draft, recalledIds: string[], learnedAt: number, signal: AbortSignal, evidenceMessageId?: number, searchId?: string, expectedContent?: string,
+): Promise<boolean | undefined> {
     if (!recalledIds.includes(draft.targetId) || signal.aborted) return;
     const node = await MemoryNodeDB.getById(draft.targetId);
-    if (!node || node.charId !== charId || node.content === draft.content || signal.aborted) return;
+    if (!node || node.charId !== charId || node.content === draft.content || (expectedContent !== undefined && node.content !== expectedContent) || signal.aborted) return;
     const [pending, nodes] = await Promise.all([getCorrectionRequests(charId), MemoryNodeDB.getByCharId(charId)]);
     if (nodes.some(known => known.confirmedCorrection?.targetId === draft.targetId && known.content === draft.content)) return;
     if (pending.some(request => request.targetId === draft.targetId && request.content === draft.content) || signal.aborted) return;
+    if (searchId && evidenceMessageId != null) {
+        const evidence = await DB.getMessageById(evidenceMessageId);
+        if (evidence?.charId !== charId || evidence.role !== 'user' || signal.aborted) return;
+    }
     const id = `${assetPrefix(charId)}${crypto.randomUUID()}`;
-    const request: CorrectionRequest = { ...draft, id, charId, learnedAt, originalContent: node.content, evidenceMessageId };
+    const request: CorrectionRequest = { ...draft, id, charId, learnedAt, originalContent: node.content, evidenceMessageId, searchId };
     await DB.saveAsset(id, JSON.stringify(request));
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(CORRECTION_REQUEST_EVENT, { detail: charId }));
+    return true;
 }
 
 export async function rejectMemoryCorrection(request: CorrectionRequest): Promise<void> {

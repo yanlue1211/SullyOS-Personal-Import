@@ -679,3 +679,10 @@ describe('recordApiCall · 本地调用落账', () => {
         }
     });
 });
+
+it('attributes a combined action message to its separate features with exact characters', () => {
+    const content = '### 自主到访提示词\n可以到访。\n\n### 记忆纠错工具说明\n按需搜索。';
+    const blocks = buildPromptBreakdown({ messages: [{ role: 'system', content }] })!;
+    expect(blocks.map(block => block.label)).toEqual(['自主到访提示词', '记忆纠错工具说明']);
+    expect(blocks.reduce((total, block) => total + block.chars, 0)).toBe(content.length);
+});

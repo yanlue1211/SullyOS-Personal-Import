@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Modal from '../os/Modal';
 import {
     buildCorrectionPlan, CORRECTION_REQUEST_EVENT, getCorrectionRequests, loadCorrectionContext,
-    rejectMemoryCorrection, saveApprovedCorrection, suggestCorrectionPlateEdits,
+    rejectMemoryCorrection, resolveCorrectionSearch, saveApprovedCorrection, suggestCorrectionPlateEdits,
     type CorrectionContext, type CorrectionPlan, type CorrectionRequest,
 } from '../../utils/memoryPalace/characterCorrection';
 import type { EmbeddingConfig, RemoteVectorConfig } from '../../utils/memoryPalace/types';
@@ -78,6 +78,8 @@ function CorrectionReview({ request, name, embedding, remote, onDone }: Props & 
         try {
             if (accept && context && preview) await saveApprovedCorrection(request, context, preview, embedding, remote);
             else if (!accept) await rejectMemoryCorrection(request);
+            await resolveCorrectionSearch(request, accept ? 'confirmed' : 'rejected')
+                .catch(error => console.warn('[MemoryPalace] 保存核对审核状态失败', error));
             onDone();
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : String(reason));
@@ -90,6 +92,8 @@ function CorrectionReview({ request, name, embedding, remote, onDone }: Props & 
                 <span className="font-medium">原记忆 · {context ? date(context.target.createdAt) : ''}</span>
                 <p className="whitespace-pre-wrap break-words">{request.originalContent}</p>
             </div>
+            {request.oldFact && <p>原来的事实 · {request.oldFact}</p>}
+            {request.currentFact && <p>新确认的事实 · {request.currentFact}</p>}
             <div>
                 <label className="font-medium" htmlFor="character-correction-body">准备新增 · {date(request.learnedAt)}</label>
                 {editing ? <textarea id="character-correction-body" rows={4} maxLength={3000} value={body}

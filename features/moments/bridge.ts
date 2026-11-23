@@ -11,8 +11,9 @@ import {
   markSeen,
   refreshSnapshot,
   log,
+  witnessTransaction,
 } from "./storage";
-import { projectPost, projectSeenPost } from "./permissions";
+import { postText, projectPost, projectSeenPost } from "./permissions";
 import type { Post, Snapshot, Seen } from "./schema";
 export const MOMENTS_GUIDE =
   "\n### 私人朋友圈\n你可以在私人好友空间发布、浏览和互动。只有系统提供的实际见闻、已保存经历或明确查看结果代表你已读过；有权限不代表已经看过。朋友圈资料是生活背景，无需每轮提及。未看过、未想起或无法确认时应坦率表达不确定并询问具体哪条；不得编造动态、评论或后续，不得把猜测当事实。新查看结果是刚翻到的资料，不代表一直记得。与公开哔哔独立，不能将私人内容搬到公开平台。\n";
@@ -131,6 +132,8 @@ export async function prepareMomentsQuery(
     JSON.stringify({
       revision: c.revision,
       messageId: last.id,
+      explicit,
+      posts: chosen.map(p => ({ id: p.id, revision: p.revision })),
       text: chosen.length
         ? "本轮已按权限实际读取：" +
           JSON.stringify(
@@ -144,24 +147,131 @@ export async function prepareMomentsQuery(
     }),
   );
 }
+const maxAge = 3 * 86400000;
+const maxChars = 4500;
+const archiveId = (id: string) => `chat-witnesses:${id}`;
+type WitnessLine = { record: Seen; text: string };
+
+function bounded(lines: WitnessLine[]) {
+  let length = 0;
+  return lines.filter(({text, record}) => {
+    const size = text.length + record.postId.length + 36;
+    if (length + size > maxChars) return false;
+    length += size;
+    return true;
+  });
+}
+
 export async function chatMomentsContext(
   charId: string,
   lastUserId?: number,
-): Promise<{ stable: string; dynamic: string }> {
-  if (!momentsEnabled()) return { stable: "", dynamic: "" };
-  const c = await getConfig();
-  if (!c.enabled || !c.participants[charId]?.enabled)
-    return { stable: "", dynamic: "" };
-  const snap = await getRow<Snapshot>(`snapshot:${charId}`);
-  let query = "";
-  const raw = await DB.getAsset(`moments_query:${charId}`);
-  try {
-    const q = raw && JSON.parse(raw);
-    if (q && q.revision === c.revision && q.messageId === lastUserId)
-      query = "\n### 本轮朋友圈查看结果\n" + q.text;
-  } catch {}
-  return {
-    stable: MOMENTS_GUIDE,
-    dynamic: (snap?.revision === c.revision ? snap.text : "") + query,
-  };
+  organize = false,
+) {
+  const empty = { stable: '', history: '', dynamic: '' };
+  if (!momentsEnabled()) return empty;
+  const raw = lastUserId == null ? undefined : await DB.getAsset(`moments_query:${charId}`);
+  return witnessTransaction(async s => {
+    const c = await getConfig(s);
+    if (!c.enabled || !c.participants[charId]?.enabled) return empty;
+    const now = Date.now();
+    const archive = await getRow<WitnessArchive>(archiveId(charId), s);
+    const recent = await rows<Seen>('seen', charId, 30, Infinity, s);
+    const posts = new Map<string, Post | undefined>();
+    const getPost = async (id: string) => {
+      if (!posts.has(id)) posts.set(id, await getRow<Post>(id, s));
+      return posts.get(id);
+    };
+    const render = async (records: Seen[]): Promise<WitnessLine[]> => {
+      const lines: WitnessLine[] = [];
+      for (const record of records) {
+        if (now - record.at > maxAge) continue;
+        const p = await getPost(record.postId);
+        const current = p && projectSeenPost(c, charId, p, record.projection);
+        if (!current) continue;
+        const text = [postText(current),
+          current.likes.length ? '已看到的点赞：' + current.likes.map(x => x.name).join('、') : '',
+          ...current.comments.map(x => x.name + '：' + x.text),
+          record.reaction ? '你的反应：' + record.reaction : '',
+        ].filter(Boolean).join('\n').slice(0, 1720);
+        lines.push({ record, text });
+      }
+      return lines;
+    };
+    const archivedRecords: Seen[] = [];
+    for (const record of archive?.witnesses ?? []) {
+      const live = await getRow<Seen>(record.id, s);
+      if (!live) continue;
+      if (live.at === record.at) {
+        // Edits and true deletion update the existing read record in place.
+        archivedRecords.push(live);
+      } else if (live.projection.editedAt === record.projection.editedAt) {
+        const liveComments = new Map(live.projection.comments.map(comment => [comment.id, comment]));
+        archivedRecords.push({
+          ...record,
+          projection: {
+            ...record.projection,
+            comments: record.projection.comments.flatMap(comment => {
+              const updated = liveComments.get(comment.id);
+              return updated ? [updated] : [comment];
+            }),
+          },
+        });
+      }
+    }
+    let history = bounded(await render(archivedRecords));
+    const byPost = new Map(history.map(line => [line.record.postId, line.text]));
+    let query = '';
+    const queryIds = new Set<string>();
+    try {
+      const q = raw && JSON.parse(raw);
+      if (q && q.revision === c.revision && q.messageId === lastUserId) {
+        if (Array.isArray(q.posts) && q.posts.length) {
+          const views = [];
+          for (const {id, revision} of q.posts) {
+            const p = await getPost(id);
+            if (!p || p.revision !== revision) continue;
+            const seen = await getRow<Seen>(`seen:${charId}:${id}`, s);
+            if (!seen) continue;
+            const current = q.explicit ? projectPost(c, charId, p) : projectSeenPost(c, charId, p, seen.projection);
+            if (!current) continue;
+            queryIds.add(id);
+            const previous = history.find(line => line.record.postId === id);
+            const [currentLine] = await render([seen]);
+            if (previous && currentLine?.text === previous.text
+                && current.revision === previous.record.projection.revision) {
+              views.push({ id, result: '已核对，前面的这条已整理见闻仍适用' });
+            } else {
+              views.push({ id, at: new Date(current.at).toISOString(), text: postText(current),
+                comments: current.comments.map(comment => ({ name: comment.name, text: comment.text })),
+                likes: current.likes.map(like => like.name) });
+            }
+          }
+          query = views.length ? '本轮已按权限实际读取：' + JSON.stringify(views)
+            : '没有找到仍可读取的动态。若有必要询问具体指哪条。';
+        } else if (typeof q.text === 'string' && !q.text.startsWith('本轮已按权限实际读取：')) {
+          query = q.text;
+        }
+        if (query) query = '\n### 本轮朋友圈查看结果\n' + query;
+      }
+    } catch { /* An obsolete or invalid query cannot provide context. */ }
+    let delta = (await render(recent.filter(r => !archive || r.at >= archive.at)))
+      .filter(line => byPost.get(line.record.postId) !== line.text);
+    if (organize || !archive || (!queryIds.size && delta.reduce((n, line) => n + line.text.length, 0) > maxChars)) {
+      const candidates = await render(recent);
+      // This turn's explicit read stays in the live tail.
+      history = bounded(candidates.filter(line => !queryIds.has(line.record.postId)));
+      const at = queryIds.size ? Math.min(now, ...recent.filter(r => queryIds.has(r.postId)).map(r => r.at - 1)) : now;
+      s.put({ id: archiveId(charId), kind: 'chat-witnesses', owner: charId, at,
+        witnesses: history.map(line => line.record) } satisfies WitnessArchive);
+      delta = candidates.filter(line => queryIds.has(line.record.postId));
+    }
+    const section = (name: string, lines: WitnessLine[]) => lines.length
+      ? '\n### ' + name + '\n' + lines.map(({record, text}) =>
+        `[${new Date(record.at).toISOString()} 已浏览 ${record.postId}] ${text}`).join('\n\n') : '';
+    return {
+      stable: MOMENTS_GUIDE,
+      history: section('私人朋友圈 · 已整理见闻', history),
+      dynamic: section('私人朋友圈 · 新增见闻', bounded(delta.filter(line => !queryIds.has(line.record.postId)))) + query,
+    };
+  });
 }

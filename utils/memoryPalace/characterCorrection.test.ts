@@ -4,7 +4,7 @@ import { EventBoxDB, MemoryNodeDB, MemoryVectorDB, RoomPlateDB } from './db';
 import { newEventBox } from './eventBox';
 import { expandAndFormat } from './formatter';
 import {
-    buildCorrectionPlan, getCorrectionRequests, loadCorrectionContext, parseCorrection, rejectMemoryCorrection,
+    buildCorrectionPlan, getCorrectionRequests, parseCorrectionSearch, searchCorrectionMemories, loadCorrectionContext, parseCorrection, rejectMemoryCorrection,
     requestMemoryCorrection, saveApprovedCorrection, suggestCorrectionPlateEdits,
 } from './characterCorrection';
 import type { MemoryNode } from './types';
@@ -104,4 +104,18 @@ describe('角色记忆纠错', () => {
         expect(await MemoryNodeDB.getById(summary.id)).toEqual(summary);
         expect(await getCorrectionRequests(target.charId)).toHaveLength(1);
     });
+});
+
+it('finds a character’s old original without a recall ID and rejects quoted tool instructions', async () => {
+    const { target } = await fixture('correction-search');
+    await fixture('correction-other-character');
+    const directive = '[[SEARCH_MEMORY_FOR_CORRECTION:{"query":"草莓"}]]';
+    expect(parseCorrectionSearch(`嗯。\n${directive}`)).toEqual({ text: '嗯。', query: '草莓' });
+    expect(parseCorrectionSearch(`<think>\n${directive}\n</think>`).query).toBeUndefined();
+    expect(parseCorrectionSearch('> ' + directive).query).toBeUndefined();
+    expect(await searchCorrectionMemories(target.charId, '草莓')).toEqual([
+        { id: target.id, content: target.content, createdAt: target.createdAt },
+    ]);
+    expect(await searchCorrectionMemories(target.charId, '量子理论')).toEqual([]);
+    expect(await MemoryNodeDB.getById(target.id)).toEqual(target);
 });

@@ -233,11 +233,11 @@ it("records browsing without interacting and keeps the same snapshot bytes acros
   const task = (await reserveActivity("a", false))!;
   await markCallSent(task.call.id);
   await applyActivity(task, response(task.call.id, [p.id]), char("a"));
-  const first = (await chatMomentsContext("a")).dynamic;
+  const first = (await chatMomentsContext("a")).history;
   expect(first).toContain("午后散步");
   expect(await getRow<Seen>(`seen:a:${p.id}`)).toBeDefined();
   expect((await getRow<Post>(p.id))?.comments).toEqual([]);
-  expect((await chatMomentsContext("a")).dynamic).toBe(first);
+  expect((await chatMomentsContext("a")).history).toBe(first);
   expect((await chatMomentsContext("b")).dynamic).not.toContain("午后散步");
 });
 it("a new comment creates an incremental event without resetting the post to unread", async () => {
@@ -356,9 +356,9 @@ it("removes restricted content from the persisted snapshot on friendship changes
     await markSeen(s, c, "a", p);
     await refreshSnapshot(s, c, "a");
   }, true);
-  expect((await chatMomentsContext("a")).dynamic).toContain("散步");
+  expect((await chatMomentsContext("a")).history).toContain("散步");
   await setFriend("a", "d", false);
-  expect((await chatMomentsContext("a")).dynamic).not.toContain("散步");
+  expect((await chatMomentsContext("a")).history).not.toContain("散步");
 });
 it("reuses the chat request for explicit browsing and does not turn a mention into unseen knowledge", async () => {
   await configure();
@@ -519,4 +519,30 @@ it("paginates posts with identical timestamps without losing or duplicating any"
   expect(new Set([...first.posts, ...second.posts].map((p) => p.id)).size).toBe(
     65,
   );
+});
+
+it("stages new witnesses until compaction and applies expiry on every request", async () => {
+  const start = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+  await configure();
+  const first = await publish("user", "user", input("第一次见闻"));
+  const second = await publish("user", "user", input("第二次见闻"));
+  await transaction(async s => markSeen(s, await getConfig(s), "a", first), true);
+  const initial = await chatMomentsContext("a");
+  expect(initial.history).toContain("第一次见闻");
+  clock.mockReturnValue(start + 1000);
+  await transaction(async s => markSeen(s, await getConfig(s), "a", second), true);
+  const staged = await chatMomentsContext("a");
+  expect(staged.history).toBe(initial.history);
+  expect(staged.dynamic).toContain("第二次见闻");
+  const organized = await chatMomentsContext("a", undefined, true);
+  expect(organized.history).toContain("第一次见闻");
+  expect(organized.history).toContain("第二次见闻");
+  expect(organized.dynamic).toBe("");
+  clock.mockReturnValue(start + 3 * 86400000 + 500);
+  const expired = await chatMomentsContext("a");
+  expect(expired.history).not.toContain("第一次见闻");
+  expect(expired.history).toContain("第二次见闻");
+  expect(await getRow<Seen>(`seen:a:${first.id}`)).toBeDefined();
+  expect((await exportMoments(await openDB())).some(row => row.kind === "chat-witnesses")).toBe(false);
 });
