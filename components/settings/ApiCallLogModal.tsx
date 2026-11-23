@@ -299,7 +299,7 @@ const ApiCallLogModal: React.FC<ApiCallLogModalProps> = ({ isOpen, onClose }) =>
                                     )}
                                     {(e.totalTokens != null || e.promptTokens != null || e.completionTokens != null) && (
                                         <div className="col-span-2 flex items-baseline gap-1.5 min-w-0">
-                                            <span className="text-[10px] text-slate-400 shrink-0">Token</span>
+                                            <span className="text-[10px] text-slate-400 shrink-0">API 实报 Token</span>
                                             <span className="text-slate-600 truncate">
                                                 {(e.totalTokens ?? 0).toLocaleString('en-US')}
                                                 <span className="text-slate-400">
@@ -308,7 +308,19 @@ const ApiCallLogModal: React.FC<ApiCallLogModalProps> = ({ isOpen, onClose }) =>
                                                 {/* 云端这一轮调了不止一次模型时，回传的用量只有最后那次。
                                                     不注明的话这个数拿去对账永远对不上，还会以为是被多扣了 */}
                                                 {e.tokensPartial && <span className="text-amber-500"> · 只算末轮</span>}
-                                                {(e.cacheReadTokens != null || e.cacheWriteTokens != null) && <span className="block text-emerald-600">缓存读取 {(e.cacheReadTokens ?? 0).toLocaleString('en-US')} · 缓存写入 {(e.cacheWriteTokens ?? 0).toLocaleString('en-US')}</span>}
+                                                {(e.cacheReadTokens != null || e.cacheWriteTokens != null) && (
+                                                    <span className="block whitespace-normal text-emerald-600">
+                                                        缓存读取 {e.cacheReadTokens?.toLocaleString('en-US') ?? '未报告'} · 缓存写入 {e.cacheWriteTokens?.toLocaleString('en-US') ?? '未报告'}
+                                                        {e.promptTokens != null && e.cacheReadTokens != null && e.cacheWriteTokens != null
+                                                            && e.promptTokens >= e.cacheReadTokens + e.cacheWriteTokens
+                                                            ? ` · 未缓存输入 ${(e.promptTokens - e.cacheReadTokens - e.cacheWriteTokens).toLocaleString('en-US')}`
+                                                            : ''}
+                                                        {e.promptTokens != null && e.cacheReadTokens != null && e.cacheWriteTokens == null
+                                                            && e.promptTokens >= e.cacheReadTokens
+                                                            ? ` · 未命中输入 ${(e.promptTokens - e.cacheReadTokens).toLocaleString('en-US')}（写入未报告）`
+                                                            : ''}
+                                                    </span>
+                                                )}
                                             </span>
                                         </div>
                                     )}
