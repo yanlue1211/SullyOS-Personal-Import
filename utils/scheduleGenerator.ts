@@ -373,9 +373,8 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         if (!nextSchedule) return null;
         // Missing or stale room IDs must not overwrite a usable old schedule.
         if (homePrompt && !hasHomeSchedulePositions(nextSchedule, char)) return null;
+        // 既有 submitScheduleHomeVisits 事务同时保存日程/串门状态；不要额外重复写库。
         await submitScheduleHomeVisits(char, nextSchedule.date, parsed.homeVisits, nextSchedule);
-        // 生成成功必须持久化；否则下次重进聊天时会丢掉日程。
-        await DB.saveDailySchedule(nextSchedule);
         return nextSchedule;
     } catch (e) {
         console.error('[Schedule] Generation failed:', e);
