@@ -9,6 +9,7 @@ import { safeResponseJson, extractContent, extractJson } from './safeApi';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { getDailyScheduleForChar } from './dailySchedule';
 import { getScheduleDateKey, getScheduleWallClock } from './scheduleTime';
+import { mergeRegeneratedSchedule } from './scheduleReroll';
 import { loadCharacterContextRange } from './chatContextRange';
 import { ChatPrompts } from './chatPrompts';
 import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
@@ -241,14 +242,12 @@ async function generateDailyScheduleOnce(
     const now = getScheduleWallClock(char, baseNow);
     const today = getScheduleDateKey(char, baseNow);
 
-    // Check if already exists
-    {
-        const existing = await getDailyScheduleForChar(char, baseNow);
-        if (existing) return existing;
-    }
+    // 每天仅允许一次自动请求；手动重排不占自动额度，也不先删除旧计划。
+    const existing = await getDailyScheduleForChar(char, baseNow);
+    if (existing && !forceRegenerate) return existing;
 
     if (!apiConfig.baseUrl?.trim() || !apiConfig.apiKey?.trim() || !apiConfig.model?.trim()) return null;
-    if (!(await claimDailySchedule(char.id, today))) return null;
+    if (!forceRegenerate && !(await claimDailySchedule(char.id, today))) return null;
 
     // Preserve cover image from previous schedules
     let coverImage: string | undefined;
@@ -279,7 +278,9 @@ async function generateDailyScheduleOnce(
     const characterContextInput = { char, user: userProfile, includeDetailedMemories: true, timeOptions: { worldbookMessages: historyMessages } };
 
 
-    const chatHistoryBlock = formatChatHistoryForSchedule(historyMessages, char, userProfile, emojis);
+    // 优先保留近期真实聊天，避免数千条旧记录挤走最新确定的通告、约定和取消信息。
+    // 角色已有的记忆宫殿、挂载世界书与用户指定上下文边界继续遵循原链路。
+    const chatHistoryBlock = formatChatHistoryForSchedule(historyMessages.slice(-120), char, userProfile, emojis);
 
     const dayOfWeek = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
 
@@ -287,8 +288,14 @@ async function generateDailyScheduleOnce(
     const {scheduleHomeVisitPrompt,submitScheduleHomeVisits}=await import('./homeVisits');
     const homePrompt = buildHomeSchedulePrompt(char);
     const visitPrompt=await scheduleHomeVisitPrompt(char);
-    const prompt = `为角色生成今天 ${today}（星期${dayOfWeek}）的一份初步日程。只生成一次，安排要符合人设、当前真实关系和已知事件，包含角色自己的工作、爱好、休息和生活，不围绕用户打转。这是一天开始时的大致打算，可以被真实事件、聊天、意愿或突发情况改变，不是必须照表执行的事实或对用户的要求。${style === 'mindful' ? '角色为意识系，只安排其能力范围内的活动，不捏造实体生活。' : ''}
-只输出 JSON {"slots":[{"startTime":"08:00","activity":"活动","description":"简要计划","emoji":"☀️"}]}，约5至7个时段。不生成情绪、意识流独白或预先决定每轮心声。
+    const wallTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const isReplanning = forceRegenerate && !!existing;
+    const planningTask = isReplanning
+        ? `用户主动请求按最新聊天重排今天 ${today}（星期${dayOfWeek}）余下的日程；角色所在地现在 ${wallTime}。只生成今天现在起尚未开始的新安排，startTime 不得早于 ${wallTime}；按剩余时间安排1～5个时段。已结束时段程序会保留，不要再编一次。`
+        : `为角色生成今天 ${today}（星期${dayOfWeek}）的一份初步日程。每天自动生成一次大致安排，包含角色自己的工作、爱好、休息和生活，不围绕用户打转；初步计划不是已经发生的事实。`;
+    const prompt = `${planningTask}安排必须符合人设、当前真实关系和已知事件，可以因真实事件、聊天与意愿改变。${style === 'mindful' ? '角色为意识系，只安排其能力范围内的活动，不捏造实体生活。' : ''}
+【先核对已知事实】生成前参考下面最近聊天、角色记忆和已知事件；角色自己明确说过的今天工作、通告、约定与临时变动优先于职业模板和随机日常。核对事件年月日，区分昨天/今天、已发生/计划中/已取消；不要把旧安排当今天刚发生，也别把猜测写成确定的工作。没有确定安排的时段才根据人设自由发挥，保持角色独立生活。
+只输出 JSON {"slots":[{"startTime":"08:00","activity":"活动","description":"简要计划","emoji":"☀️"}]}，${isReplanning ? '剩余时间1至5个时段' : '约5至7个时段'}。不生成情绪、意识流独白或预先决定每轮心声.
 ${style === 'mindful' ? '' : LIFE_DIVERSITY_PROMPT + '\n' + buildIdolScheduleVariationPrompt(char)}
 ${chatHistoryBlock}` + homePrompt + visitPrompt;
 
@@ -298,7 +305,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
             body: JSON.stringify({
                 model: apiConfig.model,
-                messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'system', content: '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }])),
+                messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }])),
                 temperature: 0.85,
                 max_tokens: 8000
             }),
@@ -361,10 +368,14 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
             flowNarrative,
         };
 
+        // 手动重排保留已结束时段及其小剧场；模型没有未来时段时，不覆盖原日程。
+        const nextSchedule = isReplanning ? mergeRegeneratedSchedule(existing, schedule, now) : schedule;
+        if (!nextSchedule) return null;
         // Missing or stale room IDs must not overwrite a usable old schedule.
-        if (homePrompt && !hasHomeSchedulePositions(schedule, char)) return null;
-        await submitScheduleHomeVisits(char,schedule.date,parsed.homeVisits,schedule);
-        return schedule;
+        if (homePrompt && !hasHomeSchedulePositions(nextSchedule, char)) return null;
+        // 既有 submitScheduleHomeVisits 事务同时保存日程/串门状态；不要额外重复写库。
+        await submitScheduleHomeVisits(char, nextSchedule.date, parsed.homeVisits, nextSchedule);
+        return nextSchedule;
     } catch (e) {
         console.error('[Schedule] Generation failed:', e);
         return null;

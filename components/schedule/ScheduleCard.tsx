@@ -222,10 +222,13 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                         <button
                             onClick={onReroll}
                             disabled={isGenerating}
-                            className="text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all active:scale-95 disabled:opacity-30"
-                            style={{ background: accentBg, borderColor: palette.line }}
+                            aria-label="按最新聊天和记忆重新生成今日余下日程"
+                            title="按最新聊天和记忆重新安排今日剩余时段"
+                            className="inline-flex items-center justify-center gap-1.5 text-[10px] font-bold px-3 py-1.5 rounded-full border shadow-sm transition-all hover:brightness-105 active:scale-95 disabled:opacity-40"
+                            style={{ background: palette.accentSoft, borderColor: palette.line, color: accentHsl }}
                         >
-                            {isGenerating ? '生成中...' : '↻ 重新生成'}
+                            <span aria-hidden="true" className="text-sm leading-none">↻</span>
+                            {isGenerating ? '生成中…' : '重排余下'}
                         </button>
                     )}
                 </div>

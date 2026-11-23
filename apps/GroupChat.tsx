@@ -59,6 +59,7 @@ import {
     buildGroupTopicPrompt,
     GROUP_TOPIC_BUFFER_THRESHOLD,
     GROUP_TOPIC_HOT_ZONE,
+    normalizeGroupTopicThreshold,
     groupTopicPendingCount,
     makeGroupTopicBox,
     planGroupTopicBatch,
@@ -618,6 +619,7 @@ const GroupChat: React.FC = () => {
     const [tempGroupName, setTempGroupName] = useState('');
     const [tempPrivateContextCap, setTempPrivateContextCap] = useState<number>(80);
     const [tempMemberTimelineCap, setTempMemberTimelineCap] = useState<number>(DEFAULT_MEMBER_TIMELINE_CAP);
+    const [tempTopicArchiveThreshold, setTempTopicArchiveThreshold] = useState<string>(String(GROUP_TOPIC_BUFFER_THRESHOLD));
     const [tempReplyMode, setTempReplyMode] = useState<'director' | 'roundRobin'>('director');
     const [tempMemberBubbleIndependent, setTempMemberBubbleIndependent] = useState(false);
     const [tempAvatarMode, setTempAvatarMode] = useState<'inherit' | 'grouped' | 'every_message'>('inherit');
@@ -863,6 +865,7 @@ const GroupChat: React.FC = () => {
             name: tempGroupName || activeGroup.name,
             privateContextCap: tempPrivateContextCap,
             memberTimelineCap: tempMemberTimelineCap,
+            topicArchiveThreshold: normalizeGroupTopicThreshold(tempTopicArchiveThreshold),
             replyMode: tempReplyMode,
             memberBubbleIndependent: tempMemberBubbleIndependent,
             chatAvatarMode: tempAvatarMode === 'inherit' ? undefined : tempAvatarMode,
@@ -1176,6 +1179,7 @@ const GroupChat: React.FC = () => {
         setTempGroupName(activeGroup?.name || '');
         setTempPrivateContextCap(activeGroup?.privateContextCap ?? 80);
         setTempMemberTimelineCap(activeGroup?.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP);
+        setTempTopicArchiveThreshold(String(normalizeGroupTopicThreshold(activeGroup?.topicArchiveThreshold)));
         setTempReplyMode(activeGroup?.replyMode ?? 'director');
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
         setTempAvatarMode(activeGroup?.chatAvatarMode ?? 'inherit');
@@ -1328,7 +1332,7 @@ ${memberTimeline || '(暂无互动记录)'}
         if (force) setIsSummarizing(true);
         try {
             const allMsgs = await DB.getGroupMessages(groupForArchive.id);
-            const batchPlan = planGroupTopicBatch(allMsgs, groupForArchive.archivedThroughMessageId || 0, force);
+            const batchPlan = planGroupTopicBatch(allMsgs, groupForArchive.archivedThroughMessageId || 0, force, groupForArchive.topicArchiveThreshold);
             setTopicPendingCount(groupTopicPendingCount(allMsgs, groupForArchive.archivedThroughMessageId || 0));
             if (!batchPlan) {
                 if (force) addToast(`最近 ${GROUP_TOPIC_HOT_ZONE} 条会保留原文；热区以前暂无可整理记录`, 'info');
@@ -2241,7 +2245,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         </div>
                         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1.5">
                             {([
-                                { id: 'auto' as const, title: '自动整理', desc: '满100条自动成盒' },
+                                { id: 'auto' as const, title: '自动整理', desc: `满${normalizeGroupTopicThreshold(activeGroup?.topicArchiveThreshold)}条触发` },
                                 { id: 'manual' as const, title: '手动整理', desc: '只在点击时成盒' },
                             ]).map(option => {
                                 const active = (activeGroup?.topicArchiveMode || 'auto') === option.id;
@@ -2258,15 +2262,35 @@ ${memberTimeline || '(暂无互动记录)'}
                                 );
                             })}
                         </div>
+                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-violet-100 bg-white px-3 py-3">
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-bold text-slate-700">自动成盒间隔</p>
+                                <p className="mt-1 text-[10px] leading-4 text-slate-400">可设 20～500 条，每个群独立；点底部「保存」生效</p>
+                            </div>
+                            <label className="flex shrink-0 items-center gap-1 rounded-xl border border-violet-100 bg-violet-50/70 px-2 py-1.5 text-violet-700">
+                                <input
+                                    aria-label="热区以外多少条群聊自动整理成盒"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={20}
+                                    max={500}
+                                    step={1}
+                                    value={tempTopicArchiveThreshold}
+                                    onChange={event => setTempTopicArchiveThreshold(event.target.value)}
+                                    className="w-14 bg-transparent text-center text-sm font-bold outline-none"
+                                />
+                                <span className="text-[10px] font-medium">条</span>
+                            </label>
+                        </div>
                         <div className="rounded-2xl border border-violet-100 bg-gradient-to-br from-violet-50 to-indigo-50 p-3.5 space-y-2">
                             <p className="text-[11px] font-bold text-violet-700">一份总结，全群共同记住</p>
                             <p className="text-[10px] leading-5 text-violet-600/80">
-                                最近 {GROUP_TOPIC_HOT_ZONE} 条始终保留原文；更早的记录累计 {GROUP_TOPIC_BUFFER_THRESHOLD} 条后{(activeGroup?.topicArchiveMode || 'auto') === 'auto' ? '自动整理' : '等待你手动整理'}成公共话题盒。
+                                最近 {GROUP_TOPIC_HOT_ZONE} 条始终保留原文；更早的记录累计 {normalizeGroupTopicThreshold(tempTopicArchiveThreshold)} 条后{(activeGroup?.topicArchiveMode || 'auto') === 'auto' ? '自动整理' : '等待你手动整理'}成公共话题盒。
                                 盒子只属于本群，同时会作为卡片送到每位成员私聊，之后可被各自的私聊上下文与归档正常理解。
                             </p>
                             <div className="flex items-center justify-between rounded-xl bg-white/70 px-3 py-2 text-[10px]">
                                 <span className="text-slate-500">热区以前待整理</span>
-                                <span className={`font-bold ${topicPendingCount >= GROUP_TOPIC_BUFFER_THRESHOLD ? 'text-amber-500' : 'text-slate-500'}`}>{topicPendingCount} / {GROUP_TOPIC_BUFFER_THRESHOLD} 条</span>
+                                <span className={`font-bold ${topicPendingCount >= normalizeGroupTopicThreshold(tempTopicArchiveThreshold) ? 'text-amber-500' : 'text-slate-500'}`}>{topicPendingCount} / {normalizeGroupTopicThreshold(tempTopicArchiveThreshold)} 条</span>
                             </div>
                         </div>
 
