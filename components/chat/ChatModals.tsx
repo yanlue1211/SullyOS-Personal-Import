@@ -1258,13 +1258,13 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 compact={false}
                                 onEdit={onScheduleEdit}
                                 onDelete={onScheduleDelete}
-                                onReroll={undefined}
+                                onReroll={onScheduleReroll}
                                 onCoverImageChange={onScheduleCoverChange}
                                 onPlayTheater={onPlayTheater}
                                 isGenerating={isScheduleGenerating}
                             />
                             <p className="text-[10px] text-slate-400 text-center mt-3 leading-relaxed">
-                                当天只生成一次 · 点击可编辑 · 长按可删除
+                                每天自动生成一次 · 可按最新聊天重排剩余安排 · 长按可删除
                             </p>
 
                         </>

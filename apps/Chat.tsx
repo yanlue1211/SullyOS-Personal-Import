@@ -2379,9 +2379,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 setScheduleData(result);
                 // 跨天后台重新生成也要刷云端：不刷的话角色到点照着昨天的作息表说话
                 markAmsgStateDirty({ char: targetChar, userProfile, groups, realtimeConfig });
+                if (forceRegenerate) addToast('已按最新聊天重排今日剩余日程', 'success');
+            } else if (forceRegenerate) {
+                addToast('重新生成未成功，原日程已保留', 'error');
             }
         } catch (e) {
             console.error('[Schedule] Generation error:', e);
+            if (forceRegenerate) addToast('重新生成失败，原日程已保留', 'error');
         } finally {
             setIsScheduleGenerating(false);
         }
@@ -2395,7 +2399,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setIsScheduleGenerating(true);
         try {
             const result = await generateDailyScheduleForChar(updatedChar, userProfile, apiConfig, true);
-            if (result) setScheduleData(result);
+            if (result) {
+                setScheduleData(result);
+                markAmsgStateDirty({ char: updatedChar, userProfile, groups, realtimeConfig });
+            }
         } catch (e) {
             console.error('[Schedule] Regeneration after style change failed:', e);
         } finally {
