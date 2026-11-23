@@ -3476,6 +3476,8 @@ export interface GroupProfile {
     archivedThroughMessageId?: number;
     /** 公共话题盒整理模式：auto 满阈值自动成盒；manual 只累计，用户手动触发。默认 auto。 */
     topicArchiveMode?: 'auto' | 'manual';
+    /** 公共话题盒自动整理门槛：热区之外累计条数，缺省 100，允许 20～500。 */
+    topicArchiveThreshold?: number;
     /**
      * 私聊里"近期群活动"上下文从这个群最多取最后多少条消息。
      * 不设默认 80。设大点能让活跃群更完整，设小点节省 token、避免某个活跃群把其他群挤掉。

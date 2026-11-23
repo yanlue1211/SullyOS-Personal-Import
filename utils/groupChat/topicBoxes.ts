@@ -4,6 +4,15 @@ import { messageLogText } from './format';
 
 export const GROUP_TOPIC_HOT_ZONE = 200;
 export const GROUP_TOPIC_BUFFER_THRESHOLD = 100;
+export const GROUP_TOPIC_MIN_THRESHOLD = 20;
+export const GROUP_TOPIC_MAX_THRESHOLD = 500;
+
+/** 旧群默认 100；无效值回退默认，不改变热区与单盒容量。 */
+export function normalizeGroupTopicThreshold(value: unknown): number {
+    const parsed = typeof value === 'string' && value.trim() ? Number(value) : value;
+    if (typeof parsed !== 'number' || !Number.isFinite(parsed)) return GROUP_TOPIC_BUFFER_THRESHOLD;
+    return Math.max(GROUP_TOPIC_MIN_THRESHOLD, Math.min(GROUP_TOPIC_MAX_THRESHOLD, Math.round(parsed)));
+}
 export const GROUP_TOPIC_PROCESS_RATIO = 0.85;
 export const GROUP_TOPIC_MAX_BATCH = 200;
 
@@ -18,6 +27,7 @@ export function planGroupTopicBatch(
     allMessages: Message[],
     archivedThroughMessageId: number = 0,
     force: boolean = false,
+    configuredThreshold: number | undefined = GROUP_TOPIC_BUFFER_THRESHOLD,
 ): GroupTopicBatch | null {
     const semantic = allMessages
         .filter(isMessageSemanticallyRelevant)
@@ -25,7 +35,7 @@ export function planGroupTopicBatch(
     if (semantic.length <= GROUP_TOPIC_HOT_ZONE) return null;
     const hotZoneStartId = semantic[semantic.length - GROUP_TOPIC_HOT_ZONE].id;
     const pending = semantic.filter(m => m.id > archivedThroughMessageId && m.id < hotZoneStartId);
-    const threshold = force ? 1 : GROUP_TOPIC_BUFFER_THRESHOLD;
+    const threshold = force ? 1 : normalizeGroupTopicThreshold(configuredThreshold);
     if (pending.length < threshold) return null;
     const processCount = Math.min(
         force ? pending.length : Math.ceil(pending.length * GROUP_TOPIC_PROCESS_RATIO),

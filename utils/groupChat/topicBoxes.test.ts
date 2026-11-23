@@ -7,6 +7,7 @@ import {
     groupTopicPendingCount,
     makeGroupTopicBox,
     planGroupTopicBatch,
+    normalizeGroupTopicThreshold,
 } from './topicBoxes';
 
 const messages = (count: number): Message[] => Array.from({ length: count }, (_, i) => ({
@@ -30,6 +31,20 @@ describe('群公共话题盒批处理', () => {
         expect(plan?.messages).toHaveLength(85);
         expect(plan?.messages[0].id).toBe(1);
         expect(plan?.messages.at(-1)?.id).toBe(85);
+    });
+
+    it('各群可设自己的累计条数，旧群仍默认 100，手动始终能提前整理', () => {
+        const all = messages(255);
+        expect(planGroupTopicBatch(all, 0, false)).toBeNull();
+        expect(planGroupTopicBatch(all, 0, false, 60)).toBeNull();
+        expect(planGroupTopicBatch(all, 0, false, 50)?.messages).toHaveLength(47);
+        expect(planGroupTopicBatch(all, 0, true, 500)?.messages).toHaveLength(55);
+        expect(normalizeGroupTopicThreshold(undefined)).toBe(100);
+        expect(normalizeGroupTopicThreshold('')).toBe(100);
+        expect(normalizeGroupTopicThreshold('45')).toBe(45);
+        expect(normalizeGroupTopicThreshold(1)).toBe(20);
+        expect(normalizeGroupTopicThreshold(999)).toBe(500);
+        expect(planGroupTopicBatch(messages(800), 0, false, 500)?.messages).toHaveLength(200);
     });
 
     it('公共游标推进后不会重复处理已经成盒的消息', () => {
