@@ -35,6 +35,8 @@ jobs:
         run: pnpm exec vitest run utils/fourwayPersonalIntegration.test.ts utils/phoneGeneration.test.ts utils/storyTheaterManualArchive.test.ts utils/homeRomance.test.ts utils/blobRef.test.ts utils/blobGc.test.ts
       - name: Verify music playback recovery without losing automatic skip
         run: pnpm exec vitest run utils/musicPlaybackRecovery.test.tsx utils/musicWorkerUrl.test.ts utils/devDebug.test.ts
+      - name: Schedule reroll and group topic archive regression
+        run: pnpm exec vitest run utils/personalScheduleGeneration.test.ts utils/scheduleReroll.test.ts utils/scheduleGenerator.context.test.ts utils/groupChat/topicBoxes.test.ts
       - name: Production frontend and Worker build
         run: pnpm run build
       - name: Verify committed Worker bundle matches regenerated output
