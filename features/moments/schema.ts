@@ -196,7 +196,15 @@ export interface Log {
 }
 /** Legacy backup compatibility only. Never created or injected into model context. */
 export interface Correction { id:string; kind:"correction"; owner:string; at:number; postId:string; text:string }
+export type WitnessArchive = {
+  id: string;
+  kind: 'chat-witnesses';
+  owner: string;
+  at: number;
+  witnesses: Seen[];
+};
 export type Row =
+  | WitnessArchive
   | Correction
   | Config
   | Post

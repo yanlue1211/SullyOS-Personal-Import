@@ -73,7 +73,7 @@ it("mounts no five-minute timer or model tick while disabled, and removes the ti
 it("disabled chat context and explicit-view preparation return without any database access", async () => {
   setMomentsEnabled(false);
   const db = vi.spyOn(DB, "getAsset").mockRejectedValue(Error("must not read"));
-  expect(await chatMomentsContext("a")).toEqual({ stable: "", dynamic: "" });
+  expect(await chatMomentsContext("a")).toEqual({ stable: "", history: "", dynamic: "" });
   await prepareMomentsQuery("a", []);
   expect(db).not.toHaveBeenCalled();
 });

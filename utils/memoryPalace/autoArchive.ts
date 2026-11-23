@@ -111,6 +111,14 @@ export async function processNewMessagesWithAutoArchive(
 ): Promise<PipelineResult | null> {
     const result = await processNewMessages(...args);
     await persistAutoArchiveResult(args[1], result);
+    if (result?.stored && !args[8]?.manualMaintenanceStep && result.batches.length && result.batches.every(batch => batch.ok)) {
+        try {
+            const {chatMomentsContext} = await import('../../features/moments/bridge');
+            await chatMomentsContext(args[1], undefined, true);
+        } catch (error) {
+            console.warn('[Moments] 整理实际见闻失败', error);
+        }
+    }
     return result;
 }
 

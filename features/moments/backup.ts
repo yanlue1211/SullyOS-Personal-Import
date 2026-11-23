@@ -193,7 +193,7 @@ export async function exportMoments(db: IDBDatabase): Promise<Row[]> {
     done = completed(tx);
   const rows = await result<Row[]>(tx.objectStore(MOMENTS_STORE).getAll());
   await done;
-  return rows;
+  return rows.filter(row => row.kind !== "chat-witnesses");
 }
 export async function restoreMoments(db: IDBDatabase, rows: Row[]) {
   validateMomentsBackup(rows);
@@ -236,7 +236,7 @@ export async function streamMoments(
     const cursor = r.result;
     if (!cursor) return;
     try {
-      writer.appendSync([cursor.value]);
+      if (cursor.value.kind !== "chat-witnesses") writer.appendSync([cursor.value]);
       cursor.continue();
     } catch (e) {
       error = e;
