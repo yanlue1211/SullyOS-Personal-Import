@@ -13,6 +13,7 @@ it('coalesces concurrent automatic requests but allows manual reroll after savin
  const results=await Promise.all([generateDailyScheduleForChar(char,{name:'用户'} as any,api),generateDailyScheduleForChar(char,{name:'用户'} as any,api)]);
  expect(results[0]?.slots).toHaveLength(2);expect(results[1]).toEqual(results[0]);expect(fetcher).toHaveBeenCalledTimes(1);
  expect((await DB.getDailySchedule(char.id,getScheduleDateKey(char)))?.slots).toHaveLength(2);
+ expect(await generateDailyScheduleForChar(char,{name:'用户'} as any,api,false)).toEqual(results[0]);expect(fetcher).toHaveBeenCalledTimes(1);
  await generateDailyScheduleForChar(char,{name:'用户'} as any,api,true);expect(fetcher).toHaveBeenCalledTimes(2);
 });
 it('failed manual reroll never overwrites the previously stored plan', async()=>{

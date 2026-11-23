@@ -2398,7 +2398,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (!isScheduleFeatureOn(updatedChar)) return;
         setIsScheduleGenerating(true);
         try {
-            const result = await generateDailyScheduleForChar(updatedChar, userProfile, apiConfig, true);
+            // 切换日程风格不额外烧一次模型；已有当日日程保留，次日按新风格生成。
+            const result = await generateDailyScheduleForChar(updatedChar, userProfile, apiConfig, false);
             if (result) {
                 setScheduleData(result);
                 markAmsgStateDirty({ char: updatedChar, userProfile, groups, realtimeConfig });
