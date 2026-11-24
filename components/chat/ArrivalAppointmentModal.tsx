@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { APIConfig, CharacterProfile, UserProfile } from '../../types';
 import { ActiveMsgClient } from '../../utils/activeMsgClient';
-import { ARRIVAL_APPOINTMENT_KIND } from '../../utils/arrivalAppointment';
-import { scheduleArrivalAppointment } from '../../utils/arrivalAppointmentClient';
+import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, type PendingArrivalAppointment } from '../../utils/arrivalAppointmentClient';
 import Modal from '../os/Modal';
 
 export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
@@ -12,12 +11,11 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
     const [time, setTime] = useState('');
     const [location, setLocation] = useState('');
     const [plan, setPlan] = useState('');
-    const [tasks, setTasks] = useState<{ uuid: string; status: string; nextSendAt?: string }[]>([]);
+    const [tasks, setTasks] = useState<PendingArrivalAppointment[]>([]);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const reload = async () => {
-        const rows = await ActiveMsgClient.listAllTasks();
-        setTasks(rows.filter(row => row.charId === char.id && row.messageSubtype === ARRIVAL_APPOINTMENT_KIND));
+        setTasks(await listArrivalAppointments(char.id));
     };
     const run = async (action: () => Promise<unknown>) => {
         setBusy(true);
@@ -33,10 +31,7 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
                 event.preventDefault();
                 void run(async () => {
                     if (editing) {
-                        const nextSendAt = new Date(time).toISOString();
-                        if (Date.parse(nextSendAt) <= Date.now()) throw new Error('请选择未来的见面时间。');
-                        const result = await ActiveMsgClient.updatePendingTasksRemote([editing], { nextSendAt });
-                        if (!result.updated) throw new Error('预约未改期，请刷新任务状态后重试。');
+                        await moveArrivalAppointment(char.id, editing, new Date(time).toISOString());
                         setEditing(undefined);
                         setTime('');
                         return;

@@ -1,5 +1,5 @@
 import { parseArrivalAppointmentRequest } from '../utils/arrivalAppointment';
-import { scheduleArrivalAppointment } from '../utils/arrivalAppointmentClient';
+import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, syncArrivalRecentChat } from '../utils/arrivalAppointmentClient';
 import { buildEmotionEvalPrompt } from '../utils/emotionEvalPrompt';
 import { getProactiveUserActivity } from '../utils/proactiveActivity';
 import { CORRECTION_GUIDE, newCorrectionSearch, parseCorrection, parseCorrectionSearch, requestMemoryCorrection, saveCorrectionSearch, searchCorrectionMemories } from '../utils/memoryPalace/characterCorrection';
@@ -880,8 +880,26 @@ export const useChatAI = ({
             const userTemp = (effectiveApi as any).temperature ?? apiConfig.temperature ?? 0.85;
             const userStream = (effectiveApi as any).stream ?? apiConfig.stream ?? false;
             const allowCorrectionSearch = !instantChatRoute && !homePhoneContext && !mcdInheritMeta && char.memoryPalaceEnabled;
+            const workerReadyForArrival = allowCharacterArrival && !instantChatRoute
+                && await replyStep(() => ActiveMsgClient.supportsArrivalAppointments().catch(() => false));
+            const arrivalTasks = workerReadyForArrival
+                ? await replyStep(async () => listArrivalAppointments(char.id).then(rows => rows
+                    .filter(row => row.status === 'pending' && row.nextSendAt)
+                    .sort((a, b) => Date.parse(a.nextSendAt!) - Date.parse(b.nextSendAt!))
+                    .slice(0, 12)).catch(() => []))
+                : [];
             const localActionGuides = [
-                allowCharacterArrival ? '### 自主到访提示词\n' + CHARACTER_ARRIVAL_GUIDE + '\n要约未来抵达时间，另起一行输出 [[SCHEDULE_ARRIVAL {"dueAt":"带时区的 ISO 时间","location":"预计地点","plan":"来访计划"}]]。预约成功前不要承诺已排上。' : '',
+                allowCharacterArrival ? '### 自主到访提示词\n' + CHARACTER_ARRIVAL_GUIDE : '',
+                workerReadyForArrival ? [
+                    '### 主动见面预约',
+                    '约未来抵达时间时，另起一行输出 [[SCHEDULE_ARRIVAL {"dueAt":"未来30天内带时区的 ISO 时间","location":"预计地点","plan":"来访计划"}]]。',
+                    '预约成功前不要承诺已排上。已有同一安排时沿用原预约；每轮至多一个预约操作。',
+                    ...(arrivalTasks.length ? [
+                        '当前待执行的见面预约（日期带时区）：',
+                        ...arrivalTasks.map(task => JSON.stringify({ uuid: task.uuid, dueAt: task.nextSendAt })),
+                        '需要改期时使用清单中的编号，另起一行输出 [[MOVE_ARRIVAL {"uuid":"已有编号","dueAt":"带时区的 ISO 时间"}]]。',
+                    ] : []),
+                ].join('\n') : '',
                 allowCorrectionSearch ? '### 记忆纠错工具说明\n' + CORRECTION_GUIDE : '',
             ].filter(Boolean);
             const baseReqBody: any = {
@@ -1999,13 +2017,22 @@ export const useChatAI = ({
             // 最后一批正式消息已交给 setMessages；同一轮更新撤掉预览，不再逐条补弹。
             setStreamingBubbles([]);
             setStreamingThinking('');
-            if (allowCharacterArrival && !arrival.requested && arrivalRequest.appointment && !replyRun.signal.aborted) {
+            if (workerReadyForArrival && !arrival.requested && !replyRun.signal.aborted && (arrivalRequest.appointment || arrivalRequest.change)) {
                 try {
-                    await scheduleArrivalAppointment(char, userProfile, apiConfig, arrivalRequest.appointment);
-                    addToast('已预约见面', 'info');
+                    const change = arrivalRequest.change;
+                    if (change && arrivalTasks.some(task => task.uuid === change.uuid)) {
+                        await moveArrivalAppointment(char.id, change.uuid, change.dueAt);
+                        addToast('已改期', 'info');
+                    } else if (!change && arrivalRequest.appointment) {
+                        await scheduleArrivalAppointment(char, userProfile, apiConfig, arrivalRequest.appointment);
+                        addToast('已预约见面', 'info');
+                    }
                 } catch (error) {
                     addToast(error instanceof Error ? error.message : '见面预约未创建', 'info');
                 }
+            }
+            if (arrivalTasks.length) {
+                void syncArrivalRecentChat(char, userProfile).catch(error => console.warn('[Arrival] 最近聊天同步失败', error));
             }
             if (allowCharacterArrival && arrival.requested && getProactiveUserActivity(char.id) <= arrivalUserActivity) {
                 try {

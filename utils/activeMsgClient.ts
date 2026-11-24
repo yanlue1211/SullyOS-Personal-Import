@@ -1,3 +1,4 @@
+import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_APPOINTMENT_NAMESPACE } from './arrivalAppointment';
 import { registerScheduledMcpCheck, resolveScheduledSampling } from './amsgScheduledThinking';
 import { filterMcpServersForChar } from './mcpFireCore';
 import { buildScheduledNoticeLine } from './amsg2TaskContext';
@@ -537,6 +538,7 @@ const ensureWorkerReady = async (options?: { allowWhenDisabled?: boolean }) => {
  * 「这台 worker 认不认识后台任务」的探测结果（见 probeBackgroundJobSupport）。
  * 只在内存里存，换 workerUrl 自然作废——用户中途换后端时不该拿旧结论当数。
  */
+let arrivalAppointmentProbe: { workerUrl: string; supported: boolean; expiresAt: number } | undefined;
 let backgroundJobProbe: { workerUrl: string; supported: boolean; at: number } | null = null;
 
 /**
@@ -3196,6 +3198,16 @@ export const ActiveMsgClient = {
     return (await this.probeBackgroundJobSupportDetailed()) === 'supported';
   },
 
+  async supportsArrivalAppointments(): Promise<boolean> {
+    const config = await ensureWorkerReady();
+    const cached = arrivalAppointmentProbe;
+    if (cached?.workerUrl === config.workerUrl && cached.expiresAt > Date.now()) return cached.supported;
+    const response = await fetchWithAuth('config-check', config, { method: 'GET' }, '核对主动见面预约支持');
+    const supported = response?.data?.arrivalAppointments === true && response?.data?.arrivalAppointmentRetention === true;
+    arrivalAppointmentProbe = { workerUrl: config.workerUrl, supported, expiresAt: Date.now() + 60_000 };
+    return supported;
+  },
+
   /**
    * 排一条**后台任务**：不说话的那种活儿（门牌整理是第一个），跑完把结果送回客户端。
    *
@@ -3241,9 +3253,8 @@ export const ActiveMsgClient = {
     const globalConfig = await ensureWorkerReady();
     const client = await initializeClient(globalConfig);
     assertWriteCurrent();
-    if (params.dueAt) {
-      const probe = await fetchWithAuth('config-check', globalConfig, { method: 'GET' }, '核对主动见面预约支持');
-      if (probe?.data?.arrivalAppointments !== true) throw new Error('当前 Worker 版本尚不支持主动见面预约。');
+    if (params.kind === ARRIVAL_APPOINTMENT_KIND && !await this.supportsArrivalAppointments()) {
+      throw new Error('当前 Worker 版本尚不支持主动见面预约。');
     }
 
     if (!await isLlmCredentialsReady()) {
@@ -3252,7 +3263,7 @@ export const ActiveMsgClient = {
 
     const now = stampStateUpdatedAt();
     await putClientStateOrThrow(client, [{
-      namespace: AMSG_JOB_NAMESPACE,
+      namespace: params.kind === ARRIVAL_APPOINTMENT_KIND ? ARRIVAL_APPOINTMENT_NAMESPACE : AMSG_JOB_NAMESPACE,
       key: params.jobKey,
       owner: { type: 'character', id: params.charId, label: params.charName },
       value: await packStateValue(JSON.stringify(params.jobInput)),

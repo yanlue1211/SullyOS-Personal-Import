@@ -1,4 +1,14 @@
 export const ARRIVAL_APPOINTMENT_KIND = 'arrival-appointment';
+export const ARRIVAL_RECENT_CHAT_KEY = 'arrival_recent_chat';
+export const ARRIVAL_APPOINTMENT_NAMESPACE = 'amsg:arrival';
+export const ARRIVAL_APPOINTMENT_HORIZON_DAYS = 30;
+export const ARRIVAL_APPOINTMENT_TTL_DAYS = ARRIVAL_APPOINTMENT_HORIZON_DAYS + 5;
+
+export function isArrivalAppointmentTime(dueAt: string, now = Date.now()): boolean {
+    const time = Date.parse(dueAt);
+    return /(?:Z|[+-]\d{2}:\d{2})$/.test(dueAt)
+        && time > now && time <= now + ARRIVAL_APPOINTMENT_HORIZON_DAYS * 86_400_000;
+}
 
 export interface ArrivalAppointment {
     dueAt: string;
@@ -20,14 +30,23 @@ export function parseArrivalAppointmentOpening(reply: string) {
 
 export function parseArrivalAppointmentRequest(text: string) {
     let appointment: ArrivalAppointment | undefined;
+    let change: { uuid: string; dueAt: string } | undefined;
     const visible = text.replace(/^[ \t]*\[\[SCHEDULE_ARRIVAL ([^\r\n]*)\]\][ \t]*$/gm, (_line, json: string) => {
         try {
             const { dueAt, location, plan } = JSON.parse(json);
-            if (typeof dueAt === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(dueAt) && Date.parse(dueAt) > Date.now()
+            if (typeof dueAt === 'string' && isArrivalAppointmentTime(dueAt)
                 && typeof location === 'string' && location.trim() && location.length <= 100
                 && typeof plan === 'string' && plan.length <= 500) appointment ??= { dueAt, location, plan };
         } catch { /* Invalid model output cannot create a task. */ }
         return '';
+    }).replace(/^[ 	]*\[\[MOVE_ARRIVAL ([^\r\n]*)\]\][ 	]*$/gm, (_line, json: string) => {
+        try {
+            const { uuid, dueAt } = JSON.parse(json);
+            if (typeof uuid === 'string' && typeof dueAt === 'string' && isArrivalAppointmentTime(dueAt)) {
+                change ??= { uuid, dueAt };
+            }
+        } catch { /* Invalid model output cannot move a task. */ }
+        return '';
     });
-    return { text: visible.trim(), appointment };
+    return { text: visible.trim(), appointment, ...(change ? { change } : {}) };
 }

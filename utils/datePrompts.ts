@@ -691,15 +691,16 @@ export const DatePrompts = {
         useVisionDescriptions?: boolean;
         openingMode?: 'approach' | 'invite';
         autonomousArrival?: boolean;
+        scheduledArrival?: boolean;
     }): Promise<{ messages: ApiMessage[] }> => {
 
         const { char, userProfile, allMsgs, emojis } = input;
         const charTz = resolveCharTimeZone(char);
         const dateTimeOn = isDateTimeAwarenessOn(char);
-        const timeStr = dateTimeOn ? getRealTimeStr(charTz) : '';
+        const timeStr = dateTimeOn && !input.scheduledArrival ? getRealTimeStr(charTz) : '';
         const selected = selectCharacterContextMessages(allMsgs, char);
         const lastMsg = allMsgs[allMsgs.length - 1];
-        const gapHint = dateTimeOn ? getTimeGapHint(lastMsg?.timestamp, charTz) : '';
+        const gapHint = dateTimeOn && !input.scheduledArrival ? getTimeGapHint(lastMsg?.timestamp, charTz) : '';
 
         const { apiMessages } = ChatPrompts.buildMessageHistory(
             selected,
@@ -723,10 +724,10 @@ export const DatePrompts = {
                 ...(['system', 'developer'].includes(message.role) ? {name: 'sully_history_context'} : {}), content: typeof message.content === 'string'
                 ? message.content : message.content.filter((part: any) => part?.type === 'text').map((part: any) => part.text).join(' ') })),
             includeDetailedMemories: false,
-            timeOptions: { skipTimeAwareness: !dateTimeOn, skipUserHoliday: true },
+            timeOptions: { skipTimeAwareness: !dateTimeOn || input.scheduledArrival, skipUserHoliday: true },
             layout: { deferVolatile: true },
         }));
-        const liveContext = await buildDateLiveContext(char, userProfile, false);
+        const liveContext = input.scheduledArrival ? '' : await buildDateLiveContext(char, userProfile, false);
 
         // 文风预设也作用于开场感知；人称（pov）刻意不作用——peek 的设计就是
         // 第三人称旁观镜头（用户还没"走过去"），人称指令只影响 session 内叙述
@@ -746,10 +747,10 @@ export const DatePrompts = {
         const invite = input.openingMode === 'invite';
         const peekInstructions = `
 ### 场景：感知 (Sense Presence)
-${dateTimeOn ? `当前时间: ${timeStr}\n时间上下文: ${gapHint}\n` : ''}
+${timeStr ? `当前时间: ${timeStr}\n时间上下文: ${gapHint}\n` : ''}
 
 ### 任务
-${input.autonomousArrival ? '你已经实际抵达。从当前现场开始，描写你无需手机即可开展的行动，比如敲门、喊话或当面说话。不要写出发、路程或回溯抵达过程。允许扑空，不代写用户的位置、行动、回应或同意。停在用户可以自然接续的位置。' : invite ? `由你主动以合理的方式与 ${userProfile?.name || '对方'} 见面。根据已有上下文中的地点、约定、关系和你自己的动机，写出你如何走近或来到对方面前；如果已经在一起，就从当前场景自然靠近、开口，不另编一次到访。未知的地点或安排不要当成已知事实，也不代写用户答应、移动或回应。` : '你现在并不在和用户直接对话。用户正在悄悄靠近你所在的地点。'}
+${input.autonomousArrival ? (input.scheduledArrival ? '仅当本轮判断已抵达时，按下列规则写开场。' : '你已经实际抵达。') + '从当前现场开始，描写你无需手机即可开展的行动，比如敲门、喊话或当面说话。不要写出发、路程或回溯抵达过程。允许扑空，不代写用户的位置、行动、回应或同意。停在用户可以自然接续的位置。' : invite ? `由你主动以合理的方式与 ${userProfile?.name || '对方'} 见面。根据已有上下文中的地点、约定、关系和你自己的动机，写出你如何走近或来到对方面前；如果已经在一起，就从当前场景自然靠近、开口，不另编一次到访。未知的地点或安排不要当成已知事实，也不代写用户答应、移动或回应。` : '你现在并不在和用户直接对话。用户正在悄悄靠近你所在的地点。'}
 请用**第三人称**描写一段话。
 ${input.autonomousArrival ? '描写角色自己的现场动作、必要的环境细节与开场台词。' : invite ? '描写角色自己的到来、动作与必要的开场台词，停在留给用户回应的位置。' : `描述：${char.name} 此时此刻正在做什么？周围环境是怎样的？状态如何？`}
 
@@ -765,9 +766,9 @@ ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单
         return {
             messages: [
                 ...context.messages,
-                ...(hasHistoryPrefix ? [{ role: 'system', content: liveContext }] : []),
+                ...(liveContext && hasHistoryPrefix ? [{ role: 'system', content: liveContext }] : []),
                 { role: 'user', content: `[最近记录 (Previous Context)] 见以上消息历史。${contextSeparator}${peekInstructions}\n\n(Start sensing...)` },
-                ...(!hasHistoryPrefix ? [{ role: 'system', content: liveContext }] : []),
+                ...(liveContext && !hasHistoryPrefix ? [{ role: 'system', content: liveContext }] : []),
                 { role: 'system', content: buildDateInteractionPrinciples(char.name, userProfile?.name || '对方', input.autonomousArrival ? 'arrival' : invite ? 'invite' : true, usesHumanStyle(char)) },
             ],
         };
