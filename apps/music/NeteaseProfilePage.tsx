@@ -163,7 +163,7 @@ const LocalAlbumCard: React.FC<LocalAlbumCardProps> = ({ songs, expanded, setExp
 const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearch, onOpenSettings, onVisitChar, onManage }) => {
   const { addToast, characters, userProfile } = useOS();
   const {
-    cfg, setCfg, profile, refreshProfile, playSong,
+    cfg, setCfg, profile, profileLoading, retryAccount, playSong,
     current, playing, togglePlay, nextSong, prevSong,
     listeningTogetherWith, removeListeningPartner,
     localAlbumSongs, removeLocalSong,
@@ -332,20 +332,24 @@ const NeteaseProfilePage: React.FC<Props> = ({ onBack, onOpenPlayer, onOpenSearc
     setCfg({ ...curCfg, cookie: '' });
     toastRef.current('已退出', 'success');
     trackEvent('退出网易云登录');
-    await refreshProfile();
-  }, [setCfg, refreshProfile]);
+  }, [setCfg]);
 
   // 未登录也保留本地歌单与音乐管理入口，登录面板由用户主动打开。
   // ⚠️ 所有 hooks 必须在这个 early-return **之前** 声明完。
+  if (profileLoading) return (
+    <div className="flex flex-col h-full">
+      <MizuHeader title="My Cloud" onBack={onBack} />
+      <p role="status" className="m-auto text-sm" style={{ color: C.muted }}>正在读取网易云账号…</p>
+    </div>
+  );
   if (!cfg.cookie || !profile) {
     if (showNeteaseLogin) {
       return (
         <NeteaseLoginPanel
           onBack={() => setShowNeteaseLogin(false)}
-          onLoggedIn={async (cookie) => {
+          onLoggedIn={(cookie) => {
+            if (cookie === cfgRef.current.cookie) retryAccount();
             setCfg({ ...cfgRef.current, cookie });
-            await new Promise(r => setTimeout(r, 300));
-            await refreshProfile();
             toastRef.current('登录成功', 'success');
             setShowNeteaseLogin(false);
           }}
