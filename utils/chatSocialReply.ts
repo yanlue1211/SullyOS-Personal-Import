@@ -22,6 +22,7 @@ export async function commitSocialPrivateReply(
     value: unknown,
 ) {
     const { charId, ids, at, allowed } = turn;
+    if (!ids.length) return;
     await DB.markPrivateMessagesRead(charId, ids, at);
     if (!allowed || blocked(charId) || !value || typeof value !== 'object') return;
     const release = acquireChatReply(charId);
