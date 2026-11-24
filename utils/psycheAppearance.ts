@@ -1,5 +1,5 @@
-// 思考链卡片风格预设 — 同时被 MessageItem 与 ThinkingChainSettingsModal 复用
-export type ThinkingChainStyleId = 'echo' | 'whisper' | 'minimal' | 'ink' | 'neon' | 'terminal' | 'stellar' | 'tama' | 'pixel' | 'muji' | 'ins' | 'lamb' | 'puppy' | 'fox' | 'custom';
+// 思考链卡片支持的 12 种风格预设 — 同时被 MessageItem 与 ThinkingChainSettingsModal 复用
+export type ThinkingChainStyleId = 'echo' | 'whisper' | 'minimal' | 'ink' | 'neon' | 'terminal' | 'stellar' | 'tama' | 'pixel' | 'muji' | 'ins' | 'custom';
 export interface ThinkingChainStyleSpec {
     bg: string;            // 卡片背景（可以是 CSS gradient）
     border: string;        // 边框色
@@ -17,7 +17,6 @@ export interface ThinkingChainStyleSpec {
     silenceLabel: string;  // 展开态右侧文字
     quoteLeft: string;     // 折叠态首句左引号
     quoteRight: string;    // 折叠态首句右引号
-    animal?: 'lamb' | 'puppy' | 'fox';
     italic: boolean;       // 是否斜体
     radius: string;        // 圆角
     /** 边框宽度（默认 1px）——像素框/电子鸡壳等拟态风格用粗框 */
@@ -35,42 +34,7 @@ const SANS = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, s
 const MONO = '"JetBrains Mono", "Fira Code", "Cascadia Code", Consolas, "Courier New", monospace';
 const PIXEL = '"Zpix", "Fusion Pixel 12px", "DotGothic16", "Silver", "Courier New", monospace';
 
-const animalStyle = {
-    fontFamily: SANS,
-    showCorners: false,
-    showDivider: true,
-    titleZh: '心声',
-    titleEn: '',
-    listenLabel: '展开',
-    silenceLabel: '收起',
-    quoteLeft: '「',
-    quoteRight: '」',
-    italic: false,
-    radius: '18px',
-} satisfies Partial<ThinkingChainStyleSpec>;
-
 export const THINKING_CHAIN_PRESETS: Record<Exclude<ThinkingChainStyleId, 'custom'>, ThinkingChainStyleSpec> = {
-    lamb: {
-        ...animalStyle,
-        animal: 'lamb',
-        bg: 'radial-gradient(ellipse at top right, #e5efd8, transparent 62%), linear-gradient(135deg, #fffdf4, #f1f6e8)',
-        border: '#c6d6b4', accent: '#45603b', text: '#35442c', subtext: '#526549',
-        fadeColor: '#f1f6e8', cardShadow: '0 3px 10px #49694616',
-    },
-    puppy: {
-        ...animalStyle,
-        animal: 'puppy',
-        bg: 'radial-gradient(ellipse at top right, #dcebf9, transparent 62%), linear-gradient(135deg, #fffdfa, #eff6fc)',
-        border: '#bcd1e5', accent: '#385e7d', text: '#293f55', subtext: '#48637b',
-        fadeColor: '#eff6fc', cardShadow: '0 3px 10px #426c9617',
-    },
-    fox: {
-        ...animalStyle,
-        animal: 'fox',
-        bg: 'radial-gradient(ellipse at top right, #ffe6a7, transparent 62%), linear-gradient(135deg, #fffdf3, #ffefd2)',
-        border: '#e7c982', accent: '#805023', text: '#513a27', subtext: '#73522e',
-        fadeColor: '#ffefd2', cardShadow: '0 3px 10px #ab74251a',
-    },
     echo: {
         bg: 'linear-gradient(135deg, #2a1f3d 0%, #1d1530 45%, #2a1834 100%)',
         border: 'rgba(201, 169, 106, 0.35)',

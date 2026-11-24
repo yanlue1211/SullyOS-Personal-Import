@@ -11,8 +11,5 @@ export const PSYCHE_STYLE_LIST: Array<{ id: ThinkingChainStyleId; name: string; 
     { id: 'pixel',    name: '像素',  sub: 'JRPG 对话框，硬影粗框' },
     { id: 'muji',     name: '素净',  sub: '性冷淡暖灰，大片留白' },
     { id: 'ins',      name: 'ins',   sub: '白卡软影，feed 碎碎念' },
-    { id: 'lamb', name: '绿色小羊', sub: '奶油白与嫩草绿' },
-    { id: 'puppy', name: '蓝色小狗', sub: '雾蓝与云朵白' },
-    { id: 'fox', name: '黄色狐狸', sub: '蜂蜜黄与烤杏色' },
     { id: 'custom',   name: '自定',  sub: '三色调教，配你自己的味' },
 ];

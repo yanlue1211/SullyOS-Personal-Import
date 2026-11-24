@@ -1,4 +1,3 @@
-import ChatAnimalIcon from './ChatAnimalIcon';
 import BeautyPresetPreview from '../share/BeautyPresetPreview';
 import React,{useEffect,useMemo,useState} from 'react';
 import {PsycheDecor} from './MessageItem';
@@ -69,8 +68,7 @@ const StylePreview: React.FC<{ styleId: ThinkingChainStyleId; customColors: Thin
                 </>
             )}
             <div className="relative flex items-center gap-1.5">
-                {spec.animal && <span aria-hidden="true" className="inline-flex shrink-0 rounded-full p-0.5" style={{ color: spec.accent, background: spec.fadeColor }}><ChatAnimalIcon animal={spec.animal}/></span>}
-                    <span className="sully-psyche-title" style={{ color: spec.accent, fontSize: compact ? 9 : 11, letterSpacing: '0.3em', fontFamily: spec.fontFamily, fontWeight: 600 }}>
+                <span className="sully-psyche-title" style={{ color: spec.accent, fontSize: compact ? 9 : 11, letterSpacing: '0.3em', fontFamily: spec.fontFamily, fontWeight: 600 }}>
                     {spec.titleZh}
                 </span>
                 <span style={{ color: spec.text, opacity: 0.6, fontSize: compact ? 6 : 7, letterSpacing: '0.25em' }}>

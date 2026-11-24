@@ -4133,6 +4133,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             />
                         ) : <MessageItem
                             msg={m}
+                            innerVoiceTheme={char.innerVoiceTheme}
                             isFirstInGroup={breaksWithPrevious}
                             isLastInGroup={breaksWithNext}
                             activeTheme={activeTheme}

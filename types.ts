@@ -3401,6 +3401,7 @@ export interface CharacterProfile {
   innerVoiceMemoryEnabled?: boolean;
   /** Additional heart content instructions; protocol stays fixed. */
   innerVoiceCustomPrompt?: string;
+  innerVoiceTheme?: import('./features/personal/innerVoice/InnerVoiceChip').InnerVoiceTheme;
 
   /**
    * 思考过程展示（per-character / 会话级）。
@@ -3427,7 +3428,7 @@ export interface CharacterProfile {
    * - 'ins'：白卡软影「碎碎念」feed 风
    * - 'custom'：使用 thinkingChainCustomColors 给的配色
    */
-  thinkingChainStyle?: import('./utils/psycheAppearance').ThinkingChainStyleId;
+  thinkingChainStyle?: 'echo' | 'whisper' | 'minimal' | 'ink' | 'neon' | 'terminal' | 'stellar' | 'tama' | 'pixel' | 'muji' | 'ins' | 'custom';
   /** 自定义风格用的配色组（仅 thinkingChainStyle === 'custom' 生效） */
   thinkingChainCustomColors?: {
     bg?: string;       // 卡片背景
