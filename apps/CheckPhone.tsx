@@ -23,6 +23,7 @@ import { trackEvent } from '../utils/analytics';
 import { normalizePhoneEvidence, phoneFieldToText } from '../utils/phoneEvidence';
 import { appendPhoneTurnTimes, phoneTimeDivider, resolveGeneratedPhoneTurnTimes, resolvePhoneTurnTimes } from '../utils/phoneTimeline';
 import { resolveCharTimeZone } from '../utils/timezone';
+import { formatPhoneRecentChat, phoneObservationTimeNote } from '../utils/phoneRecentChatContext';
 import { normalizePhoneAiSession } from '../utils/phoneTranscript';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { getCheckPhoneApi, resolveCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
@@ -746,11 +747,13 @@ const CheckPhone: React.FC = () => {
             const characterContextInput = { char: targetChar, user: userProfile, includeDetailedMemories: true, timeOptions: { lastInteractionTs: lastMsg?.timestamp } };
 
 
-            const recentMsgs = msgs.map(m => {
-                const roleName = m.role === 'user' ? userProfile.name : targetChar.name;
-                const content = m.type === 'text' ? m.content : `[${m.type}]`;
-                return `${roleName}: ${content}`;
-            }).join('\n');
+            const phoneTimeOptions = {
+                timeAwarenessEnabled: targetChar.timeAwarenessEnabled !== false,
+                timezone: resolveCharTimeZone(targetChar),
+            };
+            const observedAt = Date.now();
+            const recentMsgs = formatPhoneRecentChat(msgs, userProfile.name, targetChar.name, phoneTimeOptions);
+            const phoneClockNote = phoneObservationTimeNote(observedAt, phoneTimeOptions);
 
             // 真假甄别用：神经链接里真实存在的其他角色名单
             const rosterChars = characters.filter(c => c.id !== targetChar.id);
@@ -846,7 +849,7 @@ ${realCharRule}
 - **绝不是用户「${userProfile.name}」的社交关系**：不要生成用户的人脉圈，也不要从用户的角度/口吻写备注。
 - 用户「${userProfile.name}」只是在偷看你的手机，TA **不是**你的联系人、**不进**你的通讯录（下面「和用户的最近聊天」只是背景参考，不是要生成的对象，也别把用户的熟人搬进来）。`;
 
-            const fullPrompt = `\n\n### [你和用户「${userProfile.name}」的最近聊天（仅背景参考）]\n${recentMsgs}\n\n${perspectiveLock}\n\n### [Task]\n${promptInstruction}\n请结合上面的「当前时间 / 距离上次联系」和人设调整生成内容的时间戳和情绪。如果很久没联系，记录可能是近期的独处状态；如果刚聊过，记录可能与聊天内容相关。`;
+            const fullPrompt = `\n\n${phoneClockNote}### [你和用户「${userProfile.name}」的最近聊天（仅背景参考）]\n${recentMsgs}\n\n${perspectiveLock}\n\n### [Task]\n${promptInstruction}\n请结合上面的「当前时间 / 距离上次联系」和人设调整生成内容的时间戳和情绪。如果很久没联系，记录可能是近期的独处状态；如果刚聊过，记录可能与聊天内容相关。`;
 
             const purposeLabel = customPrompt
                 ? `生成自定义应用·${logPrefix || type}`
@@ -1010,10 +1013,10 @@ ${realCharRule}
         await injectMemoryPalace(char);
         const msgs = await loadCharacterContextMessages(char);
 
-        const recentMsgs = msgs.map(m => {
-            const roleName = m.role === 'user' ? userProfile.name : char.name;
-            return `${roleName}: ${m.type === 'text' ? m.content : `[${m.type}]`}`;
-        }).join('\n');
+        const recentMsgs = formatPhoneRecentChat(msgs, userProfile.name, char.name, {
+            timeAwarenessEnabled: char.timeAwarenessEnabled !== false,
+            timezone: resolveCharTimeZone(char),
+        });
         return { recentMsgs };
     };
 
@@ -1118,7 +1121,11 @@ ${allowTime ? '可为 transcript 的每条消息提供一个 minutesAgo 数组�
 ${service === 'tavern' ? `【已有卡片】${JSON.stringify(candidateCards.map(card => ({ id: card.id, name: card.name, kind: card.kind, persona: card.persona?.slice(0, 180), scenario: card.scenario?.slice(0, 180) })))}
 续写旧剧情时用 sessionId，可以省略 cardName、新卡和标题。用旧卡开独立新局时用 cardId。新卡才放进 cards，允许 cards 为空。
 另开 IF 线时填 sourceSessionId 和 fromEnd（上方 recent 提供的节点编号），从那里开始写另一种走向。不填 sessionId，也不要重复分支之前的原文。` : ''}`;
-            const fullPrompt = `\n\n### [Recent Chat Context]\n${recentMsgs}\n\n### [Task]\n${task}\n${continuity}\n让内容贴合机主的人设与近期生活。只输出 JSON。`;
+            const phoneClockNote = phoneObservationTimeNote(observedAt, {
+                timeAwarenessEnabled: allowTime,
+                timezone: resolveCharTimeZone(targetChar),
+            });
+            const fullPrompt = `\n\n${phoneClockNote}### [Recent Chat Context]\n${recentMsgs}\n\n### [Task]\n${task}\n${continuity}\n${allowTime ? '旧窗口若停在凌晨，也不能当成现在仍是凌晨；若本次新增的是历史时刻的消息，提供每条相对本次查看时间的 minutesAgo，否则按此刻活动书写，不能将凌晨的“还没睡/明天”照搬成下午的事实。' : ''}\n让内容贴合机主的人设与近期生活。只输出 JSON。`;
 
             const content = await callLLM(fullPrompt, 0.85, true, '生成TA的AI会话');
             const now = Date.now();

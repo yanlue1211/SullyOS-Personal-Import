@@ -1105,7 +1105,7 @@ ${voiceActingGuide()}`;
         // prompt bytes, worldbook ordering and cache breakpoints unchanged.
         const emojiNameReminder = promptOptions?.appRules === undefined && emojis.length > 0 ? buildEmojiNameReminder() : '';
         const timestampReminder = promptOptions?.appRules === undefined && char.timeAwarenessEnabled !== false
-            ? '\n【回复前核对时间】当前时间、历史消息与记忆记录均可能包含完整年月日。理解未归档的原始聊天或召回的旧事时，必须先核对当前日期与相关记录的完整年、月、日、时、分；不能只比较几点几分，也不能因钟点接近就把不同日期的事当成刚刚发生。历史对话里的“今天、昨天、今晚、刚才、现在”是当时的称呼，重新提起时要根据当前日期与事件时间理解，不能照搬旧回复的相对时间。消息时间戳表示发言时间，不一定等于事件发生时间；不能把发言日期当成事件日期，应结合正文和有日期的记忆判断，无法确认时不要擅自补时间。过去的对话、话题和感受可以自然延续，但话题延续不表示旧事件仍在发生。按日历日理解“今天、昨天、前天、某日凌晨”；“昨晚、前天那晚”可按一整夜的自然语义跨越零点，零点不强行切断，但也不能据此把一天前的事当成此刻刚发生。自然选择称呼，不需要根据个人休息情况猜测夜晚的边界；拿不准就说具体日期或“那晚”，回复和心声都不展示核对过程。\n' : '';
+            ? '\n【历史时间锚点】此刻以“当前时间 (Now)”为准；聊天历史的完整日期是当时发言的时间。凌晨聊过的话题即使下午又提起，也不代表凌晨的事刚刚发生或刚刚说过；“刚才”只能指实际很近的事情。旧心声、旧日程中的“今天/明天/今晚”也只属于当时。事件发生时间与消息时间可能不同，应依据事实，不确定时不编造；允许自然的跨零点夜晚称呼，不推测睡眠。正文和心声都遵守，不展示时间核对步骤。\n' : '';
         const recencyTail = timestampReminder + emojiNameReminder + (humanStyle ? (promptOptions?.appRules === undefined ? IM_FRAGMENTED_CHAT_TAIL : '') + buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
 
         if (!humanStyle && char.memoryPalaceEnabled && char.memoryPalaceInjection) volatileState += '\n' + char.memoryPalaceInjection;
