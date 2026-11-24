@@ -33,11 +33,20 @@ function Harness() {
     };
     return createElement(Settings);
 }
+function apiSection() {
+    return Array.from(container.querySelectorAll('section')).find(section => section.querySelector('h2')?.textContent === 'API 配置')!;
+}
+function visionTab() {
+    return Array.from(apiSection().querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(tab => tab.textContent?.startsWith('识图'))!;
+}
 function visionSection() {
-    return Array.from(container.querySelectorAll('section')).find(section => section.querySelector('h2')?.textContent === '识图 API')!;
+    return Array.from(apiSection().querySelectorAll('[role="tabpanel"]')).find(panel => panel.id === visionTab().getAttribute('aria-controls'))!;
 }
 async function openVision() {
-    await act(async () => { visionSection().querySelector('button')!.click(); });
+    await act(async () => {
+        if (!apiSection().querySelector('[role="tab"]')) apiSection().querySelector('button')!.click();
+    });
+    await act(async () => { visionTab().click(); });
 }
 afterEach(async () => { await act(async () => { root.render(null); }); vi.restoreAllMocks(); });
 
@@ -48,7 +57,7 @@ describe('识图设置开关', () => {
         await openVision();
         await act(async () => { visionSection().querySelector<HTMLButtonElement>('[role="switch"]')!.click(); });
         expect(saved.visionApi?.enabled).not.toBe(true);
-        expect(visionSection().textContent).toContain('未接入');
+        expect(visionTab().textContent).toContain('未接入');
         const urlInput = visionSection().querySelector<HTMLInputElement>('input[type="text"]')!;
         await act(async () => {
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(urlInput, 'https://draft.test/v1');
@@ -64,10 +73,10 @@ describe('识图设置开关', () => {
             visionApi: { enabled: true, baseUrl: 'https://vision.test/v1', apiKey: 'vision-key', model: 'vision' } };
         await act(async () => { root.render(createElement(Harness)); });
         await openVision();
-        expect(visionSection().textContent).toContain('已接入');
+        expect(visionTab().textContent).toContain('已接入');
         await act(async () => { visionSection().querySelector<HTMLButtonElement>('[role="switch"]')!.click(); });
         expect(visionSection().querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false');
-        expect(visionSection().textContent).toContain('未接入');
+        expect(visionTab().textContent).toContain('未接入');
         expect(JSON.parse(localStorage.getItem('os_api_config')!).visionApi).toEqual({
             enabled: false, baseUrl: 'https://vision.test/v1', apiKey: 'vision-key', model: 'vision',
         });
@@ -77,7 +86,7 @@ describe('识图设置开关', () => {
         expect(visionSection().querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('false');
         await act(async () => { visionSection().querySelector<HTMLButtonElement>('[role="switch"]')!.click(); });
         expect(saved.visionApi?.enabled).toBe(true);
-        expect(visionSection().textContent).toContain('已接入');
+        expect(visionTab().textContent).toContain('已接入');
         expect(saved.model).toBe('main');
     });
 });

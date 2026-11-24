@@ -1,3 +1,5 @@
+import { collectStartupTraceReports } from '../utils/taskTraceReport';
+import { startStepTrace } from '../utils/taskTrace';
 import { privatePendingMessages } from '../utils/chatReadState';
 import { watchPendingPrivateRecalls } from '../utils/privateRecallRecovery';
 import { LIFE_STATUS_EVENT, parseLifeStatus } from '../utils/characterLifeStatus';
@@ -1487,6 +1489,21 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const clearLogs = () => setSystemLogs([]);
 
   useEffect(() => {
+    const traceReports = collectStartupTraceReports();
+    if (traceReports.length) {
+        const timestamp = Date.now();
+        const traceLogs: SystemLog[] = traceReports.map((report, index) => ({
+            id: `log-${timestamp}-task-${index}`,
+            timestamp,
+            time: new Date(timestamp).toLocaleTimeString(),
+            type: 'system',
+            source: report.source,
+            message: report.title,
+            detail: report.detail,
+            advice: { title: report.title, action: report.advice },
+        }));
+        setSystemLogs(previous => [...traceLogs, ...previous].slice(0, 50));
+    }
     const loadSettings = async () => {
         // ... (existing load logic)
         const savedThemeStr = localStorage.getItem('os_theme');
@@ -4306,7 +4323,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       mode: 'text_only' | 'media_only' | 'full',
       exportOptions: { includeBackendConnection?: boolean; onMissingAssets?: (items: BackupMissingAsset[]) => void } = {},
   ): Promise<Blob> => {
+      const trace = startStepTrace('singleExport', { 导出样式: mode });
       try {
+          trace.step('读取外观与设置');
           setSysOperation({ status: 'processing', message: '正在初始化打包引擎...', progress: 0 });
           // 本地导出与云端备份共用偏好；保留旧调用方显式选项的兼容。
           const includeBackendConnection = exportOptions.includeBackendConnection ?? readBackupPreferences().includeBackendConnection;
@@ -4863,6 +4882,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const companionVoiceAssetIdsForBackup = new Set<string>();
 
           for (const storeName of storesToProcess) {
+              trace.step(`打包 · ${storeName}`);
               currentStep++;
               setSysOperation({
                   status: 'processing',
@@ -5051,6 +5071,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const content = await zip.generateBlob(
               (metadata) => {
                   const p = metadata.percent;
+                  trace.step('压缩', Math.floor(p), 100, '%');
                   if (p - lastReportedPercent >= 5 || p >= 99) {
                       lastReportedPercent = p;
                       setSysOperation({
@@ -5076,6 +5097,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           console.error("Export Failed", e);
           setSysOperation({ status: 'idle', message: '', progress: 0 });
           throw new Error("导出失败: " + e.message);
+      } finally {
+          trace.clear();
       }
   };
 
