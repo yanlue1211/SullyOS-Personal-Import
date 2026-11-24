@@ -66,6 +66,7 @@ vi.mock('./activeMsgStore', () => ({
     saveGlobalConfig: vi.fn().mockResolvedValue(undefined),
     listInboxMessages: async () => storeState.inbox,
     saveInboxMessage: async (message: any) => { storeState.saved.push(message); },
+    getExpiredNotices: async () => [],
     markExpiredNoticesNotified: async (charId: string, ids: string[]) => {
       storeState.markedNotices.push({ charId, ids });
     },
