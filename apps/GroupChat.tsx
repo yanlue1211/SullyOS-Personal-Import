@@ -1256,7 +1256,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
             skipWorldbookIds: sharedScene.sharedWorldbookIds,
             headerOverride: `[Group Member Profile: ${member.name}]`,
         // conversational：群聊同样是用户正在说话的场合（见 buildTimeAwarenessBlock）
-        }, { worldbookMessages: liveGroupMsgs, conversational: true }));
+        }, { worldbookMessages: liveGroupMsgs, conversational: true, includeUserClock: true }));
         // Get private gap string
         const privateGapInfo = await getPrivateTimeGap(member.id);
 

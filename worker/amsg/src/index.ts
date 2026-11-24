@@ -1,3 +1,4 @@
+import { describeRecentAwayScene } from '../../../utils/awayMessagePrompt';
 import { AMSG_RECALL_FENCE_KEY, isRecallFenceCurrent } from '../../../utils/amsgRecallFence';
 import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
 import { buildLifeStatusContext, LIFE_STATUS_KEY, newestLifeStatus, takeLifeStatus, type CharacterLifeStatus } from '../../../utils/characterLifeStatus';
@@ -2950,7 +2951,13 @@ export const amsgHooks = {
 
     // fire_pack v3：「本次任务」指令随任务 metadata 走，这里填槽。
     // MCP 块拼在渲染好的 prompt 之后（同一条 user 消息）。
-    const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskMeta.amsgTaskInstruction as string, {
+    const recentScene = pack.recentAwayScene;
+    const sceneNote = away && recentScene && (lastUserMessageAt ?? 0) <= recentScene.timestamp
+      && (recentScene.source === 'date' || recentScene.source === 'call' || recentScene.source === 'call-end-popup')
+      ? describeRecentAwayScene({ ...recentScene, userName: pack.targetName || '对方', now: ctx.now.getTime() })
+      : '';
+    const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote].filter(Boolean).join('\n');
+    const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskInstruction, {
       maxUnansweredSends,
       selfLog,
       taskListBlock,
@@ -2968,6 +2975,16 @@ export const amsgHooks = {
       + (!away && !dateLeave && policy === 'expire' ? '\n\n' + buildAmsgInPersonContext(
         (limitsRecord?.awaySceneLock !== undefined ? limitsRecord.awaySceneLock : pack.awaySceneLock) === 'date',
       ) : '');
+    const evalPrompt = pack.scheduledEmotionPrompt;
+    if (typeof evalPrompt === 'string' && evalPrompt && ctx.task.credRefs?.emotion) {
+      const spec = { prompt: evalPrompt };
+      stash.emotionEvalPromise = (async () => {
+        const evalApi = await resolveEmotionEvalApi(spec, ctx.task.credRefs, ctx.resolveLlmCredential);
+        return evalApi
+          ? runAmsgEmotionEval(spec, evalApi, [{ role: 'system', content: prompt }], toolPack.charName || ctx.task.contactName || '角色', undefined, ctx.signal)
+          : { raw: null, error: null };
+      })().catch(() => ({ raw: null, error: null }));
+    }
     return {
       messages: [{ role: 'user' as const, content: prompt }],
       ...common,
@@ -3380,6 +3397,13 @@ export const amsgHooks = {
         }
         if (Object.keys(lastMeta).length > 0) {
           payloads = attachMetaAt(payloads, payloads.length - 1, lastMeta);
+        }
+      }
+
+      if (!stash.instant && payloads.length > 0 && stash.emotionEvalPromise) {
+        const outcome = await raceEmotionEval(stash.emotionEvalPromise);
+        if (outcome?.raw) {
+          payloads = attachMetaAt(payloads, payloads.length - 1, { amsgEmotionUpdate: outcome.raw });
         }
       }
 

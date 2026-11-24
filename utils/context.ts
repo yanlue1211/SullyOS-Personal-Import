@@ -1,3 +1,4 @@
+import { buildUserClockHint } from './amsgFirePack';
 import { isEmotionFeatureOn } from './scheduleFeature';
 import {getDailyScheduleForChar} from './dailySchedule';
 import {getLastInnerState} from './emotionState';
@@ -221,6 +222,8 @@ export const ContextBuilder = {
              * 手册 / 小剧场这些生成器同样走 buildCoreContext，但那边并没有人在对话。
              */
             conversational?: boolean;
+            includeUserClock?: boolean;
+            userName?: string;
         },
     ): string => {
         // skipTimeAwareness：见面纯架空时由调用方传入，彻底抑制时间注入（修「线下时间感知」关掉后仍漏时间）。
@@ -246,6 +249,11 @@ export const ContextBuilder = {
         }
         const tzNote = tzAwarenessNote(charTz);
         if (tzNote) context += `${tzNote.trim()}\n`;
+        if (timeOptions?.includeUserClock && charTz) {
+            const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+            const userClock = buildUserClockHint(Date.now(), { tzId: charTz }, { tzId: deviceZone }, timeOptions.userName || '').trim();
+            if (userClock) context += `${userClock}\n`;
+        }
         // 距离上次联系多久（统一口径）：传了 lastInteractionTs 才注入。
         // 让查手机/人际关系等无内联消息流的路径，也像聊天一样知道「用户多久没联系我了」。
         const gapNote = interactionGapNote(timeOptions?.lastInteractionTs);
@@ -273,7 +281,7 @@ export const ContextBuilder = {
             /** 为见面等入口显式传入用户，才读取本轮位置和节假日。 */
             user?: UserProfile;
             timeOptions?: {
-                lastInteractionTs?: number; skipTimeAwareness?: boolean; conversational?: boolean;
+                lastInteractionTs?: number; skipTimeAwareness?: boolean; conversational?: boolean; includeUserClock?: boolean; userName?: string;
                 includeUserLocation?: boolean; userHolidays?: UserHolidayConfig; skipUserHoliday?: boolean;
             };
         },
@@ -594,6 +602,7 @@ const renderCoreContext = async (
             skipTimeAwareness?: boolean;
             /** 正有人在跟角色实时对话（私聊 / 见面）。见 buildTimeAwarenessBlock 同名字段。 */
             conversational?: boolean;
+            includeUserClock?: boolean;
             /** Cloud requests fill this user's date-dependent line at generation time. */
             skipUserHoliday?: boolean;
             userHolidays?: UserHolidayConfig;
@@ -631,7 +640,7 @@ const renderCoreContext = async (
         // deferVolatile 时不在这里输出（时间精确到分钟、每轮都变，会打断 prompt 前缀缓存），
         // 改由调用方经 buildVolatileCoreState 放到消息数组末尾。
         if (!layout?.deferVolatile) {
-            context += ContextBuilder.buildTimeAwarenessBlock(char, timeOptions);
+            context += ContextBuilder.buildTimeAwarenessBlock(char, { ...timeOptions, userName: user.name });
         }
 
         // 1b. 自我领悟词条 (Self Insights) — 消化过程中反刍产生的常驻自我认知

@@ -1,3 +1,4 @@
+import { isEmotionFeatureOn } from './scheduleFeature';
 import { resolveScheduledMessageApi } from './characterApi';
 import { isAnthropicEndpoint, isGeminiEndpoint, normalizeLlmBaseUrl, type LlmApiType } from './llmEndpoint';
 /**
@@ -143,6 +144,13 @@ export const buildCharEmotionCredRow = (
   const source = emotionApi?.baseUrl ? emotionApi : apiConfig;
   const value = toCredentialValue(source);
   return value ? { credId: charCredId(charId, 'emotion'), value } : null;
+};
+
+/** 定时触发只在明确配置了评估副 API 时使用它，避免自动增加主聊天 API 的调用。 */
+export const buildScheduledEmotionCredRow = (char: CharacterProfile): LlmCredentialRow | null => {
+  const api = char.emotionConfig?.api;
+  if (char.humanStyleEnabled === false || !isEmotionFeatureOn(char) || !api?.baseUrl || !api.apiKey || !api.model) return null;
+  return buildCharEmotionCredRow(char.id, api, api);
 };
 
 /**
