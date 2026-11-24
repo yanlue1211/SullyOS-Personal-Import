@@ -1,6 +1,6 @@
 import { ActiveMsgStore } from '../utils/activeMsgStore';
 import { isAmsg2WorkerActive } from '../utils/amsgGlobalGate';
-import { stampStateUpdatedAt } from '../utils/amsgStateClock';
+import { queuePrivateRecall } from '../utils/privateRecallRecovery';
 import { MemoryCorrectionTrace, useMemoryCorrectionTraces } from '../components/chat/MemoryCorrectionTrace';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
@@ -3179,7 +3179,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             const current = await DB.getMessageById(selectedMessage.id);
             if (!current || current.metadata?.chatRecall) return;
             const config = await ActiveMsgStore.getGlobalConfig();
-            let revision: number | undefined;
             const usesCloudChat = char.activeMsg2Config?.enabled || char.activeMsg2Config?.tasks?.length
                 || char.awayMessage?.enabled || config.instantChatEnabled;
             if (!current.metadata?.privateReadAt && usesCloudChat && isAmsg2WorkerActive(config)) {
@@ -3188,10 +3187,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     addToast('请先连接并更新主动消息 Worker，再撤回未读消息。', 'info');
                     return;
                 }
-                revision = stampStateUpdatedAt();
-                await ActiveMsgClient.fencePrivateRecall(char, revision);
-            }
-            if (!await DB.recallPrivateMessage(selectedMessage.id, char.id, 'user', revision)) return;
+                if (!await queuePrivateRecall({ char, userProfile, groups, realtimeConfig }, config, selectedMessage.id)) return;
+            } else if (!await DB.recallPrivateMessage(selectedMessage.id, char.id, 'user')) return;
         } catch {
             addToast('撤回暂未完成，请稍后再试。', 'error');
             return;

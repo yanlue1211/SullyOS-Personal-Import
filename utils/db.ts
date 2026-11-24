@@ -1429,10 +1429,11 @@ export const DB = {
       tx.onabort = () => reject(tx.error);
       request.onsuccess = () => {
         const row = request.result as Message | undefined;
-        if (!row || row.charId !== charId || row.role !== role || !isPrivateDialogue(row) || row.metadata?.chatRecall) return;
+        if (!row || row.charId !== charId || row.role !== role || !isPrivateDialogue(row)) return;
+        if (row.metadata?.chatRecall && !revision) return;
         row.metadata = {
           ...row.metadata,
-          chatRecall: {
+          chatRecall: row.metadata?.chatRecall ?? {
             at: Date.now(),
             read: role === 'assistant' || !!row.metadata?.privateReadAt,
             replied: !!row.metadata?.privateRepliedAt,

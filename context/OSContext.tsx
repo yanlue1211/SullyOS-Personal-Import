@@ -1,3 +1,4 @@
+import { watchPendingPrivateRecalls } from '../utils/privateRecallRecovery';
 import { LIFE_STATUS_EVENT, parseLifeStatus } from '../utils/characterLifeStatus';
 import type { BackupZipReader } from '../utils/backupZipReader';
 import { decorationSelection } from '../utils/decorationPriority';
@@ -2398,6 +2399,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const proactiveInnerStateRef = useRef<Map<string, string>>(new Map());
 
   // Refs to avoid stale closures in proactive callback
+  useEffect(() => {
+    if (!characters.length) return;
+    return watchPendingPrivateRecalls(characters.map(char => ({
+      char, userProfile, groups, realtimeConfig,
+    })));
+  }, [characters, userProfile, groups, realtimeConfig]);
+
   const charactersRef = useRef(characters);
   charactersRef.current = characters;
 
