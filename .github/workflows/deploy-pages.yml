@@ -101,7 +101,9 @@ jobs:
                 owner, repo, run_id: context.runId, name,
               });
               if (data.artifacts.some(artifact => artifact.name === name && !artifact.expired)) {
-                core.info(`Pages artifact is ready: ${name}`);
+                core.info(`Pages artifact is visible in Actions: ${name}`);
+                // Pages metadata can lag behind the Actions artifact listing.
+                await new Promise(resolve => setTimeout(resolve, 45_000));
                 return;
               }
               if (attempt < 11) await new Promise(resolve => setTimeout(resolve, 5000));
