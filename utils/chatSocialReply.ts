@@ -1,4 +1,4 @@
-import type { Message } from '../types';
+import type { CharacterProfile, Message } from '../types';
 import { DB } from './db';
 import { acquireChatReply, isChatReplyActive } from './chatReplyLock';
 import { isAmsgInboxDelivering } from './activeMsgRuntime';
@@ -46,5 +46,16 @@ export async function commitSocialPrivateReply(
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('moments-history-updated', { detail: { charId } }));
     } finally {
         release();
+    }
+}
+
+/** Record a phone activity only once its actual output has been saved. */
+export async function recordPrivateReadFromActivity(char: CharacterProfile, occurredAt: number) {
+    try {
+        const { loadCharacterContextMessages } = await import('./chatContextRange');
+        const history = (await loadCharacterContextMessages(char)).filter(message => message.timestamp <= occurredAt);
+        await DB.markPrivateMessagesRead(char.id, privatePendingMessages(history).map(message => message.id), occurredAt);
+    } catch (error) {
+        console.warn('[私聊已读] 社交活动回执暂未保存', error);
     }
 }

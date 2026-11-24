@@ -1,3 +1,4 @@
+import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
@@ -1990,6 +1991,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                         card: makeContactCard(side.owner, side.name, added, turnTimes.slice(-addedCount)) };
                 });
             });
+            await Promise.all([targetChar, b].map(char => recordPrivateReadFromActivity(char, turnTimes.at(-1)?.occurredAt ?? observedAt)));
             // 聊满 100 条 → 各自第一人称总结归档进话题盒
             await maybeArchiveConversation(contact, b, aFull);
             addToast(`${targetChar.name} 和 ${b.name} 聊了一会儿`, 'success');
@@ -2037,6 +2039,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                     contact: learnedNew ? { ...current, learned: appendLearned(current.learned, learnedNew) } : current,
                     card: makeContactCard(owner, current.name, added, turnTimes.slice(-addedCount)) }];
             });
+            await recordPrivateReadFromActivity(targetChar, now);
             addToast('偷看到一段对话', 'success');
         } catch (e) {
             console.error(e);

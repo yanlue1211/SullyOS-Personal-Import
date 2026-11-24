@@ -1,3 +1,4 @@
+import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
 import { resolveDialogueApi } from '../utils/characterApi';
@@ -1518,7 +1519,12 @@ ${memberTimeline || '(暂无互动记录)'}
             }
 
             // Execute Actions（PRIVATE 侧信道/表情/气泡分段/打字延迟在 utils/groupChat/dispatch.ts）
+            const spokeAt = Date.now();
             await dispatchMemberActions(actions, {
+                onMemberSpoke: async id => {
+                    const speaker = characters.find(item => item.id === id);
+                    if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
+                },
                 groupId: activeGroup.id,
                 memberIds: activeGroup.members,
                 characters,
@@ -1633,7 +1639,12 @@ ${memberTimeline || '(暂无互动记录)'}
                     const { skipped, content } = stripSkipMarker(String(data.choices?.[0]?.message?.content ?? ''), member.name);
                     if (skipped) continue; // 本轮潜水
 
+                    const spokeAt = Date.now();
                     await dispatchMemberActions([{ charId: member.id, content }], {
+                        onMemberSpoke: async id => {
+                            const speaker = characters.find(item => item.id === id);
+                            if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
+                        },
                         groupId: activeGroup.id,
                         memberIds: activeGroup.members,
                         characters,

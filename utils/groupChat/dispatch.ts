@@ -36,6 +36,7 @@ export interface DispatchContext {
     userName: string;
     /** 群 HTML 模块模式开启时解析 [html] 块为 html_card 消息 */
     htmlMode?: boolean;
+    onMemberSpoke?: (charId: string) => Promise<void>;
 }
 
 /**
@@ -45,6 +46,16 @@ export interface DispatchContext {
  */
 export async function dispatchMemberActions(actions: DirectorAction[], ctx: DispatchContext): Promise<void> {
     const { groupId, memberIds, characters, emojis, categories, refresh, addToast, signal, resolveQuote } = ctx;
+
+    const observed = new Set<string>();
+    const savePublicMessage = async (message: Parameters<typeof DB.saveMessage>[0]) => {
+        const id = await DB.saveMessage(message);
+        if (!observed.has(message.charId)) {
+            observed.add(message.charId);
+            await ctx.onMemberSpoke?.(message.charId);
+        }
+        return id;
+    };
 
     for (const action of actions) {
         if (signal?.aborted) return;
@@ -120,7 +131,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
             const emojiName = emojiMatch[1].trim();
             const foundEmoji = charVisibleEmojis.find(e => e.name === emojiName);
             if (foundEmoji) {
-                await DB.saveMessage({
+                await savePublicMessage({
                     charId: targetId,
                     groupId,
                     role: 'assistant',
@@ -140,7 +151,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
             contentForText = cleanedContent;
             for (const block of blocks) {
                 if (signal?.aborted) return;
-                await DB.saveMessage({
+                await savePublicMessage({
                     charId: targetId,
                     groupId,
                     role: 'assistant',
@@ -185,7 +196,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                 await new Promise(r => setTimeout(r, delay));
                 if (signal?.aborted) return;
 
-                await DB.saveMessage({
+                await savePublicMessage({
                     charId: targetId,
                     groupId,
                     role: 'assistant',
