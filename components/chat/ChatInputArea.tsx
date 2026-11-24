@@ -2,7 +2,7 @@ import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
 import EmojiExportDialog from './EmojiExportDialog';
 import ChatCamera from './ChatCamera';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, Microphone, Images } from '@phosphor-icons/react';
+import { ShareNetwork, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, Microphone, Images, MapPin } from '@phosphor-icons/react';
 import { CharacterProfile, ChatTheme, EmojiCategory, Emoji } from '../../types';
 import { PRESET_THEMES } from './ChatConstants';
 import TokenImg from '../os/TokenImg';
@@ -562,8 +562,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
 
     // Keep one ordered list so removed or added entries cannot leave holes between pages.
     const mediaTile = (key: string, label: string, icon: React.ReactNode) => <button key={key} onClick={() => onPanelAction(key)} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}><span className={`w-14 h-14 rounded-2xl grid place-items-center border shadow-sm ${isDiscordStyle ? 'bg-slate-800 border-slate-600 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-600'}`}>{icon}</span><span className="text-xs font-bold">{label}</span></button>;
-    const firstPageOrder = ['voice-input', 'virtual-media', 'image', 'transfer', 'poke', 'reroll', 'meetup', 'settings'];
+    const firstPageOrder = ['voice-input', 'virtual-media', 'image', 'location', 'transfer', 'poke', 'reroll', 'meetup', 'settings'];
     const actionTiles = [
+        mediaTile('location', '位置', <MapPin className="w-6 h-6" />),
         mediaTile('oracle','我谕',<Sparkle className="w-6 h-6"/>),
         mediaTile('archived-cleanup','清理旧缓存',<Trash className="w-6 h-6"/>),
         ...(personalMediaEnabled ? [mediaTile('voice-input', '语音', <Microphone className="w-6 h-6" />), mediaTile('virtual-media', '图片／视频', <Images className="w-6 h-6" />), mediaTile('emotion', '情绪', <Sparkle className="w-6 h-6" />)] : []),

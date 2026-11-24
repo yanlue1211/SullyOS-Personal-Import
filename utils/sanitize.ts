@@ -536,6 +536,10 @@ export function sanitizeIntoSegments(text: string): Segment[] {
     splitText: (plainText: string) => [plainText],
     protectedPatterns: [
       {
+        pattern: /\[\[虚拟(图片|视频|语音)[:：]\s*([^\s\]][\s\S]*?)\]\]/,
+        preview: (_raw: string, match: RegExpMatchArray) => `[${match[1]}]`,
+      },
+      {
         pattern: /<逛商城>[\s\S]*?<\/逛商城>/,
         preview: '[正在逛商城]',
       },

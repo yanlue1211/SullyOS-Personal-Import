@@ -5,6 +5,7 @@ import { incomingCallGuide } from '../features/personal/calls/incoming';
 import { commerceContext } from './personalCommerce';
 import { getShareCardImageUrls } from './shareCardImages';
 import { buildInnerVoiceSystem, innerVoiceContext } from '../features/personal/innerVoice/protocol';
+import { CHAT_LOCATION_GUIDE, parseChatLocation } from './chatLocation';
 import { VIRTUAL_MEDIA_GUIDE, RECORDING_HISTORY_GUIDE } from '../features/personal/chatMedia/format';
 import { stripDateVoiceTranslations } from './dateVoiceText';
 import {weatherForCharacter} from './characterWeather';
@@ -1115,7 +1116,7 @@ ${voiceActingGuide()}`;
         console.log(`⏱ [buildSystemPrompt] total=${perfTotal}ms | stable=${baseSystemPrompt.length}ch volatile=${volatileState.length}ch | ${timingStr}`);
 
         const callGuide = promptOptions?.appRules === undefined ? incomingCallGuide(char) : '';
-        const mediaRules = promptOptions?.appRules !== undefined ? '' : VIRTUAL_MEDIA_GUIDE + RECORDING_HISTORY_GUIDE + (usesInnerVoice(char) ? buildInnerVoiceSystem(char) : '') + (humanStyle ? (forFirePack||promptOptions?.responseStatusEnabled===false?PROACTIVE_STATUS_SYSTEM:RESPONSE_STATUS_SYSTEM) : '');
+        const mediaRules = promptOptions?.appRules !== undefined ? '' : VIRTUAL_MEDIA_GUIDE + CHAT_LOCATION_GUIDE + RECORDING_HISTORY_GUIDE + (usesInnerVoice(char) ? buildInnerVoiceSystem(char) : '') + (humanStyle ? (forFirePack||promptOptions?.responseStatusEnabled===false?PROACTIVE_STATUS_SYSTEM:RESPONSE_STATUS_SYSTEM) : '');
         // Author's layout: character/worldbooks/user/memories, then chat and feature rules.
         // Cache the whole character prefix; no account-wide sharing rearrangements.
         const stable = baseSystemPrompt + expressionRules + '\n' + callGuide + chatRules + mediaRules;
@@ -1188,6 +1189,9 @@ ${voiceActingGuide()}`;
                 let content: any = m.role === 'assistant' && typeof m.content === 'string' ? normalizeVoiceTags(m.content) : m.content;
                 if (m.metadata?.source === 'date' && m.role === 'assistant') content = stripDateVoiceTranslations(content || '');
                 const timeStr = timeAwarenessOn && hasReliableMessageTimestamp(m) ? `[${ChatPrompts.formatDate(m.timestamp, charTz)}]` : '';
+                if (m.type === 'text' && parseChatLocation(m.content)) return {
+                    role: m.role, content: `${timeStr} ${normalizeMessageContent(m, char.name, userProfile?.name || '用户')}`.trimStart(),
+                };
                 const sourceTag = (() => {
                     const source = m.metadata?.source;
                     if (source === 'call') return '[通话]';

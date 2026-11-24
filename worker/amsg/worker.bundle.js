@@ -16641,6 +16641,10 @@ function sanitizeIntoSegments(text2) {
     splitText: (plainText) => [plainText],
     protectedPatterns: [
       {
+        pattern: /\[\[虚拟(图片|视频|语音)[:：]\s*([^\s\]][\s\S]*?)\]\]/,
+        preview: (_raw, match) => `[${match[1]}]`
+      },
+      {
         pattern: /<逛商城>[\s\S]*?<\/逛商城>/,
         preview: "[\u6B63\u5728\u901B\u5546\u57CE]"
       },
@@ -18641,7 +18645,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-22";
+var AMSG_BUNDLE_VERSION = "2026-11-24";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
