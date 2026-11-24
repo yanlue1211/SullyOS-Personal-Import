@@ -47,13 +47,28 @@ export const arrivalAppointmentHandler: FireKindHandler = {
         const { charId, jobId, occurredAt } = state as { charId: string; jobId: string; occurredAt: number };
         const arrival = parseArrivalAppointmentOpening(stripReasoningTags(ctx.llmOutputText));
         if (arrival) {
-            const rows = await ctx.readState?.(amsgStateNamespace(charId));
+            const namespace = amsgStateNamespace(charId);
+            const rows = await ctx.readState?.(namespace);
             const limits = parseAmsgLimitsRecord(rows?.find(row => row.key === AMSG_LIMITS_KEY)?.value);
             if (limits?.awaySceneLock || (limits?.awayDateEndedAt ?? 0) >= occurredAt) {
                 return { decision: 'skip-push', reason: 'scene-changed' };
             }
             if (!ctx.emitResult) throw new Error('Arrival outbox unavailable');
             await ctx.emitResult({ resultKind: ARRIVAL_APPOINTMENT_KIND, charId, jobId, occurredAt, ...arrival, notification: { show: false } });
+            if (limits && ctx.readState && ctx.writeState) {
+                try {
+                    const latestRows = await ctx.readState(namespace);
+                    const latest = parseAmsgLimitsRecord(latestRows.find(row => row.key === AMSG_LIMITS_KEY)?.value);
+                    if (latest && !latest.awaySceneLock && (latest.awayDateEndedAt ?? 0) < occurredAt) {
+                        await ctx.writeState(namespace, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
+                            ...latest, awaySceneLock: 'date', awayDateEncounterId: jobId, awayDateEndedAt: null,
+                        }) }]);
+                    }
+                } catch (error) {
+                    // The outbox already owns delivery; the receiving client can restore the lock.
+                    console.warn('[Arrival] Failed to set cloud encounter lock', error);
+                }
+            }
         }
         return { decision: 'skip-push', reason: arrival ? 'arrival-delivered' : 'not-arrived' };
     },

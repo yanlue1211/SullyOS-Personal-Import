@@ -748,11 +748,13 @@ const DateApp: React.FC = () => {
         if (char) void disarmDateLeaveReminder({char, updateCharacter});
         // 明确结束线下见面：不同于锁屏/切后台，退出必须解除持久化线下锁。
         if (char) {
+            const encounterId = getAmsgActiveDateEncounterId(char.id);
             setAmsgActiveDate(char.id, false);
             markDateTurnDirty(char);
             void (async () => {
                 // 小型 limits 先同步本次分别时间，避免用旧场景锁启动自动联系。
-                if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
+                if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled
+                    || (encounterId && await ActiveMsgClient.supportsArrivalAppointments().catch(() => false))) {
                     await ActiveMsgClient.putCharLimits(char);
                 }
                 if (char.awayMessage?.enabled) {

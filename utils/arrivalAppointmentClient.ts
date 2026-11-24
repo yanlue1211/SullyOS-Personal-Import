@@ -87,7 +87,10 @@ export async function applyArrivalAppointment(payload: unknown): Promise<boolean
         if (!char) return true;
         const old = await DB.getMessagesByCharId(charId, true);
         if (old.some(row => row.metadata?.dateEncounterId === jobId)) return true;
-        if (isAmsgActiveDate(charId) || (getAmsgDateEndedAt(charId) ?? 0) >= occurredAt) return true;
+        if (isAmsgActiveDate(charId) || (getAmsgDateEndedAt(charId) ?? 0) >= occurredAt) {
+            void ActiveMsgClient.putCharLimits(char).catch(console.warn);
+            return true;
+        }
         await DB.saveMessageOnce(`arrival:${jobId}`, {
             charId, role: 'assistant', type: 'text', content: opening, timestamp: occurredAt,
             metadata: { source: 'date', isOpening: true, dateEncounterId: jobId, dateOpeningMode: 'invite', characterArrival: true, arrivalLocation: location },
