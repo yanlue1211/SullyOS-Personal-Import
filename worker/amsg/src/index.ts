@@ -1,3 +1,4 @@
+import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
 import { describeRecentAwayScene } from '../../../utils/awayMessagePrompt';
 import { AMSG_RECALL_FENCE_KEY, isRecallFenceCurrent } from '../../../utils/amsgRecallFence';
 import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
@@ -3675,7 +3676,7 @@ export const amsgSerializeKey = (task: { metadata?: Record<string, unknown> | nu
   const charId = typeof task.metadata?.charId === 'string' ? task.metadata.charId : null;
   if (!charId) return null;
   const kind = readTaskKind(task.metadata);
-  return kind && kind !== PET_CLOUD_KIND ? `${charId}#${kind}` : charId;
+  return kind && kind !== PET_CLOUD_KIND && kind !== ARRIVAL_APPOINTMENT_KIND ? `${charId}#${kind}` : charId;
 };
 
 /** 环境自检的结论。missing 为空就能正常干活，warnings 是「能跑但有一块是哑的」。 */
@@ -4249,6 +4250,7 @@ export default {
           // 正常，而门牌永远不更新。报的是**这份代码有没有**，不是版本号：自更新永远由
           // 旧代码执行，版本号对上了不代表新逻辑真的在跑。
           backgroundJobs: true,
+          arrivalAppointments: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,
           workerVersion: AMSG_BUNDLE_VERSION,

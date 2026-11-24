@@ -1,3 +1,5 @@
+import { parseArrivalAppointmentRequest } from '../utils/arrivalAppointment';
+import { scheduleArrivalAppointment } from '../utils/arrivalAppointmentClient';
 import { buildEmotionEvalPrompt } from '../utils/emotionEvalPrompt';
 import { getProactiveUserActivity } from '../utils/proactiveActivity';
 import { CORRECTION_GUIDE, newCorrectionSearch, parseCorrection, parseCorrectionSearch, requestMemoryCorrection, saveCorrectionSearch, searchCorrectionMemories } from '../utils/memoryPalace/characterCorrection';
@@ -879,7 +881,7 @@ export const useChatAI = ({
             const userStream = (effectiveApi as any).stream ?? apiConfig.stream ?? false;
             const allowCorrectionSearch = !instantChatRoute && !homePhoneContext && !mcdInheritMeta && char.memoryPalaceEnabled;
             const localActionGuides = [
-                allowCharacterArrival ? '### 自主到访提示词\n' + CHARACTER_ARRIVAL_GUIDE : '',
+                allowCharacterArrival ? '### 自主到访提示词\n' + CHARACTER_ARRIVAL_GUIDE + '\n要约未来抵达时间，另起一行输出 [[SCHEDULE_ARRIVAL {"dueAt":"带时区的 ISO 时间","location":"预计地点","plan":"来访计划"}]]。预约成功前不要承诺已排上。' : '',
                 allowCorrectionSearch ? '### 记忆纠错工具说明\n' + CORRECTION_GUIDE : '',
             ].filter(Boolean);
             const baseReqBody: any = {
@@ -1928,7 +1930,8 @@ export const useChatAI = ({
             const proposedCorrection = parseCorrection(rawAiContent);
             const correctionSearch = parseCorrectionSearch(proposedCorrection.text);
             const arrival = parseCharacterArrival(correctionSearch.text);
-            const sarReply = parseSARModuleReply(arrival.text, sarModulePlan);
+            const arrivalRequest = parseArrivalAppointmentRequest(arrival.text);
+            const sarReply = parseSARModuleReply(arrivalRequest.text, sarModulePlan);
             const latestUserMessage = findSARTurnUserMessage(currentMsgs);
             const sarModuleEvents = createSARModuleEventMeta(sarModulePlan);
             const userSurfaces = parseSARUserSurfaces(sarReply.userSurface,
@@ -1996,6 +1999,14 @@ export const useChatAI = ({
             // 最后一批正式消息已交给 setMessages；同一轮更新撤掉预览，不再逐条补弹。
             setStreamingBubbles([]);
             setStreamingThinking('');
+            if (allowCharacterArrival && !arrival.requested && arrivalRequest.appointment && !replyRun.signal.aborted) {
+                try {
+                    await scheduleArrivalAppointment(char, userProfile, apiConfig, arrivalRequest.appointment);
+                    addToast('已预约见面', 'info');
+                } catch (error) {
+                    addToast(error instanceof Error ? error.message : '见面预约未创建', 'info');
+                }
+            }
             if (allowCharacterArrival && arrival.requested && getProactiveUserActivity(char.id) <= arrivalUserActivity) {
                 try {
                     const arrivalId = await saveCharacterArrival(char, userProfile, apiConfig, replyRun.signal);
