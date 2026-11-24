@@ -65,7 +65,9 @@ const TEST_USER_ID = '3f2b1c8a-9d4e-4a1b-8c2d-000000000001';
 const { storeConfigExtra } = vi.hoisted(() => ({ storeConfigExtra: { value: {} as Record<string, unknown> } }));
 
 vi.mock('./activeMsgStore', () => ({
+  EXPIRED_NOTICES_TTL_MS: 48 * 3600_000,
   ActiveMsgStore: {
+    getExpiredNotices: vi.fn(async () => []),
     ensureUserId: async () => TEST_USER_ID,
     getGlobalConfig: async () => ({
       userId: TEST_USER_ID,
@@ -1633,12 +1635,12 @@ describe('ActiveMsgClient.refreshApiCredentialsForPendingTasks（③ 凭据变�
     expect(byUuid.get('a1')).toEqual({
       apiUrl: 'https://api.example.com/v1/chat/completions',
       apiKey: 'new-key',
-      primaryModel: 'gpt-x', temperature: 0.85, maxTokens: 8000,
+      primaryModel: 'gpt-x', temperature: 0.85, maxTokens: 8000, llmExtraBody: null,
     });
     expect(byUuid.get('c1')).toEqual({
       apiUrl: 'https://sec.example.com/chat/completions',
       apiKey: 'sec-key',
-      primaryModel: 'sec-model', temperature: 0.85, maxTokens: 8000,
+      primaryModel: 'sec-model', temperature: 0.85, maxTokens: 8000, llmExtraBody: null,
     });
   });
 
@@ -1672,9 +1674,9 @@ describe('ActiveMsgClient.refreshApiCredentialsForPendingTasks（③ 凭据变�
       const result = await ActiveMsgClient.refreshApiCredentialsForPendingTasks(API);
       expect(result).toEqual({ status: 'ok', updated: 3, failed: 0 });
       expect(reiClient.updateMessage.mock.calls).toEqual([
-        ['ref', { credRefs: { chat: 'char:char-a/chat', emotion: 'char:char-a/emotion' }, temperature: 0.85, maxTokens: 8000 }],
-        ['inline', { apiUrl: 'https://api.example.com/v1/chat/completions', apiKey: 'new-key', primaryModel: 'gpt-x', temperature: 0.85, maxTokens: 8000 }],
-        ['instant-child', { credRefs: { chat: 'char:char-a/chat' }, temperature: 0.85, maxTokens: 8000 }],
+        ['ref', { credRefs: { chat: 'char:char-a/chat', emotion: 'char:char-a/emotion' }, temperature: 0.85, maxTokens: 8000, llmExtraBody: null }],
+        ['inline', { apiUrl: 'https://api.example.com/v1/chat/completions', apiKey: 'new-key', primaryModel: 'gpt-x', temperature: 0.85, maxTokens: 8000, llmExtraBody: null }],
+        ['instant-child', { credRefs: { chat: 'char:char-a/chat' }, temperature: 0.85, maxTokens: 8000, llmExtraBody: null }],
       ]);
       expect(ActiveMsgClient.putLlmCredentials).toHaveBeenCalledWith([{
         credId: 'char:char-a/chat',
@@ -1736,7 +1738,7 @@ describe('ActiveMsgClient.refreshCharPendingAiTaskCredentials（③ 面板保存
     expect(reiClient.updateMessage.mock.calls[0][1]).toEqual({
       apiUrl: 'https://sec.example.com/chat/completions',
       apiKey: 'sec-key',
-      primaryModel: 'sec-model', temperature: 0.85, maxTokens: 8000,
+      primaryModel: 'sec-model', temperature: 0.85, maxTokens: 8000, llmExtraBody: null,
     });
   });
 

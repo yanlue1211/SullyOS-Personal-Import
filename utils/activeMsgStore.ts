@@ -24,7 +24,7 @@ const DELETE_DB_BLOCKED_TIMEOUT_MS = 3000;
 
 const EXPIRED_NOTICES_PREFIX = 'amsg2_expired_notices_';
 const EXPIRED_NOTICES_MAX = 10;
-const EXPIRED_NOTICES_TTL_MS = 48 * 3600_000;
+export const EXPIRED_NOTICES_TTL_MS = 48 * 3600_000;
 
 type KvRecord<T = unknown> = {
   id: string;

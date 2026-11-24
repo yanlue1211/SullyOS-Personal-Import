@@ -84,6 +84,11 @@ const describeNoticeLine = (
     + (reason ? `——${reason}` : '');
 };
 
+export const buildScheduledNoticeLine = (record: Amsg2ExpiredNoticeRecord, charTz: string | undefined, target: string) =>
+  record.kind === 'user-cancelled'
+    ? `${describeNoticeLine(record, charTz, target)}（用户已取消，不再执行）`
+    : describeNoticeLine(record, charTz, target);
+
 /**
  * 回执的两个段落（到点没发 / 用户手动取消）。给角色的交代完全不同（前者可以续期
  * 补上，后者是用户不要了），分成两段说。

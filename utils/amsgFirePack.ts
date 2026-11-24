@@ -468,6 +468,7 @@ export interface AmsgFirePack {
   /** 模板是否含用户指定的内心独白协议；旧包缺省不回传原始推理。 */
   thinkingChainEnabled?: boolean;
   scheduledEmotionPrompt?: string;
+  scheduledNotices?: { id: string; text: string; expiresAt: number }[];
   recentAwayScene?: { source: 'date' | 'call' | 'call-end-popup'; timestamp: number };
   v: typeof FIRE_PACK_VERSION;
   /** 完整 prompt 模板，时间性内容与本次任务指令留 AMSG_SLOT_* 槽位。 */
