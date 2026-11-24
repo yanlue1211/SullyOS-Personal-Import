@@ -1,7 +1,9 @@
+import ArrivalAppointmentModal from '../components/chat/ArrivalAppointmentModal';
 import { ActiveMsgStore } from '../utils/activeMsgStore';
 import { isAmsg2WorkerActive } from '../utils/amsgGlobalGate';
 import { queuePrivateRecall } from '../utils/privateRecallRecovery';
 import { MemoryCorrectionTrace, useMemoryCorrectionTraces } from '../components/chat/MemoryCorrectionTrace';
+import ArrivalCard from '../components/chat/ArrivalCard';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
@@ -336,6 +338,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [isSummarizing, setIsSummarizing] = useState(false);
     const [archiveProgress, setArchiveProgress] = useState('');
     const [showProactiveModal, setShowProactiveModal] = useState(false);
+    const [showArrivalAppointments, setShowArrivalAppointments] = useState(false);
     const [showActiveMsg2Modal, setShowActiveMsg2Modal] = useState(false);
     const [showAwayMessageModal, setShowAwayMessageModal] = useState(false);
     useEffect(() => {
@@ -1350,7 +1353,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     useEffect(() => {
         const refresh = () => { if (activeCharIdRef.current) void reloadMessages(visibleCountRef.current); };
         window.addEventListener('commerce-updated', refresh);
+        window.addEventListener('sully-arrival-appointment', refresh);
         return () => window.removeEventListener('commerce-updated', refresh);
+            window.removeEventListener('sully-arrival-appointment', refresh);
     }, [reloadMessages]);
 
     // 即时对话待收记录的跨标签页补听。同一聊天开两个标签页时，回复推送到达后 SW 把
@@ -1948,7 +1953,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         // 选表情、选分类之类的动作不上报。
         if ([
             'transfer', 'archive', 'settings', 'chrome-css', 'chrome-sound', 'fine-tune',
-            'meetup', 'proactive', 'active-msg-2', 'away-message', 'schedule', 'mcd-request', 'luckin-request',
+            'meetup', 'proactive', 'active-msg-2', 'arrival-appointments', 'away-message', 'schedule', 'mcd-request', 'luckin-request',
             'real-song-listening-toggle', 'html-mode-toggle', 'html-mode-settings', 'thinking-settings', 'favorites', 'collaboration',
             // 独立小功能：点一下就是用了一次，跟「打开某个面板」同一性质。
             // send-emoji / select-category 这些是「挑哪一个」，不进名单。
@@ -1982,6 +1987,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'delete-category-req': setSelectedCategory(payload); setModalType('delete-category'); break;
             case 'meetup': if (char) { setShowPanel('none'); openDateWithChar(char.id); } break;
             case 'proactive': setShowProactiveModal(true); break;
+            case 'arrival-appointments': setShowArrivalAppointments(true); break;
             case 'active-msg-2': setShowActiveMsg2Modal(true); break;
             case 'away-message': setShowAwayMessageModal(true); break;
             case 'emotion': setModalType('emotion'); break; // 情绪已并入日程，打开同一 modal
@@ -3812,7 +3818,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         active: (activeApp === AppID.Chat || !!homePhone) && !!char,
         blocked: isInputFocused || !!input.trim() || showPanel !== 'none' || modalType !== 'none'
             || selectionMode || isSummarizing || collaborationOpen || memoryRepairOpen || favoritesOpen
-            || showProactiveModal || showActiveMsg2Modal || showAwayMessageModal || showThinkingChainModal || showInnerVoiceSettings
+            || showProactiveModal || showArrivalAppointments || showActiveMsg2Modal || showAwayMessageModal || showThinkingChainModal || showInnerVoiceSettings
             || mcdAppOpen || luckinAppOpen || showForwardModal,
         generating: isTyping || instantChatPending || isProactiveComposing,
         onGenerate: handleManualTrigger,
@@ -4114,23 +4120,25 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             }}
                         >
                         {m.metadata?.characterArrival === true && !selectionMode ? (
-                            <section className="mx-auto my-3 max-w-[85%] rounded-2xl border border-emerald-300/60 bg-emerald-50 p-4 text-slate-800">
-                                <h3 className="font-semibold">🚪 {char.name}来见你了</h3>
-                                <p className="my-3 whitespace-pre-wrap break-words text-sm">{stripObservation(m.content, { lenient: true })}</p>
-                                <button type="button" className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-medium text-white"
-                                    onClick={() => {
-                                        const encounterId = m.metadata.dateEncounterId;
-                                        if (getAmsgActiveDateEncounterId(char.id) !== encounterId || !encounterId) {
-                                            addToast('这次见面已经结束', 'info');
-                                            return;
-                                        }
-                                        setActiveCharacterId(char.id);
-                                        dateLaunch.request({ surface: 'companion', arrival: { charId: char.id, encounterId, opening: m.content } });
-                                        openApp(AppID.Date);
-                                    }}>进入见面</button>
-                            </section>
+                            <ArrivalCard
+                                name={char.name}
+                                location={m.metadata.arrivalLocation}
+                                opening={stripObservation(m.content, { lenient: true })}
+                                appearance={char.chatArrivalAppearance ?? baseOsTheme.chatArrivalAppearance}
+                                onEnter={() => {
+                                    const encounterId = m.metadata.dateEncounterId;
+                                    if (!encounterId || getAmsgActiveDateEncounterId(char.id) !== encounterId) {
+                                        addToast('这次见面已经结束', 'info');
+                                        return;
+                                    }
+                                    setActiveCharacterId(char.id);
+                                    dateLaunch.request({ surface: 'companion', arrival: { charId: char.id, encounterId, opening: m.content } });
+                                    openApp(AppID.Date);
+                                }}
+                            />
                         ) : <MessageItem
                             msg={m}
+                            innerVoiceTheme={char.innerVoiceTheme}
                             isFirstInGroup={breaksWithPrevious}
                             isLastInGroup={breaksWithNext}
                             activeTheme={activeTheme}
@@ -4853,6 +4861,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 />
             )}
 
+            {char && showArrivalAppointments && <ArrivalAppointmentModal key={char.id} char={char} user={userProfile} api={apiConfig} onClose={() => setShowArrivalAppointments(false)}/>}
             {/* 主动消息 2.0（云端 worker 定时任务）Settings Modal */}
             {char && (
                 <ActiveMsg2SettingsModal

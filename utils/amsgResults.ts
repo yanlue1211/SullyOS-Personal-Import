@@ -109,6 +109,10 @@ const dispatchOne = async (payload: unknown, context?: AmsgResultContext): Promi
 
   try {
     switch (resultKind) {
+      case 'arrival-appointment': {
+        const { applyArrivalAppointment } = await import('./arrivalAppointmentClient');
+        return await applyArrivalAppointment(payload);
+      }
       case 'scheduled-meeting-ended': {
         const { charId, encounterId, endedAt } = payload as Record<string, unknown>;
         if (typeof charId === 'string' && typeof encounterId === 'string'

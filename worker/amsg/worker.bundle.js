@@ -9,6 +9,29 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// utils/arrivalAppointment.ts
+function parseArrivalAppointmentOpening(reply) {
+  const match = reply.trim().match(/^\[\[INITIATE_MEETING\]\][ \t]*\r?\n\[\[ARRIVAL_LOCATION:([^\r\n\[\]]{1,100})\]\][ \t]*\r?\n([\s\S]+)$/);
+  const location2 = match?.[1].trim();
+  const opening = match?.[2].trim();
+  return location2 && opening ? { location: location2, opening } : null;
+}
+var ARRIVAL_APPOINTMENT_KIND, ARRIVAL_RECENT_CHAT_KEY, ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_HORIZON_DAYS, ARRIVAL_APPOINTMENT_TTL_DAYS, ARRIVAL_APPOINTMENT_PROMPT;
+var init_arrivalAppointment = __esm({
+  "utils/arrivalAppointment.ts"() {
+    "use strict";
+    ARRIVAL_APPOINTMENT_KIND = "arrival-appointment";
+    ARRIVAL_RECENT_CHAT_KEY = "arrival_recent_chat";
+    ARRIVAL_APPOINTMENT_NAMESPACE = "amsg:arrival";
+    ARRIVAL_APPOINTMENT_HORIZON_DAYS = 30;
+    ARRIVAL_APPOINTMENT_TTL_DAYS = ARRIVAL_APPOINTMENT_HORIZON_DAYS + 5;
+    ARRIVAL_APPOINTMENT_PROMPT = `\u5224\u65AD\u5F53\u524D\u662F\u5426\u5DF2\u7ECF\u5B9E\u9645\u62B5\u8FBE\uFF0C\u80FD\u901A\u8FC7\u5F53\u9762\u884C\u52A8\u3001\u6572\u95E8\u6216\u558A\u8BDD\u5F00\u59CB\u7EBF\u4E0B\u4E92\u52A8\u3002
+\u5982\u679C\u8FD8\u5728\u8DEF\u4E0A\u3001\u53EA\u80FD\u6253\u7535\u8BDD\u6216\u53D1\u6D88\u606F\u3001\u65E0\u6CD5\u786E\u8BA4\u62B5\u8FBE\uFF0C\u6216\u8005\u60C5\u51B5\u5DF2\u53D8\uFF0C\u8F93\u51FA [[NOT_ARRIVED]]\u3002
+\u5DF2\u62B5\u8FBE\u65F6\uFF0C\u7B2C\u4E00\u884C\u8F93\u51FA [[INITIATE_MEETING]]\uFF0C\u7B2C\u4E8C\u884C\u8F93\u51FA [[ARRIVAL_LOCATION:\u5B9E\u9645\u5730\u70B9]]\uFF0C\u540E\u9762\u76F4\u63A5\u5199\u5B8C\u6574\u89C1\u9762\u5F00\u573A\u3002
+\u4ECE\u5DF2\u62B5\u8FBE\u7684\u73B0\u573A\u5199\u8D77\uFF0C\u5141\u8BB8\u6251\u7A7A\uFF0C\u4E0D\u80FD\u66FF\u7528\u6237\u5F00\u95E8\u3001\u884C\u52A8\u6216\u56DE\u5E94\u3002\u9884\u7EA6\u65F6\u95F4\u4EC5\u4F9B\u5224\u65AD\uFF0C\u4E0D\u4EE3\u8868\u4E00\u5B9A\u62B5\u8FBE\u3002`;
+  }
+});
+
 // node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/browser.js
 var browser_exports = {};
 __export(browser_exports, {
@@ -2752,6 +2775,7 @@ var AMSG_TASK_KIND_KEY, readTaskKind, AMSG_BACKGROUND_JOB_SUBTYPE, AMSG_INSTANT_
 var init_amsgTaskKinds = __esm({
   "utils/amsgTaskKinds.ts"() {
     "use strict";
+    init_arrivalAppointment();
     AMSG_TASK_KIND_KEY = "amsgKind";
     readTaskKind = (metadata) => {
       const raw = metadata?.[AMSG_TASK_KIND_KEY];
@@ -2769,7 +2793,7 @@ var init_amsgTaskKinds = __esm({
         if (metadata.amsgSelfScheduled === true) return "scheduled";
       }
       if (row.messageSubtype === AMSG_INSTANT_CHAT_SUBTYPE) return "instant-chat";
-      if (row.messageSubtype === AMSG_BACKGROUND_JOB_SUBTYPE) return "background-job";
+      if (row.messageSubtype === AMSG_BACKGROUND_JOB_SUBTYPE || row.messageSubtype === ARRIVAL_APPOINTMENT_KIND) return "background-job";
       return "scheduled";
     };
     AMSG_JOB_NAMESPACE = "amsg:job";
@@ -3285,6 +3309,10 @@ ${realtimeWorld}` : "");
     };
   }
 });
+
+// worker/amsg/src/index.ts
+init_arrivalAppointment();
+init_arrivalAppointment();
 
 // utils/awayMessagePrompt.ts
 init_amsgFirePack();
@@ -18667,7 +18695,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-24.4";
+var AMSG_BUNDLE_VERSION = "2026-11-24.6";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -18770,6 +18798,102 @@ function traceDiagnosticTransport(transport, env) {
 
 // worker/amsg/src/index.ts
 init_amsgTaskKinds();
+
+// worker/amsg/src/fireKinds.ts
+init_arrivalAppointment();
+
+// worker/amsg/src/arrivalFire.ts
+init_arrivalAppointment();
+init_amsgFirePack();
+
+// utils/amsgChatPresence.ts
+var AMSG_CHAT_PRESENCE_KEY = "chat_presence";
+var CHAT_PRESENCE_TTL_MS = 45e3;
+var parseAmsgChatPresence = (raw) => {
+  try {
+    const value = raw ? JSON.parse(raw) : null;
+    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
+  } catch {
+    return null;
+  }
+};
+var isFreshChatPresence = (value, charId, nowMs) => Boolean(
+  value && value.v === 1 && value.charId === charId && value.activeAt <= nowMs + 1e4 && nowMs - value.activeAt <= CHAT_PRESENCE_TTL_MS
+);
+var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
+  if (!value || value.charId !== charId) return false;
+  if (isFreshChatPresence(value, charId, nowMs)) return true;
+  return value.lastUserMessageAt != null && (seenLastUserMessageAt == null || value.lastUserMessageAt > seenLastUserMessageAt);
+};
+
+// worker/amsg/src/arrivalFire.ts
+init_amsgLimits();
+init_amsgTaskKinds();
+var arrivalAppointmentHandler = {
+  async beforeFire({ ctx, charId, taskMeta }) {
+    const jobId = taskMeta[AMSG_JOB_ID_KEY];
+    if (typeof jobId !== "string") throw new Error("Missing arrival appointment ID");
+    const rows = await ctx.readState(amsgStateNamespace(charId));
+    const lookup = (key) => rows.find((row) => row.key === key)?.value;
+    const limits = parseAmsgLimitsRecord(lookup(AMSG_LIMITS_KEY));
+    const presence = parseAmsgChatPresence(lookup(AMSG_CHAT_PRESENCE_KEY));
+    if (limits?.awaySceneLock) return { skip: true, reason: "scene-active" };
+    if (isFreshChatPresence(presence, charId, ctx.now.getTime())) return { defer: { afterMs: 6e4 } };
+    const jobRow = (await ctx.readState(ARRIVAL_APPOINTMENT_NAMESPACE)).find((row) => row.key === jobId) ?? (await ctx.readState(AMSG_JOB_NAMESPACE)).find((row) => row.key === jobId);
+    if (!jobRow) return { skip: true, reason: "appointment-input-missing" };
+    const input = JSON.parse(await unpackStateValue(jobRow.value));
+    if (input.charId !== charId || !Array.isArray(input.messages)) throw new Error("Invalid arrival appointment");
+    const packValue = lookup(AMSG_FIRE_PACK_KEY);
+    const pack = packValue ? parseFirePack(await unpackStateValue(packValue)) : null;
+    let snapshot = null;
+    try {
+      snapshot = JSON.parse(lookup(ARRIVAL_RECENT_CHAT_KEY) ?? "null");
+    } catch {
+    }
+    const recentHistory = snapshot && typeof snapshot.builtAt === "number" && snapshot.builtAt > input.createdAt && snapshot.builtAt >= (pack?.builtAt ?? 0) && typeof snapshot.transcript === "string" ? snapshot.transcript : input.timeAware !== false && pack && pack.builtAt > input.createdAt ? pack.template.match(/【最近对话上下文】\s*([\s\S]*?)(?=【当前时刻补充】)/)?.[1].replace(/\{\{[^{}]+\}\}/g, "").trim() : "";
+    return {
+      messages: [...input.messages, { role: "user", content: [
+        input.timeAware !== false ? `\u5F53\u524D\u65F6\u523B\uFF08\u89D2\u8272\u6240\u5728\u5730\uFF09\uFF1A${new Intl.DateTimeFormat("zh-CN", { dateStyle: "full", timeStyle: "short", timeZone: input.tzId || pack?.tzId || "UTC" }).format(ctx.now)}` : "",
+        `\u9884\u7EA6\u8BBE\u5B9A\uFF1A${JSON.stringify({ location: input.appointment.location, plan: input.appointment.plan })}`,
+        recentHistory ? `\u8F83\u65B0\u540C\u6B65\u7684\u804A\u5929\u8BB0\u5F55\uFF08\u53EA\u4F5C\u5386\u53F2\u53C2\u8003\uFF09\uFF1A
+${recentHistory}` : "",
+        ARRIVAL_APPOINTMENT_PROMPT
+      ].filter(Boolean).join("\n\n") }],
+      state: { charId, jobId, occurredAt: ctx.now.getTime() }
+    };
+  },
+  async llmOutput({ ctx, state }) {
+    const { charId, jobId, occurredAt } = state;
+    const arrival = parseArrivalAppointmentOpening(stripReasoningTags(ctx.llmOutputText));
+    if (arrival) {
+      const namespace = amsgStateNamespace(charId);
+      const rows = await ctx.readState?.(namespace);
+      const limits = parseAmsgLimitsRecord(rows?.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
+      if (limits?.awaySceneLock || (limits?.awayDateEndedAt ?? 0) >= occurredAt) {
+        return { decision: "skip-push", reason: "scene-changed" };
+      }
+      if (!ctx.emitResult) throw new Error("Arrival outbox unavailable");
+      await ctx.emitResult({ resultKind: ARRIVAL_APPOINTMENT_KIND, charId, jobId, occurredAt, ...arrival, notification: { show: false } });
+      if (limits && ctx.readState && ctx.writeState) {
+        try {
+          const latestRows = await ctx.readState(namespace);
+          const latest = parseAmsgLimitsRecord(latestRows.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
+          if (latest && !latest.awaySceneLock && (latest.awayDateEndedAt ?? 0) < occurredAt) {
+            await ctx.writeState(namespace, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
+              ...latest,
+              awaySceneLock: "date",
+              awayDateEncounterId: jobId,
+              awayDateEndedAt: null
+            }) }]);
+          }
+        } catch (error) {
+          console.warn("[Arrival] Failed to set cloud encounter lock", error);
+        }
+      }
+    }
+    return { decision: "skip-push", reason: arrival ? "arrival-delivered" : "not-arrived" };
+  }
+};
 
 // worker/amsg/src/fireKinds.ts
 init_amsgTaskKinds();
@@ -18986,26 +19110,6 @@ var plateConsolidateHandler = {
   }
 };
 
-// utils/amsgChatPresence.ts
-var AMSG_CHAT_PRESENCE_KEY = "chat_presence";
-var CHAT_PRESENCE_TTL_MS = 45e3;
-var parseAmsgChatPresence = (raw) => {
-  try {
-    const value = raw ? JSON.parse(raw) : null;
-    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
-  } catch {
-    return null;
-  }
-};
-var isFreshChatPresence = (value, charId, nowMs) => Boolean(
-  value && value.v === 1 && value.charId === charId && value.activeAt <= nowMs + 1e4 && nowMs - value.activeAt <= CHAT_PRESENCE_TTL_MS
-);
-var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
-  if (!value || value.charId !== charId) return false;
-  if (isFreshChatPresence(value, charId, nowMs)) return true;
-  return value.lastUserMessageAt != null && (seenLastUserMessageAt == null || value.lastUserMessageAt > seenLastUserMessageAt);
-};
-
 // worker/amsg/src/tapnestFire.ts
 init_amsgFirePack();
 
@@ -19083,7 +19187,7 @@ async function settlePetCloud(info) {
 // worker/amsg/src/fireKinds.ts
 var FIRE_KIND_HANDLERS = Object.assign(
   /* @__PURE__ */ Object.create(null),
-  { [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler }
+  { [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler }
 );
 var KIND_FIRE_SCRATCH_KEY = "kindFire";
 var putKindFireStash = (scratch, kind, state) => {
@@ -25032,7 +25136,7 @@ var buildWorkerConfig = (env) => {
     // 命名空间下超过天数没更新的条目清掉。角色状态那个命名空间（amsg:char:<id>，
     // 装 fire_pack / tool_pack）不配 TTL——那些是要长期留着的，配了就等于定时把
     // 角色的云端状态抹掉。判据是行本来就有的 updated_at 列，不加列、不动表结构。
-    clientStateTtl: { [INSTANT_INPUT_NAMESPACE]: INSTANT_INPUT_TTL_DAYS, [AMSG_JOB_NAMESPACE]: AMSG_JOB_TTL_DAYS, [DIAGNOSTIC_NAMESPACE]: DIAGNOSTIC_RETENTION_DAYS },
+    clientStateTtl: { [INSTANT_INPUT_NAMESPACE]: INSTANT_INPUT_TTL_DAYS, [AMSG_JOB_NAMESPACE]: AMSG_JOB_TTL_DAYS, [ARRIVAL_APPOINTMENT_NAMESPACE]: ARRIVAL_APPOINTMENT_TTL_DAYS, [DIAGNOSTIC_NAMESPACE]: DIAGNOSTIC_RETENTION_DAYS },
     cloudData: { resolveOwner: resolveSullyCloudOwnership },
     // 满血 fire-time hooks（onBeforeFire 现场填槽 + onLLMOutput 分类 +
     // executeToolCalls 服务端工具循环）；总超时用库默认 240s，轮数由 onBeforeFire 按
@@ -25066,7 +25170,7 @@ var amsgSerializeKey = (task) => {
   const charId = typeof task.metadata?.charId === "string" ? task.metadata.charId : null;
   if (!charId) return null;
   const kind = readTaskKind(task.metadata);
-  return kind && kind !== PET_CLOUD_KIND ? `${charId}#${kind}` : charId;
+  return kind && kind !== PET_CLOUD_KIND && kind !== ARRIVAL_APPOINTMENT_KIND ? `${charId}#${kind}` : charId;
 };
 var REQUIRED_ENV = [
   {
@@ -25358,6 +25462,8 @@ var src_default = {
           // 正常，而门牌永远不更新。报的是**这份代码有没有**，不是版本号：自更新永远由
           // 旧代码执行，版本号对上了不代表新逻辑真的在跑。
           backgroundJobs: true,
+          arrivalAppointments: true,
+          arrivalAppointmentRetention: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,
           workerVersion: AMSG_BUNDLE_VERSION,

@@ -1,0 +1,83 @@
+.sully-arrival-card {
+    --arrival-paper: #fcfdf6;
+    --arrival-tint: #edf3df;
+    --arrival-border: #cddab9;
+    --arrival-ink: #34452f;
+    --arrival-button: #537449;
+    --arrival-accent: #b18634;
+    isolation: isolate;
+    position: relative;
+    box-sizing: border-box;
+    width: min(94%, 34rem);
+    margin: .85rem auto;
+    padding: 1.2rem;
+    border: 1px solid var(--arrival-border);
+    border-radius: 1.35rem;
+    background: linear-gradient(135deg, var(--arrival-tint), var(--arrival-paper) 34%, var(--arrival-paper) 78%, var(--arrival-tint));
+    color: var(--arrival-ink);
+    box-shadow: 0 .3rem 1rem #24302312;
+}
+.sully-arrival-card[data-theme="puppy"] {
+    --arrival-paper: #fafcff;
+    --arrival-tint: #e8f1fc;
+    --arrival-border: #c6d8ec;
+    --arrival-ink: #30465d;
+    --arrival-button: #4c6f96;
+    --arrival-accent: #a17a3b;
+}
+.sully-arrival-card[data-theme="fox"] {
+    --arrival-paper: #fffdf4;
+    --arrival-tint: #fbeecb;
+    --arrival-border: #ead49c;
+    --arrival-ink: #573c25;
+    --arrival-button: #925923;
+    --arrival-accent: #af691d;
+}
+.sully-arrival-card-decoration {
+    position: absolute;
+    inset: .45rem;
+    padding: .05rem .55rem;
+    border: 1px dashed var(--arrival-border);
+    border-radius: .95rem;
+    color: var(--arrival-accent);
+    pointer-events: none;
+    z-index: -1;
+}
+.sully-arrival-card-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+.sully-arrival-card-icon {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: var(--arrival-tint);
+    flex: none;
+}
+.sully-arrival-card-icon svg { width: 1.3rem; height: 1.3rem; }
+.sully-arrival-card-title { flex: 1 1 7rem; margin: 0; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+.sully-arrival-card-location {
+    max-width: 100%;
+    margin-left: auto;
+    border-radius: .9rem;
+    padding: .22rem .6rem;
+    background: var(--arrival-tint);
+    font-size: .76rem;
+    overflow-wrap: anywhere;
+}
+.sully-arrival-card-body { margin: .8rem 0 1rem; font-size: .9rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sully-arrival-card-button {
+    display: block;
+    width: 100%;
+    min-height: 2.6rem;
+    border: 0;
+    border-radius: 99px;
+    background: var(--arrival-button);
+    color: #fff;
+    font-size: .9rem;
+    font-weight: 650;
+}

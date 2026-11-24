@@ -1,3 +1,5 @@
+import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
+import { arrivalAppointmentHandler } from './arrivalFire';
 /**
  * 按任务种类分派的注册表。
  *
@@ -48,6 +50,7 @@ export interface KindFireCtx {
 /** handler 用得上的那部分每轮 session ctx。 */
 export interface KindSessionCtx {
   llmOutputText: string;
+  readState?: KindFireCtx['readState'];
   /** 以下三项只给跳过诊断用（见 ./skipDiagnostics），上游每轮都会给。 */
   sessionId?: string;
   iteration?: number;
@@ -112,7 +115,7 @@ export interface FireKindHandler {
  */
 export const FIRE_KIND_HANDLERS: Record<string, FireKindHandler> = Object.assign(
   Object.create(null) as Record<string, FireKindHandler>,
-  { [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
+  { [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
 );
 
 /** 挂在 scratch 上跨 hook 传递的键。 */

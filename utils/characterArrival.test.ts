@@ -6,12 +6,12 @@ import { isAwayInPersonActivity } from './awayPresenceAnchor';
 import { isVisibleChatMessage } from './chatMessageVisibility';
 import { requestDateReply } from './dateModel';
 
-vi.mock('./dateModel', () => ({ requestDateReply: vi.fn(async () => '他把奶茶放到桌上，朝里屋喊了一声。') }));
+vi.mock('./dateModel', () => ({ requestDateReply: vi.fn(async () => '[[ARRIVAL_LOCATION:你家门口]]\n他抬手敲了两下门。') }));
 vi.mock('./datePrompts', () => ({ DatePrompts: { buildPeekPayload: vi.fn(async () => ({ messages: [] })) } }));
 
 describe('角色主动到访', () => {
     it('普通邀约、楼下等开门、引用和思考不执行动作', () => {
-        for (const text of ['七点来接你', '我在楼下', '开门', '> [[INITIATE_MEETING]]', '<think>[[INITIATE_MEETING]]</think>']) {
+        for (const text of ['七点来接你', '我准备出门', '我正在路上', '我到你家楼下了，你下来吧。', '> [[INITIATE_MEETING]]', '<think>[[INITIATE_MEETING]]</think>']) {
             expect(parseCharacterArrival(text).requested).toBe(false);
         }
         expect(parseCharacterArrival('给你带点喝的。\n[[INITIATE_MEETING]]')).toEqual({ requested: true, text: '给你带点喝的。' });
@@ -24,7 +24,8 @@ describe('角色主动到访', () => {
         expect(id).toBeTypeOf('number');
         expect(duplicate).toBeUndefined();
         const row = (await DB.getMessageById(id!))!;
-        expect(row.metadata).toMatchObject({ source: 'date', isOpening: true, characterArrival: true });
+        expect(row.metadata).toMatchObject({ source: 'date', isOpening: true, characterArrival: true, arrivalLocation: '你家门口' });
+        expect(row.content).toBe('他抬手敲了两下门。');
         expect(getAmsgActiveDateEncounterId(char.id)).toBe(row.metadata.dateEncounterId);
         expect(isVisibleChatMessage(row)).toBe(true);
         expect(isAwayInPersonActivity(row)).toBe(false);

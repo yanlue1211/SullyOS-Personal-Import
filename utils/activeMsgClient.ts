@@ -1,3 +1,4 @@
+import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_APPOINTMENT_NAMESPACE } from './arrivalAppointment';
 import { registerScheduledMcpCheck, resolveScheduledSampling } from './amsgScheduledThinking';
 import { filterMcpServersForChar } from './mcpFireCore';
 import { buildScheduledNoticeLine } from './amsg2TaskContext';
@@ -537,6 +538,7 @@ const ensureWorkerReady = async (options?: { allowWhenDisabled?: boolean }) => {
  * 「这台 worker 认不认识后台任务」的探测结果（见 probeBackgroundJobSupport）。
  * 只在内存里存，换 workerUrl 自然作废——用户中途换后端时不该拿旧结论当数。
  */
+let arrivalAppointmentProbe: { workerUrl: string; supported: boolean; expiresAt: number } | undefined;
 let backgroundJobProbe: { workerUrl: string; supported: boolean; at: number } | null = null;
 
 /**
@@ -3196,6 +3198,16 @@ export const ActiveMsgClient = {
     return (await this.probeBackgroundJobSupportDetailed()) === 'supported';
   },
 
+  async supportsArrivalAppointments(): Promise<boolean> {
+    const config = await ensureWorkerReady();
+    const cached = arrivalAppointmentProbe;
+    if (cached?.workerUrl === config.workerUrl && cached.expiresAt > Date.now()) return cached.supported;
+    const response = await fetchWithAuth('config-check', config, { method: 'GET' }, '核对主动见面预约支持');
+    const supported = response?.data?.arrivalAppointments === true && response?.data?.arrivalAppointmentRetention === true;
+    arrivalAppointmentProbe = { workerUrl: config.workerUrl, supported, expiresAt: Date.now() + 60_000 };
+    return supported;
+  },
+
   /**
    * 排一条**后台任务**：不说话的那种活儿（门牌整理是第一个），跑完把结果送回客户端。
    *
@@ -3217,6 +3229,7 @@ export const ActiveMsgClient = {
   async scheduleBackgroundJob(params: {
     /** 业务种类，worker 按它分派 handler（见 utils/amsgTaskKinds.ts） */
     kind: string;
+    dueAt?: string;
     /** 任务归属的角色。worker 的 charId 是必填的，调度器也按它分组串行 */
     charId: string;
     charName: string;
@@ -3240,6 +3253,9 @@ export const ActiveMsgClient = {
     const globalConfig = await ensureWorkerReady();
     const client = await initializeClient(globalConfig);
     assertWriteCurrent();
+    if (params.kind === ARRIVAL_APPOINTMENT_KIND && !await this.supportsArrivalAppointments()) {
+      throw new Error('当前 Worker 版本尚不支持主动见面预约。');
+    }
 
     if (!await isLlmCredentialsReady()) {
       throw new Error('这台 Worker 还不支持凭据存表，后台任务跑不了（去设置页重新部署一次）。');
@@ -3247,7 +3263,7 @@ export const ActiveMsgClient = {
 
     const now = stampStateUpdatedAt();
     await putClientStateOrThrow(client, [{
-      namespace: AMSG_JOB_NAMESPACE,
+      namespace: params.kind === ARRIVAL_APPOINTMENT_KIND ? ARRIVAL_APPOINTMENT_NAMESPACE : AMSG_JOB_NAMESPACE,
       key: params.jobKey,
       owner: { type: 'character', id: params.charId, label: params.charName },
       value: await packStateValue(JSON.stringify(params.jobInput)),
@@ -3260,12 +3276,12 @@ export const ActiveMsgClient = {
       contactName: params.charName,
       messageType: 'auto',
       // 任务清单跟远端对账时靠它把这些行挡在外面（见 amsg2Tasks 的 reconcileTasksWithRemote）。
-      messageSubtype: AMSG_BACKGROUND_JOB_SUBTYPE,
+      messageSubtype: params.dueAt ? params.kind : AMSG_BACKGROUND_JOB_SUBTYPE,
       // 立刻可跑：到期时间由服务端自己盖，下一跳 cron（最多一分钟）就会捞起来。
       // 不能改成客户端算一个 firstSendTime——那个时刻在上传输入、传凭据、加密、
       // 发请求这一路上早就过去了，服务端一律打回「时间必须在未来」，整条云端路
       // 每次都退回本地跑。即时对话那条路同样只用 immediate。
-      immediate: true,
+      ...(params.dueAt ? { firstSendTime: ensureFutureTime(params.dueAt, 'UTC') } : { immediate: true }),
       recurrenceType: 'none',
       metadata: {
         charId: params.charId,

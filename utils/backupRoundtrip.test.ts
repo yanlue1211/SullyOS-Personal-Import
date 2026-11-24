@@ -370,8 +370,9 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         const char = {
             id: 'ft1', name: '小调', avatar: '',
             chatFineTune: { enabled: true, chatBubbleFontSize: 15, chatAvatarVisibility: 'hide_ai' },
+            chatArrivalAppearance: { theme: 'fox', customCss: '.sully-arrival-card-body { line-height: 2; }' },
         };
-        const theme = { chatAvatarVisibility: 'hide_both', chatSnapToEdge: true, chatBubbleLineHeight: 1.5, chatEmojiSize: 'large' };
+        const theme = { chatAvatarVisibility: 'hide_both', chatSnapToEdge: true, chatBubbleLineHeight: 1.5, chatEmojiSize: 'large', chatArrivalAppearance: { theme: 'puppy' } };
         // 分角色聊天头像（URL 形态）随 user_profile 单例走；data: 形态在 full/media 模式
         // 走 assets 抽取回填（restoreAssetsInPlace），text_only 剥掉——与整体头像同规则。
         const userProfile = { name: 'me', avatar: 'https://img.example/me.png', bio: '', perCharAvatars: { ft1: 'https://img.example/me-ft1.png' } };
@@ -386,6 +387,7 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         await DB.importFullData(data);
         const restored = (await DB.getRawStoreData('characters')).find((c: any) => c.id === 'ft1');
         expect(restored.chatFineTune).toEqual(char.chatFineTune);
+        expect(restored.chatArrivalAppearance).toEqual(char.chatArrivalAppearance);
         const profile = (await DB.getRawStoreData('user_profile'))[0];
         expect(profile.perCharAvatars).toEqual(userProfile.perCharAvatars);
     });

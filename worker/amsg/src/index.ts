@@ -1,3 +1,5 @@
+import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
+import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
 import { describeRecentAwayScene } from '../../../utils/awayMessagePrompt';
 import { AMSG_RECALL_FENCE_KEY, isRecallFenceCurrent } from '../../../utils/amsgRecallFence';
 import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
@@ -3634,7 +3636,7 @@ export const buildWorkerConfig = (env: Env) => {
     // 命名空间下超过天数没更新的条目清掉。角色状态那个命名空间（amsg:char:<id>，
     // 装 fire_pack / tool_pack）不配 TTL——那些是要长期留着的，配了就等于定时把
     // 角色的云端状态抹掉。判据是行本来就有的 updated_at 列，不加列、不动表结构。
-    clientStateTtl: { [INSTANT_INPUT_NAMESPACE]: INSTANT_INPUT_TTL_DAYS, [AMSG_JOB_NAMESPACE]: AMSG_JOB_TTL_DAYS, [DIAGNOSTIC_NAMESPACE]: DIAGNOSTIC_RETENTION_DAYS },
+    clientStateTtl: { [INSTANT_INPUT_NAMESPACE]: INSTANT_INPUT_TTL_DAYS, [AMSG_JOB_NAMESPACE]: AMSG_JOB_TTL_DAYS, [ARRIVAL_APPOINTMENT_NAMESPACE]: ARRIVAL_APPOINTMENT_TTL_DAYS, [DIAGNOSTIC_NAMESPACE]: DIAGNOSTIC_RETENTION_DAYS },
     cloudData: { resolveOwner: resolveSullyCloudOwnership },
     // 满血 fire-time hooks（onBeforeFire 现场填槽 + onLLMOutput 分类 +
     // executeToolCalls 服务端工具循环）；总超时用库默认 240s，轮数由 onBeforeFire 按
@@ -3675,7 +3677,7 @@ export const amsgSerializeKey = (task: { metadata?: Record<string, unknown> | nu
   const charId = typeof task.metadata?.charId === 'string' ? task.metadata.charId : null;
   if (!charId) return null;
   const kind = readTaskKind(task.metadata);
-  return kind && kind !== PET_CLOUD_KIND ? `${charId}#${kind}` : charId;
+  return kind && kind !== PET_CLOUD_KIND && kind !== ARRIVAL_APPOINTMENT_KIND ? `${charId}#${kind}` : charId;
 };
 
 /** 环境自检的结论。missing 为空就能正常干活，warnings 是「能跑但有一块是哑的」。 */
@@ -4249,6 +4251,8 @@ export default {
           // 正常，而门牌永远不更新。报的是**这份代码有没有**，不是版本号：自更新永远由
           // 旧代码执行，版本号对上了不代表新逻辑真的在跑。
           backgroundJobs: true,
+          arrivalAppointments: true,
+          arrivalAppointmentRetention: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,
           workerVersion: AMSG_BUNDLE_VERSION,

@@ -8,7 +8,7 @@ import { DatePrompts } from './datePrompts';
 import { DB } from './db';
 import { getProactiveUserActivity } from './proactiveActivity';
 
-export const CHARACTER_ARRIVAL_GUIDE = '如果你决定现在直接到访，可以另起一行输出 [[INITIATE_MEETING]]。一般邀约、还在路上、等对方开门都继续正常聊天。';
+export const CHARACTER_ARRIVAL_GUIDE = '你可以自主决定去见用户。只有已经实际抵达现场，可以不用手机，通过当面说话、敲门或呼喊等现场行动展开互动时，才另起一行输出 [[INITIATE_MEETING]]。允许扑空。邀约、准备出门、在路上、到楼下后仍用手机联系，都继续正常聊天。遵循真实时间，不跳过路程，不代写用户的位置、行动或回应。';
 
 export function parseCharacterArrival(text: string): { text: string; requested: boolean } {
     const visible = text.replace(/<(think|thinking|thought|心声)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|```[\s\S]*?(?:```|$)|`[^`\n]*`|^[ \t]*>[^\n]*/gim, '');
@@ -40,12 +40,15 @@ export async function saveCharacterArrival(
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });
         if (stale()) return;
-        const opening = await requestDateReply(apiConfig, messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85, char, signal);
+        const rawOpening = await requestDateReply(apiConfig, messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85, char, signal);
         if (stale()) return;
+        const location = rawOpening.match(/^[ \t]*\[\[ARRIVAL_LOCATION:([^\r\n]{1,100})\]\][ \t]*$/m)?.[1].trim();
+        const opening = rawOpening.replace(/^[ \t]*\[\[ARRIVAL_LOCATION:[^\r\n]*\]\][ \t]*$/gm, '').trim();
+        if (!opening) return;
         const encounterId = crypto.randomUUID();
         const id = await DB.saveMessage({
             charId: char.id, role: 'assistant', type: 'text', content: opening,
-            metadata: { source: 'date', isOpening: true, dateEncounterId: encounterId, dateOpeningMode: 'invite', characterArrival: true },
+            metadata: { source: 'date', isOpening: true, dateEncounterId: encounterId, dateOpeningMode: 'invite', characterArrival: true, ...(location ? { arrivalLocation: location } : {}) },
         });
         if (!stale()) setAmsgActiveDate(char.id, true, encounterId);
         return getAmsgActiveDateEncounterId(char.id) === encounterId ? id : undefined;

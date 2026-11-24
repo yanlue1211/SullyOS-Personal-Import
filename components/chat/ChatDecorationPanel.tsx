@@ -1,3 +1,5 @@
+import ArrivalAppearanceEditor from './ArrivalAppearanceEditor';
+import { DEFAULT_ARRIVAL_APPEARANCE } from '../../utils/arrivalAppearance';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import PsycheAppearanceEditor from './PsycheAppearanceEditor';
 import {resolvePsycheAppearance} from '../../utils/psycheAppearance';
@@ -15,8 +17,8 @@ import ChatDecorationPresets from './ChatDecorationPresets';
 import {exportDecoration,decorationPatches,resolveDecorationTheme,decorationCssPatch} from '../../utils/chatDecoration';
 import {useBlobRefUrl,putImageBlob} from '../../utils/blobRef';
 
-export type DecorationTab = 'library'|'layout'|'bubbles'|'background'|'sound'|'css'|'presets'|'psyche';
-const tabs: {id:DecorationTab;name:string}[] = [{id:'layout',name:'布局'},{id:'bubbles',name:'气泡'},{id:'background',name:'背景'},{id:'psyche',name:'心象'},{id:'sound',name:'声音'},{id:'css',name:'白框'},{id:'presets',name:'预设'}];
+export type DecorationTab = 'library'|'layout'|'bubbles'|'background'|'sound'|'css'|'presets'|'psyche'|'arrival';
+const tabs: {id:DecorationTab;name:string}[] = [{id:'layout',name:'布局'},{id:'bubbles',name:'气泡'},{id:'background',name:'背景'},{id:'psyche',name:'心象'},{id:'arrival',name:'主动来访卡片'},{id:'sound',name:'声音'},{id:'css',name:'白框'},{id:'presets',name:'预设'}];
 interface Props {
  character: CharacterProfile; theme: OSTheme; themes: ChatTheme[];
  updateCharacter: (patch:Partial<CharacterProfile>)=>void|Promise<void>;
@@ -86,6 +88,12 @@ export default function ChatDecorationPanel({character:char,theme,themes,updateC
        {(global?theme.chatBackground:char.chatBackground!==undefined)&&<button className="chat-decoration-link" onClick={()=>global?updateTheme({chatBackground:undefined}):updateCharacter({chatBackground:undefined})}>{global?'移除全局背景图片':'移除专属背景，跟随全局'}</button>}
      </>}
      {tab==='psyche'&&<> {!global&&<button className="chat-decoration-link" onClick={()=>updateCharacter({thinkingChainStyle:undefined,thinkingChainCustomColors:undefined,thinkingChainCustomCss:undefined})}>跟随全局心象</button>}<PsycheAppearanceEditor appearance={resolvePsycheAppearance(theme,global?undefined:char)} onChange={patch=>{const next={...resolvePsycheAppearance(theme,global?undefined:char),...patch};if(global)void updateTheme({chatPsyche:next});else void updateCharacter({thinkingChainStyle:next.styleId,thinkingChainCustomColors:{bg:'#1f2937',accent:'#fbbf24',text:'#f1f5f9',...next.customColors},thinkingChainCustomCss:next.customCss||''});}}/></>}
+     {tab==='arrival'&&<ArrivalAppearanceEditor
+      key={JSON.stringify([scope, global ? theme.chatArrivalAppearance : char.chatArrivalAppearance])}
+      name={char.name}
+      appearance={(global ? theme.chatArrivalAppearance : char.chatArrivalAppearance ?? theme.chatArrivalAppearance) ?? DEFAULT_ARRIVAL_APPEARANCE}
+      onSave={chatArrivalAppearance=>global?updateTheme({chatArrivalAppearance}):updateCharacter({chatArrivalAppearance})}
+     />}
      {tab==='sound'&&<>
       <h3>消息提示音</h3>
       <WhiteboxSoundEditor key={scope} sound={sound} bound={bound} showBind={!global} onChangeSound={changeSound} onChangeBound={changeBound} hint={global?'未设置专属提示音的角色会使用这里的声音。':'角色的新回复到达时响一次。不设置则跟随全局提示音。'}/>

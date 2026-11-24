@@ -10,6 +10,8 @@ on:
     paths:
       - 'worker/amsg/src/index.ts'
       - 'worker/amsg/src/index.test.ts'
+      - 'worker/amsg/src/arrivalFire.ts'
+      - 'worker/amsg/src/arrivalFire.test.ts'
       - 'utils/amsgBundleVersion.ts'
       - 'worker/amsg/worker.bundle.js'
       - '.github/workflows/personal-amsg-put-cpu-do-verify.yml'
@@ -33,7 +35,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Test Worker PUT route and existing AMSG logic
-        run: pnpm exec vitest run worker/amsg/src/index.test.ts utils/activeMsgClient.test.ts utils/amsgClientStateSelectiveRead.test.ts
+        run: pnpm exec vitest run worker/amsg/src/index.test.ts worker/amsg/src/arrivalFire.test.ts utils/activeMsgClient.test.ts utils/amsgClientStateSelectiveRead.test.ts
       - name: Build official Worker bundle
         run: pnpm run build:workers
       - name: Commit the generated Worker bundle on this isolated development branch only

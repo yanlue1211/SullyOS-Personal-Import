@@ -7,7 +7,7 @@ import YueqiCard from './YueqiCard';
 import ResponseStatusCard from '../../features/personal/responseStatus/ResponseStatusCard';
 import { readResponseStatus } from '../../features/personal/responseStatus/protocol';
 import OrderCard from '../commerce/OrderCard';
-import InnerVoiceChip from '../../features/personal/innerVoice/InnerVoiceChip';
+import InnerVoiceChip, { type InnerVoiceTheme } from '../../features/personal/innerVoice/InnerVoiceChip';
 import ShareGalleryButton from './ShareGalleryButton';
 import { getShareCardImageUrls } from '../../utils/shareCardImages';
 import PersonalMediaMessage from '../../features/personal/chatMedia/MediaMessage';
@@ -1171,6 +1171,7 @@ interface MessageItemProps {
     /** 打开协同文件柜里的原始 Blob；消息本身只保存 assetId 引用。 */
     onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
     /** 思考链卡片视觉与交互 */
+    innerVoiceTheme?: InnerVoiceTheme;
     thinkingChainOptions?: {
         styleId?: ThinkingChainStyleId;
         customColors?: { bg?: string; accent?: string; text?: string };
@@ -1180,6 +1181,7 @@ interface MessageItemProps {
 
 const MessageItem = React.memo(({
     msg: m,
+    innerVoiceTheme,
     previewExpanded = false,
     previewTransferOpen = false,
     isFirstInGroup,
@@ -1837,7 +1839,7 @@ const MessageItem = React.memo(({
                             {showBelowTimestamp && (
                                 <span className={`sully-chat-timestamp text-[9px] text-slate-400/80 font-medium pointer-events-none ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</span>
                             )}
-                            {!isUser && m.metadata?.innerVoice && <MessageDetailEditor message={m} kind="heart" disabled={selectionMode}><InnerVoiceChip value={m.metadata.innerVoice} /></MessageDetailEditor>}
+                            {!isUser && m.metadata?.innerVoice && <MessageDetailEditor message={m} kind="heart" disabled={selectionMode}><InnerVoiceChip value={m.metadata.innerVoice} theme={innerVoiceTheme} /></MessageDetailEditor>}
                         </div>
                     )}
                     </div>
@@ -3809,7 +3811,7 @@ const MessageItem = React.memo(({
            // 否则用户点了「确认」，DB 已更新、消息已重载，卡片却因 memo 判等而纹丝不动。
            prev.msg.metadata?.reviewStatus === next.msg.metadata?.reviewStatus &&
            prev.msg.metadata?.status === next.msg.metadata?.status &&
-           prev.msg.metadata?.innerVoice === next.msg.metadata?.innerVoice && prev.msg.metadata?.responseStatus===next.msg.metadata?.responseStatus &&
+           prev.innerVoiceTheme === next.innerVoiceTheme && prev.msg.metadata?.innerVoice === next.msg.metadata?.innerVoice && prev.msg.metadata?.responseStatus===next.msg.metadata?.responseStatus &&
            prev.msg.metadata?.audioTranscript === next.msg.metadata?.audioTranscript &&
            prev.msg.metadata?.audioAnalysis === next.msg.metadata?.audioAnalysis &&
            prev.msg.metadata?.audioDescription === next.msg.metadata?.audioDescription &&

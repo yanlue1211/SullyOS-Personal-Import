@@ -644,6 +644,13 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             </div>)}
             <span className="text-xs font-bold">预约消息</span>
         </button>,
+        <button key="arrival-appointments" onClick={() => onPanelAction('arrival-appointments')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
+            {acnh ? <AcnhActionTile kind="proactive" /> : (
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border ${isDiscordStyle ? 'bg-slate-800 text-indigo-300 border-indigo-400/20' : 'bg-indigo-50 text-indigo-500 border-indigo-100'}`}>
+                <Alarm className="w-6 h-6" weight="bold" />
+            </div>)}
+            <span className="text-xs font-bold">预约见面</span>
+        </button>,
         <button key="mcd-not-configured"
           onClick={() => {
             if (!mcdConfigured) { onPanelAction('mcd-not-configured'); return; }
