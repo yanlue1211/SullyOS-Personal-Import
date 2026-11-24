@@ -1,3 +1,6 @@
+import { buildEmotionEvalPrompt } from './emotionEvalPrompt';
+import { isEmotionEvalSkipped } from './devDebug';
+import { getLatestAwayInPersonActivity } from './awayPresenceAnchor';
 import { projectPrivateHistory } from './chatReadState';
 import { AMSG_RECALL_FENCE_KEY } from './amsgRecallFence';
 import { LIFE_STATUS_KEY, type CharacterLifeStatus } from './characterLifeStatus';
@@ -73,6 +76,7 @@ import { getInstantChatPending, isInstantChatSendInFlight } from './amsgInstantC
 import {
   buildCharChatCredRow,
   buildCharEmotionCredRow,
+  buildScheduledEmotionCredRow,
   buildCharInstantCredRow,
   chunkCredRows,
   forgetAllCredIds,
@@ -1019,6 +1023,11 @@ export const buildFirePack = async (
     usesInnerVoice(char) ? INNER_VOICE_FORMAT_REMINDER : '',
   ].join('\n');
 
+  const lastScene = getLatestAwayInPersonActivity(activityMessages);
+  const sceneSource = lastScene?.metadata?.source;
+  const recentAwayScene = lastScene && (sceneSource === 'date' || sceneSource === 'call' || sceneSource === 'call-end-popup')
+    ? { source: sceneSource, timestamp: lastScene.timestamp } as const
+    : undefined;
   return {
     // 版本号只有 amsgFirePack 那一份说了算：写死数字的话，升版时 worker 侧的 parseFirePack
     // 已经在按新号校验，而这里还发着旧号，表现是每条任务到点都硬失败。
@@ -1026,6 +1035,8 @@ export const buildFirePack = async (
     ...(recallRevision ? { recallRevision } : {}),
     template,
     thinkingChainEnabled: outputStyle.thinkingActive,
+    ...(!templateStub && !isEmotionEvalSkipped() && buildScheduledEmotionCredRow(char) ? { scheduledEmotionPrompt: buildEmotionEvalPrompt(char, userProfile, '', [], false) } : {}),
+    ...(recentAwayScene ? { recentAwayScene } : {}),
     lastUserMessageAt,
     lastCharMessageAt,
     lifeStatus: (await DB.getCharacter(char.id))?.lifeStatus,
@@ -2995,6 +3006,7 @@ export const ActiveMsgClient = {
     // 引用那条路要先把行传上去（下面的 credRow），传成功才建任务。
     const useCredRefs = task.mode !== 'fixed' && await isLlmCredentialsReady();
     let credRow: LlmCredentialRow | null = null;
+    const emotionRow = useCredRefs && !isEmotionEvalSkipped() ? buildScheduledEmotionCredRow(char) : null;
 
     if (task.mode === 'fixed') {
       const userMessage = task.userMessage?.trim();
@@ -3019,7 +3031,7 @@ export const ActiveMsgClient = {
         // 两边算出来的指纹才对得上（否则每次排程都会白传一次）。
         credRow = buildCharChatCredRow(char, config, apiConfig);
         if (!credRow) throw new Error('主动消息 2.0 缺少可用的 API URL / Key / Model。');
-        payload.credRefs = { chat: credRow.credId };
+        payload.credRefs = { chat: credRow.credId, ...(emotionRow ? { emotion: emotionRow.credId } : {}) };
       } else {
         payload.apiUrl = normalizeChatApiUrl(activeApi.baseUrl, activeApi.apiType);
         payload.apiKey = activeApi.apiKey;
@@ -3059,7 +3071,8 @@ export const ActiveMsgClient = {
 
     // 凭据行要先在云端存在：上游建任务前会挨个查引用，缺一个就 409 CREDENTIAL_NOT_FOUND。
     // 只在值变过时真的发请求（指纹底账），所以常态下这一步一个请求都不发。
-    if (credRow) await putLlmCredentialRows([credRow], { client });
+    const scheduledCredRows = [credRow, emotionRow].filter((row): row is LlmCredentialRow => row !== null);
+    if (scheduledCredRows.length) await putLlmCredentialRows(scheduledCredRows, { client });
 
     const postSchedule = async () => {
       params.signal?.throwIfAborted();
@@ -3082,8 +3095,8 @@ export const ActiveMsgClient = {
     // 只自愈一次：再不成就是真出了别的问题，抛给用户看得见的报错。
     if (!response?.success && response?.error?.code === 'CREDENTIAL_NOT_FOUND' && credRow) {
       console.warn(`${ACTIVE_MSG_RUNTIME_HEADER} 云端没有这行凭据，补传后重排一次`, credRow.credId);
-      forgetCredIds([credRow.credId]);
-      await putLlmCredentialRows([credRow], { force: true, client });
+      forgetCredIds(scheduledCredRows.map(row => row.credId));
+      await putLlmCredentialRows(scheduledCredRows, { force: true, client });
       response = await postSchedule();
     }
 
@@ -4196,16 +4209,17 @@ export const ActiveMsgClient = {
     const remoteTasks = params.remoteTasks ?? await this.listAllTasks();
     const remoteByUuid = new Map(remoteTasks.map((task) => [task.uuid, task]));
     const credRow = buildCharChatCredRow(params.char, params.config, params.apiConfig)!;
+    const emotionRow = !isEmotionEvalSkipped() ? buildScheduledEmotionCredRow(params.char) : null;
     // 引用任务不能写内联凭据；先确保主 API 行存在，再改 chat 引用。其它 purpose 原样保留。
     if (aiTaskUuids.some((uuid) => remoteByUuid.get(uuid)?.credRefs?.chat)) {
-      await this.putLlmCredentials([credRow]);
+      await this.putLlmCredentials(emotionRow ? [credRow, emotionRow] : [credRow]);
     }
     let updated = 0;
     let failed = 0;
     for (const uuid of aiTaskUuids) {
       const refs = remoteByUuid.get(uuid)?.credRefs;
       const updates = refs?.chat
-        ? { credRefs: { ...refs, chat: credRow.credId }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens }
+        ? { credRefs: { ...refs, chat: credRow.credId, ...(emotionRow ? { emotion: emotionRow.credId } : {}) }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens }
         : inlineUpdates;
       const result = await this.updatePendingTasksRemote([uuid], updates);
       updated += result.updated;

@@ -1057,6 +1057,17 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
 
   const pack = (char: any) => buildFirePack(char, user, [], undefined, { all: [], categories: [] });
 
+  it('定时情绪评估只为明确配置独立评估 API 的角色打包', async () => {
+    const settings = { enabled: true };
+    const char = baseChar({ emotionIndependent: true, emotionConfig: settings });
+    expect((await pack(char)).scheduledEmotionPrompt).toBeUndefined();
+    const api = { baseUrl: 'https://emotion.example/v1', apiKey: 'test-key', model: 'emotion' };
+    const configured = await pack({ ...char, emotionConfig: { ...settings, api } });
+    expect(configured.scheduledEmotionPrompt).toContain('__EMOTION_EVAL_SYSTEM_PROMPT__');
+    expect(configured.scheduledEmotionPrompt).not.toContain(api.apiKey);
+    expect((await pack({ ...char, humanStyleEnabled: false, emotionConfig: { ...settings, api } })).scheduledEmotionPrompt).toBeUndefined();
+  });
+
   it('只复用同一上下文的召回，保留旧事件日期并移除打包当天的相对日提示', async () => {
     const pipeline = await import('./memoryPalace/pipeline');
     const inject = vi.spyOn(pipeline, 'injectMemoryPalace').mockResolvedValue({ outcome: 'empty' } as any);

@@ -413,6 +413,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             history: cleanedApiMessages,
             timelyByWorker: input.timelyByWorker === true,
             includeUserLocation: isChatConversationEntry(input.recallEntryPoint),
+            includeUserClock: isChatConversationEntry(input.recallEntryPoint),
             returningFromMode: returningFromMode || undefined,
             appRules: input.appPrompt?.rules,
             suppressMusicAtmosphere: !isRealSongListeningEnabled(char) || !!input.musicSnapshot?.requestedByCharId,

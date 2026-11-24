@@ -72,7 +72,7 @@ function deflate(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return cbify(data, opts, [
     bDflt
   ], function(ev) {
@@ -86,7 +86,7 @@ function inflate(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return cbify(data, opts, [
     bInflt
   ], function(ev) {
@@ -100,7 +100,7 @@ function gzip(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return cbify(data, opts, [
     bDflt,
     gze,
@@ -123,7 +123,7 @@ function gunzip(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return cbify(data, opts, [
     bInflt,
     guze,
@@ -137,14 +137,14 @@ function gunzip(data, opts, cb) {
 function gunzipSync(data, opts) {
   var st = gzs(data);
   if (st + 8 > data.length)
-    err6(6, "invalid gzip data");
+    err(6, "invalid gzip data");
   return inflt(data.subarray(st, -8), { i: 2 }, opts && opts.out || new u8(gzl(data)), opts && opts.dictionary);
 }
 function zlib(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return cbify(data, opts, [
     bDflt,
     zle,
@@ -167,7 +167,7 @@ function unzlib(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return cbify(data, opts, [
     bInflt,
     zule,
@@ -185,7 +185,7 @@ function decompress(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   return data[0] == 31 && data[1] == 139 && data[2] == 8 ? gunzip(data, opts, cb) : (data[0] & 15) != 8 || data[0] >> 4 > 7 || (data[0] << 8 | data[1]) % 31 ? inflate(data, opts, cb) : unzlib(data, opts, cb);
 }
 function decompressSync(data, opts) {
@@ -235,7 +235,7 @@ function strFromU8(dat, latin1) {
   } else {
     var _a2 = dutf8(dat), s = _a2.s, r = _a2.r;
     if (r.length)
-      err6(8);
+      err(8);
     return s;
   }
 }
@@ -243,7 +243,7 @@ function zip(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   var r = {};
   fltn(data, "", r, opts);
   var k = Object.keys(r);
@@ -314,7 +314,7 @@ function zip(data, opts, cb) {
       }
     };
     if (s > 65535)
-      cbl(err6(11, 0, 1), null);
+      cbl(err(11, 0, 1), null);
     if (!compression)
       cbl(null, file);
     else if (size < 16e4) {
@@ -346,7 +346,7 @@ function zipSync(data, opts) {
     var com = p.comment, m = com && strToU8(com), ms = m && m.length;
     var exl = exfl(p.extra);
     if (s > 65535)
-      err6(11);
+      err(11);
     var d = compression ? deflateSync(file, p) : file, l = d.length;
     var c = crc();
     c.p(file);
@@ -378,7 +378,7 @@ function unzip(data, opts, cb) {
   if (!cb)
     cb = opts, opts = {};
   if (typeof cb != "function")
-    err6(7);
+    err(7);
   var term = [];
   var tAll = function() {
     for (var i2 = 0; i2 < term.length; ++i2)
@@ -396,7 +396,7 @@ function unzip(data, opts, cb) {
   var e = data.length - 22;
   for (; b4(data, e) != 101010256; --e) {
     if (!e || data.length - e > 65558) {
-      cbd(err6(13, 0, 1), null);
+      cbd(err(13, 0, 1), null);
       return tAll;
     }
   }
@@ -448,7 +448,7 @@ function unzip(data, opts, cb) {
           } else
             term.push(inflate(infl, { size: su }, cbl));
         } else
-          cbl(err6(14, "unknown compression type " + c_1, 1), null);
+          cbl(err(14, "unknown compression type " + c_1, 1), null);
       } else
         cbl(null, null);
     };
@@ -464,7 +464,7 @@ function unzipSync(data, opts) {
   var e = data.length - 22;
   for (; b4(data, e) != 101010256; --e) {
     if (!e || data.length - e > 65558)
-      err6(13);
+      err(13);
   }
   ;
   var c = b2(data, e + 8);
@@ -495,12 +495,12 @@ function unzipSync(data, opts) {
       else if (c_2 == 8)
         files[fn] = inflateSync(data.subarray(b, b + sc), { out: new u8(su) });
       else
-        err6(14, "unknown compression type " + c_2);
+        err(14, "unknown compression type " + c_2);
     }
   }
   return files;
 }
-var ch2, wk, u8, u16, i32, fleb, fdeb, clim, freb, _a, fl, revfl, _b, fd, revfd, rev, x, i, hMap, flt, i, i, i, i, fdt, i, flm, flrm, fdm, fdrm, max, bits, bits16, shft, slc, FlateErrorCode, ec, err6, inflt, wbits, wbits16, hTree, ln, lc, clen, wfblk, wblk, deo, et, dflt, crct, crc, adler, dopt, mrg, wcln, ch, cbfs, wrkr, bInflt, bDflt, gze, guze, zle, zule, pbf, gopt, cbify, astrm, astrmify, b2, b4, b8, wbytes, gzh, gzs, gzl, gzhl, zlh, zls, Deflate, AsyncDeflate, Inflate, AsyncInflate, Gzip, AsyncGzip, Gunzip, AsyncGunzip, Zlib, AsyncZlib, Unzlib, AsyncUnzlib, Decompress, AsyncDecompress, fltn, te, td, tds, dutf8, DecodeUTF8, EncodeUTF8, dbf, slzh, zh, z64hs, exfl, wzh, wzf, ZipPassThrough, ZipDeflate, AsyncZipDeflate, Zip, UnzipPassThrough, UnzipInflate, AsyncUnzipInflate, Unzip, mt;
+var ch2, wk, u8, u16, i32, fleb, fdeb, clim, freb, _a, fl, revfl, _b, fd, revfd, rev, x, i, hMap, flt, i, i, i, i, fdt, i, flm, flrm, fdm, fdrm, max, bits, bits16, shft, slc, FlateErrorCode, ec, err, inflt, wbits, wbits16, hTree, ln, lc, clen, wfblk, wblk, deo, et, dflt, crct, crc, adler, dopt, mrg, wcln, ch, cbfs, wrkr, bInflt, bDflt, gze, guze, zle, zule, pbf, gopt, cbify, astrm, astrmify, b2, b4, b8, wbytes, gzh, gzs, gzl, gzhl, zlh, zls, Deflate, AsyncDeflate, Inflate, AsyncInflate, Gzip, AsyncGzip, Gunzip, AsyncGunzip, Zlib, AsyncZlib, Unzlib, AsyncUnzlib, Decompress, AsyncDecompress, fltn, te, td, tds, dutf8, DecodeUTF8, EncodeUTF8, dbf, slzh, zh, z64hs, exfl, wzh, wzf, ZipPassThrough, ZipDeflate, AsyncZipDeflate, Zip, UnzipPassThrough, UnzipInflate, AsyncUnzipInflate, Unzip, mt;
 var init_browser = __esm({
   "node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/browser.js"() {
     ch2 = {};
@@ -511,10 +511,10 @@ var init_browser = __esm({
       w.onmessage = function(e) {
         var d = e.data, ed = d.$e$;
         if (ed) {
-          var err7 = new Error(ed[0]);
-          err7["code"] = ed[1];
-          err7.stack = ed[2];
-          cb(err7, null);
+          var err6 = new Error(ed[0]);
+          err6["code"] = ed[1];
+          err6.stack = ed[2];
+          cb(err6, null);
         } else
           cb(null, d);
       };
@@ -736,11 +736,11 @@ var init_browser = __esm({
       "invalid zip data"
       // determined by unknown compression method
     ];
-    err6 = function(ind, msg, nt) {
+    err = function(ind, msg, nt) {
       var e = new Error(msg || ec[ind]);
       e.code = ind;
       if (Error.captureStackTrace)
-        Error.captureStackTrace(e, err6);
+        Error.captureStackTrace(e, err);
       if (!nt)
         throw e;
       return e;
@@ -773,7 +773,7 @@ var init_browser = __esm({
             var s = shft(pos) + 4, l = dat[s - 4] | dat[s - 3] << 8, t = s + l;
             if (t > sl) {
               if (noSt)
-                err6(0);
+                err(0);
               break;
             }
             if (resize)
@@ -819,10 +819,10 @@ var init_browser = __esm({
             lm = hMap(lt, lbt, 1);
             dm = hMap(dt, dbt, 1);
           } else
-            err6(1);
+            err(1);
           if (pos > tbts) {
             if (noSt)
-              err6(0);
+              err(0);
             break;
           }
         }
@@ -835,11 +835,11 @@ var init_browser = __esm({
           pos += c & 15;
           if (pos > tbts) {
             if (noSt)
-              err6(0);
+              err(0);
             break;
           }
           if (!c)
-            err6(2);
+            err(2);
           if (sym < 256)
             buf[bt++] = sym;
           else if (sym == 256) {
@@ -854,7 +854,7 @@ var init_browser = __esm({
             }
             var d = dm[bits16(dat, pos) & dms], dsym = d >> 4;
             if (!d)
-              err6(3);
+              err(3);
             pos += d & 15;
             var dt = fd[dsym];
             if (dsym > 3) {
@@ -863,7 +863,7 @@ var init_browser = __esm({
             }
             if (pos > tbts) {
               if (noSt)
-                err6(0);
+                err(0);
               break;
             }
             if (resize)
@@ -872,7 +872,7 @@ var init_browser = __esm({
             if (bt < dt) {
               var shift = dl - dt, dend = Math.min(dt, end);
               if (shift + bt < 0)
-                err6(3);
+                err(3);
               for (; bt < dend; ++bt)
                 buf[bt] = dict[shift + bt];
             }
@@ -1299,7 +1299,7 @@ var init_browser = __esm({
       return wk(ch[id].c + ";onmessage=function(e){for(var k in e.data)self[k]=e.data[k];onmessage=" + init.toString() + "}", id, td2, cbfs(td2), cb);
     };
     bInflt = function() {
-      return [u8, u16, i32, fleb, fdeb, clim, fl, fd, flrm, fdrm, rev, ec, hMap, max, bits, bits16, shft, slc, err6, inflt, inflateSync, pbf, gopt];
+      return [u8, u16, i32, fleb, fdeb, clim, fl, fd, flrm, fdrm, rev, ec, hMap, max, bits, bits16, shft, slc, err, inflt, inflateSync, pbf, gopt];
     };
     bDflt = function() {
       return [u8, u16, i32, fleb, fdeb, clim, revfl, revfd, flm, flt, fdm, fdt, rev, deo, et, hMap, wbits, wbits16, hTree, ln, lc, clen, wfblk, wblk, shft, slc, dflt, dopt, deflateSync, pbf];
@@ -1326,9 +1326,9 @@ var init_browser = __esm({
       };
     };
     cbify = function(dat, opts, fns, init, id, cb) {
-      var w = wrkr(fns, init, id, function(err7, dat2) {
+      var w = wrkr(fns, init, id, function(err6, dat2) {
         w.terminate();
-        cb(err7, dat2);
+        cb(err6, dat2);
       });
       w.postMessage([dat, opts], opts.consume ? [dat.buffer] : []);
       return function() {
@@ -1349,9 +1349,9 @@ var init_browser = __esm({
     };
     astrmify = function(fns, strm, opts, init, id, flush, ext) {
       var t;
-      var w = wrkr(fns, init, id, function(err7, dat) {
-        if (err7)
-          w.terminate(), strm.ondata.call(strm, err7);
+      var w = wrkr(fns, init, id, function(err6, dat) {
+        if (err6)
+          w.terminate(), strm.ondata.call(strm, err6);
         else if (!Array.isArray(dat))
           ext(dat);
         else if (dat.length == 1) {
@@ -1361,16 +1361,16 @@ var init_browser = __esm({
         } else {
           if (dat[1])
             w.terminate();
-          strm.ondata.call(strm, err7, dat[0], dat[1]);
+          strm.ondata.call(strm, err6, dat[0], dat[1]);
         }
       });
       w.postMessage(opts);
       strm.queuedSize = 0;
       strm.push = function(d, f) {
         if (!strm.ondata)
-          err6(5);
+          err(5);
         if (t)
-          strm.ondata(err6(4, 0, 1), null, !!f);
+          strm.ondata(err(4, 0, 1), null, !!f);
         strm.queuedSize += d.length;
         w.postMessage([d, t = f], d.buffer instanceof ArrayBuffer ? [d.buffer] : []);
       };
@@ -1409,7 +1409,7 @@ var init_browser = __esm({
     };
     gzs = function(d) {
       if (d[0] != 31 || d[1] != 139 || d[2] != 8)
-        err6(6, "invalid gzip data");
+        err(6, "invalid gzip data");
       var flg = d[3];
       var st = 10;
       if (flg & 4)
@@ -1437,9 +1437,9 @@ var init_browser = __esm({
     };
     zls = function(d, dict) {
       if ((d[0] & 15) != 8 || d[0] >> 4 > 7 || (d[0] << 8 | d[1]) % 31)
-        err6(6, "invalid zlib data");
+        err(6, "invalid zlib data");
       if ((d[1] >> 5 & 1) == +!dict)
-        err6(6, "invalid zlib data: " + (d[1] & 32 ? "need" : "unexpected") + " dictionary");
+        err(6, "invalid zlib data: " + (d[1] & 32 ? "need" : "unexpected") + " dictionary");
       return (d[1] >> 3 & 4) + 2;
     };
     Deflate = /* @__PURE__ */ function() {
@@ -1461,9 +1461,9 @@ var init_browser = __esm({
       };
       Deflate2.prototype.push = function(chunk, final) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         if (this.s.l)
-          err6(4);
+          err(4);
         var endLen = chunk.length + this.s.z;
         if (endLen > this.b.length) {
           if (endLen > 2 * this.b.length - 32768) {
@@ -1495,9 +1495,9 @@ var init_browser = __esm({
       };
       Deflate2.prototype.flush = function(sync) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         if (this.s.l)
-          err6(4);
+          err(4);
         this.p(this.b, false);
         this.s.w = this.s.i, this.s.i -= 2;
         if (sync) {
@@ -1538,9 +1538,9 @@ var init_browser = __esm({
       }
       Inflate2.prototype.e = function(c) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         if (this.d)
-          err6(4);
+          err(4);
         if (!this.p.length)
           this.p = c;
         else if (c.length) {
@@ -1720,7 +1720,7 @@ var init_browser = __esm({
         }
         if (final) {
           if (this.p.length < 4)
-            err6(6, "invalid zlib data");
+            err(6, "invalid zlib data");
           this.p = this.p.subarray(0, -4);
         }
         Inflate.prototype.c.call(this, final);
@@ -1757,7 +1757,7 @@ var init_browser = __esm({
       };
       Decompress2.prototype.push = function(chunk, final) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         if (!this.s) {
           if (this.p && this.p.length) {
             var n = new u8(this.p.length + chunk.length);
@@ -1785,8 +1785,8 @@ var init_browser = __esm({
       }
       AsyncDecompress2.prototype.i = function() {
         var _this = this;
-        this.s.ondata = function(err7, dat, final) {
-          _this.ondata(err7, dat, final);
+        this.s.ondata = function(err6, dat, final) {
+          _this.ondata(err6, dat, final);
         };
         this.s.ondrain = function(size) {
           _this.queuedSize -= size;
@@ -1847,26 +1847,26 @@ var init_browser = __esm({
       }
       DecodeUTF82.prototype.push = function(chunk, final) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         final = !!final;
         if (this.t) {
           this.ondata(this.t.decode(chunk, { stream: true }), final);
           if (final) {
             if (this.t.decode().length)
-              err6(8);
+              err(8);
             this.t = null;
           }
           return;
         }
         if (!this.p)
-          err6(4);
+          err(4);
         var dat = new u8(this.p.length + chunk.length);
         dat.set(this.p);
         dat.set(chunk, this.p.length);
         var _a2 = dutf8(dat), s = _a2.s, r = _a2.r;
         if (final) {
           if (r.length)
-            err6(8);
+            err(8);
           this.p = null;
         } else
           this.p = r;
@@ -1880,9 +1880,9 @@ var init_browser = __esm({
       }
       EncodeUTF82.prototype.push = function(chunk, final) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         if (this.d)
-          err6(4);
+          err(4);
         this.ondata(strToU8(chunk), this.d = final || false);
       };
       return EncodeUTF82;
@@ -1913,7 +1913,7 @@ var init_browser = __esm({
           }
         }
         if (z < 2)
-          err6(13);
+          err(13);
       }
       return [sc, su, off, 0];
     };
@@ -1923,7 +1923,7 @@ var init_browser = __esm({
         for (var k in ex) {
           var l = ex[k].length;
           if (l > 65535)
-            err6(9);
+            err(9);
           le += l + 4;
         }
       }
@@ -1940,7 +1940,7 @@ var init_browser = __esm({
       d[b++] = f.compression & 255, d[b++] = f.compression >> 8;
       var dt = new Date(f.mtime == null ? Date.now() : f.mtime), y = dt.getFullYear() - 1980;
       if (y < 0 || y > 119)
-        err6(10);
+        err(10);
       wbytes(d, b, y << 25 | dt.getMonth() + 1 << 21 | dt.getDate() << 16 | dt.getHours() << 11 | dt.getMinutes() << 5 | dt.getSeconds() >> 1), b += 4;
       if (c != -1) {
         wbytes(d, b, f.crc);
@@ -1987,7 +1987,7 @@ var init_browser = __esm({
       };
       ZipPassThrough2.prototype.push = function(chunk, final) {
         if (!this.ondata)
-          err6(5);
+          err(5);
         this.c.p(chunk);
         this.size += chunk.length;
         if (final)
@@ -2026,8 +2026,8 @@ var init_browser = __esm({
         if (!opts)
           opts = {};
         ZipPassThrough.call(this, filename);
-        this.d = new AsyncDeflate(opts, function(err7, dat, final) {
-          _this.ondata(err7, dat, final);
+        this.d = new AsyncDeflate(opts, function(err6, dat, final) {
+          _this.ondata(err6, dat, final);
         });
         this.compression = 8;
         this.flag = dbf(opts.level);
@@ -2050,16 +2050,16 @@ var init_browser = __esm({
       Zip2.prototype.add = function(file) {
         var _this = this;
         if (!this.ondata)
-          err6(5);
+          err(5);
         if (this.d & 2)
-          this.ondata(err6(4 + (this.d & 1) * 8, 0, 1), null, false);
+          this.ondata(err(4 + (this.d & 1) * 8, 0, 1), null, false);
         else {
           var f = strToU8(file.filename), fl_1 = f.length;
           var com = file.comment, o = com && strToU8(com);
           var u = fl_1 != file.filename.length || o && com.length != o.length;
           var hl_1 = fl_1 + exfl(file.extra) + 30;
           if (fl_1 > 65535)
-            this.ondata(err6(11, 0, 1), null, false);
+            this.ondata(err(11, 0, 1), null, false);
           var header = new u8(hl_1);
           wzh(header, 0, file, f, u, -1);
           var chks_1 = [header];
@@ -2094,9 +2094,9 @@ var init_browser = __esm({
             }
           });
           var cl_1 = 0;
-          file.ondata = function(err7, dat, final) {
-            if (err7) {
-              _this.ondata(err7, dat, final);
+          file.ondata = function(err6, dat, final) {
+            if (err6) {
+              _this.ondata(err6, dat, final);
               _this.terminate();
             } else {
               cl_1 += dat.length;
@@ -2122,7 +2122,7 @@ var init_browser = __esm({
       Zip2.prototype.end = function() {
         var _this = this;
         if (this.d & 2) {
-          this.ondata(err6(4 + (this.d & 1) * 8, 0, 1), null, true);
+          this.ondata(err(4 + (this.d & 1) * 8, 0, 1), null, true);
           return;
         }
         if (this.d)
@@ -2199,8 +2199,8 @@ var init_browser = __esm({
             _this.ondata(null, dat, final);
           });
         } else {
-          this.i = new AsyncInflate(function(err7, dat, final) {
-            _this.ondata(err7, dat, final);
+          this.i = new AsyncInflate(function(err6, dat, final) {
+            _this.ondata(err6, dat, final);
           });
           this.terminate = this.i.terminate;
         }
@@ -2225,9 +2225,9 @@ var init_browser = __esm({
       Unzip2.prototype.push = function(chunk, final) {
         var _this = this;
         if (!this.onfile)
-          err6(5);
+          err(5);
         if (!this.p)
-          err6(4);
+          err(4);
         if (this.c > 0) {
           var len = Math.min(this.c, chunk.length);
           var toAdd = chunk.subarray(0, len);
@@ -2274,16 +2274,16 @@ var init_browser = __esm({
                   compression: cmp_1,
                   start: function() {
                     if (!file_1.ondata)
-                      err6(5);
+                      err(5);
                     if (!sc_1)
                       file_1.ondata(null, et, true);
                     else {
                       var ctr = _this.o[cmp_1];
                       if (!ctr)
-                        file_1.ondata(err6(14, "unknown compression type " + cmp_1, 1), null, false);
+                        file_1.ondata(err(14, "unknown compression type " + cmp_1, 1), null, false);
                       d_1 = sc_1 < 0 ? new ctr(fn_1) : new ctr(fn_1, sc_1, su_1);
-                      d_1.ondata = function(err7, dat3, final2) {
-                        file_1.ondata(err7, dat3, final2);
+                      d_1.ondata = function(err6, dat3, final2) {
+                        file_1.ondata(err6, dat3, final2);
                       };
                       for (var _i = 0, chks_4 = chks_3; _i < chks_4.length; _i++) {
                         var dat2 = chks_4[_i];
@@ -2335,7 +2335,7 @@ var init_browser = __esm({
         }
         if (final) {
           if (this.c)
-            err6(13);
+            err(13);
           this.p = null;
         }
       };
@@ -2856,7 +2856,7 @@ function receivedCloudOccurrences(messages) {
   }
   return [...groups].filter(([, g]) => g.indexes.size === g.total).map(([key]) => key);
 }
-var AMSG_STATE_NAMESPACE_PREFIX, amsgStateNamespace, AMSG_FIRE_PACK_KEY, AMSG_SELF_LOG_KEY, amsgXhsSessionKey, AMSG2_INSTANT_STUB_TEMPLATE, AMSG_CHAT_FAIL_KEY, parseChatFailRecord, GZIP_VALUE_PREFIX, CHUNK, bytesToBase642, base64ToBytes2, streamThrough, packStateValue, unpackStateValue, AMSG_LAST_SKIP_KEY, AMSG_AWAY_LAST_SKIP_KEY, AMSG_AWAY_TRACE_KEY, AMSG_AWAY_TRACE_MAX, parseAmsgAwayTrace, appendAmsgAwayTrace, LAST_SKIP_REASONS, parseLastSkip, describeLastSkip, AMSG_SLOT_CURRENT_TIME, AMSG_SLOT_TIME_SINCE_USER, AMSG_SLOT_AWAY_HINT, AMSG_SLOT_TASK_INSTRUCTION, AMSG_SLOT_USER_CLOCK, AMSG_SLOT_SELF_LOG, AMSG_SLOT_TASK_LIST, AMSG_SLOT_SCENE, AMSG_SLOT_REALTIME_WORLD, AMSG_SLOT_LIVE_CHAT, AMSG_SILENT_MARK, BEFORE_SPEAK_LINES, LIVE_CHAT_WINDOW_MS, wallClockPartsInZone, WEEKDAY_NAMES, timeOfDayWord, pad2, formatFireTimeFull, formatFireTimeShort, buildUserClockHint, formatTimeSinceUser, buildAwayHint, SELF_LOG_MAX_ENTRIES, SELF_LOG_TEXT_MAX, SELF_LOG_REPLY_TEXT_MAX, createSelfLog, countUnansweredSends, countAwayUnansweredSends, reconcileSelfLogWithPack, countRecurringSends, bumpRecurringSend, appendSelfLogTask, appendSelfLogEntry, parseSelfLog, formatAgo, renderSelfLogBlock, renderLiveChatLine, fillSlot, renderFirePack, FIRE_PACK_VERSION, describeFirePackVersion, chatContentOk, chatFieldOk, parseFirePack;
+var AMSG_STATE_NAMESPACE_PREFIX, amsgStateNamespace, AMSG_FIRE_PACK_KEY, AMSG_SELF_LOG_KEY, amsgXhsSessionKey, AMSG2_INSTANT_STUB_TEMPLATE, AMSG_CHAT_FAIL_KEY, parseChatFailRecord, GZIP_VALUE_PREFIX, CHUNK, bytesToBase64, base64ToBytes, streamThrough, packStateValue, unpackStateValue, AMSG_LAST_SKIP_KEY, AMSG_AWAY_LAST_SKIP_KEY, AMSG_AWAY_TRACE_KEY, AMSG_AWAY_TRACE_MAX, parseAmsgAwayTrace, appendAmsgAwayTrace, LAST_SKIP_REASONS, parseLastSkip, describeLastSkip, AMSG_SLOT_CURRENT_TIME, AMSG_SLOT_TIME_SINCE_USER, AMSG_SLOT_AWAY_HINT, AMSG_SLOT_TASK_INSTRUCTION, AMSG_SLOT_USER_CLOCK, AMSG_SLOT_SELF_LOG, AMSG_SLOT_TASK_LIST, AMSG_SLOT_SCENE, AMSG_SLOT_REALTIME_WORLD, AMSG_SLOT_LIVE_CHAT, AMSG_SILENT_MARK, BEFORE_SPEAK_LINES, LIVE_CHAT_WINDOW_MS, wallClockPartsInZone, WEEKDAY_NAMES, timeOfDayWord, pad2, formatFireTimeFull, formatFireTimeShort, buildUserClockHint, formatTimeSinceUser, buildAwayHint, SELF_LOG_MAX_ENTRIES, SELF_LOG_TEXT_MAX, SELF_LOG_REPLY_TEXT_MAX, createSelfLog, countUnansweredSends, countAwayUnansweredSends, reconcileSelfLogWithPack, countRecurringSends, bumpRecurringSend, appendSelfLogTask, appendSelfLogEntry, parseSelfLog, formatAgo, renderSelfLogBlock, renderLiveChatLine, fillSlot, renderFirePack, FIRE_PACK_VERSION, describeFirePackVersion, chatContentOk, chatFieldOk, parseFirePack;
 var init_amsgFirePack = __esm({
   "utils/amsgFirePack.ts"() {
     "use strict";
@@ -2885,14 +2885,14 @@ var init_amsgFirePack = __esm({
     };
     GZIP_VALUE_PREFIX = "gz1:";
     CHUNK = 32768;
-    bytesToBase642 = (bytes) => {
+    bytesToBase64 = (bytes) => {
       let binary = "";
       for (let i = 0; i < bytes.length; i += CHUNK) {
         binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
       }
       return btoa(binary);
     };
-    base64ToBytes2 = (base64) => {
+    base64ToBytes = (base64) => {
       const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
@@ -2906,7 +2906,7 @@ var init_amsgFirePack = __esm({
       try {
         const rawBytes = new TextEncoder().encode(json);
         const gz = await gzipAmsgUpload(rawBytes);
-        const packed = `${GZIP_VALUE_PREFIX}${bytesToBase642(gz)}`;
+        const packed = `${GZIP_VALUE_PREFIX}${bytesToBase64(gz)}`;
         return packed.length < rawBytes.length ? packed : json;
       } catch {
         return json;
@@ -2914,7 +2914,7 @@ var init_amsgFirePack = __esm({
     };
     unpackStateValue = async (value) => {
       if (!value.startsWith(GZIP_VALUE_PREFIX)) return value;
-      const gz = base64ToBytes2(value.slice(GZIP_VALUE_PREFIX.length));
+      const gz = base64ToBytes(value.slice(GZIP_VALUE_PREFIX.length));
       const raw = await streamThrough(gz, new DecompressionStream("gzip"));
       return new TextDecoder().decode(raw);
     };
@@ -3286,6 +3286,23 @@ ${realtimeWorld}` : "");
   }
 });
 
+// utils/awayMessagePrompt.ts
+init_amsgFirePack();
+
+// utils/amsg2ExpireGuard.ts
+var FIRE_GRACE_MS = 9e4;
+var DAY_MS = 24 * 36e5;
+var recurrencePeriodMs = (recurrenceType) => recurrenceType === "daily" ? DAY_MS : recurrenceType === "weekly" ? 7 * DAY_MS : null;
+
+// utils/awayMessagePrompt.ts
+init_timezone();
+var DATE_AFTERGLOW_MS = 3 * 60 * 6e4;
+var describeRecentAwayScene = (input) => {
+  if (!Number.isFinite(input.timestamp) || input.now < input.timestamp || input.now - input.timestamp >= DATE_AFTERGLOW_MS) return "";
+  if (input.source === "date") return `\u4F60\u548C${input.userName}\u6700\u8FD1\u5728\u7EBF\u4E0B\u89C1\u8FC7\u9762\uFF0C\u73B0\u5728\u5DF2\u7ECF\u5206\u5F00\u4E86\u3002\u53EF\u4EE5\u56DE\u5473\u53EF\u89C1\u7684\u89C1\u9762\u7EC6\u8282\u3001\u8865\u4E00\u53E5\u5F53\u65F6\u6CA1\u8BF4\u7684\u8BDD\uFF0C\u4E5F\u53EF\u4EE5\u7EE7\u7EED\u81EA\u5DF1\u7684\u751F\u6D3B\uFF1B\u4E0D\u8981\u8868\u73B0\u5F97\u50CF\u5F88\u4E45\u6CA1\u8054\u7CFB\u3002\u5982\u679C\u7EC6\u8282\u4E0D\u5728\u53EF\u89C1\u4E0A\u4E0B\u6587\u91CC\uFF0C\u4E0D\u5F97\u7F16\u9020\u3002`;
+  return `\u4F60\u548C${input.userName}\u6700\u8FD1\u521A\u7ED3\u675F\u5B9E\u65F6\u901A\u8BDD\uFF0C\u5DF2\u7ECF\u5404\u81EA\u56DE\u5230\u7EBF\u4E0A\u3002\u53EF\u4EE5\u81EA\u7136\u63A5\u4E0A\u901A\u8BDD\u540E\u7684\u5FC3\u60C5\uFF0C\u6216\u5206\u4EAB\u73B0\u5728\u9047\u5230\u7684\u5C0F\u4E8B\uFF1B\u4E0D\u8981\u628A\u521A\u5206\u522B\u7684\u65F6\u95F4\u8BEF\u5199\u6210\u5F88\u4E45\u6CA1\u8054\u7CFB\uFF0C\u4E5F\u4E0D\u8981\u7F16\u9020\u4E0A\u4E0B\u6587\u91CC\u770B\u4E0D\u5230\u7684\u901A\u8BDD\u7EC6\u8282\u3002`;
+};
+
 // utils/amsgRecallFence.ts
 var AMSG_RECALL_FENCE_KEY = "private_recall_fence";
 function isRecallFenceCurrent(required, actual) {
@@ -3420,7 +3437,7 @@ function utf8(str) {
 function utf8Decode(buf) {
   return TEXT_DECODER.decode(toUint8(buf));
 }
-function bytesToBase64(buf) {
+function bytesToBase642(buf) {
   const bytes = toUint8(buf);
   let bin = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -3429,7 +3446,7 @@ function bytesToBase64(buf) {
   return typeof btoa === "function" ? btoa(bin) : Buffer.from(bin, "binary").toString("base64");
 }
 function bytesToBase64Url(buf) {
-  return bytesToBase64(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return bytesToBase642(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 function base64UrlToBytes(input) {
   const s = String(input).replace(/-/g, "+").replace(/_/g, "/");
@@ -3945,20 +3962,20 @@ async function sendWebPush({ subscription, payload, vapid, ttl, fetch: fetchImpl
       signal: signal ? AbortSignal.any([signal, timeoutController.signal]) : timeoutController.signal
     });
   } catch (cause) {
-    const err7 = new Error(`Web Push delivery failed: ${cause?.message || cause}`, { cause });
-    err7.code = "PUSH_SEND_FAILED";
-    throw err7;
+    const err6 = new Error(`Web Push delivery failed: ${cause?.message || cause}`, { cause });
+    err6.code = "PUSH_SEND_FAILED";
+    throw err6;
   } finally {
     clearTimeout(timer);
   }
   if (!res.ok) {
     const text2 = await safeReadText(res);
-    const err7 = new Error(
+    const err6 = new Error(
       `Web Push delivery failed: ${res.status} ${res.statusText || ""}${text2 ? ` \u2014 ${text2}` : ""}`
     );
-    err7.code = "PUSH_SEND_FAILED";
-    err7.statusCode = res.status;
-    throw err7;
+    err6.code = "PUSH_SEND_FAILED";
+    err6.statusCode = res.status;
+    throw err6;
   }
   return {
     statusCode: res.status,
@@ -4633,7 +4650,7 @@ function stringifyDecisionForError(value) {
 }
 
 // node_modules/.pnpm/@rei-standard+amsg-server@3.2.0-next.2_@neondatabase+serverless@1.1.0_pg@8.22.0/node_modules/@rei-standard/amsg-server/dist/chunk-WFKLHUUE.mjs
-var DAY_MS = 24 * 60 * 60 * 1e3;
+var DAY_MS2 = 24 * 60 * 60 * 1e3;
 var MAX_LISTED_SKIPPED_OCCURRENCES = 32;
 var MAX_ADJUST_STEPS = 32;
 var formatterCache = /* @__PURE__ */ new Map();
@@ -4707,11 +4724,11 @@ function periodDaysOf(recurrenceType) {
 }
 function advanceOccurrence(occurrenceMs, recurrenceType, periods, tzId, anchorMs) {
   const days = periodDaysOf(recurrenceType) * periods;
-  if (!tzId) return occurrenceMs + days * DAY_MS;
+  if (!tzId) return occurrenceMs + days * DAY_MS2;
   try {
     const p = wallPartsOf(occurrenceMs, tzId);
     const time = timeOfDayFor(occurrenceMs, p, tzId, anchorMs);
-    const shiftedDate = new Date(utcFromParts(p.year, p.month, p.day, 0, 0, 0, 0) + days * DAY_MS);
+    const shiftedDate = new Date(utcFromParts(p.year, p.month, p.day, 0, 0, 0, 0) + days * DAY_MS2);
     return epochFromWallParts(
       {
         year: shiftedDate.getUTCFullYear(),
@@ -4726,11 +4743,11 @@ function advanceOccurrence(occurrenceMs, recurrenceType, periods, tzId, anchorMs
     );
   } catch (error) {
     console.warn(`[amsg-server] \u65F6\u533A ${tzId} \u6362\u7B97\u5931\u8D25\uFF0C\u672C\u6B21\u6309 UTC \u63A8\u8FDB\uFF1A`, error && error.message);
-    return occurrenceMs + days * DAY_MS;
+    return occurrenceMs + days * DAY_MS2;
   }
 }
 function planNextOccurrence(occurrenceMs, recurrenceType, nowMs, tzId, anchorMs) {
-  const periodMs = periodDaysOf(recurrenceType) * DAY_MS;
+  const periodMs = periodDaysOf(recurrenceType) * DAY_MS2;
   let periods = nowMs > occurrenceMs ? Math.max(1, Math.floor((nowMs - occurrenceMs) / periodMs)) : 1;
   let cursor = advanceOccurrence(occurrenceMs, recurrenceType, periods, tzId, anchorMs);
   for (let step = 0; step < MAX_ADJUST_STEPS && periods > 1; step++) {
@@ -4925,7 +4942,7 @@ function summarizeErrorCause(error, stage) {
   }
   return cause;
 }
-var base64ToBytes = base64UrlToBytes;
+var base64ToBytes2 = base64UrlToBytes;
 var TAG_LENGTH_BYTES = 16;
 var AES_KEY_CACHE_MAX = 128;
 var aesKeyCache = /* @__PURE__ */ new Map();
@@ -4941,12 +4958,12 @@ function importAesKey(hexKey, usage) {
       { name: "AES-GCM" },
       false,
       [usage]
-    ).catch((err62) => {
+    ).catch((err6) => {
       aesKeyCache.delete(cacheKey);
-      throw err62;
+      throw err6;
     });
-  } catch (err62) {
-    return Promise.reject(err62);
+  } catch (err6) {
+    return Promise.reject(err6);
   }
   if (aesKeyCache.size >= AES_KEY_CACHE_MAX) {
     const oldest = aesKeyCache.keys().next().value;
@@ -4986,9 +5003,9 @@ async function decryptPayload(encryptedPayload, encryptionKey) {
   const { iv, authTag, encryptedData } = encryptedPayload;
   const plain = await aesGcmOpen(
     encryptionKey,
-    base64ToBytes(iv),
-    base64ToBytes(encryptedData),
-    base64ToBytes(authTag)
+    base64ToBytes2(iv),
+    base64ToBytes2(encryptedData),
+    base64ToBytes2(authTag)
   );
   return JSON.parse(utf8Decode(plain));
 }
@@ -4997,9 +5014,9 @@ async function encryptPayload(payload, encryptionKey) {
   const iv = randomBytes(12);
   const { ciphertext, authTag } = await aesGcmSeal(encryptionKey, iv, utf8(plaintext));
   return {
-    iv: bytesToBase64(iv),
-    authTag: bytesToBase64(authTag),
-    encryptedData: bytesToBase64(ciphertext)
+    iv: bytesToBase642(iv),
+    authTag: bytesToBase642(authTag),
+    encryptedData: bytesToBase642(ciphertext)
   };
 }
 async function encryptForStorage(text2, encryptionKey) {
@@ -5197,9 +5214,9 @@ function validateSplitPattern(value) {
   return null;
 }
 function validateLlmMessagesArray(messages) {
-  const err62 = validateLlmMessagesShape(messages);
-  if (!err62) return null;
-  const { code, index: i, toolCallIndex: j } = err62;
+  const err6 = validateLlmMessagesShape(messages);
+  if (!err6) return null;
+  const { code, index: i, toolCallIndex: j } = err6;
   switch (code) {
     case "MESSAGES_NOT_ARRAY":
       return "messages must be a non-empty array";
@@ -5318,10 +5335,10 @@ function validateScheduleMessagePayload(payload) {
       };
     }
     if (hasMessages) {
-      const err62 = validateLlmMessagesArray(payload.messages);
-      if (err62) {
+      const err6 = validateLlmMessagesArray(payload.messages);
+      if (err6) {
         return {
-          error: { code: "INVALID_PARAMETERS", message: err62, details: { invalidFields: ["messages"] } },
+          error: { code: "INVALID_PARAMETERS", message: err6, details: { invalidFields: ["messages"] } },
           hasCompletePrompt: false,
           hasMessages: true
         };
@@ -5618,13 +5635,13 @@ async function sendWebPush2(args) {
   if (typeof payload === "string") {
     const size = measurePushPayload(payload);
     if (!size.withinLimit) {
-      const err62 = new Error(
+      const err6 = new Error(
         `sendWebPush: payload is ${size.bytes} bytes, over the ${MAX_PUSH_PAYLOAD_BYTES}-byte limit (push services cap the encrypted body at ${WEB_PUSH_MAX_BODY_BYTES} bytes; aes128gcm adds ${WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES} bytes)`
       );
-      err62.code = "PUSH_PAYLOAD_TOO_LARGE";
-      err62.bytes = size.bytes;
-      err62.maxBytes = MAX_PUSH_PAYLOAD_BYTES;
-      throw err62;
+      err6.code = "PUSH_PAYLOAD_TOO_LARGE";
+      err6.bytes = size.bytes;
+      err6.maxBytes = MAX_PUSH_PAYLOAD_BYTES;
+      throw err6;
     }
   }
   return sendWebPush(args);
@@ -5670,9 +5687,9 @@ function withPushSignal(webpush, signal) {
 }
 function assertVapidConfigured(vapid) {
   if (!vapid || !vapid.email || !vapid.publicKey || !vapid.privateKey) {
-    const err62 = new Error("VAPID configuration missing - push notifications cannot be sent");
-    err62.code = "VAPID_CONFIG_MISSING";
-    throw err62;
+    const err6 = new Error("VAPID configuration missing - push notifications cannot be sent");
+    err6.code = "VAPID_CONFIG_MISSING";
+    throw err6;
   }
 }
 var ATTACHMENT_NAMESPACE = "amsg:attachments";
@@ -9438,11 +9455,11 @@ function createGetMessageHandler(ctx) {
   }
   return { GET };
 }
-function err(status, code, message, details) {
+function err2(status, code, message, details) {
   const error = details === void 0 ? { code, message } : { code, message, details };
   return { status, body: { success: false, error } };
 }
-var UNSUPPORTED = err(
+var UNSUPPORTED = err2(
   501,
   "PUSH_SUBSCRIPTION_NOT_SUPPORTED",
   "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301\u7528\u6237\u7EA7\u63A8\u9001\u8BA2\u9605\u5B58\u50A8"
@@ -9453,13 +9470,13 @@ function createPushSubscriptionHandler(ctx) {
     if (!tenantResult.ok) return tenantResult.error;
     const { db, masterKey } = tenantResult.context;
     if (getHeader(headers2, "x-payload-encrypted") !== "true") {
-      return err(400, "ENCRYPTION_REQUIRED", "\u8BF7\u6C42\u4F53\u5FC5\u987B\u52A0\u5BC6");
+      return err2(400, "ENCRYPTION_REQUIRED", "\u8BF7\u6C42\u4F53\u5FC5\u987B\u52A0\u5BC6");
     }
     const gate = requireUserId(headers2);
     if (gate.error) return gate.error;
     const { userId } = gate;
     if (getHeader(headers2, "x-encryption-version") !== "1") {
-      return err(400, "UNSUPPORTED_ENCRYPTION_VERSION", "\u52A0\u5BC6\u7248\u672C\u4E0D\u652F\u6301");
+      return err2(400, "UNSUPPORTED_ENCRYPTION_VERSION", "\u52A0\u5BC6\u7248\u672C\u4E0D\u652F\u6301");
     }
     const parsedBody = parseEncryptedBody(body);
     if (!parsedBody.ok) return { status: 400, body: { success: false, error: parsedBody.error } };
@@ -9469,17 +9486,17 @@ function createPushSubscriptionHandler(ctx) {
       payload = await decryptPayload(parsedBody.data, userKey);
     } catch (error) {
       if (error instanceof SyntaxError) {
-        return err(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u4E0D\u662F\u6709\u6548 JSON");
+        return err2(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u4E0D\u662F\u6709\u6548 JSON");
       }
-      return err(400, "DECRYPTION_FAILED", "\u8BF7\u6C42\u4F53\u89E3\u5BC6\u5931\u8D25");
+      return err2(400, "DECRYPTION_FAILED", "\u8BF7\u6C42\u4F53\u89E3\u5BC6\u5931\u8D25");
     }
-    if (!isPlainObject(payload)) return err(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
+    if (!isPlainObject(payload)) return err2(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
     const subscription = payload.subscription;
     if (!isPushSubscriptionShape(subscription)) {
-      return err(400, "INVALID_PUSH_SUBSCRIPTION", "subscription \u5FC5\u987B\u662F\u5E26\u975E\u7A7A endpoint \u7684\u5BF9\u8C61");
+      return err2(400, "INVALID_PUSH_SUBSCRIPTION", "subscription \u5FC5\u987B\u662F\u5E26\u975E\u7A7A endpoint \u7684\u5BF9\u8C61");
     }
     if (payload.updatedAt !== void 0 && (!Number.isInteger(payload.updatedAt) || payload.updatedAt <= 0)) {
-      return err(400, "INVALID_UPDATED_AT", "updatedAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08epoch \u6BEB\u79D2\uFF09");
+      return err2(400, "INVALID_UPDATED_AT", "updatedAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08epoch \u6BEB\u79D2\uFF09");
     }
     if (!supportsPushSubscriptionStore(db)) return UNSUPPORTED;
     const { updatedAt } = await savePushSubscription({
@@ -9506,7 +9523,7 @@ function createPushSubscriptionHandler(ctx) {
       row = await db.getPushSubscription(userId);
     } catch (error) {
       console.error("[amsg-server] push-subscription \u67E5\u8BE2\u5931\u8D25:", error && error.message);
-      return err(503, "PUSH_SUBSCRIPTION_LOOKUP_FAILED", "\u63A8\u9001\u8BA2\u9605\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      return err2(503, "PUSH_SUBSCRIPTION_LOOKUP_FAILED", "\u63A8\u9001\u8BA2\u9605\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
     }
     let stored = null;
     try {
@@ -9542,11 +9559,11 @@ function createPushSubscriptionHandler(ctx) {
   }
   return { PUT, GET, DELETE };
 }
-function err2(status, code, message, details) {
+function err22(status, code, message, details) {
   const error = details === void 0 ? { code, message } : { code, message, details };
   return { status, body: { success: false, error } };
 }
-var UNSUPPORTED2 = err2(
+var UNSUPPORTED2 = err22(
   501,
   "LLM_CREDENTIALS_NOT_SUPPORTED",
   "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301\u7528\u6237\u7EA7 LLM \u51ED\u636E\u5B58\u50A8"
@@ -9554,13 +9571,13 @@ var UNSUPPORTED2 = err2(
 function createLlmCredentialsHandler(ctx) {
   async function decryptBody(headers2, body) {
     if (getHeader(headers2, "x-payload-encrypted") !== "true") {
-      return { error: err2(400, "ENCRYPTION_REQUIRED", "\u8BF7\u6C42\u4F53\u5FC5\u987B\u52A0\u5BC6") };
+      return { error: err22(400, "ENCRYPTION_REQUIRED", "\u8BF7\u6C42\u4F53\u5FC5\u987B\u52A0\u5BC6") };
     }
     const gate = requireUserId(headers2);
     if (gate.error) return { error: gate.error };
     const { userId } = gate;
     if (getHeader(headers2, "x-encryption-version") !== "1") {
-      return { error: err2(400, "UNSUPPORTED_ENCRYPTION_VERSION", "\u52A0\u5BC6\u7248\u672C\u4E0D\u652F\u6301") };
+      return { error: err22(400, "UNSUPPORTED_ENCRYPTION_VERSION", "\u52A0\u5BC6\u7248\u672C\u4E0D\u652F\u6301") };
     }
     const parsedBody = parseEncryptedBody(body);
     if (!parsedBody.ok) return { error: { status: 400, body: { success: false, error: parsedBody.error } } };
@@ -9579,26 +9596,26 @@ function createLlmCredentialsHandler(ctx) {
       payload = await decryptPayload(encryptedBody, userKey);
     } catch (error) {
       if (error instanceof SyntaxError) {
-        return err2(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u4E0D\u662F\u6709\u6548 JSON");
+        return err22(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u4E0D\u662F\u6709\u6548 JSON");
       }
-      return err2(400, "DECRYPTION_FAILED", "\u8BF7\u6C42\u4F53\u89E3\u5BC6\u5931\u8D25");
+      return err22(400, "DECRYPTION_FAILED", "\u8BF7\u6C42\u4F53\u89E3\u5BC6\u5931\u8D25");
     }
-    if (!isPlainObject(payload)) return err2(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
+    if (!isPlainObject(payload)) return err22(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
     const credentials = payload.credentials;
     if (!Array.isArray(credentials) || credentials.length === 0) {
-      return err2(400, "INVALID_PARAMETERS", "credentials \u5FC5\u987B\u662F\u975E\u7A7A\u6570\u7EC4", { invalidFields: ["credentials"] });
+      return err22(400, "INVALID_PARAMETERS", "credentials \u5FC5\u987B\u662F\u975E\u7A7A\u6570\u7EC4", { invalidFields: ["credentials"] });
     }
     if (credentials.length > CRED_PUT_BATCH_MAX) {
-      return err2(400, "INVALID_PARAMETERS", `credentials \u4E00\u6279\u6700\u591A ${CRED_PUT_BATCH_MAX} \u6761`, { invalidFields: ["credentials"] });
+      return err22(400, "INVALID_PARAMETERS", `credentials \u4E00\u6279\u6700\u591A ${CRED_PUT_BATCH_MAX} \u6761`, { invalidFields: ["credentials"] });
     }
     for (let i = 0; i < credentials.length; i++) {
       const entry = credentials[i];
       if (!isPlainObject(entry) || !isValidCredId(entry.credId)) {
-        return err2(400, "INVALID_PARAMETERS", `credentials[${i}].credId \u5FC5\u987B\u662F 1\u2013128 \u5B57\u7B26\u3001\u4E0D\u542B\u63A7\u5236\u5B57\u7B26\u7684\u5B57\u7B26\u4E32`, { invalidFields: [`credentials[${i}].credId`] });
+        return err22(400, "INVALID_PARAMETERS", `credentials[${i}].credId \u5FC5\u987B\u662F 1\u2013128 \u5B57\u7B26\u3001\u4E0D\u542B\u63A7\u5236\u5B57\u7B26\u7684\u5B57\u7B26\u4E32`, { invalidFields: [`credentials[${i}].credId`] });
       }
       const valueErr = validateCredValue(entry.value);
       if (valueErr) {
-        return err2(400, "INVALID_PARAMETERS", `credentials[${i}].${valueErr}`, { invalidFields: [`credentials[${i}].value`] });
+        return err22(400, "INVALID_PARAMETERS", `credentials[${i}].${valueErr}`, { invalidFields: [`credentials[${i}].value`] });
       }
     }
     if (!supportsLlmCredentialsStore(db)) return UNSUPPORTED2;
@@ -9609,12 +9626,12 @@ function createLlmCredentialsHandler(ctx) {
     try {
       existing = await db.listLlmCredentials(userId);
     } catch (_error) {
-      return err2(503, "LLM_CREDENTIALS_LOOKUP_FAILED", "\u51ED\u636E\u6E05\u5355\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      return err22(503, "LLM_CREDENTIALS_LOOKUP_FAILED", "\u51ED\u636E\u6E05\u5355\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
     }
     const existingIds = new Set(existing.map((row) => row.cred_id));
     const newCount = deduped.filter((entry) => !existingIds.has(entry.credId)).length;
     if (existingIds.size + newCount > CRED_ROWS_PER_USER_MAX) {
-      return err2(400, "LLM_CREDENTIALS_LIMIT_EXCEEDED", `\u5355\u7528\u6237\u6700\u591A\u5B58 ${CRED_ROWS_PER_USER_MAX} \u884C\u51ED\u636E`, {
+      return err22(400, "LLM_CREDENTIALS_LIMIT_EXCEEDED", `\u5355\u7528\u6237\u6700\u591A\u5B58 ${CRED_ROWS_PER_USER_MAX} \u884C\u51ED\u636E`, {
         existing: existingIds.size,
         adding: newCount,
         limit: CRED_ROWS_PER_USER_MAX
@@ -9656,9 +9673,9 @@ function createLlmCredentialsHandler(ctx) {
     try {
       payload = await decryptPayload(encryptedBody, userKey);
     } catch (_error) {
-      return err2(400, "DECRYPTION_FAILED", "\u8BF7\u6C42\u4F53\u89E3\u5BC6\u5931\u8D25");
+      return err22(400, "DECRYPTION_FAILED", "\u8BF7\u6C42\u4F53\u89E3\u5BC6\u5931\u8D25");
     }
-    if (!isPlainObject(payload)) return err2(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
+    if (!isPlainObject(payload)) return err22(400, "INVALID_PAYLOAD_FORMAT", "\u89E3\u5BC6\u540E\u7684\u6570\u636E\u5FC5\u987B\u662F JSON \u5BF9\u8C61");
     const wantsAll = payload.all === true;
     const credIds = payload.credIds;
     const credIdPrefix = payload.credIdPrefix;
@@ -9668,30 +9685,30 @@ function createLlmCredentialsHandler(ctx) {
       credIdPrefix !== void 0 ? "credIdPrefix" : null
     ].filter(Boolean);
     if (given.length === 0) {
-      return err2(400, "INVALID_PARAMETERS", "\u8981\u4E48 { all: true }\uFF0C\u8981\u4E48 credIds \u975E\u7A7A\u6570\u7EC4\uFF0C\u8981\u4E48 credIdPrefix \u524D\u7F00", { invalidFields: ["credIds", "credIdPrefix"] });
+      return err22(400, "INVALID_PARAMETERS", "\u8981\u4E48 { all: true }\uFF0C\u8981\u4E48 credIds \u975E\u7A7A\u6570\u7EC4\uFF0C\u8981\u4E48 credIdPrefix \u524D\u7F00", { invalidFields: ["credIds", "credIdPrefix"] });
     }
     if (given.length > 1) {
-      return err2(400, "INVALID_PARAMETERS", `all / credIds / credIdPrefix \u4E00\u6B21\u53EA\u80FD\u7ED9\u4E00\u4E2A\uFF08\u8FD9\u6B21\u7ED9\u4E86 ${given.join(" + ")}\uFF09`, { invalidFields: given });
+      return err22(400, "INVALID_PARAMETERS", `all / credIds / credIdPrefix \u4E00\u6B21\u53EA\u80FD\u7ED9\u4E00\u4E2A\uFF08\u8FD9\u6B21\u7ED9\u4E86 ${given.join(" + ")}\uFF09`, { invalidFields: given });
     }
     if (credIds !== void 0) {
       if (!Array.isArray(credIds) || credIds.length === 0) {
-        return err2(400, "INVALID_PARAMETERS", "credIds \u5FC5\u987B\u662F\u975E\u7A7A\u6570\u7EC4", { invalidFields: ["credIds"] });
+        return err22(400, "INVALID_PARAMETERS", "credIds \u5FC5\u987B\u662F\u975E\u7A7A\u6570\u7EC4", { invalidFields: ["credIds"] });
       }
       for (let i = 0; i < credIds.length; i++) {
         if (!isValidCredId(credIds[i])) {
-          return err2(400, "INVALID_PARAMETERS", `credIds[${i}] \u4E0D\u662F\u5408\u6CD5 cred_id`, { invalidFields: [`credIds[${i}]`] });
+          return err22(400, "INVALID_PARAMETERS", `credIds[${i}] \u4E0D\u662F\u5408\u6CD5 cred_id`, { invalidFields: [`credIds[${i}]`] });
         }
       }
     }
     if (credIdPrefix !== void 0) {
       if (!isValidCredId(credIdPrefix)) {
-        return err2(400, "INVALID_PARAMETERS", `credIdPrefix \u5FC5\u987B\u662F 1\u2013${CRED_ID_MAX_LENGTH} \u5B57\u7B26\u3001\u4E0D\u542B\u63A7\u5236\u5B57\u7B26\u7684\u5B57\u7B26\u4E32\uFF08\u8981\u5168\u6E05\u7528 { all: true }\uFF09`, { invalidFields: ["credIdPrefix"] });
+        return err22(400, "INVALID_PARAMETERS", `credIdPrefix \u5FC5\u987B\u662F 1\u2013${CRED_ID_MAX_LENGTH} \u5B57\u7B26\u3001\u4E0D\u542B\u63A7\u5236\u5B57\u7B26\u7684\u5B57\u7B26\u4E32\uFF08\u8981\u5168\u6E05\u7528 { all: true }\uFF09`, { invalidFields: ["credIdPrefix"] });
       }
     }
     if (!supportsLlmCredentialsStore(db)) return UNSUPPORTED2;
     if (credIdPrefix !== void 0) {
       if (typeof db.deleteLlmCredentialsByPrefix !== "function") {
-        return err2(501, "LLM_CREDENTIALS_PREFIX_DELETE_NOT_SUPPORTED", "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301\u6309\u524D\u7F00\u5220\u9664\u51ED\u636E");
+        return err22(501, "LLM_CREDENTIALS_PREFIX_DELETE_NOT_SUPPORTED", "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301\u6309\u524D\u7F00\u5220\u9664\u51ED\u636E");
       }
       const deleted2 = await db.deleteLlmCredentialsByPrefix(userId, credIdPrefix);
       return { status: 200, body: { success: true, data: { deleted: deleted2 } } };
@@ -15920,6 +15937,9 @@ var parseToolConfig = (value) => {
   }
 };
 
+// utils/scheduleFeature.ts
+init_scheduleInjection();
+
 // utils/amsgLlmCredentials.ts
 var parseCharCredId = (credId) => {
   const m = /^char:(.+)\/(chat|instant|emotion|memory)$/.exec(credId || "");
@@ -17520,18 +17540,18 @@ var postCore = async (target, session, body, timeoutMs, expectResponse = true) =
     target.signal?.removeEventListener("abort", abort);
   }
 };
-var formatMcpRpcError = (err7) => {
-  const code = err7?.code !== void 0 ? `[${err7.code}]: ` : "";
-  const message = err7?.message || "\u672A\u77E5\u9519\u8BEF";
+var formatMcpRpcError = (err6) => {
+  const code = err6?.code !== void 0 ? `[${err6.code}]: ` : "";
+  const message = err6?.message || "\u672A\u77E5\u9519\u8BEF";
   let dataText = "";
-  if (err7?.data !== void 0 && err7?.data !== null && err7?.data !== "") {
-    if (typeof err7.data === "string") {
-      dataText = err7.data.trim();
+  if (err6?.data !== void 0 && err6?.data !== null && err6?.data !== "") {
+    if (typeof err6.data === "string") {
+      dataText = err6.data.trim();
     } else {
       try {
-        dataText = JSON.stringify(err7.data);
+        dataText = JSON.stringify(err6.data);
       } catch {
-        dataText = String(err7.data);
+        dataText = String(err6.data);
       }
     }
   }
@@ -17810,11 +17830,6 @@ function extractInnerVoice(raw) {
 
 // worker/amsg/src/agentic.ts
 init_amsgFirePack();
-
-// utils/amsg2ExpireGuard.ts
-var FIRE_GRACE_MS = 9e4;
-var DAY_MS2 = 24 * 36e5;
-var recurrencePeriodMs = (recurrenceType) => recurrenceType === "daily" ? DAY_MS2 : recurrenceType === "weekly" ? 7 * DAY_MS2 : null;
 
 // utils/amsg2Tasks.ts
 init_amsgFirePack();
@@ -18652,7 +18667,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-24.2";
+var AMSG_BUNDLE_VERSION = "2026-11-24.3";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -20130,8 +20145,8 @@ async function cf(token, path, init = {}) {
       headers: { Authorization: `Bearer ${token}`, ...init.headers },
       body: init.body
     });
-  } catch (err7) {
-    return { ok: false, detail: `\u8FDE\u4E0D\u4E0A Cloudflare API\uFF1A${err7.message}` };
+  } catch (err6) {
+    return { ok: false, detail: `\u8FDE\u4E0D\u4E0A Cloudflare API\uFF1A${err6.message}` };
   }
   const text2 = await res.text();
   let payload;
@@ -20215,8 +20230,8 @@ async function fetchLatestBundle(env = {}) {
       headers: { "User-Agent": "sullyos-amsg-self-update" },
       cache: "no-store"
     });
-  } catch (err7) {
-    return { ok: false, message: `\u53D6\u4E0D\u5230\u6700\u65B0\u4EE3\u7801\uFF1A${err7.message}` };
+  } catch (err6) {
+    return { ok: false, message: `\u53D6\u4E0D\u5230\u6700\u65B0\u4EE3\u7801\uFF1A${err6.message}` };
   }
   if (!res.ok) return { ok: false, message: `\u53D6\u6700\u65B0\u4EE3\u7801\u5931\u8D25\uFF08HTTP ${res.status}\uFF09` };
   const code = await res.text();
@@ -23203,8 +23218,8 @@ var writeAwayTrace = async (readState, writeState, charId, event) => {
     const rows = await readState(ns, { key: AMSG_AWAY_TRACE_KEY });
     const stored = parseAmsgAwayTrace(rows.find((row) => row.key === AMSG_AWAY_TRACE_KEY)?.value);
     await writeState(ns, [{ key: AMSG_AWAY_TRACE_KEY, value: appendAmsgAwayTrace(stored, event) }]);
-  } catch (err7) {
-    console.warn("[amsg:away-trace] \u5199\u5165\u5931\u8D25", err7 instanceof Error ? err7.name : "unknown");
+  } catch (err6) {
+    console.warn("[amsg:away-trace] \u5199\u5165\u5931\u8D25", err6 instanceof Error ? err6.name : "unknown");
   }
 };
 var writeLastSkip = async (writeState, charId, skip, away = false) => {
@@ -24530,7 +24545,10 @@ ${userHoliday}` });
         totalTimeoutMs: INSTANT_TOTAL_TIMEOUT_MS
       };
     }
-    const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskMeta.amsgTaskInstruction, {
+    const recentScene = pack.recentAwayScene;
+    const sceneNote = away && recentScene && (lastUserMessageAt ?? 0) <= recentScene.timestamp && (recentScene.source === "date" || recentScene.source === "call" || recentScene.source === "call-end-popup") ? describeRecentAwayScene({ ...recentScene, userName: pack.targetName || "\u5BF9\u65B9", now: ctx.now.getTime() }) : "";
+    const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote].filter(Boolean).join("\n");
+    const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskInstruction, {
       maxUnansweredSends,
       selfLog,
       taskListBlock,
@@ -24545,6 +24563,14 @@ ${userHoliday}` });
     }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : "") + (!away && !dateLeave && policy === "expire" ? "\n\n" + buildAmsgInPersonContext(
       (limitsRecord?.awaySceneLock !== void 0 ? limitsRecord.awaySceneLock : pack.awaySceneLock) === "date"
     ) : "");
+    const evalPrompt = pack.scheduledEmotionPrompt;
+    if (typeof evalPrompt === "string" && evalPrompt && ctx.task.credRefs?.emotion) {
+      const spec = { prompt: evalPrompt };
+      stash.emotionEvalPromise = (async () => {
+        const evalApi = await resolveEmotionEvalApi(spec, ctx.task.credRefs, ctx.resolveLlmCredential);
+        return evalApi ? runAmsgEmotionEval(spec, evalApi, [{ role: "system", content: prompt }], toolPack.charName || ctx.task.contactName || "\u89D2\u8272", void 0, ctx.signal) : { raw: null, error: null };
+      })().catch(() => ({ raw: null, error: null }));
+    }
     return {
       messages: [{ role: "user", content: prompt }],
       ...common
@@ -24847,6 +24873,12 @@ ${userHoliday}` });
         }
         if (Object.keys(lastMeta).length > 0) {
           payloads = attachMetaAt(payloads, payloads.length - 1, lastMeta);
+        }
+      }
+      if (!stash.instant && payloads.length > 0 && stash.emotionEvalPromise) {
+        const outcome = await raceEmotionEval(stash.emotionEvalPromise);
+        if (outcome?.raw) {
+          payloads = attachMetaAt(payloads, payloads.length - 1, { amsgEmotionUpdate: outcome.raw });
         }
       }
       if (stash.charId) {
