@@ -28,7 +28,7 @@ import { shouldSkipAwayForQuietHours, nextAwayAllowedTimeMs } from './awayMessag
 import { ChatPrompts } from './chatPrompts';
 import { buildChatRequestPayload } from './chatRequestPayload';
 import { applyAssistantPostProcessing } from './applyAssistantPostProcessing';
-import { resolveScheduledMessageApi } from './characterApi';
+import { dialogueMaxTokens, normalizeDialogueMaxTokens, resolveScheduledMessageApi } from './characterApi';
 import { normalizeChatApiUrl } from './amsgLlmCredentials';
 import { extractContent, safeFetchJson } from './safeApi';
 import { loadMusicPlaybackSnapshot } from '../context/MusicContext';
@@ -466,7 +466,7 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey || 'sk-none'}` };
   const data = await safeFetchJson(chatEndpoint, {
     method: 'POST', headers,
-    body: JSON.stringify({ model: api.model, messages: payload.fullMessages, temperature: api.temperature ?? 0.85, stream: false }),
+    body: JSON.stringify({ model: api.model, messages: payload.fullMessages, temperature: api.temperature ?? 0.85, max_tokens: normalizeDialogueMaxTokens(char.activeMsg2Config?.maxTokens) ?? dialogueMaxTokens(api), stream: false }),
   }, 2, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
   const lifeStatus = takeLifeStatus(extractContent(data));
   const generatedText = lifeStatus.body.trim();

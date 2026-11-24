@@ -10,7 +10,7 @@ import {receivedCloudOccurrences} from './amsgFirePack';
 import { usesHumanStyle, usesInnerVoice, INNER_VOICE_FORMAT_REMINDER, CHAT_EXPRESSION_TAIL_REMINDER, IM_FRAGMENTED_CHAT_TAIL } from './chatPromptPreferences';
 import { buildChatOutputStylePrompt, readChatTranslationConfig } from './chatOutputStylePrompt';
 import { buildReproductionTask, DIAGNOSTIC_NAMESPACE, diagnosticRunId, type DiagnosticEvent } from './amsgReproduction';
-import { resolveScheduledMessageApi } from './characterApi';
+import { dialogueMaxTokens, normalizeDialogueMaxTokens, resolveScheduledMessageApi } from './characterApi';
 import { isAnthropicEndpoint, isGeminiEndpoint } from './llmEndpoint';
 import { ackStoppedReplyReceipts, stoppedReplyStateEntries } from './amsgStoppedReplyClient';
 import { loadCharacterContextMessages } from './chatContextRange';
@@ -91,7 +91,7 @@ import {
 } from './amsgClientStateDelete';
 import { readSelectedClientStateEntries } from './amsgClientStateSelectiveRead';
 import { observeRemoteStateUpdatedAt, stampStateUpdatedAt } from './amsgStateClock';
-import { flattenContentPartsToText } from './promptMessageCleanup';
+import { cleanApiMessages, flattenContentPartsToText } from './promptMessageCleanup';
 import { resolveBlobRefsDeep } from './blobRef';
 import {
   AMSG_FIRE_PACK_KEY,
@@ -634,6 +634,11 @@ const resolveApiConfig = (char: CharacterProfile, _config: ActiveMsg2CharacterCo
   return source;
 };
 
+const resolveScheduledSampling = (api: APIConfig, config: ActiveMsg2CharacterConfig) => ({
+  temperature: api.temperature ?? 0.85,
+  maxTokens: normalizeDialogueMaxTokens(config.maxTokens) ?? dialogueMaxTokens(api),
+});
+
 /** 存量内联任务的凭据补丁，与新排程一样取聊天主 API。 */
 const resolveTaskCredentialUpdates = (
   char: CharacterProfile,
@@ -645,6 +650,7 @@ const resolveTaskCredentialUpdates = (
     apiUrl: normalizeChatApiUrl(active.baseUrl, active.apiType),
     apiKey: active.apiKey,
     primaryModel: active.model,
+    ...resolveScheduledSampling(active, config),
   };
 };
 
@@ -925,13 +931,15 @@ export const buildFirePack = async (
   });
   const builtAt = Date.now();
   const historyDate = new Date(builtAt).toLocaleString('zh-CN', { timeZone: tzId });
-  const recentTranscript = templateStub ? '' : ChatPrompts.buildMessageHistory(
+  const recentTranscript = templateStub ? '' : cleanApiMessages(ChatPrompts.buildMessageHistory(
     recentMessages,
     Math.max(1, recentMessages.length),
     char,
     userProfile,
     emojis,
-  ).apiMessages
+    undefined,
+    { useVisionDescriptions: true, protectPendingChatTurn: true },
+  ).apiMessages)
     .map((message) => formatHistoryLine(message.role, message.content, char, userProfile))
     .join('\n\n');
 
@@ -3017,9 +3025,7 @@ export const ActiveMsgClient = {
         payload.apiKey = activeApi.apiKey;
         payload.primaryModel = activeApi.model;
       }
-      if (config.maxTokens && config.maxTokens > 0) {
-        payload.maxTokens = config.maxTokens;
-      }
+      Object.assign(payload, resolveScheduledSampling(activeApi, config));
     }
 
     // ── 先传云端状态，成功了再建任务 ──
@@ -4058,7 +4064,8 @@ export const ActiveMsgClient = {
   /**
    * 暂停（false）或恢复（true）后台任务：让 Worker 摘掉或加回自己的 cron trigger。
    *
-   * 暂停期间到点的任务在 D1 里排着，一条都不丢；恢复后的第一跳一起补发。
+   * 暂停期间到点的任务不发。恢复后按每条晚到多久处理：上游 amsg-server 的过期判定（STALE_AFTER_MS，60 分钟）之内补发，超过的一次性任务作废、
+   * 重复任务跳到下一次；每个角色每跳只走一条，攒多了要几分钟才清完。
    * 成功和失败都带一句能直接显示的话；code 是 worker 报的代号，缺 CF_API_TOKEN 时
    * 面板据此露出补钥匙那一块。网络层面的失败照常抛（跟 selfUpdateWorker 一样），调用方兜。
    */
@@ -4092,8 +4099,8 @@ export const ActiveMsgClient = {
       return {
         ok: true,
         message: enabled
-          ? '后台任务已恢复，攒下的消息会在下一分钟一起补发。'
-          : '后台任务已暂停，到点的消息先攒着，恢复后一起补发。',
+          ? '后台任务已恢复。晚到一小时以内的消息会从下一分钟起陆续补发，更早的已作废。'
+          : '后台任务已暂停，到点的消息不会发。恢复后只补发晚到一小时以内的。',
       };
     }
     return {
@@ -4198,7 +4205,7 @@ export const ActiveMsgClient = {
     for (const uuid of aiTaskUuids) {
       const refs = remoteByUuid.get(uuid)?.credRefs;
       const updates = refs?.chat
-        ? { credRefs: { ...refs, chat: credRow.credId } }
+        ? { credRefs: { ...refs, chat: credRow.credId }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens }
         : inlineUpdates;
       const result = await this.updatePendingTasksRemote([uuid], updates);
       updated += result.updated;

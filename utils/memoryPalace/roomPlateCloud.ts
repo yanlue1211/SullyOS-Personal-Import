@@ -238,6 +238,24 @@ export const plateCloudGate = async (args: {
     return 'local';
   }
 
+  const cron = await ActiveMsgClient.getCronTriggerState({ timeoutMs: 3_000 });
+  if (cron?.supported === true && !cron.enabled) {
+    const pending = readPlateJobInFlight(args.charId);
+    if (!pending) return 'local';
+    if (!pending.uuid) return 'skip';
+    try {
+      const cancelled = await ActiveMsgClient.cancelTask(pending.uuid, { timeoutMs: 3_000 });
+      if (cancelled.alreadyGone || readPlateJobInFlight(args.charId)?.jobId !== pending.jobId) return 'skip';
+      markJobDone(args.charId, pending.jobId);
+      clearPlateJobInFlight(args.charId);
+      settleCloudApiCall({ id: cloudApiCallLogId(pending.jobId), ok: false });
+      return 'local';
+    } catch {
+      // 远端仍可能执行这份任务，留给正常回执或超时收尾。
+      return 'skip';
+    }
+  }
+
   const inFlight = readPlateJobInFlight(args.charId);
   if (inFlight) {
     console.log(`${HEADER} 上一份整理还在云端跑（job ${inFlight.jobId}），这轮不重复交`);

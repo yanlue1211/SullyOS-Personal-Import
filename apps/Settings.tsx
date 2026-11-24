@@ -5002,6 +5002,7 @@ const Settings: React.FC = () => {
         onClose={() => setShowAmsg2Modal(false)}
         addToast={addToast}
         realtimeConfig={realtimeConfig}
+        characters={characters}
         onOpenVapid={() => { setShowAmsg2Modal(false); setShowVapidModal(true); }}
         onOpenCloudData={() => { setShowAmsg2Modal(false); setShowAmsgCloudData(true); }}
         onToggleGlobalEnabled={handleToggleAmsg2Global}

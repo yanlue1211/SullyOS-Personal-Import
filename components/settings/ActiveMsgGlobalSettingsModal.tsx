@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
-import { ActiveMsg2GlobalConfig, RealtimeConfig } from '../../types';
+import { ActiveMsg2GlobalConfig, CharacterProfile, RealtimeConfig } from '../../types';
 import {
   ActiveMsgClient, ActiveMsg2PushStatus, fetchWorkerDiagnostics, fetchWorkerTickReport, readAmsgFailKind,
   type AmsgCronTriggerState,
@@ -17,7 +17,9 @@ import {
 import { ActiveMsgStore, maskActiveMsgUserId } from '../../utils/activeMsgStore';
 import { AMSG_GLOBAL_CONFIG_EVENT, isAmsg2GloballyEnabled, isAmsg2WorkerActive } from '../../utils/amsgGlobalGate';
 import { setAmsg2GlobalEnabled } from '../../utils/amsgGlobalSwitch';
-import { formatTaskTime } from '../../utils/amsg2Tasks';
+import { buildAmsgCapabilityRows } from '../../utils/amsgCapabilities';
+import { collectMcpFireServers } from '../../utils/mcpClient';
+import { isAmsg2EnabledForChar, formatTaskTime } from '../../utils/amsg2Tasks';
 import { isWorkerUrlCleared } from '../../utils/amsgStateSync';
 import { rememberDetachedWorker } from '../../utils/amsgDetachedWorkers';
 import { buildCloudflareDashboardUrl } from '../../utils/workerDeploy';
@@ -236,6 +238,7 @@ interface ActiveMsgGlobalSettingsModalProps {
   addToast: (message: string, type?: 'success' | 'error' | 'info') => void;
   /** 「清空云端数据」清完要立刻把工具凭据补传回去，所以这里需要当前这份配置。 */
   realtimeConfig: RealtimeConfig;
+  characters?: CharacterProfile[];
   /** 由 Settings 注入：点「去推送凭据面板」时打开顶层 PushVapidSettingsModal */
   onOpenVapid?: () => void;
   /** 打开「云端数据」清点页（跟 onOpenVapid 一样，由设置页负责渲染那个面板）。 */
@@ -249,6 +252,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
   onClose,
   addToast,
   realtimeConfig,
+  characters = [],
   onOpenVapid,
   onOpenCloudData,
   onToggleGlobalEnabled,
@@ -923,7 +927,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
   /**
    * 暂停 / 恢复后台任务：让 Worker 摘掉或加回自己的 cron trigger（见 worker/amsg/src/cronTrigger.ts）。
    *
-   * 暂停期间到点的任务在 D1 里排着，不会丢；恢复后的第一跳一起补发。
+   * 暂停期间到点的任务不会发；恢复时按任务的过期规则补发。
    * 走 GitHub 的 Sync fork 重新部署会按 wrangler.toml 把 cron 加回来，所以这不是永久开关。
    */
   const applyCronTrigger = async (enabled: boolean) => {
@@ -1160,6 +1164,21 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
       ? '暂时无法确认推送状态，请先重试推送检查。'
       : instantChatBlocker ? INSTANT_CHAT_BLOCKER_HINTS[instantChatBlocker] : '';
 
+  const scheduledCharacters = characters.filter(isAmsg2EnabledForChar);
+  const capabilityRows = buildAmsgCapabilityRows({
+    enabled: globallyEnabled,
+    worker: workerOutdated ? 'outdated' : diagnosticsProbe?.reachable ? 'ok' : diagnosticsProbe ? 'unreachable' : 'checking',
+    push: checkingPush ? 'checking' : pushStatus?.hasSubscription ? 'ok' : pushCheckError ? 'error' : 'none',
+    cronPaused: cronState?.kind === 'known' && !cronState.enabled,
+    instantOn: Boolean(config.instantChatEnabled),
+    instantBlocked: instantChatBlockedReason,
+    scheduleChars: scheduledCharacters.length,
+    awayChars: scheduledCharacters.filter(character => character.awayMessage?.enabled).length,
+    dateChars: scheduledCharacters.filter(character => character.dateLeaveReminder?.enabled).length,
+    mcpServers: collectMcpFireServers().length,
+  });
+  const capabilityLabels = { ok: '可用', bad: '不可用', off: '未开启', checking: '检测中' };
+
   return (
     <>
     <Modal
@@ -1201,13 +1220,30 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
             ><span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${globallyEnabled ? 'translate-x-5' : ''}`} /></button>
           </div>
         ) : null}
-        {/* 后台任务暂停着的时候常驻这一条：下面的按钮在折叠区里，不然一眼看不出角色为什么都不响。 */}
-        {globallyEnabled && cronState?.kind === 'known' && !cronState.enabled ? (
-          <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs leading-relaxed text-amber-700">
-            后台任务已暂停，到点的消息先攒着，恢复后一起补发。
-            <button type="button" disabled={loading} onClick={() => void applyCronTrigger(true)}
-              className="ml-2 font-bold underline disabled:opacity-50">立即恢复后台任务</button>
-          </div>
+        {isConnected ? (
+          <section aria-label="功能总览" className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+            <h3 className="text-sm font-bold text-slate-700">功能总览</h3>
+            <ul className="mt-1 divide-y divide-slate-100">
+              {capabilityRows.map(row => (
+                <li key={row.id} className="flex items-center justify-between gap-3 py-2 text-xs">
+                  <div>
+                    <div className="font-medium text-slate-700">{row.label}</div>
+                    {row.note && <div className="mt-0.5 text-slate-500">{row.note}</div>}
+                  </div>
+                  <span className={row.state === 'ok' ? 'shrink-0 text-emerald-700' : row.state === 'bad' ? 'shrink-0 text-red-700' : 'shrink-0 text-slate-500'}>
+                    {capabilityLabels[row.state]}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {cronState?.kind === 'known' && (
+              <button type="button" role="switch" aria-label="后台任务" aria-checked={cronState.enabled}
+                disabled={loading || !globallyEnabled} onClick={handleCronTriggerClick}
+                className="mt-2 w-full rounded-xl border border-violet-200 px-3 py-2 text-xs font-bold text-violet-700 disabled:opacity-50">
+                后台任务 · {cronState.enabled ? '运行中' : '已暂停'}
+              </button>
+            )}
+          </section>
         ) : null}
 
         {/* 体检。主动消息坏掉的那几种方式在界面上全是隐形的：D1 没绑、表结构是旧的、
@@ -1829,7 +1865,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                         : '暂停后台任务'}
                   </button>
                   <p className="text-xs leading-relaxed text-slate-500">
-                    暂停会摘掉 Worker 的定时触发，到点的主动消息和定时消息先攒在云端，不会丢；恢复后一起补发。
+                    暂停期间定时消息到点不发送。恢复后晚到一小时以内的陆续补发，更早的一次性任务作废，重复任务跳到下一次。
                   </p>
                 </>
               ) : null}
@@ -2234,7 +2270,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
     <ConfirmDialog
       isOpen={pauseConfirmOpen}
       title="暂停后台任务"
-      message="暂停后，到点的主动消息和定时消息会先攒着，不会丢。点「恢复后台任务」之后，攒下的会一起补发。"
+      message="暂停期间，定时主动消息、离开后消息和见面离开提醒到点不发送。即时对话照常。恢复后晚到一小时以内的陆续补发。"
       confirmText="暂停"
       variant="warning"
       onConfirm={() => void applyCronTrigger(false)}
