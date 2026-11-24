@@ -1,3 +1,4 @@
+import { parseChatLocation } from './chatLocation';
 import { formatNovelCardForPrompt, type NovelCardData } from './novelCards';
 import {readRealMedia,mediaText} from '../features/experience/format';
 import { innerVoiceMemoryContext } from '../features/personal/innerVoice/protocol';
@@ -122,6 +123,8 @@ export function normalizeMessageContent(
     userName: string,
 ): string {
     const media=readRealMedia(msg.metadata?.realMedia);if(media)return (msg.content||mediaText(media))+(typeof msg.metadata?.visionDescription==='string'?'\n画面描述：'+msg.metadata.visionDescription:'');
+    const place = msg.type === 'text' ? parseChatLocation(msg.content) : null;
+    if (place) return `[分享位置] ${place}`;
     const type = msg.type as string;
     if (type === 'workroom_card') return workroomMessageText(msg);
     if (type === 'secret_note') return secretNoteContext(msg.content);

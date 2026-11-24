@@ -11,6 +11,8 @@ import InnerVoiceChip from '../../features/personal/innerVoice/InnerVoiceChip';
 import ShareGalleryButton from './ShareGalleryButton';
 import { getShareCardImageUrls } from '../../utils/shareCardImages';
 import PersonalMediaMessage from '../../features/personal/chatMedia/MediaMessage';
+import { MapPin } from '@phosphor-icons/react';
+import { parseChatLocation } from '../../utils/chatLocation';
 import { parseVirtualMedia } from '../../features/personal/chatMedia/format';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../../utils/anniversaryGifts';
 
@@ -3264,6 +3266,17 @@ const MessageItem = React.memo(({
             )
         );
     }
+
+    const sharedPlace = m.type === 'text' ? parseChatLocation(m.content) : null;
+    if (sharedPlace) return commonLayout(
+        <div className="flex max-w-[240px] items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-950">
+            <MapPin className="h-6 w-6 shrink-0 text-emerald-700" weight="fill" />
+            <div className="min-w-0">
+                <div className="text-xs text-emerald-800">位置</div>
+                <div className="break-words text-sm font-medium">{sharedPlace}</div>
+            </div>
+        </div>
+    );
 
     if(m.metadata?.realMedia)return commonLayout(<RealMediaView text={m.content} value={m.metadata.realMedia}/>);
     if (m.type === 'audio' || parseVirtualMedia(m.content)) return commonLayout(<PersonalMediaMessage key={m.id} message={m} />);
