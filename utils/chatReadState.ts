@@ -1,4 +1,5 @@
 import type { Message } from '../types';
+import { isLegacyChatReplyDiagnostic } from './chatReplyDiagnostics';
 
 export function isPrivateDialogue(message: Pick<Message, 'type' | 'groupId' | 'metadata'>): boolean {
     return !message.groupId && ['text', 'image', 'emoji', 'audio', 'voice'].includes(message.type)
@@ -25,13 +26,14 @@ export function privateReadWindowMinutes(value: unknown): number {
 
 export function projectPrivateHistory(history: Message[]): Message[] {
     const hidden = new Set(history.filter(isUnreadRecall).map(message => message.id));
-    if (!hidden.size) return history;
-    return history.map(message => {
+    const diagnostics = new Set(history.filter(isLegacyChatReplyDiagnostic).map(message => message.id));
+    if (!hidden.size && !diagnostics.size) return history;
+    return history.filter(message => !diagnostics.has(message.id)).map(message => {
         if (hidden.has(message.id)) {
             return { ...message, type: 'text', content: '', replyTo: undefined,
                 metadata: { chatRecall: message.metadata.chatRecall } };
         }
-        return message.replyTo && hidden.has(message.replyTo.id) ? { ...message, replyTo: undefined } : message;
+        return message.replyTo && (hidden.has(message.replyTo.id) || diagnostics.has(message.replyTo.id)) ? { ...message, replyTo: undefined } : message;
     });
 }
 

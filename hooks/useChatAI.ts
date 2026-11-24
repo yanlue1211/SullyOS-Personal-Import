@@ -669,8 +669,6 @@ export const useChatAI = ({
                     // （熄 isTyping / 停 KeepAlive），和那条失败路径同一段。
                     const reason = '即时对话暂时出了点问题：本地配置这一刻读不出来（可能是存储正忙）。这条没有发出去，稍等几秒重新发一次就好。';
                     console.warn('[AmsgInstantChat] 全局配置读不出来，开没开都不知道：这一轮明确报错等重发，不悄悄退回本地生成');
-                    await replyStep(async () => replyRun.saveMessage({ charId: char.id, role: 'system', type: 'text', content: `[${reason}]` }));
-                    setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
                     if (showError) showError('即时对话发送失败', reason);
                     else addToast(reason, 'error');
                     return;
@@ -1127,11 +1125,9 @@ export const useChatAI = ({
                     }
                     if(friendFeedMainTask && instantChatResult.uuid)await stageFriendFeedCloudTask(char.id,friendFeedMainTask.id,instantChatResult.uuid).catch(()=>{});
                 } else {
-                    // 没发出去就是没发出去：明确落一条系统消息 + 弹错，用户可以直接重发。
+                    // 没发出去就是没发出去：仅向用户弹错，技术诊断不进入角色历史。
                     // **绝不静默退回本地生成** —— 静默分流那种查无可查的坑踩过一次就够了。
                     const reason = instantChatResult.error || '未知错误';
-                    await replyStep(async () => replyRun.saveMessage({ charId: char.id, role: 'system', type: 'text', content: `[${reason}]` }));
-                    setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
                     if (showError) showError('即时对话发送失败', reason);
                     else addToast(reason, 'error');
                     // 没发出去 → 云端不会跑评估，那个正常的熄灭信号永不到达。当场自己熄，
@@ -2089,16 +2085,15 @@ export const useChatAI = ({
             // 注意: 这个 catch 兜的是「拿到 API 响应之后」的整条后处理管线 (applyAssistantPostProcessing,
             // 13 步)。这里抛错多半不是网络问题, 而是解析/正则/落库异常。别再叫"连接中断"误导排查。
             const errMsg = e?.message || String(e);
-            // 瑞一杯模式下报错: 大概率是聊天模型/中转不支持 function calling(tools) → 带 tools 一发就 400。
-            // 在 APK 里看不到控制台, 这里把完整原因 + 解法存成可读消息, 方便排查。
-            if (luckinChatRef?.current?.active && /\b400\b|tool|function[_\s-]?call/i.test(errMsg)) {
-                await DB.saveMessage({
-                    charId: char.id, role: 'system', type: 'text',
-                    content: `[瑞一杯失败] ${errMsg}\n\n大概率是你当前聊天用的「模型/中转」不支持函数调用(function calling / tools)——瑞一杯靠角色自己调工具点单, 模型不支持就会直接报 400。\n解决: 换一个支持 tools 的模型/中转 (如官方 OpenAI / Claude / 多数主流中转)。\n另外确认: APK 是全新存储, 你的聊天 API 配置(密钥/地址/模型)在 APK 里填好了吗?`,
-                });
-            } else {
-                await DB.saveMessage({ charId: char.id, role: 'system', type: 'text', content: `[回复处理失败: ${errMsg}]` });
-            }
+            // 技术错误只在用户界面和诊断日志中展示，不作为角色的聊天消息落库。
+            console.error('[Chat] 回复处理失败', e);
+            const luckinToolError = luckinChatRef?.current?.active && /\b400\b|tool|function[_\s-]?call/i.test(errMsg);
+            const title = luckinToolError ? '瑞一杯失败' : '回复处理失败';
+            const details = luckinToolError
+                ? `${errMsg}\n\n大概率是你当前聊天用的「模型/中转」不支持函数调用(function calling / tools)——瑞一杯靠角色自己调工具点单, 模型不支持就会直接报 400。\n解决: 换一个支持 tools 的模型/中转 (如官方 OpenAI / Claude / 多数主流中转)。\n另外确认: APK 是全新存储, 你的聊天 API 配置(密钥/地址/模型)在 APK 里填好了吗?`
+                : errMsg;
+            if (showError) showError(title, details);
+            else addToast(details, 'error');
             setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
         } finally {
             try {
@@ -2113,7 +2108,7 @@ export const useChatAI = ({
             // 未开过租约（即时对话 / 非 amsg2 角色）时是幂等 no-op。
             stopAmsgChatPresence(char.id);
             // 全局横幅熄灭（成功/失败/即时对话均经过这里；OSContext 同时借它兜底刷新，
-            // 覆盖 catch 里落库的错误系统消息）。
+            // 覆盖失败前可能已落库的真实回复）。
             announceChatGen(CHAT_GEN_EVENTS.replyEnd, { charId: char.id, charName: char.name });
             setStreamingBubbles([]);  // 错误/中断路径兜底清预览
             setStreamingThinking('');

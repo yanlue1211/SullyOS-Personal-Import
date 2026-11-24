@@ -22,6 +22,8 @@ export const CHAT_GEN_EVENTS = {
     replyEnd: 'chat-gen-reply-end',
     /** 本地 fetch 路径：回复已全部落库（后处理管线跑完）。即时对话路径不发——它走 'active-msg-received' */
     replyArrived: 'chat-gen-reply-arrived',
+    /** 云端即时对话失败：仅向用户展示技术诊断，不落聊天记录。 */
+    replyFailed: 'chat-gen-reply-failed',
     /** 情绪评估开始（本地 eval / 主动消息 eval / 上云点灯） */
     emotionStart: 'chat-gen-emotion-start',
     /** 情绪评估结束（本地路径自己派发；上云路径由下面的 emotionDone 接） */
@@ -44,7 +46,7 @@ export const CHAT_GEN_EVENTS = {
 export interface ChatGenDetail {
     charId: string;
     charName: string;
-    /** emotionFailed 专用：失败原因（人话，可直接展示给用户） */
+    /** replyFailed / emotionFailed：失败原因（仅向用户展示） */
     reason?: string;
     /**
      * 这一条最长挂多久（毫秒）。只有全局横幅读它，用来给「结束信号没来」兜底。

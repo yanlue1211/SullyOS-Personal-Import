@@ -606,9 +606,10 @@ describe('上云的这一轮也进「API 调用记录」', () => {
 
   it('云端点名说这一轮没成 → 那笔跟着收尾成失败，不会一直写着「生成中」', async () => {
     setInstantChatPending(CHAR.id, 'uuid-dead', 1_000);
-    vi.spyOn(DB, 'saveMessage').mockResolvedValue(undefined as any);
+    const saveMessage = vi.spyOn(DB, 'saveMessage').mockResolvedValue(undefined as any);
     const logged = captureLog();
     await failInstantChatPending(CHAR.id, 'uuid-dead', '云端生成失败');
+    expect(saveMessage).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(logged).toHaveLength(1));
     expect(logged[0]).toMatchObject({ id: 'cloud-uuid-dead', pending: false, ok: false });
   });
@@ -674,6 +675,9 @@ describe('零推送收尾时也要熄灭情绪徽章', () => {
     const done = seen.filter((e) => e.type === 'instant-emotion-done');
     expect(done).toHaveLength(1);
     expect(done[0].detail).toEqual({ charId: 'char-emo' });
+    expect(seen.filter(e => e.type === 'chat-gen-reply-failed')).toEqual([
+      { type: 'chat-gen-reply-failed', detail: { charId: 'char-emo', charName: '', reason: '云端生成失败。可以重新发一次。' } },
+    ]);
   });
 
   // 结论迟到、用户已经又发了一条时，销的是新那一轮的账才叫出事——灯也一样：
@@ -686,7 +690,7 @@ describe('零推送收尾时也要熄灭情绪徽章', () => {
     } finally {
       restore();
     }
-    expect(seen.some((e) => e.type === 'instant-emotion-done')).toBe(false);
+    expect(seen.some((e) => e.type === 'instant-emotion-done' || e.type === 'chat-gen-reply-failed')).toBe(false);
     expect(getInstantChatPending('char-emo')?.uuid).toBe('uuid-new');
   });
 });
