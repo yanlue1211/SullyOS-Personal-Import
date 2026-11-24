@@ -1,3 +1,4 @@
+import { prepareStickerVisionImage } from './stickerVisionImage';
 import { buildLifeStatusContext, newestLifeStatus } from './characterLifeStatus';
 import { amsgRecallInputKey, type AmsgPreparedRecall } from './amsgPreparedRecall';
 import { buildSongArchiveKeywordBlock } from '../features/personal/songArchive/keywords';
@@ -296,6 +297,14 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const preparedById = new Map(prepared.map(message => [message.id, message]));
         historyMsgsForPrompt = selectedHistory.map(message => preparedById.get(message.id) || message);
         recentMsgsHint = rawRecentMsgsHint.map(message => preparedById.get(message.id) || message);
+    }
+
+    if (char.stickerVisionEnabled && !useVisionDescriptions && !input.stripImages) {
+        const urls = [...new Set(historyMsgsForPrompt.filter(message => message.type === 'emoji').map(message => message.content))];
+        const prepared = new Map(await Promise.all(urls.map(async url => [url, await prepareStickerVisionImage(url)] as const)));
+        historyMsgsForPrompt = historyMsgsForPrompt.map(message => message.type === 'emoji'
+            ? { ...message, metadata: { ...message.metadata, requestStickerImage: prepared.get(message.content) ?? null } }
+            : message);
     }
 
     historyMsgsForPrompt = await materializeAudioDescriptions(historyMsgsForPrompt, loadAudioApiConfig());

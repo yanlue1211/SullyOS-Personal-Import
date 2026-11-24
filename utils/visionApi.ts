@@ -1,3 +1,4 @@
+import { prepareStickerVisionImage } from './stickerVisionImage';
 import {readRealMedia} from '../features/experience/format';
 import { getShareCardImageUrls } from './shareCardImages';
 import type { ApiPreset, Message, VisionApiConfig } from '../types';
@@ -182,8 +183,13 @@ export async function materializeVisionDescriptions(
       prepared.push(message);
       continue;
     }
-    const description = descriptionByImage.get(imageUrl)
-      || await describeImageWithVisionApi(imageUrl, config);
+    const cachedImage = descriptionByImage.get(imageUrl);
+    const requestUrl = message.type === 'emoji' && !cachedImage ? await prepareStickerVisionImage(imageUrl) : imageUrl;
+    if (!requestUrl) {
+      prepared.push(message);
+      continue;
+    }
+    const description = cachedImage || await describeImageWithVisionApi(requestUrl, config);
     descriptionByImage.set(imageUrl, description);
 
     const metadata = {
