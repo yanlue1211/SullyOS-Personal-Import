@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkle, X, CaretRight } from '@phosphor-icons/react';
-import ChatAnimalIcon from '../../../components/chat/ChatAnimalIcon';
 import type { InnerVoice } from './protocol';
 import './innerVoiceAppearance.css';
 
-export const INNER_VOICE_THEMES = { default: '默认', lamb: '绿色小羊', puppy: '蓝色小狗', fox: '黄色狐狸' } as const;
+const motifs = {
+  cat: { icons: ['🐱', '🍆', '🐈‍⬛', '🪻'], labels: ['猫咪碎念', '猫尾巴藏的话', '猫爪一刻'] },
+  bear: { icons: ['🐻', '🌻', '🍓', '🌻'], labels: ['向阳小记', '熊抱里藏的话', '现在的小熊'] },
+  lamb: { icons: ['🐑', '🍏', '🌙', '🍕'], labels: ['青苹果碎念', '月亮背面', '草地这一刻'] },
+  fox: { icons: ['🦊', '✨', '⭐', '💫'], labels: ['拾星小记', '狐狸藏起来的星星', '星光正好'] },
+  puppy: { icons: ['🐶', '🐚', '🌊', '🫧'], labels: ['海螺悄悄话', '潮水底下', '海边此刻'] },
+  wolf: { icons: ['🐺', '🌙', '🌘', '🌕'], labels: ['月下独白', '月影深处', '银夜此刻'] },
+} as const;
+export const INNER_VOICE_THEMES = {
+  default: '默认', cat: '紫色小猫', bear: '红色小熊', lamb: '绿色小羊',
+  fox: '金色狐狸', puppy: '蓝色小狗', wolf: '银白小狼',
+} as const;
 export type InnerVoiceTheme = keyof typeof INNER_VOICE_THEMES;
 
 export function InnerVoiceCard({ value, theme = 'default', onClose }: {
@@ -13,14 +23,25 @@ export function InnerVoiceCard({ value, theme = 'default', onClose }: {
   theme?: InnerVoiceTheme;
   onClose?: () => void;
 }) {
-  return <section className="inner-voice-card" data-theme={theme}>
+  const animal = theme !== 'default' && Object.hasOwn(motifs, theme) ? motifs[theme] : undefined;
+  const sections = [
+    { key: 'thoughts', label: animal?.labels[0] ?? '心里', text: value.thoughts, icon: animal?.icons[1] },
+    { key: 'undercurrent', label: animal?.labels[1] ?? '暗流', text: value.undercurrent, icon: animal?.icons[2] },
+  ];
+  const state = { key: 'state', label: animal?.labels[2] ?? '此刻', text: value.state, icon: undefined };
+  const entries = animal ? [...sections, state] : [state, ...sections];
+
+  return <section className="inner-voice-card" data-theme={animal ? theme : 'default'}>
     <header className="inner-voice-card-heading">
-      {theme !== 'default' && Object.hasOwn(INNER_VOICE_THEMES, theme) && <span className="inner-voice-card-icon"><ChatAnimalIcon animal={theme}/></span>}
-      <span>此刻心声</span>
+      {animal && <span aria-hidden="true">{animal.icons[0]}</span>}
+      <span>{animal ? '心声' : '此刻心声'}</span>
+      {animal && <span className="inner-voice-card-motif" aria-hidden="true">{animal.icons[3]}</span>}
       {onClose && <button type="button" aria-label="关闭心声" onClick={onClose}><X size={18}/></button>}
     </header>
-    {[['此刻', value.state], ['心里', value.thoughts], ...(value.undercurrent ? [['暗流', value.undercurrent]] : [])].map(([label, text]) =>
-      <div className="inner-voice-card-entry" key={label}><h4>{label}</h4><p>{text || '—'}</p></div>
+    {entries.filter(entry => entry.key !== 'undercurrent' || entry.text?.trim()).map(({ key, label, text, icon }) =>
+      <div className="inner-voice-card-entry" data-entry={key} key={key}>
+        <h4>{icon && <span aria-hidden="true">{icon} </span>}{label}</h4><p>{text || '—'}</p>
+      </div>
     )}
   </section>;
 }

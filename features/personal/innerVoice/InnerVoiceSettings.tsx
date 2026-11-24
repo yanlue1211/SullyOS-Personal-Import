@@ -27,7 +27,7 @@ export default function InnerVoiceSettings({ character, onSave, onClose }: {
           {Object.entries(INNER_VOICE_THEMES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </label>
-      <InnerVoiceCard theme={value.innerVoiceTheme} value={{ state: '听见门口有动静。', thoughts: '热茶还温着，等会儿给你倒一杯。', undercurrent: '' }}/>
+      <InnerVoiceCard theme={value.innerVoiceTheme} value={{ state: '听见门口有动静。', thoughts: '热茶还温着，等会儿给你倒一杯。', undercurrent: '其实，刚才已经往门口看了好几眼。' }}/>
       {switches.map(([key, label, description]) => <label key={key} className="flex items-start justify-between gap-4">
         <span><span className="block text-sm font-bold text-slate-700">{label}</span><span className="mt-1 block text-xs leading-5 text-slate-400">{description}</span></span>
         <input type="checkbox" className="mt-1 h-5 w-5 accent-emerald-500" checked={value[key] !== false} onChange={event => setValue(previous => ({...previous, [key]: event.target.checked}))} />
