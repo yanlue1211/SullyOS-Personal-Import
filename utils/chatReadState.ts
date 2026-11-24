@@ -23,6 +23,18 @@ export function privateReadWindowMinutes(value: unknown): number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 60 ? value : 3;
 }
 
+export function projectPrivateHistory(history: Message[]): Message[] {
+    const hidden = new Set(history.filter(isUnreadRecall).map(message => message.id));
+    if (!hidden.size) return history;
+    return history.map(message => {
+        if (hidden.has(message.id)) {
+            return { ...message, type: 'text', content: '', replyTo: undefined,
+                metadata: { chatRecall: message.metadata.chatRecall } };
+        }
+        return message.replyTo && hidden.has(message.replyTo.id) ? { ...message, replyTo: undefined } : message;
+    });
+}
+
 export const CHAT_RECALL_GUIDE = `\n【消息撤回】
 撤回记录会说明你有没有看过原文。看过的内容你仍然知道，没看过的内容不要猜。按当时的情况自然提及或略过。
 你可以撤回自己的消息。另起一行写 [[撤回:上一条]]，撤回你在本轮刚发的上一条消息。要撤回此前唯一能确定的消息，另起一行写 [[撤回原文:"那条消息的完整原文"]]。撤回后可以继续正常聊天。`;

@@ -1,3 +1,6 @@
+import { ActiveMsgStore } from '../utils/activeMsgStore';
+import { isAmsg2WorkerActive } from '../utils/amsgGlobalGate';
+import { stampStateUpdatedAt } from '../utils/amsgStateClock';
 import { MemoryCorrectionTrace, useMemoryCorrectionTraces } from '../components/chat/MemoryCorrectionTrace';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
@@ -3172,7 +3175,27 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // --- Message Management ---
     const handleRecallMessage = async () => {
         if (!char || !selectedMessage || selectedMessage.role !== 'user') return;
-        if (!await DB.recallPrivateMessage(selectedMessage.id, char.id, 'user')) return;
+        try {
+            const current = await DB.getMessageById(selectedMessage.id);
+            if (!current || current.metadata?.chatRecall) return;
+            const config = await ActiveMsgStore.getGlobalConfig();
+            let revision: number | undefined;
+            const usesCloudChat = char.activeMsg2Config?.enabled || char.activeMsg2Config?.tasks?.length
+                || char.awayMessage?.enabled || config.instantChatEnabled;
+            if (!current.metadata?.privateReadAt && usesCloudChat && isAmsg2WorkerActive(config)) {
+                const worker = await ActiveMsgClient.probeWorkerVersion({ timeoutMs: 4000 });
+                if (worker.state !== 'current' && worker.state !== 'ahead') {
+                    addToast('请先连接并更新主动消息 Worker，再撤回未读消息。', 'info');
+                    return;
+                }
+                revision = stampStateUpdatedAt();
+                await ActiveMsgClient.fencePrivateRecall(char, revision);
+            }
+            if (!await DB.recallPrivateMessage(selectedMessage.id, char.id, 'user', revision)) return;
+        } catch {
+            addToast('撤回暂未完成，请稍后再试。', 'error');
+            return;
+        }
         setModalType('none');
         setSelectedMessage(null);
         await reloadMessages(visibleCountRef.current);

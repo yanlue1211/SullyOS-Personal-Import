@@ -1,3 +1,4 @@
+import { AMSG_RECALL_FENCE_KEY, isRecallFenceCurrent } from '../../../utils/amsgRecallFence';
 import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
 import { buildLifeStatusContext, LIFE_STATUS_KEY, newestLifeStatus, takeLifeStatus, type CharacterLifeStatus } from '../../../utils/characterLifeStatus';
 import { buildRescueReport, handleRescueRequest, isRescueActive, matchRescueRoute, observeRescueQuietly, type RescueDeps } from './rescue';
@@ -2230,6 +2231,11 @@ export const amsgHooks = {
     // 即时任务只读自己的输入；定时任务优先最新共享快照，首次离线自排以绑定模板兜底。
     const pack = instant ? boundPack ?? sharedPack : sharedPack ?? boundPack;
     if (!pack) throw fail(`fire_pack 解析失败：${describeFirePackVersion(boundJson || sharedJson)}`);
+    const recallFence = charRows.find(row => row.key === AMSG_RECALL_FENCE_KEY)?.value;
+    if (!isRecallFenceCurrent(recallFence, instant ? pack.instantRecallRevision : pack.recallRevision)) {
+      if (instant) throw fail('这一轮私聊上下文已过期，请重新生成');
+      return { defer: { afterMs: REPLY_IN_FLIGHT_DEFER_MS } } as const;
+    }
     if (instant && boundPack && (!packRow || sharedPack) && ctx.writeState && !charRows.some(row => row.key === stoppedReplyKey(ctx.task.uuid || ''))) {
       const inputStamp = typeof input?.firePackUpdatedAt === 'number' ? input.firePackUpdatedAt : boundPack.builtAt;
       if (!sharedPack || sharedPack.builtAt <= boundPack.builtAt) {

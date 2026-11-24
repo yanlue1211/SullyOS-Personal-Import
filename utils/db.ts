@@ -1418,10 +1418,10 @@ export const DB = {
     });
   },
 
-  recallPrivateMessage: async (id: number, charId: string, role: 'user' | 'assistant'): Promise<boolean> => {
+  recallPrivateMessage: async (id: number, charId: string, role: 'user' | 'assistant', revision?: number): Promise<boolean> => {
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_MESSAGES, 'readwrite');
+      const tx = db.transaction(revision ? [STORE_MESSAGES, STORE_CHARACTERS] : STORE_MESSAGES, 'readwrite');
       const store = tx.objectStore(STORE_MESSAGES);
       const request = store.get(id);
       let applied = false;
@@ -1439,6 +1439,15 @@ export const DB = {
           },
         };
         store.put(row);
+        if (revision) {
+          const characters = tx.objectStore(STORE_CHARACTERS);
+          const character = characters.get(charId);
+          character.onsuccess = () => {
+            const profile = character.result as CharacterProfile | undefined;
+            if (!profile) { tx.abort(); return; }
+            characters.put({ ...profile, privateRecallRevision: Math.max(profile.privateRecallRevision ?? 0, revision) });
+          };
+        }
         applied = true;
       };
     });

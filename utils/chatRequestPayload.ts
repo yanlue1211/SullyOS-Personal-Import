@@ -1,3 +1,5 @@
+import { projectPrivateHistory } from './chatReadState';
+import { prepareStickerVisionImage } from './stickerVisionImage';
 import { buildLifeStatusContext, newestLifeStatus } from './characterLifeStatus';
 import { amsgRecallInputKey, type AmsgPreparedRecall } from './amsgPreparedRecall';
 import { buildSongArchiveKeywordBlock } from '../features/personal/songArchive/keywords';
@@ -273,10 +275,11 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     );
     // 正文、召回、世界书扫描和识图共用可见范围；UI 近窗可能仍缓存着范围外旧消息。
     const contextHighWaterMark = input.contextHighWaterMark ?? getMemoryPalaceHighWaterMarkForContext(char.id);
-    const selectedHistory = orderPetCloudBackfill(selectCharacterContextMessages(historyMsgs, char, contextHighWaterMark));
-    const visibleIds = new Set(selectedHistory.map(message => message.id));
+    const selectedHistory = orderPetCloudBackfill(projectPrivateHistory(selectCharacterContextMessages(historyMsgs, char, contextHighWaterMark)));
+    const visibleHistory = new Map(selectedHistory.map(message => [message.id, message]));
     const rawRecentMsgsHint = input.recentMsgsHint && !isChatConversationEntry(input.recallEntryPoint)
-        ? input.recentMsgsHint.filter(message => visibleIds.has(message.id))
+        ? projectPrivateHistory(input.recentMsgsHint.filter(message => visibleHistory.has(message.id)).map(message =>
+            visibleHistory.get(message.id) ?? message))
         : selectedHistory;
     const useVisionDescriptions = input.visionApiConfig?.enabled === true;
     let historyMsgsForPrompt = selectedHistory;
@@ -296,6 +299,14 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const preparedById = new Map(prepared.map(message => [message.id, message]));
         historyMsgsForPrompt = selectedHistory.map(message => preparedById.get(message.id) || message);
         recentMsgsHint = rawRecentMsgsHint.map(message => preparedById.get(message.id) || message);
+    }
+
+    if (char.stickerVisionEnabled && !useVisionDescriptions && !input.stripImages) {
+        const urls = [...new Set(historyMsgsForPrompt.filter(message => message.type === 'emoji').map(message => message.content))];
+        const prepared = new Map(await Promise.all(urls.map(async url => [url, await prepareStickerVisionImage(url)] as const)));
+        historyMsgsForPrompt = historyMsgsForPrompt.map(message => message.type === 'emoji'
+            ? { ...message, metadata: { ...message.metadata, requestStickerImage: prepared.get(message.content) ?? null } }
+            : message);
     }
 
     historyMsgsForPrompt = await materializeAudioDescriptions(historyMsgsForPrompt, loadAudioApiConfig());

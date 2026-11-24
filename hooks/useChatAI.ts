@@ -780,6 +780,7 @@ export const useChatAI = ({
             // 0.9 历史消息加载：最大范围与记忆宫殿水位线彻底解耦。
             // adaptive 从 HWM 之后开始；manual 忽略 HWM 读取最近 N 条完整原文；
             // 用户断点只可在最大范围内继续收窄，越界后自动失效。
+            const instantRecallRevision = (await replyStep(() => DB.getCharacter(char.id)))?.privateRecallRevision;
             const contextRange = char.id
                 ? await replyStep(async () => stageT('dbHistory', loadCharacterContextRange(char).catch(e => {
                     console.error('Failed to load context range from DB, using React state:', e);
@@ -1336,6 +1337,7 @@ export const useChatAI = ({
                         : fullMessages) as Array<{ role: string; content: unknown }>,
                     timelyInsertAt: payload.volatileTailIndex,
                     preparedRecall: payload.amsgPreparedRecall,
+                    instantRecallRevision,
                     // 凭据用本地这一轮的那份：换成别的等于同一句话由不同模型来答，而用户看不出来。
                     // model / temperature 取 baseReqBody 的终值而不是 effectiveApi 的原始值：
                     // 上面那段已经按本地规则把 thinking 后缀（claude 系 -thinking）拼好、

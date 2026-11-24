@@ -1458,8 +1458,9 @@ ${voiceActingGuide()}`;
                          content=`${timeStr} [${m.role==='user'?'用户':'你'} 发送了表情包: ${stickerName}]${description?'\n[表情画面识别] '+description:''}`;
                          return {role:m.role,content};
                      }
-                     if (char.stickerVisionEnabled && m.content) {
-                         return {role:m.role,content:[{type:'text',text:`${timeStr} [${m.role==='user'?'用户':'你'} 发送了表情包: ${stickerName}]`},{type:'image_url',image_url:{url:m.content}}]};
+                     const stickerImage = m.metadata?.requestStickerImage === undefined ? m.content : m.metadata.requestStickerImage;
+                     if (char.stickerVisionEnabled && stickerImage) {
+                         return {role:m.role,content:[{type:'text',text:`${timeStr} [${m.role==='user'?'用户':'你'} 发送了表情包: ${stickerName}]`},{type:'image_url',image_url:{url:stickerImage}}]};
                      }
                      content = `${timeStr} [${m.role === 'user' ? '用户' : '你'} 发送了表情包: ${stickerName}]`;
                 }
