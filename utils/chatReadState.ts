@@ -42,7 +42,7 @@ export const CHAT_RECALL_GUIDE = `\n【消息撤回】
 export function privatePendingMessages(history: Message[]): Message[] {
     const boundary = history.findLastIndex(message => message.role === 'assistant' &&
         isPrivateDialogue(message) && !message.metadata?.chatRecall &&
-        (message.metadata?.privateReply || (!message.metadata?.activeMsg2 && !message.metadata?.source)));
+        (message.metadata?.privateReply ?? (!message.metadata?.activeMsg2 && !message.metadata?.source && !message.metadata?.awayMessage)));
     return history.slice(boundary + 1).filter(message => message.role === 'user' && isPrivateDialogue(message) &&
         !message.metadata?.privateRepliedAt && !message.metadata?.chatRecall);
 }

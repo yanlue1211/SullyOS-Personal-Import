@@ -3,7 +3,7 @@ import { consumePhotoChoices } from './photoChoice';
 import { resolveEmojiForSend } from './emojiNameResolver';
 import { parseIncomingCallInvite, ringAfterReply } from '../features/personal/calls/incoming';
 import { consumeWorkroomActions } from '../features/workroom/bridge';
-import { isPrivateDialogue, privatePendingMessages } from './chatReadState';
+import { isPrivateDialogue, isUnreadRecall, privatePendingMessages } from './chatReadState';
 import { hasMalformedResponseStatus,extractResponseStatus,proactiveResponseText,isProactiveStatusDelivery,statusScheduleActions,isScheduleOnlyResponse } from '../features/personal/responseStatus/protocol';
 import { consumeCommerceAction } from './personalCommerce';
 import { hasCommerceBrowse, resolveCommerceBrowse } from './commerceBrowse';
@@ -661,6 +661,7 @@ export async function applyAssistantPostProcessing(
     // 统一落库入口：ctx.messageTimestamp（若有）盖到每条消息上，保证同一轮拆出的
     // 正文 / 表情 / 卡片 / 系统提示时间戳一致；没传则维持 DB.saveMessage 默认（写库当刻）。
     // 全函数落库一律走这里，别直接调 DB.saveMessage——漏一处就会出现气泡时间戳互相打架。
+    const isDirectPrivateReply = responseStatusAllowed && !mcdInheritMeta?.awayMessage;
     const markRead = (replied: boolean) => DB.markPrivateMessagesRead(
         char.id,
         privatePendingMessages(contextMsgs).map(message => message.id),
@@ -670,8 +671,8 @@ export async function applyAssistantPostProcessing(
     let pendingInnerVoice: InnerVoice | undefined;
     let lastAssistantMessageId: number | undefined;
     const persistMessage: typeof DB.saveMessage = async (msg) => {
-        if (msg.role === 'assistant' && !ctx.isProactive && isPrivateDialogue(msg)) {
-            msg = { ...msg, metadata: { ...msg.metadata, privateReply: true } };
+        if (msg.role === 'assistant' && responseStatusAllowed && isPrivateDialogue(msg)) {
+            msg = { ...msg, metadata: { ...msg.metadata, privateReply: isDirectPrivateReply } };
         }
         const id = await (ctx.replyRun?.saveMessage ?? DB.saveMessage)(messageTimestamp != null ? { ...msg, timestamp: messageTimestamp } : msg);
         if (msg.role === 'assistant') lastAssistantMessageId = id;
@@ -969,7 +970,7 @@ export async function applyAssistantPostProcessing(
             pushCand(raw.match(/<原文>([\s\S]*?)<\/原文>/)?.[1]);
             pushCand(raw.match(/<译文>([\s\S]*?)<\/译文>/)?.[1]);
             pushCand(raw.replace(/<\/?翻译>|<\/?原文>|<\/?译文>/g, '').replace(/%%BILINGUAL%%/gi, ''));
-            const users = contextMsgs.filter((m: Message) => m.role === 'user' && typeof m.content === 'string' && !!m.content.trim());
+            const users = contextMsgs.filter((m: Message) => m.role === 'user' && !isUnreadRecall(m) && typeof m.content === 'string' && !!m.content.trim());
             const reversedUsers = users.slice().reverse();
             let targetMsg: Message | undefined;
             for (const q of candidates) {
@@ -2503,7 +2504,7 @@ export async function applyAssistantPostProcessing(
     }
     if (lastAssistantMessageId != null && !ctx.isProactive) {
         const last = await replyStep(() => DB.getMessageById(lastAssistantMessageId!));
-        if (last && isPrivateDialogue(last)) await replyStep(() => markRead(true));
+        if (last && isPrivateDialogue(last)) await replyStep(() => markRead(isDirectPrivateReply));
     }
     const incomingCallMode = initialCallInvite.mode ?? finalCallInvite.mode;
     if (incomingCallMode && lastAssistantMessageId != null) {

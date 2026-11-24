@@ -1,3 +1,4 @@
+import { privatePendingMessages } from '../utils/chatReadState';
 import { watchPendingPrivateRecalls } from '../utils/privateRecallRecovery';
 import { LIFE_STATUS_EVENT, parseLifeStatus } from '../utils/characterLifeStatus';
 import type { BackupZipReader } from '../utils/backupZipReader';
@@ -2745,7 +2746,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
               let lastProactiveAssistantId: number | undefined;
               const saveProactiveMessage: typeof DB.saveMessage = async msg => {
-                  const id = await DB.saveMessage(msg);
+                  const id = await DB.saveMessage(msg.role === 'assistant'
+                      ? { ...msg, metadata: { ...msg.metadata, privateReply: false } } : msg);
                   if (msg.role === 'assistant') lastProactiveAssistantId = id;
                   return id;
               };
@@ -2934,6 +2936,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
 
               if (offset > 0) {
+                  await DB.markPrivateMessagesRead(charId, privatePendingMessages(allMsgs).map(message => message.id), now.getTime())
+                      .catch(error => console.warn('[私聊已读] 主动消息回执暂未保存', error));
                   ProactiveChat.report?.(charId, 'ok');
                   const previewSource = savedPreviewChunks.join(' ').trim();
                   const preview = previewSource.replace(/\s+/g, ' ').trim().slice(0, 120)

@@ -1602,7 +1602,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         const lastTurn = recent.findLast(message => message.role === 'assistant' &&
             (message.metadata?.responseStatus || (isPrivateDialogue(message) && !message.metadata?.chatRecall)));
         if (lastTurn && isPrivateDialogue(lastTurn) && !lastTurn.metadata?.responseStatus &&
-            (lastTurn.metadata?.privateReply || !lastTurn.metadata?.activeMsg2) &&
+            (lastTurn.metadata?.privateReply ?? (!lastTurn.metadata?.activeMsg2 && !lastTurn.metadata?.awayMessage)) &&
             Date.now() - lastTurn.timestamp < privateReadWindowMinutes(char.privateReadWindowMinutes) * 60_000 && isPrivateDialogue(msgPayload)) {
             msgPayload.metadata = { ...msgPayload.metadata, privateReadAt: Date.now() };
         }
