@@ -1,3 +1,6 @@
+import { registerScheduledMcpCheck, resolveScheduledSampling } from './amsgScheduledThinking';
+import { filterMcpServersForChar } from './mcpFireCore';
+import { buildScheduledNoticeLine } from './amsg2TaskContext';
 import { buildEmotionEvalPrompt } from './emotionEvalPrompt';
 import { isEmotionEvalSkipped } from './devDebug';
 import { getLatestAwayInPersonActivity } from './awayPresenceAnchor';
@@ -13,7 +16,7 @@ import {receivedCloudOccurrences} from './amsgFirePack';
 import { usesHumanStyle, usesInnerVoice, INNER_VOICE_FORMAT_REMINDER, CHAT_EXPRESSION_TAIL_REMINDER, IM_FRAGMENTED_CHAT_TAIL } from './chatPromptPreferences';
 import { buildChatOutputStylePrompt, readChatTranslationConfig } from './chatOutputStylePrompt';
 import { buildReproductionTask, DIAGNOSTIC_NAMESPACE, diagnosticRunId, type DiagnosticEvent } from './amsgReproduction';
-import { dialogueMaxTokens, normalizeDialogueMaxTokens, resolveScheduledMessageApi } from './characterApi';
+import { resolveScheduledMessageApi } from './characterApi';
 import { isAnthropicEndpoint, isGeminiEndpoint } from './llmEndpoint';
 import { ackStoppedReplyReceipts, stoppedReplyStateEntries } from './amsgStoppedReplyClient';
 import { loadCharacterContextMessages } from './chatContextRange';
@@ -154,7 +157,7 @@ import { DB } from './db';
 import { copyWorkerBundleToClipboard } from './workerDeploy';
 import { collectMcpFireServers, getMcpUseNativeTools } from './mcpClient';
 import { safeResponseJson } from './safeApi';
-import { ActiveMsgStore } from './activeMsgStore';
+import { ActiveMsgStore, EXPIRED_NOTICES_TTL_MS } from './activeMsgStore';
 import { KeepAlive } from './keepAlive';
 import {
   bytesToB64u,
@@ -638,10 +641,8 @@ const resolveApiConfig = (char: CharacterProfile, _config: ActiveMsg2CharacterCo
   return source;
 };
 
-const resolveScheduledSampling = (api: APIConfig, config: ActiveMsg2CharacterConfig) => ({
-  temperature: api.temperature ?? 0.85,
-  maxTokens: normalizeDialogueMaxTokens(config.maxTokens) ?? dialogueMaxTokens(api),
-});
+registerScheduledMcpCheck(charId => filterMcpServersForChar(collectMcpFireServers(), charId)
+  .some(server => (server.tools?.length ?? 0) > 0));
 
 /** 存量内联任务的凭据补丁，与新排程一样取聊天主 API。 */
 const resolveTaskCredentialUpdates = (
@@ -650,11 +651,12 @@ const resolveTaskCredentialUpdates = (
   apiConfig: APIConfig,
 ): Record<string, unknown> => {
   const active = resolveApiConfig(char, config, apiConfig);
+  const { model, ...sampling } = resolveScheduledSampling(char, active, config);
   return {
     apiUrl: normalizeChatApiUrl(active.baseUrl, active.apiType),
     apiKey: active.apiKey,
-    primaryModel: active.model,
-    ...resolveScheduledSampling(active, config),
+    primaryModel: model,
+    ...sampling,
   };
 };
 
@@ -1023,6 +1025,13 @@ export const buildFirePack = async (
     usesInnerVoice(char) ? INNER_VOICE_FORMAT_REMINDER : '',
   ].join('\n');
 
+  const pendingNotices = templateStub ? [] : await ActiveMsgStore.getExpiredNotices(char.id).catch(() => []);
+  const scheduledNotices = pendingNotices.filter(notice => !notice.notifiedAt)
+    .slice(0, 10).map(notice => ({
+      id: notice.id,
+      expiresAt: notice.createdAt + EXPIRED_NOTICES_TTL_MS,
+      text: buildScheduledNoticeLine(notice, charTz, userProfile.name || '对方'),
+    }));
   const lastScene = getLatestAwayInPersonActivity(activityMessages);
   const sceneSource = lastScene?.metadata?.source;
   const recentAwayScene = lastScene && (sceneSource === 'date' || sceneSource === 'call' || sceneSource === 'call-end-popup')
@@ -1037,6 +1046,7 @@ export const buildFirePack = async (
     thinkingChainEnabled: outputStyle.thinkingActive,
     ...(!templateStub && !isEmotionEvalSkipped() && buildScheduledEmotionCredRow(char) ? { scheduledEmotionPrompt: buildEmotionEvalPrompt(char, userProfile, '', [], false) } : {}),
     ...(recentAwayScene ? { recentAwayScene } : {}),
+    ...(scheduledNotices.length ? { scheduledNotices } : {}),
     lastUserMessageAt,
     lastCharMessageAt,
     lifeStatus: (await DB.getCharacter(char.id))?.lifeStatus,
@@ -3014,6 +3024,7 @@ export const ActiveMsgClient = {
       payload.userMessage = userMessage;
     } else {
       const activeApi = resolveApiConfig(char, config, apiConfig);
+      const { model, ...sampling } = resolveScheduledSampling(char, activeApi, config);
       await requireAnthropicWorker([normalizeChatApiUrl(activeApi.baseUrl, activeApi.apiType)]);
       // 「本次任务」指令随任务 metadata 走，worker 到点拿它填 fire_pack 的指令槽。
       payload.metadata.amsgTaskInstruction = task.away
@@ -3035,9 +3046,9 @@ export const ActiveMsgClient = {
       } else {
         payload.apiUrl = normalizeChatApiUrl(activeApi.baseUrl, activeApi.apiType);
         payload.apiKey = activeApi.apiKey;
-        payload.primaryModel = activeApi.model;
+        payload.primaryModel = model;
       }
-      Object.assign(payload, resolveScheduledSampling(activeApi, config));
+      Object.assign(payload, sampling);
     }
 
     // ── 先传云端状态，成功了再建任务 ──
@@ -4219,7 +4230,7 @@ export const ActiveMsgClient = {
     for (const uuid of aiTaskUuids) {
       const refs = remoteByUuid.get(uuid)?.credRefs;
       const updates = refs?.chat
-        ? { credRefs: { ...refs, chat: credRow.credId, ...(emotionRow ? { emotion: emotionRow.credId } : {}) }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens }
+        ? { credRefs: { ...refs, chat: credRow.credId, ...(emotionRow ? { emotion: emotionRow.credId } : {}) }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens, llmExtraBody: inlineUpdates.llmExtraBody }
         : inlineUpdates;
       const result = await this.updatePendingTasksRemote([uuid], updates);
       updated += result.updated;

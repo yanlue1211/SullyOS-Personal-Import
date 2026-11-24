@@ -2452,6 +2452,31 @@ describe('self_log — 角色自述回写', () => {
     return { prompt, decision, scratch };
   };
 
+  it('失败回执在投递失败时保留，入箱后同一份快照不再提醒', async () => {
+    const pack = JSON.parse(slottedFirePack());
+    pack.scheduledNotices = [{ id: 'missed-once', text: 'TEST_MISSED_NOTICE', expiresAt: Date.parse('2026-07-26T00:00:00Z') }];
+    const store = makeStore(JSON.stringify(pack));
+    const first = await runFire(store, {
+      sendAt: '2026-07-25T12:00:00.000Z', llmOutput: '第一条', skipAfterSend: true,
+    });
+    expect(first.prompt).toContain('TEST_MISSED_NOTICE');
+    await amsgFireSettled({
+      status: 'failed', sentCount: 0, scratch: first.scratch, writeState: store.writeState,
+    });
+    const retry = await runFire(store, {
+      sendAt: '2026-07-25T12:01:00.000Z', llmOutput: '第二条', skipAfterSend: true,
+    });
+    expect(retry.prompt).toContain('TEST_MISSED_NOTICE');
+    expect(retry.decision.pushPayloads[0].metadata.amsgScheduledNoticeIds).toEqual(['missed-once']);
+    await amsgFireSettled({
+      status: 'failed', outboxed: true, sentCount: 0, scratch: retry.scratch, writeState: store.writeState,
+    });
+    const next = await runFire(store, {
+      sendAt: '2026-07-25T12:02:00.000Z', llmOutput: '第三条',
+    });
+    expect(next.prompt).not.toContain('TEST_MISSED_NOTICE');
+  });
+
   it('第二次触发能看见第一次发了什么（核心回归守卫）', async () => {
     const store = makeStore(slottedFirePack());
 

@@ -439,7 +439,20 @@ interface SessionCtx {
 }
 
 /** 一次 fire 的跨轮状态：工具执行上下文 + 旁白累积。挂在 ctx.scratch.fire 上。 */
+const SCHEDULED_NOTICES_SEEN_KEY = 'scheduled_notices_seen';
+
+function readSeenScheduledNotices(value?: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(value ?? '[]');
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string').slice(-100) : [];
+  } catch {
+    return [];
+  }
+}
+
 interface FireStash {
+  scheduledNoticeIds?: string[];
+  seenScheduledNoticeIds?: string[];
   /** 用户的执行许可，与是否声明原生 tools 分开。 */
   selfScheduleAllowed?: boolean;
   thinkingChainEnabled?: boolean;
@@ -1219,6 +1232,11 @@ export const amsgFireSettled = async (
 
   // 这一轮往云端回写的条目攒在一起，收尾一次写完。
   const stateWrites: Array<{ key: string; value: string | null }> = [];
+  if (!cancelled && delivered && stash.scheduledNoticeIds?.length) {
+    const seen = new Set([...(stash.seenScheduledNoticeIds ?? []), ...stash.scheduledNoticeIds]);
+    stateWrites.push({ key: SCHEDULED_NOTICES_SEEN_KEY, value: JSON.stringify([...seen].slice(-100)) });
+  }
+
 
   // 云端必须自行结束本场见面：手机关机时不会有人替它清空锁。只在正文已推送或
   // 已可靠写入 outbox 后生效，模型决定不说/失败不生效；重读限制行防旧预约关闭新见面。
@@ -2956,7 +2974,22 @@ export const amsgHooks = {
       && (recentScene.source === 'date' || recentScene.source === 'call' || recentScene.source === 'call-end-popup')
       ? describeRecentAwayScene({ ...recentScene, userName: pack.targetName || '对方', now: ctx.now.getTime() })
       : '';
-    const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote].filter(Boolean).join('\n');
+    const seenNoticeIds = readSeenScheduledNotices(charRows.find(row => row.key === SCHEDULED_NOTICES_SEEN_KEY)?.value);
+    const knownNotices = new Set(seenNoticeIds);
+    const notices = Array.isArray(pack.scheduledNotices) ? pack.scheduledNotices.slice(-10).filter(notice => {
+      if (!notice || typeof notice.id !== 'string' || typeof notice.text !== 'string'
+        || !Number.isFinite(notice.expiresAt) || notice.expiresAt <= ctx.now.getTime() || knownNotices.has(notice.id)) return false;
+      knownNotices.add(notice.id);
+      return true;
+    }) : [];
+    stash.scheduledNoticeIds = notices.map(notice => notice.id);
+    stash.seenScheduledNoticeIds = seenNoticeIds;
+    const noticesNote = notices.length ? [
+      '【排程回执 · 仅角色可见】',
+      ...notices.map(notice => notice.text),
+      '这些是已经失败或取消过的记录。无需告诉用户后台细节，已取消的安排不得继续执行。只有仍合适的话题才自然接上。',
+    ].join('\n') : '';
+    const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote, noticesNote].filter(Boolean).join('\n');
     const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskInstruction, {
       maxUnansweredSends,
       selfLog,
@@ -3405,6 +3438,10 @@ export const amsgHooks = {
         if (outcome?.raw) {
           payloads = attachMetaAt(payloads, payloads.length - 1, { amsgEmotionUpdate: outcome.raw });
         }
+      }
+
+      if (payloads.length > 0 && stash.scheduledNoticeIds?.length) {
+        payloads = attachMetaAt(payloads, 0, { amsgScheduledNoticeIds: stash.scheduledNoticeIds });
       }
 
       // 发之前按真实字节预算过一遍：装不下的大块数据旁路存起来，push 只留引用键。

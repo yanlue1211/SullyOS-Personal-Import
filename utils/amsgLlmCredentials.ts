@@ -1,3 +1,4 @@
+import { resolveScheduledSampling } from './amsgScheduledThinking';
 import { isEmotionFeatureOn } from './scheduleFeature';
 import { resolveScheduledMessageApi } from './characterApi';
 import { isAnthropicEndpoint, isGeminiEndpoint, normalizeLlmBaseUrl, type LlmApiType } from './llmEndpoint';
@@ -112,11 +113,12 @@ export const toCredentialValue = (
 
 /** 定时主动消息优先使用独立 API，未设置则跟随角色默认对话 API。 */
 export const buildCharChatCredRow = (
-  char: Pick<CharacterProfile, 'id' | 'dialogueApi'>,
+  char: Pick<CharacterProfile, 'id' | 'dialogueApi' | 'showThinkingChain'>,
   config: ActiveMsg2CharacterConfig | undefined,
   apiConfig: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'>,
 ): LlmCredentialRow | null => {
-  const value = toCredentialValue(resolveScheduledMessageApi(apiConfig as APIConfig, char, config));
+  const api = resolveScheduledMessageApi(apiConfig as APIConfig, char, config);
+  const value = toCredentialValue({ ...api, model: resolveScheduledSampling(char, api, config).model });
   return value ? { credId: charCredId(char.id, 'chat'), value } : null;
 };
 

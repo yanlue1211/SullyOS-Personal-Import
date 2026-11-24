@@ -18667,7 +18667,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-24.3";
+var AMSG_BUNDLE_VERSION = "2026-11-24.4";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -23077,6 +23077,15 @@ installAnthropicFetch(false);
 var rescueDeps = (env) => ({
   sendPush: (subscription, payload) => buildWorkerConfig(env).webpush.sendNotification(subscription, payload)
 });
+var SCHEDULED_NOTICES_SEEN_KEY = "scheduled_notices_seen";
+function readSeenScheduledNotices(value) {
+  try {
+    const ids = JSON.parse(value ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string").slice(-100) : [];
+  } catch {
+    return [];
+  }
+}
 var getFireStash = (scratch) => scratch?.fire;
 var REPLY_IN_FLIGHT_DEFER_MS = 45e3;
 var AWAY_DUE_TOLERANCE_MS = 6e4;
@@ -23371,6 +23380,10 @@ var amsgFireSettled = async (info) => {
   const committed = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
   const delivered = committed || (info.sentCount ?? 0) > 0;
   const stateWrites = [];
+  if (!cancelled && delivered && stash.scheduledNoticeIds?.length) {
+    const seen = /* @__PURE__ */ new Set([...stash.seenScheduledNoticeIds ?? [], ...stash.scheduledNoticeIds]);
+    stateWrites.push({ key: SCHEDULED_NOTICES_SEEN_KEY, value: JSON.stringify([...seen].slice(-100)) });
+  }
   if (!stash.instant && delivered && stash.dateExitHadVisibleMessage && stash.dateExitEncounterId && stash.readState) {
     try {
       const currentRows = await stash.readState(amsgStateNamespace(stash.charId), { key: AMSG_LIMITS_KEY });
@@ -24547,7 +24560,21 @@ ${userHoliday}` });
     }
     const recentScene = pack.recentAwayScene;
     const sceneNote = away && recentScene && (lastUserMessageAt ?? 0) <= recentScene.timestamp && (recentScene.source === "date" || recentScene.source === "call" || recentScene.source === "call-end-popup") ? describeRecentAwayScene({ ...recentScene, userName: pack.targetName || "\u5BF9\u65B9", now: ctx.now.getTime() }) : "";
-    const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote].filter(Boolean).join("\n");
+    const seenNoticeIds = readSeenScheduledNotices(charRows.find((row) => row.key === SCHEDULED_NOTICES_SEEN_KEY)?.value);
+    const knownNotices = new Set(seenNoticeIds);
+    const notices = Array.isArray(pack.scheduledNotices) ? pack.scheduledNotices.slice(-10).filter((notice) => {
+      if (!notice || typeof notice.id !== "string" || typeof notice.text !== "string" || !Number.isFinite(notice.expiresAt) || notice.expiresAt <= ctx.now.getTime() || knownNotices.has(notice.id)) return false;
+      knownNotices.add(notice.id);
+      return true;
+    }) : [];
+    stash.scheduledNoticeIds = notices.map((notice) => notice.id);
+    stash.seenScheduledNoticeIds = seenNoticeIds;
+    const noticesNote = notices.length ? [
+      "\u3010\u6392\u7A0B\u56DE\u6267 \xB7 \u4EC5\u89D2\u8272\u53EF\u89C1\u3011",
+      ...notices.map((notice) => notice.text),
+      "\u8FD9\u4E9B\u662F\u5DF2\u7ECF\u5931\u8D25\u6216\u53D6\u6D88\u8FC7\u7684\u8BB0\u5F55\u3002\u65E0\u9700\u544A\u8BC9\u7528\u6237\u540E\u53F0\u7EC6\u8282\uFF0C\u5DF2\u53D6\u6D88\u7684\u5B89\u6392\u4E0D\u5F97\u7EE7\u7EED\u6267\u884C\u3002\u53EA\u6709\u4ECD\u5408\u9002\u7684\u8BDD\u9898\u624D\u81EA\u7136\u63A5\u4E0A\u3002"
+    ].join("\n") : "";
+    const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote, noticesNote].filter(Boolean).join("\n");
     const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskInstruction, {
       maxUnansweredSends,
       selfLog,
@@ -24880,6 +24907,9 @@ ${userHoliday}` });
         if (outcome?.raw) {
           payloads = attachMetaAt(payloads, payloads.length - 1, { amsgEmotionUpdate: outcome.raw });
         }
+      }
+      if (payloads.length > 0 && stash.scheduledNoticeIds?.length) {
+        payloads = attachMetaAt(payloads, 0, { amsgScheduledNoticeIds: stash.scheduledNoticeIds });
       }
       if (stash.charId) {
         const budgeted = [];

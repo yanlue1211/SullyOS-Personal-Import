@@ -3716,7 +3716,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               if(participant)markAmsgStateDirty({char:participant,userProfile,groups,realtimeConfig});
             }).catch(error=>console.warn('[Home3D] 共享经历快照刷新失败',error));
           }
-          if (JSON.stringify(before?.dialogueApi) !== JSON.stringify(target.dialogueApi)) {
+          if (JSON.stringify(before?.dialogueApi) !== JSON.stringify(target.dialogueApi)
+            || !!before?.showThinkingChain !== !!target.showThinkingChain) {
             // Fresh snapshot also distinguishes consecutive role-only changes during an upload.
             syncAmsgLlmCredentials({ ...apiConfig });
           }
