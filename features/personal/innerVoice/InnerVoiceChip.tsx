@@ -5,12 +5,12 @@ import type { InnerVoice } from './protocol';
 import './innerVoiceAppearance.css';
 
 const motifs = {
-  cat: { icons: ['🐱', '🍆', '🐈‍⬛', '🪻'], labels: ['猫咪碎念', '猫尾巴藏的话', '猫爪一刻'] },
-  bear: { icons: ['🐻', '🌻', '🍓', '🌻'], labels: ['向阳小记', '熊抱里藏的话', '现在的小熊'] },
-  lamb: { icons: ['🐑', '🍏', '🌙', '🍕'], labels: ['青苹果碎念', '月亮背面', '草地这一刻'] },
-  fox: { icons: ['🦊', '✨', '⭐', '💫'], labels: ['拾星小记', '狐狸藏起来的星星', '星光正好'] },
+  cat: { icons: ['🐱', '🍆', '🐈‍⬛', '🪻'], labels: ['窗边碎念', '帘后低语', '正在打盹'] },
+  bear: { icons: ['🐻', '🌻', '🍓', '🌻'], labels: ['自有节拍', '静处藏锋', '向阳而立'] },
+  lamb: { icons: ['🐑', '🍏', '🌙', '🍕'], labels: ['青枝轻响', '笑意深处', '草尖有风'] },
+  fox: { icons: ['🦊', '✨', '⭐', '💫'], labels: ['拾星小记', '灯火留温', '金幕微亮'] },
   puppy: { icons: ['🐶', '🐚', '🌊', '🫧'], labels: ['海螺悄悄话', '潮水底下', '海边此刻'] },
-  wolf: { icons: ['🐺', '🌙', '🌘', '🌕'], labels: ['月下独白', '月影深处', '银夜此刻'] },
+  wolf: { icons: ['🐺', '🌙', '🌘', '🌕'], labels: ['月下独白', '月影深处', '夜色正浓'] },
 } as const;
 export const INNER_VOICE_THEMES = {
   default: '默认', cat: '紫色小猫', bear: '红色小熊', lamb: '绿色小羊',
