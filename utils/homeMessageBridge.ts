@@ -24,7 +24,12 @@ export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterP
   request.onsuccess=()=>{
    const previous=request.result as CharacterProfile|undefined;
    if(typeof input==='string'&&(!previous||previous.homeContextBridgeVersion===3))return;
-   const character=typeof input==='string'?previous!:{...input,lifeStatus:newestLifeStatus(previous?.lifeStatus,input.lifeStatus)};
+   const recallRevision = Math.max(previous?.privateRecallRevision ?? 0,
+       typeof input === 'string' ? 0 : input.privateRecallRevision ?? 0);
+   const character = typeof input === 'string' ? previous! : {
+       ...input, lifeStatus: newestLifeStatus(previous?.lifeStatus, input.lifeStatus),
+       ...(recallRevision ? { privateRecallRevision: recallRevision } : {}),
+   };
    const oldRecords=homeRecords(previous?.home3D),inputRecords=preserveHomeSharedIdentity(oldRecords,homeRecords(character.home3D));
    if(!oldRecords.length&&!inputRecords.length){characters.put({...character,homeContextBridgeVersion:3});return;}
    const persist=(last:Message|undefined,hwm:number,legacy:Message[])=>{

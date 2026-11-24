@@ -74,6 +74,7 @@ interface ChatModalsProps {
     onTransfer: () => void;
     onImportEmoji: () => void;
     onSaveSettings: () => void;
+    onSetPrivateReadWindow?: (minutes: number) => void;
     onOpenHistoryCleanup?: () => void;
     onArchive: () => void;
     onCreatePrompt: () => void;
@@ -88,6 +89,7 @@ interface ChatModalsProps {
     onEditMessageStart: () => void;
     onConfirmEditMessage: () => void;
     onDeleteMessage: () => void;
+    onRecallMessage?: () => void;
     onCopyMessage: () => void;
     onToggleMessageFavorite?: () => void;
     messageFavorited?: boolean;
@@ -263,10 +265,10 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     selectedMessage, selectedEmoji, selectedCategory, activeCharacter, messages,
     allHistoryMessages = [],
     contextRangeSnapshot,
-    onTransfer, onImportEmoji, onSaveSettings,
+    onTransfer, onImportEmoji, onSaveSettings, onSetPrivateReadWindow,
     onOpenHistoryCleanup,
     onArchive, onCreatePrompt, onEditPrompt, onSavePrompt, onDeletePrompt,
-    onSetHistoryStart, onRestoreAdaptiveContext, onJumpToMessageInChat, onEnterSelectionMode, onReplyMessage, onEditMessageStart, onConfirmEditMessage, onDeleteMessage, onCopyMessage, onToggleMessageFavorite, messageFavorited, onDeleteEmoji, onDeleteCategory, onRenameCategory, onDownloadCategory,
+    onSetHistoryStart, onRestoreAdaptiveContext, onJumpToMessageInChat, onEnterSelectionMode, onReplyMessage, onEditMessageStart, onConfirmEditMessage, onDeleteMessage, onRecallMessage, onCopyMessage, onToggleMessageFavorite, messageFavorited, onDeleteEmoji, onDeleteCategory, onRenameCategory, onDownloadCategory,
     allCharacters = [], onSaveCategoryVisibility,
     translationEnabled, onToggleTranslation, translationExpanded, onToggleTranslationExpanded, translateSourceLang, translateTargetLang, onSetTranslateSourceLang, onSetTranslateLang,
     xhsEnabled, onToggleXhs,
@@ -401,6 +403,19 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                     <ChatSettingsSection title="输入与发送" summary="表情联想、回车与自动回复">
                         <ChatInputSettings value={settingsInputPreferences} onChange={setSettingsInputPreferences} />
                     </ChatSettingsSection>
+                    {onSetPrivateReadWindow && <ChatSettingsSection title="实时已读" summary="角色回复后的已读窗口">
+                        <label className="flex items-center justify-between gap-3 text-sm">
+                            窗口时长（分钟）
+                            <input type="number" min={0} max={60} step={1}
+                                className="w-20 rounded-xl border border-slate-200 px-2 py-1 text-right"
+                                defaultValue={activeCharacter.privateReadWindowMinutes ?? 3}
+                                onBlur={event => {
+                                    const minutes = event.currentTarget.valueAsNumber;
+                                    if (Number.isInteger(minutes) && minutes >= 0 && minutes <= 60) onSetPrivateReadWindow(minutes);
+                                    else event.currentTarget.value = String(activeCharacter.privateReadWindowMinutes ?? 3);
+                                }} />
+                        </label>
+                    </ChatSettingsSection>}
                     <ChatSettingsSection title="消息显示" summary="系统日志显示设置">
                         <div className="pt-2 border-t border-slate-100">
                             <div className="flex justify-between items-center cursor-pointer" onClick={() => setSettingsHideSysLogs(!settingsHideSysLogs)}>
@@ -1026,6 +1041,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                             {voiceFavorited ? '取消收藏语音' : '收藏语音'}
                         </button>
                     )}
+                    {onRecallMessage && <button onClick={onRecallMessage} className="w-full py-3 bg-slate-50 text-slate-700 font-medium rounded-2xl">撤回</button>}
                     <button onClick={onDeleteMessage} className="w-full py-3 bg-red-50 text-red-500 font-medium rounded-2xl active:bg-red-100 transition-colors flex items-center justify-center gap-2">
                         删除消息
                     </button>

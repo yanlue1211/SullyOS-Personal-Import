@@ -460,6 +460,8 @@ export interface AmsgFirePackChat {
 }
 
 export interface AmsgFirePack {
+  recallRevision?: number;
+  instantRecallRevision?: number;
   lifeStatus?: import('./characterLifeStatus').CharacterLifeStatus;
   petCloudCoveredIds?: string[];
   receivedCloudOccurrences?: string[];

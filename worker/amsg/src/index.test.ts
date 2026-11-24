@@ -1,3 +1,4 @@
+import { AMSG_RECALL_FENCE_KEY } from '../../../utils/amsgRecallFence';
 // worker/amsg/src/index.test.ts
 // onBeforeFire 的四道门 —— 这个功能最关键的决策路径，一个判断写错位就是「该拦的没拦」
 // 或者「全都不发」。门的顺序本身也是行为的一部分（注释里专门写过），一起钉住。
@@ -332,6 +333,25 @@ describe('onBeforeFire 四道门', () => {
 
   // 页面正在本地生成一轮回复时，这次触发推迟一会儿再来：不消费任务、不留跳过记录，
   // 等那一轮结束再生成。直接跳过的话，用户说「我等着你八点的消息」就等不到那条消息了。
+  it('defers a scheduled prompt after recall until the refreshed snapshot arrives', async () => {
+    const { ctx } = makeCtx({ charRows: [
+      { key: AMSG_FIRE_PACK_KEY, value: firePackValue() },
+      { key: AMSG_RECALL_FENCE_KEY, value: '42' },
+      { key: AMSG_TOOL_PACK_KEY, value: toolPackValue },
+    ] });
+    await expect(amsgHooks.onBeforeFire(ctx)).resolves.toEqual({ defer: { afterMs: 45_000 } });
+  });
+
+  it('allows a refreshed scheduled snapshot after recall', async () => {
+    const { ctx } = makeCtx({ charRows: [
+      { key: AMSG_FIRE_PACK_KEY, value: firePackValue(null, { recallRevision: 42 }) },
+      { key: AMSG_RECALL_FENCE_KEY, value: '42' },
+      { key: AMSG_TOOL_PACK_KEY, value: toolPackValue },
+    ] });
+    const result = await amsgHooks.onBeforeFire(ctx);
+    expect(result).toHaveProperty('messages');
+  });
+
   it('活跃会话租约新鲜 → 推迟，而且排在 fire_pack 检查之前（缺 fire_pack 也照样推迟）', async () => {
     const { ctx, writeState } = makeCtx({
       // 故意不给 fire_pack：如果 presence 门被挪到后面，这里会变成抛错而不是推迟

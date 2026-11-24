@@ -3286,6 +3286,13 @@ ${realtimeWorld}` : "");
   }
 });
 
+// utils/amsgRecallFence.ts
+var AMSG_RECALL_FENCE_KEY = "private_recall_fence";
+function isRecallFenceCurrent(required, actual) {
+  const floor = typeof required === "string" && /^\d+$/.test(required) ? Number(required) : 0;
+  return floor === 0 || typeof actual === "number" && Number.isSafeInteger(actual) && actual >= floor;
+}
+
 // features/personal/responseStatus/protocol.ts
 var clean = (value, max2) => typeof value === "string" ? value.trim().slice(0, max2) : "";
 function normalizeResponseStatus(value) {
@@ -18645,7 +18652,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-24";
+var AMSG_BUNDLE_VERSION = "2026-11-24.2";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -24007,6 +24014,11 @@ var amsgHooks = {
     if (!boundPack && sharedReadError) throw fail3("fire_pack \u89E3\u538B\u5931\u8D25\uFF08\u6570\u636E\u635F\u574F\uFF09", { error: String(sharedReadError) });
     const pack = instant ? boundPack ?? sharedPack : sharedPack ?? boundPack;
     if (!pack) throw fail3(`fire_pack \u89E3\u6790\u5931\u8D25\uFF1A${describeFirePackVersion(boundJson || sharedJson)}`);
+    const recallFence = charRows.find((row) => row.key === AMSG_RECALL_FENCE_KEY)?.value;
+    if (!isRecallFenceCurrent(recallFence, instant ? pack.instantRecallRevision : pack.recallRevision)) {
+      if (instant) throw fail3("\u8FD9\u4E00\u8F6E\u79C1\u804A\u4E0A\u4E0B\u6587\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210");
+      return { defer: { afterMs: REPLY_IN_FLIGHT_DEFER_MS } };
+    }
     if (instant && boundPack && (!packRow || sharedPack) && ctx.writeState && !charRows.some((row) => row.key === stoppedReplyKey(ctx.task.uuid || ""))) {
       const inputStamp = typeof input?.firePackUpdatedAt === "number" ? input.firePackUpdatedAt : boundPack.builtAt;
       if (!sharedPack || sharedPack.builtAt <= boundPack.builtAt) {

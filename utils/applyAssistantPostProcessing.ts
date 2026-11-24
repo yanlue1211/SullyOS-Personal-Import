@@ -3,6 +3,7 @@ import { consumePhotoChoices } from './photoChoice';
 import { resolveEmojiForSend } from './emojiNameResolver';
 import { parseIncomingCallInvite, ringAfterReply } from '../features/personal/calls/incoming';
 import { consumeWorkroomActions } from '../features/workroom/bridge';
+import { isPrivateDialogue, isUnreadRecall, privatePendingMessages } from './chatReadState';
 import { hasMalformedResponseStatus,extractResponseStatus,proactiveResponseText,isProactiveStatusDelivery,statusScheduleActions,isScheduleOnlyResponse } from '../features/personal/responseStatus/protocol';
 import { consumeCommerceAction } from './personalCommerce';
 import { hasCommerceBrowse, resolveCommerceBrowse } from './commerceBrowse';
@@ -660,9 +661,19 @@ export async function applyAssistantPostProcessing(
     // 统一落库入口：ctx.messageTimestamp（若有）盖到每条消息上，保证同一轮拆出的
     // 正文 / 表情 / 卡片 / 系统提示时间戳一致；没传则维持 DB.saveMessage 默认（写库当刻）。
     // 全函数落库一律走这里，别直接调 DB.saveMessage——漏一处就会出现气泡时间戳互相打架。
+    const isDirectPrivateReply = responseStatusAllowed && !mcdInheritMeta?.awayMessage;
+    const markRead = (replied: boolean) => DB.markPrivateMessagesRead(
+        char.id,
+        privatePendingMessages(contextMsgs).map(message => message.id),
+        ctx.spokenAt ?? messageTimestamp ?? Date.now(),
+        replied,
+    );
     let pendingInnerVoice: InnerVoice | undefined;
     let lastAssistantMessageId: number | undefined;
     const persistMessage: typeof DB.saveMessage = async (msg) => {
+        if (msg.role === 'assistant' && responseStatusAllowed && isPrivateDialogue(msg)) {
+            msg = { ...msg, metadata: { ...msg.metadata, privateReply: isDirectPrivateReply } };
+        }
         const id = await (ctx.replyRun?.saveMessage ?? DB.saveMessage)(messageTimestamp != null ? { ...msg, timestamp: messageTimestamp } : msg);
         if (msg.role === 'assistant') lastAssistantMessageId = id;
         return id;
@@ -818,6 +829,7 @@ export async function applyAssistantPostProcessing(
         ? {type:'response_status' as const,kind:'read' as const,reason:'他打算稍后再联系，这一轮暂时没有发来文字回复。',footer:'稍后回复',eta:''}
         : undefined);
     if (responseStatus) {
+        if (responseStatus.kind === 'read' && !ctx.isProactive) await replyStep(() => markRead(false));
         await replyStep(() => persistMessage({ charId: char.id, role: 'assistant', type: 'score_card',
             content: JSON.stringify(responseStatus), metadata: { ...(mcdInheritMeta || {}), responseStatus } }));
         setMessages(await replyStep(() => DB.getRecentMessagesByCharId(char.id, 200)));
@@ -958,7 +970,7 @@ export async function applyAssistantPostProcessing(
             pushCand(raw.match(/<原文>([\s\S]*?)<\/原文>/)?.[1]);
             pushCand(raw.match(/<译文>([\s\S]*?)<\/译文>/)?.[1]);
             pushCand(raw.replace(/<\/?翻译>|<\/?原文>|<\/?译文>/g, '').replace(/%%BILINGUAL%%/gi, ''));
-            const users = contextMsgs.filter((m: Message) => m.role === 'user' && typeof m.content === 'string' && !!m.content.trim());
+            const users = contextMsgs.filter((m: Message) => m.role === 'user' && !isUnreadRecall(m) && typeof m.content === 'string' && !!m.content.trim());
             const reversedUsers = users.slice().reverse();
             let targetMsg: Message | undefined;
             for (const q of candidates) {
@@ -2453,7 +2465,31 @@ export async function applyAssistantPostProcessing(
             .replace(/\[\[INNER_STATE:\s*[\s\S]*?\]\]/g, '')
             .trim();
         if (sanitizedBody) {
-            await replyStep(async () => renderAndPersist(aiContent, pendingThinkingChain));
+            const commands = /^\[\[撤回:上一条\]\][ \t]*$|^\[\[撤回原文:"([^\n]+)"\]\][ \t]*$/gm;
+            let start = 0;
+            let first = true;
+            let previousBubble: number | undefined;
+            for (const command of aiContent.matchAll(commands)) {
+                const offset = command.index!;
+                const before = aiContent.slice(start, offset).trim();
+                if (before) {
+                    const previousId = lastAssistantMessageId;
+                    await replyStep(() => renderAndPersist(before, first ? pendingThinkingChain : null));
+                    first = false;
+                    if (lastAssistantMessageId !== previousId) previousBubble = lastAssistantMessageId;
+                }
+                const matches = command[1] == null ? [] : contextMsgs.filter(message =>
+                    message.role === 'assistant' && isPrivateDialogue(message) && message.content === command[1]
+                    && !message.metadata?.chatRecall);
+                const target = command[1] == null ? previousBubble : matches.length === 1 ? matches[0].id : undefined;
+                if (target != null && await replyStep(() => DB.recallPrivateMessage(target, char.id, 'assistant'))) {
+                    setMessages(await replyStep(() => DB.getRecentMessagesByCharId(char.id, 200)));
+                }
+                start = offset + command[0].length;
+            }
+            if (aiContent.slice(start).trim()) {
+                await replyStep(() => renderAndPersist(aiContent.slice(start), first ? pendingThinkingChain : null));
+            }
         } else if (!leadInRendered && (data !== initialData || recallMatch || searchMatch || readDiaryMatch || fsReadDiaryMatch)) {
             // 跑过二轮却吐空, 且本轮还没展示过任何内容 → 至少补一句, 避免整轮静默。
             await replyStep(async () => renderAndPersist('嗯...', pendingThinkingChain));
@@ -2465,6 +2501,10 @@ export async function applyAssistantPostProcessing(
     if (pendingInnerVoice && lastAssistantMessageId != null) {
         await replyStep(async () => DB.updateMessageMetadata(lastAssistantMessageId!, previous => ({ ...(previous || {}), innerVoice: pendingInnerVoice })));
         setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+    }
+    if (lastAssistantMessageId != null && !ctx.isProactive) {
+        const last = await replyStep(() => DB.getMessageById(lastAssistantMessageId!));
+        if (last && isPrivateDialogue(last)) await replyStep(() => markRead(isDirectPrivateReply));
     }
     const incomingCallMode = initialCallInvite.mode ?? finalCallInvite.mode;
     if (incomingCallMode && lastAssistantMessageId != null) {

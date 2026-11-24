@@ -1742,6 +1742,16 @@ const MessageItem = React.memo(({
             </div>
         </div>
     ) : null;
+    if (m.metadata?.chatRecall) return (
+        <>
+            {timeDividerNode}
+            <div className="sully-chat-recall mx-auto my-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400">
+                <div>{isUser ? '你撤回了一条消息' : '对方撤回了一条消息'}</div>
+                {!isUser && <div className="mt-1 whitespace-pre-wrap break-words">{m.content}</div>}
+            </div>
+        </>
+    );
+
     const commonLayout = (content: React.ReactNode) => (
         <>
             {timeDividerNode}

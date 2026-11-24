@@ -1,3 +1,4 @@
+import { chatRecallNote, isUnreadRecall } from './chatReadState';
 import { parseChatLocation } from './chatLocation';
 import { formatNovelCardForPrompt, type NovelCardData } from './novelCards';
 import {readRealMedia,mediaText} from '../features/experience/format';
@@ -122,6 +123,7 @@ export function normalizeMessageContent(
     charName: string,
     userName: string,
 ): string {
+    if (isUnreadRecall(msg)) return chatRecallNote(msg);
     const media=readRealMedia(msg.metadata?.realMedia);if(media)return (msg.content||mediaText(media))+(typeof msg.metadata?.visionDescription==='string'?'\n画面描述：'+msg.metadata.visionDescription:'');
     const place = msg.type === 'text' ? parseChatLocation(msg.content) : null;
     if (place) return `[分享位置] ${place}`;

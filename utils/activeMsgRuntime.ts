@@ -1614,6 +1614,7 @@ let activeInboxTyping: AbortController | null = null;
 let inboxClaimsInProgress = 0;
 /** 已被认领、还没处理完的消息各属于哪些角色（角色 → 在跑的冲刷趟数）。 */
 const inFlightInboxCharacters = new Map<string, number>();
+export const isAmsgInboxDelivering = (charId: string) => inFlightInboxCharacters.has(charId);
 
 /** 这条消息正等着重试定时器或等齐定时器来处理。 */
 const isAwaitingInboxTimer = (message: ActiveMsg2InboxMessage): boolean =>

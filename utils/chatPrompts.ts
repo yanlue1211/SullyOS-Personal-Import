@@ -5,6 +5,7 @@ import { incomingCallGuide } from '../features/personal/calls/incoming';
 import { commerceContext } from './personalCommerce';
 import { getShareCardImageUrls } from './shareCardImages';
 import { buildInnerVoiceSystem, innerVoiceContext } from '../features/personal/innerVoice/protocol';
+import { CHAT_RECALL_GUIDE, chatRecallNote, isUnreadRecall } from './chatReadState';
 import { CHAT_LOCATION_GUIDE, parseChatLocation } from './chatLocation';
 import { VIRTUAL_MEDIA_GUIDE, RECORDING_HISTORY_GUIDE } from '../features/personal/chatMedia/format';
 import { stripDateVoiceTranslations } from './dateVoiceText';
@@ -1116,7 +1117,7 @@ ${voiceActingGuide()}`;
         console.log(`⏱ [buildSystemPrompt] total=${perfTotal}ms | stable=${baseSystemPrompt.length}ch volatile=${volatileState.length}ch | ${timingStr}`);
 
         const callGuide = promptOptions?.appRules === undefined ? incomingCallGuide(char) : '';
-        const mediaRules = promptOptions?.appRules !== undefined ? '' : VIRTUAL_MEDIA_GUIDE + CHAT_LOCATION_GUIDE + RECORDING_HISTORY_GUIDE + (usesInnerVoice(char) ? buildInnerVoiceSystem(char) : '') + (humanStyle ? (forFirePack||promptOptions?.responseStatusEnabled===false?PROACTIVE_STATUS_SYSTEM:RESPONSE_STATUS_SYSTEM) : '');
+        const mediaRules = promptOptions?.appRules !== undefined ? '' : VIRTUAL_MEDIA_GUIDE + CHAT_LOCATION_GUIDE + CHAT_RECALL_GUIDE + RECORDING_HISTORY_GUIDE + (usesInnerVoice(char) ? buildInnerVoiceSystem(char) : '') + (humanStyle ? (forFirePack||promptOptions?.responseStatusEnabled===false?PROACTIVE_STATUS_SYSTEM:RESPONSE_STATUS_SYSTEM) : '');
         // Author's layout: character/worldbooks/user/memories, then chat and feature rules.
         // Cache the whole character prefix; no account-wide sharing rearrangements.
         const stable = baseSystemPrompt + expressionRules + '\n' + callGuide + chatRules + mediaRules;
@@ -1150,9 +1151,19 @@ ${voiceActingGuide()}`;
         }
         const orderedHistory = options?.protectPendingChatTurn ? protectPendingChatTurn(effectiveHistory) : effectiveHistory;
         const expandedHistory = expandHomeContextHistory(orderedHistory.slice(-limit));
-        const historySlice = options?.protectPendingChatTurn ? protectPendingChatTurn(expandedHistory) : expandedHistory;
+        const orderedSlice = options?.protectPendingChatTurn ? protectPendingChatTurn(expandedHistory) : expandedHistory;
+        const unreadRecallIds = new Set(orderedSlice.filter(isUnreadRecall).map(message => message.id));
+        const historySlice = orderedSlice.filter(message => !unreadRecallIds.has(message.id)).map(message =>
+            message.replyTo && unreadRecallIds.has(message.replyTo.id)
+                ? { ...message, replyTo: undefined } : message);
+        const recallEvents = orderedSlice.filter(message => message.metadata?.chatRecall)
+            .sort((a, b) => a.metadata.chatRecall.at - b.metadata.chatRecall.at || a.id - b.id);
         const charTz = resolveCharTimeZone(char);
         const timeAwarenessOn = options?.timeAwarenessEnabled ?? (char.timeAwarenessEnabled !== false);
+        const formatRecallEvent = (message: Message) => ({
+            role: 'user' as const,
+            content: `${timeAwarenessOn ? '[' + ChatPrompts.formatDate(message.metadata.chatRecall.at, charTz) + '] ' : ''}[撤回记录] ${chatRecallNote(message)}`,
+        });
 
         let timeGapHint = "";
         if (historySlice.length >= 2) {
@@ -1171,7 +1182,8 @@ ${voiceActingGuide()}`;
         }
 
         return {
-            apiMessages: historySlice.map((m, index) => {
+            apiMessages: historySlice.flatMap((m, index) => {
+                const render = () => {
                 if(readRealMedia(m.metadata?.realMedia))return {role:m.role,content:realMediaContent(m,options?.useVisionDescriptions)};
                 if (m.type === 'secret_note') return {role: m.role, content: secretNoteContext(m.content)};
                 if (m.type === 'moments_card') return {role:'system',content:m.content};
@@ -1517,7 +1529,15 @@ ${voiceActingGuide()}`;
                 else content = `${timeStr} ${sourceTag} ${content}`;
 
                 return { role: m.role, content: typeof content === 'string' ? (content + (m.role === 'assistant' && usesInnerVoiceContext(char) ? innerVoiceContext(m.metadata?.innerVoice) : '')).trimStart() : content };
-            }),
+                };
+                const next = historySlice[index + 1];
+                return [
+                    ...(index === 0 ? recallEvents.filter(event => event.metadata.chatRecall.at < m.timestamp).map(formatRecallEvent) : []),
+                    render(),
+                    ...recallEvents.filter(event => event.metadata.chatRecall.at >= m.timestamp &&
+                        (!next || event.metadata.chatRecall.at < next.timestamp)).map(formatRecallEvent),
+                ];
+            }).concat(historySlice.length ? [] : recallEvents.map(formatRecallEvent)),
             historySlice // Return original slice for Quote lookup
         };
     }

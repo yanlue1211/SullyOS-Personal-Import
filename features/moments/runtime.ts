@@ -313,6 +313,8 @@ export function activityMaterial(p: Post): Post {
       .map((c) => ({ ...c, text: c.text.slice(0, 200) })),
   };
 }
+import { prepareSocialPrivateReply, commitSocialPrivateReply } from "../../utils/chatSocialReply";
+
 async function send(
   input: RuntimeInput,
   char: CharacterProfile,
@@ -323,6 +325,8 @@ async function send(
   const api = resolveDialogueApi(input.api, char, input.api.momentsApi?.baseUrl ? input.api.momentsApi : undefined);
   if (!api.baseUrl || !api.model) throw Error("请先配置角色或全局对话API");
   const range = await loadCharacterContextRange(char);
+  const social = beforeSend ? prepareSocialPrivateReply(char.id, range.messages, Date.now()) : undefined;
+  if (social?.allowed) prompt += social.prompt + '\n要回时，在原 JSON 里另加 privateReply，格式为 {"bubbles":["聊天气泡"]}，或者 {"status":{"type":"response_status","kind":"read","reason":"当下内情","footer":"简短状态"}}。这些内容只发到私聊。';
   const payload = await buildChatRequestPayload({
     char,
     userProfile: input.user,
@@ -340,7 +344,7 @@ async function send(
     signal: input.signal,
     appPrompt: {
       rules:
-        "本轮只处理私人朋友圈。只输出完整JSON，不回复私聊、不输出心声或聊天控制标签。",
+        social?.allowed ? "输出完整 JSON。活动照常按原字段填写。私聊回复只写入 privateReply。" : "本轮只处理私人朋友圈。只输出完整JSON，不回复私聊、不输出心声或聊天控制标签。",
       scene: "",
       messages: [{ role: "user", content: prompt }],
     },
@@ -374,7 +378,8 @@ async function send(
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
-  return JSON.parse(text);
+  const result = JSON.parse(text);
+  return social ? { ...result, privateTurn: social } : result;
 }
 export async function markCallSent(id: string) {
   return transaction(async (s) => {
@@ -643,6 +648,7 @@ export async function runActivity(
     );
     input.signal?.throwIfAborted();
     await applyActivity(task, data, char);
+    if (data.privateTurn) await commitSocialPrivateReply(data.privateTurn, data.privateReply);
     return true;
   } catch (e) {
     await transaction(async (s) => {

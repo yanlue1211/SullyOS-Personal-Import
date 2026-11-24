@@ -1,3 +1,5 @@
+import { projectPrivateHistory } from './chatReadState';
+import { AMSG_RECALL_FENCE_KEY } from './amsgRecallFence';
 import { LIFE_STATUS_KEY, type CharacterLifeStatus } from './characterLifeStatus';
 import { recordRescueFromConfigCheck } from './amsgRescueAlert';
 import { resolveThinkingChainSettings } from './thinkingChainPrompt';
@@ -816,12 +818,13 @@ export const buildFirePack = async (
     preparedRecall?: AmsgPreparedRecall;
   },
 ): Promise<AmsgFirePack> => {
+  const recallRevision = (await DB.getCharacter(char.id))?.privateRecallRevision;
   await (await import('./tapnestCloudHistory')).recoverPetCloudHistory(char.id);
   const templateStub = opts?.templateStub === true;
   char = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
   const [{ lastUserMessageAt, lastCharMessageAt, recentMessages: activityMessages }, recentMessages, library, schedule] = await Promise.all([
     buildTimeGapHint(char.id),
-    templateStub ? Promise.resolve([]) : loadCharacterContextMessages(char).then(orderPetCloudBackfill),
+    templateStub ? Promise.resolve([]) : loadCharacterContextMessages(char).then(projectPrivateHistory).then(orderPetCloudBackfill),
     // 表情库只喂系统提示词/近史渲染：占位模板路径整库都不用读（表情记录带图片数据，
     // 全表 getAll 不便宜）。
     templateStub
@@ -1012,6 +1015,7 @@ export const buildFirePack = async (
     // 版本号只有 amsgFirePack 那一份说了算：写死数字的话，升版时 worker 侧的 parseFirePack
     // 已经在按新号校验，而这里还发着旧号，表现是每条任务到点都硬失败。
     v: FIRE_PACK_VERSION,
+    ...(recallRevision ? { recallRevision } : {}),
     template,
     thinkingChainEnabled: outputStyle.thinkingActive,
     lastUserMessageAt,
@@ -3308,6 +3312,7 @@ export const ActiveMsgClient = {
     /** Worker 时效信息的注入位置；缺失时兼容旧版末尾追加。 */
     timelyInsertAt?: number;
     preparedRecall?: AmsgPreparedRecall;
+    instantRecallRevision?: number;
     /**
      * 这一轮该用的聊天凭据——**必须是本地生成那一轮会用的同一份**（effectiveApi）。
      */
@@ -3365,6 +3370,7 @@ export const ActiveMsgClient = {
       ...(await buildFirePack(char, userProfile, groups, realtimeConfig, undefined, { templateStub, preparedRecall: params.preparedRecall })),
       // 先还原图片令牌再算体积预算——反过来会让一份「看着没超」的包在云端胀成几 MB，
       // 而 worker 那边根本解不开令牌（见 resolveChatMessagesForUpload）。
+      instantRecallRevision: params.instantRecallRevision,
       chat: {
         messages: toFirePackChatMessages(await resolveChatMessagesForUpload(chatMessages)),
         builtAt: now,
@@ -4413,6 +4419,18 @@ export const ActiveMsgClient = {
       owner: { type: 'character', id: char.id, label: char.name },
       key: LIFE_STATUS_KEY, value: JSON.stringify(status), updatedAt: status.occurredAt,
     }], '同步角色生活状态');
+  },
+
+  async fencePrivateRecall(char: CharacterProfile, revision: number): Promise<void> {
+    const config = await ensureWorkerReady();
+    const client = await initializeClient(config);
+    await putClientStateOrThrow(client, [{
+      namespace: amsgStateNamespace(char.id),
+      owner: { type: 'character', id: char.id, label: char.name },
+      key: AMSG_RECALL_FENCE_KEY,
+      value: String(revision),
+      updatedAt: revision,
+    }], '同步私聊撤回');
   },
 
   async writeClientStateValue(namespace: string, key: string, value: string): Promise<void> {

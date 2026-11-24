@@ -1,3 +1,4 @@
+import { projectPrivateHistory } from './chatReadState';
 import {recoverPetCloudHistory} from './tapnestCloudHistory';
 import type { CharacterProfile, Message } from '../types';
 import { DB } from './db';
@@ -193,7 +194,7 @@ export const loadCharacterContextMessages = async (
 ): Promise<Message[]> => {
     const char = typeof character === 'string' ? await DB.getCharacter(character) : character;
     if (!char) return [];
-    return (await loadCharacterContextRange(char)).messages;
+    return projectPrivateHistory((await loadCharacterContextRange(char)).messages);
 };
 
 /** 浏览界面只判断可见性，不加载聊天正文；沿用同一断点失效与范围规则。 */
