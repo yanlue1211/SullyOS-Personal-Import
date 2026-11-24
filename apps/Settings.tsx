@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import RescueArchiveDialog from '../components/settings/RescueArchiveDialog';
 import CleanupManager from '../features/experience/CleanupManager';
 import AudioApiFields from '../components/settings/AudioApiFields';
@@ -198,6 +199,33 @@ const SettingsSection: React.FC<{
         </section>
     );
 };
+
+function SettingsTabGroup({ label, tabs }: {
+    label: string;
+    tabs: readonly { id: string; label: string; content: React.ReactNode }[];
+}) {
+    const groupId = React.useId();
+    const [active, setActive] = useState(tabs[0].id);
+    const selected = tabs.find(tab => tab.id === active) ?? tabs[0];
+    return <>
+        <div role="tablist" aria-label={label} className="mb-3 flex gap-1 rounded-xl bg-slate-100 p-1">
+            {tabs.map(tab => (
+                <button key={tab.id} type="button" role="tab" id={`${groupId}-tab-${tab.id}`}
+                    aria-controls={`${groupId}-panel-${tab.id}`} aria-selected={tab.id === selected.id}
+                    onClick={() => setActive(tab.id)}
+                    className={`flex-1 rounded-lg px-2 py-2 text-xs font-semibold ${tab.id === selected.id ? 'bg-white text-slate-700 shadow-sm' : 'text-slate-500'}`}>
+                    {tab.label}
+                </button>
+            ))}
+        </div>
+        {tabs.map(tab => (
+            <div key={tab.id} role="tabpanel" id={`${groupId}-panel-${tab.id}`}
+                aria-labelledby={`${groupId}-tab-${tab.id}`} hidden={tab.id !== selected.id}>
+                {tab.content}
+            </div>
+        ))}
+    </>;
+}
 
 let mcpToolConfigSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingMcpToolConfigSync: (() => void) | null = null;
@@ -1549,6 +1577,7 @@ const Settings: React.FC = () => {
   // 一键清理「幽灵表情包」残留：先 dryRun 扫描，弹确认后才真正删。
   // 残留的来历：旧版本删角色不会级联清理表情分类，只对已删角色可见的专属分类
   // 会卡在数据库里——单聊面板看不到（也删不掉），群聊面板却能看到。
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
   const [isCleaningResidue, setIsCleaningResidue] = useState(false);
   const handleCleanupResidue = async () => {
       if (isCleaningResidue) return;
@@ -1565,7 +1594,11 @@ const Settings: React.FC = () => {
               scan.removedEmojiCount > 0 ? `• 删除 ${scan.removedEmojiCount} 个随分类失效/无主的表情` : '',
               scan.fixedCategories.length > 0 ? `• 修复 ${scan.fixedCategories.length} 个分类里指向已删角色的绑定：${scan.fixedCategories.map(c => `「${c.name}」`).join('、')}` : '',
           ].filter(Boolean).join('\n');
-          if (!window.confirm(`扫描到以下残留（角色已删除但表情包还在）：\n\n${lines}\n\n点「确定」清理，此操作不可撤销。`)) return;
+          if (!await requestConfirm({
+              title: '清理表情包残留',
+              message: <span className="whitespace-pre-line">{lines}</span>,
+              confirmText: '确认清理',
+          })) return;
           const report = await DB.cleanupEmojiResidue(validIds);
           addToast(`清理完成：删除 ${report.removedCategories.length} 个分类、${report.removedEmojiCount} 个表情${report.fixedCategories.length > 0 ? `，修复 ${report.fixedCategories.length} 处绑定` : ''}`, 'success');
       } catch (err) {
@@ -1626,12 +1659,13 @@ const Settings: React.FC = () => {
 
   // 本地导入和云端恢复共用。备份里带着 Worker 后端连接时问一句：程序分不清这份文件是自己的
   // 还是别人的（换新设备时用户 id 本来就对不上），只有拿着文件的人知道，所以把话问出去。
-  const confirmBackendRestore = (workerUrl: string) => window.confirm(
-      `这份备份里带着一个主动消息 2.0 的后端连接：\n\n${workerUrl}\n\n`
-      + '如果这是你自己导出的备份，点「确定」连上它。\n\n'
-      + '如果是别人给你的，点「取消」——连上去的话，你的 API 密钥和聊天记录会被写进对方那台服务器。\n\n'
-      + '（不连也不影响其它数据导入，之后可以在设置里手动填。）',
-  );
+  const confirmBackendRestore = (workerUrl: string) => requestConfirm({
+      title: '恢复主动消息后端连接',
+      message: <span className="whitespace-pre-line">{`备份中的 Worker 地址：${workerUrl}\n\n只连接你自己的 Worker。连上他人的 Worker 会把 API 密钥和聊天记录写入对方服务器。跳过连接仍可恢复其余数据。`}</span>,
+      confirmText: '连接我的 Worker',
+      cancelText: '跳过连接',
+      variant: 'warning',
+  });
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
@@ -2335,6 +2369,8 @@ const Settings: React.FC = () => {
                 </div>
             }
         >
+            <SettingsTabGroup label="备份与恢复" tabs={[
+                { id: 'primary', label: '本地文件', content: <>
             <StorageUsagePanel />
             <WebCacheControl />
             <BackupMissingAssetsNotice items={exportMissingAssets} />
@@ -2526,17 +2562,8 @@ const Settings: React.FC = () => {
             <button onClick={() => setShowResetConfirm(true)} className="w-full py-3 bg-red-50 border border-red-100 text-red-500 rounded-xl text-xs font-bold flex items-center justify-center gap-2">
                 格式化系统 (出厂设置)
             </button>
-        </SettingsSection>
-
-        {/* 云端备份区域 */}
-        <SettingsSection
-            title="云端备份"
-            icon={
-                <div className="p-2 bg-sky-100 rounded-xl text-sky-600">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 15a4.5 4.5 0 004.5 4.5H18a3.75 3.75 0 001.332-7.257 3 3 0 00-3.758-3.848 5.25 5.25 0 00-10.233 2.33A4.502 4.502 0 002.25 15z" /></svg>
-                </div>
-            }
-        >
+                </> },
+                { id: 'secondary', label: '云端', content: <>
             {!cloudBackupConfig.enabled ? (
                 <div className="space-y-3 py-2">
                     <p className="text-[11px] text-slate-400 leading-relaxed text-center">
@@ -2661,7 +2688,10 @@ const Settings: React.FC = () => {
                 备份始终存放在你自己的 WebDAV 或 GitHub 账号中，项目不建立用户备份数据库。
                 网页 WebDAV 因跨域限制需要中转；GitHub 默认直连，网络受限时可自行开启中转。
             </p>
+                </> },
+            ]} />
         </SettingsSection>
+
 
         <SettingsSection title="图片与视频存储" icon={<span className="text-xl">🎬</span>}><button onClick={()=>setArchivedMediaCleanupOpen(true)} className="w-full rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">清理已归档的图片与视频 ›</button></SettingsSection>
         {archivedMediaCleanupOpen&&<CleanupManager onClose={()=>setArchivedMediaCleanupOpen(false)}/>}
@@ -2686,6 +2716,8 @@ const Settings: React.FC = () => {
                 </button>
             }
         >
+            <SettingsTabGroup label="API 配置" tabs={[
+                { id: 'primary', label: '对话', content: <>
             {/* Presets List */}
             {apiPresets.length > 0 && (
                 <div className="mb-4">
@@ -2812,44 +2844,8 @@ const Settings: React.FC = () => {
                     </div>
                 )}
             </div>
-        </SettingsSection>
-
-        {/* Dedicated audio-analysis API; does not change the main dialogue model. */}
-        <SettingsSection title="真实听歌 · 音频 API" icon={<span className="text-xl">🎧</span>}>
-            <div className="space-y-3 text-sm">
-                <p className="text-xs text-slate-500">使用支持 input_audio 的 OpenAI 兼容音频模型。角色听歌时会发送歌曲音频，并把听后感写入音乐档案。</p>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={apiConfig.audioApi?.enabled === true} onChange={e => updateApiConfig({ audioApi: { baseUrl: '', apiKey: '', model: '', ...apiConfig.audioApi, enabled: e.target.checked } })} />开启真实听歌</label>
-                <AudioApiFields config={apiConfig.audioApi} presets={apiPresets} onChange={audioApi => updateApiConfig({audioApi})} />
-                <label className="block text-xs">音质
-                    <select className="w-full mt-1 p-2 border rounded-lg" value={apiConfig.audioApi?.songQuality || 'exhigh'} onChange={e => updateApiConfig({ audioApi: { enabled: false, baseUrl: '', apiKey: '', model: '', ...apiConfig.audioApi, songQuality: e.target.value as 'standard' | 'exhigh' | 'lossless' } })}>
-                        <option value="standard">标准 · 更省流量</option><option value="exhigh">极高 · 推荐</option><option value="lossless">无损 · 可能超出 API 限制</option>
-                    </select>
-                </label>
-                <AudioApiTestButton config={apiConfig.audioApi} />
-            </div>
-        </SettingsSection>
-
-        {/* 独立识图 API：给不支持 image_url 的主模型补视觉能力；可手动从通用模型预设载入。 */}
-        <SettingsSection
-            title="识图 API"
-            badge={
-                <span className={`text-[9px] font-bold px-2 py-1 rounded-full ${
-                    apiConfig.visionApi?.enabled
-                        ? 'bg-violet-100 text-violet-600'
-                        : 'bg-slate-100 text-slate-400'
-                }`}>
-                    {apiConfig.visionApi?.enabled ? '已接入' : '未接入'}
-                </span>
-            }
-            icon={
-                <div className="p-2 bg-violet-100/60 rounded-xl text-violet-600">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12 18 18.75 12 18.75 2.25 12 2.25 12Z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
-                    </svg>
-                </div>
-            }
-        >
+                </> },
+                { id: 'secondary', label: apiConfig.visionApi?.enabled ? '识图 · 已接入' : '识图 · 未接入', content: <>
             <div className="space-y-4">
                 <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3.5">
                     <div className="flex items-center justify-between gap-3">
@@ -2985,7 +2981,25 @@ const Settings: React.FC = () => {
                     </div>
                 )}
             </div>
+                </> },
+            ]} />
         </SettingsSection>
+
+        {/* Dedicated audio-analysis API; does not change the main dialogue model. */}
+        <SettingsSection title="真实听歌 · 音频 API" icon={<span className="text-xl">🎧</span>}>
+            <div className="space-y-3 text-sm">
+                <p className="text-xs text-slate-500">使用支持 input_audio 的 OpenAI 兼容音频模型。角色听歌时会发送歌曲音频，并把听后感写入音乐档案。</p>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={apiConfig.audioApi?.enabled === true} onChange={e => updateApiConfig({ audioApi: { baseUrl: '', apiKey: '', model: '', ...apiConfig.audioApi, enabled: e.target.checked } })} />开启真实听歌</label>
+                <AudioApiFields config={apiConfig.audioApi} presets={apiPresets} onChange={audioApi => updateApiConfig({audioApi})} />
+                <label className="block text-xs">音质
+                    <select className="w-full mt-1 p-2 border rounded-lg" value={apiConfig.audioApi?.songQuality || 'exhigh'} onChange={e => updateApiConfig({ audioApi: { enabled: false, baseUrl: '', apiKey: '', model: '', ...apiConfig.audioApi, songQuality: e.target.value as 'standard' | 'exhigh' | 'lossless' } })}>
+                        <option value="standard">标准 · 更省流量</option><option value="exhigh">极高 · 推荐</option><option value="lossless">无损 · 可能超出 API 限制</option>
+                    </select>
+                </label>
+                <AudioApiTestButton config={apiConfig.audioApi} />
+            </div>
+        </SettingsSection>
+
 
         <BackgroundApiEditor presets={apiPresets} inheritedApi={apiConfig} title="主动消息 API" help="所有角色共用，适用于主动消息 1.0 / 2.0；未配置时跟随各角色原有 API，不影响即时聊天。" value={apiConfig.proactiveApi} onSave={value => { updateApiConfig({proactiveApi:value}); syncAmsgLlmCredentials({...apiConfig,proactiveApi:value}); }} />
 
@@ -4997,6 +5011,7 @@ const Settings: React.FC = () => {
         open={showVapidModal}
         onClose={() => { setShowVapidModal(false); setVapidReadyTick((n) => n + 1); }}
       />
+      {confirmDialog}
       <ActiveMsgGlobalSettingsModal
         isOpen={showAmsg2Modal}
         onClose={() => setShowAmsg2Modal(false)}
