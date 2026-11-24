@@ -1622,12 +1622,12 @@ describe('ActiveMsgClient.refreshApiCredentialsForPendingTasks（③ 凭据变�
     expect(byUuid.get('a1')).toEqual({
       apiUrl: 'https://api.example.com/v1/chat/completions',
       apiKey: 'new-key',
-      primaryModel: 'gpt-x',
+      primaryModel: 'gpt-x', temperature: 0.85, maxTokens: 8000,
     });
     expect(byUuid.get('c1')).toEqual({
       apiUrl: 'https://sec.example.com/chat/completions',
       apiKey: 'sec-key',
-      primaryModel: 'sec-model',
+      primaryModel: 'sec-model', temperature: 0.85, maxTokens: 8000,
     });
   });
 
@@ -1661,9 +1661,9 @@ describe('ActiveMsgClient.refreshApiCredentialsForPendingTasks（③ 凭据变�
       const result = await ActiveMsgClient.refreshApiCredentialsForPendingTasks(API);
       expect(result).toEqual({ status: 'ok', updated: 3, failed: 0 });
       expect(reiClient.updateMessage.mock.calls).toEqual([
-        ['ref', { credRefs: { chat: 'char:char-a/chat', emotion: 'char:char-a/emotion' } }],
-        ['inline', { apiUrl: 'https://api.example.com/v1/chat/completions', apiKey: 'new-key', primaryModel: 'gpt-x' }],
-        ['instant-child', { credRefs: { chat: 'char:char-a/chat' } }],
+        ['ref', { credRefs: { chat: 'char:char-a/chat', emotion: 'char:char-a/emotion' }, temperature: 0.85, maxTokens: 8000 }],
+        ['inline', { apiUrl: 'https://api.example.com/v1/chat/completions', apiKey: 'new-key', primaryModel: 'gpt-x', temperature: 0.85, maxTokens: 8000 }],
+        ['instant-child', { credRefs: { chat: 'char:char-a/chat' }, temperature: 0.85, maxTokens: 8000 }],
       ]);
       expect(ActiveMsgClient.putLlmCredentials).toHaveBeenCalledWith([{
         credId: 'char:char-a/chat',
@@ -1725,7 +1725,7 @@ describe('ActiveMsgClient.refreshCharPendingAiTaskCredentials（③ 面板保存
     expect(reiClient.updateMessage.mock.calls[0][1]).toEqual({
       apiUrl: 'https://sec.example.com/chat/completions',
       apiKey: 'sec-key',
-      primaryModel: 'sec-model',
+      primaryModel: 'sec-model', temperature: 0.85, maxTokens: 8000,
     });
   });
 

@@ -8,9 +8,11 @@
 // 也是「同一件活儿的一部分」，同样要从叶子里取、同样要送到云端那条路上。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { scheduleBackgroundJob, probeBackgroundJobSupportDetailed, plateStore, charStore } = vi.hoisted(() => ({
+const { scheduleBackgroundJob, probeBackgroundJobSupportDetailed, getCronTriggerState, cancelTask, plateStore, charStore } = vi.hoisted(() => ({
   scheduleBackgroundJob: vi.fn(async () => ({ uuid: 'remote-uuid' })),
   probeBackgroundJobSupportDetailed: vi.fn(async () => 'supported' as string),
+  getCronTriggerState: vi.fn<() => Promise<{ supported: true; enabled: boolean } | null>>(async () => null),
+  cancelTask: vi.fn(async () => ({ uuid: 'remote-uuid', alreadyGone: false })),
   /** 假门牌库：落地那半截要读要写，node 上没有 IndexedDB。 */
   plateStore: { plates: new Map<string, any>(), saveError: null as Error | null },
   /** 假角色库：落地前要确认这个角色还在。 */
@@ -19,7 +21,7 @@ const { scheduleBackgroundJob, probeBackgroundJobSupportDetailed, plateStore, ch
 /** 「这条任务可能已经在远端建起来了」的标记，跟真身同款（见 activeMsgClient）。 */
 const MAYBE_CREATED = '__amsgBackgroundJobMaybeCreated';
 vi.mock('../activeMsgClient', () => ({
-  ActiveMsgClient: { scheduleBackgroundJob, probeBackgroundJobSupportDetailed },
+  ActiveMsgClient: { scheduleBackgroundJob, probeBackgroundJobSupportDetailed, getCronTriggerState, cancelTask },
   mayHaveCreatedBackgroundJob: (error: unknown) =>
     (error as Record<string, unknown> | null)?.['__amsgBackgroundJobMaybeCreated'] === true,
 }));
@@ -101,6 +103,8 @@ const submit = (over: Record<string, unknown> = {}) => submitPlateConsolidation(
 beforeEach(() => {
   scheduleBackgroundJob.mockClear().mockResolvedValue({ uuid: 'remote-uuid' });
   probeBackgroundJobSupportDetailed.mockClear().mockResolvedValue('supported');
+  getCronTriggerState.mockClear().mockResolvedValue(null);
+  cancelTask.mockClear().mockResolvedValue({ uuid: 'remote-uuid', alreadyGone: false });
   vi.mocked(settleCloudApiCall).mockClear();
   vi.mocked(recordCloudApiCall).mockClear();
   vi.mocked(RoomPlateDB.save).mockClear();
@@ -568,5 +572,30 @@ describe('迟到结果仍能找到自己的快照时间', () => {
     await applyPlateConsolidateResult(result);
 
     expect(plateStore.plates.get('user_room').entries[0].text).toBe('旧居住信息');
+  });
+});
+
+describe('后台任务暂停', () => {
+  const input = { charId: 'c1', lightLLM: LIGHT_LLM };
+
+  it('暂停且没有在飞任务时在本地整理', async () => {
+    getCronTriggerState.mockResolvedValue({ supported: true, enabled: false });
+    expect(await plateCloudGate(input)).toBe('local');
+  });
+
+  it('远端确认取消后才交给本地', async () => {
+    await submit();
+    getCronTriggerState.mockResolvedValue({ supported: true, enabled: false });
+    expect(await plateCloudGate(input)).toBe('local');
+    expect(cancelTask).toHaveBeenCalledWith('remote-uuid', { timeoutMs: 3000 });
+    expect(readPlateJobInFlightRaw('c1')).toBeNull();
+  });
+
+  it('取消失败时保留云端整理，避免重复请求', async () => {
+    await submit();
+    getCronTriggerState.mockResolvedValue({ supported: true, enabled: false });
+    cancelTask.mockRejectedValueOnce(new Error('offline'));
+    expect(await plateCloudGate(input)).toBe('skip');
+    expect(readPlateJobInFlightRaw('c1')?.uuid).toBe('remote-uuid');
   });
 });

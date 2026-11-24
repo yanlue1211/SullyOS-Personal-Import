@@ -378,7 +378,7 @@ export const resumePendingAmsgStateSync = (scope: {
     queueToolConfigSnapshot(scope.realtimeConfig, saved?.updatedAt ?? stampStateUpdatedAt(), saved?.conflict === true);
   }
   // 每次启动对齐主 API，覆盖下线前留下的副 API；失败仍沿用欠账与退避重试。
-  if (scope.apiConfig) syncAmsgLlmCredentials(scope.apiConfig);
+  if (scope.apiConfig) syncAmsgLlmCredentials(scope.apiConfig, { onlyIfChanged: true });
 
   const pending = readPendingCharIds();
   if (pending.length === 0) return;
@@ -584,6 +584,8 @@ export const AMSG2_PENDING_CRED_SYNC_LS_KEY = 'amsg2_pending_llm_creds';
 /** 待重传用的那份聊天配置。凭据本体不落 localStorage，底账只记「欠着一次」。 */
 let pendingCredApiConfig: APIConfig | undefined;
 let hasPendingCredSync = false;
+/** 这次同步要不要绕过指纹底账。用户亲手保存时为 true，见 syncAmsgLlmCredentials。 */
+let pendingCredForce = false;
 let credSyncing = false;
 let credRetryCount = 0;
 let credRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -634,12 +636,15 @@ export const buildCredentialRowsToResync = async (
  * 「用户应删除角色」。发生 owner 拒绝时，仅把本批按 char 分开重试；
  * 不清理用户数据，不自行恢复、停用或删除任何角色。
  */
-export const putCredentialRowsSkippingRetired = async (rows: LlmCredentialRow[]): Promise<string[]> => {
+export const putCredentialRowsSkippingRetired = async (
+  rows: LlmCredentialRow[],
+  options?: { force?: boolean },
+): Promise<string[]> => {
   if (rows.length === 0) return [];
   const isRetired = (error: unknown): boolean =>
     (error as { code?: unknown } | null)?.code === 'CLOUD_OWNER_RETIRED';
   try {
-    await ActiveMsgClient.putLlmCredentials(rows);
+    await ActiveMsgClient.putLlmCredentials(rows, ...(options ? [options] : []));
     return [];
   } catch (error) {
     if (!isRetired(error)) throw error;
@@ -652,7 +657,7 @@ export const putCredentialRowsSkippingRetired = async (rows: LlmCredentialRow[])
   const conflicts: string[] = [];
   for (const [charId, group] of groups) {
     try {
-      await ActiveMsgClient.putLlmCredentials(group);
+      await ActiveMsgClient.putLlmCredentials(group, ...(options ? [options] : []));
     } catch (error) {
       if (!isRetired(error)) throw error;
       conflicts.push(charId);
@@ -666,11 +671,13 @@ const runLlmCredentialSync = async (reason: string): Promise<void> => {
   credSyncing = true;
   // 记下这次算的是哪一份：上传期间用户又改了配置的话，清账不能把新的那份一起清掉。
   const snapshot = pendingCredApiConfig;
+  const force = pendingCredForce;
   try {
     const globalConfig = await ActiveMsgStore.getGlobalConfig();
     // 没配 Worker / 没有 API 快照时没有同步目标，清掉底账。
     if (!globalConfig.workerUrl?.trim() || !snapshot) {
       hasPendingCredSync = false;
+      pendingCredForce = false;
       pendingCredApiConfig = undefined;
       writeCredSyncMark(false);
       return;
@@ -678,14 +685,15 @@ const runLlmCredentialSync = async (reason: string): Promise<void> => {
     if (!isAmsg2GloballyEnabled(globalConfig)) {
       // 总开关暂停期间保留 localStorage 欠账标记，恢复开启时统一重传最新凭据。
       hasPendingCredSync = false;
+      pendingCredForce = false;
       pendingCredApiConfig = undefined;
       return;
     }
     if (await isLlmCredentialsReady()) {
       const characters = await DB.getAllCharacters();
       const rows = await buildCredentialRowsToResync(snapshot, characters);
-      const conflicts = pickChangedCredRows(rows).length > 0
-        ? await putCredentialRowsSkippingRetired(rows) : [];
+      const conflicts = rows.length > 0 && (force || pickChangedCredRows(rows).length > 0)
+        ? await putCredentialRowsSkippingRetired(rows, force ? { force: true } : undefined) : [];
       if (conflicts.length > 0) {
         const names = conflicts.map((id) =>
           `${characters.find((char) => char.id === id)?.name ?? '未知角色'}（${id}）`).join('、');
@@ -701,6 +709,7 @@ const runLlmCredentialSync = async (reason: string): Promise<void> => {
     if (refresh.failed > 0) throw new Error(`${refresh.failed} 个任务的 API 凭据尚未同步`);
     if (pendingCredApiConfig === snapshot) {
       hasPendingCredSync = false;
+      pendingCredForce = false;
       pendingCredApiConfig = undefined;
       writeCredSyncMark(false);
     }
@@ -733,9 +742,18 @@ const runLlmCredentialSync = async (reason: string): Promise<void> => {
  *
  * 立即传一次，失败退避重试，并在 localStorage 留底账等启动 / 下次冲刷补传。
  * 老 worker 没有凭据表，仍通过 refreshApiCredentialsForPendingTasks 逐条补刷。
+ *
+ * 默认绕过指纹底账直接覆盖云端：底账只记「本机传过什么」，云端那行可能被别的入口改过
+ * （Safari 与主屏 App 存储分开、换过 Worker），信底账会让云端一直用旧模型。用户亲手保存
+ * 时多一次请求换云端对齐。只有启动补传这类自动路径传 onlyIfChanged，免得每次打开都发。
  */
-export const syncAmsgLlmCredentials = (apiConfig: APIConfig): void => {
+export const syncAmsgLlmCredentials = (
+  apiConfig: APIConfig,
+  options: { onlyIfChanged?: boolean } = {},
+): void => {
   pendingCredApiConfig = apiConfig;
+  // 排队中已有一次强制同步时，后到的自动补传不能把它降级。
+  pendingCredForce = pendingCredForce || !options.onlyIfChanged;
   hasPendingCredSync = true;
   credRetryCount = 0;
   if (credRetryTimer != null) { clearTimeout(credRetryTimer); credRetryTimer = null; }
@@ -985,6 +1003,7 @@ export const pauseAmsgStateSync = (): void => {
   toolConfigRetryCount = 0;
 
   hasPendingCredSync = false;
+  pendingCredForce = false;
   pendingCredApiConfig = undefined;
   credRetryCount = 0;
 };
