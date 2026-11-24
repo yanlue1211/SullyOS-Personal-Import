@@ -2287,7 +2287,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       const chatReplyFailedHandler = (e: Event) => {
           const { charId, charName, reason } = ((e as CustomEvent).detail || {}) as { charId?: string; charName?: string; reason?: string };
           if (!charId) return;
-          setErrorDialog({ title: charName ? `${charName} · 即时对话未完成` : '即时对话未完成', details: reason || '未知原因，可以重新发一次。' });
+          // 云端模型请求没有经过本机 fetch 拦截器；复用原 console.error → SYSTEM ERROR 调试终端。
+          console.error(`[即时对话未完成] ${charName || charId}：${reason || '未知原因，可以重新发一次。'}`);
       };
 
       // 情绪评估失败 → toast 告知（每角色 60s 冷却防刷屏）。评估失败过去只写 console，

@@ -2085,15 +2085,11 @@ export const useChatAI = ({
             // 注意: 这个 catch 兜的是「拿到 API 响应之后」的整条后处理管线 (applyAssistantPostProcessing,
             // 13 步)。这里抛错多半不是网络问题, 而是解析/正则/落库异常。别再叫"连接中断"误导排查。
             const errMsg = e?.message || String(e);
-            // 技术错误只在用户界面和诊断日志中展示，不作为角色的聊天消息落库。
-            console.error('[Chat] 回复处理失败', e);
-            const luckinToolError = luckinChatRef?.current?.active && /\b400\b|tool|function[_\s-]?call/i.test(errMsg);
-            const title = luckinToolError ? '瑞一杯失败' : '回复处理失败';
-            const details = luckinToolError
-                ? `${errMsg}\n\n大概率是你当前聊天用的「模型/中转」不支持函数调用(function calling / tools)——瑞一杯靠角色自己调工具点单, 模型不支持就会直接报 400。\n解决: 换一个支持 tools 的模型/中转 (如官方 OpenAI / Claude / 多数主流中转)。\n另外确认: APK 是全新存储, 你的聊天 API 配置(密钥/地址/模型)在 APK 里填好了吗?`
-                : errMsg;
-            if (showError) showError(title, details);
-            else addToast(details, 'error');
+            // HTTP/网络拦截器原有 SYSTEM ERROR 入口负责 API 报错；其它后处理异常
+            // 通过原有 console.error 拦截器进入同一个调试终端。不额外弹窗、toast 或写聊天。
+            if (!/^API Error [45]\d{2}:/.test(errMsg)) {
+                console.error('[Chat] 回复处理失败', e);
+            }
             setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
         } finally {
             try {

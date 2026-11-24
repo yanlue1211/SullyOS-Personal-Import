@@ -264,12 +264,21 @@ describe('useChatAI 的分流接缝', () => {
     expect(branchSrc()).toContain('return;');
   });
 
-  it('失败时只向用户弹错，不写聊天记录', () => {
+  it('保留原即时发送失败提示；本地生成失败只走原系统诊断，不写聊天或另弹窗', () => {
     expect(branchSrc()).not.toContain('replyRun.saveMessage');
     expect(branchSrc()).toMatch(/showError\(/);
     const localFailure = sliceSrc(chatAiSrc, '本地回复失败', 'const errMsg = e?.message || String(e);', 'setMessages(await DB.getRecentMessagesByCharId(char.id, 200));');
     expect(localFailure).not.toContain('DB.saveMessage');
-    expect(localFailure).toContain('showError(title, details)');
+    expect(localFailure).not.toContain('showError(');
+    expect(localFailure).not.toContain('addToast(');
+    expect(localFailure).toContain("console.error('[Chat] 回复处理失败', e)");
+    expect(localFailure).toContain('API Error [45]');
+    const osSrc = read('../context/OSContext.tsx');
+    const cloudFailure = sliceSrc(osSrc, '云端失败通知', 'const chatReplyFailedHandler =', '// 情绪评估失败');
+    expect(cloudFailure).toContain('console.error(');
+    expect(cloudFailure).not.toContain('setErrorDialog(');
+    expect(cloudFailure).not.toContain('addToast(');
+    expect(osSrc).toContain('window.addEventListener(CHAT_GEN_EVENTS.replyFailed, chatReplyFailedHandler)');
   });
 
   it('受理成功那一轮不再打脏重传 fire_pack', () => {
