@@ -1,3 +1,4 @@
+import { prepareSocialPrivateReply, commitSocialPrivateReply } from '../chatSocialReply';
 import { buildLifeStatusContext, takeLifeStatus, newestLifeStatus } from '../characterLifeStatus';
 import { resolveDialogueApi } from '../characterApi';
 import { acquireCharacterModule, consumeCharacterModule, characterModuleAllowance, characterModuleCount } from './sarCharacterCommerce';
@@ -606,6 +607,8 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         // 调 LLM（记录一次调用，供"调用记录"对账）
         const baseUrl = vrApi.baseUrl.replace(/\/+$/, '');
         const callStart = Date.now();
+        const social = prepareSocialPrivateReply(char.id, historyMsgs, callStart);
+        const socialPrompt = social.allowed ? social.prompt + '\n如要顺便回，按本活动的原格式输出活动，再另起一行附加 <私聊回复>{"bubbles":["聊天气泡"]}</私聊回复>。发已读不回卡片时，改用 {"status":{"type":"response_status","kind":"read","reason":"当下内情","footer":"简短状态"}}。' : '';
         // 闸的基准点是「真的发出去了」，而不是「被调度触发了」——没书没歌那些早退的轮次
         // 一个 token 都没花，不该占掉下一次的额度。
         if (!manual) { lastAutoCallAt.set(char.id, callStart); throttledCount.delete(char.id); }
@@ -620,7 +623,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${vrApi.apiKey || 'sk-none'}` },
                 body: JSON.stringify({
                     model: vrApi.model,
-                    messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn + lifeContext }],
+                    messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn + lifeContext + socialPrompt }],
                     temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false,
                 }),
             }, 2, 0, { appName: '彼方', charId: char.id, charName: char.name, purpose: '自由活动' });
@@ -638,6 +641,11 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         // Only a final answer can authorize a transaction. Never use hidden reasoning here.
         let aiContent = typeof content === 'string' ? content : extractContent({choices:[{message:{content}}]});
         aiContent = aiContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        let privateReply: unknown;
+        aiContent = aiContent.replace(/<私聊回复>([\s\S]*?)<\/私聊回复>/g, (_match, body: string) => {
+            try { privateReply = JSON.parse(body); } catch { /* keep the activity */ }
+            return '';
+        });
         const lifeStatus = takeLifeStatus(aiContent);
         aiContent = lifeStatus.body.trim();
         if (!manual && aiContent === '[[SILENT]]') {
@@ -1032,6 +1040,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         }
 
         if (!(room.id === 'sar' && sarMode === 'fishing')) await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'vr_card', content: cardLines.join('\n'), metadata: meta });
+        await commitSocialPrivateReply(social, privateReply);
         if (lifeStatus.text || activity) await DB.saveCharacterLifeStatus(char.id, {
             text: (lifeStatus.text || activity).slice(0, 80),
             occurredAt: callStart, updatedAt: Date.now(), source: 'kanata',

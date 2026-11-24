@@ -79,6 +79,7 @@ import ChatHistoryCleanupModal from '../components/chat/ChatHistoryCleanupModal'
 import type { ChatCleanupPlan } from '../utils/chatHistoryCleanup';
 import Modal from '../components/os/Modal';
 import ChatLocationModal from '../components/chat/ChatLocationModal';
+import { isPrivateDialogue, privateReadWindowMinutes } from '../utils/chatReadState';
 import { parseChatLocation } from '../utils/chatLocation';
 import MemoryContextSelfCheck from '../components/chat/MemoryContextSelfCheck';
 import ProactiveSettingsModal from '../components/chat/ProactiveSettingsModal';
@@ -1594,6 +1595,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setReplyTarget(null);
         }
 
+        const recent = await DB.getRecentMessagesByCharId(char.id, 40, true);
+        const lastTurn = recent.findLast(message => message.role === 'assistant' &&
+            (message.metadata?.responseStatus || (isPrivateDialogue(message) && !message.metadata?.chatRecall)));
+        if (lastTurn && isPrivateDialogue(lastTurn) && !lastTurn.metadata?.responseStatus &&
+            (lastTurn.metadata?.privateReply || !lastTurn.metadata?.activeMsg2) &&
+            Date.now() - lastTurn.timestamp < privateReadWindowMinutes(char.privateReadWindowMinutes) * 60_000 && isPrivateDialogue(msgPayload)) {
+            msgPayload.metadata = { ...msgPayload.metadata, privateReadAt: Date.now() };
+        }
         const savedUserMsgId = await DB.saveMessage(msgPayload);
         finishDateOnOnlineUserSend(char);
         // Recognition belongs to the saved recording, independent of a later AI reply.
@@ -3161,6 +3170,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         return () => {window.removeEventListener('personal-recording-edited', changed);window.removeEventListener('personal-message-edited', changed);};
     }, [char, userProfile, groups, realtimeConfig]);
     // --- Message Management ---
+    const handleRecallMessage = async () => {
+        if (!char || !selectedMessage || selectedMessage.role !== 'user') return;
+        if (!await DB.recallPrivateMessage(selectedMessage.id, char.id, 'user')) return;
+        setModalType('none');
+        setSelectedMessage(null);
+        await reloadMessages(visibleCountRef.current);
+        markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+    };
+
     const handleDeleteMessage = async () => {
         if (!selectedMessage) return;
         const deletedId = selectedMessage.id;
@@ -4535,12 +4553,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
                 onTransfer={() => { if(transferAmt) handleSendText(`[转账]`, 'transfer', { amount: transferAmt, note: transferNote.trim() || undefined, status: 'pending' }); setTransferNote(''); setModalType('none'); }}
                 onImportEmoji={handleImportEmoji}
-                onSaveSettings={saveSettings}
+                onSaveSettings={saveSettings} onSetPrivateReadWindow={minutes => updateCharacter(char.id, { privateReadWindowMinutes: minutes })}
                 onOpenHistoryCleanup={() => { setModalType('none'); setShowHistoryCleanup(true); }} onArchive={handleFullArchive}
                 onCreatePrompt={createNewPrompt} onEditPrompt={editSelectedPrompt} onSavePrompt={handleSavePrompt} onDeletePrompt={handleDeletePrompt}
                 onSetHistoryStart={handleSetHistoryStart} onRestoreAdaptiveContext={restoreAdaptiveContext} onJumpToMessageInChat={handleJumpToMessageInChat} onEnterSelectionMode={handleEnterSelectionMode}
                 onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage?.type === 'audio') { setModalType('none'); addToast('长按语音卡片或声音细节可修改原文和语气', 'info'); return; } if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
-                onConfirmEditMessage={confirmEditMessage} onDeleteMessage={handleDeleteMessage} onCopyMessage={handleCopyMessage}
+                onConfirmEditMessage={confirmEditMessage} onDeleteMessage={handleDeleteMessage} onRecallMessage={selectedMessage?.role === 'user' && !selectedMessage.metadata?.chatRecall && isPrivateDialogue(selectedMessage) ? handleRecallMessage : undefined} onCopyMessage={handleCopyMessage}
                 messageFavorited={!!(selectedMessage && contentFavoriteIds.has(contentFavoriteIdForMessage(selectedMessage)))}
                 onToggleMessageFavorite={selectedMessage ? () => handleToggleContentFavorite(selectedMessage) : undefined}
                 onDeleteEmoji={handleDeleteEmoji} onDeleteCategory={handleDeleteCategory} onRenameCategory={handleRenameCategory} onDownloadCategory={handleDownloadCategory}

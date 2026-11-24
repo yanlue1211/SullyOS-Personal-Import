@@ -3287,6 +3287,7 @@ export interface CharacterProfile {
 
   // 情绪Buff系统
   activeMsg2Config?: ActiveMsg2CharacterConfig;
+  privateReadWindowMinutes?: number;
   /**
    * 离开后消息：对方多久没说话，角色就来找对方（见 docs/away-message.md）。
    * 开着主动消息 2.0 的角色走云端推送，其余在下次打开页面时本地补上。

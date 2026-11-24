@@ -1,3 +1,4 @@
+import { isPrivateDialogue } from './chatReadState';
 import { LIFE_STATUS_EVENT, newestLifeStatus, type CharacterLifeStatus } from './characterLifeStatus';
 import { pendingBackupField, readBackupField } from './backupFormat';
 import {amsgDeliveryKey} from './amsgDeliveryKey';
@@ -1380,6 +1381,91 @@ export const DB = {
         cursor.continue();
       };
       request.onerror = () => reject(request.error);
+    });
+  },
+
+  saveSocialPrivateReply: async (
+    charId: string, ids: number[], replies: Omit<Message, 'id'>[], isBlocked: () => boolean,
+  ): Promise<boolean> => {
+    if (!ids.length || !replies.length) return false;
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_MESSAGES, 'readwrite');
+      const store = tx.objectStore(STORE_MESSAGES);
+      const targets: Message[] = [];
+      const uniqueIds = [...new Set(ids)];
+      let processed = 0;
+      let saved = false;
+      tx.oncomplete = () => resolve(saved);
+      tx.onabort = () => reject(tx.error);
+      for (const id of uniqueIds) {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          const row = request.result as Message | undefined;
+          if (row?.charId === charId && row.role === 'user' && !row.metadata?.chatRecall
+              && !row.metadata?.privateRepliedAt && isPrivateDialogue(row)) targets.push(row);
+          if (++processed !== uniqueIds.length || targets.length !== uniqueIds.length || isBlocked()) return;
+          for (const reply of replies) store.add(reply);
+          if (replies.some(reply => reply.type === 'text')) {
+            for (const target of targets) {
+              target.metadata = { ...target.metadata, privateRepliedAt: replies[0].timestamp };
+              store.put(target);
+            }
+          }
+          saved = true;
+        };
+      }
+    });
+  },
+
+  recallPrivateMessage: async (id: number, charId: string, role: 'user' | 'assistant'): Promise<boolean> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_MESSAGES, 'readwrite');
+      const store = tx.objectStore(STORE_MESSAGES);
+      const request = store.get(id);
+      let applied = false;
+      tx.oncomplete = () => resolve(applied);
+      tx.onabort = () => reject(tx.error);
+      request.onsuccess = () => {
+        const row = request.result as Message | undefined;
+        if (!row || row.charId !== charId || row.role !== role || !isPrivateDialogue(row) || row.metadata?.chatRecall) return;
+        row.metadata = {
+          ...row.metadata,
+          chatRecall: {
+            at: Date.now(),
+            read: role === 'assistant' || !!row.metadata?.privateReadAt,
+            replied: !!row.metadata?.privateRepliedAt,
+          },
+        };
+        store.put(row);
+        applied = true;
+      };
+    });
+  },
+
+  markPrivateMessagesRead: async (charId: string, ids: number[], at: number, replied = false): Promise<void> => {
+    if (!ids.length) return;
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_MESSAGES, 'readwrite');
+      const store = tx.objectStore(STORE_MESSAGES);
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      for (const id of new Set(ids)) {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          const row = request.result as Message | undefined;
+          if (!row || row.charId !== charId || row.role !== 'user' || row.timestamp > at
+              || !isPrivateDialogue(row) || row.metadata?.chatRecall) return;
+          row.metadata = {
+            ...row.metadata,
+            privateReadAt: row.metadata?.privateReadAt || at,
+            ...(replied ? { privateRepliedAt: row.metadata?.privateRepliedAt || at } : {}),
+          };
+          store.put(row);
+        };
+      }
     });
   },
 
