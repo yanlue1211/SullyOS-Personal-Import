@@ -47,7 +47,7 @@ const buildDateVoiceTranslationGuide = (char: CharacterProfile): string => {
 /** Adapted from story preset character-polyphony / evidence-gate / user-agency.
  * In-person companionship permits a small beat; it does not require plot escalation.
  */
-export function buildDateInteractionPrinciples(charName: string, userName: string, peek: boolean | 'invite' = false, includeAntiCliche = false): string {
+export function buildDateInteractionPrinciples(charName: string, userName: string, peek: boolean | 'invite' | 'arrival' = false, includeAntiCliche = false): string {
     return `### 面对面的角色与回应
 人物设定、已经发生的共同经历与本轮事实决定你怎样行动；文风只决定怎样描写。文风示例是格式示意，不是你的性格、关系阶段或本轮行为。
 显著特质只是动机的一部分。把它和你此刻在意的事、责任、习惯、顾虑、疲惫以及眼前事实放在一起，选择属于你的反应；人物的变化要有来路，不必把某项特质每轮推到极端。你可以主动、坚持、不同意，也可以迟疑、改口或继续手头的事。
@@ -55,7 +55,7 @@ export function buildDateInteractionPrinciples(charName: string, userName: strin
 对方纠正你、表示不愿意、想停下或换个话题时，让这个新事实改变你的下一步，而不是替它补出相反的意思。你依然用自己的性格回应，不必变成统一的温柔口吻。
 用户没有写出的台词、动作、身体反应、内心和决定留给用户。你可以完成自己的动作、发出邀请、留下具体话头，但不替对方写下接受、回应或关系升级。
 一轮只需走到此刻自然成熟的一步。允许一句台词、一个普通动作、共享沉默或继续日常；无需凑满戏剧拍数。张力可以起伏、回落，不必连续升高。已有亲密和热烈也可以自然延续，程度仍来自这两个人的关系和当前互动。
-${peek === 'invite' ? '此刻由角色主动靠近用户：用第三人称开场散文写自己的行动和开口，不使用 VN 情绪标签；给用户留下回应空间，不代写用户反应。' : peek ? '此刻是用户尚未走近的第三人称镜头：描写角色自己的生活与当下状态，不新增用户的到场动作、台词或双方互动。' : '保持本场景的 VN 输出格式；角色与回应原则用于形成正文，不在正文解释规则。'}
+${peek === 'arrival' ? '从已抵达的现场开始，用第三人称开场散文写自己的动作和开口，不使用 VN 情绪标签。允许扑空，给用户留下回应空间。' : peek === 'invite' ? '此刻由角色主动靠近用户：用第三人称开场散文写自己的行动和开口，不使用 VN 情绪标签；给用户留下回应空间，不代写用户反应。' : peek ? '此刻是用户尚未走近的第三人称镜头：描写角色自己的生活与当下状态，不新增用户的到场动作、台词或双方互动。' : '保持本场景的 VN 输出格式；角色与回应原则用于形成正文，不在正文解释规则。'}
 ` + buildCharacterResponsePrinciples(charName, userName)
       + (includeAntiCliche ? '\n\n' + ANTI_CLICHE_INTERACTION_PROMPT + '\n\n' + SCENE_NATURAL_EXPRESSION_PROMPT : '');
 }
@@ -749,17 +749,17 @@ export const DatePrompts = {
 ${dateTimeOn ? `当前时间: ${timeStr}\n时间上下文: ${gapHint}\n` : ''}
 
 ### 任务
-${invite ? `由你主动以合理的方式与 ${userProfile?.name || '对方'} 见面。根据已有上下文中的地点、约定、关系和你自己的动机，写出你如何走近或来到对方面前；如果已经在一起，就从当前场景自然靠近、开口，不另编一次到访。未知的地点或安排不要当成已知事实，也不代写用户答应、移动或回应。` : '你现在并不在和用户直接对话。用户正在悄悄靠近你所在的地点。'}
-${input.autonomousArrival ? '你已经决定直接到访。写到你完成到访并停在用户可以接续的位置。可以扑空；不要代写用户所在位置、动作或回应，也不要假设对方已经与你相处。' : ''}
+${input.autonomousArrival ? '你已经实际抵达。从当前现场开始，描写你无需手机即可开展的行动，比如敲门、喊话或当面说话。不要写出发、路程或回溯抵达过程。允许扑空，不代写用户的位置、行动、回应或同意。停在用户可以自然接续的位置。' : invite ? `由你主动以合理的方式与 ${userProfile?.name || '对方'} 见面。根据已有上下文中的地点、约定、关系和你自己的动机，写出你如何走近或来到对方面前；如果已经在一起，就从当前场景自然靠近、开口，不另编一次到访。未知的地点或安排不要当成已知事实，也不代写用户答应、移动或回应。` : '你现在并不在和用户直接对话。用户正在悄悄靠近你所在的地点。'}
 请用**第三人称**描写一段话。
-${invite ? '描写角色自己的到来、动作与必要的开场台词，停在留给用户回应的位置。' : `描述：${char.name} 此时此刻正在做什么？周围环境是怎样的？状态如何？`}
+${input.autonomousArrival ? '描写角色自己的现场动作、必要的环境细节与开场台词。' : invite ? '描写角色自己的到来、动作与必要的开场台词，停在留给用户回应的位置。' : `描述：${char.name} 此时此刻正在做什么？周围环境是怎样的？状态如何？`}
 
 ### 逻辑检查
 1. **上下文连贯性**: ${continuityRule}
 2. **状态一致性**: ${!dateTimeOn ? '根据最近记录中的剧情进展、场景与情绪来决定当前状态，使角色表现与上一幕自然呼应。' : gapHint.includes('天') ? '如果间隔了很多天，可能在发呆、忙碌或者有点落寞。' : '根据最近的聊天内容和情绪来决定当前状态。如果刚聊完，角色的状态应该与聊天内容相呼应。'}
-3. **描写风格**: ${preset.peekHint}。${isObserveOn(char) ? '先按下方「观测协议」输出观测块，再开始描写内容（描写本身不要加任何前缀）。' : '不要输出任何前缀，直接输出描写内容。'}
+3. **描写风格**: ${preset.peekHint}。${isObserveOn(char) ? '按下方「观测协议」输出观测块，再开始描写内容（描写本身不要加任何前缀）。' : input.autonomousArrival ? '地点行之后直接输出描写内容。' : '不要输出任何前缀，直接输出描写内容。'}
 ${extraBlock ? `\n${extraBlock}` : ''}${isObserveOn(char) ? `\n${buildObserveBlock(char)}` : ''}
-${buildDateVoiceTranslationGuide(char)}`;
+${buildDateVoiceTranslationGuide(char)}
+${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单独输出一行 [[ARRIVAL_LOCATION:实际地点]]，然后照常输出场景内容和适用的观测块。地点简短、准确，未知时省略该行。' : ''}`;
 
         const hasHistoryPrefix = context.history.some(message => message.role === 'user' || message.role === 'assistant');
         return {
@@ -768,7 +768,7 @@ ${buildDateVoiceTranslationGuide(char)}`;
                 ...(hasHistoryPrefix ? [{ role: 'system', content: liveContext }] : []),
                 { role: 'user', content: `[最近记录 (Previous Context)] 见以上消息历史。${contextSeparator}${peekInstructions}\n\n(Start sensing...)` },
                 ...(!hasHistoryPrefix ? [{ role: 'system', content: liveContext }] : []),
-                { role: 'system', content: buildDateInteractionPrinciples(char.name, userProfile?.name || '对方', invite ? 'invite' : true, usesHumanStyle(char)) },
+                { role: 'system', content: buildDateInteractionPrinciples(char.name, userProfile?.name || '对方', input.autonomousArrival ? 'arrival' : invite ? 'invite' : true, usesHumanStyle(char)) },
             ],
         };
     },

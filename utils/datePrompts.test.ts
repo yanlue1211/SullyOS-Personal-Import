@@ -516,6 +516,18 @@ describe('DatePrompts.buildPeekPayload', async () => {
         const result = await DatePrompts.buildPeekPayload({ char: makeChar({ dateVoiceEnabled: true, dateVoiceLang: 'ja' }), userProfile: user, allMsgs: [], emojis: [] });
         expect(result.messages.map(m => m.content).join('\n')).toContain('<date-voice lang="ja">');
     });
+    it('主动到访从抵达现场开始，普通邀请保持原有开场', async () => {
+        const input = { char: makeChar(), userProfile: user, allMsgs: [makeMsg()], emojis: [], openingMode: 'invite' as const };
+        const arrival = await DatePrompts.buildPeekPayload({ ...input, autonomousArrival: true });
+        const invitation = await DatePrompts.buildPeekPayload(input);
+        expect(lastUserOf(arrival.messages).content).toContain('你已经实际抵达');
+        expect(lastUserOf(arrival.messages).content).toContain('允许扑空');
+        expect(lastUserOf(arrival.messages).content).toContain('[[ARRIVAL_LOCATION:实际地点]]');
+        expect(lastUserOf(arrival.messages).content).not.toContain('写出你如何走近');
+        expect(lastUserOf(invitation.messages).content).toContain('写出你如何走近');
+        expect(lastUserOf(invitation.messages).content).not.toContain('ARRIVAL_LOCATION');
+    });
+
     it('让他靠近读取同一份上下文与世界书，只改变开场发起者，保留用户自主权', async () => {
         const char = makeChar({ mountedWorldbooks: [{
             id: 'place', title: '常去的店', content: '在街角书店见面', category: '地点', constant: true,

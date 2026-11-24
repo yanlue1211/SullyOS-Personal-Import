@@ -2,6 +2,7 @@ import { ActiveMsgStore } from '../utils/activeMsgStore';
 import { isAmsg2WorkerActive } from '../utils/amsgGlobalGate';
 import { queuePrivateRecall } from '../utils/privateRecallRecovery';
 import { MemoryCorrectionTrace, useMemoryCorrectionTraces } from '../components/chat/MemoryCorrectionTrace';
+import ArrivalCard from '../components/chat/ArrivalCard';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
@@ -4114,21 +4115,22 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             }}
                         >
                         {m.metadata?.characterArrival === true && !selectionMode ? (
-                            <section className="mx-auto my-3 max-w-[85%] rounded-2xl border border-emerald-300/60 bg-emerald-50 p-4 text-slate-800">
-                                <h3 className="font-semibold">🚪 {char.name}来见你了</h3>
-                                <p className="my-3 whitespace-pre-wrap break-words text-sm">{stripObservation(m.content, { lenient: true })}</p>
-                                <button type="button" className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-medium text-white"
-                                    onClick={() => {
-                                        const encounterId = m.metadata.dateEncounterId;
-                                        if (getAmsgActiveDateEncounterId(char.id) !== encounterId || !encounterId) {
-                                            addToast('这次见面已经结束', 'info');
-                                            return;
-                                        }
-                                        setActiveCharacterId(char.id);
-                                        dateLaunch.request({ surface: 'companion', arrival: { charId: char.id, encounterId, opening: m.content } });
-                                        openApp(AppID.Date);
-                                    }}>进入见面</button>
-                            </section>
+                            <ArrivalCard
+                                name={char.name}
+                                location={m.metadata.arrivalLocation}
+                                opening={stripObservation(m.content, { lenient: true })}
+                                appearance={char.chatArrivalAppearance ?? baseOsTheme.chatArrivalAppearance}
+                                onEnter={() => {
+                                    const encounterId = m.metadata.dateEncounterId;
+                                    if (!encounterId || getAmsgActiveDateEncounterId(char.id) !== encounterId) {
+                                        addToast('这次见面已经结束', 'info');
+                                        return;
+                                    }
+                                    setActiveCharacterId(char.id);
+                                    dateLaunch.request({ surface: 'companion', arrival: { charId: char.id, encounterId, opening: m.content } });
+                                    openApp(AppID.Date);
+                                }}
+                            />
                         ) : <MessageItem
                             msg={m}
                             isFirstInGroup={breaksWithPrevious}
