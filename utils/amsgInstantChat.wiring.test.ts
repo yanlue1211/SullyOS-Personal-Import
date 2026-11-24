@@ -172,7 +172,7 @@ describe('useChatAI 的分流接缝', () => {
   it('配置读不出来（config-unreadable）：裸情形明确报错拦下这一轮，veto 在场只留痕', () => {
     // 静默退回本地的坑：用户按「发完就自由」的心智锁屏，本地 fetch 被系统掐死，回来
     // 既无回复也无报错，设置页还写着「已开启」。裸情形（没有否决）
-    // 必须与 sendInstantChatTurn 失败同口径：落系统消息 + 弹错 + return，不发起本地
+    // 必须与 sendInstantChatTurn 失败同口径：弹错 + return，不落系统消息、不发起本地
     // 生成。回归守卫——改回「静默走本地」这条会挂。
     const branch = sliceSrc(
       chatAiSrc,
@@ -184,9 +184,11 @@ describe('useChatAI 的分流接缝', () => {
     // 裸情形的判定与两档去向：veto 在场时本就轮不到即时对话，照原路只留痕不拦。
     expect(branch).toMatch(/configUnreadableFailsTurn = !instantChatVeto;/);
     expect(branch).toMatch(/outcome: configUnreadableFailsTurn \? 'turn-failed' : 'other-route'/);
-    // 拦下的那一档：落系统消息、弹错、return——绝不静默退回本地生成。
+    // 拦下的那一档：弹错、return，不落技术错误到聊天——绝不静默退回本地生成。
     expect(branch).toMatch(/if \(configUnreadableFailsTurn\) \{[\s\S]*?return;/);
     expect(branch).not.toContain('safeFetchJson');
+    expect(branch).not.toContain('replyRun.saveMessage');
+    expect(branch).toMatch(/showError\(/);
   });
 
   it('云端拿到的仍是本地消息，作废回执插在易变尾段之前且不覆盖人格提示', () => {
@@ -262,9 +264,12 @@ describe('useChatAI 的分流接缝', () => {
     expect(branchSrc()).toContain('return;');
   });
 
-  it('失败时留下能看见的痕迹（系统消息 + 弹错），不是静默吞掉', () => {
-    expect(branchSrc()).toContain("role: 'system'");
+  it('失败时只向用户弹错，不写聊天记录', () => {
+    expect(branchSrc()).not.toContain('replyRun.saveMessage');
     expect(branchSrc()).toMatch(/showError\(/);
+    const localFailure = sliceSrc(chatAiSrc, '本地回复失败', 'const errMsg = e?.message || String(e);', 'setMessages(await DB.getRecentMessagesByCharId(char.id, 200));');
+    expect(localFailure).not.toContain('DB.saveMessage');
+    expect(localFailure).toContain('showError(title, details)');
   });
 
   it('受理成功那一轮不再打脏重传 fire_pack', () => {

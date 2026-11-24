@@ -1,4 +1,5 @@
 import type { Message } from '../types';
+import { isLegacyChatReplyDiagnostic } from './chatReplyDiagnostics';
 
 /** Media references are storage identifiers, not user-visible message summaries. */
 export const chatPreviewText = (message: Pick<Message, 'type' | 'content'>): string => {
@@ -13,6 +14,7 @@ export const chatPreviewText = (message: Pick<Message, 'type' | 'content'>): str
 /** 私聊界面的范围；见面/通话记录仍保留在库里，供各自界面和上下文使用。 */
 export const isVisibleChatMessage = (message: Message, hideSystemLogs = false): boolean => (
     !message.groupId
+    && !isLegacyChatReplyDiagnostic(message)
     && message.type !== 'secret_note'
     && (message.metadata?.source !== 'date' || message.metadata?.characterArrival === true)
     && message.metadata?.source !== 'call'

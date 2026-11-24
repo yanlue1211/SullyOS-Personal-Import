@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Message } from '../types';
+import { isVisibleChatMessage } from './chatMessageVisibility';
+import { formatMessageForPrompt, formatMessageWithTime, isMessageSemanticallyRelevant } from './messageFormat';
 import { chatRecallNote, isUnreadRecall, privatePendingMessages, privateReadWindowMinutes, projectPrivateHistory } from './chatReadState';
 
 const row = (id: number, role: Message['role'], metadata?: Message['metadata'], type: Message['type'] = 'text'): Message =>
@@ -35,4 +37,29 @@ it('removes unread recall media and quoted text before any model preparation', (
     expect(hidden.metadata.visionDescription).toBeUndefined();
     expect(projectedReply.replyTo).toBeUndefined();
     expect(recalled.metadata.visionDescription).toBe('secret');
+});
+
+it.each([
+    '[回复处理失败: API Error 400]',
+    '[瑞一杯失败] API Error 400',
+    '[即时对话没能完成：上游错误。可以重新发一次。]',
+    '[即时对话暂时出了点问题：本地配置这一刻读不出来（可能是存储正忙）。]',
+])('legacy reply diagnostics are hidden from chat, prompts and memory without mutating stored rows (%s)', content => {
+    const diagnostic = { ...row(2, 'system'), content };
+    const user = { ...row(1, 'user'), content };
+    const assistant = { ...row(3, 'assistant'), replyTo: { id: 2, content, name: '系统' } };
+    const card = { ...row(4, 'system', undefined, 'score_card'), content };
+    const realSystem = { ...row(5, 'system'), content: '[外卖送达]' };
+    expect(isVisibleChatMessage(diagnostic)).toBe(false);
+    expect(isVisibleChatMessage(user)).toBe(true);
+    expect(isVisibleChatMessage(card)).toBe(true);
+    expect(isVisibleChatMessage(realSystem)).toBe(true);
+    expect(projectPrivateHistory([user, diagnostic, assistant, card, realSystem])).toEqual([
+        user, { ...assistant, replyTo: undefined }, card, realSystem,
+    ]);
+    expect(formatMessageForPrompt(diagnostic, '角色', '用户')).toBe('');
+    expect(formatMessageWithTime(diagnostic, '角色', '用户', () => '12:00')).toBe('');
+    expect(isMessageSemanticallyRelevant(diagnostic)).toBe(false);
+    expect(isMessageSemanticallyRelevant(user)).toBe(true);
+    expect(diagnostic.content).toBe(content);
 });

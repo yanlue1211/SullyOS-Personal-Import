@@ -1,4 +1,5 @@
 import { chatRecallNote, isUnreadRecall } from './chatReadState';
+import { isLegacyChatReplyDiagnostic } from './chatReplyDiagnostics';
 import { parseChatLocation } from './chatLocation';
 import { formatNovelCardForPrompt, type NovelCardData } from './novelCards';
 import {readRealMedia,mediaText} from '../features/experience/format';
@@ -425,6 +426,7 @@ export function formatMessageForPrompt(
     userName: string,
     includeInnerVoice = true,
 ): string {
+    if (isLegacyChatReplyDiagnostic(msg)) return '';
     const sender = msg.metadata?.homeSharedOwnerId
         ? (msg.metadata.homeContextKind === 'speech' ? msg.metadata.homeActorName || '角色' : '家园记录')
         : msg.role === 'user' ? userName
@@ -441,6 +443,7 @@ export function formatMessageWithTime(
     timeFormatter: (ts: number) => string,
     includeInnerVoice = true,
 ): string {
+    if (isLegacyChatReplyDiagnostic(msg)) return '';
     const sender = msg.metadata?.homeSharedOwnerId
         ? (msg.metadata.homeContextKind === 'speech' ? msg.metadata.homeActorName || '角色' : '家园记录')
         : msg.role === 'user' ? userName
@@ -459,6 +462,7 @@ export function formatMessageWithTime(
  * voice 只要带转写文字就属于语义上下文，应该与文字和卡片一起参与统计与总结。
  */
 export function isMessageSemanticallyRelevant(msg: Message): boolean {
+    if (isLegacyChatReplyDiagnostic(msg)) return false;
     if (msg.role === 'assistant' && innerVoiceMemoryContext(msg.metadata?.innerVoice)) return true;
     const type = msg.type as string;
     if (type === 'image' || type === 'emoji') return false;

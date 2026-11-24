@@ -29,7 +29,7 @@ import { ActiveMsgStore } from './activeMsgStore';
 import { isAmsg2GloballyEnabled } from './amsgGlobalGate';
 import { trackEvent } from './analytics';
 import { cloudApiCallLogId, recordCloudApiCall, settleCloudApiCall } from './apiCallLog';
-import { announceEmotionDone } from './chatGenEvents';
+import { announceChatGen, announceEmotionDone, CHAT_GEN_EVENTS } from './chatGenEvents';
 import { dispatchAmsgResult } from './amsgResults';
 import { DB } from './db';
 import type { AmsgEmotionEvalSpec } from '../worker/amsg/src/emotionEval';
@@ -881,7 +881,7 @@ export const drainOutbox = async (
 };
 
 /**
- * 这一轮收尾成「没等到回复」：销账 + 在聊天流里留一条说明。
+ * 这一轮收尾成「没等到回复」：销账 + 向用户弹出说明，不写入聊天。
  *
  * 只在云端给了明确结论之后调（任务行已失败 / 行没了而 outbox 里也没有），所以这里
  * 不再去 cancel 那条任务——失败的行不会再跑，没了的行也没什么可取消的。
@@ -889,19 +889,19 @@ export const drainOutbox = async (
  * `uuid` 是这个结论说的是哪一轮，**必传**：从查到结论到落这条说明之间隔着网络往返
  * （查失败原因要去云端点名读一份 chat_fail 留痕），这期间用户完全可能
  * 又发了一条，待收记录已经换成新的 uuid 了。不认 uuid 就动手的话，销掉的是新那一轮
- * 的账——「正在输入」当场熄灭，聊天流里还多一条它其实没失败的说明。对不上就直接走人，
+ * 的账——「正在输入」当场熄灭，还会弹出它其实没失败的说明。对不上就直接走人，
  * 让新那一轮自己走完它的判定。
  *
- * `reason` 是云端记下的失败原因（有就带给用户看）。沿用本地路径失败时那条系统消息的
- * 形态（`[…]` 的方括号系统消息），用户能直接看到发生了什么、也知道可以重发。
- * 写库失败只 warn——指示灯该灭还是得灭。
+ * `reason` 是云端记下的失败原因（有就带给用户看）。复用全局错误弹窗，
+ * 保留 API 调用记录和原有待收、情绪灯收尾；技术错误不会进入角色历史。
  */
 export const failInstantChatPending = async (
   charId: string,
   uuid: string,
   reason?: string,
 ): Promise<void> => {
-  if (getInstantChatPending(charId)?.uuid !== uuid) return;
+  const pending = getInstantChatPending(charId);
+  if (!pending || pending.uuid !== uuid) return;
   if (!clearInstantChatPending(charId)) return;
   // 这一轮随 chat 段上云的作废回执跟着作废：没销账 = 还是「未告知」，下一轮会重新
   // 注入。销掉的话角色永远不知道那条任务被作废过，聊天里许下的承诺就这么没了。
@@ -915,26 +915,22 @@ export const failInstantChatPending = async (
   // 安全网（useChatAI 的 cloudEvalTimeoutMs，按 worker fire 上限推导），中途还会弹一句
   // 「worker 可能是旧版」的误导提示。云端已经点名说这一轮没成，就是最确定的熄灯时机。
   //
-  // 派在写库之前：写库失败只 warn，灯不该被它连累（同上面那句注释的口径）。
+  // 先熄灯，再通知用户；技术报错不进入聊天。
   announceEmotionDone(charId);
   // 只报失败、只有事件名：云端点名说这一轮没成（或回复取不回来）。这一格涨起来说明
   // 云端生成或推送链路在掉队，比用户来报「一直在输入」早得多。
   trackEvent('即时对话云端任务失败');
   // 「API 调用记录」里那笔挂着的也收尾，否则它会一直写着「云端生成中」直到被裁掉。
   settleCloudApiCall({ id: cloudApiCallLogId(uuid), ok: false });
+  announceChatGen(CHAT_GEN_EVENTS.replyFailed, {
+    charId, charName: pending.charName,
+    reason: reason
+      ? `${reason}。可以重新发一次。`
+      : '云端已处理这条消息，但回复没能取回（推送和云端副本都没拿到）。可以重新发一次。',
+  });
   try {
-    await DB.saveMessage({
-      charId,
-      role: 'system',
-      type: 'text',
-      content: reason
-        ? `[即时对话没能完成：${reason}。可以重新发一次。]`
-        : '[即时对话没能完成：云端已处理这条消息，但回复没能取回（推送和云端副本都没拿到）。可以重新发一次。]',
-    });
     window.dispatchEvent(new CustomEvent('active-msg-progress', { detail: { charId } }));
-  } catch (error) {
-    console.warn(`${HEADER} 失败说明写入失败`, { charId, error });
-  }
+  } catch { /* SSR / 测试环境 */ }
 };
 
 /** Stop locally first; a failed remote request must never let late content reappear. */
