@@ -3427,7 +3427,7 @@ export interface CharacterProfile {
    * - 'ins'：白卡软影「碎碎念」feed 风
    * - 'custom'：使用 thinkingChainCustomColors 给的配色
    */
-  thinkingChainStyle?: 'echo' | 'whisper' | 'minimal' | 'ink' | 'neon' | 'terminal' | 'stellar' | 'tama' | 'pixel' | 'muji' | 'ins' | 'custom';
+  thinkingChainStyle?: import('./utils/psycheAppearance').ThinkingChainStyleId;
   /** 自定义风格用的配色组（仅 thinkingChainStyle === 'custom' 生效） */
   thinkingChainCustomColors?: {
     bg?: string;       // 卡片背景

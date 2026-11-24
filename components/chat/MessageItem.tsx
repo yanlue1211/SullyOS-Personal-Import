@@ -1,3 +1,4 @@
+import ChatAnimalIcon from './ChatAnimalIcon';
 import SongArchiveRecallCard from './SongArchiveRecallCard';
 import SongwritingCard from '../song/SongwritingCard';
 import MessageDetailEditor from '../../features/personal/messageEditing/MessageDetailEditor';
@@ -382,6 +383,7 @@ export const ThinkingChainBlock: React.FC<{
 
                 {/* 标题行 */}
                 <div className="relative flex items-center gap-2">
+                    {spec.animal && <span aria-hidden="true" className="inline-flex shrink-0 rounded-full p-0.5" style={{ color: spec.accent, background: spec.fadeColor }}><ChatAnimalIcon animal={spec.animal}/></span>}
                     <span
                         className="sully-psyche-title text-[13px] font-semibold tracking-[0.4em]"
                         style={{
