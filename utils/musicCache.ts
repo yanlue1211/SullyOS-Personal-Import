@@ -190,6 +190,7 @@ export async function cachedCall<T = any>(
 
   const p = doCall().then(
     (res) => {
+      if (INFLIGHT.get(key) !== p) return res;
       // Don't cache an empty/unplayable song URL (possibly caused by a temporary
       // upstream failure). Other endpoints also reject application-level error responses.
       if (isUsableSongUrlResponse(path, res)) {
@@ -200,7 +201,7 @@ export async function cachedCall<T = any>(
       return res;
     },
     (err) => {
-      INFLIGHT.delete(key);
+      if (INFLIGHT.get(key) === p) INFLIGHT.delete(key);
       throw err;
     },
   );
