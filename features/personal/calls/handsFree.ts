@@ -4,8 +4,10 @@ import type {APIConfig} from '../../../types';
 import {SpeechTurnGate,SpeechAnalysisClock,waveformRms,TURN_PAUSE_MS,captureProgressReporter,type CaptureOptions} from '../audio/speechTurn';
 export {SpeechTurnGate} from '../audio/speechTurn';
 export function abortError(){return new DOMException('已停止免手持','AbortError');}
-/** Match Yueqi's fixed recorder: native encoded capture; the analyser only observes silence. */
-export async function captureSpeechTurn(context:AudioContext|undefined,signal:AbortSignal,options:CaptureOptions={}):Promise<{audio?:Blob;duration:number}>{
+import {ContinuousCallGate,type CallMeter} from './callActivity';
+export interface CallCaptureOptions extends CaptureOptions { onMeter?: (value: CallMeter | null) => void; }
+/** Native recording remains authoritative; a continuous audio observer only decides when to stop. */
+export async function captureSpeechTurn(context:AudioContext|undefined,signal:AbortSignal,options:CallCaptureOptions={}):Promise<{audio?:Blob;duration:number}>{
  const report=captureProgressReporter(options.onProgress);
  signal.throwIfAborted();
  if(typeof MediaRecorder==='undefined')throw new Error('当前浏览器不支持稳定录音，请使用原生识别。');
@@ -15,12 +17,64 @@ export async function captureSpeechTurn(context:AudioContext|undefined,signal:Ab
   let recorder:MediaRecorder|undefined,source:MediaStreamAudioSourceNode|undefined,ownedContext:AudioContext|undefined;
   let timer:ReturnType<typeof setInterval>|undefined,closed=false,stopping=false,released=false,parts:Blob[]=[],voiced=false;
   let analyser:AnalyserNode|undefined,muted:GainNode|undefined,activeContext:AudioContext|undefined;
-  const started=performance.now();let stoppedAt=started;
-  const release=()=>{if(released)return;released=true;clearInterval(timer);source?.disconnect();analyser?.disconnect();muted?.disconnect();stream.getTracks().forEach(track=>track.stop());void ownedContext?.close().catch(()=>{});};
+  let observer:AudioWorkletNode|ScriptProcessorNode|undefined,samples:Float32Array<ArrayBuffer>|undefined;
+  let started=performance.now(),stoppedAt=started,lastFrame=started,continuous=false,analysisProblem=false;
+  const gate=new SpeechTurnGate(),clock=new SpeechAnalysisClock(),continuousGate=new ContinuousCallGate();
+  let recoveryAt=-Infinity,recoveries=0,resuming=false;
+  const release=()=>{
+   if(released)return;released=true;clearInterval(timer);
+   if(observer){if('port' in observer)observer.port.onmessage=null;else observer.onaudioprocess=null;observer.disconnect();}
+   source?.disconnect();analyser?.disconnect();muted?.disconnect();stream.getTracks().forEach(track=>track.stop());
+   void ownedContext?.close().catch(()=>{});
+  };
   const done=(error?:unknown,result?:{audio?:Blob;duration:number})=>{if(closed)return;closed=true;signal.removeEventListener('abort',abort);release();parts=[];error?reject(error):resolve(result!);};
   const abort=()=>{done(abortError());if(recorder?.state==='recording')recorder.stop();};
   signal.addEventListener('abort',abort,{once:true});
   const stop=()=>{if(!closed&&!stopping&&recorder?.state==='recording'){if(options.manual)voiced=true;stopping=true;report({state:'complete'});stoppedAt=performance.now();recorder.stop();}};
+  const observe=(rms:number,frameMs:number)=>{
+   if(closed||stopping)return;
+   const now=performance.now();
+   if(now-lastFrame>=700)continuousGate.interrupt();
+   lastFrame=now;analysisProblem=false;
+   options.onMeter?.({rms,elapsedMs:now-started});
+   if(options.manual)return;
+   const state=continuousGate.update(rms,frameMs);
+   report({state,remainingMs:state==='pausing'?continuousGate.remainingMs:undefined});
+   if(state==='complete'){voiced=true;stop();}
+  };
+  const attachObserver=async()=>{
+   if(closed||stopping)return;
+   activeContext=context||(ownedContext=new AudioContext());
+   await activeContext.resume();if(closed||stopping)return;
+   source=activeContext.createMediaStreamSource(stream);
+   muted=activeContext.createGain();muted.gain.value=0;muted.connect(activeContext.destination);
+   // Prefer render-thread frames; older Android WebViews can observe the same samples
+   // using ScriptProcessor. Neither path records/encodes PCM or plays the microphone.
+   if(activeContext.audioWorklet&&typeof AudioWorkletNode!=='undefined'){
+    let timeout:ReturnType<typeof setTimeout>|undefined;
+    try{
+     await Promise.race([activeContext.audioWorklet.addModule(new URL('./callMeter.worklet.js',import.meta.url).href),new Promise<never>((_,reject)=>{timeout=setTimeout(()=>reject(new Error('音量分析初始化超时')),1500);})]);
+     if(closed||stopping)return;
+     const node=new AudioWorkletNode(activeContext,'sully-call-meter',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+     observer=node;node.port.onmessage=event=>observe(event.data.rms,event.data.frameMs);
+     source.connect(node);node.connect(muted);continuous=true;lastFrame=performance.now();return;
+    }catch{if(observer){observer.disconnect();observer=undefined;}}
+    finally{clearTimeout(timeout);}
+   }
+   if(closed||stopping)return;
+   try{
+    if(typeof activeContext.createScriptProcessor==='function'){
+     const node=activeContext.createScriptProcessor(1024,1,1);
+     observer=node;node.onaudioprocess=event=>{
+      const input=event.inputBuffer.getChannelData(0);
+      observe(waveformRms(input),input.length/(event.inputBuffer.sampleRate||activeContext!.sampleRate)*1000);
+     };
+     source.connect(node);node.connect(muted);continuous=true;lastFrame=performance.now();return;
+    }
+   }catch{if(observer){observer.disconnect();observer=undefined;}}
+   // Keep the previous analyser fallback for engines without a continuous observer.
+   analyser=activeContext.createAnalyser();analyser.fftSize=2048;source.connect(analyser);analyser.connect(muted);samples=new Float32Array(analyser.fftSize);
+  };
   void (async()=>{
    try{
     const mimeType=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(type=>MediaRecorder.isTypeSupported(type));
@@ -34,33 +88,40 @@ export async function captureSpeechTurn(context:AudioContext|undefined,signal:Ab
      if(!blob.size){done(new Error('录音太短，请再说一次。'));return;}
      try{const audio=await recordingToWav(blob);signal.throwIfAborted();done(undefined,{audio,duration:(stoppedAt-started)/1000});}catch(error){done(error);}
     };
-    let samples:Float32Array<ArrayBuffer>|undefined;
-    if(!options.manual){
-     activeContext=context||(ownedContext=new AudioContext());await activeContext.resume();if(closed)return;
-     source=activeContext.createMediaStreamSource(stream);analyser=activeContext.createAnalyser();analyser.fftSize=2048;source.connect(analyser);muted=activeContext.createGain();muted.gain.value=0;analyser.connect(muted);muted.connect(activeContext.destination);samples=new Float32Array(analyser.fftSize);
+    // Start recording without waiting for the analysis graph. A broken graph must
+    // not prevent a manually ended turn from retaining the user's real audio.
+    started=performance.now();lastFrame=started;recorder.start();
+    options.onStarted?.(()=>{voiced=true;stop();});if(stopping||closed)return;
+    report({state:options.manual?'speaking':'calibrating'});
+    if(!options.manual||options.onMeter){
+     void attachObserver().catch(()=>{if(!closed&&!stopping){analysisProblem=true;options.onMeter?.(null);if(!options.manual)report({state:'interrupted'});}});
     }
-    if(closed)return;
-    const gate=new SpeechTurnGate(),clock=new SpeechAnalysisClock();
-    let recoveryAt=-Infinity,recoveries=0,resuming=false,analysisProblem=false;
-    recorder.start();options.onStarted?.(()=>{voiced=true;stop();});if(stopping||closed)return;report({state:options.manual?'speaking':'calibrating'});
     timer=setInterval(()=>{
      if(closed||stopping)return;const now=performance.now();
-     if(analyser&&samples&&activeContext){
-      if(!clock.healthy(activeContext.currentTime,activeContext.state,now)){
-       analysisProblem=true;gate.hold(now);report({state:'interrupted'});
+     if(activeContext){
+      const healthy=clock.healthy(activeContext.currentTime,activeContext.state,now);
+      if(!healthy||(continuous&&now-lastFrame>=700)){
+       analysisProblem=true;gate.hold(now);continuousGate.interrupt();options.onMeter?.(null);
+       if(!options.manual)report({state:'interrupted'});
        if(!resuming&&recoveries<3&&now-recoveryAt>=1000){
         recoveryAt=now;recoveries++;resuming=true;
         void Promise.resolve().then(()=>{if(!closed)return activeContext!.resume();}).catch(()=>{}).finally(()=>{resuming=false;});
        }
-      }else{
-       analysisProblem=false;
-       analyser.getFloatTimeDomainData(samples);const state=gate.update(waveformRms(samples),now);
-       report({state,remainingMs:state==='pausing'?gate.remainingMs:undefined});
-       if(state==='complete'){voiced=true;stop();return;}
+      }else if(!continuous&&analyser&&samples){
+       analysisProblem=false;analyser.getFloatTimeDomainData(samples);const rms=waveformRms(samples);
+       options.onMeter?.({rms,elapsedMs:now-started});
+       if(!options.manual){
+        const state=gate.update(rms,now);
+        report({state,remainingMs:state==='pausing'?gate.remainingMs:undefined});
+        if(state==='complete'){voiced=true;stop();return;}
+       }
       }
      }
-     if(now-started>=(options.manual||gate.hasSpeech||analysisProblem?120_000:30_000)){voiced=gate.hasSpeech||analysisProblem;stop();}
-
+     const hasSpeech=continuous?continuousGate.hasSpeech:gate.hasSpeech;
+     if(now-started>=(options.manual||hasSpeech||analysisProblem?120_000:30_000)){
+      // Unknown analysis is not evidence that speech ended. Explicit stop remains available.
+      voiced=hasSpeech;stop();
+     }
     },100);
    }catch(error){done(error);}
   })();
