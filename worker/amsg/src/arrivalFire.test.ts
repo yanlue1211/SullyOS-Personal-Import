@@ -83,7 +83,7 @@ describe('scheduled arrivals', () => {
             });
             const result = await arrivalAppointmentHandler.llmOutput({
                 state: { charId, jobId, occurredAt: now.getTime(), charName: 'Sully' },
-                ctx: { llmOutputText: '[[INITIATE_MEETING]]\\n[[ARRIVAL_LOCATION:门口]]\\n他抬手敲门。', emitResult, readState },
+                ctx: { llmOutputText: '[[INITIATE_MEETING]]\n[[ARRIVAL_LOCATION:门口]]\n他抬手敲门。', emitResult, readState },
             });
             expect(result).toEqual({ decision: 'skip-push', reason: 'arrival-delivered' });
             expect(fetchSpy).toHaveBeenCalledTimes(1);
