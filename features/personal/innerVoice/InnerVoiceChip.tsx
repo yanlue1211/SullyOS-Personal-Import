@@ -11,10 +11,11 @@ const motifs = {
   fox: { icons: ['🦊', '✨', '⭐', '💫'], labels: ['拾星小记', '星火留温', '金幕微亮'] },
   puppy: { icons: ['🐶', '🐚', '🌊', '🫧'], labels: ['海螺悄悄话', '潮水底下', '海边此刻'] },
   wolf: { icons: ['🐺', '🌙', '🌘', '🌕'], labels: ['月下独白', '月影深处', '夜色正浓'] },
+  rabbit: { icons: ['🐇', '🔔', '🎐', '🐇'], labels: ['铃音轻响', '花间私语', '兔兔此刻'] },
 } as const;
 export const INNER_VOICE_THEMES = {
   default: '默认', cat: '紫色小猫', bear: '红色小熊', lamb: '绿色小羊',
-  fox: '金色狐狸', puppy: '蓝色小狗', wolf: '银白小狼',
+  fox: '金色狐狸', puppy: '蓝色小狗', wolf: '银白小狼', rabbit: '镭射兔兔',
 } as const;
 export type InnerVoiceTheme = keyof typeof INNER_VOICE_THEMES;
 

@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
-import InnerVoiceChip from '../features/personal/innerVoice/InnerVoiceChip';
+import InnerVoiceChip, { INNER_VOICE_THEMES, InnerVoiceCard } from '../features/personal/innerVoice/InnerVoiceChip';
 import RecordingEditTrigger from '../features/personal/chatMedia/RecordingEditTrigger';
 it('keeps heart content collapsed, opens a dialog, omits empty dark feelings and closes on Escape', async()=>{
  (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
@@ -20,5 +20,20 @@ it('opens two independent editable fields from a recording context press',async(
  await act(async()=>root.render(React.createElement(RecordingEditTrigger,{id:1,transcript:'我下班了',analysis:'语气平静',children:React.createElement('span',null,'声音细节')})));
  await act(async()=>host.firstElementChild!.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));
  const areas=document.querySelectorAll('[aria-label="修改语音识别"] textarea');expect(areas).toHaveLength(2);expect((areas[0] as HTMLTextAreaElement).value).toBe('我下班了');expect((areas[1] as HTMLTextAreaElement).value).toBe('语气平静');
+ await act(async()=>root.unmount());host.remove();
+});
+
+it('renders iridescent rabbit using the existing three-section format and rabbit, bell, wind-chime motifs', async () => {
+ (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+ expect(INNER_VOICE_THEMES.rabbit).toBe('镭射兔兔');
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ await act(async()=>root.render(React.createElement(InnerVoiceCard,{theme:'rabbit',value:{state:'在窗边',thoughts:'等一等',undercurrent:'微微期待'}})));
+ const card=host.querySelector('.inner-voice-card[data-theme="rabbit"]');
+ expect(card).not.toBeNull();
+ expect(card?.textContent).toContain('兔兔此刻');
+ expect(card?.textContent).toContain('铃音轻响');
+ expect(card?.textContent).toContain('花间私语');
+ expect(card?.textContent).toContain('🎐');
+ expect(card?.querySelectorAll('.inner-voice-card-entry')).toHaveLength(3);
  await act(async()=>root.unmount());host.remove();
 });
