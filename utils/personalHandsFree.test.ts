@@ -1,3 +1,4 @@
+import {ContinuousCallGate} from '../features/personal/calls/callActivity';
 import {waveformRms,SpeechAnalysisClock} from '../features/personal/audio/speechTurn';
 import {describe,it,expect,vi,afterEach} from 'vitest';
 import {SpeechTurnGate,captureSpeechTurn,captureBrowserSpeech} from '../features/personal/calls/handsFree';
@@ -114,4 +115,47 @@ it('recovers if a stationary startup sample was too high but subsequent speech i
  const gate=new SpeechTurnGate();for(let t=0;t<=500;t+=100)gate.update(.025,t);
  for(let t=600;t<=2600;t+=100)gate.update(t%300?.01:.055,t);
  expect(gate.hasSpeech).toBe(true);
+});
+
+describe('continuous phone-only voice activity',()=>{
+ it('detects immediate quiet speech without a calibration blind window',()=>{
+  const gate=new ContinuousCallGate();
+  expect(gate.update(.0015,40)).toBe('waiting');
+  expect(gate.update(.0015,40)).toBe('speaking');
+  expect(gate.hasSpeech).toBe(true);
+ });
+ it('ignores a single spike and waits without producing a silent turn',()=>{
+  const gate=new ContinuousCallGate();
+  gate.update(.2,40);
+  for(let i=0;i<250;i++)expect(gate.update(.0001,40)).toBe('waiting');
+  expect(gate.hasSpeech).toBe(false);
+ });
+ it('counts actual silent samples and immediately resets on a quiet resumed syllable',()=>{
+  const gate=new ContinuousCallGate();
+  gate.update(.03,40);gate.update(.03,40);
+  for(let i=0;i<99;i++)expect(gate.update(.0001,40)).not.toBe('complete');
+  expect(gate.remainingMs).toBe(40);
+  expect(gate.update(.001,40)).toBe('speaking');
+  expect(gate.remainingMs).toBe(4000);
+  for(let i=0;i<99;i++)expect(gate.update(.0001,40)).not.toBe('complete');
+  expect(gate.update(.0001,40)).toBe('complete');
+ });
+ it('does not count a missing audio interval as silence',()=>{
+  const gate=new ContinuousCallGate();
+  gate.update(.02,40);gate.update(.02,40);
+  for(let i=0;i<90;i++)gate.update(.0001,40);
+  gate.interrupt();expect(gate.remainingMs).toBe(4000);
+  expect(gate.update(.0001,5000)).toBe('interrupted');
+  expect(gate.update(.0001,40)).not.toBe('complete');
+ });
+});
+
+it('browser speech events prevent slow transcript delivery from ending a speaking turn',async()=>{
+ vi.useFakeTimers();vi.spyOn(performance,'now').mockImplementation(()=>Date.now());let callbacks:any;
+ const stop=vi.fn(()=>callbacks.onEnd());vi.mocked(startStt).mockImplementation(async(_lang,cb)=>{callbacks=cb;return {stop};});
+ const result=captureBrowserSpeech({},'zh-CN',new AbortController().signal);await Promise.resolve();
+ callbacks.onSpeechActivity(true);callbacks.onPartial('第一句');
+ await vi.advanceTimersByTimeAsync(6500);expect(stop).not.toHaveBeenCalled();
+ callbacks.onSpeechActivity(false);await vi.advanceTimersByTimeAsync(4100);
+ expect(await result).toBe('第一句');expect(stop).toHaveBeenCalledOnce();
 });

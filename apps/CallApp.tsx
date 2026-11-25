@@ -7,6 +7,8 @@ import { takeIncomingCallLaunch, INCOMING_CALL_LAUNCH, setLocalCallPresence, typ
 import HandsFreeCallControl, { type HandsFreeUtterance } from '../features/personal/calls/HandsFreeCallControl';
 import { transcribeAudioWithProvider } from '../utils/speechToText';
 import { captureSpeechTurn } from '../features/personal/calls/handsFree';
+import CallRecordingMeter from '../features/personal/calls/CallRecordingMeter';
+import type {CallMeter} from '../features/personal/calls/callActivity';
 import './CallApp.css';
 import {callHandsFreeWaitReason,isCallPlaybackActive} from '../features/personal/calls/readiness';
 import CallRecordingPlayback, { type CallRecording } from '../features/personal/chatMedia/CallRecordingPlayback';
@@ -558,6 +560,12 @@ const CallApp: React.FC = () => {
   const [incomingLaunch, setIncomingLaunch] = useState<IncomingCall | null>(null);
   useEffect(() => { const take=()=>{const launch=takeIncomingCallLaunch();if(launch)setIncomingLaunch(launch);};take();window.addEventListener(INCOMING_CALL_LAUNCH,take);return()=>window.removeEventListener(INCOMING_CALL_LAUNCH,take); }, []);
   const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [handsFreeRecording, setHandsFreeRecording] = useState(false);
+  const handsFreeStop = useRef<(()=>void)|undefined>();
+  const callMeter = useRef<CallMeter|null>(null);
+  const setHandsFreeCapture = (stop:(()=>void)|undefined) => {
+    handsFreeStop.current=stop;setHandsFreeRecording(!!stop);
+  };
   const [callPageVisible, setCallPageVisible] = useState(() => document.visibilityState !== 'hidden');
   useEffect(() => { const sync = () => setCallPageVisible(document.visibilityState !== 'hidden'); document.addEventListener('visibilitychange',sync); return () => document.removeEventListener('visibilitychange',sync); }, []);
   const [viewMode, setViewMode] = useState<ViewMode>('role-select');
@@ -624,6 +632,7 @@ const CallApp: React.FC = () => {
   useEffect(() => () => { streamedCallAudio.current.clear(); streamedAutoPlayed.current.clear(); }, [selectedCharId, currentSessionId]);
   const [draftInput, setDraftInput] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const recordingInput = isListening || handsFreeRecording;
   const [isTranscribing, setIsTranscribing] = useState(false);
   const sttSessionRef = useRef<SttSession | null>(null);
   useEffect(()=>()=>{manualCallCapture.current?.controller.abort();},[currentSessionId]);
@@ -1557,11 +1566,13 @@ const CallApp: React.FC = () => {
     }
     try {
       setIsListening(true);
+      callMeter.current=null;const meterStarted=performance.now();
       trackEvent('切换语音输入', { action: 'start' });
       const providerAtStart = resolveSttProvider(apiConfig);
       sttSessionRef.current = await startStt(
         voiceLang === 'yue' ? 'yue' : 'zh-CN',
         {
+          onAudioLevel: rms => {callMeter.current={rms,elapsedMs:performance.now()-meterStarted};},
           onPartial: (t) => setDraftInput(t),
           onFinal: (t) => {
             if (providerAtStart === 'browser') {
@@ -1570,9 +1581,9 @@ const CallApp: React.FC = () => {
               setDraftInput(prev => (prev.trim() ? `${prev.trim()} ${t}` : t));
             }
           },
-          onTranscribing: (busy) => setIsTranscribing(busy),
+          onTranscribing: (busy) => {setIsTranscribing(busy);if(busy){setIsListening(false);callMeter.current=null;}},
           onError: (m) => { if (m) addToast(m, 'info'); },
-          onEnd: () => { setIsListening(false); sttSessionRef.current = null; },
+          onEnd: () => { callMeter.current=null;setIsListening(false); sttSessionRef.current = null; },
         },
         apiConfig,
       );
@@ -3025,17 +3036,17 @@ ${sentencePlan}`;
     if(active){active.stop?active.stop():active.controller.abort();return;}
     if(!isAudioApiReady(apiConfig.audioApi)) return addToast('请先配置音频理解 API，或切换原生识别','info');
     const capture={controller:new AbortController(),stop:undefined as (()=>void)|undefined};manualCallCapture.current=capture;
-    const signal=capture.controller.signal;setRecordedDraft(null);setCallRecordingBusy(true);setIsListening(true);pauseAudio();
+    const signal=capture.controller.signal;callMeter.current=null;setRecordedDraft(null);setCallRecordingBusy(true);setIsListening(true);pauseAudio();
     try{
-      const utterance=await captureSpeechTurn(undefined,signal,{manual:true,onStarted:stop=>{capture.stop=stop;}});
-      signal.throwIfAborted();setIsListening(false);setIsTranscribing(true);
+      const utterance=await captureSpeechTurn(undefined,signal,{manual:true,onStarted:stop=>{capture.stop=stop;},onMeter:value=>{if(!signal.aborted)callMeter.current=value;}});
+      signal.throwIfAborted();callMeter.current=null;setIsListening(false);setIsTranscribing(true);
       if(!utterance.audio)return;
       const recognition=await recognizeUserRecording(await audioBlobToPayload(utterance.audio,'voice.wav'),apiConfig.audioApi);
       signal.throwIfAborted();if(!recognition.transcript.trim())throw new Error('没有识别到清楚的话语，请再说一次。');
       const ref=await putImageBlob(utterance.audio);signal.throwIfAborted();
       setRecordedDraft({ref,duration:utterance.duration,analysis:recognition.analysis});setDraftInput(recognition.transcript);
     }catch(error){if(!signal.aborted)addToast(error instanceof Error?error.message:'录音失败，请重试','error');}
-    finally{if(manualCallCapture.current===capture){manualCallCapture.current=undefined;setCallRecordingBusy(false);setIsListening(false);setIsTranscribing(false);}}
+    finally{if(manualCallCapture.current===capture){manualCallCapture.current=undefined;callMeter.current=null;setCallRecordingBusy(false);setIsListening(false);setIsTranscribing(false);}}
   };
   const sendCallDraft = async () => {
     if(!recordedDraft){await handleTurn();return;}
@@ -4275,38 +4286,40 @@ ${sentencePlan}`;
       <select aria-label="通话识别方式" value={callInputMode} disabled={handsFreeEnabled||callRecordingBusy||isListening||isTranscribing||sendingBusy} onChange={e=>{setCallInputMode(e.target.value as 'real'|'native');}} className="max-w-[45%] rounded-full border border-white/10 bg-black/25 px-3 py-1.5 text-[11px] text-white/65 outline-none"><option value="native">原生识别</option><option value="real">音频 API · 原话与语气</option></select>
       <HandsFreeCallControl enabled={handsFreeEnabled} onEnabledChange={setHandsFreeEnabled} sessionId={currentSessionId} inputMode={callInputMode} apiConfig={apiConfig} language={voiceLang === 'yue' ? 'yue' : 'zh-CN'}
         ready={!handsFreeWaitReason} waitReason={handsFreeWaitReason}
+        onMeter={value=>{callMeter.current=value;}} onCaptureChange={setHandsFreeCapture}
         onStart={() => { if(draftInput.trim()){setShowInputPanel(true);addToast('输入框有未发送文字，发送或清空后自动开始收音','info');}manualCallCapture.current?.controller.abort();sttSessionRef.current?.stop();setIsListening(false);primeCallAudioFromGesture(true);setCallPreferences(previous=>({...previous,voiceAutoPlay:true})); }} onUtterance={sendHandsFreeUtterance} />
       </div>
-      {showInputPanel && (
+      {(showInputPanel || handsFreeRecording) && (
         <div className="shrink-0">
         <div className={`shrink-0 ${callMode === 'video' ? 'px-3 pb-1.5' : 'px-4 pb-2'}`}>
           <div className={`${callMode === 'video' ? 'rounded-[1.15rem] p-1.5' : 'rounded-2xl p-2'} border border-white/12 bg-black/30 backdrop-blur-md flex gap-2 items-center`} style={{ boxShadow: `inset 0 0 20px ${accentColor}1f` }}>
             {<button
-              aria-label={isListening?'停止录音':'开始录音'}
-              onClick={()=>void toggleCallRecording()}
-              disabled={handsFreeEnabled || sendingBusy || isTranscribing}
-              title={isTranscribing ? '正在识别语音…' : isListening ? '停止录音' : callInputMode==='real'?'点击录音 · 音频 API':`按一下开始说话（${getSttProviderLabel(activeSttProvider)}）`}
-              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition active:scale-90 disabled:opacity-40 ${!isListening && !isTranscribing ? 'bg-white/[0.08]' : ''}`}
+              aria-label={recordingInput?'停止录音':'开始录音'}
+              onClick={()=>{if(handsFreeEnabled){handsFreeStop.current?.();return;}void toggleCallRecording();}}
+              disabled={(handsFreeEnabled && !handsFreeRecording) || sendingBusy || isTranscribing}
+              title={isTranscribing ? '正在识别语音…' : recordingInput ? '停止录音' : callInputMode==='real'?'点击录音 · 音频 API':`按一下开始说话（${getSttProviderLabel(activeSttProvider)}）`}
+              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition active:scale-90 disabled:opacity-40 ${!recordingInput && !isTranscribing ? 'bg-white/[0.08]' : ''}`}
               style={
-                isListening
+                recordingInput
                   ? { background: '#f0569f', boxShadow: '0 0 14px #f0569f99' }
                   : isTranscribing
                     ? { background: `${accentColor}55`, boxShadow: `0 0 12px ${accentColor}66` }
                     : undefined
               }
             >
-              <Microphone size={18} weight="fill" className={isListening ? 'keep-white text-white animate-pulse' : isTranscribing ? 'text-white animate-pulse' : 'text-white/70'} />
+              <Microphone size={18} weight="fill" className={recordingInput ? 'keep-white text-white animate-pulse' : isTranscribing ? 'text-white animate-pulse' : 'text-white/70'} />
             </button>}
-            <input
+            {recordingInput ? <CallRecordingMeter meter={callMeter}/> : <input
               ref={draftInputRef}
               value={draftInput}
               onChange={(e) => setDraftInput(e.target.value)}
               className="flex-1 min-w-0 bg-transparent px-2 text-sm outline-none placeholder:text-white/35"
               placeholder={isTranscribing ? (callInputMode==='real'?'正在识别原话与语气…':`正在转写语音（${getSttProviderLabel(activeSttProvider)}）……`) : isListening ? '在听你说，说完再点一下麦克风……' : sendingBusy ? `${selectedChar?.name || '对方'}正在想……` : pendingCallRetryText ? '上次回复中断，可直接重试' : `想对${selectedChar?.name || '对方'}说什么？`}
-            />
-            <button onClick={() => void sendCallDraft()} disabled={sendingBusy || isTranscribing || callRecordingBusy} className="keep-white shrink-0 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-40 transition active:scale-95" style={{ backgroundColor: accentColor, boxShadow: `0 0 16px ${accentColor}66` }}>{sendingBusy ? '…' : '发送'}</button>
+            />}
+            <button onClick={() => void sendCallDraft()} disabled={sendingBusy || isTranscribing || callRecordingBusy || recordingInput} className="keep-white shrink-0 px-4 py-2 rounded-xl text-sm font-medium text-white disabled:opacity-40 transition active:scale-95" style={{ backgroundColor: accentColor, boxShadow: `0 0 16px ${accentColor}66` }}>{sendingBusy ? '…' : '发送'}</button>
           </div>
           {!sendingBusy && pendingCallRetryText && !draftInput.trim() && <div className="text-[10px] text-amber-200/70 mt-1 px-1">上一句话还没得到回复，点击重试即可继续</div>}
+          {handsFreeRecording && <div className="text-[10px] text-white/45 mt-1 px-1">正在聆听，点麦克风结束</div>}
           {isListening && (
             <div className="text-[10px] text-white/45 mt-1 px-1 animate-pulse">
               {callInputMode === 'real' || activeSttProvider === 'browser'

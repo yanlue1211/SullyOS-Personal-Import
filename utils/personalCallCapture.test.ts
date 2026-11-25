@@ -77,3 +77,29 @@ it('a recovered context returns to silent idle handling without submitting empty
  const result=captureSpeechTurn(context as any,new AbortController().signal);await flush();await vi.advanceTimersByTimeAsync(700);paused=true;await vi.advanceTimersByTimeAsync(100);await vi.advanceTimersByTimeAsync(30000);
  expect(await result).toEqual({duration:0});expect(recordingToWav).not.toHaveBeenCalled();expect(tracks).toHaveBeenCalledOnce();
 });
+
+it('uses continuous worklet audio frames rather than sampled analyser time and keeps the native recording',async()=>{
+ const context=new Context();
+ const addModule=vi.fn(async()=>{});Object.assign(context,{audioWorklet:{addModule}});
+ let port:{onmessage:((event:any)=>void)|null}={onmessage:null};const disconnect=vi.fn();
+ vi.stubGlobal('AudioWorkletNode',class {port=port;connect(){}disconnect(){disconnect();}});
+ const analyser=vi.spyOn(context,'createAnalyser');
+ const meter=vi.fn();const result=captureSpeechTurn(context as any,new AbortController().signal,{onMeter:meter});
+ await flush();expect(addModule).toHaveBeenCalledOnce();expect(analyser).not.toHaveBeenCalled();
+ const frame=(rms:number)=>port.onmessage?.({data:{rms,frameMs:40}});
+ frame(.0015);frame(.0015);
+ expect(meter).toHaveBeenLastCalledWith(expect.objectContaining({rms:.0015}));
+ for(let i=0;i<99;i++)frame(.0001);
+ expect(recordingToWav).not.toHaveBeenCalled();
+ frame(.001); // a soft resumed syllable resets the actual sample countdown
+ for(let i=0;i<99;i++)frame(.0001);
+ expect(recordingToWav).not.toHaveBeenCalled();frame(.0001);
+ expect((await result).audio?.type).toBe('audio/wav');expect(tracks).toHaveBeenCalledOnce();expect(disconnect).toHaveBeenCalledOnce();
+});
+it('manual meter observes the same stream without making recording depend on the analyser',async()=>{
+ const context=new Context();context.resume=vi.fn(async()=>{throw Error('unsupported analysis');});
+ const meter=vi.fn();let stop:()=>void=()=>{};
+ const result=captureSpeechTurn(context as any,new AbortController().signal,{manual:true,onMeter:meter,onStarted:fn=>stop=fn});
+ await flush();expect(meter).toHaveBeenCalledWith(null);
+ stop();expect((await result).audio).toBeDefined();expect(tracks).toHaveBeenCalledOnce();
+});

@@ -1,3 +1,4 @@
+import CallRecordingMeter from '../features/personal/calls/CallRecordingMeter';
 // @vitest-environment jsdom
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
@@ -47,5 +48,34 @@ it('shows silence countdown and finishes the current turn without disabling hand
  await act(async()=>progress({state:'speaking'}));expect(host.textContent).toContain('听到你在说话');expect(host.textContent).not.toContain('2 秒后发送');
  await act(async()=>{Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='说完了')!.click();});
  expect(finish).toHaveBeenCalledOnce();expect(send).toHaveBeenCalledOnce();expect(onToggle).not.toHaveBeenCalled();
+ await act(async()=>root.unmount());host.remove();
+});
+
+it('publishes actual microphone stop action to the existing input, with no duplicate finish button',async()=>{
+ const host=document.createElement('div'),root=createRoot(host);document.body.append(host);
+ let resolveCapture:(value:any)=>void=()=>{},stopAction:(()=>void)|undefined;
+ const finish=vi.fn(()=>resolveCapture({audio:new Blob(['wav']),duration:1}));
+ const send=vi.fn(async()=>{}),onCaptureChange=vi.fn((stop:(()=>void)|undefined)=>{stopAction=stop;});
+ vi.mocked(captureSpeechTurn).mockImplementation(async(_ctx,_signal,options)=>{options?.onStarted?.(finish);return new Promise(resolve=>resolveCapture=resolve);});
+ await act(async()=>root.render(<HandsFreeCallControl enabled onEnabledChange={()=>{}} ready sessionId="shared-mic" inputMode="real" apiConfig={{}} onStart={()=>{}} onUtterance={send} onCaptureChange={onCaptureChange}/>));
+ await act(async()=>{await vi.advanceTimersByTimeAsync(601);});
+ expect(stopAction).toBeTypeOf('function');expect(host.textContent).not.toContain('说完了');
+ await act(async()=>{const stop=stopAction!;stop();stop();});
+ expect(finish).toHaveBeenCalledOnce();expect(send).toHaveBeenCalledOnce();expect(stopAction).toBeUndefined();
+ await act(async()=>root.unmount());host.remove();
+});
+it('shows only measured levels, not a fabricated waveform when the source is unavailable',async()=>{
+ const host=document.createElement('div'),root=createRoot(host);document.body.append(host);
+ const meter:{current:{rms:number;elapsedMs:number}|null}={current:null};
+ await act(async()=>root.render(<CallRecordingMeter meter={meter}/>));
+ expect(host.textContent).toContain('音量暂无数据');
+ meter.current={rms:0,elapsedMs:1000};await act(async()=>{await vi.advanceTimersByTimeAsync(100);});
+ expect(host.textContent).toContain('00:01');
+ const quiet=host.querySelector('div[aria-hidden="true"] span:last-child') as HTMLElement;
+ expect(quiet.style.height).toBe('2px');
+ meter.current={rms:.05,elapsedMs:1100};await act(async()=>{await vi.advanceTimersByTimeAsync(100);});
+ const voiced=host.querySelector('div[aria-hidden="true"] span:last-child') as HTMLElement;
+ expect(parseInt(voiced.style.height)).toBeGreaterThan(2);
+ meter.current=null;await act(async()=>{await vi.advanceTimersByTimeAsync(100);});expect(host.textContent).toContain('音量暂无数据');
  await act(async()=>root.unmount());host.remove();
 });
