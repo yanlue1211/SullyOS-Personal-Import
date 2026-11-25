@@ -57,6 +57,7 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
         }
     };
     const refresh = () => run(async () => {
+        setLoaded(false);
         setSupported(undefined);
         setSupported(await ActiveMsgClient.supportsArrivalAppointments());
     });
