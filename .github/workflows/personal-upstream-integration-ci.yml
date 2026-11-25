@@ -39,6 +39,10 @@ jobs:
           utils/streamPreview.test.ts
           utils/backupImportPolicy.test.ts
           utils/backupRoundtrip.test.ts
+          utils/groupChat/prompts.test.ts
+          utils/groupChat/dispatch.test.ts
+          utils/groupChat/parse.test.ts
+          utils/groupChat/topicBoxes.test.ts
           utils/amsgBundleVersion.test.ts
           utils/amsgAutoUpdateTrigger.test.ts
           utils/vrWorld/vrWorld.test.ts

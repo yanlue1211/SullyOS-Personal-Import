@@ -5,6 +5,7 @@ import {
     buildGroupHistoryBlock,
     buildRoundRobinInstruction,
     GROUP_HISTORY_GAP_THRESHOLD_MS,
+    usesGroupHumanStyle,
 } from './prompts';
 import type { Message, CharacterProfile } from '../../types';
 
@@ -131,5 +132,32 @@ describe('群聊口语短句约束', () => {
         expect(director).toContain('### 输出格式 (JSON Array)');
         expect(director).toContain('1 到 6 条');
         expect(roundRobin).toContain('[[SKIP]]');
+    });
+});
+
+describe('群独立拟人化开关', () => {
+    const history = { text: '用户: 讨论模型', attachedImages: [], attachedImagesNote: '' };
+    it('旧群默认开启，显式关闭与其他群独立', () => {
+        expect(usesGroupHumanStyle()).toBe(true);
+        expect(usesGroupHumanStyle({})).toBe(true);
+        expect(usesGroupHumanStyle({ humanStyleEnabled: true })).toBe(true);
+        expect(usesGroupHumanStyle({ humanStyleEnabled: false })).toBe(false);
+        expect(buildDirectorInstruction(history, '无')).toBe(buildDirectorInstruction(history, '无', true));
+        expect(buildRoundRobinInstruction('AI', history, '无')).toBe(buildRoundRobinInstruction('AI', history, '无', true));
+    });
+    it('关闭时移除短句和人类生活模拟，保留群聊协议与关系', () => {
+        const director = buildDirectorInstruction(history, '无', false);
+        const round = buildRoundRobinInstruction('AI', history, '无', false);
+        for (const prompt of [director, round]) {
+            for (const removed of ['【群聊线上打字：短句、口语】', '5—15 个汉字', '短句多发几条', '情绪要有层次', '参考后宫漫']) {
+                expect(prompt).not.toContain(removed);
+            }
+            for (const kept of ['讨论模型', 'U 还是 U', '[[PRIVATE:', '[[SEND_EMOJI:', '[[QUOTE:', '[[GRAB_PACKET]]']) {
+                expect(prompt).toContain(kept);
+            }
+            expect(prompt).toContain('不强制模拟人类身份或生活');
+        }
+        expect(director).toContain('JSON Array');
+        expect(round).toContain('[[SKIP]]');
     });
 });
