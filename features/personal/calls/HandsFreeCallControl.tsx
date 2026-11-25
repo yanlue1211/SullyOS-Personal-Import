@@ -40,7 +40,7 @@ export default function HandsFreeCallControl({enabled,onEnabledChange,ready,wait
   return()=>{finishTurn.current=undefined;controller.abort();clearTimeout(timer);handlers.current.onCaptureChange?.(undefined);handlers.current.onMeter?.(null);};
  },[enabled,ready,waitReason,sessionId,inputMode,nonce]);
  const recording=enabled&&ready&&phase==='正在听你说';
- const status=error||(recording&&progress?captureProgressLabel(progress).replace('可点“说完了”',onCaptureChange?'可点麦克风结束':'可点“说完了”'):phase);
+ const status=error||(recording&&progress?(progress.state==='calibrating'?'正在准备收音':captureProgressLabel(progress)).replace('可点“说完了”',onCaptureChange?'可点麦克风结束':'可点“说完了”'):phase);
  return <div className="sully-call-handsfree flex min-w-0 flex-1 flex-col items-end gap-1.5">
   <div className="flex items-center gap-1.5">
    <button type="button" aria-pressed={enabled} aria-label={enabled?'关闭免手持':'开启免手持'} onClick={toggle} className={`flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-2 text-[11px] transition active:scale-95 ${enabled?'border-emerald-300/35 bg-emerald-400/15 text-emerald-200':'border-white/10 bg-white/5 text-white/55'}`}><Microphone size={14}/><span>免手持{enabled?' · 开':''}</span><span className={`h-1.5 w-1.5 rounded-full ${recording?'bg-emerald-300 animate-pulse':enabled?'bg-emerald-300':'bg-white/25'}`}/></button>
