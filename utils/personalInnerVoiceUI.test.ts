@@ -33,7 +33,9 @@ it('renders iridescent rabbit using the existing three-section format and rabbit
  expect(card?.textContent).toContain('兔兔此刻');
  expect(card?.textContent).toContain('铃音轻响');
  expect(card?.textContent).toContain('花间私语');
- expect(card?.textContent).toContain('🎐');
+ expect(card?.querySelector('.inner-voice-card-heading > span')?.textContent).toBe('🐰');
+ expect(card?.querySelector('.inner-voice-card-motif')?.textContent).toBe('🎐');
+ expect(card?.querySelector('[data-entry="state"] h4')?.textContent).toContain('🐇');
  expect(card?.querySelectorAll('.inner-voice-card-entry')).toHaveLength(3);
  await act(async()=>root.unmount());host.remove();
 });
