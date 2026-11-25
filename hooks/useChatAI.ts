@@ -304,6 +304,14 @@ export const useChatAI = ({
     const [inboxWait, setInboxWait] = useState<{ charId: string; token: object } | null>(null);
     const inboxStatus = inboxWait && inboxWait.charId === char?.id ? '正在接收刚到的消息…' : '';
     const [searchStatus, setSearchStatus] = useState<string>('');
+    // 临时工具气泡只属于当前角色，不写入聊天、上下文或备份。
+    const [arrivalToolFeedback, setArrivalToolFeedback] = useState<{ charId: string; phase: 'running' | 'success' | 'error'; text: string } | null>(null);
+    const arrivalToolStatus = arrivalToolFeedback?.charId === char?.id ? arrivalToolFeedback : null;
+    useEffect(() => {
+        if (!arrivalToolFeedback || arrivalToolFeedback.phase === 'running') return;
+        const timer = setTimeout(() => setArrivalToolFeedback(current => current === arrivalToolFeedback ? null : current), 2200);
+        return () => clearTimeout(timer);
+    }, [arrivalToolFeedback]);
     const [diaryStatus, setDiaryStatus] = useState<string>('');
     const [xhsStatus, setXhsStatus] = useState<string>('');
     const [emotionStatus, setEmotionStatus] = useState<string>('');
@@ -442,6 +450,7 @@ export const useChatAI = ({
         amsg2Session.signal = replyRun.signal;
         const replyStep = <T>(operation: () => Promise<T>) => withReplyCancellation(replyRun, operation);
         setLocalTyping(true);
+        setArrivalToolFeedback(null);
         setStreamingBubbles([]);
         setStreamingThinking('');
         setStreamingHandoverIds([]);
@@ -2019,17 +2028,28 @@ export const useChatAI = ({
             setStreamingBubbles([]);
             setStreamingThinking('');
             if (workerReadyForArrival && !arrival.requested && !replyRun.signal.aborted && (arrivalRequest.appointment || arrivalRequest.change)) {
+                const change = arrivalRequest.change;
+                const feedback = (phase: 'running' | 'success' | 'error', text: string) => {
+                    if (currentCharIdRef.current === char.id) setArrivalToolFeedback({ charId: char.id, phase, text });
+                };
+                feedback('running', change ? '正在修改见面预约…' : '正在预约见面…');
                 try {
-                    const change = arrivalRequest.change;
-                    if (change && arrivalTasks.some(task => task.uuid === change.uuid)) {
+                    if (change) {
+                        if (!arrivalTasks.some(task => task.uuid === change.uuid)) throw new Error('找不到本轮可改期的预约');
                         await moveArrivalAppointment(char.id, change.uuid, change.dueAt);
+                        feedback('success', '已改期 · ' + new Date(change.dueAt).toLocaleString());
                         addToast('已改期', 'info');
-                    } else if (!change && arrivalRequest.appointment) {
+                    } else if (arrivalRequest.appointment) {
                         await scheduleArrivalAppointment(char, userProfile, apiConfig, arrivalRequest.appointment);
+                        feedback('success', '已预约见面 · ' + new Date(arrivalRequest.appointment.dueAt).toLocaleString());
                         addToast('已预约见面', 'info');
                     }
                 } catch (error) {
+                    feedback('error', change ? '见面改期未确认' : '见面预约未确认');
                     addToast(error instanceof Error ? error.message : '见面预约未创建', 'info');
+                } finally {
+                    // 切走时不留一个永远转圈的旧气泡；结果计时独立于回复收尾。
+                    setArrivalToolFeedback(current => current?.charId === char.id && current.phase === 'running' ? null : current);
                 }
             }
             if (arrivalTasks.length) {
@@ -2272,6 +2292,7 @@ export const useChatAI = ({
         inboxStatus,
         recallStatus,
         searchStatus,
+        arrivalToolStatus,
         diaryStatus,
         xhsStatus,
         emotionStatus,
