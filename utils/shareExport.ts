@@ -25,6 +25,8 @@ export interface ShareOrDownloadBlobOptions {
     nativeChunked?: boolean;
     /** 网页端明确显示为“下载”的入口跳过 Web Share；原生 App 仍使用系统分享。 */
     preferDownloadOnWeb?: boolean;
+    /** 仅图片：Android/HarmonyOS 浏览器的下载管理器可能拒绝 blob:，可用原图 data URL 兜底。 */
+    imageDataUrl?: string;
 }
 
 const NATIVE_WRITE_CHUNK_SIZE = 3 * 1024 * 1024;
@@ -140,7 +142,12 @@ export async function shareOrDownloadBlob(options: ShareOrDownloadBlobOptions): 
         throw nativeFailure instanceof Error ? nativeFailure : new Error('无法拉起系统文件分享');
     }
 
-    const url = URL.createObjectURL(blob);
+    // Android 第三方下载器可能把 blob: 当成普通网络 URL，直接拒绝。
+    // 图片保留原始字节，改走 data: 兜底；桌面及非图片继续使用原下载路径。
+    const inlineImage = /^image\//i.test(blob.type) && /Android|HarmonyOS|OpenHarmony/i.test(navigator.userAgent || '');
+    const url = inlineImage
+        ? (options.imageDataUrl?.startsWith(`data:${blob.type};base64,`) ? options.imageDataUrl : `data:${blob.type};base64,${await blobToBase64(blob)}`)
+        : URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = fileName;
@@ -152,7 +159,7 @@ export async function shareOrDownloadBlob(options: ShareOrDownloadBlobOptions): 
     let patched = false;
     if (repair) { try { bridge.captureDownloadName = () => {}; patched = true; } catch {} }
     try { anchor.click(); } finally { if (patched) { try { if (previousHook) Object.defineProperty(bridge, 'captureDownloadName', previousHook); else delete bridge.captureDownloadName; } catch {} } anchor.remove(); }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    if (!inlineImage) setTimeout(() => URL.revokeObjectURL(url), 60000);
     return 'downloaded';
 }
 

@@ -9,7 +9,8 @@ import { safeResponseJson } from '../utils/safeApi';
 import ConfirmDialog from '../components/os/ConfirmDialog';
 import TokenImg from '../components/os/TokenImg';
 import { trackEvent } from '../utils/analytics';
-import { Star } from '@phosphor-icons/react';
+import { Star, DownloadSimple } from '@phosphor-icons/react';
+import { useImageFileExport } from '../utils/imageFileExport';
 import {
     CONTENT_FAVORITES_CHANGED_EVENT,
     getContentFavoriteById,
@@ -29,6 +30,7 @@ const Gallery: React.FC = () => {
     });
     const [images, setImages] = useState<GalleryImage[]>([]);
     const [selectedImage, setSelectedImage] = useState<GalleryImage | null>(null);
+    const exportImage = useImageFileExport(view === 'detail' ? selectedImage?.url : undefined, selectedImage ? `相册_${selectedImage.id}` : undefined);
     const [isReviewing, setIsReviewing] = useState(false);
     const [showChatContext, setShowChatContext] = useState(false);
     const [selecting, setSelecting] = useState(false);
@@ -390,6 +392,7 @@ CRITICAL: Stay in character. If there's conversation context, your comment shoul
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                 </button>
                 <div className="flex items-center gap-2 pointer-events-auto">
+                    <button type="button" disabled={!exportImage.ready || exportImage.saving} onClick={() => void exportImage.save()} aria-label="保存图片" title="保存图片" className="text-white bg-black/40 backdrop-blur-md p-2 rounded-full border border-white/10 disabled:opacity-40"><DownloadSimple size={20} /></button>
                     <button onClick={() => void handleToggleImageFavorite()} className={`text-white backdrop-blur-md p-2 rounded-full active:scale-95 transition-transform border border-white/10 ${imageFavorited ? 'bg-amber-500/80' : 'bg-black/40 hover:bg-black/60'}`} aria-label={imageFavorited ? '取消收藏图片' : '收藏图片'}>
                         <Star size={20} weight={imageFavorited ? 'fill' : 'regular'} />
                     </button>
@@ -415,6 +418,7 @@ CRITICAL: Stay in character. If there's conversation context, your comment shoul
                 />
             </div>
 
+            {exportImage.status && <p role="status" className="shrink-0 text-xs text-white/80 px-4 py-2 bg-black">{exportImage.status}</p>}
             {/* Review & Context Section */}
             <div className="flex flex-col shrink-0 min-h-0 max-h-[60%] w-full bg-[#161616] border-t border-white/10 z-40 pb-safe">
                 {selectedImage.review ? (

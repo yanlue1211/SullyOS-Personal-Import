@@ -168,7 +168,7 @@ export const CreatorIframe: React.FC<CreatorIframeProps> = ({ mode, charName, pr
         }) | null;
         if (!frameWindow) return;
         frameWindow.sullySharePng = (dataUrl, fileName) => shareOrDownloadBlob({
-            blob: dataUrlToBlob(dataUrl), fileName, shareTitle: '保存 Chibi 图片',
+            blob: dataUrlToBlob(dataUrl), fileName, shareTitle: '保存 Chibi 图片', imageDataUrl: dataUrl,
         });
     };
 

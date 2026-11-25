@@ -37,6 +37,8 @@ jobs:
         run: pnpm exec vitest run utils/musicPlaybackRecovery.test.tsx utils/musicWorkerUrl.test.ts utils/devDebug.test.ts
       - name: Schedule reroll and group topic archive regression
         run: pnpm exec vitest run utils/personalScheduleGeneration.test.ts utils/scheduleReroll.test.ts utils/scheduleGenerator.context.test.ts utils/groupChat/topicBoxes.test.ts
+      - name: Original image export and mobile share regression
+        run: pnpm exec vitest run utils/imageFileExport.test.ts utils/chibiImageExport.test.ts utils/homePhotoMode.test.ts utils/galleryBatchDelete.test.ts
       - name: Production frontend and Worker build
         run: pnpm run build
       - name: Verify committed Worker bundle matches regenerated output

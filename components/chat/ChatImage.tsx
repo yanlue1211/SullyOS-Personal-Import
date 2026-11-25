@@ -4,10 +4,12 @@ import { X, DownloadSimple, MagnifyingGlassPlus, MagnifyingGlassMinus } from '@p
 import TokenImg from '../os/TokenImg';
 import { useBlobRefUrl } from '../../utils/blobRef';
 import './ChatImage.css';
+import { useImageFileExport } from '../../utils/imageFileExport';
 
 export function ImageViewer({ value, fallback, name, onClose }: { value: string; fallback: string; name?: string; onClose: () => void }) {
     const [failed, setFailed] = useState(false), [zoom, setZoom] = useState(false);
     const src = useBlobRefUrl(failed ? fallback : value);
+    const exportImage = useImageFileExport(src ? (failed ? fallback : value) : undefined, name);
     const close = useRef<HTMLButtonElement>(null);
     useEffect(() => { const previous = document.activeElement as HTMLElement; close.current?.focus(); return () => previous?.focus(); }, []);
     return createPortal(<div className="chat-image-viewer" role="dialog" aria-modal="true" aria-label="图片预览"
@@ -25,8 +27,9 @@ export function ImageViewer({ value, fallback, name, onClose }: { value: string;
         }}>
         <header><button ref={close} onClick={onClose} aria-label="关闭图片预览" title="关闭"><X size={24} /></button><div>
             <button onClick={() => setZoom(v => !v)} aria-label={zoom ? '缩小图片' : '放大图片'} title={zoom ? '缩小' : '放大'}>{zoom ? <MagnifyingGlassMinus size={24} /> : <MagnifyingGlassPlus size={24} />}</button>
-            {src && <a href={src} download={name || 'photo'} aria-label="保存图片" title="保存图片"><DownloadSimple size={24} /></a>}
+            {src && <button type="button" disabled={!exportImage.ready || exportImage.saving} onClick={() => void exportImage.save()} aria-label="保存图片" title="保存图片"><DownloadSimple size={24} /></button>}
         </div></header>
+        {exportImage.status && <p role="status" className="chat-image-export-status">{exportImage.status}</p>}
         <div className={`chat-image-stage ${zoom ? 'is-zoomed' : ''}`} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
             {src ? <img src={src} alt="聊天图片预览" onError={() => setFailed(true)} /> : <span role="status">正在读取图片…</span>}
         </div>
