@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { imageExportName, readImageForExport } from './imageFileExport';
 import { shareOrDownloadBlob } from './shareExport';
@@ -47,4 +48,13 @@ it('Android cancellation does not trigger a second download',async()=>{
     const click=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
     expect(await shareOrDownloadBlob({blob:new Blob(['x'],{type:'image/png'}),fileName:'x.png'})).toBe('cancelled');
     expect(click).not.toHaveBeenCalled();
+});
+
+it('routes the chat viewer and character gallery through the same original-file export hook',()=>{
+    for(const path of ['components/chat/ChatImage.tsx','apps/Gallery.tsx']){
+        const source=readFileSync(path,'utf8');
+        expect(source).toContain('useImageFileExport(');
+        expect(source).toContain('exportImage.save()');
+        expect(source).not.toMatch(/\bdownload\s*=/);
+    }
 });

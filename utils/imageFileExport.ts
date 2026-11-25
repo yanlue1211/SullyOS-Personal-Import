@@ -31,6 +31,7 @@ export function useImageFileExport(value: string | undefined, name?: string) {
     useEffect(() => {
         let active = true;
         setStatus('');
+        setPrepared(undefined);
         if (value) readImageForExport(value).then(
             blob => { if (active) setPrepared({ value, blob }); },
             () => { if (active) setPrepared({ value, blob: null }); },
