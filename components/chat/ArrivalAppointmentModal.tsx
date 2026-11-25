@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { APIConfig, CharacterProfile, UserProfile } from '../../types';
 import { ActiveMsgClient } from '../../utils/activeMsgClient';
 import { fromDatetimeLocalValue, toDatetimeLocalValue, describeRemoteLastError, parseRemoteTaskLastError } from '../../utils/amsg2Tasks';
-import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, type PendingArrivalAppointment } from '../../utils/arrivalAppointmentClient';
+import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, isLegacyArrivalApiTask, migratePendingArrivalApi, type PendingArrivalAppointment } from '../../utils/arrivalAppointmentClient';
 import Modal from '../os/Modal';
 
 const formatTime = (value: string) => {
@@ -62,6 +62,12 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
         setSupported(await ActiveMsgClient.supportsArrivalAppointments());
     });
     useEffect(() => { void refresh(); }, [char.id]);
+    const legacyCount = tasks.filter(task => isLegacyArrivalApiTask(char.id, task)).length;
+    const migrateApi = () => void run(async () => {
+        const result = await migratePendingArrivalApi(char, api);
+        if (result.failed.length) throw new Error(`已切换 ${result.updated} 条，${result.failed.length} 条尚未确认，请刷新重试。`);
+        setNotice(`已切换 ${result.updated} 条待执行预约的 API。`);
+    });
     const resetEditing = () => { setEditing(undefined); setTime(''); };
     const submit = () => void run(async () => {
         const dueAt = fromDatetimeLocalValue(time);
@@ -93,6 +99,10 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
             {error && <p role="alert" className="rounded-2xl border border-red-100 bg-red-50 p-3 text-xs text-red-700 break-words">{error}</p>}
             <section>
                 <div className={labelClass}>已创建的见面预约（{loaded ? tasks.length : '—'}）</div>
+                {loaded && legacyCount > 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 space-y-2">
+                    <p>还有 {legacyCount} 条旧预约使用原对话 API。切换到主动消息 2.0 API 不会改变预约时间或来访计划。</p>
+                    <button type="button" disabled={busy || supported !== true} onClick={migrateApi} className="px-3 py-1.5 rounded-lg bg-white font-bold disabled:opacity-40">切换旧预约 API</button>
+                </div>}
                 {!loaded && <p className="text-xs text-slate-400 px-1">{busy ? '正在读取云端任务…' : '任务列表尚未确认，请刷新。'}</p>}
                 {loaded && tasks.length === 0 && <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">暂时没有见面预约。</div>}
                 <div className="space-y-2">
@@ -111,6 +121,7 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
                                 <span className="rounded-md bg-fuchsia-50 px-1.5 py-0.5 font-bold text-fuchsia-700">{statusLabel(task.status)}</span>
                                 <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-600">一次性</span>
                                 <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-slate-600">到点判断是否抵达</span>
+                                {isLegacyArrivalApiTask(char.id, task) && <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-amber-700">旧对话 API</span>}
                             </div>
                             {errorText && <div className="mt-1 text-[11px] text-amber-600 break-words">{errorText}</div>}
                             {lastError?.reason && <details className="mt-1"><summary className="text-[10px] font-bold text-slate-400 cursor-pointer">原文</summary><pre className="mt-1 whitespace-pre-wrap break-all text-[10px] bg-slate-50 rounded-lg p-2">{lastError.reason}</pre></details>}
@@ -131,7 +142,7 @@ export default function ArrivalAppointmentModal({ char, user, api, onClose }: {
                     <label className="block"><span className={labelClass}>预计地点</span><input className={fieldClass} required maxLength={100} value={location} onChange={e => setLocation(e.target.value)} placeholder="例如：家门口" disabled={busy}/></label>
                     <label className="block"><span className={labelClass}>来访计划（可选）</span><textarea className={fieldClass + ' h-24 resize-none'} maxLength={500} value={plan} onChange={e => setPlan(e.target.value)} placeholder="例如：下班后直接来家里一起吃饭" disabled={busy}/></label>
                 </>}
-                <p className="pt-1 border-t border-slate-100 text-xs text-slate-400">见面预约使用角色对话 API，仅在到点时判断本次是否抵达。</p>
+                <p className="pt-1 border-t border-slate-100 text-xs text-slate-400">到点判断及来访开场跟随主动消息 2.0 的 API 设置；未配置独立 API 时沿用其原有回退规则。进入见面后的对话仍使用原对话 API。</p>
             </form>
         </div>
     </Modal>;
