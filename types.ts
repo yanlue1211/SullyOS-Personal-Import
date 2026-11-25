@@ -3498,6 +3498,8 @@ export interface GroupProfile {
      * roundRobin = 每位成员单独调用一次 API，按成员顺序逐个发言（更真实、防串号，token ≈ 成员数倍）。
      */
     replyMode?: 'director' | 'roundRobin';
+    /** 本群拟人化提示词，缺省开启；不继承或修改角色私聊设置。 */
+    humanStyleEnabled?: boolean;
     /**
      * 成员独立气泡：true = 每位成员的气泡用其私聊 bubbleStyle 主题的 AI 侧；
      * false/undefined = 全员统一（现状白色）。

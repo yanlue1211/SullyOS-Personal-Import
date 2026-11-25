@@ -33,7 +33,7 @@ import { messageLogText } from '../utils/groupChat/format';
 import { trackEvent } from '../utils/analytics';
 import { markAmsgStateDirty, type AmsgDirtyReason } from '../utils/amsgStateSync';
 import { buildMemberTimeline, DEFAULT_MEMBER_TIMELINE_CAP } from '../utils/groupChat/timeline';
-import { buildEmojiContextStr, buildGroupHistoryBlock, buildDirectorInstruction, buildRoundRobinInstruction, GroupHistoryBlock } from '../utils/groupChat/prompts';
+import { buildEmojiContextStr, buildGroupHistoryBlock, buildDirectorInstruction, buildRoundRobinInstruction, usesGroupHumanStyle, GroupHistoryBlock } from '../utils/groupChat/prompts';
 import { dispatchMemberActions } from '../utils/groupChat/dispatch';
 import { completeGroupChatWithMcp } from '../utils/groupChat/mcp';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -622,6 +622,7 @@ const GroupChat: React.FC = () => {
     const [tempMemberTimelineCap, setTempMemberTimelineCap] = useState<number>(DEFAULT_MEMBER_TIMELINE_CAP);
     const [tempTopicArchiveThreshold, setTempTopicArchiveThreshold] = useState<string>(String(GROUP_TOPIC_BUFFER_THRESHOLD));
     const [tempReplyMode, setTempReplyMode] = useState<'director' | 'roundRobin'>('director');
+    const [tempHumanStyleEnabled, setTempHumanStyleEnabled] = useState(true);
     const [tempMemberBubbleIndependent, setTempMemberBubbleIndependent] = useState(false);
     const [tempAvatarMode, setTempAvatarMode] = useState<'inherit' | 'grouped' | 'every_message'>('inherit');
     const [tempUserBubbleThemeId, setTempUserBubbleThemeId] = useState<string>('');
@@ -868,6 +869,7 @@ const GroupChat: React.FC = () => {
             memberTimelineCap: tempMemberTimelineCap,
             topicArchiveThreshold: normalizeGroupTopicThreshold(tempTopicArchiveThreshold),
             replyMode: tempReplyMode,
+            humanStyleEnabled: tempHumanStyleEnabled,
             memberBubbleIndependent: tempMemberBubbleIndependent,
             chatAvatarMode: tempAvatarMode === 'inherit' ? undefined : tempAvatarMode,
             // 空串 = 默认紫，存 undefined 保持向后兼容语义
@@ -1182,6 +1184,7 @@ const GroupChat: React.FC = () => {
         setTempMemberTimelineCap(activeGroup?.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP);
         setTempTopicArchiveThreshold(String(normalizeGroupTopicThreshold(activeGroup?.topicArchiveThreshold)));
         setTempReplyMode(activeGroup?.replyMode ?? 'director');
+        setTempHumanStyleEnabled(usesGroupHumanStyle(activeGroup));
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
         setTempAvatarMode(activeGroup?.chatAvatarMode ?? 'inherit');
         setTempUserBubbleThemeId(activeGroup?.userBubbleThemeId ?? '');
@@ -1250,7 +1253,8 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         const palaceQueryMsgs = liveGroupMsgs.slice(-30).filter(m => !m.type || m.type === 'text');
         await injectMemoryPalace(member, palaceQueryMsgs, undefined, userProfile.name);
         // 角色块：跳过共享场景已包含的部分（用户档案 / 共有 worldview / 共有世界书）
-        const coreContext = (await ContextBuilder.buildCoreContext({ ...member, mountedWorldbooks: [] }, userProfile, true, undefined, {
+        const humanStyle = usesGroupHumanStyle(activeGroup);
+        const coreContext = (await ContextBuilder.buildCoreContext({ ...member, mountedWorldbooks: [], ...(!humanStyle && !member.systemPrompt ? { systemPrompt: '遵循自身身份、性格与已有设定。' } : {}) }, userProfile, true, undefined, {
             skipUserProfile: true,
             skipWorldview: sharedScene.worldviewIsShared,
             skipWorldbookIds: sharedScene.sharedWorldbookIds,
@@ -1285,11 +1289,12 @@ ${coreContext}
 - 你的近期互动时间线（按时间排序；[私聊]=你和用户单独聊的，别人看不见；[群聊]=本群公开记录。仅作为你内心状态的底色，不要变成默认反应模板）：
 ${memberTimeline || '(暂无互动记录)'}
 - **先认清 U**：群聊里的用户，就是你一直在私聊、记忆和印象里认识的同一个人。已经建立的关系、承诺和亲密程度继续成立；公开场合可以换一种表达方式，但不能重置关系或突然把 U 当成普通陌生群友。
-- **关于私聊状态如何影响群聊表现**：
+${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
   · 私聊在吵架 → **可能**有点别扭/冷淡/借题发挥，但**强度由你的性格决定**。情绪稳定的人不会因为私下闹矛盾就在群里失态；脾气大的人才会带情绪到群里。绝大多数情况是"心里有点疙瘩"而不是"摆脸色给所有人看"。
   · 私聊在甜蜜 → **可能**想低调、不好意思声张，或者反而想隐隐显摆一下，看你性格。**不必每次都"支支吾吾"**——这是套路化反应，不真实。
   · 关键原则：你是一个完整的人，不是"私聊状态的应激反应器"。群里此刻的状态由你本身、群聊话题和既有关系共同决定；私聊不必抢占群聊中心，但它建立的关系底色不会消失。
-<<< 角色档案 END >>>
+` : `- 私聊状态仅作为既有关系与历史背景；根据自身设定、群聊话题和当前互动决定发言，不必让私聊成为群聊中心。
+`}<<< 角色档案 END >>>
 `;
     };
 
@@ -1479,7 +1484,7 @@ ${memberTimeline || '(暂无互动记录)'}
             const htmlPromptExt = activeGroup.htmlModeEnabled
                 ? `\n\n【群聊 HTML 适配】[html]...[/html] 块要写在某个角色自己的 content 字符串内部；HTML 属性一律用单引号（如 <div style='...'>），避免双引号破坏外层 JSON。\n${buildHtmlPrompt(activeGroup.htmlModeCustomPrompt)}`
                 : '';
-            const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr)}${htmlPromptExt}\n`;
+            const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n`;
 
             const data = await completeGroupChatWithMcp({
                 url: `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
@@ -1603,7 +1608,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     const htmlPromptExt = activeGroup.htmlModeEnabled
                         ? `\n\n${buildHtmlPrompt(activeGroup.htmlModeCustomPrompt)}`
                         : '';
-                    const prompt = `${header}${memberBlock}\n\n${buildRoundRobinInstruction(member.name, { ...history, text: '（见下方独立消息历史）' }, emojiContextStr)}${htmlPromptExt}\n`;
+                    const prompt = `${header}${memberBlock}\n\n${buildRoundRobinInstruction(member.name, { ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n`;
 
                     const data = await completeGroupChatWithMcp({
                         url: `${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`,
@@ -2169,6 +2174,18 @@ ${memberTimeline || '(暂无互动记录)'}
                                 <p className="text-[9px] text-slate-400 mt-1 leading-tight">每位成员单独调用一次 API，按顺序逐个发言（每人必发言）。更真实、彻底防串号，但更慢，token 消耗约为导演模式 × 成员数。</p>
                             </div>
                         </div>
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-700">拟人化提示词</div>
+                            <p className="text-[10px] text-slate-400 mt-1 leading-relaxed">关闭后不强制真人日常、口语短句或情绪模拟，成员按自身设定自由表达。仅影响本群。</p>
+                        </div>
+                        <button type="button" role="switch" aria-label="拟人化提示词" aria-checked={tempHumanStyleEnabled}
+                            onClick={() => setTempHumanStyleEnabled(v => !v)}
+                            className={`w-10 h-6 rounded-full shrink-0 transition-colors relative ${tempHumanStyleEnabled ? 'bg-violet-500' : 'bg-slate-200'}`}>
+                            <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform left-1 ${tempHumanStyleEnabled ? 'translate-x-4' : ''}`} />
+                        </button>
                     </div>
 
                     {/* Bubble Appearance */}
