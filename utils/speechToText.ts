@@ -22,6 +22,10 @@ import { isStaticWebDeployment } from './staticWebDeployment';
 export interface SttCallbacks {
   /** Fired repeatedly with the best-so-far transcript (interim + final, browser mode). */
   onPartial?: (text: string) => void;
+  /** Optional actual PCM level for the call UI; system recognition exposes no PCM. */
+  onAudioLevel?: (rms: number) => void;
+  /** Browser speech events, independent of the speed of transcript delivery. */
+  onSpeechActivity?: (speaking: boolean) => void;
   /** Fired once with the final transcript when recognition settles. */
   onFinal?: (text: string) => void;
   /** Fired when an API provider starts/finishes uploading & transcribing recorded audio. */
@@ -545,6 +549,11 @@ const startApiStt = async (
     copy.set(input);
     recordedChunks.push(copy);
     totalSamples += copy.length;
+    if (cb.onAudioLevel) {
+      let sum = 0, squares = 0;
+      for (const value of copy) { sum += value; squares += value * value; }
+      cb.onAudioLevel(Math.sqrt(Math.max(0, squares / copy.length - (sum / copy.length) ** 2)));
+    }
   };
 
   source.connect(processor);
@@ -634,6 +643,8 @@ const startWeb = (lang: string, cb: SttCallbacks, hasPaidConfigured: boolean): S
     if (watchdog !== null) { window.clearTimeout(watchdog); watchdog = null; }
   };
 
+  rec.onspeechstart = () => cb.onSpeechActivity?.(true);
+  rec.onspeechend = () => cb.onSpeechActivity?.(false);
   rec.onresult = (e: any) => {
     gotAnyResult = true;
     clearWatchdog();
