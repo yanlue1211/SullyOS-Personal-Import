@@ -39,12 +39,12 @@ export const arrivalAppointmentHandler: FireKindHandler = {
                 recentHistory ? `较新同步的聊天记录（只作历史参考）：\n${recentHistory}` : '',
                 ARRIVAL_APPOINTMENT_PROMPT,
             ].filter(Boolean).join('\n\n') }],
-            state: { charId, jobId, occurredAt: ctx.now.getTime() },
+            state: { charId, jobId, occurredAt: ctx.now.getTime(), charName: typeof taskMeta.charName === 'string' ? taskMeta.charName : undefined },
         };
     },
 
     async llmOutput({ ctx, state }) {
-        const { charId, jobId, occurredAt } = state as { charId: string; jobId: string; occurredAt: number };
+        const { charId, jobId, occurredAt, charName } = state as { charId: string; jobId: string; occurredAt: number; charName?: string };
         const arrival = parseArrivalAppointmentOpening(stripReasoningTags(ctx.llmOutputText));
         if (arrival) {
             const namespace = amsgStateNamespace(charId);
@@ -54,7 +54,20 @@ export const arrivalAppointmentHandler: FireKindHandler = {
                 return { decision: 'skip-push', reason: 'scene-changed' };
             }
             if (!ctx.emitResult) throw new Error('Arrival outbox unavailable');
-            await ctx.emitResult({ resultKind: ARRIVAL_APPOINTMENT_KIND, charId, jobId, occurredAt, ...arrival, notification: { show: false } });
+            // Keep one durable result, with the same configured subscription and hybrid
+            // transport as ordinary scheduled messages. A push failure must not lose the card.
+            const contactName = (charName?.trim() || 'TA').slice(0, 80);
+            await ctx.emitResult({
+                resultKind: ARRIVAL_APPOINTMENT_KIND, charId, jobId, occurredAt, ...arrival,
+                contactName,
+                notification: {
+                    show: 'always',
+                    title: contactName + ' 来见你了',
+                    body: '已抵达，打开糯米机查看来访卡片。',
+                    tag: 'sully-arrival-' + jobId,
+                    renotify: true,
+                },
+            });
             if (limits && ctx.readState && ctx.writeState) {
                 try {
                     const latestRows = await ctx.readState(namespace);
