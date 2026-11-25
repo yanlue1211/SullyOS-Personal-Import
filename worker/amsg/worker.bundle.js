@@ -18695,7 +18695,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-24.6";
+var AMSG_BUNDLE_VERSION = "2026-11-25";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -18859,11 +18859,11 @@ var arrivalAppointmentHandler = {
 ${recentHistory}` : "",
         ARRIVAL_APPOINTMENT_PROMPT
       ].filter(Boolean).join("\n\n") }],
-      state: { charId, jobId, occurredAt: ctx.now.getTime() }
+      state: { charId, jobId, occurredAt: ctx.now.getTime(), charName: typeof taskMeta.charName === "string" ? taskMeta.charName : void 0 }
     };
   },
   async llmOutput({ ctx, state }) {
-    const { charId, jobId, occurredAt } = state;
+    const { charId, jobId, occurredAt, charName } = state;
     const arrival = parseArrivalAppointmentOpening(stripReasoningTags(ctx.llmOutputText));
     if (arrival) {
       const namespace = amsgStateNamespace(charId);
@@ -18873,7 +18873,22 @@ ${recentHistory}` : "",
         return { decision: "skip-push", reason: "scene-changed" };
       }
       if (!ctx.emitResult) throw new Error("Arrival outbox unavailable");
-      await ctx.emitResult({ resultKind: ARRIVAL_APPOINTMENT_KIND, charId, jobId, occurredAt, ...arrival, notification: { show: false } });
+      const contactName = (charName?.trim() || "TA").slice(0, 80);
+      await ctx.emitResult({
+        resultKind: ARRIVAL_APPOINTMENT_KIND,
+        charId,
+        jobId,
+        occurredAt,
+        ...arrival,
+        contactName,
+        notification: {
+          show: "always",
+          title: contactName + " \u6765\u89C1\u4F60\u4E86",
+          body: "\u5DF2\u62B5\u8FBE\uFF0C\u6253\u5F00\u7CEF\u7C73\u673A\u67E5\u770B\u6765\u8BBF\u5361\u7247\u3002",
+          tag: "sully-arrival-" + jobId,
+          renotify: true
+        }
+      });
       if (limits && ctx.readState && ctx.writeState) {
         try {
           const latestRows = await ctx.readState(namespace);
