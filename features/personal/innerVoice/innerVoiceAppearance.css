@@ -52,6 +52,31 @@
     --voice-thoughts: #edf0f6;
     --voice-undercurrent: #e5eaf3;
 }
+/* Pearlescent holographic rabbit: deliberately excludes green and keeps the shared card layout. */
+:is(.inner-voice-card,.inner-voice-chip)[data-theme="rabbit"] {
+    --voice-paper: rgba(255, 252, 255, .94);
+    --voice-tint: rgba(247, 234, 251, .94);
+    --voice-line: #dbbbdf;
+    --voice-accent: #8a587b;
+    --voice-ink: #46394d;
+    --voice-thoughts: rgba(249, 229, 240, .94);
+    --voice-undercurrent: rgba(228, 238, 253, .94);
+}
+.inner-voice-chip[data-theme="rabbit"] {
+    background: linear-gradient(115deg, rgba(255, 246, 250, .94), rgba(231, 241, 255, .94) 42%, rgba(242, 232, 253, .94) 72%, rgba(255, 246, 222, .94));
+    border-color: #d7bddf;
+}
+.inner-voice-card[data-theme="rabbit"] {
+    border-color: #d7bedf;
+    background:
+        linear-gradient(120deg, rgba(255, 248, 250, .94) 5%, rgba(235, 244, 255, .94) 38%, rgba(246, 233, 253, .94) 71%, rgba(255, 248, 230, .94)),
+        rgba(255, 252, 255, .94);
+    box-shadow: 0 12px 36px #55405a17, inset 0 0 0 1px #ffffff82;
+}
+.inner-voice-card[data-theme="rabbit"] [data-entry="state"] {
+    background: rgba(255, 249, 244, .94);
+}
+
 .inner-voice-chip:not([data-theme="default"]) { background: var(--voice-tint); border-color: var(--voice-line); color: var(--voice-accent); }
 .inner-voice-card {
     width: 100%;
