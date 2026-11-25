@@ -131,7 +131,7 @@ export async function captureSpeechTurn(context:AudioContext|undefined,signal:Ab
 export function captureBrowserSpeech(config:Partial<APIConfig>,language:string,signal:AbortSignal,options:CaptureOptions={}):Promise<string>{
  const report=captureProgressReporter(options.onProgress);
  return new Promise((resolve,reject)=>{
-  let text='',base='',session:SttSession|undefined,closed=false,stopping=false,lastResult=0,generation=0;
+  let text='',base='',session:SttSession|undefined,closed=false,stopping=false,lastResult=0,generation=0,speechActive=false;
   let timer:ReturnType<typeof setInterval>|undefined,endTimer:ReturnType<typeof setTimeout>|undefined,restart:ReturnType<typeof setTimeout>|undefined;
   const started=performance.now();
   const finish=(error?:Error)=>{if(closed)return;closed=true;clearInterval(timer);clearTimeout(endTimer);clearTimeout(restart);signal.removeEventListener('abort',abort);error?reject(error):resolve(text.trim());};
@@ -144,16 +144,17 @@ export function captureBrowserSpeech(config:Partial<APIConfig>,language:string,s
    const token=++generation;
    const combine=(value:string)=>(base+' '+value).trim();
    void startStt(language,{
+    onSpeechActivity:speaking=>{if(closed||stopping||token!==generation)return;speechActive=speaking;lastResult=performance.now();if(speaking)report({state:'speaking'});},
     onPartial:value=>{
      if(closed||stopping||token!==generation||!value.trim())return;
      const combined=combine(value),activity=(value:string)=>value.replace(/[\s\p{P}\p{S}]/gu,'');
      const changed=activity(combined)!==activity(text);text=combined;if(!changed)return;
      lastResult=performance.now();report({state:'speaking'});
     },
-    onFinal:value=>{if(!closed&&token===generation&&value.trim())text=combine(value);},
+    onFinal:value=>{if(!closed&&token===generation&&value.trim()){const combined=combine(value);if(combined!==text)lastResult=performance.now();text=combined;}},
     onEnd:()=>{
      if(closed||token!==generation)return;
-     session=undefined;
+     session=undefined;if(speechActive){speechActive=false;lastResult=performance.now();}
      // Mobile browsers can end their own recognition session at a short pause.
      // Keep the same turn and countdown alive so resuming speech can extend it.
      if(!stopping&&text&&performance.now()-lastResult<TURN_PAUSE_MS){base=text;generation++;restart=setTimeout(open,100);}
@@ -167,7 +168,7 @@ export function captureBrowserSpeech(config:Partial<APIConfig>,language:string,s
     options.onStarted?.(stop);if(closed||stopping)return;report({state:'waiting'});
     timer=setInterval(()=>{
      if(closed||stopping)return;
-     const now=performance.now(),silence=text?now-lastResult:0;
+     const now=performance.now(),silence=text&&!speechActive?now-lastResult:0;
      if(text&&silence>=TURN_PAUSE_MS){stop();return;}
      if(text&&silence>=300)report({state:'pausing',remainingMs:TURN_PAUSE_MS-silence});
      if(now-started>=(text?120_000:30_000))stop();
