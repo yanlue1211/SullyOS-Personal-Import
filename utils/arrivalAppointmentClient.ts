@@ -16,6 +16,7 @@ export interface PendingArrivalAppointment {
     status: string;
     nextSendAt?: string;
     createdAt?: string;
+    lastError?: unknown;
 }
 
 export async function listArrivalAppointments(charId: string): Promise<PendingArrivalAppointment[]> {
