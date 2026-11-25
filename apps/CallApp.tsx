@@ -1581,7 +1581,7 @@ const CallApp: React.FC = () => {
               setDraftInput(prev => (prev.trim() ? `${prev.trim()} ${t}` : t));
             }
           },
-          onTranscribing: (busy) => setIsTranscribing(busy),
+          onTranscribing: (busy) => {setIsTranscribing(busy);if(busy){setIsListening(false);callMeter.current=null;}},
           onError: (m) => { if (m) addToast(m, 'info'); },
           onEnd: () => { callMeter.current=null;setIsListening(false); sttSessionRef.current = null; },
         },
