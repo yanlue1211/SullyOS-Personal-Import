@@ -1,9 +1,10 @@
 import type { APIConfig, CharacterProfile, UserProfile } from '../types';
 import { ActiveMsgClient } from './activeMsgClient';
 import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_RECENT_CHAT_KEY, isArrivalAppointmentTime, type ArrivalAppointment } from './arrivalAppointment';
-import { buildCharInstantCredRow } from './amsgLlmCredentials';
+import { buildCharChatCredRow, charCredId } from './amsgLlmCredentials';
 import { getAmsgDateEndedAt, isAmsgActiveDate, setAmsgActiveDate } from './amsgInteractionGuard';
-import { resolveDialogueApi } from './characterApi';
+import { resolveScheduledMessageApi } from './characterApi';
+import { resolveScheduledSampling } from './amsgScheduledThinking';
 import { loadCharacterContextMessages } from './chatContextRange';
 import { resolveCharTimeZone } from './timezone';
 import { amsgStateNamespace } from './amsgFirePack';
@@ -17,11 +18,46 @@ export interface PendingArrivalAppointment {
     nextSendAt?: string;
     createdAt?: string;
     lastError?: unknown;
+    credRefs?: Record<string, string>;
 }
 
 export async function listArrivalAppointments(charId: string): Promise<PendingArrivalAppointment[]> {
     const rows = await ActiveMsgClient.listAllTasks();
     return rows.filter(row => row.charId === charId && row.messageSubtype === ARRIVAL_APPOINTMENT_KIND);
+}
+
+/** Use the same persistent credential as scheduled messages, not the live chat row.
+ * Keep the opening's independent output allowance, not the short-message token cap. */
+export function resolveArrivalScheduledApi(char: CharacterProfile, apiConfig: APIConfig) {
+    const config = char.activeMsg2Config;
+    const api = resolveScheduledMessageApi(apiConfig, char, config);
+    const credential = buildCharChatCredRow(char, config, apiConfig);
+    if (!credential) throw new Error('主动见面缺少可用的主动消息 API URL / Key / Model。');
+    const sampling = resolveScheduledSampling(char, api, config);
+    return { credential, temperature: sampling.temperature ?? undefined };
+}
+
+export function isLegacyArrivalApiTask(charId: string, task: PendingArrivalAppointment): boolean {
+    return task.status === 'pending' && task.credRefs?.chat === charCredId(charId, 'instant') + ':arrival';
+}
+
+/** Explicitly migrate existing pending appointments in place, without changing time or input. */
+export async function migratePendingArrivalApi(char: CharacterProfile, apiConfig: APIConfig) {
+    const tasks = (await listArrivalAppointments(char.id)).filter(task => isLegacyArrivalApiTask(char.id, task));
+    if (!tasks.length) return { updated: 0, failed: [] as string[] };
+    const { credential, temperature } = resolveArrivalScheduledApi(char, apiConfig);
+    await ActiveMsgClient.putLlmCredentials([credential], { force: true });
+    let updated = 0;
+    const failed: string[] = [];
+    for (const task of tasks) {
+        const result = await ActiveMsgClient.updatePendingTasksRemote([task.uuid], {
+            credRefs: { ...task.credRefs, chat: credential.credId },
+            ...(typeof temperature === 'number' ? { temperature } : {}),
+        });
+        updated += result.updated;
+        failed.push(...result.failed);
+    }
+    return { updated, failed };
 }
 
 export async function moveArrivalAppointment(charId: string, uuid: string, dueAt: string): Promise<void> {
@@ -40,9 +76,7 @@ export async function scheduleArrivalAppointment(char: CharacterProfile, user: U
     if (!appointment.location.trim() || appointment.location.length > 100 || appointment.plan.length > 500) {
         throw new Error('请填写预计地点，地点最多 100 字，计划最多 500 字。');
     }
-    const api = resolveDialogueApi(apiConfig, char);
-    const credential = buildCharInstantCredRow(char.id, api);
-    if (!credential) throw new Error('请先设置角色对话 API。');
+    const { credential, temperature } = resolveArrivalScheduledApi(char, apiConfig);
     const allMsgs = await loadCharacterContextMessages(char);
     const { messages } = await DatePrompts.buildPeekPayload({
         char, userProfile: user, allMsgs, emojis: await DB.getEmojis(), openingMode: 'invite', autonomousArrival: true, scheduledArrival: true,
@@ -53,8 +87,8 @@ export async function scheduleArrivalAppointment(char: CharacterProfile, user: U
     return ActiveMsgClient.scheduleBackgroundJob({
         kind: ARRIVAL_APPOINTMENT_KIND, dueAt: appointment.dueAt, charId: char.id, charName: char.name,
         jobId, jobKey: jobId, jobInput: { charId: char.id, createdAt: Date.now(), appointment, messages, tzId: resolveCharTimeZone(char) ?? Intl.DateTimeFormat().resolvedOptions().timeZone, timeAware: char.dateTimeAwarenessEnabled !== false },
-        credRow: { ...credential, credId: credential.credId + ':arrival' },
-        temperature: api.temperature ?? .85, maxTokens: 8000,
+        credRow: credential,
+        temperature, maxTokens: 8000,
     });
 }
 
