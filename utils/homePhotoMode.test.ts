@@ -3,6 +3,7 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,beforeEach,it,expect,vi} from 'vitest';
 import HomePhotoMode from '../apps/room3d/HomePhotoMode';
+import {shareOrDownloadBlob} from './shareExport';
 import {PHOTO_LETTERING_KEY} from '../apps/room3d/photoLettering';
 
 vi.mock('../apps/room3d/PhotoFilterPresets',()=>({default:()=>null}));
@@ -87,4 +88,11 @@ it('keeps the selected pose and its adjustment controls across a shot and contin
  await setup([{id:'a',label:'小白'},{id:'b',label:'小绿'}]);await click('动作');
  const first=host.querySelector<HTMLButtonElement>('.photo-action-grid button')!;await act(async()=>first.click());const selected=host.querySelector('.photo-action-preview strong')!.textContent;
  await click('拍下合影');await click('继续拍');expect(host.querySelector('.photo-action-preview strong')?.textContent).toBe(selected);await click('选择动作');await click('镜头');expect(host.querySelector('.photo-formats')).toBeTruthy();
+});
+
+it('shares the captured PNG directly on the save click without fetching its preview URL',async()=>{
+ await setup();await click('拍下合影');vi.mocked(shareOrDownloadBlob).mockResolvedValue('shared');
+ const button=[...host.querySelectorAll('button')].find(b=>b.textContent?.includes('保存照片'))!;
+ act(()=>{button.click();expect(shareOrDownloadBlob).toHaveBeenCalledWith({blob:expect.objectContaining({type:'image/png',size:3}),fileName:'家园合影.png',shareTitle:'家园合影'});});
+ await act(async()=>{});
 });

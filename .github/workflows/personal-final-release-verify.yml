@@ -38,6 +38,8 @@ jobs:
       - name: Schedule reroll and group topic archive regression
         run: pnpm exec vitest run utils/personalScheduleGeneration.test.ts utils/scheduleReroll.test.ts utils/scheduleGenerator.context.test.ts utils/groupChat/topicBoxes.test.ts
       - name: Production frontend and Worker build
+        run: pnpm exec vitest run utils/imageFileExport.test.ts utils/chibiImageExport.test.ts utils/homePhotoMode.test.ts utils/galleryBatchDelete.test.ts utils/exportShareAudit.test.ts
+      - name: Build
         run: pnpm run build
       - name: Verify committed Worker bundle matches regenerated output
         run: git diff --exit-code -- worker/amsg/worker.bundle.js
