@@ -55,3 +55,24 @@ describe('arrival appointment entry and management wiring', () => {
         expect(modal).toContain('form="arrival-appointment-form"');
     });
 });
+
+describe('transient arrival tool feedback', () => {
+    it('reports real execution and acknowledged success, and expires terminal state independently of reply cleanup', () => {
+        const hook = readFileSync(new URL('../hooks/useChatAI.ts', import.meta.url), 'utf8');
+        expect(hook).toContain("feedback('running', change ? '正在修改见面预约…' : '正在预约见面…')");
+        expect(hook).toMatch(/await scheduleArrivalAppointment\(char, userProfile, apiConfig, arrivalRequest.appointment\);\s*feedback\('success'/);
+        expect(hook).toMatch(/await moveArrivalAppointment\(char.id, change.uuid, change.dueAt\);\s*feedback\('success'/);
+        expect(hook).toContain("feedback('error', change ? '见面改期未确认' : '见面预约未确认')");
+        expect(hook).toContain("current === arrivalToolFeedback ? null : current");
+        expect(hook).toContain('clearTimeout(timer)');
+        expect(hook).toContain('arrivalToolFeedback?.charId === char?.id');
+        expect(hook).toContain("current.phase === 'running' ? null : current");
+    });
+    it('renders the status in the existing pending bubble, not as a stored message', () => {
+        const chat = readFileSync(new URL('../apps/Chat.tsx', import.meta.url), 'utf8');
+        expect(chat).toContain('searchStatus || arrivalToolStatus || diaryStatus');
+        expect(chat).toContain('arrivalToolStatus.text');
+        expect(chat).toContain("arrivalToolStatus.phase === 'running'");
+        expect(chat).toContain('!selectionMode && (');
+    });
+});
