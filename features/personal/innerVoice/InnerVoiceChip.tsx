@@ -11,7 +11,7 @@ const motifs = {
   fox: { icons: ['🦊', '✨', '⭐', '💫'], labels: ['拾星小记', '星火留温', '金幕微亮'] },
   puppy: { icons: ['🐶', '🐚', '🌊', '🫧'], labels: ['海螺悄悄话', '潮水底下', '海边此刻'] },
   wolf: { icons: ['🐺', '🌙', '🌘', '🌕'], labels: ['月下独白', '月影深处', '夜色正浓'] },
-  rabbit: { icons: ['🐇', '🔔', '🎐', '🐇'], labels: ['铃音轻响', '花间私语', '兔兔此刻'] },
+  rabbit: { icons: ['🐰', '🔔', '🎐', '🐇'], labels: ['铃音轻响', '花间私语', '兔兔此刻'] },
 } as const;
 export const INNER_VOICE_THEMES = {
   default: '默认', cat: '紫色小猫', bear: '红色小熊', lamb: '绿色小羊',
@@ -36,7 +36,7 @@ export function InnerVoiceCard({ value, theme = 'default', onClose }: {
     <header className="inner-voice-card-heading">
       {animal && <span aria-hidden="true">{animal.icons[0]}</span>}
       <span>{animal ? '心声' : '此刻心声'}</span>
-      {animal && <span className="inner-voice-card-motif" aria-hidden="true">{animal.icons[3]}</span>}
+      {animal && <span className="inner-voice-card-motif" aria-hidden="true">{theme === 'rabbit' ? '🎐' : animal.icons[3]}</span>}
       {onClose && <button type="button" aria-label="关闭心声" onClick={onClose}><X size={18}/></button>}
     </header>
     {entries.filter(entry => entry.key !== 'undercurrent' || entry.text?.trim()).map(({ key, label, text, icon }) =>
