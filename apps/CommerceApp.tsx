@@ -8,6 +8,7 @@ import {
 } from '../utils/personalCommerce';
 import OrderCard from '../components/commerce/OrderCard';
 import TaobaoStorefront from './TaobaoStorefront';
+import MeituanStorefront from './MeituanStorefront';
 
 function Commerce({ kind }: { kind: CommerceKind }) {
   const { characters, userProfile, apiConfig, closeApp, addToast } = useOS();
@@ -149,4 +150,4 @@ function Commerce({ kind }: { kind: CommerceKind }) {
   </div>;
 }
 export default function TaobaoApp() { return <TaobaoStorefront />; }
-export function MeituanApp() { return <Commerce kind="meituan" />; }
+export function MeituanApp() { return <MeituanStorefront />; }

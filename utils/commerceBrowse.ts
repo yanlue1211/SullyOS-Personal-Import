@@ -19,7 +19,7 @@ export async function queryCommerceProducts(charId: string, raw: unknown) {
     const offset = Number.isFinite(Number(args.offset)) ? Math.max(0, Math.floor(Number(args.offset))) : 0;
     const page = matches.slice(offset, offset + COMMERCE_BROWSE_LIMIT);
     return {
-        products: page.map(p => ({ id: p.id, kind: p.kind, shop: p.shop, title: p.title, price: p.price, detail: p.detail.slice(0, 120), ...(p.variants?.length?{variants:p.variants}: {}) })),
+        products: page.map(p => ({ id: p.id, kind: p.kind, shop: p.shop, ...(p.kind==='meituan'&&p.shopId?{shopId:p.shopId}:{}), title: p.title, price: p.price, detail: p.detail.slice(0, 120), ...(p.variants?.length?{variants:p.variants}: {}) })),
         total: matches.length,
         nextOffset: offset + page.length < matches.length ? offset + page.length : null,
     };
@@ -40,7 +40,7 @@ export async function resolveCommerceBrowse(input: {
         catch { result = { error: '查询格式或商城读取失败；没有创建订单。' }; }
         // Don't replay unrelated action tags or provisional heart content from an intermediate round.
         messages.push({ role: 'assistant', content: `<逛商城>${raw || '{}'}</逛商城>` });
-        messages.push({ role: 'user', content: `[商城查询结果，仅供本轮选购，不是新的用户发言]\n${JSON.stringify(result)}\n只可从返回的有效商品中选择；没有合适商品可不买。${round + 1 === COMMERCE_BROWSE_ROUNDS ? '本轮查询结束，不再查询。' : '需要时可换关键词或按 nextOffset 翻页。'}需要购买才输出购物标签，一轮最多一单；否则自然回应。不要复述目录或声称已经下单。` });
+        messages.push({ role: 'user', content: `[商城查询结果，仅供本轮选购，不是新的用户发言]\n${JSON.stringify(result)}\n只可从返回的有效商品中选择；没有合适商品可不买。${round + 1 === COMMERCE_BROWSE_ROUNDS ? '本轮查询结束，不再查询。' : '需要时可换关键词或按 nextOffset 翻页。'}需要购买才输出购物标签，一轮最多一单；美团可在同一个购物标签的 items 数组选择同店多种餐品与各自数量、规格；否则自然回应。不要复述目录或声称已经下单。` });
         text = await input.complete(messages, round + 1);
     }
     // A model repeating the query at the cap cannot leak protocol tags or initiate another request.

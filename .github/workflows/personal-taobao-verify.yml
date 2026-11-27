@@ -6,6 +6,10 @@ on:
       - personal/audio-listening
     paths:
       - 'apps/TaobaoStorefront.tsx'
+      - 'apps/MeituanStorefront.tsx'
+      - 'apps/meituan.css'
+      - 'utils/personalBackupAudit.test.ts'
+      - 'utils/meituanAppUI.test.ts'
       - 'apps/FriendFeedPublicFigureSettings.tsx'
       - 'apps/FriendFeedSettingsMenu.tsx'
       - 'apps/FriendFeedApp.tsx'
@@ -38,6 +42,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Commerce variants and Bibi public-account regression
-        run: pnpm exec vitest run utils/personalCommerce.test.ts utils/friendFeedPublicFigure.test.ts
+        run: pnpm exec vitest run utils/personalCommerce.test.ts utils/friendFeedPublicFigure.test.ts utils/personalBackupAudit.test.ts utils/meituanAppUI.test.ts utils/commerceBrowse.test.ts utils/messageFormat.cards.test.ts
       - name: Production build
         run: NODE_OPTIONS=--max-old-space-size=4096 pnpm run build
