@@ -1,16 +1,16 @@
 import { DB, openDB } from './db';
 export type CommerceKind = 'taobao' | 'meituan';
-export interface CommerceVariantOption { label:string; price?:number; }
+export interface CommerceVariantOption { label:string; price?:number; addPrice?:number; }
 export interface CommerceVariantGroup { name:string; options:CommerceVariantOption[]; }
 export type CommerceSelectedOptions = Record<string,string>;
-export interface CommerceProduct { id: string; kind: CommerceKind; title: string; shop: string; detail: string; price: number; deliveryMinutes?: number; shopId?: string; category?: string; variants?: CommerceVariantGroup[]; }
-export interface CommerceOrder { id: string; charId: string; charName: string; userName: string; product: CommerceProduct; buyer: 'user'|'char'; recipient: 'user'|'char'; createdAt: number; eta: number; autonomous: boolean; quantity?: number; selectedOptions?: CommerceSelectedOptions; unitPrice?:number; deliveryAddress?: TaobaoAddress; requestId?: string; createdNotified?: boolean; deliveredNotified?: boolean; }
+export interface CommerceProduct { id: string; kind: CommerceKind; title: string; shop: string; detail: string; price: number; deliveryMinutes?: number; shopId?: string; category?: string; menuCategory?:string; variants?: CommerceVariantGroup[]; }
+export interface CommerceOrder { id: string; charId: string; charName: string; userName: string; product: CommerceProduct; buyer: 'user'|'char'; recipient: 'user'|'char'; createdAt: number; eta: number; autonomous: boolean; quantity?: number; selectedOptions?: CommerceSelectedOptions; unitPrice?:number; deliveryAddress?: TaobaoAddress; batchId?:string; requestId?: string; createdNotified?: boolean; deliveredNotified?: boolean; }
 export interface CommerceShop { id:string; kind:CommerceKind; name:string; category:string; description:string; }
 export interface TaobaoCartLine { productId:string; quantity:number; selectedOptions?:CommerceSelectedOptions; }
 export interface TaobaoAddress { id:string; label:string; recipientName:string; phone:string; detail:string; }
 export interface TaobaoProfile { addresses:TaobaoAddress[]; defaultAddressId?:string; }
 export interface TaobaoCatalog { shops:CommerceShop[]; products:CommerceProduct[]; }
-interface State { products: CommerceProduct[]; orders: CommerceOrder[]; shops:CommerceShop[]; members:Record<CommerceKind,string[]>; preferences:Record<CommerceKind,string>; cart:TaobaoCartLine[]; taobaoProfiles:Record<string,TaobaoProfile>; }
+interface State { products: CommerceProduct[]; orders: CommerceOrder[]; shops:CommerceShop[]; members:Record<CommerceKind,string[]>; preferences:Record<CommerceKind,string>; cart:TaobaoCartLine[]; taobaoProfiles:Record<string,TaobaoProfile>; meituanCart?:TaobaoCartLine[]; meituanProfiles?:Record<string,TaobaoProfile>; }
 const KEY = 'personal_commerce_v1';
 const empty = (): State => ({products: [], orders: [], shops:[], members:{taobao:[],meituan:[]},preferences:{taobao:'',meituan:''},cart:[],taobaoProfiles:{}});
 function decode(raw: unknown): State { if (!raw) return empty(); const s = typeof raw === 'string' ? JSON.parse(raw) : raw; if (!Array.isArray(s.products)||!Array.isArray(s.orders)) throw new Error('订单数据无法读取，请保留备份'); s.members={taobao:Array.isArray(s.members?.taobao)?s.members.taobao:[],meituan:Array.isArray(s.members?.meituan)?s.members.meituan:[]};
@@ -24,6 +24,17 @@ function decode(raw: unknown): State { if (!raw) return empty(); const s = typeo
   const addresses=profile.addresses.filter(a=>a&&typeof a.id==='string'&&typeof a.detail==='string'&&typeof a.recipientName==='string'&&typeof a.phone==='string'&&typeof a.label==='string').slice(0,40);
   s.taobaoProfiles[id]={addresses,defaultAddressId:addresses.some(a=>a.id===profile.defaultAddressId)?profile.defaultAddressId:addresses[0]?.id};
  }
+ if(s.meituanCart!==undefined){  s.meituanCart=Array.isArray(s.meituanCart)?s.meituanCart.filter((v:any)=>v&&typeof v.productId==='string'&&Number.isInteger(v.quantity)&&v.quantity>0&&v.quantity<=99).slice(0,150).map((v:any)=>({productId:v.productId,quantity:v.quantity,...(v.selectedOptions&&typeof v.selectedOptions==='object'&&!Array.isArray(v.selectedOptions)?{selectedOptions:Object.fromEntries(Object.entries(v.selectedOptions).filter(([k,val])=>typeof k==='string'&&typeof val==='string').slice(0,3))}:{})})):[];
+}
+ if(s.meituanProfiles!==undefined){ const rawProfiles=s.meituanProfiles&&typeof s.meituanProfiles==='object'&&!Array.isArray(s.meituanProfiles)?s.meituanProfiles:{};
+ s.meituanProfiles={};
+ for(const [id,p] of Object.entries(rawProfiles)){
+  const profile=p as TaobaoProfile;
+  if(!id||!profile||!Array.isArray(profile.addresses))continue;
+  const addresses=profile.addresses.filter(a=>a&&typeof a.id==='string'&&typeof a.detail==='string'&&typeof a.recipientName==='string'&&typeof a.phone==='string'&&typeof a.label==='string').slice(0,40);
+  s.meituanProfiles[id]={addresses,defaultAddressId:addresses.some(a=>a.id===profile.defaultAddressId)?profile.defaultAddressId:addresses[0]?.id};
+ }
+}
  if(!Array.isArray(s.shops)){const byName=new Map<string,CommerceShop>();for(const product of s.products){const key=`${product.kind}:${product.shop}`;if(!byName.has(key))byName.set(key,{id:`legacy:${product.kind}:${product.shop}`,kind:product.kind,name:product.shop,category:product.category||'精选店铺',description:''});product.shopId=byName.get(key)!.id;}s.shops=[...byName.values()];}
  return s; }
 export const readCommerce = async (): Promise<State> => decode(await DB.getAsset(KEY));
@@ -41,13 +52,13 @@ export function normalizeProducts(raw: unknown, kind: CommerceKind): CommercePro
  const items=raw.slice(0,12).flatMap((v:any)=>typeof v?.title==='string'&&v.title.trim()&&Number.isFinite(Number(v.price))&&Number(v.price)>0&&Number(v.price)<=100000?[{
   id:crypto.randomUUID(),kind,title:v.title.trim().slice(0,80),shop:String(v.shop||'生活小店').slice(0,50),detail:String(v.detail||'').slice(0,250),price:Math.round(Number(v.price)*100)/100,
   deliveryMinutes: Number.isFinite(Number(v.deliveryMinutes)) ? Math.round(Math.min(kind==='meituan'?90:10080,Math.max(kind==='meituan'?15:1440,Number(v.deliveryMinutes)))) : undefined,
-  ...(kind==='taobao'?{variants:normalizeCommerceVariants(v.variants)}:{}),
+  ...(kind==='taobao'?{variants:normalizeCommerceVariants(v.variants)}:{menuCategory:String(v.menuCategory||'招牌推荐').slice(0,24),...(Array.isArray(v.variants)?{variants:normalizeCommerceVariants(v.variants,true)}:{})}),
  }]:[]);
  if(!items.length) throw new Error('没有生成有效商品，请重试');return items;
 }
 
 /** Variants are product-specific, not an unrelated global list. A single priced size/weight can override base price. */
-export function normalizeCommerceVariants(raw:unknown):CommerceVariantGroup[]{
+export function normalizeCommerceVariants(raw:unknown,allowAddPrice=false):CommerceVariantGroup[]{
  if(!Array.isArray(raw))return [];
  const seenGroups=new Set<string>();
  return raw.slice(0,3).flatMap((v:any)=>{
@@ -59,7 +70,8 @@ export function normalizeCommerceVariants(raw:unknown):CommerceVariantGroup[]{
    if(!label||seenOptions.has(label))return [];
    seenOptions.add(label);
    const price=typeof value==='object'&&value!==null?Number(value.price):NaN;
-   return [{label,...(Number.isFinite(price)&&price>0&&price<=100000?{price:Math.round(price*100)/100}:{})}];
+   const add=typeof value==='object'&&value!==null?Number(value.addPrice):NaN;
+   return [{label,...(Number.isFinite(price)&&price>0&&price<=100000?{price:Math.round(price*100)/100}:{}),...(allowAddPrice&&Number.isFinite(add)&&add>=0&&add<=100000?{addPrice:Math.round(add*100)/100}:{})}];
   });
   if(!options.length)return [];
   seenGroups.add(name);
@@ -68,7 +80,7 @@ export function normalizeCommerceVariants(raw:unknown):CommerceVariantGroup[]{
 }
 export function resolveCommerceSelection(p:CommerceProduct, requested?:CommerceSelectedOptions){
  const choices:CommerceSelectedOptions={},details:string[]=[];
- let price=p.price;
+ let price=p.price, extra=0;
  for(const group of p.variants||[]){
   const requestedLabel=requested?.[group.name];
   const found=group.options.find(v=>v.label===requestedLabel);
@@ -78,7 +90,9 @@ export function resolveCommerceSelection(p:CommerceProduct, requested?:CommerceS
   choices[group.name]=option.label;
   details.push(group.name+'：'+option.label);
   if(option.price!==undefined)price=option.price;
+  if(p.kind==='meituan'&&option.addPrice!==undefined)extra+=option.addPrice;
  }
+ price=Math.round((price+extra)*100)/100;
  if(!Number.isFinite(price)||price<=0)throw new Error('商品价格不正确');
  return {options:choices,key:JSON.stringify(Object.entries(choices)),price,summary:details.join(' · ')};
 }
@@ -96,35 +110,35 @@ export function normalizeShops(raw:unknown,kind:CommerceKind):CommerceShop[]{
 }
 export async function saveShops(shops:CommerceShop[],kind:CommerceKind){await mutate(s=>{s.shops=[...s.shops.filter(p=>p.kind!==kind),...shops];s.products=s.products.filter(p=>p.kind!==kind);});notify();}
 /** Require a complete batch before starting any storage writes, including nested products. */
-export function normalizeTaobaoCatalog(raw:unknown):TaobaoCatalog{
+export function normalizeTaobaoCatalog(raw:unknown,kind:CommerceKind='taobao'):TaobaoCatalog{
  if(!Array.isArray(raw)||raw.length!==8)throw new Error('店铺数据不完整，需要8家店铺；原店铺已保留');
  const shops:CommerceShop[]=[],products:CommerceProduct[]=[];
  for(const entry of raw){
   if(!entry||typeof entry.name!=='string'||!entry.name.trim()||!Array.isArray(entry.products)||entry.products.length!==8)throw new Error('店铺商品不完整，需要每店8件；原店铺已保留');
-  const shop=normalizeShops([entry],'taobao')[0];
-  const generated=normalizeProducts(entry.products,'taobao');
+  const shop=normalizeShops([entry],kind)[0];
+  const generated=normalizeProducts(entry.products,kind);
   if(generated.length!==8)throw new Error('商品数据不完整，原店铺已保留');
   shops.push(shop);
   products.push(...generated.map(p=>({...p,shop:shop.name,shopId:shop.id,category:shop.category})));
  }
  return {shops,products};
 }
-export async function saveTaobaoCatalog(catalog:TaobaoCatalog){
+export async function saveTaobaoCatalog(catalog:TaobaoCatalog,kind:CommerceKind='taobao'){
  if(catalog.shops.length!==8||catalog.products.length!==64)throw new Error('商城数据不完整，没有覆盖旧商品');
  const ids=new Set(catalog.shops.map(s=>s.id));
- if(ids.size!==8||catalog.shops.some(s=>s.kind!=='taobao')||catalog.products.some(p=>p.kind!=='taobao'||!p.shopId||!ids.has(p.shopId)))throw new Error('商城数据校验失败，旧商品未修改');
+ if(ids.size!==8||catalog.shops.some(s=>s.kind!==kind)||catalog.products.some(p=>p.kind!==kind||!p.shopId||!ids.has(p.shopId)))throw new Error('商城数据校验失败，旧商品未修改');
  if(catalog.shops.some(s=>catalog.products.filter(p=>p.shopId===s.id).length!==8))throw new Error('店铺商品数量不正确');
  await mutate(s=>{
-  s.shops=[...s.shops.filter(p=>p.kind!=='taobao'),...catalog.shops];
-  s.products=[...s.products.filter(p=>p.kind!=='taobao'),...catalog.products];
+  s.shops=[...s.shops.filter(p=>p.kind!==kind),...catalog.shops];
+  s.products=[...s.products.filter(p=>p.kind!==kind),...catalog.products];
  });notify();
 }
 /** Add products to one existing shop; never discard its old items or pending cart lines. */
-export async function appendTaobaoProducts(shop:CommerceShop, products:CommerceProduct[]){
- if(!products.length||products.length>12||products.some(p=>p.kind!=='taobao'))throw new Error('新增商品数据不正确');
- const normalized=products.map(p=>({...p,kind:'taobao' as const,shop:shop.name,shopId:shop.id,category:shop.category}));
+export async function appendTaobaoProducts(shop:CommerceShop, products:CommerceProduct[],kind:CommerceKind='taobao'){
+ if(!products.length||products.length>12||products.some(p=>p.kind!==kind))throw new Error('新增商品数据不正确');
+ const normalized=products.map(p=>({...p,kind,shop:shop.name,shopId:shop.id,category:shop.category}));
  await mutate(s=>{
-  if(!s.shops.some(v=>v.id===shop.id&&v.kind==='taobao'))throw new Error('店铺已更新，请重新进入');
+  if(!s.shops.some(v=>v.id===shop.id&&v.kind===kind))throw new Error('店铺已更新，请重新进入');
   const existing=new Set(s.products.filter(v=>v.shopId===shop.id).map(v=>v.title.trim().toLowerCase()));
   const next=normalized.filter(v=>{const key=v.title.trim().toLowerCase();if(existing.has(key))return false;existing.add(key);return true;});
   if(!next.length)throw new Error('生成的商品与店里已有商品重复，请换个关键词');
@@ -132,12 +146,13 @@ export async function appendTaobaoProducts(shop:CommerceShop, products:CommerceP
  });notify();
 }
 /** Existing transaction asset: profiles remain independent per character and optional for old backups. */
-export async function saveTaobaoAddress(ownerId:string,input:Omit<TaobaoAddress,'id'>,id?:string){
+export async function saveTaobaoAddress(ownerId:string,input:Omit<TaobaoAddress,'id'>,id?:string,kind:CommerceKind='taobao'){
  if(!ownerId)throw new Error('请选择收货人');
  const label=input.label.trim().slice(0,24),recipientName=input.recipientName.trim().slice(0,60),phone=input.phone.trim().slice(0,40),detail=input.detail.trim().slice(0,320);
  if(!recipientName||!detail)throw new Error('请填写收件人和详细地址');
  const result=await mutate(s=>{
-  const profile=s.taobaoProfiles[ownerId]||(s.taobaoProfiles[ownerId]={addresses:[]});
+  const profiles=kind==='taobao'?s.taobaoProfiles:(s.meituanProfiles??={});
+  const profile=profiles[ownerId]||(profiles[ownerId]={addresses:[]});
   const existing=id?profile.addresses.find(a=>a.id===id):undefined;
   if(id&&!existing)throw new Error('地址已变更，请重新打开');
   if(!existing&&profile.addresses.length>=40)throw new Error('地址数量已达上限');
@@ -148,16 +163,18 @@ export async function saveTaobaoAddress(ownerId:string,input:Omit<TaobaoAddress,
   return address;
  });notify();return result;
 }
-export async function deleteTaobaoAddress(ownerId:string,id:string){
+export async function deleteTaobaoAddress(ownerId:string,id:string,kind:CommerceKind='taobao'){
  await mutate(s=>{
-  const profile=s.taobaoProfiles[ownerId];if(!profile)return;
+  const profiles=kind==='taobao'?s.taobaoProfiles:(s.meituanProfiles??={});
+  const profile=profiles[ownerId];if(!profile)return;
   profile.addresses=profile.addresses.filter(a=>a.id!==id);
   if(profile.defaultAddressId===id)profile.defaultAddressId=profile.addresses[0]?.id;
  });notify();
 }
-export async function setDefaultTaobaoAddress(ownerId:string,id:string){
+export async function setDefaultTaobaoAddress(ownerId:string,id:string,kind:CommerceKind='taobao'){
  await mutate(s=>{
-  const profile=s.taobaoProfiles[ownerId];
+  const profiles=kind==='taobao'?s.taobaoProfiles:(s.meituanProfiles??={});
+  const profile=profiles[ownerId];
   if(!profile?.addresses.some(a=>a.id===id))throw new Error('地址不存在');
   profile.defaultAddressId=id;
  });notify();
@@ -190,9 +207,9 @@ export async function createCommerceOrder(input:{charId:string;charName:string;u
   const selection=resolveCommerceSelection(product,input.selectedOptions);
   const eta=now+(product.deliveryMinutes??(product.kind==='meituan'?35:4320))*60000;
   const order:CommerceOrder={id:crypto.randomUUID(),charId:input.charId,charName:input.charName,userName:input.userName,product,buyer:input.buyer,recipient:input.recipient,createdAt:now,eta,autonomous,requestId:input.requestId,unitPrice:selection.price,...(product.variants?.length?{selectedOptions:selection.options}:{})};
-  if(product.kind==='taobao'){
+  {
    const owner=input.recipient==='char'?input.charId:'__user__';
-   const profile=s.taobaoProfiles[owner];
+   const profile=(product.kind==='taobao'?s.taobaoProfiles:s.meituanProfiles)?.[owner];
    const address=profile?.addresses.find(a=>a.id===profile.defaultAddressId);
    if(address)order.deliveryAddress={...address};
   }
@@ -202,69 +219,77 @@ export async function createCommerceOrder(input:{charId:string;charName:string;u
  return order;
 }
 /** Cart lines live in the existing commerce asset, so old backups/shops/orders remain intact. */
-export async function addTaobaoCartItem(productId:string,quantity=1,selectedOptions?:CommerceSelectedOptions){
+export async function addTaobaoCartItem(productId:string,quantity=1,selectedOptions?:CommerceSelectedOptions,kind:CommerceKind='taobao'){
  if(!Number.isInteger(quantity)||quantity<1||quantity>99)throw new Error('购物数量需要在1到99之间');
  await mutate(s=>{
-  const product=s.products.find(p=>p.kind==='taobao'&&p.id===productId);
+  const cart=kind==='taobao'?s.cart:(s.meituanCart??=[]);
+  const product=s.products.find(p=>p.kind===kind&&p.id===productId);
   if(!product)throw new Error('商品已下架，请刷新店铺');
   const selection=resolveCommerceSelection(product,selectedOptions);
   const variant=product.variants?.length?selection.options:undefined;
   const key=taobaoCartLineKey({productId,quantity,selectedOptions:variant});
-  const line=s.cart.find(v=>taobaoCartLineKey(v)===key);
+  const line=cart.find(v=>taobaoCartLineKey(v)===key);
   if(line)line.quantity=Math.min(99,line.quantity+quantity);
-  else s.cart.push({productId,quantity,...(variant?{selectedOptions:variant}:{})});
+  else cart.push({productId,quantity,...(variant?{selectedOptions:variant}:{})});
  });notify();
 }
-export async function setTaobaoCartQuantity(productId:string,quantity:number,selectedOptions?:CommerceSelectedOptions){
+export async function setTaobaoCartQuantity(productId:string,quantity:number,selectedOptions?:CommerceSelectedOptions,kind:CommerceKind='taobao'){
  if(!Number.isInteger(quantity)||quantity<0||quantity>99)throw new Error('商品数量无效');
  await mutate(s=>{
+  const cart=kind==='taobao'?s.cart:(s.meituanCart??=[]);
   const key=taobaoCartLineKey({productId,quantity:1,selectedOptions});
-  const idx=s.cart.findIndex(v=>taobaoCartLineKey(v)===key);
+  const idx=cart.findIndex(v=>taobaoCartLineKey(v)===key);
   if(idx<0)return;
-  if(quantity===0)s.cart.splice(idx,1);
-  else s.cart[idx].quantity=quantity;
+  if(quantity===0)cart.splice(idx,1);
+  else cart[idx].quantity=quantity;
  });notify();
 }
 /** A selected cart checkout is one atomic asset transaction; outbox retries failed cards. */
 export async function checkoutTaobaoProducts(input:{
  charId:string;charName:string;userName:string;buyer:'user'|'char';recipient:'user'|'char';
  lines:TaobaoCartLine[];removeFromCart:boolean;addressId?:string;
-},now=Date.now()):Promise<CommerceOrder[]>{
+},now=Date.now(),kind:CommerceKind='taobao'):Promise<CommerceOrder[]>{
  if(!input.lines.length||input.lines.length>40)throw new Error('请选择要结算的商品');
  const ids=new Set<string>();
  const orders=await mutate(s=>{
-  if(!s.members.taobao.includes(input.charId))throw new Error('该角色尚未接入淘宝');
+  const cart=kind==='taobao'?s.cart:(s.meituanCart??=[]);
+  if(!s.members[kind].includes(input.charId))throw new Error('该角色尚未接入此 App');
   const created:CommerceOrder[]=[];
+  const batchId=kind==='meituan'?crypto.randomUUID():undefined;
   for(const line of input.lines){
    if(!line||typeof line.productId!=='string'||!Number.isInteger(line.quantity)||line.quantity<1||line.quantity>99||ids.has(taobaoCartLineKey(line)))
     throw new Error('购物车商品或数量不正确');
    ids.add(taobaoCartLineKey(line));
-   const product=s.products.find(p=>p.id===line.productId&&p.kind==='taobao');
+   const product=s.products.find(p=>p.id===line.productId&&p.kind===kind);
    if(!product)throw new Error('商品已下架，请先从购物车移除失效商品');
    const selection=resolveCommerceSelection(product,line.selectedOptions);
    if(input.removeFromCart){
-    const saved=s.cart.find(v=>taobaoCartLineKey(v)===taobaoCartLineKey(line));
+    const saved=cart.find(v=>taobaoCartLineKey(v)===taobaoCartLineKey(line));
     if(!saved||saved.quantity<line.quantity)throw new Error('购物车数量已变化，请重新结算');
    }
    created.push({
     id:crypto.randomUUID(),charId:input.charId,charName:input.charName,userName:input.userName,
     product:{...product},buyer:input.buyer,recipient:input.recipient,quantity:line.quantity,unitPrice:selection.price,...(product.variants?.length?{selectedOptions:selection.options}:{}),
-    createdAt:now,eta:now+(product.deliveryMinutes??4320)*60000,autonomous:false,
+    createdAt:now,eta:now+(product.deliveryMinutes??(kind==='meituan'?35:4320))*60000,autonomous:false,...(batchId?{batchId}:{}),
    });
+  }
+  if(kind==='meituan'){
+   if(new Set(created.map(o=>o.product.shopId||o.product.shop)).size!==1)throw new Error('外卖请按店铺分别结算');
+   const eta=Math.max(...created.map(o=>o.eta));for(const order of created)order.eta=eta;
   }
   if(input.addressId){
    const owner=input.recipient==='char'?input.charId:'__user__';
-   const address=s.taobaoProfiles[owner]?.addresses.find(a=>a.id===input.addressId);
+   const address=(kind==='taobao'?s.taobaoProfiles:s.meituanProfiles)?.[owner]?.addresses.find(a=>a.id===input.addressId);
    if(!address)throw new Error('所选收货地址不存在，请重新选择');
    for(const order of created)order.deliveryAddress={...address};
   }
   s.orders.push(...created);
   if(input.removeFromCart){
    for(const line of input.lines){
-    const saved=s.cart.find(v=>taobaoCartLineKey(v)===taobaoCartLineKey(line))!;
+    const saved=cart.find(v=>taobaoCartLineKey(v)===taobaoCartLineKey(line))!;
     saved.quantity-=line.quantity;
    }
-   s.cart=s.cart.filter(v=>v.quantity>0);
+   for(let i=cart.length-1;i>=0;i--)if(cart[i].quantity<=0)cart.splice(i,1);
   }
   return created;
  });

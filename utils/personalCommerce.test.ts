@@ -214,3 +214,36 @@ it.each(['meituan', 'taobao'] as const)('keeps %s order and receipt events separ
  expect(orderText(order, true)).toContain('甲已收到奶茶');
  expect(orderText(order, true)).not.toContain('下单');
 });
+
+it('keeps food options, carts and addresses independent and checks out one restaurant atomically',async()=>{
+ const shop=normalizeShops([{name:'新面馆',category:'面食'}],'meituan')[0];
+ await saveShops([shop],'meituan');
+ const [meal,drink]=normalizeProducts([{title:'牛肉面',price:20,menuCategory:'招牌',deliveryMinutes:25,variants:[{name:'加料',options:[{label:'不要'},{label:'加蛋',addPrice:3}]},{name:'饮品',options:[{label:'不要'},{label:'柠檬茶',addPrice:5}]}]},{title:'豆浆',price:4,deliveryMinutes:35}],'meituan');
+ await saveShopProducts([meal,drink],shop);
+ const choices={'加料':'加蛋','饮品':'柠檬茶'};
+ expect(resolveCommerceSelection(meal,choices).price).toBe(28);
+ await addTaobaoCartItem(meal.id,2,choices,'meituan');
+ await addTaobaoCartItem(drink.id,1,undefined,'meituan');
+ expect((await readCommerce()).cart).toEqual([]);
+ const addr=await saveTaobaoAddress('a',{label:'家',recipientName:'甲',phone:'',detail:'虚构地址'},undefined,'meituan');
+ const before=await readCommerce();
+ expect(before.taobaoProfiles).toEqual({});
+ const who={charId:'a',charName:'甲',userName:'我',buyer:'user' as const,recipient:'char' as const};
+ await expect(checkoutTaobaoProducts({...who,lines:[{productId:meal.id,quantity:3,selectedOptions:choices}],removeFromCart:true},Date.now(),'meituan')).rejects.toThrow('数量已变化');
+ const orders=await checkoutTaobaoProducts({...who,lines:before.meituanCart!,removeFromCart:true,addressId:addr.id},1000,'meituan');
+ expect(orders.map(o=>o.unitPrice)).toEqual([28,4]);
+ expect(orders[0].batchId).toBe(orders[1].batchId);
+ expect(orders[0].eta).toBe(1000+35*60000);
+ expect(orders[0].deliveryAddress).toEqual(addr);
+ expect((await readCommerce()).meituanCart).toEqual([]);
+ expect((await readCommerce()).cart).toEqual([]);
+});
+it('normalizes a complete food catalog and keeps old food orders and unrelated Taobao catalog',async()=>{
+ const old=await createCommerceOrder({...input(),explicitRequest:true});
+ const tb=normalizeProducts([{title:'茶杯',price:20}],'taobao');await saveProducts(tb,'taobao');
+ const raw=Array.from({length:8},(_,i)=>({name:'食店'+i,category:'面食',products:Array.from({length:8},(_,j)=>({title:'面'+j,price:20,deliveryMinutes:30,menuCategory:'主食'}))}));
+ const batch=normalizeTaobaoCatalog(raw,'meituan');await saveTaobaoCatalog(batch,'meituan');
+ await appendTaobaoProducts(batch.shops[0],normalizeProducts([{title:'炸鸡',price:15}],'meituan'),'meituan');
+ const state=await readCommerce();expect(state.products.filter(p=>p.kind==='meituan')).toHaveLength(65);
+ expect(state.products.find(p=>p.kind==='taobao')).toEqual(tb[0]);expect(state.orders[0].id).toBe(old.id);
+});
