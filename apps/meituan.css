@@ -56,3 +56,6 @@
 .mt-root .tb-check.checked{background:#ffcf00;border-color:#ffcf00;color:#222}.mt-root .tb-checkout-bottom>button{background:#ffda24;color:#222}
 .mt-root .tb-buy-modes button.active{border-color:#f4cb1a;background:#fff5bd;color:#333}
 .mt-root .tb-shop-scroll::-webkit-scrollbar,.mt-root .mt-order-foods::-webkit-scrollbar,.mt-root .mt-menu aside::-webkit-scrollbar,.mt-root .mt-dishes::-webkit-scrollbar{display:none}
+
+.mt-home-address{display:flex;align-items:center;gap:3px;font-size:13px;font-weight:700;padding:4px 2px;color:#332900}.mt-bought{background:#fff;border-radius:13px;padding:10px 12px}.mt-bought>div:last-child{display:flex;gap:10px;overflow-x:auto;scrollbar-width:none}.mt-bought button{flex:0 0 80px;text-align:left;min-width:0}.mt-bought .tb-product-visual{border-radius:7px}.mt-bought .tb-visual-emoji{font-size:36px}.mt-bought b{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mt-bought>div:last-child::-webkit-scrollbar{display:none}
+.mt-root .mt-spec-overlay{align-items:center}.mt-root .tb-main:has(.mt-store){padding:0}.mt-root .mt-spec-sheet{overscroll-behavior:contain}

@@ -135,3 +135,15 @@ it('文字 ZIP 保留三类虚拟媒体、通话录音编辑、心声与同日�
     expect(diaries.find(d=>d.kind==='exchange').charPage.text).toBe('角色回信');
     expect((await DB.getMessagesByCharId('a',true)).find(m=>m.type==='audio')?.metadata).toMatchObject({source:'call',audioTranscript:'修改后的原话',audioAnalysis:'平静，远处有雨声',audioCleared:true,audioTextEdited:true});
 });
+
+it('新美团购物车、餐品规格和地址在完整及纯文字 ZIP 往返中保留',async()=>{
+ const address={id:'addr-food',label:'家',recipientName:'甲',phone:'',detail:'虚构地址'};
+ const snapshot={...commerce,meituanCart:[{productId:'food',quantity:2,selectedOptions:{口味:'微辣'}}],meituanProfiles:{a:{addresses:[address],defaultAddressId:address.id}},products:commerce.products.map(p=>({...p,menuCategory:'主食',variants:[{name:'口味',options:[{label:'不辣'},{label:'微辣',addPrice:2}]}]}))};
+ await DB.saveAsset('personal_commerce_v1',JSON.stringify(snapshot));
+ for(const textOnly of [false,true]){
+  const zip=new JSZip();const full=await DB.exportFullData();
+  if(textOnly){const assets=await streamBackupArrayStore(zip as any,'assets','activityTextAssets',{transform:exportActivityTextAsset});await writeV2Backup(zip as any,{characters:full.characters},{mode:'text_only',prewrittenStores:{activityTextAssets:assets}});}
+  else await writeV2Backup(zip as any,full);
+  const restored=await unpack(zip,true);await DB.deleteAsset('personal_commerce_v1');await DB.importFullData(restored.data as any);expect(await readCommerce()).toEqual(snapshot);
+ }
+});

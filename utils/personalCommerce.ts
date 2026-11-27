@@ -253,7 +253,7 @@ export async function checkoutTaobaoProducts(input:{
  const ids=new Set<string>();
  const orders=await mutate(s=>{
   const cart=kind==='taobao'?s.cart:(s.meituanCart??=[]);
-  if(!s.members[kind].includes(input.charId))throw new Error('该角色尚未接入此 App');
+  if(!s.members[kind].includes(input.charId))throw new Error(kind==='taobao'?'该角色尚未接入淘宝':'该角色尚未接入美团');
   const created:CommerceOrder[]=[];
   const batchId=kind==='meituan'?crypto.randomUUID():undefined;
   for(const line of input.lines){

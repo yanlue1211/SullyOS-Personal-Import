@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise, CaretLeft, CaretRight, Check, MagnifyingGlass, Minus,
-  Package, Plus, Receipt, ShoppingCart, SlidersHorizontal, Storefront, Trash, UserCircle, X, MapPin, PencilSimple,
+  Plus, Receipt, ShoppingCart, SlidersHorizontal, Storefront, Trash, UserCircle, X, MapPin,
 } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
 import { extractContent, extractJson, safeFetchJson } from '../utils/safeApi';
@@ -220,8 +220,11 @@ export default function MeituanStorefront() {
     finally { setBusy(false); }
   };
   const addCart = async (product: CommerceProduct) => {
-    try { await addTaobaoCartItem(product.id, quantity, detailOptions,'meituan'); await load(); setDetail(null); addToast(`已加入购物车 · ${quantity}件`, 'success'); }
+    if(busy)return;
+    setBusy(true);
+    try { await addTaobaoCartItem(product.id, quantity, detailOptions,'meituan'); await load(); setDetail(null); addToast(`已加入购物车 · ${quantity}份`, 'success'); }
     catch (e: any) { addToast(e.message || '购物车保存失败', 'error'); }
+    finally{setBusy(false);}
   };
   const changeQuantity = async (line:TaobaoCartLine,value:number) => {
     try { await setTaobaoCartQuantity(line.productId,value,line.selectedOptions,'meituan');await load();if(value<=0)setSelected(old=>old.filter(id=>id!==cartKey(line))); }
@@ -231,7 +234,7 @@ export default function MeituanStorefront() {
     if (!lines.length) { addToast('请先选中想买的餐品', 'error'); return; }
     if (!connected.length) { setDetail(null); setPage('people'); addToast('请先接入一位角色，才能创建订单', 'error'); return; }
     if(new Set(lines.map(l=>{const p=liveProducts.get(l.productId);return p?.shopId||p?.shop;})).size!==1){addToast('外卖请按店铺分别结算','error');return;}
-    setFromCart(cartCheckout); setCheckout(lines); setPurchaseMode('user-user');setAddressId('');
+    setDetail(null);setFromCart(cartCheckout); setCheckout(lines); setPurchaseMode('user-user');setAddressId('');
   };
   const purchase = async () => {
     if (!checkout || busy) return;
@@ -250,7 +253,7 @@ export default function MeituanStorefront() {
     } catch (e: any) { addToast(e.message || '结算失败，餐品和购物车已保留', 'error'); }
     finally { setBusy(false); }
   };
-  const navigate = (to: Page) => { setPage(to); setDetail(null); setCheckout(null); setSettingsOpen(false);setGenerationOpen(false);setProfileOwner(null);setAddressEdit(null); if (to === 'home') setShop(null); };
+  const navigate = (to: Page) => { setPage(to); setDetail(null); setCheckout(null); setSettingsOpen(false);setGenerationOpen(false);setProfileOwner(null);setAddressEdit(null); if (to === 'home') {setShop(null);setCategory('全部');setSearchTerm('');setQuery('');} };
 
   return <div className="tb-root mt-root" style={{ paddingTop: 'var(--safe-top)' }}>
     <header className="tb-header">
@@ -262,6 +265,7 @@ export default function MeituanStorefront() {
           <button type="button" className="tb-icon-cart" aria-label="打开购物车" onClick={() => navigate('cart')}><ShoppingCart size={23} />{cartUnits > 0 && <span>{cartUnits > 99 ? '99+' : cartUnits}</span>}</button>
         </div>
       </div>
+      {page==='home'&&!shop&&<button className="mt-home-address" onClick={()=>{navigate('people');setProfileOwner('__user__');}}><MapPin size={16}/>{profiles.__user__?.addresses.find(a=>a.id===profiles.__user__?.defaultAddressId)?.label||'送餐地址'}<CaretRight size={14}/></button>}
       {page==='home'&&!shop&&<form className="tb-search" onSubmit={e => { e.preventDefault(); setSearchTerm(query.trim()); setPage('home'); setShop(null); }}>
         <MagnifyingGlass size={19} weight="bold" /><input value={query} maxLength={100} onChange={e => setQuery(e.target.value)} placeholder="搜餐品、店铺" aria-label="搜索店铺和餐品" />
         <button type="submit">搜索</button>
@@ -317,6 +321,7 @@ export default function MeituanStorefront() {
           {canRepeat&&<div className="mt-order-action"><button onClick={()=>startCheckout(group.map(x=>({productId:x.product.id,quantity:x.quantity||1,selectedOptions:x.selectedOptions})),false)}>再来一单</button></div>}
         </section>})}
         {!orderGroups.some(group=>orderFilter==='all'||(orderFilter==='done'?group[0].eta<=now:group[0].eta>now))&&<EmptyPanel icon="🍱" title="暂无相关订单" text="下单后可在这里查看外卖进度。"/>}
+        {orderFilter==='all'&&orders.length>0&&<section className="mt-bought"><div className="tb-section-heading"><strong>买过的店</strong></div><div>{Array.from(new Map(orders.map(o=>[o.product.shopId||o.product.shop,o.product])).values()).map(p=><button key={p.shopId||p.shop} onClick={()=>{const target=shops.find(s=>s.id===p.shopId||(!p.shopId&&s.name===p.shop));if(target){navigate('home');enterShop(target);}else addToast('该店已不在当前目录中','error');}}><ProductVisual product={p}/><b>{p.shop}</b></button>)}</div></section>}
       </>}
 
       {page === 'people' && <>
