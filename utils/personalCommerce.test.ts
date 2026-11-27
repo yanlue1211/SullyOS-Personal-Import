@@ -247,3 +247,34 @@ it('normalizes a complete food catalog and keeps old food orders and unrelated T
  const state=await readCommerce();expect(state.products.filter(p=>p.kind==='meituan')).toHaveLength(65);
  expect(state.products.find(p=>p.kind==='taobao')).toEqual(tb[0]);expect(state.orders[0].id).toBe(old.id);
 });
+
+it('publishes one immutable meal card and one delivery card per same-shop checkout, even on replay',async()=>{
+ const shop=normalizeShops([{name:'面馆',category:'面食'}],'meituan')[0];await saveShops([shop],'meituan');
+ const [meal,drink]=normalizeProducts([{title:'牛肉面',price:20,deliveryMinutes:20},{title:'豆浆',price:4,deliveryMinutes:35}],'meituan');await saveShopProducts([meal,drink],shop);
+ const now=Date.now();
+ const orders=await checkoutTaobaoProducts({charId:'a',charName:'甲',userName:'我',buyer:'user',recipient:'char',lines:[{productId:meal.id,quantity:2},{productId:drink.id,quantity:1}],removeFromCart:false},now,'meituan');
+ const messages=async()=>(await DB.getMessagesByCharId('a')).filter(m=>(m.metadata as any)?.scoreCard?.type==='commerce_order');
+ const created=await messages();expect(created).toHaveLength(1);
+ const card=(created[0].metadata as any).scoreCard;expect(card.order.batchItems).toHaveLength(2);
+ expect(orderText(card.order)).toContain('牛肉面 ×2、豆浆');expect(orderText(card.order)).toContain('44.00');
+ const pending=(await commerceContext('a')).pending;expect(pending).toContain('牛肉面 ×2、豆浆');expect(pending.match(/外卖下单记录/g)).toHaveLength(1);
+ await reconcileCommerce(now+21*60000);expect(await messages()).toHaveLength(1);
+ await reconcileCommerce(now+36*60000);await reconcileCommerce(now+36*60000);
+ const all=await messages();expect(all).toHaveLength(2);
+ const delivery=all.map(m=>(m.metadata as any).scoreCard).find(c=>c.delivered);expect(orderText(delivery.order,true)).toContain('牛肉面 ×2、豆浆');
+ expect((await readCommerce()).orders.every(o=>o.createdNotified&&o.deliveredNotified)).toBe(true);
+ expect(orders[0].eta).toBe(orders[1].eta);
+});
+it('allows one autonomous meal basket, rejects cross-shop items and reuses the request id',async()=>{
+ const a=normalizeShops([{name:'面馆',category:'面食'},{name:'饮料店',category:'饮品'}],'meituan');await saveShops(a,'meituan');
+ const [meal,drink]=normalizeProducts([{title:'面',price:20},{title:'豆浆',price:4}],'meituan');const other=normalizeProducts([{title:'奶茶',price:10}],'meituan')[0];
+ await saveShopProducts([meal,drink],a[0]);await saveShopProducts([other],a[1]);
+ const action=(ids:string[])=>'<购物>'+JSON.stringify({recipient:'user',items:ids.map(productId=>({productId,quantity:2}))})+'</购物>';
+ await expect(consumeCommerceAction('a','甲','我',action([meal.id,other.id]),'mixed')).rejects.toThrow('分别结算');
+ expect((await readCommerce()).orders).toHaveLength(0);
+ await consumeCommerceAction('a','甲','我',action([meal.id,drink.id]),'one');
+ await consumeCommerceAction('a','甲','我',action([meal.id,drink.id]),'one');
+ await expect(consumeCommerceAction('a','甲','我',action([meal.id]),'two')).rejects.toThrow();
+ expect((await readCommerce()).orders).toHaveLength(2);
+ expect((await DB.getMessagesByCharId('a')).filter(m=>(m.metadata as any)?.scoreCard?.type==='commerce_order')).toHaveLength(1);
+});

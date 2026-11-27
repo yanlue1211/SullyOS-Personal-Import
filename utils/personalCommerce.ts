@@ -4,7 +4,7 @@ export interface CommerceVariantOption { label:string; price?:number; addPrice?:
 export interface CommerceVariantGroup { name:string; options:CommerceVariantOption[]; }
 export type CommerceSelectedOptions = Record<string,string>;
 export interface CommerceProduct { id: string; kind: CommerceKind; title: string; shop: string; detail: string; price: number; deliveryMinutes?: number; shopId?: string; category?: string; menuCategory?:string; variants?: CommerceVariantGroup[]; }
-export interface CommerceOrder { id: string; charId: string; charName: string; userName: string; product: CommerceProduct; buyer: 'user'|'char'; recipient: 'user'|'char'; createdAt: number; eta: number; autonomous: boolean; quantity?: number; selectedOptions?: CommerceSelectedOptions; unitPrice?:number; deliveryAddress?: TaobaoAddress; batchId?:string; requestId?: string; createdNotified?: boolean; deliveredNotified?: boolean; }
+export interface CommerceOrder { id: string; charId: string; charName: string; userName: string; product: CommerceProduct; buyer: 'user'|'char'; recipient: 'user'|'char'; createdAt: number; eta: number; autonomous: boolean; quantity?: number; selectedOptions?: CommerceSelectedOptions; unitPrice?:number; deliveryAddress?: TaobaoAddress; batchId?:string; batchItems?:CommerceOrder[]; requestId?: string; createdNotified?: boolean; deliveredNotified?: boolean; }
 export interface CommerceShop { id:string; kind:CommerceKind; name:string; category:string; description:string; }
 export interface TaobaoCartLine { productId:string; quantity:number; selectedOptions?:CommerceSelectedOptions; }
 export interface TaobaoAddress { id:string; label:string; recipientName:string; phone:string; detail:string; }
@@ -215,7 +215,7 @@ export async function createCommerceOrder(input:{charId:string;charName:string;u
   }
   s.orders.push(order);return order;
  });
- try { await publishOrderCard(order,false); await markNotified(order.id, false); notify(); } catch { /* Persisted outbox is retried by reconcileCommerce. */ }
+ try { const group=order.batchId?commerceOrderGroups((await readCommerce()).orders.filter(o=>o.batchId===order.batchId)).find(g=>g.some(o=>o.id===order.id))||[order]:[order];await publishPendingGroup(group,false);notify(); } catch { /* Persisted outbox is retried by reconcileCommerce. */ }
  return order;
 }
 /** Cart lines live in the existing commerce asset, so old backups/shops/orders remain intact. */
@@ -247,22 +247,30 @@ export async function setTaobaoCartQuantity(productId:string,quantity:number,sel
 /** A selected cart checkout is one atomic asset transaction; outbox retries failed cards. */
 export async function checkoutTaobaoProducts(input:{
  charId:string;charName:string;userName:string;buyer:'user'|'char';recipient:'user'|'char';
- lines:TaobaoCartLine[];removeFromCart:boolean;addressId?:string;
+ lines:TaobaoCartLine[];removeFromCart:boolean;addressId?:string; autonomous?:boolean;requestId?:string;
 },now=Date.now(),kind:CommerceKind='taobao'):Promise<CommerceOrder[]>{
  if(!input.lines.length||input.lines.length>40)throw new Error('请选择要结算的商品');
  const ids=new Set<string>();
  const orders=await mutate(s=>{
   const cart=kind==='taobao'?s.cart:(s.meituanCart??=[]);
+  const existing=input.requestId?s.orders.filter(o=>o.requestId===input.requestId&&o.charId===input.charId):[];
+  if(existing.length)return existing;
+  const autonomous=kind==='meituan'&&input.buyer==='char'&&input.autonomous===true;
+  if(autonomous&&input.recipient==='user'){const reason=purchaseBlock(s.orders,input.charId,now);if(reason)throw new Error(reason);}
   if(!s.members[kind].includes(input.charId))throw new Error(kind==='taobao'?'该角色尚未接入淘宝':'该角色尚未接入美团');
   const created:CommerceOrder[]=[];
   const batchId=kind==='meituan'?crypto.randomUUID():undefined;
   for(const line of input.lines){
    if(!line||typeof line.productId!=='string'||!Number.isInteger(line.quantity)||line.quantity<1||line.quantity>99||ids.has(taobaoCartLineKey(line)))
     throw new Error('购物车商品或数量不正确');
-   ids.add(taobaoCartLineKey(line));
+   // Canonical keys are checked after resolving default options.
+
    const product=s.products.find(p=>p.id===line.productId&&p.kind===kind);
    if(!product)throw new Error('商品已下架，请先从购物车移除失效商品');
    const selection=resolveCommerceSelection(product,line.selectedOptions);
+   const canonical=taobaoCartLineKey({...line,selectedOptions:product.variants?.length?selection.options:undefined});
+   if(ids.has(canonical))throw new Error('购物车餐品规格重复，请合并数量');
+   ids.add(canonical);
    if(input.removeFromCart){
     const saved=cart.find(v=>taobaoCartLineKey(v)===taobaoCartLineKey(line));
     if(!saved||saved.quantity<line.quantity)throw new Error('购物车数量已变化，请重新结算');
@@ -270,18 +278,19 @@ export async function checkoutTaobaoProducts(input:{
    created.push({
     id:crypto.randomUUID(),charId:input.charId,charName:input.charName,userName:input.userName,
     product:{...product},buyer:input.buyer,recipient:input.recipient,quantity:line.quantity,unitPrice:selection.price,...(product.variants?.length?{selectedOptions:selection.options}:{}),
-    createdAt:now,eta:now+(product.deliveryMinutes??(kind==='meituan'?35:4320))*60000,autonomous:false,...(batchId?{batchId}:{}),
+    createdAt:now,eta:now+(product.deliveryMinutes??(kind==='meituan'?35:4320))*60000,autonomous,requestId:input.requestId,...(batchId?{batchId}:{}),
    });
   }
   if(kind==='meituan'){
    if(new Set(created.map(o=>o.product.shopId||o.product.shop)).size!==1)throw new Error('外卖请按店铺分别结算');
    const eta=Math.max(...created.map(o=>o.eta));for(const order of created)order.eta=eta;
   }
-  if(input.addressId){
+  if(input.addressId||kind==='meituan'){
    const owner=input.recipient==='char'?input.charId:'__user__';
-   const address=(kind==='taobao'?s.taobaoProfiles:s.meituanProfiles)?.[owner]?.addresses.find(a=>a.id===input.addressId);
-   if(!address)throw new Error('所选收货地址不存在，请重新选择');
-   for(const order of created)order.deliveryAddress={...address};
+   const profile=(kind==='taobao'?s.taobaoProfiles:s.meituanProfiles)?.[owner];
+   const address=profile?.addresses.find(a=>a.id===(input.addressId||profile.defaultAddressId));
+   if(input.addressId&&!address)throw new Error('所选收货地址不存在，请重新选择');
+   if(address)for(const order of created)order.deliveryAddress={...address};
   }
   s.orders.push(...created);
   if(input.removeFromCart){
@@ -293,38 +302,74 @@ export async function checkoutTaobaoProducts(input:{
   }
   return created;
  });
- for(const order of orders){
-  try{await publishOrderCard(order,false);await markNotified(order.id,false);}
+ for(const group of commerceOrderGroups(orders)){
+  try{await publishPendingGroup(group,false);}
   catch{/* Keep the new order in durable outbox for reconcileCommerce. */}
  }
  notify();
  return orders;
 }
+/** Group only explicit Meituan batch IDs; unrelated historical orders are never merged. */
+export function commerceOrderGroups(orders:CommerceOrder[]):CommerceOrder[][]{
+ const groups=new Map<string,CommerceOrder[]>();
+ for(const order of orders){
+  const key=order.product.kind==='meituan'&&order.batchId?'batch:'+order.batchId+':'+order.charId+':'+order.buyer+':'+order.recipient+':'+(order.product.shopId||order.product.shop):'order:'+order.id;
+  const group=groups.get(key);if(group)group.push(order);else groups.set(key,[order]);
+ }
+ return [...groups.values()];
+}
+function batchSnapshot(orders:CommerceOrder[]):CommerceOrder{
+ const first=orders[0];
+ return orders.length>1?{...first,batchItems:orders.map(({batchItems,...o})=>o)}:first;
+}
 function card(order:CommerceOrder,delivered:boolean){return {type:'commerce_order',order,delivered};}
-async function publishOrderCard(order:CommerceOrder,delivered:boolean){const payload=card(order,delivered);await DB.saveMessageOnce(`commerce:${order.id}:${delivered?'delivered':'created'}`,{charId:order.charId,role:'system',type:'score_card',content:JSON.stringify(payload),timestamp:delivered?order.eta:order.createdAt,metadata:{scoreCard:payload,source:'personal-commerce'}});}
+async function publishOrderCard(order:CommerceOrder,delivered:boolean,key=order.id){const payload=card(order,delivered);await DB.saveMessageOnce(`commerce:${key}:${delivered?'delivered':'created'}`,{charId:order.charId,role:'system',type:'score_card',content:JSON.stringify(payload),timestamp:delivered?order.eta:order.createdAt,metadata:{scoreCard:payload,source:'personal-commerce'}});}
 const notify=()=>{if(typeof window!=='undefined')window.dispatchEvent(new Event('commerce-updated'));};
-async function markNotified(id:string,delivered:boolean){await mutate(s=>{const o=s.orders.find(o=>o.id===id);if(o){if(delivered)o.deliveredNotified=true;else o.createdNotified=true;}});}
+async function markNotified(id:string|string[],delivered:boolean){const ids=new Set(Array.isArray(id)?id:[id]);await mutate(s=>{for(const o of s.orders)if(ids.has(o.id)){if(delivered)o.deliveredNotified=true;else o.createdNotified=true;}});}
+async function publishPendingGroup(group:CommerceOrder[],delivered:boolean){
+ const pending=group.filter(o=>!(delivered?o.deliveredNotified:o.createdNotified));
+ if(!pending.length)return false;
+ // Legacy partial per-item notifications stay per-item; don't replay already delivered cards.
+ if(pending.length===group.length&&group.length>1&&group[0].batchId){
+  await publishOrderCard(batchSnapshot(group),delivered,'batch:'+group[0].batchId);
+  await markNotified(group.map(o=>o.id),delivered);
+ }else for(const order of pending){await publishOrderCard(order,delivered);await markNotified(order.id,delivered);}
+ return true;
+}
 let scanning=false;
 /** Durable outbox replay. saveMessageOnce prevents duplicates after crashes or concurrent tabs. */
 export async function reconcileCommerce(now=Date.now()){
  if(scanning)return;scanning=true;
- try{const {orders}=await readCommerce();let changed=false;for(const order of orders){if(!order.createdNotified){await publishOrderCard(order,false);await markNotified(order.id,false);changed=true;}if(now>=order.eta&&!order.deliveredNotified){await publishOrderCard(order,true);await markNotified(order.id,true);changed=true;}}if(changed)notify();}finally{scanning=false;}
+ try{const {orders}=await readCommerce();let changed=false;for(const group of commerceOrderGroups(orders)){if(await publishPendingGroup(group,false))changed=true;if(group.every(o=>now>=o.eta)&&await publishPendingGroup(group,true))changed=true;}if(changed)notify();}finally{scanning=false;}
 }
 export function orderText(order: CommerceOrder, delivered = false) {
  const who = (party: 'user' | 'char') => party === 'char' ? order.charName : order.userName;
- const quantity = order.quantity || 1;
- const options = Object.entries(order.selectedOptions || {}).map(([name, value]) => `${name}：${value}`).join(' / ');
- const item = `${order.product.title}${options ? `（${options}）` : ''}${quantity > 1 ? ` ×${quantity}` : ''}`;
+ const lines=order.batchItems?.length?order.batchItems:[order];
+ const item=lines.map(line=>{
+  const quantity=line.quantity||1;
+  const options=Object.entries(line.selectedOptions||{}).map(([name,value])=>`${name}：${value}`).join(' / ');
+  return `${line.product.title}${options?`（${options}）`:''}${quantity>1?` ×${quantity}`:''}`;
+ }).join('、');
  const food = order.product.kind === 'meituan';
  const event = delivered ? (food ? '送达' : '签收') : '下单';
  const happenedAt = new Date(delivered ? order.eta : order.createdAt).toLocaleString();
  const prefix = `[${food ? '外卖' : '购物'}${event}记录｜${happenedAt}]`;
  if (delivered) return `${prefix} ${who(order.recipient)}已收到${item}。`;
- const price = ((order.unitPrice ?? order.product.price) * quantity).toFixed(2);
+ const price = lines.reduce((sum,line)=>sum+(line.unitPrice??line.product.price)*(line.quantity||1),0).toFixed(2);
  return `${prefix} ${who(order.buyer)}给${who(order.recipient)}下单了${item}，¥${price}。下单时预计送达：${new Date(order.eta).toLocaleString()}。`;
 }
 export async function commerceContext(charId:string){const {orders,products,members}=await readCommerce();const pending=orders.filter(o=>o.charId===charId&&o.eta>Date.now());const blocked=purchaseBlock(orders,charId,Date.now());const available=products.filter(p=>members[p.kind].includes(charId));return {
- pending:pending.length?`\n【生活背景·待收货，仅知晓即可】\n${pending.map(o=>orderText(o)).join('\n')}\n无需每轮提及、查询或关心，只有话题相关或到达时自然回应。\n`:'',
- guide:available.length?`\n【生活购物权限】你可在${[...new Set(available.map(p=>p.kind==='meituan'?'美团':'淘宝'))].join('、')}给用户或自己买东西。没有具体契机不必买，也不能捏造已下单。${blocked?`给用户的主动礼物暂停：${blocked}；给自己买不受此限制。`:''}决定逛商城时先单独一行输出 <逛商城>{"query":"想找的商品关键词","kind":"taobao"}</逛商城>（kind 可为 taobao 或 meituan，也可省略；可附 shopId、offset 翻页）。先不附购物正文或心声。系统随后提供相关商品，再用 <购物>{"productId":"查询到的有效ID","recipient":"user","selectedOptions":{"颜色":"黑色"}}</购物> 下单，有选项时从查询结果中按需选择并填写 selectedOptions；无选项可省略；recipient 可为 user 或 char。一轮最多一单，系统创建成功才算购买。\n`:'',
+ pending:pending.length?`\n【生活背景·待收货，仅知晓即可】\n${commerceOrderGroups(pending).map(group=>orderText(batchSnapshot(group))).join('\n')}\n无需每轮提及、查询或关心，只有话题相关或到达时自然回应。\n`:'',
+ guide:available.length?`\n【生活购物权限】你可在${[...new Set(available.map(p=>p.kind==='meituan'?'美团':'淘宝'))].join('、')}给用户或自己买东西。没有具体契机不必买，也不能捏造已下单。${blocked?`给用户的主动礼物暂停：${blocked}；给自己买不受此限制。`:''}决定逛商城时先单独一行输出 <逛商城>{"query":"想找的商品关键词","kind":"taobao"}</逛商城>（kind 可为 taobao 或 meituan，也可省略；可附 shopId、offset 翻页）。先不附购物正文或心声。系统随后提供相关商品，再用 <购物>{"productId":"查询到的有效ID","recipient":"user","selectedOptions":{"颜色":"黑色"}}</购物> 下单，有选项时从查询结果中按需选择并填写 selectedOptions；无选项可省略；recipient 可为 user 或 char。美团一单可点同一家店的多种餐品：<购物>{"recipient":"user","items":[{"productId":"餐品ID","quantity":2},{"productId":"饮品ID","quantity":1}]}</购物>，每项可附 selectedOptions。不同规格分开，不能混店；淘宝仍用原单品格式。一轮最多一单，不限制一单只能有一种餐品，系统创建成功才算购买。\n`:'',
  };}
-export async function consumeCommerceAction(charId:string,charName:string,userName:string,text:string,requestId?:string){const actions=[...text.matchAll(/<购物>\s*([\s\S]*?)\s*<\/购物>/g)];const cleaned=text.replace(/<购物>[\s\S]*?<\/购物>/g,'');if(actions.length){const data=JSON.parse(actions[0][1]);if(!['user','char'].includes(data.recipient)||typeof data.productId!=='string')throw new Error('购买参数不正确');await createCommerceOrder({charId,charName,userName,productId:data.productId,buyer:'char',recipient:data.recipient,requestId,selectedOptions:data.selectedOptions});}return cleaned;}
+export async function consumeCommerceAction(charId:string,charName:string,userName:string,text:string,requestId?:string){const actions=[...text.matchAll(/<购物>\s*([\s\S]*?)\s*<\/购物>/g)];const cleaned=text.replace(/<购物>[\s\S]*?<\/购物>/g,'');if(actions.length){const data=JSON.parse(actions[0][1]);if(!['user','char'].includes(data.recipient))throw new Error('购买参数不正确');
+ if(Array.isArray(data.items)){
+  const lines=data.items.map((v:any)=>({productId:v?.productId,quantity:v?.quantity??1,selectedOptions:v?.selectedOptions}));
+  await checkoutTaobaoProducts({charId,charName,userName,buyer:'char',recipient:data.recipient,lines,removeFromCart:false,autonomous:true,requestId},Date.now(),'meituan');
+ }else{
+  if(typeof data.productId!=='string')throw new Error('购买参数不正确');
+  // A replay of a previous multi-item request must not emit a single-item card.
+  const existing=requestId?(await readCommerce()).orders.filter(o=>o.charId===charId&&o.requestId===requestId):[];
+  if(existing.length){for(const group of commerceOrderGroups(existing))await publishPendingGroup(group,false);}
+  else await createCommerceOrder({charId,charName,userName,productId:data.productId,buyer:'char',recipient:data.recipient,requestId,selectedOptions:data.selectedOptions});
+ }}return cleaned;}

@@ -12,11 +12,12 @@ let host:HTMLDivElement,root:ReturnType<typeof createRoot>;
 const settle=()=>new Promise(r=>setTimeout(r,50));
 beforeEach(async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;await DB.deleteDB();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
-const click=async(predicate:(b:HTMLButtonElement)=>boolean)=>{const btn=[...host.querySelectorAll('button')].find(predicate);expect(btn).toBeDefined();await act(async()=>{btn!.click();await settle();});};
+const click=async(predicate:(b:HTMLButtonElement)=>boolean)=>{const btn=[...host.querySelectorAll('button')].find(predicate);expect(btn,host.textContent||'页面为空').toBeDefined();await act(async()=>{btn!.click();await settle();});};
 it('opens a saved food shop without calling the model, adds selected options and checks out',async()=>{
  const shop=normalizeShops([{name:'小面馆',category:'面食'}],'meituan')[0];await saveShops([shop],'meituan');
  const p=normalizeProducts([{title:'牛肉面',price:18,menuCategory:'主食',variants:[{name:'加料',options:[{label:'不加'},{label:'加蛋',addPrice:3}]}]}],'meituan');await saveShopProducts(p,shop);await saveCommerceMembers('meituan',['a']);
- await act(async()=>{root.render(React.createElement(MeituanApp));await settle();});
+ await act(async()=>{root.render(React.createElement(MeituanApp));});
+ await act(async()=>{await settle();});
  expect(safeFetchJson).not.toHaveBeenCalled();
  await click(b=>b.classList.contains('mt-shop-card'));await click(b=>b.textContent==='主食');
  await click(b=>b.getAttribute('aria-label')==='牛肉面选规格');await click(b=>b.textContent?.startsWith('加蛋')||false);
