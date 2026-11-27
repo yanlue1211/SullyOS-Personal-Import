@@ -1635,6 +1635,7 @@ function renderPanel() {
     eyeSideTabs.querySelectorAll("button").forEach(b => {
       b.classList.toggle("active", b.dataset.side === state.eyeSide);
       b.onclick = () => {
+        if (state.eyeSide !== b.dataset.side) activeDyeWheel = null;
         state.eyeSide = b.dataset.side;
         if (state.eyeSide === "both") {
           state.tintColor.eyes.linked = true;
@@ -1791,7 +1792,8 @@ function renderColorPicker(partKey) {
   if(!custom){custom=document.createElement('div');custom.id='customAppearanceDye';picker.prepend(custom);}
   custom.replaceChildren();
   const isHair=['fronthair','earhair','back1','back2'].includes(partKey);
-  custom.hidden=!isHair&&partKey!=='skin';
+  const isEyes = partKey === 'eyes';
+  custom.hidden = !isHair && !isEyes && partKey !== 'skin';
   const applyCustom=()=>{onChange();renderColorPicker(partKey);};
   const addColor=(label,key,fallback)=>{
     const value=c[key]||fallback,wheelId=partKey+':'+key;
@@ -1810,7 +1812,8 @@ function renderColorPicker(partKey) {
     custom.append(modes);addColor(c.gradientColor?'发根':'自定义发色','color',hexForTint(c));
     if(c.gradientColor)addColor('发梢','gradientColor','#ecc5d5');
   }else if(partKey==='skin')addColor('自定义肤色','color','#f0d3bb');
-  if(isHair||partKey==='skin'){const reset=document.createElement('button');reset.textContent='恢复原色';reset.onclick=()=>{delete c.color;delete c.gradientColor;c.hueIdx=0;c.sat=50;c.light=0;applyCustom();};custom.append(reset);}
+  if (isEyes) addColor('自定义瞳色', 'color', hexForTint(c));
+  if(isHair||isEyes||partKey==='skin'){const reset=document.createElement('button');reset.textContent='恢复原色';reset.onclick=()=>{delete c.color;delete c.gradientColor;c.hueIdx=0;c.sat=50;c.light=0;applyCustom();};custom.append(reset);}
   const hueRow = document.getElementById("hueRow");
   hueRow.innerHTML = "";
   HUE_PALETTE.forEach((hue, i) => {
