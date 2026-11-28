@@ -55,11 +55,13 @@ export const arrivalAppointmentHandler: FireKindHandler = {
             && typeof snapshot.transcript === 'string' ? snapshot.transcript : input.timeAware !== false && pack && pack.builtAt > input.createdAt
             ? pack.template.match(/【最近对话上下文】\s*([\s\S]*?)(?=【当前时刻补充】)/)?.[1].replace(/\{\{[^{}]+\}\}/g, '').trim()
             : '';
+        const timeAware = cloudPack ? (newestPack?.arrivalTimeAware ?? input.timeAware) !== false : input.timeAware !== false;
+        const freshCloudHistory = cloudPack && snapshot && typeof snapshot.builtAt === 'number' && snapshot.builtAt > (newestPack?.builtAt ?? 0);
         return {
             messages: [...messages, { role: 'user', content: [
-                input.timeAware !== false ? `当前时刻（角色所在地）：${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeStyle: 'short', timeZone: input.tzId || pack?.tzId || 'UTC' }).format(ctx.now)}` : '',
+                timeAware ? `当前时刻（角色所在地）：${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeStyle: 'short', timeZone: (cloudPack ? newestPack?.tzId : input.tzId) || pack?.tzId || 'UTC' }).format(ctx.now)}` : '',
                 `预约设定：${JSON.stringify({ location: input.appointment.location, plan: input.appointment.plan })}`,
-                recentHistory && !cloudPack ? `较新同步的聊天记录（只作历史参考）：\n${recentHistory}` : '',
+                recentHistory && (!cloudPack || freshCloudHistory) ? `较新同步的聊天记录（只作历史参考）：\n${recentHistory}` : '',
                 cloudPack ? '这是一次线下抵达判定，不是线上主动聊天。请用简洁但完整的第三人称现场开场，优先保证协议和实际抵达判断，不输出其他工具或线上心声标签。' : '',
                 cloudPack ? newestPack?.arrivalOpeningGuide ?? cloudPack.arrivalOpeningGuide ?? '' : '',
                 ARRIVAL_APPOINTMENT_PROMPT,
