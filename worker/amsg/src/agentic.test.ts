@@ -815,3 +815,20 @@ describe('processLLMRound — 排程池混入 cancel / renew', () => {
     }
   });
 });
+
+describe('cloud arrival protocol', () => {
+  it('routes text fallback to the Worker, never to client replay', () => {
+    const args = { dueAt: new Date(Date.now()+600000).toISOString(), location: '门口', plan: '送书' };
+    const text = '等会儿过去\n[[SCHEDULE_ARRIVAL ' + JSON.stringify(args) + ']]';
+    const result = processLLMRound(createFireSessionState(), text, build, null, { arrivalAllowed: true });
+    expect(result.decision).toBe('tool-request');
+    if (result.decision === 'tool-request') expect(result.toolCalls).toEqual([expect.objectContaining({ function: { name: 'schedule_arrival', arguments: JSON.stringify(args) } })]);
+    const disabled = processLLMRound(createFireSessionState(), text, build);
+    expect(disabled.decision).toBe('finish');
+    expect(JSON.stringify(disabled)).not.toContain('SCHEDULE_ARRIVAL');
+    const native = { id: 'native', type: 'function' as const, function: { name: 'schedule_arrival', arguments: JSON.stringify(args) } };
+    const both = processLLMRound(createFireSessionState(), text, build, null, { arrivalAllowed: true, nativeToolCalls: [native] });
+    expect(both.decision).toBe('tool-request');
+    if (both.decision === 'tool-request') expect(both.toolCalls).toHaveLength(1);
+  });
+});
