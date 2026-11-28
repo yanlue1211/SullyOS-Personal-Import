@@ -58,7 +58,7 @@ jobs:
       - name: Verify worker source and safe rollout policy
         run: pnpm exec vitest run utils/amsgAutoUpdateTrigger.test.ts worker/amsg/src/selfUpdate.test.ts worker/amsg/src/autoUpdate.test.ts
       - name: Verify arrival notification and hybrid push transport
-        run: pnpm exec vitest run worker/amsg/src/arrivalFire.test.ts worker/amsg/src/nativeFcm.test.ts utils/arrivalAppointment.test.ts utils/arrivalAppointmentClient.test.ts
+        run: pnpm exec vitest run worker/amsg/src/arrivalFire.test.ts worker/amsg/src/cloudArrivalSchedule.test.ts worker/amsg/src/nativeFcm.test.ts utils/arrivalAppointment.test.ts utils/arrivalAppointmentClient.test.ts
       - name: Build worker and frontend
         run: pnpm run build
       - name: Verify committed Worker bundle matches source
