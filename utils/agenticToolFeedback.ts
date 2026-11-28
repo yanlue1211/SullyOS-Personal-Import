@@ -70,6 +70,8 @@ const TOOL_LABELS: Record<string, string> = {
   // 漏在表外的话，回喂会拼出「你schedule_active_message，拿回了…」——内部工具名直接
   // 进了模型能看见的散文里。
   schedule_active_message: '给自己排下一条消息',
+  schedule_arrival: '预约见面',
+  move_arrival: '修改见面预约',
   // 前台聊天里角色还能取消 / 改期 / 查清单（见 utils/amsg2ToolBridge.ts）。同样是漏在
   // 表外就会把内部工具名拼进散文，所以三个一起登记。
   cancel_active_message: '取消一条排好的消息',
@@ -146,6 +148,8 @@ export const neverRan = (result: unknown): boolean => {
  * 兴冲冲地跟用户说一件早就过去的新闻。
  */
 const TOOL_RESULT_NOTES: Record<string, string> = {
+  schedule_arrival: '[系统: 只有结果 ok:true 才能确认已经预约；预约不等于抵达。]',
+  move_arrival: '[系统: 只有结果 ok:true 才能确认已经改期。]',
   web_search: '[系统: 搜索结果不带日期，不一定是最新的——别把旧闻当成刚发生的事说，也别自己给它安一个时间。]',
 };
 
