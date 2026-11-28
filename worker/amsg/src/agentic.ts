@@ -370,8 +370,9 @@ export function processLLMRound(
   // 攒旁白、拼全文时再原样换回。只剩余韵（不要求信封）时什么都不动。
   const sarPlan = planFromSARModuleSnapshot(build.sar ?? null);
   const sarMask = sarPlan?.requiresEnvelope ? maskSarSurfaceBlocks(llmOutputText) : null;
-  const arrivalRequest = parseArrivalAppointmentRequest(sarMask ? sarMask.masked : llmOutputText);
-  const roundText = arrivalRequest.text;
+  const rawRoundText = sarMask ? sarMask.masked : llmOutputText;
+  const arrivalRequest = /\[\[(?:SCHEDULE|MOVE)_ARRIVAL /.test(rawRoundText) ? parseArrivalAppointmentRequest(rawRoundText) : null;
+  const roundText = arrivalRequest?.text ?? rawRoundText;
   const restoreSurfaces = (text: string): string => (sarMask ? sarMask.restore(text) : text);
   // 通用 MCP 两层识别（与前台同构）：native tool_calls 优先；没有 native 时
   // 用前台「兼容模式」同一个解析器从正文抠 tool_name({...})。两种来源都可能
@@ -396,8 +397,8 @@ export function processLLMRound(
   const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(roundText) : [];
   const arrivalTextCalls: ToolCall[] = [];
   if (schedule?.arrivalAllowed && !nativeScheduleCalls.some(tc => tc.function.name === CLOUD_ARRIVAL_CREATE || tc.function.name === CLOUD_ARRIVAL_MOVE)) {
-    const move = schedule.arrivalMoveAllowed && arrivalRequest.change;
-    const args = move || arrivalRequest.appointment;
+    const move = schedule.arrivalMoveAllowed && arrivalRequest?.change;
+    const args = move || arrivalRequest?.appointment;
     if (args) arrivalTextCalls.push({ id: 'arrival_' + state.mcpCallSeq++, type: 'function', function: { name: move ? CLOUD_ARRIVAL_MOVE : CLOUD_ARRIVAL_CREATE, arguments: JSON.stringify(args) } });
   }
   const scheduleCalls: ToolCall[] = [
