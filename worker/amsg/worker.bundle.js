@@ -3722,10 +3722,17 @@ var extractFireScheduleTextCalls = (content) => {
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
     } catch {
     }
-    calls.push({ args, matched });
+    calls.push({ args, matched, offset: m.index + m[1].length });
   }
   return calls;
 };
+function stripFireScheduleTextCalls(content, calls = extractFireScheduleTextCalls(content)) {
+  let remaining = content;
+  for (const { offset, matched } of [...calls].reverse()) {
+    remaining = remaining.slice(0, offset) + remaining.slice(offset + matched.length);
+  }
+  return remaining;
+}
 
 // worker/amsg/src/cloudArrivalSchedule.ts
 var CLOUD_ARRIVAL_CREATE = "schedule_arrival";
@@ -18755,7 +18762,7 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const hasNativeSchedule = nativeScheduleCalls.some(
     (tc) => tc?.function?.name === AMSG_FIRE_SCHEDULE_TOOL
   );
-  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(roundText) : [];
+  const scheduleTextCalls = extractFireScheduleTextCalls(roundText);
   const arrivalTextCalls = [];
   if (schedule?.arrivalAllowed && !nativeScheduleCalls.some((tc) => tc.function.name === CLOUD_ARRIVAL_CREATE || tc.function.name === CLOUD_ARRIVAL_MOVE)) {
     const move = schedule.arrivalMoveAllowed && arrivalRequest?.change;
@@ -18765,13 +18772,13 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const scheduleCalls = [
     ...nativeScheduleCalls,
     ...arrivalTextCalls,
-    ...(hasNativeSchedule ? [] : scheduleTextCalls).map((c) => ({
+    ...(hasNativeSchedule || !schedule ? [] : scheduleTextCalls).map((c) => ({
       id: `sched_${state.mcpCallSeq++}`,
       type: "function",
       function: { name: AMSG_FIRE_SCHEDULE_TOOL, arguments: JSON.stringify(c.args) }
     }))
   ];
-  const strippedText = scheduleTextCalls.length ? stripTextFakedMcpCalls(roundText, scheduleTextCalls) : roundText;
+  const strippedText = stripFireScheduleTextCalls(roundText, scheduleTextCalls);
   const scanText = textCalls.length ? stripTextFakedMcpCalls(strippedText, textCalls) : strippedText;
   const mcpToolCalls = nativeToolCalls.length > 0 ? nativeToolCalls : textCalls.map((c) => ({
     // id 只需在一轮的 assistant/tool 消息配对里唯一；本次 fire 内自增，绝不重号。

@@ -1,3 +1,4 @@
+import { AMSG_FIRE_SCHEDULE_TOOL, stripFireScheduleTextCalls } from './amsgFireSchedule';
 import { takeLifeStatus } from './characterLifeStatus';
 /**
  * 流式回复的「预览气泡」计算 —— 纯函数，无副作用。
@@ -54,6 +55,11 @@ export function computeStreamPreviewBubbles(fullText: string): string[] {
     // Share the exact parser with final persistence: multiple explicit thought
     // blocks on the same line cannot expose their trailing lines in preview.
     fullText = takeLifeStatus(splitInlineThinking(fullText).content).body;
+    if (fullText.includes(AMSG_FIRE_SCHEDULE_TOOL)) {
+        fullText = stripFireScheduleTextCalls(fullText);
+        // Hold unfinished, standalone calls while their arguments are still streaming.
+        fullText = fullText.replace(/(^|\n)[ \t]*schedule_active_message[ \t]*\([\s\S]*$/, '$1');
+    }
     fullText = fullText.replace(/<生(?:活(?:状(?:态)?)?)?$/, '');
     // An incomplete opening tag may be spread over several SSE chunks/lines.
     fullText = fullText.replace(/<(?:think|thinking|thought)(?=\s|>)[^>]*$/i, '');

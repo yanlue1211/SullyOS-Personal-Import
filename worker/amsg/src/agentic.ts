@@ -35,6 +35,7 @@ import { AMSG_SILENT_MARK } from '../../../utils/amsgFirePack';
 import {
   AMSG_FIRE_SCHEDULE_TOOL,
   extractFireScheduleTextCalls,
+  stripFireScheduleTextCalls,
 } from '../../../utils/amsgFireSchedule';
 import { mergeToolRoundLeadIns } from '../../../utils/amsg2ToolLoop';
 // type-only：编译期擦除，不会把 realtimeContext 的浏览器依赖打进 worker bundle。
@@ -394,7 +395,7 @@ export function processLLMRound(
   const hasNativeSchedule = nativeScheduleCalls.some(
     (tc) => tc?.function?.name === AMSG_FIRE_SCHEDULE_TOOL,
   );
-  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(roundText) : [];
+  const scheduleTextCalls = extractFireScheduleTextCalls(roundText);
   const arrivalTextCalls: ToolCall[] = [];
   if (schedule?.arrivalAllowed && !nativeScheduleCalls.some(tc => tc.function.name === CLOUD_ARRIVAL_CREATE || tc.function.name === CLOUD_ARRIVAL_MOVE)) {
     const move = schedule.arrivalMoveAllowed && arrivalRequest?.change;
@@ -404,16 +405,14 @@ export function processLLMRound(
   const scheduleCalls: ToolCall[] = [
     ...nativeScheduleCalls,
     ...arrivalTextCalls,
-    ...(hasNativeSchedule ? [] : scheduleTextCalls).map((c) => ({
+    ...(hasNativeSchedule || !schedule ? [] : scheduleTextCalls).map((c) => ({
       id: `sched_${state.mcpCallSeq++}`,
       type: 'function' as const,
       function: { name: AMSG_FIRE_SCHEDULE_TOOL, arguments: JSON.stringify(c.args) },
     })),
   ];
 
-  const strippedText = scheduleTextCalls.length
-    ? stripTextFakedMcpCalls(roundText, scheduleTextCalls)
-    : roundText;
+  const strippedText = stripFireScheduleTextCalls(roundText, scheduleTextCalls);
   const scanText = textCalls.length ? stripTextFakedMcpCalls(strippedText, textCalls) : strippedText;
   // native 在场时正文抠出来的不再入列（同一意图大概率两处都写了；库只给 assistant
   // 消息合并 decision 里的 toolCalls，native 已含语义）。两份都入列会把同一个工具跑

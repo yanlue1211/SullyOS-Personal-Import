@@ -552,6 +552,7 @@ export interface FireScheduleTextCall {
   args: Record<string, unknown>;
   /** 原始匹配串，剥语法时用。 */
   matched: string;
+  offset: number;
 }
 
 /**
@@ -577,7 +578,19 @@ export const extractFireScheduleTextCalls = (content: string): FireScheduleTextC
       // 参数写坏了也算一次调用：交给 parseFireScheduleArgs 回一句「该怎么写」，
       // 比把这行当正文推给用户强（用户会看到一串工具语法）。
     }
-    calls.push({ args, matched });
+    calls.push({ args, matched, offset: m.index! + m[1].length });
   }
   return calls;
 };
+
+/** Remove executable syntax by offsets, preserving identical examples in code blocks. */
+export function stripFireScheduleTextCalls(
+  content: string,
+  calls = extractFireScheduleTextCalls(content),
+): string {
+  let remaining = content;
+  for (const { offset, matched } of [...calls].reverse()) {
+    remaining = remaining.slice(0, offset) + remaining.slice(offset + matched.length);
+  }
+  return remaining;
+}

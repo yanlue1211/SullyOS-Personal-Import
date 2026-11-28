@@ -38,6 +38,15 @@ const build: PushBuildInput = {
 };
 
 describe('processLLMRound — 纯文本 finish', () => {
+  it('hides unoffered schedule calls without executing them or pushing the code', () => {
+    const out = processLLMRound(
+      createFireSessionState(),
+      '晚安\nschedule_active_message({"send_at":"later"})',
+      build,
+    );
+    expect(out.decision).toBe('finish');
+    if (out.decision === 'finish') expect(out.pushPayloads.map(row => row.message)).toEqual(['晚安']);
+  });
   it('keeps multiline private voice out of bubbles/banners and attaches it only to the final bubble', () => {
     const voice = { state: '候机', thoughts: '困了\n落地再聊', undercurrent: '' };
     const out = processLLMRound(createFireSessionState(), `刚过安检\n落地找你\n<心声>\n${JSON.stringify(voice, null, 2)}\n</心声>`, build);
