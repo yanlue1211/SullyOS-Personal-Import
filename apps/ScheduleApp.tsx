@@ -1,7 +1,7 @@
 
 
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { Task, Anniversary, CharacterProfile } from '../types';
@@ -227,26 +227,25 @@ const ScheduleApp: React.FC = () => {
         }
     };
 
+    const commentInFlight = useRef(false);
+    const [generatingComment, setGeneratingComment] = useState<string | null>(null);
+
     const generateAnniversaryThought = async (anni: Anniversary) => {
 
-        const char = characters.find(c => c.id === anni.charId);
-        if (!char || !apiConfig.apiKey) return;
-
-        // Check cache (24h)
-        if (anni.aiThought && anni.lastThoughtGeneratedAt && (Date.now() - anni.lastThoughtGeneratedAt < 24 * 60 * 60 * 1000)) {
+        if (commentInFlight.current) return;
+        const source = characters.find(c => c.id === anni.charId);
+        if (!source || !apiConfig.apiKey) {
+            addToast(source ? '请先配置对话 API' : '请先关联一个角色', 'error');
             return;
         }
-
-        // FEEDBACK: Show loading state if explicit call
-        if (Date.now() - (anni.lastThoughtGeneratedAt || 0) > 10000) {
-             addToast(`${char.name} 正在查阅日历...`, 'info');
-        }
+        commentInFlight.current = true;
+        setGeneratingComment(anni.id);
+        const char = structuredClone(source);
 
         const daysDiff = getCalendarDayDifference(getLocalDateKey(), anni.date) ?? 0;
         const dayText = daysDiff > 0 ? `还有 ${daysDiff} 天` : (daysDiff === 0 ? '就是今天!' : `已经过去 ${Math.abs(daysDiff)} 天了`);
 
         // RESTORED: Full context
-        await injectMemoryPalace(char, undefined, anni.title);
         const characterContextInput = { char, user: userProfile };
 
 
@@ -267,6 +266,7 @@ const ScheduleApp: React.FC = () => {
         ];
 
         try {
+            await injectMemoryPalace(char, undefined, anni.title);
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
@@ -298,11 +298,13 @@ const ScheduleApp: React.FC = () => {
                 await DB.saveAnniversary(updatedAnni);
                 setAnniversaries(prev => prev.map(a => a.id === anni.id ? updatedAnni : a));
             } else {
-                console.warn("AI returned empty thought", data);
+                throw new Error("没有收到留言正文");
             }
-        } catch (e: any) { 
-            console.error("Anniversary Thought Error:", e);
-            // No toast for background update failure to avoid annoyance
+        } catch {
+            addToast('留言生成失败，可以重试', 'error');
+        } finally {
+            setGeneratingComment(null);
+            commentInFlight.current = false;
         }
     };
 
@@ -382,13 +384,6 @@ const ScheduleApp: React.FC = () => {
         return anniversaries.filter(a => getDaysUntil(a.date) >= 0).sort((a, b) => a.date.localeCompare(b.date))[0];
     }, [anniversaries, localDateKey]);
 
-    // Trigger thoughts for upcoming anniversary on load
-    useEffect(() => {
-        if (upcomingAnni) {
-            generateAnniversaryThought(upcomingAnni);
-        }
-    }, [upcomingAnni]);
-
     return (
         <div className={`h-full w-full flex flex-col ${theme.font} ${theme.bg} ${theme.text} relative overflow-hidden transition-colors duration-500`}>
              
@@ -461,7 +456,7 @@ const ScheduleApp: React.FC = () => {
                             <div className={`flex items-start gap-3 p-3 rounded-xl ${currentThemeMode === 'minimal' ? 'bg-[#eef2f6] shadow-[5px_5px_10px_#d1d9e6,-5px_-5px_10px_#ffffff]' : 'bg-white/20 backdrop-blur-md'}`}>
                                 <TokenImg value={characters.find(c => c.id === upcomingAnni.charId)?.avatar} className="w-8 h-8 rounded-full object-cover" />
                                 <div className={`text-xs font-medium leading-relaxed italic ${currentThemeMode === 'minimal' ? 'text-slate-500' : 'text-white/90'}`}>
-                                    "{upcomingAnni.aiThought || "加载中..."}"
+                                    {upcomingAnni.aiThought || (generatingComment === upcomingAnni.id ? '留言生成中…' : '暂无角色留言')}
                                 </div>
                             </div>
                         </div>
@@ -549,7 +544,12 @@ const ScheduleApp: React.FC = () => {
                                                  <div className={`text-sm font-bold ${theme.text}`}>{a.title}</div>
                                                  <div className={`text-[10px] ${theme.textSub} font-mono mt-1`}>{a.date} · {characters.find(c => c.id === a.charId)?.name}</div>
                                              </div>
-                                             <button onClick={() => handleDeleteAnni(a.id)} className="text-slate-400 hover:text-red-400 p-2 opacity-0 group-hover:opacity-100 transition-opacity">×</button>
+                                             <div className="flex gap-2">
+                                                 <button type="button" disabled={generatingComment !== null} onClick={() => void generateAnniversaryThought(a)} className="px-2 py-2 text-xs disabled:opacity-50">
+                                                     {generatingComment === a.id ? '生成中…' : a.aiThought ? '重新生成留言' : '生成留言'}
+                                                 </button>
+                                                 <button disabled={generatingComment === a.id} onClick={() => handleDeleteAnni(a.id)} className="text-slate-400 hover:text-red-400 p-2 opacity-0 group-hover:opacity-100 transition-opacity">×</button>
+                                             </div>
                                          </div>
                                      </div>
                                  ))}
