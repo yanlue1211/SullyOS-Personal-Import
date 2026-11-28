@@ -159,7 +159,11 @@ globalThis.fetch = async (input, init = {}) => {
     const all = req.messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join('\n');
     const hasToolResult = req.messages.some((m) => m.role === 'tool');
     let content;
-    if (all.includes('FIREPACK_FRESH_char-full') && !hasToolResult) {
+    if (all.includes('FIREPACK_FRESH_char-arrival')) {
+      if (all.includes('判断当前是否已经实际抵达')) return llmReply('[[INITIATE_MEETING]]\n[[ARRIVAL_LOCATION:门口]]\n他走到门口轻敲。');
+      if (hasToolResult) return llmReply('等会儿我过去。');
+      return llmReply('我准备出门了。', [{id:'arrival_1',type:'function',function:{name:'schedule_arrival',arguments:JSON.stringify({dueAt:new Date(Date.now()+300000).toISOString(),location:'门口',plan:'送书'})}}]);
+    } else if (all.includes('FIREPACK_FRESH_char-full') && !hasToolResult) {
       content = '（先想想上个月的事）等我翻翻记忆。\n[[RECALL: 2026-06]]';
     } else if (all.includes('FIREPACK_FRESH_char-full') && hasToolResult) {
       content = '想起来了，六月那天的烟花真好看。\n今晚也想拉你去河边。\n[[ACTION:POKE]]';
@@ -1068,6 +1072,36 @@ try {
       JSON.stringify(log2?.entries?.map((e) => e.text)));
     const listedAfter2 = await listAllTasks();
     check('自排的一次性任务发完出清', !listedAfter2.tasks.some((t) => t.uuid === selfTask?.taskUuid));
+  }
+
+  section('S10 自主见面：用户全程离线，主动消息创建独立任务并按时抵达');
+  {
+    const charId = 'char-arrival';
+    const now = Date.now();
+    const credential = await client.putLlmCredentials([{credId:'char:'+charId+'/chat',value:{apiUrl:'https://llm.test/v1/chat/completions',apiKey:'sk-e2e-arrival',primaryModel:'arrival-secondary'}}]);
+    check('见面使用角色主动消息凭据', credential?.success === true);
+    await putState([
+      { namespace: NS(charId), key:'fire_pack', value:JSON.stringify(firePack('FIREPACK_FRESH_char-arrival', now-3600000)), updatedAt:now },
+      { namespace: NS(charId), key:'tool_pack', value:JSON.stringify(toolPack('小鹿')), updatedAt:now },
+      { namespace: NS(charId), key:'limits', value:JSON.stringify({v:1,selfScheduleEnabled:true,awaySceneLock:null}), updatedAt:now },
+    ]);
+    const {payload}=aiTaskPayload({charId,charName:'小鹿',mode:'auto',firstSendTime:new Date(Date.now()+1000).toISOString(),recurrenceType:'none',expirePolicy:'expire',anchorMs:now-3600000,taskInstruction:'自行决定下一步'});
+    payload.credRefs={chat:'char:'+charId+'/chat'};
+    await schedule(payload);
+    await sleep(1400);
+    await runCron();
+    const listed=await listAllTasks();
+    const pending=listed.tasks.filter(t=>t.messageSubtype==='arrival-appointment' && t.status==='pending');
+    check('没有客户端消费 push 也真实创建见面预约',pending.length===1,JSON.stringify(pending));
+    if(pending.length===1){
+      const before=llmRequests.length, pushBefore=pushes.length;
+      await withClockAt(Date.parse(pending[0].nextSendAt)+1000,runCron);
+      const reqs=llmRequests.slice(before).filter(req=>JSON.stringify(req).includes('FIREPACK_FRESH_char-arrival'));
+      check('到点只调用一次主动消息模型',reqs.length===1 && reqs[0].model==='arrival-secondary',JSON.stringify(reqs.map(r=>r.model)));
+      check('确认抵达后送达来访结果',pushes.slice(pushBefore).some(p=>JSON.stringify(p.payload).includes('arrival-appointment') && JSON.stringify(p.payload).includes(pending[0].uuid)));
+      const after=await listAllTasks();
+      check('见面一次性任务结束，不自动续排',!after.tasks.some(t=>t.messageSubtype==='arrival-appointment' && t.status==='pending'));
+    }
   }
 } catch (e) {
   failures++;
