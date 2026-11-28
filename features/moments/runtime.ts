@@ -313,6 +313,7 @@ export function activityMaterial(p: Post): Post {
       .map((c) => ({ ...c, text: c.text.slice(0, 200) })),
   };
 }
+import { readSharedMomentsKanataApi } from "../../utils/momentsKanataApi";
 import { prepareSocialPrivateReply, commitSocialPrivateReply } from "../../utils/chatSocialReply";
 
 async function send(
@@ -322,7 +323,9 @@ async function send(
   purpose: string,
   beforeSend?: () => Promise<void>,
 ): Promise<any> {
-  const api = resolveDialogueApi(input.api, char, input.api.momentsApi?.baseUrl ? input.api.momentsApi : undefined);
+  const shared = await readSharedMomentsKanataApi();
+  const configured = shared ? shared.config : input.api.momentsApi;
+  const api = resolveDialogueApi(input.api, char, configured?.baseUrl ? configured : undefined);
   if (!api.baseUrl || !api.model) throw Error("请先配置角色或全局对话API");
   const range = await loadCharacterContextRange(char);
   const social = beforeSend ? prepareSocialPrivateReply(char.id, range.messages, Date.now()) : undefined;

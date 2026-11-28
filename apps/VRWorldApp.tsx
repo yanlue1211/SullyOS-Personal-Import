@@ -44,7 +44,9 @@ import { PostOffice, MAX_LETTER_CHARS, exportIdentity, importIdentity, getAdminT
 import { SIGNAL_OWNERSHIP_RECOVERED } from '../utils/vrWorld/signalRecovery';
 import { Signal, getMyAuthorship, setSignalWhisper, hasSignalNoticeAck, ackSignalNotice, type SignalState } from '../utils/vrWorld/signal';
 import type { SignalPoem, SignalBooklet } from '../types';
-import { getVRApi, setVRApi, getVRApiLog, clearVRApiLog, type VRApiCall } from '../utils/vrWorld/vrApi';
+import MomentsKanataApiLink, { useMomentsKanataApiLink } from '../components/settings/MomentsKanataApiLink';
+import { writeSharedMomentsKanataApi } from '../utils/momentsKanataApi';
+import { getIndependentVRApi, setVRApi, getVRApiLog, clearVRApiLog, type VRApiCall } from '../utils/vrWorld/vrApi';
 import { safeResponseJson } from '../utils/safeApi';
 import {
     patchSARClubState,
@@ -4002,6 +4004,7 @@ const SettingsView: React.FC<{
 
 // ============ 彼方 · API 设置 + 调用记录 ============
 const VRApiSettings: React.FC<{ apiPresets: ApiPreset[]; chatApi: APIConfig; addToast?: (m: string, t?: any) => void; characters: CharacterProfile[] }> = ({ apiPresets, chatApi, addToast, characters }) => {
+    const apiLink = useMomentsKanataApiLink();
     const [vrApi, setVr] = useState<APIConfig | null>(null);
     const [log, setLog] = useState<VRApiCall[]>([]);
     const [testing, setTesting] = useState(false);
@@ -4011,21 +4014,29 @@ const VRApiSettings: React.FC<{ apiPresets: ApiPreset[]; chatApi: APIConfig; add
     const [collecting, setCollecting] = useState(false);
 
     useEffect(() => {
-        void getVRApi().then(setVr);
+        void getIndependentVRApi().then(setVr).catch(() => addToast?.('无法读取彼方 API', 'error'));
         void getVRApiLog().then(setLog);
         const h = () => { void getVRApiLog().then(setLog); };
         window.addEventListener('vr-api-log', h);
         return () => window.removeEventListener('vr-api-log', h);
     }, []);
 
-    const follow = !vrApi?.baseUrl;
-    const effective = follow ? chatApi : vrApi!;
-    const sameAs = (c: APIConfig) => !follow && vrApi!.baseUrl === c.baseUrl && vrApi!.model === c.model && vrApi!.apiKey === c.apiKey;
+    const currentApi = apiLink.shared ? apiLink.shared.config : vrApi;
+    const follow = !currentApi?.baseUrl;
+    const effective = follow ? chatApi : currentApi!;
+    const sameAs = (c: APIConfig) => !follow && currentApi!.baseUrl === c.baseUrl && currentApi!.model === c.model && currentApi!.apiKey === c.apiKey;
     const host = (u?: string) => { try { return u ? new URL(u).host : '—'; } catch { return u || '—'; } };
 
-    const choose = (cfg: APIConfig | null) => {
-        void setVRApi(cfg); setVr(cfg); setTestResult(null);
-        addToast?.(cfg ? '已切换彼方 API' : '彼方改为角色回复跟随角色 API，未设置则跟随全局', 'success');
+    const choose = async (cfg: APIConfig | null) => {
+        if (!apiLink.loaded) return;
+        try {
+            if (apiLink.shared) await writeSharedMomentsKanataApi({ config: cfg });
+            else { await setVRApi(cfg); setVr(cfg); }
+            setTestResult(null);
+            addToast?.(apiLink.shared ? '朋友圈与彼方已更新' : '彼方 API 已更新', 'success');
+        } catch {
+            addToast?.('API 配置保存失败', 'error');
+        }
     };
 
     const test = async () => {
@@ -4074,11 +4085,13 @@ const VRApiSettings: React.FC<{ apiPresets: ApiPreset[]; chatApi: APIConfig; add
                 彼方里的角色会自主、按间隔登入触发模型调用，比较费 API。你可以在这里给彼方<b className="text-indigo-200">单独指定一份 API</b>（和「设置」里保存的预设共用同一批），不设则角色回复跟随角色 API，未设置则跟随全局。
             </p>
 
+            {apiLink.error && <p role="alert">{apiLink.error}</p>}
+            {apiLink.loaded && <MomentsKanataApiLink linked={!!apiLink.shared} moments={chatApi.momentsApi} />}
             {/* 当前生效 */}
             <div className="rounded-2xl p-3.5" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.08)' }}>
                 <div className="text-[10px] tracking-[0.2em] text-indigo-200/60 mb-1.5" style={{ fontFamily: `'Noto Serif SC',serif` }}>当前生效</div>
                 <div className="text-[12.5px] text-white/90 font-semibold">{follow ? '按角色使用模型' : effective?.model || '未配置'}</div>
-                <div className="text-[10px] text-white/40 mt-0.5">{follow ? `全局备用：${chatApi.model || '未配置'} · ${host(chatApi.baseUrl)}` : `${host(effective?.baseUrl)} · 彼方独立`}</div>
+                <div className="text-[10px] text-white/40 mt-0.5">{follow ? `全局备用：${chatApi.model || '未配置'} · ${host(chatApi.baseUrl)}` : `${host(effective?.baseUrl)} · ${apiLink.shared ? '朋友圈与彼方共用' : '彼方独立'}`}</div>
                 <button onClick={test} disabled={testing} className="mt-2.5 text-[11px] px-3 py-1.5 rounded-full font-semibold disabled:opacity-50"
                     style={{ background: 'rgba(120,180,255,.16)', color: '#bcd4ff', border: '1px solid rgba(140,180,255,.3)' }}>
                     {testing ? '测试中…' : follow ? '测试全局备用 API' : '测试连接'}

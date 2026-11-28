@@ -64,18 +64,18 @@ beforeEach(() => {
     root = createRoot(container);
 });
 
-it.each(['靠近他', '让他靠近'])('%s 生成对应开场并保存场次和开场方式', async label => {
+it.each(['靠近 TA', '让 TA 靠近'])('%s 生成对应开场并保存场次和开场方式', async label => {
     await act(async () => root.render(React.createElement(DateApp)));
     await clickText('测试角色');
-    await clickText(label);
+    await selectAndConfirm(label);
     expect(mocks.fetch, JSON.stringify(mocks.toast.mock.calls)).toHaveBeenCalledTimes(1);
     const request = JSON.parse(mocks.fetch.mock.calls[0][1].body);
-    expect(JSON.stringify(request.messages)).toContain(label === '靠近他' ? '用户正在悄悄靠近' : '由你主动以合理的方式');
-    await clickText(label === '靠近他' ? '走过去' : '见到他');
+    expect(JSON.stringify(request.messages)).toContain(label === '靠近 TA' ? '用户正在悄悄靠近' : '由你主动以合理的方式');
+    await clickText(label === '靠近 TA' ? '走过去' : '见到他');
     expect(mocks.rows).toHaveLength(1);
     expect(mocks.rows[0].metadata).toMatchObject({
         isOpening: true, dateEncounterId: mocks.session.encounterId,
-        dateOpeningMode: label === '靠近他' ? 'approach' : 'invite',
+        dateOpeningMode: label === '靠近 TA' ? 'approach' : 'invite',
     });
 });
 afterEach(async () => {
@@ -88,6 +88,31 @@ const clickText = async (text: string) => {
     expect(element, text).toBeTruthy();
     await act(async () => { element!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 };
+
+const selectAndConfirm = async (label: string) => {
+    await clickText(label);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    const confirm = container.querySelector<HTMLButtonElement>('[aria-label="确认进入见面"]');
+    expect(confirm).toBeTruthy();
+    await act(async () => confirm!.click());
+};
+
+it('带已有开场的来访卡直达同一场次，跳过票券和模型调用', async () => {
+    const { setAmsgActiveDate } = await import('./amsgInteractionGuard');
+    setAmsgActiveDate('c', true, 'arrival-ticket-test');
+    try {
+        dateLaunch.request({ surface: 'companion', arrival: {
+            charId: 'c', encounterId: 'arrival-ticket-test', opening: '门外响起敲门声。',
+        } });
+        await act(async () => root.render(React.createElement(DateApp)));
+        expect(container.querySelector('[role="radiogroup"]')).toBeNull();
+        expect(mocks.session).toMatchObject({ encounterId: 'arrival-ticket-test', peekStatus: '门外响起敲门声。' });
+        expect(mocks.fetch).not.toHaveBeenCalled();
+        await clickText('退出见面');
+    } finally {
+        setAmsgActiveDate('c', false);
+    }
+});
 
 it('首次到达三个选项才展示说明，确认后重新打开也不再提示', async () => {
     localStorage.removeItem('sully-date-entry-guide-v1');
@@ -112,11 +137,11 @@ it('首次到达三个选项才展示说明，确认后重新打开也不再提�
 it('有旧快照仍显示三个入口；直接见面不请求开场，退出无弹窗，再进入是独立场次', async () => {
     await act(async () => root.render(React.createElement(DateApp)));
     await clickText('测试角色');
-    expect(container.textContent).toContain('靠近他');
-    expect(container.textContent).toContain('让他靠近');
+    expect(container.textContent).toContain('靠近 TA');
+    expect(container.textContent).toContain('让 TA 靠近');
     expect(container.textContent).toContain('直接见面');
     expect(container.textContent).not.toContain('继续上次');
-    await clickText('直接见面');
+    await selectAndConfirm('直接见面');
     const firstId = mocks.session.encounterId;
     expect(firstId).toBeTruthy();
     expect(mocks.session.peekStatus).toBe('');
@@ -128,7 +153,7 @@ it('有旧快照仍显示三个入口；直接见面不请求开场，退出无�
     mocks.rows = [{ id: 1, role: 'assistant', content: '上一场', timestamp: 1,
         metadata: { source: 'date', dateEncounterId: firstId } }];
     await clickText('测试角色');
-    await clickText('直接见面');
+    await selectAndConfirm('直接见面');
     expect(mocks.session.encounterId).not.toBe(firstId);
     expect(mocks.session.messages.map((message: any) => message.content)).toEqual(['上一场']);
 });
@@ -137,7 +162,7 @@ it('切换应用挂起原场次，不解除持久见面锁；显式结束不挂�
     const { isAmsgActiveDate } = await import('./amsgInteractionGuard');
     await act(async () => root.render(React.createElement(DateApp)));
     await clickText('测试角色');
-    await clickText('直接见面');
+    await selectAndConfirm('直接见面');
     const encounter = mocks.session.encounterId;
     expect(isAmsgActiveDate('c')).toBe(true);
     await act(async () => root.unmount());
@@ -180,7 +205,7 @@ it('暂离后普通入口显示选择页并保留锁，可以选择新角色或�
 });
 it('见面我谕只保存幕后记录，不触发API，带场次范围',async()=>{
  await act(async()=>root.render(React.createElement(DateApp)));
- await clickText('测试角色');await clickText('直接见面');
+ await clickText('测试角色');await selectAndConfirm('直接见面');
  const {oracleMessage,emptyOracle}=await import('../features/experience/oracle');
  const message=oracleMessage({...emptyOracle(),name:'糖',effect:'甜',cognition:'看得到'});
  await act(async()=>mocks.session.onExperienceSend(message));

@@ -1,6 +1,8 @@
 import MomentsComment from "./MomentsComment";
 import {reviseComment} from "../features/moments/comments";
 import MomentsApiMonitor from "./momentsApiMonitor";
+import MomentsKanataApiLink, { useMomentsKanataApiLink } from "../components/settings/MomentsKanataApiLink";
+import { writeSharedMomentsKanataApi } from "../utils/momentsKanataApi";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
 import {PencilSimple, Trash} from "@phosphor-icons/react";
 import {revisePost} from "../features/moments/revisions";
@@ -134,6 +136,7 @@ export default function MomentsApp() {
     [page, setPage] = useState<
       "feed" | "settings" | "compose" | "friends" | "character" | "logs"
     >("feed");
+  const momentsApiLink = useMomentsKanataApiLink(page === "settings");
   const [posts, setPosts] = useState<Post[]>([]),
     [cursor, setCursor] =
       useState<import("../features/moments/storage").PageCursor>(Infinity),
@@ -592,7 +595,17 @@ export default function MomentsApp() {
                 />
               </label>
             </section>
-            <BackgroundApiEditor kind="moments" presets={os.apiPresets} inheritedApi={os.apiConfig} title="朋友圈独立 API" help="全局共用；未设置时仍沿用角色对话 API。" value={os.apiConfig.momentsApi} onSave={value=>os.updateApiConfig({momentsApi:value})}/>
+            {momentsApiLink.error && <p role="alert">{momentsApiLink.error}</p>}
+            {momentsApiLink.loaded && <>
+              <MomentsKanataApiLink linked={!!momentsApiLink.shared} moments={os.apiConfig.momentsApi} />
+              <BackgroundApiEditor kind="moments" presets={os.apiPresets} inheritedApi={os.apiConfig}
+                title={momentsApiLink.shared ? "朋友圈与彼方共用 API" : "朋友圈独立 API"}
+                help="未设置时沿用角色对话 API，角色未配置时使用全局 API。"
+                value={momentsApiLink.shared ? momentsApiLink.shared.config ?? undefined : os.apiConfig.momentsApi}
+                onSave={value => momentsApiLink.shared
+                  ? writeSharedMomentsKanataApi({ config: value ?? null })
+                  : os.updateApiConfig({ momentsApi: value })} />
+            </>}
             <section><button className="mm-setting-row" onClick={()=>setApiMonitor(true)}><span>API 调用监控<small>仅朋友圈 · 临时两天 · 可随时关闭清除</small></span><b>›</b></button></section>
             {config.enabled && (
               <>

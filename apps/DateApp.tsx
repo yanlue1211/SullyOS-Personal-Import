@@ -11,6 +11,8 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { CharacterProfile, Message, AppID, DateState } from '../types';
 import { DatePrompts, ApiMessage } from '../utils/datePrompts';
+import DateEntryScreen from '../components/date/DateEntryScreen';
+import type { DateEntryChoice } from '../components/date/DateEntryArtwork';
 import { stripDateVoiceTranslations } from '../utils/dateVoiceText';
 import { processNewMessagesWithAutoArchive } from '../utils/memoryPalace/autoArchive';
 import type { PipelineResult } from '../utils/memoryPalace/pipeline';
@@ -90,7 +92,7 @@ const DateApp: React.FC = () => {
     // Modes: 'select' -> 'peek' -> 'session' | 'settings' | 'history'
     const [mode, setMode] = useState<'select' | 'entry' | 'peek' | 'session' | 'settings' | 'history'>(resumed ? 'session' : 'select');
     // Track previous mode for Settings back navigation
-    const [previousMode, setPreviousMode] = useState<'select' | 'peek'>('select');
+    const [previousMode, setPreviousMode] = useState<'select' | 'entry' | 'peek'>('select');
 
     // 全局更新弹窗等入口可直接落到「剧情」。peek 让首次渲染就显示目标页，
     // subscribe 则覆盖 DateApp 已经打开的情况；应用后立即消费，绝不污染下次普通打开。
@@ -182,6 +184,7 @@ const DateApp: React.FC = () => {
     const [historyEditContent, setHistoryEditContent] = useState('');
     
     const encounterIdRef = useRef(resumed?.encounterId ?? '');
+    const [entryChoice, setEntryChoice] = useState<DateEntryChoice>('approach');
     const [openingMode, setOpeningMode] = useState<'approach' | 'invite'>('approach');
     const [showEntryNotice, setShowEntryNotice] = useState(() => {
         try { return localStorage.getItem('sully-date-entry-guide-v1') !== 'seen'; }
@@ -322,6 +325,7 @@ const DateApp: React.FC = () => {
         setPeekStatus('');
         setHasSavedOpening(false);
         if (c.savedDateState) updateCharacter(c.id, { savedDateState: undefined });
+        setEntryChoice('approach');
         setMode('entry');
     };
 
@@ -812,7 +816,7 @@ const DateApp: React.FC = () => {
         else {
             // Opening a shortcut must not discard savedDateState or generate an opening.
             clearDateResumeAttempt(); encounterIdRef.current = crypto.randomUUID();
-            setDateMessages([]); setPeekStatus(''); setHasSavedOpening(false); setMode('entry');
+            setDateMessages([]); setPeekStatus(''); setHasSavedOpening(false); setEntryChoice('approach'); setMode('entry');
         }
     });
 
@@ -1151,23 +1155,19 @@ const DateApp: React.FC = () => {
     }
 
     if (mode === 'entry' && char) {
-        return (
-            <div className="h-full w-full bg-black text-white flex flex-col px-8 pb-12 pt-16">
-                <button onClick={handleBack} className="self-start p-3 text-neutral-400" aria-label="返回"><CaretLeft size={22} /></button>
-                <div className="flex-1 flex flex-col justify-center max-w-sm w-full mx-auto gap-4">
-                    <TokenImg value={char.avatar} className="w-20 h-20 rounded-full object-cover mb-3" alt={char.name} />
-                    <h2 className="text-3xl font-light mb-2">{char.name}</h2>
-                    <p className="text-sm text-neutral-400 mb-6">这次，怎样见面？</p>
-                    <button onClick={() => startPeek(char, 'approach')} className="text-left rounded-2xl border border-neutral-700 px-6 py-5 hover:bg-neutral-900">
-                        <span className="block text-lg">靠近他</span><span className="block text-xs text-neutral-400 mt-2">看看他此刻在做什么，再走过去</span>
-                    </button>
-                    <button onClick={() => startPeek(char, 'invite')} className="text-left rounded-2xl border border-neutral-700 px-6 py-5 hover:bg-neutral-900">
-                        <span className="block text-lg">让他靠近</span><span className="block text-xs text-neutral-400 mt-2">由他自然地来到你面前</span>
-                    </button>
-                    <button onClick={() => { if (char) { setAmsgActiveDate(char.id, true, encounterIdRef.current); void ((isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) ? ActiveMsgClient.putCharLimits(char) : Promise.resolve()).catch(error => console.warn('[DateApp] 见面锁同步失败', error)); markDateTurnDirty(char); } setPeekStatus(''); setMode('session'); }} className="text-left rounded-2xl border border-neutral-700 px-6 py-5 hover:bg-neutral-900">
-                        <span className="block text-lg">直接见面</span><span className="block text-xs text-neutral-400 mt-2">不生成开场白，直接开始互动</span>
-                    </button>
-                </div>
+        return <>
+            <DateEntryScreen char={char} choice={entryChoice} onChoice={setEntryChoice} onBack={handleBack}
+                onSettings={() => { setPreviousMode('entry'); setMode('settings'); }}
+                onConfirm={choice => {
+                    if (choice !== 'direct') return startPeek(char, choice);
+                    setAmsgActiveDate(char.id, true, encounterIdRef.current);
+                    if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
+                        void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 见面锁同步失败', error));
+                    }
+                    markDateTurnDirty(char);
+                    setPeekStatus('');
+                    setMode('session');
+                }} />
                 <Modal isOpen={showEntryNotice} title="选择这次见面的开场方式" onClose={dismissEntryNotice}
                     footer={<button onClick={dismissEntryNotice} className="w-full py-3 rounded-2xl bg-slate-800 text-white font-bold">知道了</button>}>
                     <div className="space-y-4 text-sm leading-6 text-slate-600">
@@ -1177,8 +1177,7 @@ const DateApp: React.FC = () => {
                         <p className="text-xs text-slate-400">三种方式都会参考已有上下文，只是开场方式不同，不会清空之前的互动。</p>
                     </div>
                 </Modal>
-            </div>
-        );
+        </>;
     }
 
     if (mode === 'peek') {
