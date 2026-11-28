@@ -41,7 +41,7 @@ export interface KindFireCtx {
     uuid?: string | null;
     metadata?: Record<string, unknown>;
   };
-  readState: (namespace: string) => Promise<Array<{ key: string; value: string }>>;
+  readState: (namespace: string, options?: { key: string }) => Promise<Array<{ key: string; value: string }>>;
   writeState?: KindWriteState;
   now: Date;
   scratch: Record<string, unknown>;
