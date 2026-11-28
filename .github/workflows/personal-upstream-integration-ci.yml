@@ -30,6 +30,7 @@ jobs:
           utils/sarSimulationEdits.test.ts
           utils/storyTheaterTimeline.test.ts
           utils/guidebookReplay.test.ts
+          utils/scheduleManualComment.test.ts
           utils/collaborationRouting.test.ts
           utils/chibiImageExport.test.ts
           utils/backupMissingAssets.test.ts

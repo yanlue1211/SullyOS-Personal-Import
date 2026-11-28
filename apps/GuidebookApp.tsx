@@ -672,10 +672,16 @@ const GuidebookApp: React.FC = () => {
 
     // Auto-scroll
     useEffect(() => {
-        if (logsRef.current && (view === 'playing' || view === 'replay')) {
-            setTimeout(() => {
-                logsRef.current?.scrollTo({ top: logsRef.current.scrollHeight, behavior: 'smooth' });
+        const logs = logsRef.current;
+        if (logs && (view === 'playing' || view === 'replay')) {
+            const timer = setTimeout(() => {
+                if (typeof logs.scrollTo === 'function') {
+                    logs.scrollTo({ top: logs.scrollHeight, behavior: 'smooth' });
+                } else {
+                    logs.scrollTop = logs.scrollHeight;
+                }
             }, 100);
+            return () => clearTimeout(timer);
         }
     }, [session?.rounds, isLoading, view]);
 
