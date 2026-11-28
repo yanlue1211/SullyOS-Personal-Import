@@ -50,6 +50,7 @@ jobs:
           utils/vrWorld/participation.test.ts
           utils/vrWorld/activityChoices.test.ts
           utils/storageOptimize.test.ts
+          utils/storageStats.test.ts
           utils/analyticsSnapshot.test.ts
           utils/homePhotoLibrary.test.ts
           utils/homePhotoMode.test.ts
