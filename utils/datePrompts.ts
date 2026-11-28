@@ -675,6 +675,19 @@ const buildDateHistory = (
         ? {...message, name: 'sully_history_context'} : message);
 };
 
+/** Only the existing meeting presentation rules, no context build or model call.
+ * Synced alongside fire_pack so a cloud-created visit can use the same style. */
+export function buildCloudArrivalOpeningGuide(char: CharacterProfile, user: UserProfile): string {
+    return [
+        '仅在确认抵达后，用第三人称描写现场动作、必要环境和开场台词。不要代写用户反应，不用 VN 情绪标签。',
+        '描写风格：' + getStylePreset(char.dateStyleConfig).peekHint,
+        buildExtraStyleBlock(char.dateStyleConfig),
+        isObserveOn(char) ? '地点行之后、正文之前按以下协议输出观测块。\n' + buildObserveBlock(char) : '',
+        buildDateVoiceTranslationGuide(char),
+        buildDateInteractionPrinciples(char.name, user.name || '对方', 'arrival', usesHumanStyle(char)),
+    ].filter(Boolean).join('\n\n');
+}
+
 export const DatePrompts = {
     getTimeGapHint,
 
