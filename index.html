@@ -321,7 +321,9 @@
         var ua = navigator.userAgent || '';
         var gecko = /\bGecko\/\d/i.test(ua) && !/\blike Gecko\b/i.test(ua);
         var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches;
-        if (gecko || reduced) document.documentElement.setAttribute('data-reduced-blur', '');
+        var manual = false;
+        try { manual = localStorage.getItem('sullyos_reduced_blur_v1') === '1'; } catch (e) {}
+        if (manual || gecko || reduced) document.documentElement.setAttribute('data-reduced-blur', '');
       })();
     </script>
   <script type="importmap">

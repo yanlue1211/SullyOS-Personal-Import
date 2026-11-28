@@ -42,8 +42,10 @@ jobs:
         run: >-
           pnpm vitest run
           utils/__tests__/themeContrastInheritance.test.ts
+          utils/blurPolicy.test.ts
           utils/chatWhitebox.test.ts
           utils/chatDecoration.test.ts
+          utils/decorationLibrary.test.ts
           utils/chatInputInteraction.test.ts
           utils/beautyShare.test.ts
       - name: Build real production site including regenerated chat CSS

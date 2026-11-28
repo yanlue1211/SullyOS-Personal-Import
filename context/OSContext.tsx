@@ -4730,6 +4730,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               const collaborationAssets = collaborationBackup.assets || [];
               for (let index = 0; index < collaborationAssets.length; index++) {
                   const asset = collaborationAssets[index];
+                  if (!(asset.blob instanceof Blob)) {
+                      recordMissingBackupAsset(missingAssetRecords, 'collaboration:' + asset.id, '协同工作附件');
+                      continue;
+                  }
                   const safeId = asset.id.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || `asset-${index}`;
                   const path = `collaboration/assets/${String(index).padStart(5, '0')}-${safeId}.bin`;
                   zip.fileBlob(path, asset.blob, { compression: 'STORE' });
