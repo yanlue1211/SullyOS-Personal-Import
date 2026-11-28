@@ -1,6 +1,6 @@
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
-import { CLOUD_ARRIVAL_CREATE, CLOUD_ARRIVAL_MOVE, cloudArrivalGuide, cloudArrivalTools, readPendingCloudArrivals, runCloudArrivalTool, type CloudArrivalSource } from './cloudArrivalSchedule';
+import { CLOUD_ARRIVAL_CREATE, CLOUD_ARRIVAL_MOVE, cloudArrivalGuide, cloudArrivalTools, isPendingCloudArrival, runCloudArrivalTool, type CloudArrivalRow, type CloudArrivalSource } from './cloudArrivalSchedule';
 import { describeRecentAwayScene } from '../../../utils/awayMessagePrompt';
 import { AMSG_RECALL_FENCE_KEY, isRecallFenceCurrent } from '../../../utils/amsgRecallFence';
 import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
@@ -2662,6 +2662,7 @@ export const amsgHooks = {
     let livePendingTasks = [...new Map([...selfLog.tasks, ...pack.pendingTasks]
       .filter(task => isPendingTask(task, nowMs))
       .map(task => [task.taskUuid, task])).values()];
+    const pendingArrivals: CloudArrivalRow[] = [];
     if (ctx.listTasks) {
       // SDK 在当前 owner 内查询真实任务。过期备账不能占位，仍待重试的逾期行也不能漏算。
       const known = new Map([...selfLog.tasks, ...pack.pendingTasks].map(task => [task.taskUuid, task]));
@@ -2669,6 +2670,7 @@ export const amsgHooks = {
       for (let offset = 0; ; offset += 100) {
         const page = await ctx.listTasks({ status: 'pending', limit: 100, offset, includeMetadata: true });
         for (const row of page.tasks) {
+          if (isPendingCloudArrival(row, charId)) pendingArrivals.push(row);
           const meta = row.metadata ?? {};
           if ((row.charId ?? meta.charId) !== charId || row.status !== 'pending' || !row.uuid || !row.nextSendAt
             || classifyTaskRow(row) !== 'scheduled') continue;
@@ -2782,11 +2784,11 @@ export const amsgHooks = {
     // SDK children inherit the parent's credentials. Only a real scheduled API
     // reference is safe: never inherit an instant-chat or legacy primary credential.
     let arrivalGuide = '';
-    if (!instant && !dateLeave && selfScheduleAllowed && limitsRecord && !limitsRecord.awaySceneLock
+    if (!instant && !dateLeave && selfScheduleAllowed && limitsRecord?.selfScheduleEnabled === true
+        && !(limitsRecord.awaySceneLock !== undefined ? limitsRecord.awaySceneLock : pack.awaySceneLock)
         && ctx.task.credRefs?.chat === 'char:' + charId + '/chat' && ctx.task.uuid && ctx.listTasks && ctx.scheduleTask && ctx.writeState) {
-      const arrivalRows = await readPendingCloudArrivals(ctx.listTasks, charId);
       stash.cloudArrival = { charId, charName: toolPack.charName || ctx.task.contactName || 'TA', parentUuid: ctx.task.uuid, occurrenceMs, pack };
-      arrivalGuide = '\n\n' + cloudArrivalGuide(arrivalRows, nowMs, mcpNative, typeof ctx.renewTask === 'function');
+      arrivalGuide = '\n\n' + cloudArrivalGuide(pendingArrivals, nowMs, mcpNative, typeof ctx.renewTask === 'function');
     }
 
     // 「你还挂着这些排程」：客户端记录的（打包那一刻的快照）+ 角色自己在之前几次 fire 里
