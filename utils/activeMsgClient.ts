@@ -1043,6 +1043,7 @@ export const buildFirePack = async (
     // 版本号只有 amsgFirePack 那一份说了算：写死数字的话，升版时 worker 侧的 parseFirePack
     // 已经在按新号校验，而这里还发着旧号，表现是每条任务到点都硬失败。
     v: FIRE_PACK_VERSION,
+    arrivalTimeAware: char.dateTimeAwarenessEnabled !== false,
     ...(recallRevision ? { recallRevision } : {}),
     template,
     thinkingChainEnabled: outputStyle.thinkingActive,
