@@ -1044,6 +1044,7 @@ export const buildFirePack = async (
     // 已经在按新号校验，而这里还发着旧号，表现是每条任务到点都硬失败。
     v: FIRE_PACK_VERSION,
     arrivalTimeAware: char.dateTimeAwarenessEnabled !== false,
+    ...(!templateStub && isAmsg2EnabledForChar(char) ? { arrivalOpeningGuide: (await import('./datePrompts')).buildCloudArrivalOpeningGuide(char, userProfile) } : {}),
     ...(recallRevision ? { recallRevision } : {}),
     template,
     thinkingChainEnabled: outputStyle.thinkingActive,
