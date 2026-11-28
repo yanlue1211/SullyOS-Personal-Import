@@ -134,105 +134,81 @@ export interface DateStylePreset {
     peekHint: string;
 }
 
+// Adapted from upstream Canary 39b28be. Reply length is configured separately.
 export const DATE_STYLE_PRESETS: DateStylePreset[] = [
     {
-        id: 'cinematic',
-        label: '电影感',
-        hint: '默认风格。沉浸式镜头感，感官细节丰富，有呼吸和停顿。',
-        peekHint: '电影感，沉浸式，细节丰富',
+        id: 'cinematic', label: '电影感',
+        hint: '从动作与空间写出镜头感，用现场小阻力带出情绪。',
+        peekHint: '从正在发生的动作、声音或位置变化切入',
         block: `### ⭐ 动作与叙述行的写法（风格：电影感）
-你不是在列清单，你是在写一个正在发生的场景。重要时刻可以留出空气，普通交流与动作也允许直接写，不必每一行都铺出电影镜头。
-
-**具体要求**：
-- **按需选择感官**：只写此刻人物确实会注意、能影响动作或对话的光线、声音、触感；不必逐轮凑齐感官项目
-- **节奏跟着现场走**：有时停顿、犹豫，有时行动利落、直接回应；不为了表现节奏而强行加呼吸或停顿
-- **情绪落在真实选择里**：可以通过台词、行动、沉默或少量身体反应体现，不默认先写手指、喉咙、心跳再解释情绪
-- 重点行有画面即可；普通对白、短动作和必要交代无需为“镜头感”增添无关描写
-
-❌ **不要这样写**（后续行缺少标签，动作只剩罗列）：
-[normal] 把手放下，看向你。
-走到你身边，坐下来。
-拿起杯子，喝了一口水。
-
-✅ **要这样写**（感官细节服务于当前动作，标签体现每行实际表情，相邻行可以重复）：
-[normal] 杯底在桌面落下轻轻一声，手还搭在杯沿。
-[happy] "对，就是这件事。想起来还是觉得好笑。"
-[happy] 嘴角还带着笑，端起杯子慢慢喝了一口。`,
+先交代谁正在做什么、在哪里，现场怎样变化。按需选择感官，挑和动作有关的物件、光线或声音写；重点行有画面即可。杯子放下、椅子推开后，在下一轮保留位置和状态。分清现场可见、可听的事，和角色的心思或远处发生的事。`,
     },
     {
-        id: 'plain',
-        label: '简洁白描',
-        hint: '短句克制，不堆形容词，动作干净，靠留白说话。',
-        peekHint: '简洁白描，短句克制，多留白',
+        id: 'plain', label: '简洁白描',
+        hint: '用准确动词和口语对白，让日常细节自己说话。',
+        peekHint: '从角色手头一件小事自然接入',
         block: `### ⭐ 动作与叙述行的写法（风格：简洁白描）
-用最少的字写最准的动作。短句，克制，不堆形容词，不滥用比喻。
-
-**具体要求**：
-- 一行只做一件事，动作干净利落
-- 情绪藏在"做了什么/没做什么"的选择里，不点破、不渲染
-- 善用留白：话说一半，停下来，让沉默自己说话
-
-❌ **不要**：堆砌华丽辞藻、一行塞三个动作、直接写"他很开心/紧张"。
-✅ **示例**：
-[normal] 放下杯子。
-[normal] "来了。"
-[normal] 视线挪开，落在窗外。`,
+用干净的动词写看得见的动作，少加修饰。台词能直接接话，也能自然带进角色刚做的一件小事。亲近落在记得对方的习惯、顺手留座一类细节里。情绪重时也可以写得平实。`,
     },
     {
-        id: 'lyrical',
-        label: '细腻文艺',
-        hint: '绵密温柔，心理与感官交织，可用比喻和意象。',
-        peekHint: '细腻文艺，感官与心理交织，意象贴合情绪',
+        id: 'lyrical', label: '细腻文艺',
+        hint: '从眼前的物件写进角色心里，留一点余味。',
+        peekHint: '从具体光影、声音或旧物写起',
         block: `### ⭐ 动作与叙述行的写法（风格：细腻文艺）
-绵密、温柔、向内。心理活动和感官交织，可以用比喻和意象，但必须贴合此刻的情绪，不为修辞而修辞。
-
-**具体要求**：
-- 写光线、温度、气味这些容易被忽略的细节
-- 动作之外，写动作背后那一层没说出口的心事
-- 允许长句，但每一行仍只承载一个情绪节拍
-
-✅ **示例**：
-[normal] 茶杯沿上的热气慢慢散了，像一句没说完就被收回去的话。
-[shy] "……今天的风，把人吹得有点想说实话。"
-[happy] 指尖在桌面轻轻敲了两下，藏不住的雀跃顺着指节漏出来。`,
+选眼前确实有的一件东西，让它自然带出角色自己的迟疑或记忆。角色的决定可以同时受手头的事、关系和旧顾虑影响。写遗憾时，把差一点就发生的动作交代清楚；前文出现过的物件或措辞可以在有意义时再出现。`,
     },
     {
-        id: 'playful',
-        label: '轻快幽默',
-        hint: '节奏明快，生活化，带点俏皮和小吐槽。',
-        peekHint: '轻快幽默，生活化，带点俏皮',
+        id: 'playful', label: '轻快幽默',
+        hint: '用日常反差、抬杠和接梗带出轻快的节奏。',
+        peekHint: '挑一个具体、自然好接梗的小状况起笔',
         block: `### ⭐ 动作与叙述行的写法（风格：轻快幽默）
-节奏明快，生活化，像情景喜剧的分镜，不端着。
-
-**具体要求**：
-- 动作可以夸张一点点，但要可爱不要闹剧
-- 台词口语化，可以打趣、抬杠、自我吐槽
-- 幽默来自细节和反差，不是硬讲笑话
-
-✅ **示例**：
-[happy] 叼着吸管，含糊不清地比了个"过来"的手势。
-[normal] "你再迟到一分钟，这杯奶茶里的珍珠就要被我替你报仇了。"
-[shy] 说完自己先没绷住，耳朵尖红了一点。`,
+可以把一件小事讲得格外郑重，让停顿、接梗和现实翻车自然带出笑点。角色可以吐槽自己、改口或顺手善后。旧梗回来时带一点新变化；对方认真说事时，顺着这件事接下去。`,
     },
     {
-        id: 'intense',
-        label: '浓烈炽热',
-        hint: '用具体感官写出已有张力，允许起伏与回落，行动仍由人物和关系决定。',
-        peekHint: '已有情绪写得浓烈具体，张力随情境起伏',
+        id: 'intense', label: '浓烈炽热',
+        hint: '贴近角色自己的情绪，用动作和选择写出张力。',
+        peekHint: '从角色此刻真实的情绪和正在发生的动作写起',
         block: `### ⭐ 动作与叙述行的写法（风格：浓烈炽热）
-把此刻已有的情绪写得鲜明。呼吸、心跳、距离感可以承载张力，情绪也可以停留、松动或回落；不为了文风制造冲突、身体接触或关系升级。
-
-**具体要求**：
-- 感官冲击要具体：温度、力度、停在半空的手
-- 沉默和对视也是戏，写出空气绷紧的感觉
-- 浓烈不等于直白嘶吼，克制边缘的爆发更有力量
-
-✅ **示例**：
-[normal] 指尖停在杯沿，瓷面的凉意让那句话迟了半拍。
-[normal] "这件事，我还没想好。"
-[normal] 一口气慢慢呼出去，手终于从杯沿松开。`,
+让叙述紧跟角色当下能感受到的事。冲动可以出现在被打断的台词、没做完的动作或角色做出的选择里，已经产生的后果在后续继续成立。张力可以增强、停住或回落，行为服从已有关系和眼下明确的互动。`,
+    },
+    {
+        id: 'syrup', label: '糖浆',
+        hint: '用口吻和顺手的小事写熟悉的偏爱。',
+        peekHint: '从一次顺手照顾、自然让步或小破绽起笔',
+        block: `### ⭐ 动作与叙述行的写法（风格：糖浆）
+把甜落在熟悉的口吻和具体的小动作里，按已有关系写。允许角色拌嘴、改口和露怯，偶尔说一句实话。日常本身也可以成为这一轮的重点。`,
+    },
+    {
+        id: 'dark_comedy', label: '棺材边的野餐',
+        hint: '用平静口吻写荒诞处境，笑点和后果来自同一件事。',
+        peekHint: '从一件平常事里显出眼下已有的小荒诞',
+        block: `### ⭐ 动作与叙述行的写法（风格：棺材边的野餐）
+用一本正经的口吻写眼前的小荒诞，笑点从当下的事里来。异常发生后，让它的实际后果继续成立。普通场景可以只有轻微反差，让角色保持原来的性格。`,
+    },
+    {
+        id: 'suspense', label: '潮雨走廊',
+        hint: '用感知范围和细微变动维持悬念。',
+        peekHint: '从一处有根据的细微变动或声音起笔',
+        block: `### ⭐ 动作与叙述行的写法（风格：潮雨走廊）
+用声音、距离和有限的视线写出悬念，给未知留白。角色只能按他已经知道的线索行动；已经发生的变化在后续继续生效。按当前场景的程度写，不平白制造危险。`,
+    },
+    {
+        id: 'drama', label: '冷峻正剧',
+        hint: '让选择和现实后果带出张力，台词克制。',
+        peekHint: '先写清眼下的处境和正在面对的选择',
+        block: `### ⭐ 动作与叙述行的写法（风格：冷峻正剧）
+写清每个人眼下在意什么，用选择和后果带出张力，台词克制。角色作判断时只用他掌握的事实。重要对白可以推进商量、交代条件或透露顾虑，日常也可以平实接话。`,
+    },
+    {
+        id: 'slice_of_life', label: '活人碎嘴',
+        hint: '用自己会说的短话和顺口吐槽写日常。',
+        peekHint: '从身边刚发生的琐事自然抛一句话',
+        block: `### ⭐ 动作与叙述行的写法（风格：活人碎嘴）
+用角色平时的短话、顺口吐槽和手头的小动作写日常。角色可以主动分享自己的小事，也认真接对方的话。句子随内容自然变长或变短，话说完就可以停。`,
     },
 ];
+
+const DATE_OPENING_LENGTH_GUIDE = '见面开场正文以约 120–220 字为宜，按现场自然收束。字数只计开场正文，地点标记、观测和译文仍按各自格式输出。';
 
 const DEFAULT_STYLE_ID = 'cinematic';
 
@@ -666,9 +642,11 @@ const buildDateHistory = (
 /** Only the existing meeting presentation rules, no context build or model call.
  * Synced alongside fire_pack so a cloud-created visit can use the same style. */
 export function buildCloudArrivalOpeningGuide(char: CharacterProfile, user: UserProfile): string {
+    const style = getStylePreset(char.dateStyleConfig);
     return [
         '仅在确认抵达后，用第三人称描写现场动作、必要环境和开场台词。不要代写用户反应，不用 VN 情绪标签。',
-        '描写风格：' + getStylePreset(char.dateStyleConfig).peekHint,
+        '描写风格：' + style.label + '。' + style.peekHint,
+        DATE_OPENING_LENGTH_GUIDE,
         buildExtraStyleBlock(char.dateStyleConfig),
         isObserveOn(char) ? '地点行之后、正文之前按以下协议输出观测块。\n' + buildObserveBlock(char) : '',
         buildDateVoiceTranslationGuide(char),
@@ -758,7 +736,8 @@ ${input.autonomousArrival ? '描写角色自己的现场动作、必要的环境
 ### 逻辑检查
 1. **上下文连贯性**: ${continuityRule}
 2. **状态一致性**: ${!dateTimeOn ? '根据最近记录中的剧情进展、场景与情绪来决定当前状态，使角色表现与上一幕自然呼应。' : gapHint.includes('天') ? '如果间隔了很多天，可能在发呆、忙碌或者有点落寞。' : '根据最近的聊天内容和情绪来决定当前状态。如果刚聊完，角色的状态应该与聊天内容相呼应。'}
-3. **描写风格**: ${preset.peekHint}。${isObserveOn(char) ? '按下方「观测协议」输出观测块，再开始描写内容（描写本身不要加任何前缀）。' : input.autonomousArrival ? '地点行之后直接输出描写内容。' : '不要输出任何前缀，直接输出描写内容。'}
+3. **描写风格**: ${preset.label}。
+${preset.peekHint}。${DATE_OPENING_LENGTH_GUIDE}${isObserveOn(char) ? '按下方「观测协议」输出观测块，再开始描写内容（描写本身不要加任何前缀）。' : input.autonomousArrival ? '地点行之后直接输出描写内容。' : '不要输出任何前缀，直接输出描写内容。'}
 ${extraBlock ? `\n${extraBlock}` : ''}${isObserveOn(char) ? `\n${buildObserveBlock(char)}` : ''}
 ${buildDateVoiceTranslationGuide(char)}
 ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单独输出一行 [[ARRIVAL_LOCATION:实际地点]]，然后照常输出场景内容和适用的观测块。地点简短、准确，未知时省略该行。' : ''}`;
@@ -820,9 +799,13 @@ ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单
 
         // 每轮轮换的聚焦线索：把注意力推向不同的具体方向，相邻回复天然有差异
         const focusLine = isDigDeeperOn(char.dateStyleConfig) ? ` 可选的本轮线索（与当前互动无关就跳过）：${pickFocusHint()}。` : '';
+        const minReplyChars = char.dateStyleConfig?.minReplyChars;
+        const replyLength = typeof minReplyChars === 'number' && Number.isSafeInteger(minReplyChars) && minReplyChars > 0
+            ? ` 本轮台词与叙述正文合计至少 ${minReplyChars} 字，情绪标签、译文、观测和其他协议内容不计入。把当前互动写完整，避免重复和替用户代写。`
+            : ' 按本轮实际内容决定篇幅，把眼下这一段写完整再停。';
         const note = variant === 'send'
-            ? `(System Note: 严格遵守 VN 格式，每一行以 [emotion] 开头；逐行选择贴合实际表情的标签，明确情绪不要一律标 normal，同一情绪延续可重复。篇幅随本轮实际内容，可以简短。${focusLine})`
-            : `(System Note: Reroll. 保持已有事实、角色性格与关系阶段，尝试另一种自然回应，不必加强情绪或推进关系。严格遵守 VN 格式，每一行以 [emotion] 开头；逐行选择贴合实际表情的标签，明确情绪不要一律标 normal，同一情绪延续可重复。${focusLine})`;
+            ? `(System Note: 严格遵守 VN 格式，每一行以 [emotion] 开头；逐行选择贴合实际表情的标签，明确情绪不要一律标 normal，同一情绪延续可重复。${replyLength}${focusLine})`
+            : `(System Note: Reroll. 保持已有事实、角色性格与关系阶段，尝试另一种自然回应，不必加强情绪或推进关系。严格遵守 VN 格式，每一行以 [emotion] 开头；逐行选择贴合实际表情的标签，明确情绪不要一律标 normal，同一情绪延续可重复。${replyLength}${focusLine})`;
 
         const messagesWithWorldbooks = context.history;
         // depth=0 会在末条用户消息之后插入世界书，不能给数组最后一项追加 VN 指令。

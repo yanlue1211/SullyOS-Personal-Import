@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DatePrompts, buildDateInteractionPrinciples, DATE_STYLE_PRESETS, extractObservation, stripObservation, hasObservation, resolveObserveFields, OBSERVE_OPEN, OBSERVE_CLOSE } from './datePrompts';
+import { DatePrompts, buildCloudArrivalOpeningGuide, buildDateInteractionPrinciples, DATE_STYLE_PRESETS, extractObservation, stripObservation, hasObservation, resolveObserveFields, OBSERVE_OPEN, OBSERVE_CLOSE } from './datePrompts';
 import type { CharacterProfile, UserProfile, Message, MountedWorldbook } from '../types';
 import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
 import { buildChatRequestPayload } from './chatRequestPayload';
@@ -103,6 +103,26 @@ describe('DatePrompts.buildSessionPayload', () => {
             const { messages } = await DatePrompts.buildSessionPayload(baseInput(char));
             expect(sysOf(messages)).toContain(`风格：${preset.label}`);
         }
+    });
+
+    it('asks for the chosen minimum on ordinary replies and rerolls, with a separate opening target', async () => {
+        const char = makeChar({ dateStyleConfig: { style: 'slice_of_life', minReplyChars: 588 } });
+        for (const variant of ['send', 'reroll'] as const) {
+            const { messages } = await DatePrompts.buildSessionPayload({ ...baseInput(char), variant });
+            expect(lastUserOf(messages).content).toContain('正文合计至少 588 字');
+            expect(sysOf(messages)).not.toContain('588');
+        }
+        const { messages } = await DatePrompts.buildPeekPayload({
+            char, userProfile: user, allMsgs: [makeMsg()], emojis: [],
+        });
+        const cloudGuide = buildCloudArrivalOpeningGuide(char, user);
+        for (const prompt of [JSON.stringify(messages), cloudGuide]) {
+            expect(prompt).toContain('活人碎嘴');
+            expect(prompt).toContain('120–220 字');
+            expect(prompt).not.toContain('588');
+        }
+        const { messages: defaultReply } = await DatePrompts.buildSessionPayload(baseInput(makeChar()));
+        expect(lastUserOf(defaultReply).content).not.toContain('正文合计至少');
     });
 
     it('pov=third-name 注入双名字人称规则', async () => {

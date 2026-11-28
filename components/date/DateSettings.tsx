@@ -493,6 +493,32 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
                         </p>
                     </div>
 
+                    <label className="mb-5 block text-[11px] font-bold text-slate-500">
+                        每轮回复最少字数
+                        <input
+                            key={`${char.id}:${styleConfig.minReplyChars ?? ''}`}
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            defaultValue={styleConfig.minReplyChars ?? ''}
+                            placeholder="留空不限制"
+                            className="mt-2 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                            onBlur={event => {
+                                const field = event.currentTarget;
+                                const value = field.value === '' ? undefined : field.valueAsNumber;
+                                if (!field.validity.valid || (value !== undefined && !Number.isSafeInteger(value))) {
+                                    field.value = String(styleConfig.minReplyChars ?? '');
+                                    addToast('请输入正整数，或留空取消限制', 'error');
+                                    return;
+                                }
+                                if (value !== styleConfig.minReplyChars) patchStyleConfig({ minReplyChars: value });
+                            }}
+                        />
+                        <span className="mt-1 block font-normal text-slate-400">计入台词和叙述，见面开场单独控制篇幅。</span>
+                    </label>
+
                     {/* 叙事人称 */}
                     <div className="mb-5">
                         <label className="text-[11px] text-slate-500 font-bold mb-2 block">叙事人称</label>
