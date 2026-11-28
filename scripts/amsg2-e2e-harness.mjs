@@ -1085,7 +1085,7 @@ try {
       { namespace: NS(charId), key:'tool_pack', value:JSON.stringify(toolPack('小鹿')), updatedAt:now },
       { namespace: NS(charId), key:'limits', value:JSON.stringify({v:1,selfScheduleEnabled:true,awaySceneLock:null}), updatedAt:now },
     ]);
-    const {payload}=aiTaskPayload({charId,charName:'小鹿',mode:'auto',firstSendTime:new Date(Date.now()+1000).toISOString(),recurrenceType:'none',expirePolicy:'expire',anchorMs:now-3600000,taskInstruction:'自行决定下一步'});
+    const {payload}=aiTaskPayload({charId,charName:'小鹿',mode:'auto',firstSendTime:new Date(Date.now()+1000).toISOString(),recurrenceType:'none',expirePolicy:'expire',anchorMs:now-3600000,taskInstruction:'自行决定下一步',frozenPrompt:'FROZEN_SHOULD_NOT_BE_USED'});
     payload.credRefs={chat:'char:'+charId+'/chat'};
     await scheduleTask(payload);
     await sleep(1400);

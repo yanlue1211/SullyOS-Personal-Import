@@ -7,10 +7,11 @@ import { AMSG_LIMITS_KEY } from '../../../utils/amsgLimits';
 
 const now = Date.parse('2026-11-28T08:00:00Z');
 const dueAt = new Date(now + 600_000).toISOString();
+const staleTaskBody = 'stale_arrival_task_body_sentinel';
 const args = { dueAt, location: '门口', plan: '送书' };
 function setup() {
     const source: CloudArrivalSource = { charId: 'c1', charName: '小鹿', parentUuid: 'parent', occurrenceMs: now, pack: {
-        v: 7, template: '【角色系统设定】角色设定\n【最近对话上下文】聊过送书\n【当前时刻补充】旧时刻\n【本次任务】旧任务',
+        v: 7, template: `【角色系统设定】角色设定\n【最近对话上下文】聊过送书\n【当前时刻补充】旧时刻\n【本次任务】${staleTaskBody}`,
         lastUserMessageAt: null, tzId: 'Asia/Shanghai', userTzId: 'Asia/Shanghai', targetName: '对方', builtAt: now,
         pendingTasks: [], scene: null, selfScheduleEnabled: true, arrivalOpeningGuide: '第三人称开场',
     } as CloudArrivalSource['pack'] };
@@ -66,7 +67,7 @@ describe('Worker autonomous arrivals', () => {
         expect(prepared).toHaveProperty('messages');
         if (!('messages' in prepared)) throw new Error('Expected arrival messages');
         expect(JSON.stringify(prepared.messages)).toContain('最新聊天：已经到楼下');
-        expect(JSON.stringify(prepared.messages)).not.toContain('旧任务');
+        expect(JSON.stringify(prepared.messages)).not.toContain(staleTaskBody);
         const emitResult = vi.fn(async () => {});
         const fire = { state: prepared.state, ctx: { llmOutputText: '[[NOT_ARRIVED]]', emitResult, readState: ctx.readState } } as unknown as Parameters<typeof arrivalAppointmentHandler.llmOutput>[0];
         await arrivalAppointmentHandler.llmOutput(fire);

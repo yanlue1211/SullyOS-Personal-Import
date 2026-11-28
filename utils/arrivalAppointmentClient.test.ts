@@ -66,7 +66,8 @@ describe('arrival scheduled API', () => {
         ]);
         expect(await migratePendingArrivalApi(char, main)).toEqual({ updated: 1, failed: [] });
         expect(mocks.put).toHaveBeenCalledWith([expect.objectContaining({ credId: 'char:c1/chat' })], { force: true });
-        expect(mocks.update).toHaveBeenCalledExactlyOnceWith(['old'], {
+        expect(mocks.update).toHaveBeenCalledTimes(1);
+        expect(mocks.update).toHaveBeenCalledWith(['old'], {
             credRefs: { chat: 'char:c1/chat' }, temperature: .85,
         });
         expect(mocks.schedule).not.toHaveBeenCalled();
