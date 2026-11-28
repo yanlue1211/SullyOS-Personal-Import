@@ -1087,7 +1087,7 @@ try {
     ]);
     const {payload}=aiTaskPayload({charId,charName:'小鹿',mode:'auto',firstSendTime:new Date(Date.now()+1000).toISOString(),recurrenceType:'none',expirePolicy:'expire',anchorMs:now-3600000,taskInstruction:'自行决定下一步'});
     payload.credRefs={chat:'char:'+charId+'/chat'};
-    await schedule(payload);
+    await scheduleTask(payload);
     await sleep(1400);
     await runCron();
     const listed=await listAllTasks();
