@@ -90,3 +90,16 @@ it('bulk clearing voice recordings avoids per-blob full database scans and repor
   pageSpy.mockRestore();
  }
 });
+it('clears shared message audio and pointers while keeping the separate favorite', async () => {
+ const id = await DB.saveMessage({charId:'shared',role:'assistant',type:'text',content:'你好'});
+ const message = (await DB.getMessageById(id))!;
+ const blob = new Blob(['shared voice'],{type:'audio/wav'});
+ await DB.saveMessageVoiceIfCurrent(message,{blob,originalText:'你好'},{key:'tts_0123456789abcdef'});
+ await DB.saveAssetRaw('voice_favorite_audio_saved',{blob});
+ expect((await DB.getMessageVoice(id))?.blob).toBeInstanceOf(Blob);
+ await clearAllVoices(await inspectAllVoices());
+ expect(await DB.getAssetRaw(`voice_msg_${id}`)).toEqual({originalText:'你好'});
+ expect(await DB.getAssetRaw('tts_0123456789abcdef')).toBeNull();
+ expect((await DB.getAssetRaw('voice_favorite_audio_saved')).blob).toBeInstanceOf(Blob);
+ expect((await DB.getMessageById(id))?.content).toBe('你好');
+});
