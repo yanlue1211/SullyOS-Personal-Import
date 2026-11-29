@@ -4240,14 +4240,15 @@ export const ActiveMsgClient = {
     const credRow = buildCharChatCredRow(params.char, params.config, params.apiConfig)!;
     const emotionRow = !isEmotionEvalSkipped() ? buildScheduledEmotionCredRow(params.char) : null;
     // 引用任务不能写内联凭据；先确保主 API 行存在，再改 chat 引用。其它 purpose 原样保留。
-    if (aiTaskUuids.some((uuid) => remoteByUuid.get(uuid)?.credRefs?.chat)) {
+    const migrateLegacyRefs = await isLlmCredentialsReady();
+    if (migrateLegacyRefs || aiTaskUuids.some((uuid) => remoteByUuid.get(uuid)?.credRefs?.chat)) {
       await this.putLlmCredentials(emotionRow ? [credRow, emotionRow] : [credRow]);
     }
     let updated = 0;
     let failed = 0;
     for (const uuid of aiTaskUuids) {
       const refs = remoteByUuid.get(uuid)?.credRefs;
-      const updates = refs?.chat
+      const updates = refs?.chat || migrateLegacyRefs
         ? { credRefs: { ...refs, chat: credRow.credId, ...(emotionRow ? { emotion: emotionRow.credId } : {}) }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens, llmExtraBody: inlineUpdates.llmExtraBody }
         : inlineUpdates;
       const result = await this.updatePendingTasksRemote([uuid], updates);

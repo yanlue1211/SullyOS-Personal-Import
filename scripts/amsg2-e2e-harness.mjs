@@ -1086,9 +1086,14 @@ try {
       { namespace: NS(charId), key:'limits', value:JSON.stringify({v:1,selfScheduleEnabled:true,awaySceneLock:null}), updatedAt:now },
     ]);
     const {payload}=aiTaskPayload({charId,charName:'小鹿',mode:'auto',firstSendTime:new Date(Date.now()+1000).toISOString(),recurrenceType:'none',expirePolicy:'expire',anchorMs:now-3600000,taskInstruction:'自行决定下一步',frozenPrompt:'FROZEN_SHOULD_NOT_BE_USED'});
-    payload.credRefs={chat:'char:'+charId+'/chat'};
+    delete payload.credRefs;
+    payload.apiUrl='https://llm.test/v1/chat/completions';
+    payload.apiKey='sk-e2e-legacy';
+    payload.primaryModel='legacy-model';
     payload.maxTokens=8000;
-    await scheduleTask(payload);
+    const legacyParent=await scheduleTask(payload);
+    const migrated=await client.updateMessage(legacyParent.data.uuid,{credRefs:{chat:'char:'+charId+'/chat'}});
+    check('旧内联父任务可原地迁为主动消息凭据引用',migrated.success===true,JSON.stringify(migrated));
     await sleep(1400);
     await runCron();
     const listed=await listAllTasks();

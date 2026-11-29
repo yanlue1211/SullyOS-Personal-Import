@@ -36,7 +36,9 @@ const globalConfig: Record<string, unknown> = {
   llmCredentialsSupported: true,
 };
 vi.mock('./activeMsgStore', () => ({
+  EXPIRED_NOTICES_TTL_MS: 48 * 3600_000,
   ActiveMsgStore: {
+    getExpiredNotices: vi.fn(async () => []),
     ensureUserId: async () => TEST_USER_ID,
     getGlobalConfig: async () => ({ ...globalConfig }),
     saveGlobalConfig: vi.fn().mockResolvedValue(undefined),
@@ -135,7 +137,7 @@ it('旧 Worker 的存量内联任务不会被更新成它不支持的原生凭�
   expect(update).not.toHaveBeenCalled();expect(reiClient.putLlmCredentials).not.toHaveBeenCalled();
 });
 
-it('新版冷启动自动更新 Worker 后复查原生能力，无需用户重连', async () => {
+it('旧版Worker不自动覆盖，显式升级后首次原生请求复查能力无需重连', async () => {
   globalConfig.initializedAt=1;
   vi.spyOn(ActiveMsgStore,'saveGlobalConfig').mockImplementation(async patch => Object.assign(globalConfig,patch) as any);
   const connect=vi.spyOn(ActiveMsgClient,'connect');
@@ -149,11 +151,13 @@ it('新版冷启动自动更新 Worker 后复查原生能力，无需用户重�
     return Response.json({success:true,data:{workerVersion:upgraded?AMSG_BUNDLE_VERSION:'old',instantTick:true,anthropicMessages:upgraded}});
   });
   vi.stubGlobal('fetch',network);
-  expect(await requestStartupUpdateCheck(Date.now(),'native-update-test')).toBe('updated');
-  expect(globalConfig.anthropicMessagesSupported).toBe(true);
-  expect(network).toHaveBeenCalledTimes(3);
+  expect(await requestStartupUpdateCheck(Date.now(),'native-update-test')).toBe('skipped');
+  expect(upgraded).toBe(false);
+  expect(network).toHaveBeenCalledTimes(1);
+  upgraded = true; // 显式部署完成后的服务端状态
   await expect(requireAnthropicWorker(['https://api.anthropic.com/v1/messages'])).resolves.toBeUndefined();
-  expect(network).toHaveBeenCalledTimes(3);
+  expect(globalConfig.anthropicMessagesSupported).toBe(true);
+  expect(network).toHaveBeenCalledTimes(2);
   expect(connect).not.toHaveBeenCalled();
 });
 
@@ -223,7 +227,7 @@ describe('排程任务的凭据', () => {
     }
   });
 
-  it('旧角色的单独 API 不再参与排程', async () => {
+  it('主动消息独立 API 写入排程凭据引用', async () => {
     await schedule({
       enabled: true,
       tasks: [],
@@ -232,7 +236,7 @@ describe('排程任务的凭据', () => {
     });
 
     expect(putRows()[0].value).toEqual({
-      apiUrl: 'https://api.example.dev/v1/chat/completions', apiKey: 'sk-global', primaryModel: 'gpt-global',
+      apiUrl: 'https://alt.example.dev/v1/chat/completions', apiKey: 'sk-alt', primaryModel: 'gpt-alt',
     });
   });
 

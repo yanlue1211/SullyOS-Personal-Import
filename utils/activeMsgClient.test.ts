@@ -2278,3 +2278,31 @@ describe('请求体 gzip 上行', () => {
     expect(await maybeGzipRequestBody(undefined)).toEqual({ body: undefined, gzipped: false });
   });
 });
+
+it('新版Worker将旧内联主动任务迁为排程引用，凭据保存失败时不改任务', async () => {
+  const previousConfig = storeConfigExtra.value;
+  storeConfigExtra.value = {llmCredentialsSupported:true};
+  const persist = vi.spyOn(ActiveMsgClient,'putLlmCredentials').mockResolvedValue({success:true} as any);
+  const update = vi.spyOn(ActiveMsgClient,'updatePendingTasksRemote').mockResolvedValue({updated:1,failed:[]} as any);
+  try {
+    const params = {
+      char:{id:'legacy-char'} as any,
+      config:{enabled:true,useSecondaryApi:true,secondaryApi:{baseUrl:'https://scheduled.example/v1',apiKey:'scheduled-key',model:'scheduled-model'}} as any,
+      apiConfig:{baseUrl:'https://main.example/v1',apiKey:'main-key',model:'main-model'} as any,
+      tasks:[{taskUuid:'legacy',mode:'auto'} as any],remoteTasks:[{uuid:'legacy'}],
+    };
+    await ActiveMsgClient.refreshCharPendingAiTaskCredentials(params);
+    expect(persist).toHaveBeenCalledOnce();
+    expect(persist.mock.calls[0][0][0]).toMatchObject({credId:'char:legacy-char/chat',value:{apiKey:'scheduled-key',primaryModel:'scheduled-model'}});
+    expect(update).toHaveBeenCalledWith(['legacy'],expect.objectContaining({credRefs:{chat:'char:legacy-char/chat'}}));
+    expect(update.mock.calls[0][1]).not.toHaveProperty('apiKey');
+    expect(persist.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
+    persist.mockRejectedValueOnce(new Error('credential write failed'));
+    update.mockClear();
+    await expect(ActiveMsgClient.refreshCharPendingAiTaskCredentials(params)).rejects.toThrow('credential write failed');
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    storeConfigExtra.value = previousConfig;
+    persist.mockRestore(); update.mockRestore();
+  }
+});
