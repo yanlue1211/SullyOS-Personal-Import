@@ -1,3 +1,4 @@
+import { DATE_TONE_PRESETS } from '../../utils/dateTone';
 import { ActiveMsgClient } from '../../utils/activeMsgClient';
 import {meetingAppearance} from '../../utils/meetingAppearance';
 import MeetingAppearanceControl from './MeetingAppearanceControl';
@@ -23,6 +24,8 @@ const REQUIRED_EMOTIONS = ['normal', 'happy', 'angry', 'sad', 'shy'];
 const DEFAULT_SPRITE_CONFIG: SpriteConfig = { scale: 1, x: 0, y: 0 };
 
 interface DateSettingsProps {
+    onSessionChange?: (patch: Partial<CharacterProfile>) => void;
+    onSaveDefault?: () => void;
     char: CharacterProfile;
     onBack: () => void;
 }
@@ -135,8 +138,12 @@ const LeaveReminderSection: React.FC<{ char: CharacterProfile }> = ({ char }) =>
     );
 };
 
-const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
-    const { updateCharacter, addToast, userProfile } = useOS();
+const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChange, onSaveDefault }) => {
+    const { updateCharacter: saveCharacter, addToast, userProfile } = useOS();
+    const updateCharacter = (id: string, patch: Partial<CharacterProfile>) => {
+        if (onSessionChange) onSessionChange(patch);
+        else saveCharacter(id, patch);
+    };
     const fileInputRef = useRef<HTMLInputElement>(null);
     const pageRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -384,7 +391,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
                 <button onClick={onBack} className="p-2 -ml-2 text-slate-600 active:scale-95 transition-transform">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                 </button>
-                <span className="font-bold text-slate-700">场景布置</span>
+                <span className="font-bold text-slate-700">{onSessionChange ? '本场设置' : '场景布置'}</span>
                 <div className="w-8"></div>
             </div>
             
@@ -468,6 +475,13 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
 
                 <LeaveReminderSection char={char} />
 
+                {onSaveDefault && <button type="button" onClick={onSaveDefault} className="w-full p-3 border rounded-xl text-sm">将本场设置保存为角色默认</button>}
+                <Section title="场景与互动">
+                    <label className="block text-sm mb-2">本场情境</label>
+                    <textarea aria-label="本场情境" className="w-full bg-slate-100 rounded-xl p-3 text-base" rows={3} defaultValue={styleConfig.sceneSeed || ''} key={`${char.id}:scene:${styleConfig.sceneSeed || ''}`} onBlur={event => patchStyleConfig({sceneSeed:event.target.value.trim()})} />
+                    <div className="flex flex-wrap gap-2 my-3">{DATE_TONE_PRESETS.map(tone => <button type="button" key={tone.id} aria-pressed={(styleConfig.tone || 'character') === tone.id} onClick={() => patchStyleConfig({tone:tone.id})} className="px-3 py-2 border rounded-xl text-sm aria-pressed:bg-violet-100">{tone.label}</button>)}</div>
+                    <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={styleConfig.actionChoicesEnabled === true} onChange={event => patchStyleConfig({actionChoicesEnabled:event.target.checked})} />显示可编辑的行动建议</label>
+                </Section>
                 <Section title="文风与叙事 (Writing Style)">
                     <p className="text-[11px] text-slate-400 mt-1 mb-4">调整见面时 AI 的写作风格与叙事人称，修改后从下一条回复开始生效。</p>
 

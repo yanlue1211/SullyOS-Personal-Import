@@ -1,3 +1,5 @@
+import { buildDateExperienceBlock } from './dateTone';
+import { buildDateActionChoicesPrompt } from './dateActionChoices';
 import {realMediaContent} from '../features/experience/format';
 import {oracleContext} from '../features/experience/oracle';
 /**
@@ -604,7 +606,8 @@ ${buildDateVoiceTranslationGuide(char)}
 
 ${preset.block}
 
-${digBlock}${povBlock}${extraBlock}### 场景上下文
+${digBlock}${povBlock}${extraBlock}${buildDateExperienceBlock(styleConfig)}
+${buildDateActionChoicesPrompt(styleConfig?.actionChoicesEnabled)}### 场景上下文
 - **Location**: 你们现在**面对面**。
 - **Context**: 参考历史记录。如果刚刚才看到开场白（Opening），请自然接话。
 ${observeBlock}`;
@@ -647,6 +650,7 @@ export function buildCloudArrivalOpeningGuide(char: CharacterProfile, user: User
         '仅在确认抵达后，用第三人称描写现场动作、必要环境和开场台词。不要代写用户反应，不用 VN 情绪标签。',
         '描写风格：' + style.label + '。' + style.peekHint,
         DATE_OPENING_LENGTH_GUIDE,
+        buildDateExperienceBlock(char.dateStyleConfig),
         buildExtraStyleBlock(char.dateStyleConfig),
         isObserveOn(char) ? '地点行之后、正文之前按以下协议输出观测块。\n' + buildObserveBlock(char) : '',
         buildDateVoiceTranslationGuide(char),
@@ -738,6 +742,7 @@ ${input.autonomousArrival ? '描写角色自己的现场动作、必要的环境
 2. **状态一致性**: ${!dateTimeOn ? '根据最近记录中的剧情进展、场景与情绪来决定当前状态，使角色表现与上一幕自然呼应。' : gapHint.includes('天') ? '如果间隔了很多天，可能在发呆、忙碌或者有点落寞。' : '根据最近的聊天内容和情绪来决定当前状态。如果刚聊完，角色的状态应该与聊天内容相呼应。'}
 3. **描写风格**: ${preset.label}。
 ${preset.peekHint}。${DATE_OPENING_LENGTH_GUIDE}${isObserveOn(char) ? '按下方「观测协议」输出观测块，再开始描写内容（描写本身不要加任何前缀）。' : input.autonomousArrival ? '地点行之后直接输出描写内容。' : '不要输出任何前缀，直接输出描写内容。'}
+${buildDateExperienceBlock(char.dateStyleConfig)}
 ${extraBlock ? `\n${extraBlock}` : ''}${isObserveOn(char) ? `\n${buildObserveBlock(char)}` : ''}
 ${buildDateVoiceTranslationGuide(char)}
 ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单独输出一行 [[ARRIVAL_LOCATION:实际地点]]，然后照常输出场景内容和适用的观测块。地点简短、准确，未知时省略该行。' : ''}`;

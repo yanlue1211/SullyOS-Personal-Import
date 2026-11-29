@@ -228,3 +228,18 @@ it('保留A的见面锁时仍能进入剧情选择页和B的见面准备页',asy
   expect(isAmsgActiveDate('c')).toBe(true);expect(mocks.fetch).not.toHaveBeenCalled();
  }finally{mocks.characters.pop();}
 });
+
+it('本场设置即时生效，显式保存才改角色默认，暂离保留覆盖', async () => {
+    await act(async () => root.render(React.createElement(DateApp)));
+    await clickText('测试角色');
+    await selectAndConfirm('直接见面');
+    mocks.updateCharacter.mockClear();
+    const patch = { dateStyleConfig: { tone: 'daily_warm', minReplyChars: 350 }, dateBackground: 'session-only' };
+    await act(async () => mocks.session.onSessionChange(patch));
+    expect(mocks.session.char).toMatchObject(patch);
+    expect(mocks.updateCharacter).not.toHaveBeenCalled();
+    await act(async () => mocks.session.onSaveDefault());
+    expect(mocks.updateCharacter).toHaveBeenCalledWith('c', patch);
+    await act(async () => root.render(null));
+    expect(mocks.suspend).toHaveBeenCalledWith(expect.objectContaining({ sessionOverrides: patch }));
+});
