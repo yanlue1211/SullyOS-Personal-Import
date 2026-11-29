@@ -1,24 +1,24 @@
-import type { CharacterProfile } from '../types';
+import type { CharacterProfile, DateStyleConfig } from '../types';
 
-/** Supplements belong to the role, including when reading older suspended scenes. */
+/** Only the author's four experience fields belong to the encounter, never role appearance or reply length. */
 export function dateSessionOverrides(patch: Partial<CharacterProfile> = {}): Partial<CharacterProfile> {
-    if (!patch.dateStyleConfig) return patch;
-    const { extra: _extra, ...style } = patch.dateStyleConfig;
-    const { dateStyleConfig: _style, ...rest } = patch;
-    return Object.keys(style).length ? { ...rest, dateStyleConfig: style } : rest;
+    const style: Partial<DateStyleConfig> = {};
+    const source = patch.dateStyleConfig;
+    if (source) for (const key of ['sceneSeed', 'tone', 'style', 'digDeeper'] as const) {
+        if (Object.prototype.hasOwnProperty.call(source, key)) Object.assign(style, { [key]: source[key] });
+    }
+    return Object.keys(style).length ? { dateStyleConfig: style } : {};
 }
 
 export function resolveDateSessionCharacter(base: CharacterProfile, patch: Partial<CharacterProfile> = {}): CharacterProfile {
     const options = dateSessionOverrides(patch);
-    return { ...base, ...options, ...(base.dateStyleConfig || options.dateStyleConfig ? {
+    return { ...base, ...(base.dateStyleConfig || options.dateStyleConfig ? {
         dateStyleConfig: { ...base.dateStyleConfig, ...options.dateStyleConfig },
     } : {}) };
 }
 
-/** Explicitly saving scene defaults must not resurrect an obsolete supplement. */
+/** Explicit save never overwrites unrelated role settings from a suspended scene. */
 export function dateSessionDefaultPatch(base: CharacterProfile, patch: Partial<CharacterProfile>): Partial<CharacterProfile> {
     const options = dateSessionOverrides(patch);
-    return { ...options, ...(options.dateStyleConfig ? {
-        dateStyleConfig: { ...base.dateStyleConfig, ...options.dateStyleConfig },
-    } : {}) };
+    return options.dateStyleConfig ? { dateStyleConfig: { ...base.dateStyleConfig, ...options.dateStyleConfig } } : {};
 }

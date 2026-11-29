@@ -3,11 +3,11 @@ import {dateSessionOverrides,resolveDateSessionCharacter,dateSessionDefaultPatch
 import {buildCloudArrivalOpeningGuide} from './datePrompts';
 import type {CharacterProfile} from '../types';
 const base={id:'c',name:'角色',dateStyleConfig:{extra:'长期补充最新版本',minReplyChars:999,style:'plain'},apiConfig:{model:'dialogue-only'}} as CharacterProfile;
-it('旧暂离补充不覆盖角色最新补充，其他本场字段仍生效且不改原对象',()=>{
+it('旧暂离补充不覆盖角色最新补充，体验字段仍生效，旧背景覆盖不再压住角色设置',()=>{
  const session={dateStyleConfig:{extra:'过期临时补充',tone:'daily_warm' as const},dateBackground:'scene-background'};
  const result=resolveDateSessionCharacter(base,session);
  expect(result.dateStyleConfig).toEqual({...base.dateStyleConfig,tone:'daily_warm'});
- expect(result.dateBackground).toBe('scene-background');
+ expect(result.dateBackground).toBe(base.dateBackground);
  expect(result.apiConfig).toBe(base.apiConfig);
  expect(session.dateStyleConfig.extra).toBe('过期临时补充');
  expect(dateSessionOverrides({dateStyleConfig:{extra:'obsolete'}})).toEqual({});

@@ -11,7 +11,8 @@ import { processImageToBlob } from '../../utils/file';
 import { putImageBlob, useBlobRefUrl } from '../../utils/blobRef';
 import { pickDateFallbackSprite } from '../../utils/dateSprites';
 import TokenImg from '../os/TokenImg';
-import { DATE_STYLE_PRESETS } from '../../utils/datePrompts';
+import DateStylePicker from './DateStylePicker';
+import { DateFeatureHeader, DateSettingSwitch } from './DateSettingsControls';
 import ObserveSettings from './ObserveSettings';
 import DateSupplementField from './DateSupplementField';
 import {
@@ -25,6 +26,7 @@ const DEFAULT_SPRITE_CONFIG: SpriteConfig = { scale: 1, x: 0, y: 0 };
 interface DateSettingsProps {
     onSessionChange?: (patch: Partial<CharacterProfile>) => void;
     onSaveDefault?: () => void;
+    onResetDefault?: () => void;
     char: CharacterProfile;
     onBack: () => void;
 }
@@ -75,6 +77,7 @@ const SuspendedDateBannerSetting: React.FC = () => {
 /** 见面离开提醒：见面对话中途走开多久，角色在私聊里找对方（见 docs/date-leave-reminder.md）。 */
 const LeaveReminderSection: React.FC<{ char: CharacterProfile }> = ({ char }) => {
     const { updateCharacter } = useOS();
+    const [open, setOpen] = useState(false);
     const enabled = !!char.dateLeaveReminder?.enabled;
     const savedDelay = resolveDateLeaveDelayMinutes(char);
     const [delay, setDelay] = useState(savedDelay);
@@ -96,21 +99,11 @@ const LeaveReminderSection: React.FC<{ char: CharacterProfile }> = ({ char }) =>
     const commitDelay = () => { if (delay !== savedDelay) save({ enabled, delayMinutes: delay }); };
 
     return (
-        <Section title="离开提醒">
-            <div className="space-y-4">
-                <div className="flex items-center justify-between gap-4">
-                    <p className="text-[11px] text-slate-400 leading-relaxed">见面聊到一半走开，过一会儿 {char.name} 会在私聊里找你。点结束离开的不算。</p>
-                    <button
-                        onClick={() => save({ enabled: !enabled, delayMinutes: delay })}
-                        type="button"
-                        role="switch"
-                        aria-checked={enabled}
-                        aria-label="切换离开提醒"
-                        className={`w-12 h-7 shrink-0 rounded-full transition-colors relative ${enabled ? 'bg-primary' : 'bg-slate-200'}`}
-                    >
-                        <div className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow-md transition-transform ${enabled ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                    </button>
-                </div>
+        <section className="date-feature">
+            <DateFeatureHeader title="离开提醒" description={`走开后没有继续找 ${char.name}，过一会儿 TA 会来私聊。`}
+                open={open} onExpand={() => setOpen(value => !value)} checked={enabled} onChange={enabled => save({ enabled, delayMinutes: delay })} switchLabel="切换离开提醒" />
+            {open && <div className="date-feature__body space-y-4">
+                <p>见面聊到一半走开，过一会儿 {char.name} 会在私聊里找你。点结束离开的不算。</p>
                 {enabled && (
                     <>
                         <div>
@@ -132,17 +125,16 @@ const LeaveReminderSection: React.FC<{ char: CharacterProfile }> = ({ char }) =>
                         )}
                     </>
                 )}
-            </div>
-        </Section>
+            </div>}
+        </section>
     );
 };
 
-const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChange, onSaveDefault }) => {
+const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChange, onSaveDefault, onResetDefault }) => {
     const { updateCharacter: saveCharacter, addToast, userProfile } = useOS();
-    const updateCharacter = (id: string, patch: Partial<CharacterProfile>) => {
-        if (onSessionChange) onSessionChange(patch);
-        else saveCharacter(id, patch);
-    };
+    const updateCharacter = saveCharacter;
+    const [actionSettingsOpen, setActionSettingsOpen] = useState(false);
+    const [confirmDefault, setConfirmDefault] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const pageRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -187,7 +179,15 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
     // 文风与叙事（即时生效：system prompt 每次请求重建，存上就影响下一条回复）
     const styleConfig = char.dateStyleConfig || {};
     const patchStyleConfig = (patch: Partial<DateStyleConfig>) => {
-        updateCharacter(char.id, { dateStyleConfig: { ...(char.dateStyleConfig || {}), ...patch } });
+        setConfirmDefault(false);
+        const session: Partial<DateStyleConfig> = {};
+        const permanent: Partial<DateStyleConfig> = {};
+        for (const key of Object.keys(patch) as (keyof DateStyleConfig)[]) {
+            if (onSessionChange && ['sceneSeed', 'tone', 'style', 'digDeeper'].includes(key)) Object.assign(session, { [key]: patch[key] });
+            else Object.assign(permanent, { [key]: patch[key] });
+        }
+        if (Object.keys(session).length) onSessionChange?.({ dateStyleConfig: session });
+        if (Object.keys(permanent).length) saveCharacter(char.id, previous => ({ dateStyleConfig: { ...previous.dateStyleConfig, ...permanent } }));
     };
     const readingAppearance = meetingAppearance(char.dateAppearance);
     const userName = userProfile?.name || '用户';
@@ -408,7 +408,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                     <div className="absolute top-2 left-2 bg-black/50 text-white text-[10px] px-2 py-1 rounded backdrop-blur-sm">预览 (Preview)</div>
             </div>}
 
-            <div className="p-5 space-y-8">
+            <div className="p-5 space-y-4">
                 <Section title="立绘位置调整">
                     <div className="space-y-6">
                         <div>
@@ -432,71 +432,41 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                             <h3 className="text-xs font-bold text-slate-400 uppercase">浅色阅读模式</h3>
                             <p className="text-[11px] text-slate-400 mt-1">小说视图使用浅色背景，减少眼睛疲劳</p>
                         </div>
-                        <button
-                            onClick={() => updateCharacter(char.id, { dateLightReading: !char.dateLightReading })}
-                            type="button"
-                            role="switch"
-                            aria-checked={!!char.dateLightReading}
-                            aria-label="切换浅色阅读模式"
-                            className={`w-12 h-7 shrink-0 rounded-full transition-colors relative ${char.dateLightReading ? 'bg-primary' : 'bg-slate-200'}`}
-                        >
-                            <div className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow-md transition-transform ${char.dateLightReading ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                        </button>
+                        <DateSettingSwitch label="切换浅色阅读模式" checked={!!char.dateLightReading} onChange={dateLightReading => updateCharacter(char.id, { dateLightReading })} />
                     </div>
                     <div className="flex items-center justify-between gap-4 p-4">
                         <div className="min-w-0">
                             <h3 className="text-xs font-bold text-slate-400 uppercase">阅读模式显示头像</h3>
                             <p className="text-[11px] text-slate-400 mt-1">在双方的见面记录旁显示对应头像</p>
                         </div>
-                        <button
-                            onClick={() => updateCharacter(char.id, { dateReadingShowAvatars: !char.dateReadingShowAvatars })}
-                            type="button"
-                            role="switch"
-                            aria-checked={!!char.dateReadingShowAvatars}
-                            aria-label="切换阅读模式头像"
-                            className={`w-12 h-7 shrink-0 rounded-full transition-colors relative ${char.dateReadingShowAvatars ? 'bg-primary' : 'bg-slate-200'}`}
-                        >
-                            <div className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow-md transition-transform ${char.dateReadingShowAvatars ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                        </button>
+                        <DateSettingSwitch label="切换阅读模式头像" checked={!!char.dateReadingShowAvatars} onChange={dateReadingShowAvatars => updateCharacter(char.id, { dateReadingShowAvatars })} />
                     </div>
                 </section>}
 
-                <ObserveSettings char={char} />
-
-                <LeaveReminderSection char={char} />
-
-                {onSaveDefault && <button type="button" onClick={onSaveDefault} className="w-full p-3 border rounded-xl text-sm">将本场设置保存为角色默认</button>}
-                <Section title="场景与互动">
-                    <label className="block text-sm mb-2">本场情境</label>
-                    <textarea aria-label="本场情境" className="w-full bg-slate-100 rounded-xl p-3 text-base" rows={3} defaultValue={styleConfig.sceneSeed || ''} key={`${char.id}:scene:${styleConfig.sceneSeed || ''}`} onBlur={event => patchStyleConfig({sceneSeed:event.target.value.trim()})} />
-                    <div className="flex flex-wrap gap-2 my-3">{DATE_TONE_PRESETS.map(tone => <button type="button" key={tone.id} aria-pressed={(styleConfig.tone || 'character') === tone.id} onClick={() => patchStyleConfig({tone:tone.id})} className="px-3 py-2 border rounded-xl text-sm aria-pressed:bg-violet-100">{tone.label}</button>)}</div>
-                    <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={styleConfig.actionChoicesEnabled === true} onChange={event => patchStyleConfig({actionChoicesEnabled:event.target.checked})} />显示可编辑的行动建议</label>
-                </Section>
-                <Section title="文风与叙事 (Writing Style)">
-                    <p className="text-[11px] text-slate-400 mt-1 mb-4">调整见面时 AI 的写作风格与叙事人称，修改后从下一条回复开始生效。</p>
-
-                    {/* 写作风格 */}
-                    <div className="mb-5">
-                        <label className="text-[11px] text-slate-500 font-bold mb-2 block">写作风格</label>
-                        <div className="flex flex-wrap gap-2">
-                            {DATE_STYLE_PRESETS.map(p => {
-                                const active = (styleConfig.style || 'cinematic') === p.id;
-                                return (
-                                    <button
-                                        key={p.id}
-                                        onClick={() => patchStyleConfig({ style: p.id })}
-                                        className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all active:scale-95 ${active ? 'bg-primary text-white shadow-md shadow-primary/20' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}`}
-                                    >
-                                        {p.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-2 leading-relaxed">
-                            {DATE_STYLE_PRESETS.find(p => p.id === (styleConfig.style || 'cinematic'))?.hint}
-                        </p>
-                    </div>
-
+                <section className="date-settings-features" aria-label="见面互动设置">
+                    <ObserveSettings char={char} />
+                    <LeaveReminderSection char={char} />
+                    <section className="date-feature">
+                        <DateFeatureHeader title="行动选择" description="提供四种行动建议，选中后可补充再发送。"
+                            open={actionSettingsOpen} onExpand={() => setActionSettingsOpen(value => !value)} checked={styleConfig.actionChoicesEnabled === true}
+                            onChange={actionChoicesEnabled => patchStyleConfig({ actionChoicesEnabled })} switchLabel="开启行动选择" />
+                        {actionSettingsOpen && <div className="date-feature__body">从下一次回复起，提供日常推进、申请变数、插科打诨、排斥反对四种建议。点选填入输入框，可修改、补充后再发送；不会自动代你行动。</div>}
+                    </section>
+                </section>
+                <Section title="场景与写法" defaultOpen>
+                    <p className="text-[11px] text-slate-400 mt-1 mb-4">从下一条回复开始生效。</p>
+                    <div className="date-writing">
+                    <section className="date-writing__group">
+                        <label className="date-writing__heading" htmlFor="date-scene-seed">场景 · 在哪里，做什么</label>
+                        <textarea id="date-scene-seed" aria-label="本场情境" value={styleConfig.sceneSeed || ''} onChange={e => patchStyleConfig({ sceneSeed: e.target.value })} placeholder="例如：雨夜，在书房一起挑一部电影。" rows={3} className="w-full min-w-0 rounded-xl px-3 py-2.5 text-base outline-none focus:ring-2 focus:ring-violet-400 bg-slate-100 text-slate-800 resize-y" />
+                        <p className="date-writing__hint">留空沿用当前场景，不替你预设行动。</p>
+                    </section>
+                    <section className="date-writing__group" aria-label="陪伴互动基调">
+                        <h4 className="date-writing__heading">相处氛围 · 怎样相处</h4>
+                        <div className="date-writing__choices">{DATE_TONE_PRESETS.map(tone => <button type="button" key={tone.id} className="date-writing__choice" aria-pressed={(styleConfig.tone || 'character') === tone.id} onClick={() => patchStyleConfig({tone:tone.id})}>{tone.label}</button>)}</div>
+                        <p className="date-writing__hint">{(DATE_TONE_PRESETS.find(tone => tone.id === styleConfig.tone) || DATE_TONE_PRESETS[0]).hint}</p>
+                    </section>
+                    <section className="date-writing__group"><h4 className="date-writing__heading">文风 · 怎样写</h4><DateStylePicker value={styleConfig.style} onChange={style => patchStyleConfig({style})} /></section>
                     <label className="mb-5 block text-[11px] font-bold text-slate-500">
                         每轮回复最少字数
                         <input
@@ -549,18 +519,21 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                             <label className="text-[11px] text-slate-500 font-bold block">细节深挖引导</label>
                             <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">从已有对话和现场细节中寻找可选线索，减少空话；不相关时可以跳过，也允许简短回应。</p>
                         </div>
-                        <button
-                            onClick={() => patchStyleConfig({ digDeeper: styleConfig.digDeeper === false ? undefined : false })}
-                            className={`w-12 h-7 rounded-full transition-colors relative shrink-0 ${styleConfig.digDeeper !== false ? 'bg-primary' : 'bg-slate-200'}`}
-                        >
-                            <div className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow-md transition-transform ${styleConfig.digDeeper !== false ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                        </button>
+                        <DateSettingSwitch label="细节深挖引导" checked={styleConfig.digDeeper !== false} onChange={enabled => patchStyleConfig({ digDeeper: enabled ? undefined : false })} />
                     </div>
 
                     {/* 自定义补充 */}
                     <div>
                         <label className="text-[11px] text-slate-500 font-bold mb-2 block">自定义补充（可选）</label>
                         <DateSupplementField key={char.id} char={char} />
+                    </div>
+                    {onSaveDefault && <div className="space-y-2 border-t border-current/10 pt-3 mt-4">
+                        <p className="text-[11px] opacity-60 leading-relaxed">场景、氛围、文风和细节深挖只用于这一场，也可存为角色默认。其他设置直接保存到角色。</p>
+                        <div className="flex flex-wrap gap-3 text-xs">
+                            {onResetDefault && <button type="button" className="min-h-10 underline underline-offset-4" onClick={() => {setConfirmDefault(false);onResetDefault();}}>恢复角色默认</button>}
+                            <button type="button" className="min-h-10 underline underline-offset-4" onClick={() => {if (!confirmDefault) {setConfirmDefault(true);return;} onSaveDefault();setConfirmDefault(false);}}>{confirmDefault ? '确认覆盖角色默认体验' : '设为角色默认'}</button>
+                        </div>
+                    </div>}
                     </div>
                 </Section>
 
