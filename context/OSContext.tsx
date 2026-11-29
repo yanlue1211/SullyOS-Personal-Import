@@ -4970,6 +4970,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                   backgrounds: {
                                       chat: c.chatBackground,
                                       date: c.dateBackground,
+                            dateEntry: c.dateEntryBackground,
                                       roomWall: c.roomConfig?.wallImage,
                                       roomFloor: c.roomConfig?.floorImage
                                   }

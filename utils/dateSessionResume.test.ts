@@ -108,10 +108,13 @@ it.each(['', '我想先喝水'])('行动建议保留已有草稿%s，点击不�
     message.metadata = {...message.metadata, dateActionChoicesSource:message.content, dateActionChoices:[{kind:'daily',text:'一起看电影吧'}]} as any;
     await act(async () => root.render(React.createElement(DateSession, {
         char:{id:'c',name:'角色',avatar:'',dateStyleConfig:{actionChoicesEnabled:true}},
-        userProfile:{name:'用户'}, encounterId:'e',peekStatus:'',messages:[message], initialState:{draftInput},
+        userProfile:{name:'用户'}, encounterId:'e',peekStatus:'',messages:[message], initialState:{draftInput,isNovelMode:true,lastAssistantContent:message.content},
         onSendMessage:send,onReroll:async()=>'',onExit:()=>{},onEditMessage:()=>{},
         onDeleteMessage:()=>{},onDeleteMessages:async()=>{},onSettings:()=>{},
     } as any)));
+    const open = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === '查看行动建议' || button.getAttribute('aria-label') === '重新选择行动建议');
+    expect(open).toBeTruthy();
+    await act(async () => open!.click());
     const suggestion = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('一起看电影吧'));
     expect(suggestion).toBeTruthy();
     await act(async () => suggestion!.click());

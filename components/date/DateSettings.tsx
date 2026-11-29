@@ -198,7 +198,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
         { id: 'first-you', label: '第一人称', example: '我看着你' },
     ];
 
-    const [uploadTarget, setUploadTarget] = useState<'bg' | 'sprite' | 'skin-sprite'>('bg');
+    const [uploadTarget, setUploadTarget] = useState<'bg' | 'entry-bg' | 'sprite' | 'skin-sprite'>('bg');
     const [targetEmotionKey, setTargetEmotionKey] = useState<string>('');
     const [tempSpriteConfig, setTempSpriteConfig] = useState<SpriteConfig>(DEFAULT_SPRITE_CONFIG);
     const [newEmotionName, setNewEmotionName] = useState<string>('');
@@ -235,7 +235,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
         char.avatar,
     );
 
-    const triggerUpload = (target: 'bg' | 'sprite', emotionKey?: string) => {
+    const triggerUpload = (target: 'bg' | 'entry-bg' | 'sprite', emotionKey?: string) => {
         setUploadTarget(target);
         if (emotionKey) setTargetEmotionKey(emotionKey);
         fileInputRef.current?.click();
@@ -246,12 +246,12 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
         if (!file) return;
 
         try {
-            if (uploadTarget === 'bg') {
+            if (uploadTarget === 'bg' || uploadTarget === 'entry-bg') {
                 // 背景改存 Blob：原画质不重绘，二进制进 blob_assets，字段只存 blobref 令牌
                 // （省 ~33% 空间、不占 JS 堆）。参考 apps/Appearance.tsx 的壁纸上传。
                 const blob = await processImageToBlob(file, { skipCompression: true });
                 const ref = await putImageBlob(blob);
-                updateCharacter(char.id, { dateBackground: ref });
+                updateCharacter(char.id, uploadTarget === 'entry-bg' ? { dateEntryBackground: ref } : { dateBackground: ref });
                 addToast('背景已更新', 'success');
                 return;
             }
@@ -551,6 +551,13 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                     </div>
                 </Section>
                 
+                <Section title="入口背景">
+                    <button type="button" onClick={() => triggerUpload('entry-bg')} className="w-full aspect-video bg-slate-200 rounded-xl overflow-hidden relative border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer hover:border-primary group">
+                        {char.dateEntryBackground ? <TokenImg value={char.dateEntryBackground} className="w-full h-full object-cover" /> : <span className="text-slate-400 text-xs">+ 上传入口背景图</span>}
+                    </button>
+                    <p className="text-xs text-slate-500 mt-2">仅用于进入见面前的选择页面，不影响见面场景。</p>
+                    {char.dateEntryBackground && <button type="button" onClick={() => updateCharacter(char.id, { dateEntryBackground: '' })} className="mt-2 text-xs text-primary">恢复默认背景</button>}
+                </Section>
                 <Section title="基础情绪立绘">
                     <div className="grid grid-cols-3 gap-3">
                         {REQUIRED_EMOTIONS.map(key => (
