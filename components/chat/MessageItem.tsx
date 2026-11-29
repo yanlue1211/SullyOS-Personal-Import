@@ -3809,6 +3809,10 @@ const MessageItem = React.memo(({
            // 可交互卡片的状态活在 metadata 里（生活记录卡确认/否决、转账卡收退款）。
            // 这里不深比整个 metadata（可能含大对象），只盯这几个会改变渲染的状态位——
            // 否则用户点了「确认」，DB 已更新、消息已重载，卡片却因 memo 判等而纹丝不动。
+           !!prev.msg.metadata?.chatRecall === !!next.msg.metadata?.chatRecall &&
+           prev.msg.metadata?.chatRecall?.at === next.msg.metadata?.chatRecall?.at &&
+           prev.msg.metadata?.chatRecall?.read === next.msg.metadata?.chatRecall?.read &&
+           prev.msg.metadata?.chatRecall?.replied === next.msg.metadata?.chatRecall?.replied &&
            prev.msg.metadata?.reviewStatus === next.msg.metadata?.reviewStatus &&
            prev.msg.metadata?.status === next.msg.metadata?.status &&
            prev.innerVoiceTheme === next.innerVoiceTheme && prev.msg.metadata?.innerVoice === next.msg.metadata?.innerVoice && prev.msg.metadata?.responseStatus===next.msg.metadata?.responseStatus &&
