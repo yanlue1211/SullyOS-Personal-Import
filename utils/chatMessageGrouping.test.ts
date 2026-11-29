@@ -143,3 +143,17 @@ describe('chatMessageGrouping & timestamp position', () => {
         expect(validateScopedCss(css, WHITEBOX_SCOPE_REGEX, WHITEBOX_SCOPE_HINT).isValid).toBe(true);
     });
 });
+
+ it.each(['phone_card', 'vr_card', 'score_card', 'moments_card', 'transfer', 'chat_forward'] as const)('%s独立成组，保留前后对话的心声位置', type => {
+    const speech = {role:'assistant' as const, timestamp:1000, type:'text' as const};
+    const card = {...speech, type};
+    expect(startsNewMessageGroup(speech, card)).toBe(true);
+    expect(startsNewMessageGroup(card, speech)).toBe(true);
+    expect(startsNewMessageGroup(speech, {...speech, timestamp:2000})).toBe(false);
+ });
+ it('撤回不与相邻气泡合组', () => {
+    const speech = {role:'user' as const, timestamp:1000};
+    const recalled = {...speech, metadata:{chatRecall:{at:2000, read:true, replied:false}}};
+    expect(startsNewMessageGroup(speech, recalled)).toBe(true);
+    expect(startsNewMessageGroup(recalled, speech)).toBe(true);
+ });

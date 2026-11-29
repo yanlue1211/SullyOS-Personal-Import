@@ -1,0 +1,31 @@
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ fs.mkdirSync('output/chat-message-spacing',{recursive:true});
+ let count=0;
+ try{
+ for(const card of ['vr_card','phone_card','food','recall']) for(const style of ['plain','dog','yellow','green','large']){
+  await page.goto(`http://127.0.0.1:5183/test/fixtures/chat-message-spacing.html?card=${card}&style=${style}`);
+  const heart=page.locator('[data-test-message="0"] .inner-voice-chip');await heart.waitFor();
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const metrics=await page.evaluate(()=>{
+   const heart=document.querySelector('[data-test-message="0"] .inner-voice-chip');
+   const a=heart.getBoundingClientRect();const b=document.querySelector('[data-test-message="1"]').getBoundingClientRect();
+   const hit=document.elementFromPoint(a.x+a.width/2,a.y+a.height/2);
+   return {bottom:a.bottom,next:b.top,clickable:!!hit&&heart.contains(hit)};
+  });
+  if(metrics.bottom>metrics.next+.5||!metrics.clickable) throw new Error(`${card}/${style}: ${JSON.stringify(metrics)}`);
+  await heart.click();await page.getByRole('dialog',{name:'角色心声'}).waitFor();await page.getByRole('button',{name:'关闭心声'}).click();
+  const emoji=page.locator('[data-test-message="3"] img');await emoji.first().waitFor();
+  const img=await emoji.first().boundingBox(), next=await page.locator('[data-test-message="4"]').boundingBox();
+  if(img&&next&&img.y+img.height>next.y+.5)throw new Error(`${card}/${style}: emoji overlap`);
+  if(style!=='plain')await page.screenshot({path:`output/chat-message-spacing/${card}-${style}.png`,fullPage:true});
+  count++;
+ }
+ if(errors.length)throw new Error(errors.join('\n'));
+ console.log(`${count} browser geometry + heart click scenarios passed`);
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

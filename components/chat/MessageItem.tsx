@@ -1,3 +1,4 @@
+import ChatMessageLayout from './ChatMessageLayout';
 import SongArchiveRecallCard from './SongArchiveRecallCard';
 import SongwritingCard from '../song/SongwritingCard';
 import MessageDetailEditor from '../../features/personal/messageEditing/MessageDetailEditor';
@@ -1747,7 +1748,7 @@ const MessageItem = React.memo(({
     if (m.metadata?.chatRecall) return (
         <>
             {timeDividerNode}
-            <div className="sully-chat-recall mx-auto my-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="sully-chat-recall mx-auto py-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400">
                 <div>{isUser ? '你撤回了一条消息' : '对方撤回了一条消息'}</div>
                 {!isUser && <div className="mt-1 whitespace-pre-wrap break-words">{m.content}</div>}
             </div>
@@ -1755,7 +1756,7 @@ const MessageItem = React.memo(({
     );
 
     const commonLayout = (content: React.ReactNode) => (
-        <>
+        <ChatMessageLayout hasFooter={isLastInGroup && (showBelowTimestamp || (!isUser && !!m.metadata?.innerVoice))}>
             {timeDividerNode}
             {centerModules && thinkingChainNode && (
                 <div className="px-3 flex justify-center">
@@ -1852,7 +1853,7 @@ const MessageItem = React.memo(({
                     </div>
                 )}
             </div>
-        </>
+        </ChatMessageLayout>
     );
 
     // [New] Social Card Rendering

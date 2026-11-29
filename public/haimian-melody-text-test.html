@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>海绵｜纯文字旋律对照实验</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,-apple-system,"PingFang SC","Microsoft Yahei",sans-serif;background:#f6f8f3;color:#24362c}
+*{box-sizing:border-box}
+body{margin:0;padding:22px 14px 52px;min-height:100vh}
+main{max-width:880px;margin:auto}
+h1{font-size:26px;letter-spacing:.2px;margin:0 0 8px}
+h2{font-size:18px;margin:0 0 12px}
+p{line-height:1.65;margin:9px 0}
+small,.muted{color:#647569}
+.lead{font-size:15px;margin-bottom:20px;color:#53685a}
+.card{border:1px solid #dce7d9;background:#fff;border-radius:18px;padding:19px 18px;margin:14px 0;box-shadow:0 5px 20px rgba(30,74,40,.035)}
+.warn{border-radius:13px;padding:11px 14px;background:#fff8e7;border:1px solid #eedcaf;color:#775923;font-size:14px;line-height:1.65;margin:14px 0}
+.good{border-radius:13px;padding:11px 14px;background:#eef8ee;border:1px solid #cee7ce;color:#356042;font-size:14px;line-height:1.65}
+label{display:block;font-weight:650;margin:14px 0 6px;font-size:14px}
+input,textarea,select,button{font:inherit}
+input,textarea,select{width:100%;background:#fff;border:1px solid #cbdcca;border-radius:11px;padding:11px 12px;color:#223a28;font-size:16px}
+textarea{min-height:100px;resize:vertical;line-height:1.6}
+#prompt{min-height:270px}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid #5c9d6e;outline-offset:2px}
+button{border:1px solid #b8d2bd;background:#f0f8f0;border-radius:11px;color:#254a32;padding:11px 15px;min-height:44px;font-size:15px;cursor:pointer;font-weight:650}
+button.primary{background:#38754c;color:#fff;border-color:#38754c}
+button:disabled{opacity:.5;cursor:not-allowed}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.actions>*{flex:1 1 170px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.tag{font-size:12px;display:inline-block;border-radius:999px;padding:5px 11px;background:#eaf4e9;color:#386749;font-weight:750;margin-bottom:9px}
+code{background:#eef4ed;border-radius:5px;padding:2px 5px;overflow-wrap:anywhere}
+audio{width:100%;margin-top:9px}
+#status{white-space:pre-wrap;overflow-wrap:anywhere}
+#task-details{overflow-wrap:anywhere;font-size:14px}
+.filebox{background:#f7faf6;padding:12px;border-radius:12px}
+.footer{font-size:13px;color:#6b766d;margin:24px 0}
+@media(max-width:620px){.grid{grid-template-columns:1fr} .card{padding:16px 13px}h1{font-size:22px}}
+</style>
+</head>
+<body>
+<main>
+<span class="tag">糯米机 · 海绵音乐 · 独立实验</span>
+<h1>🎹 只给逐字曲谱，不给参考音频</h1>
+<p class="lead">你上次的 A 组已经完成：<strong>详细提示词＋钢琴参考音频</strong>。本页只生成 B 组：<strong>相同提示词＋相同歌词＋相同音色，但不上传钢琴</strong>。生成成品后可以跟上次的歌曲直接对比。</p>
+<div class="good"><strong>本页不会上传任何参考音频。</strong>试听框里选的文件只留在你的浏览器里播放，不会发给海绵。生成请求只走糯米机已接通的海绵原创 Worker。</div>
+<div class="warn"><strong>严格对照的特别说明：</strong>为了只改变一个条件，默认提示词保留上次的全部原文，连“上传的钢琴音频”这类措辞也原样保留。虽然本次实际上不上传音频，但这能更公平地判断模型是否只靠文字复现旋律。你也可以编辑提示词，不过修改后就不再是严格单变量对照。</div>
+<section class="card">
+<h2>① 读取已有连接与音色</h2>
+<p class="muted">与糯米机总设置使用同一组本机连接凭证。本页仅读取，不新增保存入口；如果没有读取到，也可以临时填写，离开页面后不保留新填写内容。</p>
+<div class="grid">
+<div><label for="token">海绵 Worker 连接密钥</label><input id="token" type="password" autocomplete="off" spellcheck="false"></div>
+<div><label for="cookie">海绵 Cookie</label><input id="cookie" type="password" autocomplete="off" spellcheck="false"></div>
+</div>
+<div class="actions"><button id="load-voices" type="button">读取积分和可用音色</button></div>
+<label for="voice">测试音色（选和上次一样的）</label>
+<select id="voice"><option value="">请先读取音色</option></select>
+<p id="balance" class="muted" aria-live="polite"></p>
+</section>
+<section class="card">
+<h2>② 对照输入（已预填上次抓包的原文）</h2>
+<label for="title">歌名（供糯米机任务管理用）</label>
+<input id="title" value="晚风寄来的歌" maxlength="100">
+<label for="lyrics">歌词 · 与上轮相同</label>
+<textarea id="lyrics" rows="8" maxlength="8000" spellcheck="false">[Verse]
+晚风轻轻吹过来
+月光落在你窗台
+我把心事写下来
+等风替我告诉你
+[Chorus]
+星光越过了山海
+把这首歌送给你</textarea>
+<label for="prompt">详细音乐描述 · 与上轮请求一致</label>
+<textarea id="prompt" spellcheck="false">【歌曲基本信息】
+
+歌曲名称：《晚风寄来的歌》
+
+中文流行抒情歌曲，C大调，96 BPM，4/4拍。
+
+使用已经选择的克隆音色演唱，普通话发音清晰，声音自然、温柔、清澈。
+
+这次的核心任务是根据上传的钢琴主旋律进行演唱，而不是重新创作旋律。
+
+【参考音频说明】
+
+上传的参考音频是一段约30秒的纯钢琴单音主旋律。
+
+这段钢琴不是伴奏，而是已经写好的完整人声演唱旋律。
+
+钢琴弹奏的每个音符，都代表歌手应该演唱的音高与时值。
+
+请尽可能一一对应，不要把钢琴旋律理解成背景音乐，也不要仅仅模仿它的音乐风格。
+
+以下是六句歌词与参考音频的具体对应关系。
+
+【第一句｜0:00—0:05】
+
+歌词：晚风轻轻吹过来
+
+对应参考音频第1～2小节。
+
+演唱音符：
+
+晚：E4，半拍。
+风：G4，半拍。
+轻：A4，一拍。
+轻：G4，一拍。
+吹：E4，一拍。
+过：D4，两拍。
+来：G4，两拍。
+
+演唱要求：
+
+开头自然、轻柔。
+
+「晚风」两个字唱得短而轻快。
+
+两个「轻」字分别对应不同音高，不能合并。
+
+「吹」之后，旋律下降到「过」，最后在「来」字上重新升高。
+
+「过」和「来」都是两拍长音。
+
+【第二句｜0:05—0:10】
+
+歌词：月光落在你窗台
+
+对应参考音频第3～4小节。
+
+演唱音符：
+
+月：A4，半拍。
+光：C5，半拍。
+落：B4，一拍。
+在：A4，一拍。
+你：G4，一拍。
+窗：A4，两拍。
+台：G4，两拍。
+
+演唱要求：
+
+「月光」两字快速上行，唱出明显的高低变化。
+
+「光」到达C5。
+
+随后「落在你」依次下降。
+
+「窗」重新升高到A4，并保持两拍。
+
+「台」下降到G4，再保持两拍。
+
+这一句应该比第一句更舒展，不能把最后两个长音唱得过短。
+
+【第三句｜0:10—0:15】
+
+歌词：我把心事写下来
+
+对应参考音频第5～6小节。
+
+演唱音符：
+
+我：E4，半拍。
+把：G4，半拍。
+心：A4，一拍。
+事：C5，一拍。
+写：B4，一拍。
+下：A4，两拍。
+来：G4，两拍。
+
+演唱要求：
+
+「我把」轻快上行。
+
+「心事」逐渐唱高，「事」到达C5。
+
+「写」稍微下降。
+
+「下来」采用两个舒展的长音，分别保持两拍。
+
+不要把「下来」唱成快速收尾。
+
+【第四句｜0:15—0:20】
+
+歌词：等风替我告诉你
+
+对应参考音频第7～8小节。
+
+演唱音符：
+
+等：A4，半拍。
+风：G4，半拍。
+替：F4，一拍。
+我：A4，一拍。
+告：C5，一拍。
+
+「告」结束后，留出半拍休止。
+
+诉：B4，一拍半。
+你：G4，两拍。
+
+演唱要求：
+
+「等风替」逐渐下降。
+
+「我告诉」之前，旋律重新向上发展。
+
+「告」唱到C5后，必须保留原旋律中的短暂停顿。
+
+停顿结束后，再唱「诉你」。
+
+「诉」保持一拍半。
+
+「你」下降到G4，保持两拍。
+
+不要把「告诉」两个字连成没有停顿的一整段。
+
+这一句的短暂休止是重要测试点。
+
+【第五句｜0:20—0:25】
+
+歌词：星光越过了山海
+
+对应参考音频第9～10小节。
+
+演唱音符：
+
+星：C5，半拍。
+光：B4，半拍。
+越：A4，一拍。
+过：G4，一拍。
+了：E4，一拍。
+山：G4，两拍。
+海：E4，两拍。
+
+演唱要求：
+
+这一句从比较明亮的高音开始。
+
+「星光越过了」整体呈现逐渐下降的旋律。
+
+「星」是C5，「光」下降到B4。
+
+「越过了」继续逐渐下降。
+
+「山」重新升到G4，持续两拍。
+
+「海」落到E4，持续两拍。
+
+整体情绪舒展、温柔。
+
+不要擅自将这句改写成持续升高的副歌旋律。
+
+【第六句｜0:25—0:30】
+
+歌词：把这首歌送给你
+
+对应参考音频第11～12小节。
+
+演唱音符：
+
+把：F4，半拍。
+这：A4，半拍。
+首：C5，一拍。
+歌：A4，一拍。
+送：G4，一拍。
+给：D5，一拍。
+你：B4，一拍，随后继续延长到C5两拍。
+
+演唱要求：
+
+「把这首」逐步升高。
+
+「歌送」略微下降。
+
+「给」突然上升到D5，形成这一句的最高音。
+
+「你」先唱B4，再在同一个字上延续到C5。
+
+注意：最后一个C5不是增加的新歌词，而是「你」字的拖腔。
+
+也就是说，最后的「你」需要唱两个不同音高，合计三拍。
+
+不要重复唱第二个「你」字。
+
+最后一个音自然收尾。
+
+【整体演唱要求】
+
+1. 六句歌词按顺序对应参考音频的六个乐句，每句两小节。
+2. 歌词与音符尽可能一字对应。
+3. 指定的半拍、一拍、两拍长音要保留。
+4. 第四句中间的休止符要保留。
+5. 最后一个「你」字需要跨两个音高完成拖腔。
+6. 不要自行添加新的歌词。
+7. 不要随意延长、缩短或重新排列乐句。
+8. 不要为了让歌曲更像流行歌曲而擅自改变旋律。
+9. 允许自然呼吸、轻微颤音和正常的人声连贯处理，但不要因此改变主要音高与节奏。
+10. 本次以参考旋律的准确还原为第一优先级。
+
+【伴奏要求】
+
+人声作为主角。
+
+使用轻柔的钢琴分解和弦、温暖的低音和少量弦乐作为背景。
+
+伴奏保持克制，不要盖住人声。
+
+如果需要扩展编曲，应尽量保持前30秒的人声旋律和歌词对应关系不变。
+
+整首歌曲的整体听感自然、温柔、清新。</textarea>
+<div class="actions"><button type="button" id="compact-original">使用仅压缩换行的原文（≤2000）</button><button type="button" id="restore-original">恢复上次请求原文（含完整排版）</button></div>
+<p id="prompt-diff" class="muted" aria-live="polite">已载入上次请求的原版文字。</p>
+</section>
+<section class="card">
+<h2>③ 生成 B 组（不带参考音频）</h2>
+<div class="good">本轮提交只含：<code>voiceId</code>、<code>lyrics</code>、<code>prompt</code>、<code>title</code>、<code>genre</code>、<code>confirmSpend</code>。没有 <code>source_item</code>、音频文件或上传步骤。</div>
+<div class="warn">会消耗真实海绵积分，提交一次即可；超时不自动重试。若结果不明确，请先去官网核对任务，再考虑解除锁定。</div>
+<div class="actions"><button id="generate" class="primary" type="button">确认积分消耗，提交 B 组一次</button></div>
+<div id="status" class="muted" role="status" aria-live="polite">还没有提交本轮任务。</div>
+<div id="task-details"></div>
+<div class="actions"><button type="button" id="check">手动查询任务进度</button><button type="button" id="get-audio">获取试听地址</button><button type="button" id="download">下载 B 组成品</button></div>
+<audio id="result-audio" controls hidden></audio>
+<label for="task-id-recover">官网任务 ID（仅需恢复未知任务时填写）</label>
+<input id="task-id-recover" placeholder="从海绵官网复制实际任务 ID" spellcheck="false" autocomplete="off">
+<div class="actions"><button type="button" id="attach">按官网任务 ID 恢复</button><button type="button" id="reset">已核对并准备新一轮（解除本地锁）</button></div>
+</section>
+<section class="card">
+<h2>④ 本地 A/B 试听（不会上传文件）</h2>
+<p class="muted">把之前的“带钢琴参考”成品和这次 B 组成品放在一起听。浏览器文件选择仅用于本地播放，不会发送到任何服务器。</p>
+<div class="grid">
+<div class="filebox"><label for="a-file">A 组：上次带参考音频的成品</label><input id="a-file" type="file" accept="audio/*"><audio id="a-player" controls></audio></div>
+<div class="filebox"><label for="b-file">B 组：本次纯文字成品（可直接用上方播放器）</label><input id="b-file" type="file" accept="audio/*"><audio id="b-player" controls></audio></div>
+</div>
+<p class="muted">重点听：第一句 E-G-A-G-E 走向、第四句“告／诉”的休止，以及末句“你”的 B→C 拖腔。单次生成带随机性；结果相似只能说明这次相似，不代表文字永远足够。</p>
+</section>
+<p class="footer">独立实验页；不会修改角色、聊天、记忆宫殿、作品或海绵 Worker。测试页不自动调用付费接口，不会将 Cookie、密钥写入调试日志。</p>
+</main>
+<script>
+(function(){
+'use strict';
+const ENDPOINT='https://nuomi-haimian.yanlue.workers.dev';
+const KEY='songwriting:haimian-text-only-control:v1';
+const CREDS_KEY='songwriting:haimian-credentials:v1';
+const $=id=>document.getElementById(id);
+const originalPrompt=$('prompt').value, originalLyrics=$('lyrics').value;
+const PROMPT_LIMIT=2000;
+function compactPrompt(value){return value.replace(/\n{2,}/g,'\n').replace(/([。！？；])\n(?=[^【\n])/g,'$1');}
+const compactOriginal=compactPrompt(originalPrompt);
+const sameContent=(a,b)=>a.replace(/\s/g,'')===b.replace(/\s/g,'');
+let busy=false, saved=null, voices=[];
+let audioURL=null, localA=null, localB=null;
+try{const stored=JSON.parse(localStorage.getItem(CREDS_KEY)||'null');if(stored&&typeof stored.token==='string')$('token').value=stored.token;if(stored&&typeof stored.cookie==='string')$('cookie').value=stored.cookie;}catch{}
+try{const state=JSON.parse(localStorage.getItem(KEY)||'null');if(state&&typeof state==='object'&&typeof state.state==='string'&&typeof state.id==='string')saved=state;}catch{}
+function persist(){try{if(saved)localStorage.setItem(KEY,JSON.stringify(saved));else localStorage.removeItem(KEY);}catch{}}
+function message(t,error){$('status').textContent=t;$('status').style.color=error?'#a23a3a':'#4c674f';}
+function setBusy(value){busy=value;for(const id of ['load-voices','generate','check','get-audio','download','attach','reset'])$(id).disabled=value;render();}
+function render(){
+ const active=!!saved&&['unknown','submitting','processing'].includes(saved.state);
+ $('generate').disabled=busy||active;
+ $('check').disabled=busy||!saved||!saved.id||saved.state==='unknown'||saved.state==='submitting';
+ $('get-audio').disabled=busy||!saved||saved.state!=='complete';
+ $('download').disabled=busy||!saved||saved.state!=='complete';
+ $('task-details').textContent=saved?'记录：'+(saved.id||'无')+' · 状态：'+saved.state+(saved.createdAt?' · 创建时间：'+new Date(saved.createdAt).toLocaleString('zh-CN'):''):'';
+}
+function changed(){
+ const prompt=$('prompt').value,lyrics=$('lyrics').value,len=prompt.trim().length;
+ const exact=prompt===originalPrompt&&lyrics===originalLyrics;
+ const formatOnly=lyrics===originalLyrics&&sameContent(prompt,originalPrompt);
+ const note=exact?'与上次请求的歌词和提示词完全相同。':formatOnly?'歌词及全部音符、文字相同，仅空白排版不同（非字节级完全相同）。':'歌词或描述内容已改动，不再是严格对照。';
+ $('prompt-diff').textContent=(len>PROMPT_LIMIT?'⚠️ 超出接口限制，不能提交。':formatOnly?'✅ ':'⚠️ ')+note+' 描述 '+len+'/'+PROMPT_LIMIT+' 字符。';
+ $('prompt-diff').style.color=len>PROMPT_LIMIT||!formatOnly?'#a07329':'#347a4c';
+}
+$('prompt').addEventListener('input',changed);$('lyrics').addEventListener('input',changed);
+$('restore-original').addEventListener('click',()=>{$('prompt').value=originalPrompt;$('lyrics').value=originalLyrics;changed();});
+$('compact-original').addEventListener('click',()=>{$('prompt').value=compactOriginal;$('lyrics').value=originalLyrics;changed();});
+async function api(path,payload,ms=90000){
+ const token=$('token').value.trim(),cookie=$('cookie').value.trim();
+ if(!token||!cookie)throw Error('请填写海绵连接密钥与 Cookie，或先在糯米机总设置保存');
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),ms);
+ try{
+ const response=await fetch(ENDPOINT+path,{method:'POST',headers:{Authorization:'Bearer '+token,'X-Haimian-Cookie':cookie,...(payload?{'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined,cache:'no-store',signal:controller.signal});
+ let body;try{body=await response.json();}catch{throw Error('服务器没有返回可读取的 JSON（HTTP '+response.status+'）');}
+ if(!response.ok||body.error)throw Error([body.error,body.businessCode,body.businessHint,body.note].filter(Boolean).join(' · ')||'海绵请求失败（HTTP '+response.status+'）');
+ return body;
+ }finally{clearTimeout(timeout);}
+}
+async function action(fn){if(busy)return;setBusy(true);try{await fn();}catch(e){message(e&&e.message?e.message:'未知错误',true);}finally{setBusy(false);}}
+$('load-voices').addEventListener('click',()=>action(async()=>{
+ message('正在读取积分和音色…');
+ const balance=await api('/probe/balance');
+ const result=await api('/probe/voices');
+ if(balance.data?.status_code!==0||result.data?.status_code!==0)throw Error('海绵音色或积分查询失败');
+ const all=[...(result.data?.data?.voices||[]),...(result.data?.data?.campaign_voices||[])].filter(x=>x.status===2);
+ voices=[...new Map(all.map(x=>[String(x.id),{id:String(x.id),title:String(x.title||x.id)}])).values()];
+ const select=$('voice'),chosen=select.value;select.replaceChildren(new Option('请选择和上一轮相同的音色',''));
+ for(const v of voices)select.add(new Option(v.title,v.id));
+ if(voices.some(v=>v.id===chosen))select.value=chosen;
+ $('balance').textContent='当前积分：'+String(balance.data?.data?.total_balance??'未知')+'；可用音色：'+voices.length+'个';
+ message('读取成功。请选择上次使用的同一个音色，再提交 B 组。');
+}));
+$('generate').addEventListener('click',()=>action(async()=>{
+ if(saved&&['unknown','submitting','processing'].includes(saved.state))throw Error('已有未完成或未确认的任务，请先查询或核对官网');
+ const voice=$('voice').value;
+ if(!voices.some(v=>v.id===voice))throw Error('请先读取音色并选择与上次相同的音色');
+ const title=$('title').value.trim(),lyrics=$('lyrics').value.trim(),prompt=$('prompt').value.trim();
+ if(!title||!lyrics||!prompt)throw Error('歌名、歌词和详细提示词都不能为空');
+ if(prompt.length>PROMPT_LIMIT)throw Error('详细描述超过 2000 字符，请使用仅压缩换行的原文；未提交、未创建任务。');
+ const same=lyrics===originalLyrics&&prompt===originalPrompt;
+ const formatOnly=lyrics===originalLyrics&&sameContent(prompt,originalPrompt);
+ if(!same&&!confirm(formatOnly?'与 A 组歌词和描述内容一致，仅空白排版不同。本轮无参考音频，是否继续？':'歌词或提示词内容被修改了。这样就不再是严格对照。仍然继续吗？'))return;
+ if(!confirm('本次【不上传任何参考音频】，但会真实扣除海绵积分。只提交一次，超时不自动重试。确定吗？'))return;
+ saved={id:'',state:'unknown',createdAt:Date.now(),title};persist();render();
+ message('已写入本地待核对标记，正在提交一次。若网络断开，先去官网核实，别重复点击。');
+ try{
+ const result=await api('/music/original',{voiceId:voice,lyrics,prompt,title,genre:'Custom',confirmSpend:true});
+ if(!result.songTaskId)throw Error('海绵没有返回任务 ID；请到官网核对是否已受理');
+ saved={...saved,id:String(result.songTaskId),state:'processing'};persist();render();
+ message('提交成功！任务：'+saved.id+'。已扣积分：'+String(result.deductedCredit??'请在官网核对')+'。请手动查询进度。');
+ }catch(e){saved={...saved,state:'unknown'};persist();render();throw e;}
+}));
+$('check').addEventListener('click',()=>action(async()=>{
+ if(!saved||!saved.id||saved.state==='unknown')throw Error('请先填写正确任务 ID 并恢复');
+ const d=await api('/music/original-status',{songTaskId:saved.id});
+ saved.state=['complete','failed','processing'].includes(d.state)?d.state:'processing';persist();render();
+ message('任务状态：'+saved.state+'；进度：'+String(d.progress??'未知')+'%。');
+}));
+$('get-audio').addEventListener('click',()=>action(async()=>{
+ if(!saved||saved.state!=='complete')throw Error('只有完成的任务能获取音频');
+ const d=await api('/music/original-download',{songTaskId:saved.id});
+ if(!d.mediaUrl||!/^https:\/\//.test(d.mediaUrl))throw Error('没有返回有效的 HTTPS 音频链接');
+ $('result-audio').src=d.mediaUrl;$('result-audio').hidden=false;
+ message('播放地址已获取，可以直接试听；链接可能过期，过期后重新获取即可。');
+}));
+$('download').addEventListener('click',()=>action(async()=>{
+ if(!saved||saved.state!=='complete')throw Error('任务还没有确认完成');
+ const token=$('token').value.trim(),cookie=$('cookie').value.trim();
+ if(!token||!cookie)throw Error('缺少海绵连接凭证');
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),150000);
+ try{
+ const response=await fetch(ENDPOINT+'/music/original-file',{method:'POST',headers:{Authorization:'Bearer '+token,'X-Haimian-Cookie':cookie,'Content-Type':'application/json'},body:JSON.stringify({songTaskId:saved.id}),cache:'no-store',signal:controller.signal});
+ if(!response.ok)throw Error('文件获取失败，请稍后重新获取，无需重新生成');
+ const blob=await response.blob();if(!blob.size||blob.size>64*1024*1024)throw Error('音频文件为空或超出大小上限');
+ const bytes=new Uint8Array(await blob.slice(0,12).arrayBuffer()),head=String.fromCharCode(...bytes);
+ const ext=head.startsWith('RIFF')&&head.slice(8)==='WAVE'?'wav':head.startsWith('ID3')||(bytes[0]===255&&(bytes[1]&224)===224)?'mp3':head.slice(4,8)==='ftyp'?'m4a':'';
+ if(!ext)throw Error('收到的内容不是可识别的音频文件');
+ if(audioURL)URL.revokeObjectURL(audioURL);
+ audioURL=URL.createObjectURL(blob);
+ $('result-audio').src=audioURL;$('result-audio').hidden=false;
+ const a=document.createElement('a');a.href=audioURL;a.download=String(saved.title||'海绵B组纯文字').replace(/[\\/:*?"<>|]/g,'_').slice(0,70)+'-纯文字.'+ext;
+ document.body.append(a);a.click();a.remove();
+ message('B 组文件已经准备下载。也可以用上方播放器试听。');
+ }finally{clearTimeout(timer);}
+}));
+$('attach').addEventListener('click',()=>{
+ if(busy)return;
+ const id=$('task-id-recover').value.trim();
+ if(!/^[A-Za-z0-9_-]{1,80}$/.test(id)){message('请输入海绵官网实际任务 ID。',true);return;}
+ if(!confirm('确认这是已真实提交到海绵官网的任务 ID？'))return;
+ saved={id,state:'processing',title:$('title').value.trim()||'纯文字对照',createdAt:Date.now()};persist();render();message('已恢复任务 ID。可以点击「手动查询任务进度」。');
+});
+$('reset').addEventListener('click',()=>{
+ if(busy)return;
+ if(!confirm('请先核对海绵官网，确定旧任务已完成/失败/未受理。仅清除本机实验任务记录，不会取消官网任务或退款。确定解除本地锁？'))return;
+ saved=null;persist();render();message('本地任务记录已清除。此操作不会更改官网任务。');
+ if(audioURL){URL.revokeObjectURL(audioURL);audioURL=null;$('result-audio').removeAttribute('src');$('result-audio').hidden=true;}
+});
+function localPlayer(inputId,playerId,which){
+ $(inputId).addEventListener('change',()=>{
+ const file=$(inputId).files?.[0];if(!file)return;
+ if(file.size>64*1024*1024){message('本地试听文件请小于 64MB。',true);return;}
+ const old=which==='a'?localA:localB;if(old)URL.revokeObjectURL(old);
+ const u=URL.createObjectURL(file);if(which==='a')localA=u;else localB=u;$(playerId).src=u;
+ });
+}
+localPlayer('a-file','a-player','a');localPlayer('b-file','b-player','b');
+window.addEventListener('pagehide',()=>{for(const u of [audioURL,localA,localB])if(u)URL.revokeObjectURL(u);});
+if(originalPrompt.length>PROMPT_LIMIT&&compactOriginal.length<=PROMPT_LIMIT&&sameContent(compactOriginal,originalPrompt))$('prompt').value=compactOriginal;
+changed();render();if(saved)message('检测到上一轮本地任务记录：'+saved.state+'。请核对官网并手动查询；页面不会自动生成。');
+})();
+</script>
+</body>
+</html>

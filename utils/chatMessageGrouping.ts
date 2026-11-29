@@ -3,9 +3,17 @@ import { getCalendarDayDifference, getLocalDateKey } from './localDate';
 
 export const CHAT_TIME_SEGMENT_GAP_MS = 5 * 60 * 1000;
 
-/** 消息气泡上的收发时间使用绝对时间差，和角色时区无关。 */
-export function startsNewMessageGroup(previous: Pick<Message, 'role' | 'timestamp'> | null, current: Pick<Message, 'role' | 'timestamp'>): boolean {
-    return !previous || previous.role !== current.role || Math.abs(current.timestamp - previous.timestamp) >= CHAT_TIME_SEGMENT_GAP_MS;
+type GroupMessage = Pick<Message, 'role' | 'timestamp'> & Partial<Pick<Message, 'type' | 'metadata'>>;
+
+function isStandaloneMessage(message: GroupMessage): boolean {
+    return !!message.metadata?.chatRecall || !!message.metadata?.characterArrival ||
+        !!message.type?.endsWith('_card') ||
+        ['transfer', 'chat_forward', 'collaboration_file', 'interaction'].includes(message.type ?? '');
+}
+
+/** Cards and recalls must not hide the preceding bubble's footer by joining its group. */
+export function startsNewMessageGroup(previous: GroupMessage | null, current: GroupMessage): boolean {
+    return !previous || isStandaloneMessage(previous) || isStandaloneMessage(current) || previous.role !== current.role || Math.abs(current.timestamp - previous.timestamp) >= CHAT_TIME_SEGMENT_GAP_MS;
 }
 
 /**

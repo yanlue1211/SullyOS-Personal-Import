@@ -125,3 +125,9 @@ HTML 卡片仍在独立 iframe 沙盒中；白框控制其外壳和排版，不�
 - `.sully-chat-root` 只包裹聊天主舞台，不向装扮编辑、角色设置、全屏转发或 520 信件等弹层继承白框文字色。面向家园小手机的展开弹层优先 Portal 到 `.home-phone-screen`，其他场景使用 `document.body`；保留手机内的定位约束。
 - 浅底弹窗与输入框须显式声明深色文字、placeholder；深底日期和下拉框明确使用深色原生控件配色。白框 CSS 要排除二维码白底、角标点、色板点、进度条和七夕/520 专属卡，不得覆盖原有自定义 CSS。
 - 本次主题专测：`utils/__tests__/themeContrastInheritance.test.ts`；正式 `pnpm run build` 会重新生成 `chatPreview.generated.css` 和 `chatRuntime.generated.css`。`art/acid-orbit/preview.bundle.js` 为独立静态样例预览脚本，需执行 `node art/acid-orbit/build-preview.mjs` 重新打包后才代表新样式，不能用旧静态预览验证用户正式网页外观。
+
+### 消息底部占位（个人修复，2026-11-30）
+
+`.sully-chat-message-layout` 包住通用消息，保留原 `.sully-chat-message` / `.sully-chat-message-content` / `.sully-chat-message-meta` 钩子。时间与心声保持原定位；外壳通过 `--sully-chat-meta-clearance` 按 footer 实际高度预留空间，避免美化放大心声后被下一张卡片覆盖。静态预览先用24px占位，交互挂载后随尺寸重测。卡片与撤回独立成组，避免隐藏相邻普通对话的心声。不用 z-index 把心声强压在卡片上，也不改写用户 CSS。
+
+回归：`utils/chatMessageLayout.test.tsx`、`utils/chatMessageGrouping.test.ts` 与 `scripts/test-chat-message-spacing.cjs`。浏览器测试只复现用户三款气泡的布局参数，外部图片不写入仓库，不代表对任意自定义绝对定位/负边距 CSS 的兼容承诺。
