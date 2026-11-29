@@ -75,5 +75,12 @@ jobs:
           utils/amsgLlmCredentials.test.ts
           utils/amsgInstantChat.test.ts
           utils/activeMsgClient.test.ts
+      - name: Verify retired art has no runtime path references
+        run: |
+          set +e
+          git grep -n -I -E 'output/(cardigan-controller|sailor-girl|sailor-school)/|house_(blue|club|large|office|red)\.png' -- apps components context features hooks utils public worker experiments index.html chibi-wardrobe.html vite.config.ts scripts/home-resource-packs.mjs ':!*.test.ts' ':!*.test.tsx' ':!*.test.js'
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then exit 1; fi
       - name: Build production assets
         run: pnpm run build
