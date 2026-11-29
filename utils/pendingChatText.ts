@@ -9,3 +9,8 @@ export function appendPendingChatText(messages: Message[], pending: PendingChatT
     const visible = pending.filter(item => item.message.charId === charId && (item.savedId === undefined || !savedIds.has(item.savedId)));
     return visible.length ? [...messages, ...visible.map(item => item.message)] : messages;
 }
+
+/** Stable visual identity only: use persisted IDs for all business actions. */
+export function chatTextRenderId(id: number, identity: ReadonlyMap<number, number>): number {
+    return identity.get(id) ?? id;
+}

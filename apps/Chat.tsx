@@ -26,7 +26,8 @@ import { mountReplyDisplay, publishReplyDisplay, stopReplyRuns } from '../utils/
 import { stopInstantChat } from '../utils/amsgInstantChat';
 import {resolvePsycheAppearance} from '../utils/psycheAppearance';
 import { computeTimeSegmentStarts, startsNewMessageGroup, startsNewTimeSegment } from '../utils/chatMessageGrouping';
-import { appendPendingChatText, type PendingChatText } from '../utils/pendingChatText';
+import { appendPendingChatText, chatTextRenderId, type PendingChatText } from '../utils/pendingChatText';
+import ChatAvatarImage from '../components/chat/ChatAvatarImage';
 import EmojiExportDialog from '../components/chat/EmojiExportDialog';
 import BlobRefStyle from '../components/chat/BlobRefStyle';
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallback } from 'react';
@@ -212,6 +213,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const pendingTextRef = useRef<PendingChatText[]>([]);
     const [pendingText, setPendingText] = useState<PendingChatText[]>([]);
     const pendingTextId = useRef(-1000000);
+    // Keep the already painted React key when the committed DB ID arrives.
+    const previewIdentityRef = useRef(new Map<number, number>());
     const manualAfterSend = useRef<string | null>(null);
     const changePendingText = (change: (previous: PendingChatText[]) => PendingChatText[]) => {
         pendingTextRef.current = change(pendingTextRef.current);
@@ -395,6 +398,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     const savedChar = characters.find(c => c.id === activeCharacterId) || characters[0];
     const char = useMemo(() => liveTrial && savedChar ? { ...savedChar, ...liveTrial.patch } : savedChar, [liveTrial, savedChar]);
+    // Resolve each side once per chat, not once per freshly mounted avatar.
+    const resolvedCharAvatar = useBlobRefUrl(char?.avatar) || '';
+    const resolvedUserAvatar = useBlobRefUrl((char && userProfile.perCharAvatars?.[char.id]) || userProfile.avatar) || '';
     const memoryRepairRound = useMemo(() => {
         let assistantIndex = -1;
         for (let i = messages.length - 1; i >= 0; i--) {
@@ -1403,13 +1409,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     useLayoutEffect(() => {
         if (!scrollRef.current || selectionMode) return;
         const pendingLast = pendingText.filter(item => item.message.charId === activeCharacterId && !messages.some(message => message.id === item.savedId)).at(-1);
-        const currentLastId = pendingLast?.message.id ?? (messages.length > 0 ? messages[messages.length - 1].id : null);
+        const actualLastId = pendingLast?.message.id ?? (messages.length > 0 ? messages[messages.length - 1].id : null);
+        const currentLastId = actualLastId === null ? null : chatTextRenderId(actualLastId, previewIdentityRef.current);
         // Only auto-scroll when a new message is appended (ID changes),
         // not when loading older history or updating existing messages in-place.
         // windowed 模式下用户在翻旧消息，不要被新消息打断滚走。
         if (currentLastId !== lastMsgIdRef.current) {
             if (windowedFocusMsgId === null) {
-                pendingMediaAutoScrollIdRef.current = currentLastId;
+                pendingMediaAutoScrollIdRef.current = actualLastId;
                 scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
             } else {
                 pendingMediaAutoScrollIdRef.current = null;
@@ -1648,6 +1655,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return false;
         }
         if (previewId !== null) {
+            // Establish visual identity before a refresh can expose the real ID.
+            previewIdentityRef.current.set(savedUserMsgId, previewId);
             changePendingText(previous => previous.map(item => item.message.id === previewId ? { ...item, savedId: savedUserMsgId } : item));
         }
         finishDateOnOnlineUserSend(char);
@@ -3833,12 +3842,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (animSeenMaxIdRef.current === null) { animSeenMaxIdRef.current = maxId; return; }
         const baseline = animSeenMaxIdRef.current;
         const fresh = displayMessages
-            .filter(m => typeof m.id === 'number' && m.id > baseline && !streamPreviewHandoverIdsRef.current.has(m.id))
+            .filter(m => typeof m.id === 'number' && m.id > baseline && !streamPreviewHandoverIdsRef.current.has(m.id) && !previewIdentityRef.current.has(m.id))
             .map(m => m.id);
         if (fresh.length > 0) {
             setAnimatingIds(prev => { const next = new Set(prev); fresh.forEach(id => next.add(id)); return next; });
-            animSeenMaxIdRef.current = maxId;
         }
+        if (maxId > baseline) animSeenMaxIdRef.current = maxId;
     }, [displayMessages]);
 
     // 稳定的思维链配置对象：只在角色/样式变化时重建，避免每次渲染新建对象击穿 MessageItem.memo。
@@ -4153,7 +4162,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     const nextMessage = i < renderedMessages.length - 1 ? renderedMessages[i + 1] : null;
                     const breaksWithPrevious = startsNewMessageGroup(prevMessage, m);
                     const breaksWithNext = !nextMessage || startsNewMessageGroup(m, nextMessage);
-                    const suppressEntranceAnimation = streamPreviewHandoverIdsRef.current.has(m.id);
+                    const renderId = chatTextRenderId(m.id, previewIdentityRef.current);
+                    const suppressEntranceAnimation = renderId < 0 || streamPreviewHandoverIdsRef.current.has(m.id);
                     // 这一轮在云端跑过哪些工具（即时对话才有，worker 挂在最后一条推送上）。
                     // 一条推送拆出的每条气泡都继承了同一份（metadata 是整份往下铺的，见
                     // activeMsgRuntime 的 mcdInheritMeta），所以只在这条推送的最后一条底下画，
@@ -4166,7 +4176,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         && !(pushMessageId && (nextMessage?.metadata as any)?.activeMsg2?.messageId === pushMessageId);
                     return (
                         <div
-                            key={m.id || i}
+                            key={renderId || i}
                             id={`chat-msg-${m.id}`}
                             className={[
                                 flashMsgId === m.id ? 'ring-2 ring-yellow-300 bg-yellow-50/40 rounded-2xl mx-2' : '',
@@ -4201,9 +4211,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             isFirstInGroup={breaksWithPrevious}
                             isLastInGroup={breaksWithNext}
                             activeTheme={activeTheme}
-                            charAvatar={char.avatar}
+                            charAvatar={resolvedCharAvatar}
                             charName={char.name}
-                            userAvatar={userProfile.perCharAvatars?.[char.id] || userProfile.avatar}
+                            userAvatar={resolvedUserAvatar}
                             isLatestMessage={!nextMessage}
                             onMediaLoad={handleMessageMediaLoad}
                             moduleAlign={mergedFineTune.chatModuleAlign || 'center'}
@@ -4302,9 +4312,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                                     isFirstInGroup={i === 0}
                                     isLastInGroup={i === streamingBubbles.length - 1}
                                     activeTheme={activeTheme}
-                                    charAvatar={char.avatar}
+                                    charAvatar={resolvedCharAvatar}
                                     charName={char.name}
-                                    userAvatar={userProfile.perCharAvatars?.[char.id] || userProfile.avatar}
+                                    userAvatar={resolvedUserAvatar}
                                     onLongPress={() => {}}
                                     onReply={() => {}}
                                     selectionMode={false}
@@ -4327,7 +4337,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 {/* instantChatPending：这一轮在云端跑，本机可以关页面，指示灯靠落盘记录活着。 */}
                 {(isTyping || instantChatPending || recallStatus || searchStatus || arrivalToolStatus || diaryStatus || isProactiveComposing) && !selectionMode && (
                     <div className="flex items-end gap-3 px-3 mb-6 animate-fade-in">
-                        <TokenImg value={char.avatar} className={chatPendingAvatarClass} />
+                        <ChatAvatarImage value={resolvedCharAvatar} className={chatPendingAvatarClass} />
                         <div className="bg-white px-4 py-3 rounded-2xl shadow-sm">
                             {inboxStatus ? (
                                 <div role="status" className="flex items-center gap-2 text-xs text-slate-500 font-medium">

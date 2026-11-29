@@ -6,6 +6,7 @@ on:
       - 'components/chat/**'
       - 'utils/chatMessageGrouping*'
       - 'utils/pendingChatText*'
+      - 'utils/chatSendAvatarHandoff.test.tsx'
       - 'apps/Chat.tsx'
       - 'test/fixtures/chat-message-spacing*'
       - 'scripts/test-chat-message-spacing.cjs'
@@ -25,7 +26,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/chatMessageLayout.test.tsx utils/chatMessageGrouping.test.ts utils/messageItemModuleLayout.test.ts utils/messageRecallRendering.test.tsx utils/pendingChatText.test.ts
+      - run: pnpm vitest run utils/chatMessageLayout.test.tsx utils/chatMessageGrouping.test.ts utils/messageItemModuleLayout.test.ts utils/messageRecallRendering.test.tsx utils/pendingChatText.test.ts utils/chatSendAvatarHandoff.test.tsx utils/blobRefHook.contract.test.ts
       - name: Prepare isolated browser dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/chat-layout-browser"
