@@ -10,3 +10,11 @@ third-party notices retained inside the script. This local copy preserves
 SullyOS's runtime-generated classes and user-provided decorations while making
 the app shell independent of the CDN. It still compiles styles in the browser;
 this is not a migration to build-time Tailwind CSS.
+
+## Screenshot renderer
+
+`html2canvas-1.4.1.min.js` is the unchanged MIT distribution from html2canvas 1.4.1,
+mirrored from upstream SullyOS commit 1a5525e0. See the adjacent LICENSE file.
+The standalone character creator loads it relatively from `../vendor/`; React
+export screens lazy-import the same pinned package. KaTeX 0.16.11 and its fonts
+are bundled as optional StudyApp chunks, rather than runtime CDN requests.

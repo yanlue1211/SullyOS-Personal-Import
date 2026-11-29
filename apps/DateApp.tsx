@@ -1,3 +1,4 @@
+import { dateSessionOverrides, resolveDateSessionCharacter, dateSessionDefaultPatch } from '../utils/dateSessionOverrides';
 import { extractDateActionChoices } from '../utils/dateActionChoices';
 import { isOracleControl, saveOracleControl } from '../features/experience/oracle';
 import { armDateLeaveReminder, disarmDateLeaveReminder, startLocalDateLeaveTimer, isDateLeaveCloudReady } from '../utils/dateLeaveReminder';
@@ -106,7 +107,7 @@ const DateApp: React.FC = () => {
                 const saved = suspendedSnapshotRef.current;
                 const sameSnapshot = saved?.charId === charId && saved.encounterId === encounterId;
                 setResumed(sameSnapshot ? saved : null);
-                setSessionOverrides(sameSnapshot ? saved.sessionOverrides || {} : {});
+                setSessionOverrides(dateSessionOverrides(sameSnapshot ? saved.sessionOverrides : undefined));
                 if (sameSnapshot) takeSuspendedDate();
                 setActiveCharacterId(charId);
                 encounterIdRef.current = encounterId;
@@ -122,7 +123,7 @@ const DateApp: React.FC = () => {
                 const saved = suspendedSnapshotRef.current;
                 if (saved && getAmsgActiveDateEncounterId(saved.charId) === saved.encounterId) {
                     setResumed(saved);
-                    setSessionOverrides(saved.sessionOverrides || {});
+                    setSessionOverrides(dateSessionOverrides(saved.sessionOverrides));
                     setActiveCharacterId(saved.charId);
                     encounterIdRef.current = saved.encounterId;
                     setCameFromChat(saved.cameFromChat);
@@ -212,13 +213,13 @@ const DateApp: React.FC = () => {
     const [editTargetMsg, setEditTargetMsg] = useState<Message | null>(null);
     const [editContent, setEditContent] = useState('');
 
-    const [sessionOverrides, setSessionOverrides] = useState<Partial<CharacterProfile>>(resumed?.sessionOverrides || {});
+    const [sessionOverrides, setSessionOverrides] = useState<Partial<CharacterProfile>>(dateSessionOverrides(resumed?.sessionOverrides));
     const baseChar = characters.find(c => c.id === activeCharacterId);
-    const char = useMemo(() => baseChar ? { ...baseChar, ...sessionOverrides } : undefined, [baseChar, sessionOverrides]);
-    const patchSession = (patch: Partial<CharacterProfile>) => setSessionOverrides(previous => ({...previous, ...patch}));
+    const char = useMemo(() => baseChar ? resolveDateSessionCharacter(baseChar, sessionOverrides) : undefined, [baseChar, sessionOverrides]);
+    const patchSession = (patch: Partial<CharacterProfile>) => setSessionOverrides(previous => dateSessionOverrides({...previous, ...patch}));
     const saveSessionDefault = () => {
         if (!baseChar) return;
-        updateCharacter(baseChar.id, sessionOverrides);
+        updateCharacter(baseChar.id, dateSessionDefaultPatch(baseChar, sessionOverrides));
         addToast('已保存为角色默认', 'success');
     };
     const historyGroups = useMemo(

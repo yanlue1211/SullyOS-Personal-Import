@@ -1061,6 +1061,18 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
 
   const pack = (char: any) => buildFirePack(char, user, [], undefined, { all: [], categories: [] });
 
+  it('长期补充保存后进入下一份云端来访指南，清空后不会残留旧补充', async () => {
+    const char = baseChar({ activeMsg2Config: { enabled: true }, dateStyleConfig: { extra: '长期补充旧稿', minReplyChars: 999 } });
+    expect((await pack(char)).arrivalOpeningGuide).toContain('长期补充旧稿');
+    const next = await pack({ ...char, dateStyleConfig: { ...char.dateStyleConfig, extra: '长期补充新稿' } });
+    expect(next.arrivalOpeningGuide).toContain('长期补充新稿');
+    expect(next.arrivalOpeningGuide).not.toContain('长期补充旧稿');
+    expect(next.arrivalOpeningGuide).not.toContain('999');
+    const cleared = await pack({ ...char, dateStyleConfig: { ...char.dateStyleConfig, extra: '' } });
+    expect(cleared.arrivalOpeningGuide).not.toContain('长期补充旧稿');
+    expect(cleared.arrivalOpeningGuide).toContain('120–220');
+  });
+
   it('定时情绪评估只为明确配置独立评估 API 的角色打包', async () => {
     const settings = { enabled: true };
     const char = baseChar({ emotionIndependent: true, emotionConfig: settings });

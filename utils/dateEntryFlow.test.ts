@@ -243,3 +243,21 @@ it('本场设置即时生效，显式保存才改角色默认，暂离保留覆�
     await act(async () => root.render(null));
     expect(mocks.suspend).toHaveBeenCalledWith(expect.objectContaining({ sessionOverrides: patch }));
 });
+
+it('本场设置读取最新长期补充，另存默认不复活旧补充', async () => {
+    const original = mocks.characters[0];
+    (mocks.characters as any[])[0] = {...original,dateStyleConfig:{extra:'角色最新长期补充',pov:'first-you'}};
+    try {
+        await act(async()=>root.render(React.createElement(DateApp)));
+        await clickText('测试角色');await selectAndConfirm('直接见面');
+        await act(async()=>mocks.session.onSessionChange({dateStyleConfig:{extra:'旧暂离残留',tone:'daily_warm'}}));
+        expect(mocks.session.char.dateStyleConfig).toEqual({extra:'角色最新长期补充',pov:'first-you',tone:'daily_warm'});
+        (mocks.characters as any[])[0] = {...mocks.characters[0],dateStyleConfig:{extra:'刚自动保存的新补充',pov:'first-you'}};
+        await act(async()=>root.render(React.createElement(DateApp)));
+        expect(mocks.session.char.dateStyleConfig.extra).toBe('刚自动保存的新补充');
+        await act(async()=>mocks.session.onSaveDefault());
+        expect(mocks.updateCharacter).toHaveBeenLastCalledWith('c',{dateStyleConfig:{extra:'刚自动保存的新补充',pov:'first-you',tone:'daily_warm'}});
+        await act(async()=>root.render(null));
+        expect(mocks.suspend.mock.calls.at(-1)?.[0].sessionOverrides.dateStyleConfig).toEqual({tone:'daily_warm'});
+    } finally { (mocks.characters as any[])[0] = original; }
+});
