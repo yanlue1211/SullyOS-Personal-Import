@@ -150,3 +150,8 @@ describe('findNewStreamPreviewHandoverIds', () => {
         )).toEqual([12]);
     });
 });
+
+it('keeps completed and still-streaming standalone scheduling calls out of preview', () => {
+    expect(computeStreamPreviewBubbles('晚安\nschedule_active_message({"send_at"')).toEqual(['晚安']);
+    expect(computeStreamPreviewBubbles('晚安\nschedule_active_message({"send_at":"later"})')).toEqual(['晚安']);
+});

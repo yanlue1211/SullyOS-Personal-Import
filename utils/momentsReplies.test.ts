@@ -36,6 +36,8 @@ it('does not require an opening name or nickname on every natural reply',()=>{
    call:{id:'demo'},participant:participantDefaults(),canPost:false,
    posts:[],history:[],events:[],browseOpportunity:true,review:{},
  } as any);
+ expect(prompt).toContain('每条评论和回复通常5～15字');
+ expect(prompt).toContain('尽量不超过20字');
  expect(prompt).toContain('无需在每次回复开头叫对方名字');
  expect(prompt).toContain('回复对象由replyTo和recipientId确定');
  expect(prompt).not.toContain('正文开头称呼必须与直接对话对象一致');

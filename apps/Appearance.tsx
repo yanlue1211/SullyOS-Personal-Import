@@ -1,4 +1,5 @@
 
+import { getReducedBlurPreference, setReducedBlurPreference, useReducedBlur } from '../utils/blurPolicy';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useOS, DEFAULT_WALLPAPER, DEFAULT_PAPER_APPEARANCE, NOSTALGIA_APPEARANCE } from '../context/OSContext';
 import { AppID, OSTheme, DesktopDecoration, AppearancePreset, Toast } from '../types';
@@ -491,6 +492,8 @@ const Appearance: React.FC = () => {
   const { theme, updateTheme, closeApp, openApp, setCustomIcon, customIcons, addToast, appearancePresets, saveAppearancePreset, applyAppearancePreset, deleteAppearancePreset, renameAppearancePreset, exportAppearancePreset, importAppearancePreset, characters, activeCharacterId, updateCharacter } = useOS();
   const [activeTab, setActiveTab] = useState<'theme' | 'icons' | 'presets' | 'sharing'>(() => (hasBeautyReceiveRequest()||hasBeautyLibraryRequest()) ? 'sharing' : 'theme');
   useAppShortcut(ShortcutAppID.Appearance, intent => setActiveTab((intent.entryId || 'theme') as typeof activeTab));
+  const [reducedBlurOn, setReducedBlurOn] = useState(getReducedBlurPreference);
+  const reducedBlurAuto = useReducedBlur() && !reducedBlurOn;
   const [shareBusy, setShareBusy] = useState(false);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
   const [wallpaperUrl, setWallpaperUrl] = useState('');
@@ -933,6 +936,22 @@ const Appearance: React.FC = () => {
                                 </div>
                             );
                         })}
+                        <div className="flex items-center gap-3 py-3">
+                            <div className="min-w-0 flex-1">
+                                <div className="text-xs font-bold text-slate-700">减弱模糊</div>
+                                <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
+                                    {reducedBlurAuto ? '当前设备已自动减弱背景模糊。' : '减少毛玻璃效果，滚动更轻快。'}
+                                </p>
+                            </div>
+                            <button type="button" role="switch" aria-label="减弱模糊" aria-checked={reducedBlurOn}
+                                onClick={() => {
+                                    setReducedBlurPreference(!reducedBlurOn);
+                                    setReducedBlurOn(getReducedBlurPreference());
+                                }}
+                                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${reducedBlurOn ? 'bg-primary' : 'bg-slate-300'}`}>
+                                <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${reducedBlurOn ? 'translate-x-5' : 'translate-x-0'}`} />
+                            </button>
+                        </div>
                     </div>
                 </section>
 

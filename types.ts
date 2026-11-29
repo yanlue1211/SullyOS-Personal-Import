@@ -802,13 +802,18 @@ export interface CompanionAvatarConfig {
 // 见面模式文风配置。由「场景布置」面板调整，datePrompts 构建 VN 提示词时读取，
 // 改动即时生效于后续生成（system prompt 每次请求重建）。
 export interface DateStyleConfig {
+  tone?: 'character' | 'daily_warm' | 'push_pull' | 'direct_affection';
+  sceneSeed?: string;
+  actionChoicesEnabled?: boolean;
   /** 写作风格预设 id，见 datePrompts.DATE_STYLE_PRESETS；缺省 = cinematic（电影感） */
   style?: string;
+  /** 见面普通回复正文最少字数，缺省不设；开场独立。 */
+  minReplyChars?: number;
   /** 叙事人称：third-name=「B看着A」 third-you=「B看着你」 first-you=「我看着你」；缺省 = 不注入人称指令 */
   pov?: 'third-name' | 'third-you' | 'first-you';
   /** 细节深挖引导：教模型从任意输入里挖素材 + 每轮轮换聚焦线索，对冲"没话找话"式的模型八股；缺省 = 开启 */
   digDeeper?: boolean;
-  /** 自定义补充文风要求，原样追加进风格块 */
+  /** 当前角色所有见面共用的补充要求，原样追加进风格块。 */
   extra?: string;
 }
 
@@ -2383,6 +2388,7 @@ export interface DateState {
 
 /** 见面对话中途走开时挂起的见面，只存在内存里（见 docs/personal/date-context-suspension-20261111.md）。 */
 export interface SuspendedDate {
+    sessionOverrides?: Partial<CharacterProfile>;
     charId: string;
     charName: string;
     encounterId: string;

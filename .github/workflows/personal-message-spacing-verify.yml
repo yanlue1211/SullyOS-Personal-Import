@@ -1,0 +1,41 @@
+name: Personal message spacing
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'components/chat/**'
+      - 'utils/chatMessageGrouping*'
+      - 'test/fixtures/chat-message-spacing*'
+      - 'scripts/test-chat-message-spacing.cjs'
+      - '.github/workflows/personal-message-spacing-verify.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/chatMessageLayout.test.tsx utils/chatMessageGrouping.test.ts utils/messageItemModuleLayout.test.ts utils/messageRecallRendering.test.tsx
+      - name: Prepare isolated browser dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/chat-layout-browser"
+          pnpm --dir "$RUNNER_TEMP/chat-layout-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/chat-layout-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify mobile layout and heart interaction
+        run: |
+          pnpm dev --host 127.0.0.1 --port 5183 > /tmp/chat-layout-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/chat-message-spacing.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/chat-layout-browser/node_modules" node scripts/test-chat-message-spacing.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chat-message-spacing
+          path: output/chat-message-spacing

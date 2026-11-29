@@ -8,6 +8,7 @@
  */
 import type { APIConfig } from '../../types';
 import { DB } from '../db';
+import { readSharedMomentsKanataApi } from '../momentsKanataApi';
 
 export interface VRApiCall {
     ts: number;
@@ -56,6 +57,11 @@ async function migrateOnce(): Promise<void> {
 
 /** 彼方独立 API；null = 由调用方按角色回复 / 系统任务规则选择。 */
 export async function getVRApi(): Promise<APIConfig | null> {
+    const shared = await readSharedMomentsKanataApi();
+    return shared ? shared.config : getIndependentVRApi();
+}
+
+export async function getIndependentVRApi(): Promise<APIConfig | null> {
     await migrateOnce();
     return (await DB.getVRApiConfig()) as APIConfig | null;
 }

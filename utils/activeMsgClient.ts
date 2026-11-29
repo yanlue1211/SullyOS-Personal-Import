@@ -498,6 +498,8 @@ const resolveInitFailKind = (status: number): AmsgFailKind => {
 let lastKnownWorkerUrl = '';
 
 const normalizeActiveMsgApiError = (error: unknown, phase: string, workerUrl?: string | null) => {
+  // Preserve the inner layer's already-classified message and failure kind.
+  if (error instanceof Error && typeof (error as unknown as Record<string, unknown>)[FAIL_KIND_PROP] === 'string') return error;
   const described = describeAmsgFetchFailure(error, phase, workerUrl || lastKnownWorkerUrl);
   // 原生 DOMException（如网络 AbortError）可能把 message 做成只读 getter。
   // 直接覆写会再抛一条 TypeError，反而遮住原始网络/超时故障，连体检也无法显示原因。
@@ -1043,6 +1045,8 @@ export const buildFirePack = async (
     // 版本号只有 amsgFirePack 那一份说了算：写死数字的话，升版时 worker 侧的 parseFirePack
     // 已经在按新号校验，而这里还发着旧号，表现是每条任务到点都硬失败。
     v: FIRE_PACK_VERSION,
+    arrivalTimeAware: char.dateTimeAwarenessEnabled !== false,
+    ...(!templateStub && isAmsg2EnabledForChar(char) ? { arrivalOpeningGuide: (await import('./datePrompts')).buildCloudArrivalOpeningGuide(char, userProfile) } : {}),
     ...(recallRevision ? { recallRevision } : {}),
     template,
     thinkingChainEnabled: outputStyle.thinkingActive,
@@ -4238,14 +4242,15 @@ export const ActiveMsgClient = {
     const credRow = buildCharChatCredRow(params.char, params.config, params.apiConfig)!;
     const emotionRow = !isEmotionEvalSkipped() ? buildScheduledEmotionCredRow(params.char) : null;
     // 引用任务不能写内联凭据；先确保主 API 行存在，再改 chat 引用。其它 purpose 原样保留。
-    if (aiTaskUuids.some((uuid) => remoteByUuid.get(uuid)?.credRefs?.chat)) {
+    const migrateLegacyRefs = await isLlmCredentialsReady();
+    if (migrateLegacyRefs || aiTaskUuids.some((uuid) => remoteByUuid.get(uuid)?.credRefs?.chat)) {
       await this.putLlmCredentials(emotionRow ? [credRow, emotionRow] : [credRow]);
     }
     let updated = 0;
     let failed = 0;
     for (const uuid of aiTaskUuids) {
       const refs = remoteByUuid.get(uuid)?.credRefs;
-      const updates = refs?.chat
+      const updates = refs?.chat || migrateLegacyRefs
         ? { credRefs: { ...refs, chat: credRow.credId, ...(emotionRow ? { emotion: emotionRow.credId } : {}) }, temperature: inlineUpdates.temperature, maxTokens: inlineUpdates.maxTokens, llmExtraBody: inlineUpdates.llmExtraBody }
         : inlineUpdates;
       const result = await this.updatePendingTasksRemote([uuid], updates);

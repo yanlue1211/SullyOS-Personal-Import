@@ -1,5 +1,6 @@
 import { beforeEach, it, expect, vi } from "vitest";
 import { DB, openDB } from "./db";
+import { writeSharedMomentsKanataApi } from "./momentsKanataApi";
 import { getLocalDateKey } from "./localDate";
 import { momentsEngagement } from "../features/moments/engagement";
 import { safeFetchJson } from "./safeApi";
@@ -137,6 +138,20 @@ it("sends one real payload using the actor credentials and no other character pr
   expect(p.text).not.toContain("B的秘密人设");
   expect((await getRow<Post>(post.id))?.likes[0].authorId).toBe("a");
   expect((await rows<Call>("call"))[0].phase).toBe("success");
+});
+it.each([true, false])('linked Moments uses the shared override (%s) or the character default', async useOverride => {
+  const shared = { baseUrl: "https://shared.invalid/v1", model: "shared-model", apiKey: "test-only" };
+  await writeSharedMomentsKanataApi({ config: useOverride ? shared : null });
+  vi.mocked(safeFetchJson).mockRejectedValue(Error("test stops after routing"));
+  await expect(runActivity("a", {
+    api: { ...global, momentsApi: { ...shared, model: "old-private-model" } },
+    user: { name: "小雨" } as any,
+  })).rejects.toThrow("test stops after routing");
+  const [endpoint, options] = vi.mocked(safeFetchJson).mock.calls[0];
+  expect(endpoint).toBe(useOverride
+    ? "https://shared.invalid/v1/chat/completions"
+    : "https://actor.invalid/v1/chat/completions");
+  expect(promptRequest(options).body.model).toBe(useOverride ? "shared-model" : "actor-model");
 });
 it("counts one failed provider attempt without consuming browsing events or immediately retrying", async () => {
   vi.mocked(safeFetchJson).mockRejectedValue(Error("模拟失败"));

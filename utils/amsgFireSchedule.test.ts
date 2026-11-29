@@ -9,6 +9,7 @@ import {
   buildSendAtExample,
   buildTaskInstruction,
   extractFireScheduleTextCalls,
+  stripFireScheduleTextCalls,
   parseFireScheduleArgs,
   resolveFireTargetTask,
 } from './amsgFireSchedule';
@@ -152,6 +153,13 @@ describe('extractFireScheduleTextCalls', () => {
     const calls = extractFireScheduleTextCalls(`${AMSG_FIRE_SCHEDULE_TOOL}({送两小时后})`);
     expect(calls).toHaveLength(1);
     expect(calls[0].args).toEqual({});
+  });
+
+  it('preserves a code example identical to an unquoted invocation', () => {
+    const line = `${AMSG_FIRE_SCHEDULE_TOOL}({"send_at":"x"})`;
+    const example = '`' + line + '`';
+    expect(stripFireScheduleTextCalls(example + '\n' + line + '\n晚安').trim())
+      .toBe(example + '\n\n晚安');
   });
 
   it('matched 是原始串，剥语法时靠它', () => {

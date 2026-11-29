@@ -19,38 +19,10 @@ type KatexLike = {
 
 let katexPromise: Promise<KatexLike> | null = null;
 
-const loadScript = (src: string): Promise<void> => new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[data-src=\"${src}\"]`) as HTMLScriptElement | null;
-    if (existing) {
-        if ((existing as any).dataset.loaded === 'true') {
-            resolve();
-            return;
-        }
-        existing.addEventListener('load', () => resolve(), { once: true });
-        existing.addEventListener('error', () => reject(new Error(`load failed: ${src}`)), { once: true });
-        return;
-    }
-
-    const script = document.createElement('script');
-    script.src = src;
-    script.async = true;
-    script.dataset.src = src;
-    script.onload = () => {
-        script.dataset.loaded = 'true';
-        resolve();
-    };
-    script.onerror = () => reject(new Error(`load failed: ${src}`));
-    document.head.appendChild(script);
-});
-
-const loadKatex = async (): Promise<KatexLike> => {
-    if (!katexPromise) {
-        katexPromise = loadScript('https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js').then(() => {
-            const katex = (window as any).katex as KatexLike | undefined;
-            if (!katex) throw new Error('KaTeX 加载失败');
-            return katex;
-        });
-    }
+const loadKatex = (): Promise<KatexLike> => {
+    // Renderer, styles and fonts are local versioned chunks, loaded with this app.
+    katexPromise ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')])
+        .then(([module]) => module.default as KatexLike);
     return katexPromise;
 };
 

@@ -1,3 +1,4 @@
+import { stripFireScheduleTextCalls } from '../utils/amsgFireSchedule';
 import { parseArrivalAppointmentRequest } from '../utils/arrivalAppointment';
 import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, syncArrivalRecentChat } from '../utils/arrivalAppointmentClient';
 import { buildEmotionEvalPrompt } from '../utils/emotionEvalPrompt';
@@ -1955,7 +1956,7 @@ export const useChatAI = ({
                 ? mergeToolRoundLeadIns(amsg2LeadIns, data.choices?.[0]?.message?.content || '')
                 : data.choices?.[0]?.message?.content || '';
             const learnedAt = Date.now();
-            const proposedCorrection = parseCorrection(rawAiContent);
+            const proposedCorrection = parseCorrection(stripFireScheduleTextCalls(rawAiContent));
             const correctionSearch = parseCorrectionSearch(proposedCorrection.text);
             const arrival = parseCharacterArrival(correctionSearch.text);
             const arrivalRequest = parseArrivalAppointmentRequest(arrival.text);

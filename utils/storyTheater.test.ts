@@ -173,7 +173,7 @@ describe('糯米机原生剧情预设边界', () => {
         expect(preflight.content).not.toContain('由酒馆折叠显示');
     });
 
-    it('旧 V6.14 快捷覆盖只继承开关，正文与新增层升级到 V6.27', () => {
+    it('已存剧情保留完整快照，仅存ID的剧情使用库内版本', () => {
         const legacyOverride = {
             ...BUILTIN_NIGHT_SCREENING_PRESET.document,
             name: '糯米鸡｜夜班放映室 V6.14',
@@ -186,8 +186,10 @@ describe('糯米机原生剧情预设边界', () => {
         const resolved = resolveStoryPresetDocument(BUILTIN_NIGHT_SCREENING_PRESET, legacyOverride);
         expect(resolved.prompts.find(prompt => prompt.id === 'nmj-v3-pov-second')).toMatchObject({ enabled: false });
         expect(resolved.prompts.find(prompt => prompt.id === 'nmj-v3-pov-third')).toMatchObject({ enabled: true });
-        expect(resolved.prompts.find(prompt => prompt.id === 'nmj-v3-pov-third')?.content).toContain('本条与“第二人称”误同时开启时，本条优先');
-        expect(resolved.prompts.find(prompt => prompt.id === 'nmj-v616-silent-preflight')?.enabled).toBe(true);
+        expect(resolved).toBe(legacyOverride);
+        expect(resolved.prompts.find(prompt => prompt.id === 'nmj-v3-pov-third')?.content).toBe('旧第三人称正文');
+        expect(resolved.prompts.find(prompt => prompt.id === 'nmj-v616-silent-preflight')).toBeUndefined();
+        expect(resolveStoryPresetDocument(BUILTIN_NIGHT_SCREENING_PRESET)).toBe(BUILTIN_NIGHT_SCREENING_PRESET.document);
     });
 
     it('拒绝其它应用的 prompt/completion JSON', () => {

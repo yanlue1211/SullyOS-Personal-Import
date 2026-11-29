@@ -88,3 +88,11 @@ it('imports a batch atomically and preserves each original attribution',async()=
  vi.mocked(DB.saveAssetBatch).mockRejectedValueOnce(Error('full'));await expect(saveLibraryDecorationBatch(items)).rejects.toThrow('full');expect(await readLibraryDecorations()).toEqual([]);
  const saved=await saveLibraryDecorationBatch(items);expect(saved).toHaveLength(2);expect(await readDecorationOrigin(saved[1]._libraryId)).toMatchObject({credit:'作者',allowRemix:false});
 });
+
+it('normalizes empty media fields from text-only backups and preserves the remaining decoration', async () => {
+ const {validateDecoration}=await import('./chatDecoration');
+ const restored=validateDecoration({...preset,parts:{
+  ...preset.parts,background:{image:'',style:'paper'},sound:{src:'',volume:.6},
+ }});
+ expect(restored.parts).toEqual({...preset.parts,background:{image:null,style:'paper'},sound:null});
+});

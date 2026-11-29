@@ -23,5 +23,5 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/voiceCleanup.test.ts utils/voiceCleanupUI.test.tsx utils/personalRecordingCleanup.test.ts utils/lsMirror.test.ts utils/databaseStartup.test.ts utils/databaseGuard.test.ts utils/voiceFavorites.test.ts utils/voiceMessageBackup.test.ts utils/yueqiRuntime.test.ts utils/yueqi.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/messageVoiceStorage.test.ts utils/elevenLabsStream.test.ts utils/voiceCleanup.test.ts utils/voiceCleanupUI.test.tsx utils/personalRecordingCleanup.test.ts utils/lsMirror.test.ts utils/databaseStartup.test.ts utils/databaseGuard.test.ts utils/voiceFavorites.test.ts utils/voiceMessageBackup.test.ts utils/yueqiRuntime.test.ts utils/yueqi.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build

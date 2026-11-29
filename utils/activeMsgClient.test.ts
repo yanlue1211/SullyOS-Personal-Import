@@ -361,9 +361,11 @@ describe('连接失败的归类（AmsgFailKind）', () => {
     expect(readAmsgFailKind(await connectAndCatch())).toBe(kind);
   });
 
-  it('fetch 自己炸了（断网 / DNS / CORS）→ 网络失败', async () => {
+  it('fetch 自己炸了（断网 / DNS / CORS）→ 网络失败且不重复包装', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    expect(readAmsgFailKind(await connectAndCatch())).toBe('网络失败');
+    const err = await connectAndCatch() as Error;
+    expect(readAmsgFailKind(err)).toBe('网络失败');
+    expect(err.message).not.toContain('请求失败：');
   });
 
   it('地址指到网页而不是 Worker（拿到 HTML）→ 打到网页了', async () => {
@@ -1058,6 +1060,18 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
   const pack = (char: any) => buildFirePack(char, user, [], undefined, { all: [], categories: [] });
+
+  it('长期补充保存后进入下一份云端来访指南，清空后不会残留旧补充', async () => {
+    const char = baseChar({ activeMsg2Config: { enabled: true }, dateStyleConfig: { extra: '长期补充旧稿', minReplyChars: 999 } });
+    expect((await pack(char)).arrivalOpeningGuide).toContain('长期补充旧稿');
+    const next = await pack({ ...char, dateStyleConfig: { ...char.dateStyleConfig, extra: '长期补充新稿' } });
+    expect(next.arrivalOpeningGuide).toContain('长期补充新稿');
+    expect(next.arrivalOpeningGuide).not.toContain('长期补充旧稿');
+    expect(next.arrivalOpeningGuide).not.toContain('999');
+    const cleared = await pack({ ...char, dateStyleConfig: { ...char.dateStyleConfig, extra: '' } });
+    expect(cleared.arrivalOpeningGuide).not.toContain('长期补充旧稿');
+    expect(cleared.arrivalOpeningGuide).toContain('120–220');
+  });
 
   it('定时情绪评估只为明确配置独立评估 API 的角色打包', async () => {
     const settings = { enabled: true };
@@ -2277,4 +2291,32 @@ describe('请求体 gzip 上行', () => {
     expect(await maybeGzipRequestBody(null)).toEqual({ body: null, gzipped: false });
     expect(await maybeGzipRequestBody(undefined)).toEqual({ body: undefined, gzipped: false });
   });
+});
+
+it('新版Worker将旧内联主动任务迁为排程引用，凭据保存失败时不改任务', async () => {
+  const previousConfig = storeConfigExtra.value;
+  storeConfigExtra.value = {llmCredentialsSupported:true};
+  const persist = vi.spyOn(ActiveMsgClient,'putLlmCredentials').mockResolvedValue({success:true} as any);
+  const update = vi.spyOn(ActiveMsgClient,'updatePendingTasksRemote').mockResolvedValue({updated:1,failed:[]} as any);
+  try {
+    const params = {
+      char:{id:'legacy-char'} as any,
+      config:{enabled:true,useSecondaryApi:true,secondaryApi:{baseUrl:'https://scheduled.example/v1',apiKey:'scheduled-key',model:'scheduled-model'}} as any,
+      apiConfig:{baseUrl:'https://main.example/v1',apiKey:'main-key',model:'main-model'} as any,
+      tasks:[{taskUuid:'legacy',mode:'auto'} as any],remoteTasks:[{uuid:'legacy'}],
+    };
+    await ActiveMsgClient.refreshCharPendingAiTaskCredentials(params);
+    expect(persist).toHaveBeenCalledOnce();
+    expect(persist.mock.calls[0][0][0]).toMatchObject({credId:'char:legacy-char/chat',value:{apiKey:'scheduled-key',primaryModel:'scheduled-model'}});
+    expect(update).toHaveBeenCalledWith(['legacy'],expect.objectContaining({credRefs:{chat:'char:legacy-char/chat'}}));
+    expect(update.mock.calls[0][1]).not.toHaveProperty('apiKey');
+    expect(persist.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
+    persist.mockRejectedValueOnce(new Error('credential write failed'));
+    update.mockClear();
+    await expect(ActiveMsgClient.refreshCharPendingAiTaskCredentials(params)).rejects.toThrow('credential write failed');
+    expect(update).not.toHaveBeenCalled();
+  } finally {
+    storeConfigExtra.value = previousConfig;
+    persist.mockRestore(); update.mockRestore();
+  }
 });

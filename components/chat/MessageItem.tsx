@@ -1,3 +1,4 @@
+import ChatMessageLayout from './ChatMessageLayout';
 import SongArchiveRecallCard from './SongArchiveRecallCard';
 import SongwritingCard from '../song/SongwritingCard';
 import MessageDetailEditor from '../../features/personal/messageEditing/MessageDetailEditor';
@@ -1670,7 +1671,7 @@ const MessageItem = React.memo(({
                     </div>
                 )}
                 <div className="flex justify-center my-6 px-10 w-full" {...interactionProps}>
-                    <div className="sully-chat-system-notice flex items-center gap-1.5 bg-white/60 bg-slate-200/40 backdrop-blur-md text-slate-500 px-3 py-1 rounded-full shadow-sm border border-slate-200/70 border-white/20 select-none cursor-pointer active:scale-95 transition-transform">
+                    <div className="sully-chat-system-notice flex items-center gap-1.5 bg-white/60 bg-slate-200/40 text-slate-500 px-3 py-1 rounded-full shadow-sm border border-slate-200/70 border-white/20 select-none cursor-pointer active:scale-95 transition-transform">
                         {/* Optional Icon based on content */}
                         <img src={displayText.includes('任务') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/2728.png' :
                         displayText.includes('纪念日') || displayText.includes('Event') ? 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f4c5.png' :
@@ -1698,7 +1699,7 @@ const MessageItem = React.memo(({
                         <div className={`sully-chat-timestamp text-[10px] text-slate-400 mb-1 opacity-70 ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>{formatTime(m.timestamp)}</div>
                     )}
                     <div className="group relative cursor-pointer active:scale-95 transition-transform" {...interactionProps}>
-                            <div className="sully-chat-poke text-[11px] text-slate-500 bg-white/60 bg-slate-200/50 backdrop-blur-sm px-4 py-1.5 rounded-full flex items-center gap-1.5 border border-slate-200/70 border-white/40 shadow-sm select-none">
+                            <div className="sully-chat-poke text-[11px] text-slate-500 bg-white/60 bg-slate-200/50 px-4 py-1.5 rounded-full flex items-center gap-1.5 border border-slate-200/70 border-white/40 shadow-sm select-none">
                             <img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f449.png" alt="poke" className="w-4 h-4 group-hover:animate-bounce" />
                             <span className="font-medium opacity-80">{isUser ? '你' : charName}</span>
                             <span className="opacity-60">戳了戳</span>
@@ -1747,7 +1748,7 @@ const MessageItem = React.memo(({
     if (m.metadata?.chatRecall) return (
         <>
             {timeDividerNode}
-            <div className="sully-chat-recall mx-auto my-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="sully-chat-recall mx-auto py-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400">
                 <div>{isUser ? '你撤回了一条消息' : '对方撤回了一条消息'}</div>
                 {!isUser && <div className="mt-1 whitespace-pre-wrap break-words">{m.content}</div>}
             </div>
@@ -1755,7 +1756,7 @@ const MessageItem = React.memo(({
     );
 
     const commonLayout = (content: React.ReactNode) => (
-        <>
+        <ChatMessageLayout hasFooter={isLastInGroup && (showBelowTimestamp || (!isUser && !!m.metadata?.innerVoice))}>
             {timeDividerNode}
             {centerModules && thinkingChainNode && (
                 <div className="px-3 flex justify-center">
@@ -1852,7 +1853,7 @@ const MessageItem = React.memo(({
                     </div>
                 )}
             </div>
-        </>
+        </ChatMessageLayout>
     );
 
     // [New] Social Card Rendering
@@ -3809,6 +3810,10 @@ const MessageItem = React.memo(({
            // 可交互卡片的状态活在 metadata 里（生活记录卡确认/否决、转账卡收退款）。
            // 这里不深比整个 metadata（可能含大对象），只盯这几个会改变渲染的状态位——
            // 否则用户点了「确认」，DB 已更新、消息已重载，卡片却因 memo 判等而纹丝不动。
+           !!prev.msg.metadata?.chatRecall === !!next.msg.metadata?.chatRecall &&
+           prev.msg.metadata?.chatRecall?.at === next.msg.metadata?.chatRecall?.at &&
+           prev.msg.metadata?.chatRecall?.read === next.msg.metadata?.chatRecall?.read &&
+           prev.msg.metadata?.chatRecall?.replied === next.msg.metadata?.chatRecall?.replied &&
            prev.msg.metadata?.reviewStatus === next.msg.metadata?.reviewStatus &&
            prev.msg.metadata?.status === next.msg.metadata?.status &&
            prev.innerVoiceTheme === next.innerVoiceTheme && prev.msg.metadata?.innerVoice === next.msg.metadata?.innerVoice && prev.msg.metadata?.responseStatus===next.msg.metadata?.responseStatus &&

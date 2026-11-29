@@ -38,6 +38,15 @@ const build: PushBuildInput = {
 };
 
 describe('processLLMRound — 纯文本 finish', () => {
+  it('hides unoffered schedule calls without executing them or pushing the code', () => {
+    const out = processLLMRound(
+      createFireSessionState(),
+      '晚安\nschedule_active_message({"send_at":"later"})',
+      build,
+    );
+    expect(out.decision).toBe('finish');
+    if (out.decision === 'finish') expect(out.pushPayloads.map(row => row.message)).toEqual(['晚安']);
+  });
   it('keeps multiline private voice out of bubbles/banners and attaches it only to the final bubble', () => {
     const voice = { state: '候机', thoughts: '困了\n落地再聊', undercurrent: '' };
     const out = processLLMRound(createFireSessionState(), `刚过安检\n落地找你\n<心声>\n${JSON.stringify(voice, null, 2)}\n</心声>`, build);
@@ -813,5 +822,22 @@ describe('processLLMRound — 排程池混入 cancel / renew', () => {
         '哎呀没排上，你先自己定个闹钟哈。',
       ]);
     }
+  });
+});
+
+describe('cloud arrival protocol', () => {
+  it('routes text fallback to the Worker, never to client replay', () => {
+    const args = { dueAt: new Date(Date.now()+600000).toISOString(), location: '门口', plan: '送书' };
+    const text = '等会儿过去\n[[SCHEDULE_ARRIVAL ' + JSON.stringify(args) + ']]';
+    const result = processLLMRound(createFireSessionState(), text, build, null, { arrivalAllowed: true });
+    expect(result.decision).toBe('tool-request');
+    if (result.decision === 'tool-request') expect(result.toolCalls).toEqual([expect.objectContaining({ function: { name: 'schedule_arrival', arguments: JSON.stringify(args) } })]);
+    const disabled = processLLMRound(createFireSessionState(), text, build);
+    expect(disabled.decision).toBe('finish');
+    expect(JSON.stringify(disabled)).not.toContain('SCHEDULE_ARRIVAL');
+    const native = { id: 'native', type: 'function' as const, function: { name: 'schedule_arrival', arguments: JSON.stringify(args) } };
+    const both = processLLMRound(createFireSessionState(), text, build, null, { arrivalAllowed: true, nativeToolCalls: [native] });
+    expect(both.decision).toBe('tool-request');
+    if (both.decision === 'tool-request') expect(both.toolCalls).toHaveLength(1);
   });
 });

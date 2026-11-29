@@ -460,6 +460,9 @@ export interface AmsgFirePackChat {
 }
 
 export interface AmsgFirePack {
+  /** Separate offline meeting clock switch; older snapshots omit it. */
+  arrivalTimeAware?: boolean;
+  arrivalOpeningGuide?: string;
   recallRevision?: number;
   instantRecallRevision?: number;
   lifeStatus?: import('./characterLifeStatus').CharacterLifeStatus;

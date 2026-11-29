@@ -25,11 +25,14 @@ jobs:
       - name: Verify upstream integrations and personal regressions
         run: >-
           pnpm vitest run
+          utils/messageRecallRendering.test.tsx
+          utils/db.startupAssets.test.ts
           utils/sarNarrative.test.ts
           utils/sarSimulation.test.ts
           utils/sarSimulationEdits.test.ts
           utils/storyTheaterTimeline.test.ts
           utils/guidebookReplay.test.ts
+          utils/scheduleManualComment.test.ts
           utils/collaborationRouting.test.ts
           utils/chibiImageExport.test.ts
           utils/backupMissingAssets.test.ts
@@ -49,6 +52,7 @@ jobs:
           utils/vrWorld/participation.test.ts
           utils/vrWorld/activityChoices.test.ts
           utils/storageOptimize.test.ts
+          utils/storageStats.test.ts
           utils/analyticsSnapshot.test.ts
           utils/homePhotoLibrary.test.ts
           utils/homePhotoMode.test.ts

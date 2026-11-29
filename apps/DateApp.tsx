@@ -1,3 +1,5 @@
+import { dateSessionOverrides, resolveDateSessionCharacter, dateSessionDefaultPatch } from '../utils/dateSessionOverrides';
+import { extractDateActionChoices } from '../utils/dateActionChoices';
 import { isOracleControl, saveOracleControl } from '../features/experience/oracle';
 import { armDateLeaveReminder, disarmDateLeaveReminder, startLocalDateLeaveTimer, isDateLeaveCloudReady } from '../utils/dateLeaveReminder';
 import { requestDateReply } from '../utils/dateModel';
@@ -11,6 +13,8 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { CharacterProfile, Message, AppID, DateState } from '../types';
 import { DatePrompts, ApiMessage } from '../utils/datePrompts';
+import DateEntryScreen from '../components/date/DateEntryScreen';
+import type { DateEntryChoice } from '../components/date/DateEntryArtwork';
 import { stripDateVoiceTranslations } from '../utils/dateVoiceText';
 import { processNewMessagesWithAutoArchive } from '../utils/memoryPalace/autoArchive';
 import type { PipelineResult } from '../utils/memoryPalace/pipeline';
@@ -90,7 +94,7 @@ const DateApp: React.FC = () => {
     // Modes: 'select' -> 'peek' -> 'session' | 'settings' | 'history'
     const [mode, setMode] = useState<'select' | 'entry' | 'peek' | 'session' | 'settings' | 'history'>(resumed ? 'session' : 'select');
     // Track previous mode for Settings back navigation
-    const [previousMode, setPreviousMode] = useState<'select' | 'peek'>('select');
+    const [previousMode, setPreviousMode] = useState<'select' | 'entry' | 'peek'>('select');
 
     // 全局更新弹窗等入口可直接落到「剧情」。peek 让首次渲染就显示目标页，
     // subscribe 则覆盖 DateApp 已经打开的情况；应用后立即消费，绝不污染下次普通打开。
@@ -103,6 +107,7 @@ const DateApp: React.FC = () => {
                 const saved = suspendedSnapshotRef.current;
                 const sameSnapshot = saved?.charId === charId && saved.encounterId === encounterId;
                 setResumed(sameSnapshot ? saved : null);
+                setSessionOverrides(dateSessionOverrides(sameSnapshot ? saved.sessionOverrides : undefined));
                 if (sameSnapshot) takeSuspendedDate();
                 setActiveCharacterId(charId);
                 encounterIdRef.current = encounterId;
@@ -118,6 +123,7 @@ const DateApp: React.FC = () => {
                 const saved = suspendedSnapshotRef.current;
                 if (saved && getAmsgActiveDateEncounterId(saved.charId) === saved.encounterId) {
                     setResumed(saved);
+                    setSessionOverrides(dateSessionOverrides(saved.sessionOverrides));
                     setActiveCharacterId(saved.charId);
                     encounterIdRef.current = saved.encounterId;
                     setCameFromChat(saved.cameFromChat);
@@ -182,6 +188,7 @@ const DateApp: React.FC = () => {
     const [historyEditContent, setHistoryEditContent] = useState('');
     
     const encounterIdRef = useRef(resumed?.encounterId ?? '');
+    const [entryChoice, setEntryChoice] = useState<DateEntryChoice>('approach');
     const [openingMode, setOpeningMode] = useState<'approach' | 'invite'>('approach');
     const [showEntryNotice, setShowEntryNotice] = useState(() => {
         try { return localStorage.getItem('sully-date-entry-guide-v1') !== 'seen'; }
@@ -206,7 +213,15 @@ const DateApp: React.FC = () => {
     const [editTargetMsg, setEditTargetMsg] = useState<Message | null>(null);
     const [editContent, setEditContent] = useState('');
 
-    const char = characters.find(c => c.id === activeCharacterId);
+    const [sessionOverrides, setSessionOverrides] = useState<Partial<CharacterProfile>>(dateSessionOverrides(resumed?.sessionOverrides));
+    const baseChar = characters.find(c => c.id === activeCharacterId);
+    const char = useMemo(() => baseChar ? resolveDateSessionCharacter(baseChar, sessionOverrides) : undefined, [baseChar, sessionOverrides]);
+    const patchSession = (patch: Partial<CharacterProfile>) => setSessionOverrides(previous => dateSessionOverrides({...previous, ...patch}));
+    const saveSessionDefault = () => {
+        if (!baseChar) return;
+        updateCharacter(baseChar.id, dateSessionDefaultPatch(baseChar, sessionOverrides));
+        addToast('已保存为角色默认', 'success');
+    };
     const historyGroups = useMemo(
         () => buildDateHistoryGroups(historyMessages, historyView, historySortOrder),
         [historyMessages, historyView, historySortOrder],
@@ -271,7 +286,7 @@ const DateApp: React.FC = () => {
         suspendDate({
             charId: char.id, charName: char.name, encounterId: encounterIdRef.current,
             peekStatus, cameFromChat, state: snapshotRef.current, suspendedAt: Date.now(),
-            pendingTurn: pendingTurnRef.current,
+            pendingTurn: pendingTurnRef.current, sessionOverrides,
         });
         void startLocalDateLeaveTimer({char, apiConfig, userProfile, groups, realtimeConfig, updateCharacter});
     };
@@ -316,12 +331,14 @@ const DateApp: React.FC = () => {
     // 每次进入独立记次；模型上下文仍由共享管线决定。
     const handleCharClick = (c: CharacterProfile) => {
         clearDateResumeAttempt();
+        setSessionOverrides({});
         setActiveCharacterId(c.id);
         encounterIdRef.current = crypto.randomUUID();
         setDateMessages([]);
         setPeekStatus('');
         setHasSavedOpening(false);
         if (c.savedDateState) updateCharacter(c.id, { savedDateState: undefined });
+        setEntryChoice('approach');
         setMode('entry');
     };
 
@@ -537,7 +554,8 @@ const DateApp: React.FC = () => {
         const cleanDateContent = await applyInPersonSchedules(rawContent, scheduling, {
             userProfile, groups, realtimeConfig, apiConfig, updateCharacter,
         }, (ok, reason) => addToast(ok ? '已预约未来主动消息' : `线下主动消息预约失败：${reason || '请检查主动消息 2.0 的频率与连接状态'}`, ok ? 'success' : 'error'));
-        const parsed = parseSARModuleReply(cleanDateContent, sarModulePlan);
+        const actionResult = extractDateActionChoices(cleanDateContent);
+        const parsed = parseSARModuleReply(actionResult.body, sarModulePlan);
         const sarModuleEvents = createSARModuleEventMeta(sarModulePlan);
         const userSurface = sarModulePlan.user?.phase === 'active' && parsed.userSurface
             ? createSARModuleSurfaceMeta(sarModulePlan.user, parsed.userSurface)
@@ -554,7 +572,7 @@ const DateApp: React.FC = () => {
             : undefined;
 
         // 3. Save AI Response
-        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
         if (sarModulePlan.character) {
             updateCharacter(char.id, previous => ({
                 vrState: { ...(previous.vrState || { enabled: false, intervalMinutes: 120 }), sarModule: advanceSARModuleAfterReply(previous.vrState?.sarModule, sarModulePlan.character) },
@@ -638,7 +656,8 @@ const DateApp: React.FC = () => {
         // Reroll 略调高温度求多样性，但绝不低于用户配置的基线。
         const rawContent = await callLLM(messages, Math.max(resolveDialogueApi(apiConfig, char).temperature ?? 0.85, 0.9));
         const sarPlan = getSARModuleRuntimePlan(char, userProfile);
-        const parsed = parseSARModuleReply(rawContent, sarPlan);
+        const actionResult = extractDateActionChoices(rawContent);
+        const parsed = parseSARModuleReply(actionResult.body, sarPlan);
         const sarModuleEvents = createSARModuleEventMeta(sarPlan);
         const userSurface = sarPlan.user?.phase === 'active' && parsed.userSurface
             ? createSARModuleSurfaceMeta(sarPlan.user, parsed.userSurface)
@@ -656,7 +675,7 @@ const DateApp: React.FC = () => {
 
         // 生成成功后才删旧回复：以前先删后调 API，请求一失败上一条剧情就永久消失
         await DB.deleteMessage(lastMsg.id);
-        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
         markDateTurnDirty(char);
         trackEvent('重掷见面回复', { 目标: '回复' });
 
@@ -812,7 +831,7 @@ const DateApp: React.FC = () => {
         else {
             // Opening a shortcut must not discard savedDateState or generate an opening.
             clearDateResumeAttempt(); encounterIdRef.current = crypto.randomUUID();
-            setDateMessages([]); setPeekStatus(''); setHasSavedOpening(false); setMode('entry');
+            setDateMessages([]); setPeekStatus(''); setHasSavedOpening(false); setEntryChoice('approach'); setMode('entry');
         }
     });
 
@@ -1151,23 +1170,19 @@ const DateApp: React.FC = () => {
     }
 
     if (mode === 'entry' && char) {
-        return (
-            <div className="h-full w-full bg-black text-white flex flex-col px-8 pb-12 pt-16">
-                <button onClick={handleBack} className="self-start p-3 text-neutral-400" aria-label="返回"><CaretLeft size={22} /></button>
-                <div className="flex-1 flex flex-col justify-center max-w-sm w-full mx-auto gap-4">
-                    <TokenImg value={char.avatar} className="w-20 h-20 rounded-full object-cover mb-3" alt={char.name} />
-                    <h2 className="text-3xl font-light mb-2">{char.name}</h2>
-                    <p className="text-sm text-neutral-400 mb-6">这次，怎样见面？</p>
-                    <button onClick={() => startPeek(char, 'approach')} className="text-left rounded-2xl border border-neutral-700 px-6 py-5 hover:bg-neutral-900">
-                        <span className="block text-lg">靠近他</span><span className="block text-xs text-neutral-400 mt-2">看看他此刻在做什么，再走过去</span>
-                    </button>
-                    <button onClick={() => startPeek(char, 'invite')} className="text-left rounded-2xl border border-neutral-700 px-6 py-5 hover:bg-neutral-900">
-                        <span className="block text-lg">让他靠近</span><span className="block text-xs text-neutral-400 mt-2">由他自然地来到你面前</span>
-                    </button>
-                    <button onClick={() => { if (char) { setAmsgActiveDate(char.id, true, encounterIdRef.current); void ((isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) ? ActiveMsgClient.putCharLimits(char) : Promise.resolve()).catch(error => console.warn('[DateApp] 见面锁同步失败', error)); markDateTurnDirty(char); } setPeekStatus(''); setMode('session'); }} className="text-left rounded-2xl border border-neutral-700 px-6 py-5 hover:bg-neutral-900">
-                        <span className="block text-lg">直接见面</span><span className="block text-xs text-neutral-400 mt-2">不生成开场白，直接开始互动</span>
-                    </button>
-                </div>
+        return <>
+            <DateEntryScreen char={char} choice={entryChoice} onChoice={setEntryChoice} onBack={handleBack}
+                onSettings={() => { setPreviousMode('entry'); setMode('settings'); }}
+                onConfirm={choice => {
+                    if (choice !== 'direct') return startPeek(char, choice);
+                    setAmsgActiveDate(char.id, true, encounterIdRef.current);
+                    if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
+                        void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 见面锁同步失败', error));
+                    }
+                    markDateTurnDirty(char);
+                    setPeekStatus('');
+                    setMode('session');
+                }} />
                 <Modal isOpen={showEntryNotice} title="选择这次见面的开场方式" onClose={dismissEntryNotice}
                     footer={<button onClick={dismissEntryNotice} className="w-full py-3 rounded-2xl bg-slate-800 text-white font-bold">知道了</button>}>
                     <div className="space-y-4 text-sm leading-6 text-slate-600">
@@ -1177,8 +1192,7 @@ const DateApp: React.FC = () => {
                         <p className="text-xs text-slate-400">三种方式都会参考已有上下文，只是开场方式不同，不会清空之前的互动。</p>
                     </div>
                 </Modal>
-            </div>
-        );
+        </>;
     }
 
     if (mode === 'peek') {
@@ -1219,13 +1233,15 @@ const DateApp: React.FC = () => {
     }
 
     if (mode === 'settings') {
-        return <DateSettings char={char} onBack={() => setMode(previousMode)} />;
+        return <DateSettings char={char} onSessionChange={patchSession} onSaveDefault={saveSessionDefault} onBack={() => setMode(previousMode)} />;
     }
 
     if (mode === 'session') {
         return (
             <>
                 <DateSession
+                    onSessionChange={patchSession}
+                    onSaveDefault={saveSessionDefault}
                     char={char}
                     userProfile={userProfile}
                     messages={dateMessages}

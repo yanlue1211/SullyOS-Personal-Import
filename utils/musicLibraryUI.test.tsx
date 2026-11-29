@@ -38,3 +38,17 @@ it('bulk confirmation supports per-song removal and only commits the confirmed r
  await fill('第1首歌名','保留的歌');await fill('第1首歌手','歌手乙');await click('确认导入');
  expect(m.add).toHaveBeenCalledTimes(1);expect(m.add).toHaveBeenCalledWith(expect.objectContaining({name:'保留的歌',artists:'歌手乙',remoteAudioUrl:'https://cdn.test/b.mp3'}));
 });
+
+it('opens the author-style library first and keeps import fields behind its entry',async()=>{
+ const main=host.querySelector('main')!;
+ const input=host.querySelector('[aria-label="歌曲音频链接"]')!;
+ expect(input.closest('[hidden]')).not.toBeNull();
+ expect(main.textContent).toContain('我的曲库');
+ const open=host.querySelector('[aria-label="打开歌曲导入"]') as HTMLButtonElement;
+ await act(async()=>open.click());
+ expect(input.closest('[hidden]')).toBeNull();
+ expect(host.querySelector('[aria-label="导入目标歌单"]')?.closest('[hidden]')).toBeNull();
+ const back=host.querySelector('[aria-label="返回"]') as HTMLButtonElement;
+ await act(async()=>back.click());
+ expect(input.closest('[hidden]')).not.toBeNull();
+});

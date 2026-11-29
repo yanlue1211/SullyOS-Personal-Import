@@ -137,6 +137,7 @@ try {
   music.on('pageerror',e=>errors.push(e.message));
   const musicUrl=(process.env.MOMENTS_PREVIEW_ORIGIN || 'http://127.0.0.1:4188')+'/test/fixtures/music-management.html';
   await music.goto(musicUrl);
+  await music.getByRole('button',{name:'打开歌曲导入',exact:true}).click();
   await music.getByRole('textbox',{name:'批量歌曲链接'}).fill('https://fixture.invalid/one.mp3\nhttps://fixture.invalid/two.mp3');
   await music.getByRole('button',{name:'识别链接',exact:true}).click();
   await music.getByRole('button',{name:'移除待导入歌曲 1',exact:true}).click();

@@ -1,3 +1,4 @@
+import { DATE_TONE_PRESETS } from '../../utils/dateTone';
 import { ActiveMsgClient } from '../../utils/activeMsgClient';
 import {meetingAppearance} from '../../utils/meetingAppearance';
 import MeetingAppearanceControl from './MeetingAppearanceControl';
@@ -12,8 +13,7 @@ import { pickDateFallbackSprite } from '../../utils/dateSprites';
 import TokenImg from '../os/TokenImg';
 import { DATE_STYLE_PRESETS } from '../../utils/datePrompts';
 import ObserveSettings from './ObserveSettings';
-import DateExtraPresets from './DateExtraPresets';
-import DateExtraEditor from './DateExtraEditor';
+import DateSupplementField from './DateSupplementField';
 import {
     isDateLeaveCloudRoute, DATE_LEAVE_MAX_MINUTES, DATE_LEAVE_MIN_MINUTES, disarmDateLeaveReminder, resolveDateLeaveDelayMinutes,
 } from '../../utils/dateLeaveReminder';
@@ -23,6 +23,8 @@ const REQUIRED_EMOTIONS = ['normal', 'happy', 'angry', 'sad', 'shy'];
 const DEFAULT_SPRITE_CONFIG: SpriteConfig = { scale: 1, x: 0, y: 0 };
 
 interface DateSettingsProps {
+    onSessionChange?: (patch: Partial<CharacterProfile>) => void;
+    onSaveDefault?: () => void;
     char: CharacterProfile;
     onBack: () => void;
 }
@@ -135,8 +137,12 @@ const LeaveReminderSection: React.FC<{ char: CharacterProfile }> = ({ char }) =>
     );
 };
 
-const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
-    const { updateCharacter, addToast, userProfile } = useOS();
+const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChange, onSaveDefault }) => {
+    const { updateCharacter: saveCharacter, addToast, userProfile } = useOS();
+    const updateCharacter = (id: string, patch: Partial<CharacterProfile>) => {
+        if (onSessionChange) onSessionChange(patch);
+        else saveCharacter(id, patch);
+    };
     const fileInputRef = useRef<HTMLInputElement>(null);
     const pageRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -180,17 +186,8 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
 
     // 文风与叙事（即时生效：system prompt 每次请求重建，存上就影响下一条回复）
     const styleConfig = char.dateStyleConfig || {};
-    const [extraDraft, setExtraDraft] = useState(styleConfig.extra || '');
-    const [extraEditorOpen, setExtraEditorOpen] = useState(false);
-    useEffect(() => { setExtraDraft(char.dateStyleConfig?.extra || ''); }, [char.id]);
     const patchStyleConfig = (patch: Partial<DateStyleConfig>) => {
         updateCharacter(char.id, { dateStyleConfig: { ...(char.dateStyleConfig || {}), ...patch } });
-    };
-    const saveExtraDraft = () => {
-        const trimmed = extraDraft.trim();
-        if (trimmed === (char.dateStyleConfig?.extra || '')) return;
-        patchStyleConfig({ extra: trimmed || undefined });
-        addToast(trimmed ? '补充要求已保存' : '补充要求已清空', 'success');
     };
     const readingAppearance = meetingAppearance(char.dateAppearance);
     const userName = userProfile?.name || '用户';
@@ -384,7 +381,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
                 <button onClick={onBack} className="p-2 -ml-2 text-slate-600 active:scale-95 transition-transform">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                 </button>
-                <span className="font-bold text-slate-700">场景布置</span>
+                <span className="font-bold text-slate-700">{onSessionChange ? '本场设置' : '场景布置'}</span>
                 <div className="w-8"></div>
             </div>
             
@@ -468,6 +465,13 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
 
                 <LeaveReminderSection char={char} />
 
+                {onSaveDefault && <button type="button" onClick={onSaveDefault} className="w-full p-3 border rounded-xl text-sm">将本场设置保存为角色默认</button>}
+                <Section title="场景与互动">
+                    <label className="block text-sm mb-2">本场情境</label>
+                    <textarea aria-label="本场情境" className="w-full bg-slate-100 rounded-xl p-3 text-base" rows={3} defaultValue={styleConfig.sceneSeed || ''} key={`${char.id}:scene:${styleConfig.sceneSeed || ''}`} onBlur={event => patchStyleConfig({sceneSeed:event.target.value.trim()})} />
+                    <div className="flex flex-wrap gap-2 my-3">{DATE_TONE_PRESETS.map(tone => <button type="button" key={tone.id} aria-pressed={(styleConfig.tone || 'character') === tone.id} onClick={() => patchStyleConfig({tone:tone.id})} className="px-3 py-2 border rounded-xl text-sm aria-pressed:bg-violet-100">{tone.label}</button>)}</div>
+                    <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={styleConfig.actionChoicesEnabled === true} onChange={event => patchStyleConfig({actionChoicesEnabled:event.target.checked})} />显示可编辑的行动建议</label>
+                </Section>
                 <Section title="文风与叙事 (Writing Style)">
                     <p className="text-[11px] text-slate-400 mt-1 mb-4">调整见面时 AI 的写作风格与叙事人称，修改后从下一条回复开始生效。</p>
 
@@ -492,6 +496,32 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
                             {DATE_STYLE_PRESETS.find(p => p.id === (styleConfig.style || 'cinematic'))?.hint}
                         </p>
                     </div>
+
+                    <label className="mb-5 block text-[11px] font-bold text-slate-500">
+                        每轮回复最少字数
+                        <input
+                            key={`${char.id}:${styleConfig.minReplyChars ?? ''}`}
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            defaultValue={styleConfig.minReplyChars ?? ''}
+                            placeholder="留空不限制"
+                            className="mt-2 block w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm"
+                            onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+                            onBlur={event => {
+                                const field = event.currentTarget;
+                                const value = field.value === '' ? undefined : field.valueAsNumber;
+                                if (!field.validity.valid || (value !== undefined && !Number.isSafeInteger(value))) {
+                                    field.value = String(styleConfig.minReplyChars ?? '');
+                                    addToast('请输入正整数，或留空取消限制', 'error');
+                                    return;
+                                }
+                                if (value !== styleConfig.minReplyChars) patchStyleConfig({ minReplyChars: value });
+                            }}
+                        />
+                        <span className="mt-1 block font-normal text-slate-400">计入台词和叙述，见面开场单独控制篇幅。</span>
+                    </label>
 
                     {/* 叙事人称 */}
                     <div className="mb-5">
@@ -530,22 +560,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
                     {/* 自定义补充 */}
                     <div>
                         <label className="text-[11px] text-slate-500 font-bold mb-2 block">自定义补充（可选）</label>
-                        <DateExtraPresets key={char.id} presets={char.dateExtraPresets || []} value={extraDraft}
-                            onApply={content => { setExtraDraft(content); patchStyleConfig({ extra: content }); }}
-                            onChange={dateExtraPresets => updateCharacter(char.id, { dateExtraPresets })} />
-                        <div className="relative">
-                        <textarea
-                            aria-label="自定义补充"
-                            value={extraDraft}
-                            onChange={e => setExtraDraft(e.target.value)}
-                            onBlur={saveExtraDraft}
-                            placeholder="比如：多写环境互动；不要写心理活动；对话占比多一些……"
-                            className="w-full h-28 px-4 pt-3 pb-11 bg-slate-100 text-slate-800 placeholder:text-slate-400 rounded-xl text-sm resize-none focus:ring-1 focus:ring-primary/30 outline-none transition-all leading-relaxed"
-                        />
-                        <button type="button" aria-label="展开自定义补充" onClick={() => setExtraEditorOpen(true)}
-                            className="absolute bottom-2 right-2 px-3 py-1.5 rounded-lg bg-white text-xs font-semibold text-primary shadow-sm">↗ 展开</button>
-                        </div>
-                        <p className="text-[10px] text-slate-300 mt-1">点别处会自动保存；这段会照原样用上，比上面的风格优先。</p>
+                        <DateSupplementField key={char.id} char={char} />
                     </div>
                 </Section>
 
@@ -735,9 +750,6 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack }) => {
 
                 <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileUpload} />
             </div>
-
-            {extraEditorOpen && <DateExtraEditor key={char.id} value={extraDraft} onChange={setExtraDraft}
-                onClose={() => { saveExtraDraft(); setExtraEditorOpen(false); }} />}
 
             {/* URL Input Modal */}
             {showUrlModal && (

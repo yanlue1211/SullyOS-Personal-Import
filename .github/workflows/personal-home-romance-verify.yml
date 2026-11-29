@@ -26,6 +26,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Test legacy home opt-in and opt-out, photo, backup, room3d
-        run: pnpm exec vitest run utils/homeRomance.test.ts utils/home3DBackup.test.ts utils/room3d.test.ts
+        run: pnpm exec vitest run utils/homeRomance.test.ts utils/home3DBackup.test.ts utils/room3d.test.ts utils/room3dRenderIdle.test.ts
       - name: Verify frontend/Worker build without paid models
         run: pnpm run build

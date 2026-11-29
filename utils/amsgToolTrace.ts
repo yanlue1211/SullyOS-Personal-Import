@@ -35,6 +35,8 @@ const TOOL_DISPLAY_LABELS: Record<string, string> = {
   xhs_my_profile: '读取小红书',
   xhs_detail: '读取小红书',
   schedule_active_message: '给自己排消息',
+  schedule_arrival: '预约见面',
+  move_arrival: '修改见面预约',
   cancel_active_message: '取消排好的消息',
   renew_active_message: '改排好的消息时间',
   list_active_messages: '查自己排的消息',

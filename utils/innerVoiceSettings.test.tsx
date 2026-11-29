@@ -14,6 +14,6 @@ it('saves independent preferences without clearing the prompt when generation is
   expect(host.querySelector('textarea')?.value).toBe('最多80字');
   expect(save).not.toHaveBeenCalled();
   await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='保存')!.click());
-  expect(save).toHaveBeenCalledWith({innerVoiceEnabled:false,innerVoiceContextEnabled:false,innerVoiceMemoryEnabled:true,innerVoiceCustomPrompt:'最多80字'});
+  expect(save).toHaveBeenCalledWith({innerVoiceEnabled:false,innerVoiceContextEnabled:false,innerVoiceMemoryEnabled:true,innerVoiceCustomPrompt:'最多80字',innerVoiceTheme:'default'});
   expect(close).toHaveBeenCalledOnce();await act(async()=>root.unmount());host.remove();
 });

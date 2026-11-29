@@ -1,5 +1,6 @@
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
+import { CLOUD_ARRIVAL_CREATE, CLOUD_ARRIVAL_MOVE, cloudArrivalGuide, cloudArrivalTools, isPendingCloudArrival, runCloudArrivalTool, type CloudArrivalRow, type CloudArrivalSource } from './cloudArrivalSchedule';
 import { describeRecentAwayScene } from '../../../utils/awayMessagePrompt';
 import { AMSG_RECALL_FENCE_KEY, isRecallFenceCurrent } from '../../../utils/amsgRecallFence';
 import { extractResponseStatus, stripResponseStatus } from '../../../features/personal/responseStatus/protocol';
@@ -438,6 +439,7 @@ interface SessionCtx {
   taskUuid: string | null;
   /** 本次触发的名义时刻（epoch 毫秒）。 */
   occurrenceMs: number | null;
+  listTasks?: FireCtx['listTasks'];
 }
 
 /** 一次 fire 的跨轮状态：工具执行上下文 + 旁白累积。挂在 ctx.scratch.fire 上。 */
@@ -453,6 +455,7 @@ function readSeenScheduledNotices(value?: string): string[] {
 }
 
 interface FireStash {
+  cloudArrival?: CloudArrivalSource;
   scheduledNoticeIds?: string[];
   seenScheduledNoticeIds?: string[];
   /** 用户的执行许可，与是否声明原生 tools 分开。 */
@@ -1562,7 +1565,7 @@ export const attachScheduledTasks = (
 
 /** 会真动 D1 任务行的那三个工具（其余都是查东西的）。 */
 const TASK_MUTATING_TOOLS = new Set<string>([
-  AMSG_FIRE_SCHEDULE_TOOL, AMSG_FIRE_CANCEL_TOOL, AMSG_FIRE_RENEW_TOOL,
+  AMSG_FIRE_SCHEDULE_TOOL, AMSG_FIRE_CANCEL_TOOL, AMSG_FIRE_RENEW_TOOL, CLOUD_ARRIVAL_CREATE, CLOUD_ARRIVAL_MOVE,
 ]);
 
 /**
@@ -2659,6 +2662,7 @@ export const amsgHooks = {
     let livePendingTasks = [...new Map([...selfLog.tasks, ...pack.pendingTasks]
       .filter(task => isPendingTask(task, nowMs))
       .map(task => [task.taskUuid, task])).values()];
+    const pendingArrivals: CloudArrivalRow[] = [];
     if (ctx.listTasks) {
       // SDK 在当前 owner 内查询真实任务。过期备账不能占位，仍待重试的逾期行也不能漏算。
       const known = new Map([...selfLog.tasks, ...pack.pendingTasks].map(task => [task.taskUuid, task]));
@@ -2666,6 +2670,7 @@ export const amsgHooks = {
       for (let offset = 0; ; offset += 100) {
         const page = await ctx.listTasks({ status: 'pending', limit: 100, offset, includeMetadata: true });
         for (const row of page.tasks) {
+          if (isPendingCloudArrival(row, charId)) pendingArrivals.push(row);
           const meta = row.metadata ?? {};
           if ((row.charId ?? meta.charId) !== charId || row.status !== 'pending' || !row.uuid || !row.nextSendAt
             || classifyTaskRow(row) !== 'scheduled') continue;
@@ -2776,6 +2781,15 @@ export const amsgHooks = {
       emotionLatePending: false,
     };
     ctx.scratch.fire = stash;
+    // SDK children inherit the parent's credentials. Only a real scheduled API
+    // reference is safe: never inherit an instant-chat or legacy primary credential.
+    let arrivalGuide = '';
+    if (!instant && !dateLeave && selfScheduleAllowed && limitsRecord?.selfScheduleEnabled === true
+        && !(limitsRecord.awaySceneLock !== undefined ? limitsRecord.awaySceneLock : pack.awaySceneLock)
+        && ctx.task.credRefs?.chat === 'char:' + charId + '/chat' && ctx.task.uuid && ctx.listTasks && ctx.scheduleTask && ctx.writeState) {
+      stash.cloudArrival = { charId, charName: toolPack.charName || ctx.task.contactName || 'TA', parentUuid: ctx.task.uuid, occurrenceMs, pack };
+      arrivalGuide = '\n\n' + cloudArrivalGuide(pendingArrivals, nowMs, mcpNative, typeof ctx.renewTask === 'function');
+    }
 
     // 「你还挂着这些排程」：客户端记录的（打包那一刻的快照）+ 角色自己在之前几次 fire 里
     // 排下、客户端还没认领的那些。后者不补上的话，角色排完一条、下次到点又看不见它，
@@ -2855,6 +2869,7 @@ export const amsgHooks = {
     const abilities = { allowRecurring: limits.allowSelfRecurring, allowForce: limits.allowSelfForce };
 
     const fireTools = [
+      ...(stash.cloudArrival && mcpNative ? cloudArrivalTools(typeof ctx.renewTask === 'function') : []),
       ...(mcpResolve && mcpNative ? buildMcpFireTools(mcpResolve) : []),
       ...(canSelfSchedule && mcpNative
         ? [buildFireScheduleTool({ nowMs: ctx.now.getTime(), tz, abilities, context: instant ? 'chat' : 'fire' })]
@@ -2878,6 +2893,7 @@ export const amsgHooks = {
     // tools 由 amsg-server 带 agentic-fire-tools feature 的版本起透传给每轮 LLM 请求。
     stash.allowedToolNames = new Set([
       ...DATA_TOOL_NAMES,
+      ...(stash.cloudArrival ? [CLOUD_ARRIVAL_CREATE, ...(ctx.renewTask ? [CLOUD_ARRIVAL_MOVE] : [])] : []),
       ...(mcpResolve ? [...mcpResolve.keys()].map(name => `${MCP_FIRE_NAME_PREFIX}${name}`) : []),
       ...(canSelfSchedule ? [AMSG_FIRE_SCHEDULE_TOOL] : []),
       ...(canManageTasks ? [AMSG_FIRE_CANCEL_TOOL, AMSG_FIRE_RENEW_TOOL] : []),
@@ -3004,7 +3020,7 @@ export const amsgHooks = {
       // B方案每一节拍只是一次发言机会，沿用作者原生【开口之前】自主静默判断。
       // 到点的自动续排、禁发零LLM均已在 onBeforeFire 完成；这里绝不额外调用模型。
       mustSpeak: dateLeave,
-    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext
+    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + arrivalGuide
       + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : '')
       // 放在动态尾段，同时适用于旧版 fire_pack；不更改稳定前缀、不多调一次模型。
       + (!away && !dateLeave && policy === 'expire' ? '\n\n' + buildAmsgInPersonContext(
@@ -3139,7 +3155,7 @@ export const amsgHooks = {
     // 传 null = 这次不认排程（老部署没这口子），正文里写了也不当调用。
     // manage 池里可能还有 cancel / renew——它们被认领的前提是声明过（canManageTasks），
     // 而 canManageTasks ⊆ canSelfSchedule ⊆「scheduleTask 是函数」，这道闸不会误拦。
-    stash.selfScheduleAllowed && typeof ctx.scheduleTask === 'function' ? { nativeToolCalls: nativeCalls.manage } : null,
+    stash.selfScheduleAllowed && typeof ctx.scheduleTask === 'function' ? { nativeToolCalls: nativeCalls.manage, arrivalAllowed: !!stash.cloudArrival, arrivalMoveAllowed: !!ctx.renewTask } : null,
     // 最后一轮不再放行工具请求，改成用手上的内容收尾（预算由 MCP 与否自适应）。
     ctx.iteration,
     stash.maxToolIterations);
@@ -3543,7 +3559,9 @@ export const amsgHooks = {
 
         // 三条去处，失败语义一致（都回 ok:false，不抛），回喂 / 记账 / 日志共用下面这段：
         //   排程 → 在 D1 里建下一条任务；MCP → 直连用户配的服务器；其余 → 内置数据工具。
-        const result = name === AMSG_FIRE_SCHEDULE_TOOL
+        const result = (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival
+          ? await runCloudArrivalTool(stash.cloudArrival, ctx, name, args)
+          : name === AMSG_FIRE_SCHEDULE_TOOL
           ? await runFireScheduleTool(stash, ctx.scheduleTask, args, Date.now())
           : name === AMSG_FIRE_CANCEL_TOOL
             ? await runFireCancelTool(stash, ctx.cancelTask, args, Date.now())
@@ -4253,6 +4271,7 @@ export default {
           backgroundJobs: true,
           arrivalAppointments: true,
           arrivalAppointmentRetention: true,
+          arrivalAppointmentCloudSchedule: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,
           workerVersion: AMSG_BUNDLE_VERSION,

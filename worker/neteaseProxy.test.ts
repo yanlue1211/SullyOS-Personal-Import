@@ -168,3 +168,21 @@ describe('/netease/song/url 边缘缓存分桶与试听过滤', () => {
     expect(cache.put).not.toHaveBeenCalled();
   });
 });
+
+describe('private playlist cache isolation', () => {
+  it.each(['playlist/detail', 'playlist/track/all'])('%s isolates account cache keys without storing the cookie', async action => {
+    const cache = createFakeEdgeCache();
+    let hits = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({code:200,playlist:{id:42,name:`private-${++hits}`},songs:[]})));
+    const a = await callNetease(action,{id:42},'MUSIC_U=account-alice');
+    const repeat = await callNetease(action,{id:42},'MUSIC_U=account-alice');
+    const b = await callNetease(action,{id:42},'MUSIC_U=account-bob');
+    expect(await a.json()).toEqual(await repeat.json());
+    expect((await b.json()).playlist.name).toBe('private-2');
+    expect(hits).toBe(2);
+    const keys = [...cache.store.keys()];
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(keys.join(' ')).not.toMatch(/account-alice|account-bob|MUSIC_U/);
+  });
+});

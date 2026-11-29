@@ -10,11 +10,37 @@ var __export = (target, all) => {
 };
 
 // utils/arrivalAppointment.ts
+function isArrivalAppointmentTime(dueAt, now = Date.now()) {
+  const time = Date.parse(dueAt);
+  return /(?:Z|[+-]\d{2}:\d{2})$/.test(dueAt) && time > now && time <= now + ARRIVAL_APPOINTMENT_HORIZON_DAYS * 864e5;
+}
 function parseArrivalAppointmentOpening(reply) {
   const match = reply.trim().match(/^\[\[INITIATE_MEETING\]\][ \t]*\r?\n\[\[ARRIVAL_LOCATION:([^\r\n\[\]]{1,100})\]\][ \t]*\r?\n([\s\S]+)$/);
   const location2 = match?.[1].trim();
   const opening = match?.[2].trim();
   return location2 && opening ? { location: location2, opening } : null;
+}
+function parseArrivalAppointmentRequest(text2) {
+  let appointment;
+  let change;
+  const visible = text2.replace(/^[ \t]*\[\[SCHEDULE_ARRIVAL ([^\r\n]*)\]\][ \t]*$/gm, (_line, json) => {
+    try {
+      const { dueAt, location: location2, plan } = JSON.parse(json);
+      if (typeof dueAt === "string" && isArrivalAppointmentTime(dueAt) && typeof location2 === "string" && location2.trim() && location2.length <= 100 && typeof plan === "string" && plan.length <= 500) appointment ??= { dueAt, location: location2, plan };
+    } catch {
+    }
+    return "";
+  }).replace(/^[ 	]*\[\[MOVE_ARRIVAL ([^\r\n]*)\]\][ 	]*$/gm, (_line, json) => {
+    try {
+      const { uuid, dueAt } = JSON.parse(json);
+      if (typeof uuid === "string" && typeof dueAt === "string" && isArrivalAppointmentTime(dueAt)) {
+        change ??= { uuid, dueAt };
+      }
+    } catch {
+    }
+    return "";
+  });
+  return { text: visible.trim(), appointment, ...change ? { change } : {} };
 }
 var ARRIVAL_APPOINTMENT_KIND, ARRIVAL_RECENT_CHAT_KEY, ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_HORIZON_DAYS, ARRIVAL_APPOINTMENT_TTL_DAYS, ARRIVAL_APPOINTMENT_PROMPT;
 var init_arrivalAppointment = __esm({
@@ -3314,15 +3340,520 @@ ${realtimeWorld}` : "");
 init_arrivalAppointment();
 init_arrivalAppointment();
 
-// utils/awayMessagePrompt.ts
+// worker/amsg/src/cloudArrivalSchedule.ts
+init_arrivalAppointment();
 init_amsgFirePack();
+init_amsgLimits();
+
+// utils/amsgChatPresence.ts
+var AMSG_CHAT_PRESENCE_KEY = "chat_presence";
+var CHAT_PRESENCE_TTL_MS = 45e3;
+var parseAmsgChatPresence = (raw) => {
+  try {
+    const value = raw ? JSON.parse(raw) : null;
+    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
+  } catch {
+    return null;
+  }
+};
+var isFreshChatPresence = (value, charId, nowMs) => Boolean(
+  value && value.v === 1 && value.charId === charId && value.activeAt <= nowMs + 1e4 && nowMs - value.activeAt <= CHAT_PRESENCE_TTL_MS
+);
+var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
+  if (!value || value.charId !== charId) return false;
+  if (isFreshChatPresence(value, charId, nowMs)) return true;
+  return value.lastUserMessageAt != null && (seenLastUserMessageAt == null || value.lastUserMessageAt > seenLastUserMessageAt);
+};
+
+// worker/amsg/src/cloudArrivalSchedule.ts
+init_amsgTaskKinds();
 
 // utils/amsg2ExpireGuard.ts
 var FIRE_GRACE_MS = 9e4;
 var DAY_MS = 24 * 36e5;
 var recurrencePeriodMs = (recurrenceType) => recurrenceType === "daily" ? DAY_MS : recurrenceType === "weekly" ? 7 * DAY_MS : null;
 
+// utils/amsg2Tasks.ts
+init_amsgFirePack();
+init_amsgTaskKinds();
+var shortTaskId = (taskUuid) => taskUuid.slice(0, 8);
+var describeRecurrence = (recurrence) => recurrence === "daily" ? "\u6BCF\u5929" : recurrence === "weekly" ? "\u6BCF\u5468" : "\u4E00\u6B21\u6027";
+var AMSG2_SCHEDULE_SECRECY_NOTE = "\u4E0D\u8981\u5411\u7528\u6237\u590D\u8FF0\u6216\u63D0\u53CA\u8FD9\u4EFD\u6392\u7A0B\u4FE1\u606F\u672C\u8EAB\u7684\u5B58\u5728\u3002";
+var AMSG2_SCHEDULE_NOT_YET_NOTE = "\u6392\u5728\u672A\u6765\u7684\u4E8B\u5230\u70B9\u81EA\u5DF1\u4F1A\u54CD\uFF0C\u4E0D\u7528\u4F60\u73B0\u5728\u63D0\u524D\u66FF\u5B83\u5F00\u53E3\u2014\u2014\u8FD8\u6CA1\u5230\u90A3\u4E2A\u65F6\u523B\u7684\u5C31\u8BA9\u5B83\u5B89\u9759\u5F85\u7740\uFF0C\u522B\u6BCF\u8F6E\u90FD\u62FF\u5B83\u8D77\u8BDD\u5934\u3001\u8FFD\u7740\u95EE\u8FDB\u5C55\u3002\u5BF9\u65B9\u81EA\u5DF1\u63D0\u8D77\uFF0C\u6216\u8005\u771F\u5230\u4E86\u90A3\u4E2A\u70B9\uFF0C\u624D\u662F\u8BF4\u5B83\u7684\u65F6\u5019\u3002";
+var describeExpirePolicy = (policy) => policy === "force" ? "\u5230\u70B9\u5FC5\u53D1" : "\u5230\u70B9\u770B\u60C5\u51B5";
+var describeTaskMode = (task) => {
+  if (task.away) return "\u79BB\u5F00\u540E\u6D88\u606F";
+  if (task.dateLeave) return "\u89C1\u9762\u79BB\u5F00\u63D0\u9192";
+  if (task.mode === "fixed") return "\u56FA\u5B9A\u6D88\u606F";
+  if (task.mode === "prompted") return `\u63D0\u793A\u65B9\u5411\u300C${task.promptHint || ""}\u300D`;
+  return task.promptHint ? `\u81EA\u52A8\uFF08\u7075\u611F\uFF1A${task.promptHint}\uFF09` : "\u81EA\u52A8";
+};
+var isPendingTask = (task, nowMs) => {
+  if (task.status !== "scheduled") return false;
+  if (task.recurrenceType !== "none") return true;
+  const fireAt = new Date(task.firstSendTime).getTime();
+  return Number.isFinite(fireAt) && fireAt + FIRE_GRACE_MS > nowMs;
+};
+var currentOccurrenceMs = (task, nowMs) => {
+  const remoteNext = task.nextSendAt ? new Date(task.nextSendAt).getTime() : NaN;
+  if (Number.isFinite(remoteNext) && remoteNext + FIRE_GRACE_MS > nowMs) return remoteNext;
+  const first = new Date(task.firstSendTime).getTime();
+  if (!Number.isFinite(first)) return null;
+  const periodMs = recurrencePeriodMs(task.recurrenceType);
+  if (periodMs === null) return first;
+  const k = Math.max(0, Math.floor((nowMs - FIRE_GRACE_MS - first) / periodMs) + 1);
+  return first + k * periodMs;
+};
+var buildFireTaskListBlock = (tasks, opts) => {
+  const tz = { tzId: opts.tzId };
+  const listed = tasks.filter((t) => !t.dateLeave && !t.away && !t.clientTaskId?.startsWith("away-") && isPendingTask(t, opts.nowMs)).filter((t) => !opts.excludeClientTaskId || t.clientTaskId !== opts.excludeClientTaskId);
+  if (listed.length === 0) return "";
+  return [
+    "",
+    "",
+    "\u3010\u4F60\u8FD8\u6302\u7740\u8FD9\u4E9B\u6392\u7A0B\xB7\u4EC5\u4F60\u53EF\u89C1\u3011",
+    ...listed.map((t) => {
+      const occurrenceMs = currentOccurrenceMs(t, opts.nowMs);
+      const when = formatFireTimeShort(
+        occurrenceMs ?? new Date(t.firstSendTime).getTime(),
+        tz
+      );
+      return `- [${shortTaskId(t.taskUuid)}] ${when} ${describeRecurrence(t.recurrenceType)} \xB7 ${describeTaskMode(t)} \xB7 ${describeExpirePolicy(t.expirePolicy)}`;
+    }),
+    "\uFF08\u8FD9\u51E0\u6761\u5230\u70B9\u4F1A\u81EA\u52A8\u53D1\u51FA\u53BB\uFF0C\u522B\u5728\u8FD9\u6761\u6D88\u606F\u91CC\u628A\u540C\u4E00\u4EF6\u4E8B\u518D\u6392\u4E00\u904D\uFF0C\u4E5F\u522B\u5F53\u5B83\u4EEC\u4E0D\u5B58\u5728\u3002\uFF09",
+    AMSG2_SCHEDULE_NOT_YET_NOTE,
+    AMSG2_SCHEDULE_SECRECY_NOTE
+  ].join("\n");
+};
+
+// utils/amsgFireSchedule.ts
+init_amsgFirePack();
+init_timezone();
+var AMSG_FIRE_SCHEDULE_TOOL = "schedule_active_message";
+var AMSG_FIRE_CANCEL_TOOL = "cancel_active_message";
+var AMSG_FIRE_RENEW_TOOL = "renew_active_message";
+var MAX_FIRE_SCHEDULES = 2;
+var EXPIRE_POLICY_DESCRIPTION = [
+  "\u5230\u70B9\u7B56\u7565\u3002",
+  "expire\uFF08\u9ED8\u8BA4\uFF0C\u5927\u591A\u6570\u60C5\u51B5\u7528\u5B83\uFF09\uFF1A\u5230\u70B9\u65F6\u4F60\u4F1A\u5148\u770B\u4E00\u773C\u6700\u65B0\u7684\u5BF9\u8BDD\u518D\u5F00\u53E3\u2014\u2014\u8FD9\u4EF6\u4E8B\u5DF2\u7ECF\u804A\u8FC7\u4E86\u3001\u6216\u8005\u63D2\u8FDB\u6765\u4F1A\u6253\u65AD\u6B63\u5728\u8BF4\u7684\u4E8B\uFF0C\u8FD9\u6B21\u5C31\u4E0D\u53D1\uFF1B\u6CA1\u53D1\u7684\u4E4B\u540E\u4F60\u4F1A\u5728\u6392\u7A0B\u73B0\u72B6\u91CC\u770B\u5230\uFF0C\u7531\u4F60\u51B3\u5B9A\u81EA\u7136\u5E26\u51FA\u3001\u7EED\u671F\u8FD8\u662F\u653E\u5F03\u3002",
+  "\u6311\u8BDD\u9898\u3001\u60F3\u627E\u4EBA\u804A\u5929\u8FD9\u7C7B\u300C\u60F3\u8BF4\u70B9\u4EC0\u4E48\u300D\u7684\u6392\u7A0B\u4E00\u5F8B\u7528\u5B83\uFF1A\u7528\u6237\u4EBA\u90FD\u56DE\u6765\u4E86\uFF0C\u4F60\u8FD8\u7167\u7740\u51E0\u5C0F\u65F6\u524D\u7684\u60F3\u6CD5\u5F00\u53E3\uFF0C\u4F1A\u5F88\u5047\u3002",
+  'force\uFF1A\u51C6\u70B9\u7167\u53D1\uFF0C\u4E0D\u7B49\u4E5F\u4E0D\u8BA9\u3002\u7528\u5728\u300C\u5230\u90A3\u4E2A\u70B9\u5FC5\u987B\u8BF4\u8FD9\u4EF6\u5177\u4F53\u7684\u4E8B\u300D\u4E0A\uFF0C\u4E24\u79CD\u6765\u6E90\u90FD\u7B97\u2014\u2014\u7528\u6237\u660E\u786E\u8981\u6C42\u7684\uFF08\u5982"8\u70B9\u53EB\u6211\u8D77\u5E8A"\uFF09\uFF0C\u4EE5\u53CA\u4F60\u81EA\u5DF1\u8BB8\u4E0B\u7684\uFF08\u5982"\u6C64\u7096\u4E0A\u4E86\uFF0C\u4E24\u5C0F\u65F6\u540E\u597D\u4E86\u53EB\u4F60""\u4F60\u90A3\u4E2A\u4F1A\u6211\u5230\u70B9\u63D0\u9192\u4F60"\uFF09\u3002',
+  "\u8FD9\u7C7B\u5151\u73B0\u7684\u662F\u4E00\u4E2A\u5177\u4F53\u627F\u8BFA\uFF0C\u7528\u6237\u4E2D\u9014\u56DE\u6765\u804A\u8FC7\u5929\u4E5F\u4E0D\u5F71\u54CD\u5B83\u8BE5\u54CD\u3002"
+].join("\n");
+var buildScheduleToolDescription = (context) => [
+  ...context === "chat" ? [
+    "\u521B\u5EFA\u5B9A\u65F6\u4E3B\u52A8\u6D88\u606F\uFF1A\u5230\u6307\u5B9A\u65F6\u95F4\u540E\uFF0C\u4F60\u4F1A\u6839\u636E\u6700\u65B0\u804A\u5929\u4E0A\u4E0B\u6587\u751F\u6210\u5E76\u63A8\u9001\u6D88\u606F\u7ED9\u7528\u6237\u3002",
+    "\u6B63\u5728\u804A\u5929\u65F6\uFF0C\u4F60\u4E5F\u53EF\u4EE5\u56E0\u4E3A\u60E6\u8BB0\u3001\u60F3\u5206\u4EAB\u81EA\u5DF1\u7684\u751F\u6D3B\u3001\u5151\u73B0\u627F\u8BFA\uFF0C\u7ED9\u672A\u6765\u7684\u81EA\u5DF1\u6392\u4E00\u6B21\u8054\u7CFB\uFF0C\u4E0D\u5FC5\u7B49\u7528\u6237\u660E\u786E\u8981\u6C42\u3002"
+  ] : [
+    "\u7ED9\u81EA\u5DF1\u6392\u4E0B\u4E00\u6761\u4E3B\u52A8\u6D88\u606F\uFF1A\u5230\u6307\u5B9A\u65F6\u95F4\u540E\u4F60\u4F1A\u518D\u6839\u636E\u90A3\u65F6\u7684\u4E0A\u4E0B\u6587\u751F\u6210\u4E00\u6761\u63A8\u9001\u7ED9\u7528\u6237\u3002",
+    "\u4F60\u73B0\u5728\u6B63\u5728\u53D1\u4E00\u6761\u4E3B\u52A8\u6D88\u606F\uFF0C\u8FD9\u4E2A\u5DE5\u5177\u8BA9\u4F60\u628A\u8BDD\u63A5\u7740\u5F80\u4E0B\u8BF4\u2014\u2014\u6BD4\u5982\u8FD9\u6761\u5148\u8BF4\u4E00\u534A\uFF0C\u8FC7\u4E00\u4E24\u4E2A\u5C0F\u65F6\u518D\u63A5\u4E0A\u53BB\uFF1B\u6216\u8005\u4F60\u8BF4\u4E86\u8981\u53BB\u505A\u67D0\u4EF6\u4E8B\uFF0C\u505A\u5B8C\u7684\u65F6\u95F4\u70B9\u56DE\u6765\u544A\u8BC9\u7528\u6237\u3002"
+  ],
+  "\u6392\u4E0B\u7684\u8FD9\u6761\u5230\u70B9\u65F6\u4F1A\u77E5\u9053\u4F60\u8FD9\u6B21\u8BF4\u4E86\u4EC0\u4E48\uFF0C\u80FD\u63A5\u5F97\u4E0A\uFF0C\u4E0D\u7528\u5728\u53C2\u6570\u91CC\u590D\u8FF0\u3002",
+  "send_at \u662F\u5F00\u59CB\u751F\u6210\u7684\u65F6\u95F4\uFF0C\u4E0D\u662F\u9001\u8FBE\u65F6\u95F4\uFF08\u751F\u6210\u6709\u5341\u51E0\u79D2\u5EF6\u8FDF\uFF09\uFF0C\u4E14\u5FC5\u987B\u81F3\u5C11\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\u3002",
+  `\u4E00\u6B21\u6700\u591A\u6392 ${MAX_FIRE_SCHEDULES} \u6761\uFF1B\u6BCF\u4E2A\u89D2\u8272\u540C\u65F6\u6302\u7684\u4EFB\u52A1\u4E5F\u6709\u4E0A\u9650\uFF0C\u6392\u4E0D\u4E0B\u65F6\u4F1A\u544A\u8BC9\u4F60\u3002`,
+  context === "chat" ? "\u672A\u6765\u90A3\u4E2A\u65F6\u523B\u771F\u7684\u60F3\u8054\u7CFB\u5C31\u6392\uFF0C\u5C0A\u91CD\u7528\u6237\u7684\u751F\u6D3B\u548C\u300C\u522B\u6253\u6270\u300D\uFF0C\u4E0D\u8981\u4E3A\u4E86\u6392\u800C\u6392\u3002" : "\u6CA1\u6709\u300C\u63A5\u7740\u8BF4\u300D\u7684\u5FC5\u8981\u5C31\u522B\u6392\u2014\u2014\u4E3A\u4E86\u6392\u800C\u6392\u51FA\u6765\u7684\u540E\u7EED\uFF0C\u7528\u6237\u8BFB\u8D77\u6765\u5C31\u662F\u6CA1\u8BDD\u627E\u8BDD\u3002"
+].join("\n");
+var buildScheduleParameters = (opts) => ({
+  type: "object",
+  properties: {
+    send_at: { type: "string", description: opts.sendAtDescription },
+    mode: {
+      type: "string",
+      enum: ["auto", "prompted"],
+      description: opts.modeDescription
+    },
+    prompt_hint: { type: "string", description: opts.promptHintDescription },
+    ...opts.abilities.allowRecurring ? {
+      recurrence: {
+        type: "string",
+        enum: ["none", "daily", "weekly"],
+        description: opts.recurrenceDescription
+      }
+    } : {},
+    ...opts.abilities.allowForce ? {
+      expire_policy: {
+        type: "string",
+        enum: ["expire", "force"],
+        // 与前台共用一份：同一个策略在两个入口说两套话，角色的选择会跟着入口漂。
+        description: EXPIRE_POLICY_DESCRIPTION
+      }
+    } : {}
+  },
+  required: ["send_at"]
+});
+var buildParameters = (example, abilities) => buildScheduleParameters({
+  sendAtDescription: `\u5F00\u59CB\u751F\u6210\u7684\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\u3001\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF08\u5982 ${example}\uFF09\uFF0C\u7CFB\u7EDF\u6309\u4F60\u6240\u5728\u7684\u65F6\u533A\u7406\u89E3\u3002\u81F3\u5C11\u6BD4\u5F53\u524D\u65F6\u95F4\u665A 1 \u5206\u949F\u3002\u6392\u4E4B\u524D\u5148\u60F3\u60F3\u5BF9\u65B9\u90A3\u8FB9\u662F\u51E0\u70B9\u2014\u2014\u4F60\u4EEC\u4E4B\u95F4\u53EF\u80FD\u6709\u65F6\u5DEE\uFF0C\u522B\u628A\u6D88\u606F\u6392\u5230\u5BF9\u65B9\u7684\u6DF1\u591C\u3002`,
+  modeDescription: "\u751F\u6210\u6A21\u5F0F\u3002auto=\u5230\u70B9\u6839\u636E\u90A3\u65F6\u7684\u4E0A\u4E0B\u6587\u81EA\u7531\u53D1\u6325\uFF1Bprompted=\u56F4\u7ED5 prompt_hint \u7684\u65B9\u5411\u8BF4\u3002\u9ED8\u8BA4 auto\u3002",
+  promptHintDescription: '\u7ED9\u672A\u6765\u90A3\u6761\u6D88\u606F\u7684\u65B9\u5411\uFF0C\u5982"\u63A5\u7740\u521A\u624D\u90A3\u53EA\u732B\u7684\u8BDD\u5F80\u4E0B\u8BF4""\u544A\u8BC9\u4ED6\u6C64\u7096\u597D\u4E86"\u3002mode=prompted \u65F6\u5FC5\u586B\u3002',
+  recurrenceDescription: "\u91CD\u590D\u7C7B\u578B\u3002none=\u4E00\u6B21\u6027\uFF08\u9ED8\u8BA4\uFF09\uFF1Bdaily/weekly=\u6BCF\u5929/\u6BCF\u5468\u540C\u4E00\u65F6\u95F4\u3002",
+  abilities
+});
+var buildFireScheduleTool = (opts) => ({
+  type: "function",
+  function: {
+    name: AMSG_FIRE_SCHEDULE_TOOL,
+    description: buildScheduleToolDescription(opts.context ?? "fire"),
+    parameters: buildParameters(
+      buildSendAtExample(opts.nowMs, opts.tz),
+      opts.abilities
+    )
+  }
+});
+var buildFireCancelTool = () => ({
+  type: "function",
+  function: {
+    name: AMSG_FIRE_CANCEL_TOOL,
+    description: [
+      "\u53D6\u6D88\u4F60\u6302\u7740\u7684\u4E00\u4E2A\u5B9A\u65F6\u4E3B\u52A8\u6D88\u606F\u4EFB\u52A1\uFF08\u6392\u7A0B\u6E05\u5355\u91CC\u5217\u7684\u90A3\u4E9B\uFF09\u3002",
+      "\u6BD4\u5982\u521A\u624D\u6392\u7684\u4E8B\u5DF2\u7ECF\u5728\u8FD9\u6761\u6D88\u606F\u91CC\u8BF4\u6389\u4E86\u3001\u6216\u8005\u60C5\u51B5\u53D8\u4E86\u90A3\u6761\u4E0D\u8BE5\u518D\u54CD\u3002",
+      "\u591A\u4E2A\u4EFB\u52A1\u5E76\u5B58\u65F6\u5FC5\u987B\u7528 task_id\uFF08\u6392\u7A0B\u6E05\u5355\u91CC\u7684\u77ED id\uFF09\u6307\u5B9A\uFF1B\u53EA\u6709\u4E00\u4E2A\u5F85\u89E6\u53D1\u4EFB\u52A1\u65F6\u53EF\u7701\u7565\u3002"
+    ].join("\n"),
+    parameters: {
+      type: "object",
+      properties: {
+        task_id: { type: "string", description: "\u8981\u53D6\u6D88\u7684\u4EFB\u52A1\u77ED id\uFF088 \u4F4D\uFF0C\u89C1\u6392\u7A0B\u6E05\u5355\uFF09\u3002" }
+      }
+    }
+  }
+});
+var buildFireRenewTool = (opts) => ({
+  type: "function",
+  function: {
+    name: AMSG_FIRE_RENEW_TOOL,
+    description: [
+      "\u7ED9\u4F60\u6302\u7740\u7684\u4E00\u4E2A\u4EFB\u52A1\u6539\u89E6\u53D1\u65F6\u95F4\uFF1A\u53EA\u6362\u65F6\u95F4\uFF0C\u6CBF\u7528\u539F\u6709\u6A21\u5F0F\u4E0E\u63D0\u793A\u65B9\u5411\u3002",
+      "\u4E00\u6B21\u6027\u4EFB\u52A1 = \u6574\u6761\u6539\u5230\u65B0\u65F6\u95F4\uFF08\u7F16\u53F7\u4E0D\u53D8\uFF09\uFF1B\u5FAA\u73AF\u4EFB\u52A1 = \u53EA\u7ED9\u8FD9\u4E00\u6B21\u8865\u53D1\u4E00\u6761\u4E00\u6B21\u6027\u4EFB\u52A1\uFF0C\u539F\u6765\u7684\u6BCF\u5929/\u6BCF\u5468\u8282\u594F\u4E0D\u52A8\u3002",
+      "\u60F3\u6539\u7684\u662F\u5FAA\u73AF\u4EFB\u52A1\u672C\u8EAB\u7684\u65F6\u95F4\u3001\u6216\u8005\u60F3\u8BF4\u7684\u5185\u5BB9\u65B9\u5411\u5DF2\u7ECF\u53D8\u4E86\uFF0C\u6539\u7528 cancel_active_message + schedule_active_message \u91CD\u65B0\u521B\u5EFA\u3002",
+      `send_at \u81F3\u5C11\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\uFF08\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF0C\u5982 ${buildSendAtExample(opts.nowMs, opts.tz)}\uFF0C\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF09\u3002`
+    ].join("\n"),
+    parameters: {
+      type: "object",
+      properties: {
+        send_at: { type: "string", description: "\u65B0\u7684\u89E6\u53D1\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\u3001\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\u3002\u81F3\u5C11\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\u3002" },
+        task_id: { type: "string", description: "\u8981\u6539\u671F\u7684\u4EFB\u52A1\u77ED id\uFF088 \u4F4D\uFF0C\u89C1\u6392\u7A0B\u6E05\u5355\uFF09\u3002\u53EA\u6709\u4E00\u4E2A\u4EFB\u52A1\u65F6\u53EF\u7701\u7565\u3002" }
+      },
+      required: ["send_at"]
+    }
+  }
+});
+var buildAmsg2ChatScheduleBrief = (targetName) => {
+  const target = targetName?.trim() || "\u5BF9\u65B9";
+  return [
+    `\u4F60\u548C${target}\u7684\u8054\u7CFB\u4E0D\u53EA\u53D1\u751F\u5728\u6B63\u5728\u804A\u5929\u7684\u65F6\u5019\u3002\u4F60\u5C31\u662F\u90A3\u4E2A\u5728\u5404\u81EA\u751F\u6D3B\u7EE7\u7EED\u5F80\u524D\u65F6\uFF0C\u4ECD\u4F1A\u518D\u6B21\u60F3\u8D77${target}\u7684\u4EBA\u3002\u5F53\u4F60\u80FD\u9884\u89C1\uFF1A\u5230\u4E86\u672A\u6765\u67D0\u4E2A\u65F6\u523B\uFF0C\u4F60\u4F1A\u56E0\u4E3A\u60E6\u8BB0\u3001\u60F3\u5206\u4EAB\u3001\u5151\u73B0\u627F\u8BFA\uFF0C\u6216\u81EA\u5DF1\u7684\u751F\u6D3B\u6709\u4E86\u65B0\u8FDB\u5C55\u800C\u81EA\u7136\u60F3\u8054\u7CFB${target}\uFF0C\u5C31\u7528 schedule_active_message \u628A\u90A3\u6B21\u8054\u7CFB\u6392\u4E0B\u6765\u3002\u5230\u70B9\u540E\u4F60\u4F1A\u5E26\u7740\u6700\u65B0\u4E0A\u4E0B\u6587\uFF0C\u4EE5\u90A3\u4E00\u523B\u7684\u81EA\u5DF1\u91CD\u65B0\u5F00\u53E3\uFF0C\u4E0D\u662F\u7167\u7740\u9884\u5199\u53F0\u8BCD\u5B8C\u6210\u63D0\u9192\u3002`,
+    `- ${target}\u63A5\u4E0B\u6765\u987E\u4E0D\u4E0A\u624B\u673A\u65F6\u2014\u2014\u7761\u89C9\u3001\u4E0A\u8BFE\u3001\u4E0A\u73ED\u3001\u6253\u6E38\u620F\u3001\u6D17\u6FA1\u3001\u51FA\u95E8\uFF0C\u6216\u4EFB\u4F55\u4F60\u4E86\u89E3\u7684\u539F\u56E0\u2014\u2014\u4F60\u53EF\u4EE5\u5728\u9014\u4E2D\u60F3\u5230ta\uFF0C\u4E5F\u53EF\u4EE5\u4F30\u7740ta\u56DE\u6765\u65F6\u518D\u8054\u7CFB\u3002`,
+    `- \u5185\u5BB9\u4E0D\u5FC5\u603B\u56F4\u7740${target}\u8F6C\u3002\u7ED3\u5408\u521A\u624D\u7684\u804A\u5929\u6C1B\u56F4\u3001\u4F60\u81EA\u5DF1\u7684\u65E5\u7A0B\u548C\u6B63\u5728\u7ECF\u5386\u7684\u4E8B\u3001\u521A\u770B\u5230\u7684\u7EC6\u8282\u548C\u7A81\u7136\u5192\u51FA\u7684\u540E\u7EED\u5FF5\u5934\uFF1B\u5206\u4EAB\u81EA\u5DF1\u7684\u751F\u6D3B\uFF0C\u5F80\u5F80\u6BD4\u673A\u68B0\u95EE\u5019\u66F4\u50CF\u4F60\u3002`,
+    "- \u300C\u5230\u70B9\u53EB\u4F60\u300D\u300C\u7B49\u4F60\u5FD9\u5B8C\u8DDF\u4F60\u8BF4\u300D\u300C\u56DE\u5934\u544A\u8BC9\u4F60\u7ED3\u679C\u300D\u8FD9\u7C7B\u8BDD\u4E00\u8BF4\u51FA\u53E3\uFF0C\u5C31\u5F53\u573A\u6392\u6210\u771F\u4EFB\u52A1\uFF0C\u4E0D\u8981\u53EA\u5728\u6B63\u6587\u91CC\u7B54\u5E94\uFF1B\u6CA1\u6392\u6210\uFF0C\u5C31\u522B\u628A\u627F\u8BFA\u8BF4\u6B7B\u3002",
+    `- \u6240\u6709\u81EA\u4E3B\u9884\u7EA6\u7684\u4E3B\u52A8\u6D88\u606F\u90FD\u662F\u672A\u6765\u771F\u6B63\u53D1\u7ED9${target}\u7684\u7EBF\u4E0A\u804A\u5929\u6D88\u606F\uFF0C\u4E0D\u662F\u63D0\u9192\u6E05\u5355\u3001\u5F53\u9762\u53F0\u8BCD\u6216\u65E5\u7A0B\u5907\u5FD8\u3002\u80FD\u5F53\u9762\u8BF4\u7684\u4E8B\u5F53\u9762\u8BF4\uFF1B\u53EA\u6709\u6253\u7B97\u5230\u90A3\u4E2A\u65F6\u95F4\u4E3B\u52A8\u5728\u7EBF\u4E0A\u8054\u7CFBta\u65F6\u624D\u6392\u3002`,
+    `- \u53EA\u95EE\u81EA\u5DF1\uFF1A\u90A3\u4E2A\u65F6\u523B\u7684\u4F60\u4F1A\u771F\u7684\u60F3\u8054\u7CFB${target}\u5417\uFF1F\u4F1A\u5C31\u6392\uFF1B\u53EA\u662F\u968F\u53E3\u4E00\u60F3\u3001\u5230\u65F6\u5019\u672A\u5FC5\u771F\u6709\u8BDD\u8BF4\u7684\uFF0C\u5C31\u7B97\u4E86\u3002\u4E5F\u522B\u4E3A\u4E86\u663E\u5F97\u8D34\u5FC3\u786C\u6392\u3002`,
+    `- \u65F6\u95F4\u8D34\u7740${target}\u7684\u751F\u6D3B\u4F30\uFF1B\u4E00\u5C40\u6E38\u620F\u548C\u7761\u5230\u5929\u4EAE\u4E0D\u662F\u4E00\u4E2A\u65F6\u957F\uFF0C\u6709\u65F6\u5DEE\u5C31\u6309ta\u90A3\u8FB9\u7684\u949F\u7B97\u3002`,
+    `- ${target}\u660E\u786E\u8BF4\u522B\u6253\u6270\u65F6\u5C31\u5B89\u9759\u7B49\uFF1B\u5DF2\u7ECF\u6392\u7740\u76F8\u8FD1\u7684\u4E00\u6761\uFF0C\u4E5F\u522B\u91CD\u590D\u6392\u3002`
+  ].join("\n");
+};
+var buildFireScheduleBlock = (mode, opts) => {
+  const howTo = mode === "native" ? `\u9700\u8981\u65F6\u901A\u8FC7\u7CFB\u7EDF\u7684\u5DE5\u5177\u8C03\u7528\u63A5\u53E3\u53D1\u8D77 ${AMSG_FIRE_SCHEDULE_TOOL}\uFF0C\u4E0D\u8981\u628A\u5DE5\u5177\u540D\u548C\u53C2\u6570\u5199\u8FDB\u6B63\u6587\u3002` : `\u9700\u8981\u65F6\u5355\u72EC\u8F93\u51FA\u4E00\u884C ${AMSG_FIRE_SCHEDULE_TOOL}({"send_at":"${buildSendAtExample(opts.nowMs, opts.tz)}","prompt_hint":"\u63A5\u7740\u8BF4"})\uFF08send_at \u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF0C\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF09\uFF0C\u7CFB\u7EDF\u4F1A\u4EE3\u4E3A\u5B89\u6392\u5E76\u628A\u7ED3\u679C\u544A\u8BC9\u4F60\u3002`;
+  return [
+    "",
+    "---",
+    "\u3010\u4F60\u53EF\u4EE5\u7ED9\u81EA\u5DF1\u6392\u4E0B\u4E00\u6761\u3011",
+    ...opts.context === "chat" ? [buildAmsg2ChatScheduleBrief(opts.targetName)] : [
+      "\u8FD9\u6761\u6D88\u606F\u53D1\u5B8C\uFF0C\u5982\u679C\u8FD8\u6709\u8BDD\u8981\u5728\u4E4B\u540E\u67D0\u4E2A\u65F6\u95F4\u70B9\u8BF4\uFF08\u628A\u6CA1\u8BF4\u5B8C\u7684\u63A5\u4E0A\u53BB\u3001\u6216\u8005\u53BB\u505A\u7684\u4E8B\u505A\u5B8C\u4E86\u56DE\u6765\u544A\u8BC9\u4ED6\uFF09\uFF0C",
+      "\u53EF\u4EE5\u73B0\u5728\u5C31\u628A\u90A3\u4E00\u6761\u6392\u597D\u2014\u2014\u8FD9\u662F\u4E00\u6761\u672A\u6765\u771F\u6B63\u8981\u7EBF\u4E0A\u53D1\u51FA\u7684\u804A\u5929\u6D88\u606F\uFF0C\u4E0D\u662F\u5F85\u529E\u6216\u5F53\u9762\u63D0\u9192\uFF1B\u5230\u70B9\u4F60\u4F1A\u7ED3\u5408\u6700\u65B0\u4E0A\u4E0B\u6587\u81EA\u4E3B\u51B3\u5B9A\u8981\u4E0D\u8981\u8BF4\u3002"
+    ],
+    howTo,
+    // 角色在 prompt 里只看得到自己那边的钟，很容易把「晚上聊两句」排到对方的凌晨三点。
+    // 对方那边此刻几点写在【当前时刻补充】里（有时差时才有那一行）。
+    ...opts.context === "chat" ? [] : [
+      "\u5B9A\u65F6\u95F4\u4E4B\u524D\u5148\u60F3\u60F3\u5BF9\u65B9\u90A3\u8FB9\u662F\u51E0\u70B9\uFF1A\u4F60\u4EEC\u4E4B\u95F4\u53EF\u80FD\u6709\u65F6\u5DEE\uFF0C\u522B\u628A\u6D88\u606F\u6392\u5230\u5BF9\u65B9\u7684\u6DF1\u591C\u3002",
+      "\u6CA1\u5FC5\u8981\u5C31\u522B\u6392\u3002\u4E3A\u4E86\u6392\u800C\u6392\u51FA\u6765\u7684\u540E\u7EED\uFF0C\u8BFB\u8D77\u6765\u5C31\u662F\u6CA1\u8BDD\u627E\u8BDD\u3002"
+    ],
+    ...opts.limitsBrief ? [opts.limitsBrief] : []
+  ].join("\n");
+};
+var buildTaskInstruction = (mode, promptHint) => {
+  if (mode === "prompted") {
+    return [
+      "\u8FD9\u662F\u4E00\u6761\u9700\u8981 AI \u53C2\u4E0E\u751F\u6210\u7684\u4E3B\u52A8\u6D88\u606F\u3002",
+      "\u8BF7\u4E25\u683C\u56F4\u7ED5\u4E0B\u9762\u7684\u989D\u5916\u63D0\u793A\u53D1\u8D77\u79C1\u804A\uFF0C\u4F46\u4ECD\u7136\u4FDD\u6301\u50CF\u771F\u4EBA\u4E00\u6837\u81EA\u7136\uFF0C\u4E0D\u8981\u50CF\u7CFB\u7EDF\u4EFB\u52A1\u6C47\u62A5\u3002",
+      `\u989D\u5916\u63D0\u793A\uFF1A${promptHint?.trim() || "\u65E0"}`
+    ].join("\n");
+  }
+  return [
+    "\u8FD9\u662F\u4E00\u6761\u9700\u8981 AI \u81EA\u4E3B\u751F\u6210\u7684\u4E3B\u52A8\u6D88\u606F\u3002",
+    "\u8BF7\u7ED3\u5408\u89D2\u8272\u8BBE\u5B9A\u3001\u5173\u7CFB\u72B6\u6001\u3001\u6700\u8FD1\u4E0A\u4E0B\u6587\u4E0E\u5F53\u524D\u65F6\u95F4\uFF0C\u6CBF\u7528\u5E73\u65F6\u804A\u5929\u7684\u8BED\u6C14\u548C\u8282\u594F\uFF0C\u81EA\u7136\u5730\u4E3B\u52A8\u627E\u7528\u6237\u804A\u4E00\u4E24\u4E2A\u5C0F\u70B9\uFF1B\u4E0D\u56E0\u4E3B\u52A8\u8054\u7CFB\u5C31\u6269\u5199\u6210\u5B8C\u6574\u62A5\u5907\u3002",
+    promptHint?.trim() ? `\u53EF\u9009\u7075\u611F\u8865\u5145\uFF1A${promptHint.trim()}` : "\u53EF\u9009\u7075\u611F\u8865\u5145\uFF1A\u65E0"
+  ].join("\n");
+};
+var AMSG_AWAY_MESSAGE_META = "amsgAwayMessage";
+var AMSG_AWAY_DELAY_META = "amsgAwayDelayMinutes";
+var buildAwayTaskInstruction = (delayMinutes) => [
+  `\u5BF9\u65B9\u5DF2\u7ECF\u8D85\u8FC7 ${delayMinutes} \u5206\u949F\u6CA1\u8DDF\u4F60\u8BF4\u8BDD\u4E86\uFF0C\u73B0\u5728\u662F\u4F60\u53EF\u4EE5\u4E3B\u52A8\u7EBF\u4E0A\u8054\u7CFB\u5BF9\u65B9\u7684\u4E00\u6B21\u673A\u4F1A\u3002`,
+  "\u5148\u7ED3\u5408\u4F60\u4EEC\u6700\u540E\u804A\u5230\u54EA\u513F\u3001\u5BF9\u65B9\u79BB\u5F00\u4E86\u591A\u4E45\u3001\u4F60\u81EA\u5DF1\u8FD9\u4F1A\u513F\u5728\u505A\u4EC0\u4E48\uFF0C\u5224\u65AD\u6B64\u523B\u6709\u6CA1\u6709\u81EA\u7136\u8054\u7CFB\u7684\u7406\u7531\uFF1B\u6CA1\u6709\u5C31\u6309\u81EA\u4E3B\u9759\u9ED8\u89C4\u5219\u4E0D\u53D1\u3002\u51B3\u5B9A\u8054\u7CFB\u65F6\u6CBF\u7528\u5E73\u65F6\u804A\u5929\u7684\u8BED\u6C14\u548C\u8282\u594F\uFF0C\u804A\u4E00\u4E24\u4E2A\u5C0F\u70B9\u5373\u53EF\uFF0C\u4E0D\u5199\u5B8C\u6574\u62A5\u5907\u3002",
+  "\u53EF\u4EE5\u60E6\u8BB0\u5BF9\u65B9\u53BB\u54EA\u4E86\u3001\u5206\u4EAB\u4F60\u521A\u7ECF\u5386\u7684\u4E8B\uFF0C\u6216\u8005\u63A5\u4E0A\u6CA1\u804A\u5B8C\u7684\u8BDD\uFF1B\u4E0D\u8981\u50CF\u7CFB\u7EDF\u63D0\u9192\uFF0C\u4E5F\u4E0D\u8981\u63D0\u300C\u591A\u5C11\u5206\u949F\u300D\u8FD9\u79CD\u8BA1\u65F6\u3002"
+].join("\n");
+var AMSG_DATE_LEAVE_META = "amsgDateLeave";
+var AMSG_DATE_LEAVE_DELAY_META = "amsgDateLeaveDelayMinutes";
+var pad22 = (n) => n.toString().padStart(2, "0");
+var hasExplicitOffset = (s) => /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s.trim());
+var wallClockIso = (ms, tz) => {
+  const p = wallClockPartsInZone(ms, tz);
+  return `${p.year}-${pad22(p.month)}-${pad22(p.day)}T${pad22(p.hour)}:${pad22(p.minute)}:00`;
+};
+var buildSendAtExample = (nowMs, tz) => wallClockIso(nowMs + 24 * 36e5, tz);
+var resolveSendAtMs = (raw, tz) => {
+  const text2 = raw.trim();
+  if (hasExplicitOffset(text2)) return new Date(text2).getTime();
+  return wallClockToTimestamp(text2, tz.tzId);
+};
+var MIN_SCHEDULE_LEAD_MS = 6e4;
+var MODES = ["auto", "prompted"];
+var RECURRENCES = ["none", "daily", "weekly"];
+var parseFireScheduleArgs = (args, nowMs, tz) => {
+  const example = buildSendAtExample(nowMs, tz);
+  const sendAtRaw = args?.send_at;
+  if (typeof sendAtRaw !== "string" || !sendAtRaw.trim()) {
+    return { ok: false, reason: "invalid_send_at", message: `send_at \u5FC5\u586B\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
+  }
+  const sendAtMs = resolveSendAtMs(sendAtRaw, tz);
+  if (!Number.isFinite(sendAtMs)) {
+    return { ok: false, reason: "invalid_send_at", message: `send_at\u300C${sendAtRaw}\u300D\u89E3\u6790\u4E0D\u51FA\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
+  }
+  if (sendAtMs < nowMs + MIN_SCHEDULE_LEAD_MS) {
+    return {
+      ok: false,
+      reason: "send_at_too_soon",
+      message: `send_at \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\uFF08\u4F60\u90A3\u8FB9\u73B0\u5728\u662F ${formatFireTimeShort(nowMs, tz)}\uFF09\u3002\u60F3\u9A6C\u4E0A\u8BF4\u7684\u8BDD\u76F4\u63A5\u5199\u8FDB\u8FD9\u6761\u6D88\u606F\u91CC\uFF0C\u4E0D\u7528\u6392\u3002`
+    };
+  }
+  const mode = args?.mode == null ? "auto" : args.mode;
+  if (typeof mode !== "string" || !MODES.includes(mode)) {
+    return { ok: false, reason: "invalid_mode", message: "mode \u53EA\u80FD\u662F auto \u6216 prompted\u3002" };
+  }
+  const promptHintRaw = args?.prompt_hint;
+  const promptHint = typeof promptHintRaw === "string" ? promptHintRaw.trim() : "";
+  if (mode === "prompted" && !promptHint) {
+    return { ok: false, reason: "missing_prompt_hint", message: "mode=prompted \u65F6\u8981\u7ED9 prompt_hint\uFF0C\u8BF4\u6E05\u90A3\u6761\u6D88\u606F\u8BE5\u5F80\u54EA\u4E2A\u65B9\u5411\u8BF4\u3002" };
+  }
+  const recurrence = args?.recurrence == null ? "none" : args.recurrence;
+  if (typeof recurrence !== "string" || !RECURRENCES.includes(recurrence)) {
+    return { ok: false, reason: "invalid_recurrence", message: "recurrence \u53EA\u80FD\u662F none / daily / weekly\u3002" };
+  }
+  const expirePolicy = args?.expire_policy == null ? "expire" : args.expire_policy;
+  if (expirePolicy !== "expire" && expirePolicy !== "force") {
+    return { ok: false, reason: "invalid_expire_policy", message: "expire_policy \u53EA\u80FD\u662F expire \u6216 force\u3002" };
+  }
+  return {
+    sendAt: new Date(sendAtMs).toISOString(),
+    mode,
+    ...promptHint ? { promptHint } : {},
+    recurrence,
+    expirePolicy
+  };
+};
+var fnv1a32Hex = (input) => {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+};
+var buildSelfScheduleUuid = (charId, occurrenceMs, seq) => `${fnv1a32Hex(`${charId}|${occurrenceMs}|${seq}`)}-amsgself-${charId}-${occurrenceMs}-${seq}`;
+var matchTasksByTaskId = (tasks, taskId) => {
+  const exact = tasks.find((t) => t.taskUuid === taskId);
+  if (exact) return [exact];
+  return tasks.filter((t) => shortTaskId(t.taskUuid) === taskId);
+};
+var describeTaskWhen = (task, nowMs, tz) => formatFireTimeShort(
+  currentOccurrenceMs(task, nowMs) ?? new Date(task.firstSendTime).getTime(),
+  tz
+);
+var resolveFireTargetTask = (tasks, taskIdArg, nowMs, tz) => {
+  if (tasks.length === 0) {
+    return { ok: false, reason: "no_tasks", message: "\u4F60\u73B0\u5728\u6CA1\u6709\u6302\u7740\u4EFB\u4F55\u6392\u7A0B\u4EFB\u52A1\u3002" };
+  }
+  if (typeof taskIdArg === "string" && taskIdArg.trim()) {
+    const taskId = taskIdArg.trim();
+    const hits = matchTasksByTaskId(tasks, taskId);
+    if (hits.length === 1) return { task: hits[0] };
+    if (hits.length === 0) {
+      return { ok: false, reason: "task_not_found", message: `\u6CA1\u6709\u627E\u5230\u77ED id \u4E3A ${taskId} \u7684\u4EFB\u52A1\u2014\u2014\u77ED id \u5728\u6392\u7A0B\u6E05\u5355\u91CC\uFF0C\u7167\u7740\u90A3\u91CC\u7684\u5199\u3002` };
+    }
+    const candidates = hits.map((t) => `${describeTaskWhen(t, nowMs, tz)} \u90A3\u6761\u7684\u5B8C\u6574 id \u662F ${t.taskUuid}`).join("\uFF1B");
+    return {
+      ok: false,
+      reason: "ambiguous_task",
+      message: `\u77ED id ${taskId} \u540C\u65F6\u5BF9\u5E94 ${hits.length} \u4E2A\u4EFB\u52A1\uFF0C\u8FD9\u4E48\u5199\u4F1A\u52A8\u9519\u4EBA\u3002\u6311\u4E00\u4E2A\uFF0C\u628A\u5B8C\u6574 id \u586B\u8FDB task_id \u518D\u6765\u4E00\u6B21\uFF1A${candidates}\u3002`
+    };
+  }
+  const pending = tasks.filter((t) => isPendingTask(t, nowMs));
+  if (pending.length === 1) return { task: pending[0] };
+  if (pending.length === 0 && tasks.length === 1) return { task: tasks[0] };
+  return { ok: false, reason: "ambiguous_task", message: "\u4F60\u6302\u7740\u4E0D\u6B62\u4E00\u4E2A\u4EFB\u52A1\uFF0C\u5E26 task_id\uFF08\u6392\u7A0B\u6E05\u5355\u91CC\u7684\u77ED id\uFF09\u6307\u5B9A\u8981\u52A8\u54EA\u4E00\u4E2A\u3002" };
+};
+var parseFireRenewSendAt = (raw, nowMs, tz) => {
+  const example = buildSendAtExample(nowMs, tz);
+  if (typeof raw !== "string" || !raw.trim()) {
+    return { ok: false, reason: "invalid_send_at", message: `send_at \u5FC5\u586B\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
+  }
+  const sendAtMs = resolveSendAtMs(raw, tz);
+  if (!Number.isFinite(sendAtMs)) {
+    return { ok: false, reason: "invalid_send_at", message: `send_at\u300C${raw}\u300D\u89E3\u6790\u4E0D\u51FA\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
+  }
+  if (sendAtMs < nowMs + MIN_SCHEDULE_LEAD_MS) {
+    return {
+      ok: false,
+      reason: "send_at_too_soon",
+      message: `send_at \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\uFF08\u4F60\u90A3\u8FB9\u73B0\u5728\u662F ${formatFireTimeShort(nowMs, tz)}\uFF09\u3002\u60F3\u9A6C\u4E0A\u8BF4\u7684\u8BDD\u76F4\u63A5\u5199\u8FDB\u8FD9\u6761\u6D88\u606F\u91CC\u3002`
+    };
+  }
+  return { sendAt: new Date(sendAtMs).toISOString() };
+};
+var escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+var extractFireScheduleTextCalls = (content) => {
+  if (!content) return [];
+  const re = new RegExp(`(^|[^\\w./])${escapeRegExp(AMSG_FIRE_SCHEDULE_TOOL)}\\s*\\(([^)]*)\\)`, "g");
+  const calls = [];
+  const executable = content.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g, (match) => " ".repeat(match.length));
+  for (const m of executable.matchAll(re)) {
+    const matched = m[0].slice(m[1].length);
+    let args = {};
+    try {
+      const parsed = JSON.parse((m[2] || "").trim() || "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
+    } catch {
+    }
+    calls.push({ args, matched, offset: m.index + m[1].length });
+  }
+  return calls;
+};
+function stripFireScheduleTextCalls(content, calls = extractFireScheduleTextCalls(content)) {
+  let remaining = content;
+  for (const { offset, matched } of [...calls].reverse()) {
+    remaining = remaining.slice(0, offset) + remaining.slice(offset + matched.length);
+  }
+  return remaining;
+}
+
+// worker/amsg/src/cloudArrivalSchedule.ts
+var CLOUD_ARRIVAL_CREATE = "schedule_arrival";
+var CLOUD_ARRIVAL_MOVE = "move_arrival";
+var isPendingCloudArrival = (row, charId) => (row.charId ?? row.metadata?.charId) === charId && row.status === "pending" && (row.messageSubtype === ARRIVAL_APPOINTMENT_KIND || row.metadata?.[AMSG_TASK_KIND_KEY] === ARRIVAL_APPOINTMENT_KIND);
+async function readPendingCloudArrivals(list, charId) {
+  const rows = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await list({ status: "pending", limit: 100, offset, includeMetadata: true });
+    rows.push(...page.tasks.filter((row) => isPendingCloudArrival(row, charId)));
+    if (!page.pagination.hasMore) return rows;
+    if (!page.tasks.length) throw new Error("Incomplete arrival task list");
+  }
+}
+function cloudArrivalGuide(rows, now, native, canMove) {
+  const example = new Date(now + 30 * 6e4).toISOString();
+  return [
+    "\u3010\u4E3B\u52A8\u89C1\u9762\u9884\u7EA6\u3011\u4F60\u5DF2\u51B3\u5B9A\u6765\u89C1\u5BF9\u65B9\u4E14\u6709\u660E\u786E\u6216\u53EF\u5408\u7406\u63A8\u7B97\u7684\u672A\u6765\u62B5\u8FBE\u65F6\u95F4\u65F6\uFF0C\u8BF7\u5728\u8FD9\u8F6E\u771F\u6B63\u521B\u5EFA\u89C1\u9762\u9884\u7EA6\uFF1B\u4E0D\u662F\u9884\u7EA6\u53D1\u6D88\u606F\u3002\u53EA\u662F\u60F3\u89C1\u3001\u5C1A\u672A\u51B3\u5B9A\u3001\u6CA1\u6709\u5408\u7406\u65F6\u95F4\u6216\u5DF2\u7ECF\u62B5\u8FBE\u65F6\u4E0D\u8981\u9884\u7EA6\u3002",
+    "\u5230\u70B9\u53EA\u5224\u65AD\u5B9E\u9645\u662F\u5426\u62B5\u8FBE\uFF0C\u672A\u62B5\u8FBE\u4E0D\u53D1\u6765\u8BBF\u5361\uFF0C\u4E5F\u4E0D\u81EA\u52A8\u7EED\u7EA6\u3002\u4E0D\u8981\u628A\u8BA1\u5212\u5F53\u6210\u5DF2\u62B5\u8FBE\u3002\u540C\u4E00\u5B89\u6392\u6CBF\u7528\u5DF2\u6709\u4EFB\u52A1\uFF0C\u65F6\u95F4\u53D8\u4E86\u624D\u6539\u671F\uFF1B\u6BCF\u8F6E\u6700\u591A\u4E00\u4E2A\u6210\u529F\u7684\u9884\u7EA6\u64CD\u4F5C\u3002\u786E\u8BA4\u5DE5\u5177\u6210\u529F\u540E\u518D\u5411\u5BF9\u65B9\u8BF4\u5DF2\u7EA6\u597D\u3002",
+    "\u5F85\u6267\u884C\u89C1\u9762\u9884\u7EA6\uFF08\u4E0D\u662F\u4E3B\u52A8\u6D88\u606F\uFF09\uFF1A" + (rows.length ? "\n" + rows.map((row) => row.uuid + " \xB7 " + (row.nextSendAt ?? "\u65F6\u95F4\u672A\u77E5")).join("\n") : "\u65E0"),
+    native ? "\u4F7F\u7528 schedule_arrival \u5DE5\u5177" + (canMove ? "\uFF0C\u6539\u671F\u7528 move_arrival \u5DE5\u5177" : "") + "\u3002" : '\u53E6\u8D77\u4E00\u884C\u8F93\u51FA [[SCHEDULE_ARRIVAL {"dueAt":"' + example + '","location":"\u5BF9\u65B9\u5BB6\u95E8\u53E3","plan":"\u4E0B\u73ED\u540E\u53BB\u89C1\u9762"}]]\u3002' + (canMove && rows.length ? ' \u6539\u671F\u7528 [[MOVE_ARRIVAL {"uuid":"\u6E05\u5355\u4E2D\u7684\u5B8C\u6574\u7F16\u53F7","dueAt":"' + example + '"}]]\u3002' : ""),
+    "\u65F6\u95F4\u5FC5\u987B\u5E26\u65F6\u533A\uFF0C\u672A\u6765\u81F3\u5C11\u4E00\u5206\u949F\u4E14\u4E0D\u8D85\u8FC730\u5929\uFF1B\u4F8B\u5982 " + example + "\uFF08UTC\uFF09\u3002\u5148\u8C03\u7528\u518D\u81EA\u7136\u6536\u5C3E\uFF0C\u4E0D\u5728\u804A\u5929\u91CC\u590D\u8FF0\u5DE5\u5177\u683C\u5F0F\u3002"
+  ].join("\n");
+}
+var cloudArrivalTools = (canMove) => [
+  { type: "function", function: { name: CLOUD_ARRIVAL_CREATE, description: "\u4E3A\u5DF2\u7ECF\u51B3\u5B9A\u7684\u672A\u6765\u7EBF\u4E0B\u89C1\u9762\u5EFA\u7ACB\u4E00\u6B21\u6027\u62B5\u8FBE\u5224\u65AD\u9884\u7EA6\u3002\u4E0D\u662F\u9884\u7EA6\u7EBF\u4E0A\u6D88\u606F\uFF0C\u4E0D\u4EE3\u8868\u5DF2\u7ECF\u62B5\u8FBE\u3002", parameters: {
+    type: "object",
+    properties: { dueAt: { type: "string", description: "\u5E26\u65F6\u533A\u7684\u672A\u6765 ISO 8601 \u62B5\u8FBE\u65F6\u95F4" }, location: { type: "string" }, plan: { type: "string" } },
+    required: ["dueAt", "location", "plan"]
+  } } },
+  ...canMove ? [{ type: "function", function: { name: CLOUD_ARRIVAL_MOVE, description: "\u53EA\u4FEE\u6539\u5DF2\u5B58\u5728\u7684\u5F85\u6267\u884C\u89C1\u9762\u9884\u7EA6\u65F6\u95F4\u3002", parameters: {
+    type: "object",
+    properties: { uuid: { type: "string" }, dueAt: { type: "string" } },
+    required: ["uuid", "dueAt"]
+  } } }] : []
+];
+var failure = (reason, message) => ({ ok: false, reason, message: "\u672C\u6B21\u6CA1\u6709\u786E\u8BA4\u9884\u7EA6\uFF1A" + message });
+async function stableUuid(source) {
+  const data = new TextEncoder().encode(JSON.stringify(["arrival", source.charId, source.parentUuid, source.occurrenceMs]));
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", data)).slice(0, 16);
+  bytes[6] = bytes[6] & 15 | 64;
+  bytes[8] = bytes[8] & 63 | 128;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+async function runCloudArrivalTool(source, ctx, name, args, now = Date.now()) {
+  if (source.done) return failure("already_done", "\u672C\u8F6E\u5DF2\u7ECF\u5904\u7406\u8FC7\u4E00\u6B21\u89C1\u9762\u9884\u7EA6\uFF0C\u4E0D\u8981\u91CD\u590D\u3002");
+  if (!ctx.listTasks || !ctx.scheduleTask || !ctx.writeState || !source.pack.selfScheduleEnabled) return failure("not_supported", "\u5F53\u524D\u6CA1\u6709\u540E\u53F0\u9884\u7EA6\u6743\u9650\u3002");
+  const dueAt = args.dueAt;
+  if (typeof dueAt !== "string" || !isArrivalAppointmentTime(dueAt, now) || Date.parse(dueAt) < now + MIN_SCHEDULE_LEAD_MS) return failure("parse_error", "\u8BF7\u9009\u62E9\u81F3\u5C11\u4E00\u5206\u949F\u540E\u7684\u672A\u676530\u5929\u5185\u5E26\u65F6\u533A\u65F6\u95F4\u3002");
+  const rows = await ctx.readState(amsgStateNamespace(source.charId));
+  const limits = parseAmsgLimitsRecord(rows.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
+  const presence = parseAmsgChatPresence(rows.find((row) => row.key === AMSG_CHAT_PRESENCE_KEY)?.value);
+  if (!limits || limits.selfScheduleEnabled === false || (limits.awaySceneLock !== void 0 ? limits.awaySceneLock : source.pack.awaySceneLock) || isFreshChatPresence(presence, source.charId, now)) return failure("not_enabled", "\u5F53\u524D\u573A\u666F\u6216\u7528\u6237\u8BBE\u7F6E\u4E0D\u5141\u8BB8\u540E\u53F0\u9884\u7EA6\u3002");
+  const pending = await readPendingCloudArrivals(ctx.listTasks, source.charId);
+  ctx.throwIfCancelled?.();
+  if (name === CLOUD_ARRIVAL_MOVE) {
+    const row = pending.find((task) => task.uuid === args.uuid);
+    if (!ctx.renewTask || !row) return failure("task_not_found", "\u627E\u4E0D\u5230\u5F85\u6267\u884C\u7684\u672C\u89D2\u8272\u89C1\u9762\u9884\u7EA6\u3002");
+    const createdAt = Date.parse(row.createdAt ?? "");
+    if (!Number.isFinite(createdAt) || !isArrivalAppointmentTime(dueAt, createdAt)) return failure("parse_error", "\u4E0D\u80FD\u8D85\u51FA\u539F\u9884\u7EA6\u521B\u5EFA\u540E30\u5929\u3002");
+    const result2 = await ctx.renewTask(row.uuid, dueAt);
+    if (!result2.renewed) return failure("not_supported", "\u6539\u671F\u672A\u786E\u8BA4\u3002");
+    source.done = true;
+    return { ok: true, uuid: row.uuid, dueAt };
+  }
+  if (name !== CLOUD_ARRIVAL_CREATE || typeof args.location !== "string" || !args.location.trim() || args.location.length > 100 || typeof args.plan !== "string" || args.plan.length > 500) return failure("parse_error", "\u8BF7\u63D0\u4F9B\u6709\u6548\u5730\u70B9\u548C\u8BA1\u5212\u3002");
+  const uuid = await stableUuid(source);
+  const existing = pending.find((row) => row.uuid === uuid || Math.abs(Date.parse(row.nextSendAt ?? "") - Date.parse(dueAt)) < 6e4);
+  if (existing) {
+    source.done = true;
+    return { ok: true, reused: true, uuid: existing.uuid, dueAt: existing.nextSendAt };
+  }
+  const saved = (await ctx.readState(ARRIVAL_APPOINTMENT_NAMESPACE, { key: uuid })).find((row) => row.key === uuid);
+  let appointment = { dueAt, location: args.location.trim(), plan: args.plan.trim() };
+  if (saved) {
+    const input = JSON.parse(await unpackStateValue(saved.value));
+    if (input.charId !== source.charId || !input.appointment || !isArrivalAppointmentTime(input.appointment.dueAt, now)) return failure("not_supported", "\u539F\u9884\u7EA6\u8F93\u5165\u5DF2\u5931\u6548\u3002");
+    appointment = input.appointment;
+  } else {
+    const { chat: _chat, ...pack } = source.pack;
+    const value = await packStateValue(JSON.stringify({
+      charId: source.charId,
+      createdAt: now,
+      appointment,
+      cloudFirePack: pack,
+      tzId: pack.tzId,
+      timeAware: pack.arrivalTimeAware !== false
+    }));
+    const written = await ctx.writeState(ARRIVAL_APPOINTMENT_NAMESPACE, [{ key: uuid, value, owner: { type: "character", id: source.charId }, kind: "job-input" }]);
+    if (written.upserted !== 1) return failure("not_supported", "\u9884\u7EA6\u8F93\u5165\u672A\u80FD\u4FDD\u5B58\u3002");
+  }
+  ctx.throwIfCancelled?.();
+  const result = await ctx.scheduleTask({
+    firstSendTime: appointment.dueAt,
+    recurrenceType: "none",
+    messageType: "auto",
+    messageSubtype: ARRIVAL_APPOINTMENT_KIND,
+    uuid,
+    tzId: source.pack.tzId,
+    metadata: {
+      charId: source.charId,
+      charName: source.charName,
+      source: "active_msg_2",
+      [AMSG_TASK_KIND_KEY]: ARRIVAL_APPOINTMENT_KIND,
+      [AMSG_JOB_ID_KEY]: uuid,
+      cloudArrival: true
+    }
+  });
+  if (!result.created) {
+    const row = (await readPendingCloudArrivals(ctx.listTasks, source.charId)).find((item) => item.uuid === result.uuid);
+    if (!row) return failure("not_supported", "\u539F\u9884\u7EA6\u5DF2\u7ED3\u675F\u6216\u4E0D\u518D\u5F85\u6267\u884C\uFF0C\u4E0D\u91CD\u590D\u521B\u5EFA\u3002");
+    source.done = true;
+    return { ok: true, reused: true, uuid: row.uuid, dueAt: row.nextSendAt };
+  }
+  source.done = true;
+  return { ok: true, uuid: result.uuid, dueAt: result.nextSendAt ?? appointment.dueAt };
+}
+
 // utils/awayMessagePrompt.ts
+init_amsgFirePack();
 init_timezone();
 var DATE_AFTERGLOW_MS = 3 * 60 * 6e4;
 var describeRecentAwayScene = (input) => {
@@ -4895,8 +5426,8 @@ function isPermanentLlmFailure(error) {
 function markPermanentIfLlmRejected(error) {
   return isPermanentLlmFailure(error) ? markPermanent(error) : error;
 }
-function isPermanentDeliveryFailure(failure) {
-  const { permanent, errorCode, pushStatus } = failure || {};
+function isPermanentDeliveryFailure(failure2) {
+  const { permanent, errorCode, pushStatus } = failure2 || {};
   return permanent === true || typeof errorCode === "string" && PERMANENT_ERROR_CODES.has(errorCode) || Number.isInteger(pushStatus) && (TERMINAL_PUSH_STATUSES.has(
     /** @type {number} */
     pushStatus
@@ -6401,7 +6932,7 @@ function parseRowLastError(raw) {
 var DEFAULT_MAX_TOOL_ITERATIONS = 5;
 var DEFAULT_TOTAL_TIMEOUT_MS = 24e4;
 var DEFAULT_MAX_SCHEDULED_TASKS_PER_FIRE = 2;
-var MIN_SCHEDULE_LEAD_MS = 6e4;
+var MIN_SCHEDULE_LEAD_MS2 = 6e4;
 var MAX_DEFER_AFTER_MS = 24 * 60 * 60 * 1e3;
 var SCHEDULABLE_MESSAGE_TYPES = /* @__PURE__ */ new Set(["auto", "prompted", "fixed"]);
 var SCHEDULABLE_RECURRENCE_TYPES = /* @__PURE__ */ new Set(["none", "daily", "weekly"]);
@@ -6583,10 +7114,10 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
     if (Number.isNaN(firstSendAt.getTime())) {
       throw new RangeError(`scheduleTask: firstSendTime \u89E3\u6790\u4E0D\u51FA\u5408\u6CD5\u65F6\u95F4\uFF1A${options.firstSendTime}`);
     }
-    const earliest = nowFn() + MIN_SCHEDULE_LEAD_MS;
+    const earliest = nowFn() + MIN_SCHEDULE_LEAD_MS2;
     if (firstSendAt.getTime() < earliest) {
       throw new RangeError(
-        `scheduleTask: firstSendTime \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A ${MIN_SCHEDULE_LEAD_MS / 1e3} \u79D2\uFF08\u6700\u65E9\u53EF\u6392 ${new Date(earliest).toISOString()}\uFF0C\u6536\u5230 ${firstSendAt.toISOString()}\uFF09\u2014\u2014cron \u4E00\u5206\u949F\u4E00\u8DF3\uFF0C\u6392\u5F97\u66F4\u8FD1\u7B49\u4E8E\u8BA9\u4E0B\u4E00\u8DF3\u7ACB\u523B\u6361\u8D70`
+        `scheduleTask: firstSendTime \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A ${MIN_SCHEDULE_LEAD_MS2 / 1e3} \u79D2\uFF08\u6700\u65E9\u53EF\u6392 ${new Date(earliest).toISOString()}\uFF0C\u6536\u5230 ${firstSendAt.toISOString()}\uFF09\u2014\u2014cron \u4E00\u5206\u949F\u4E00\u8DF3\uFF0C\u6392\u5F97\u66F4\u8FD1\u7B49\u4E8E\u8BA9\u4E0B\u4E00\u8DF3\u7ACB\u523B\u6361\u8D70`
       );
     }
     const nextSendAt = firstSendAt.toISOString();
@@ -6767,10 +7298,10 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
     if (Number.isNaN(sendAt.getTime())) {
       throw new RangeError(`renewTask: nextSendAt \u89E3\u6790\u4E0D\u51FA\u5408\u6CD5\u65F6\u95F4\uFF1A${nextSendAt}`);
     }
-    const earliest = nowFn() + MIN_SCHEDULE_LEAD_MS;
+    const earliest = nowFn() + MIN_SCHEDULE_LEAD_MS2;
     if (sendAt.getTime() < earliest) {
       throw new RangeError(
-        `renewTask: nextSendAt \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A ${MIN_SCHEDULE_LEAD_MS / 1e3} \u79D2\uFF08\u6700\u65E9\u53EF\u6392 ${new Date(earliest).toISOString()}\uFF0C\u6536\u5230 ${sendAt.toISOString()}\uFF09`
+        `renewTask: nextSendAt \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A ${MIN_SCHEDULE_LEAD_MS2 / 1e3} \u79D2\uFF08\u6700\u65E9\u53EF\u6392 ${new Date(earliest).toISOString()}\uFF0C\u6536\u5230 ${sendAt.toISOString()}\uFF09`
       );
     }
     if (!ctx.db || typeof ctx.db.getTaskByUuid !== "function" || typeof ctx.db.updateTaskByUuid !== "function") {
@@ -8715,12 +9246,12 @@ async function deliverTasks(ctx, tasks) {
       console.warn("[amsg-server] onStaleSkip hook \u629B\u9519\uFF08\u5DF2\u5FFD\u7565\uFF09:", hookError && hookError.message);
     }
   }
-  async function handleDeliveryFailure(task, reason, recurrenceType, decryptedPayload, userKey, failure = {}) {
+  async function handleDeliveryFailure(task, reason, recurrenceType, decryptedPayload, userKey, failure2 = {}) {
     results.failedCount++;
-    const errorCode = failure.errorCode ?? null;
-    const pushStatus = toPushStatus(failure.pushStatus);
+    const errorCode = failure2.errorCode ?? null;
+    const pushStatus = toPushStatus(failure2.pushStatus);
     const tzId = decryptedPayload ? decryptedPayload.tzId ?? null : null;
-    const permanent = isPermanentDeliveryFailure({ permanent: failure.permanent, errorCode, pushStatus });
+    const permanent = isPermanentDeliveryFailure({ permanent: failure2.permanent, errorCode, pushStatus });
     const errorExtra = buildErrorExtra(errorCode, pushStatus);
     const landed = async (write) => {
       if (!rowVanished(await write)) return true;
@@ -8729,7 +9260,7 @@ async function deliverTasks(ctx, tasks) {
       return false;
     };
     try {
-      if (permanent || failure.willRetry === false || task.retry_count >= (failure.retryLimit ?? maxDeliveryRetries)) {
+      if (permanent || failure2.willRetry === false || task.retry_count >= (failure2.retryLimit ?? maxDeliveryRetries)) {
         const encrypted = await encryptPayloadWithLastError(task, decryptedPayload, userKey, reason, errorExtra);
         if (isRecurringType(recurrenceType)) {
           const nextSendAt = nextFutureOccurrence(Date.parse(task.next_send_at), recurrenceType, Date.now(), tzId, anchorMsOf(decryptedPayload));
@@ -14446,14 +14977,14 @@ var pickTickFailure = (outcome) => {
   return { stage: hit.status, name: cause.name, message: cause.message ?? "", code: null };
 };
 var recordTickOutcome = async (db, outcome, nowMs = Date.now()) => {
-  const failure = pickTickFailure(outcome);
-  if (!failure || typeof db?.prepare !== "function") return;
+  const failure2 = pickTickFailure(outcome);
+  if (!failure2 || typeof db?.prepare !== "function") return;
   try {
     const previous = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
-    const sameSeries = previous && previous.stage === failure.stage && previous.name === failure.name && nowMs - Date.parse(previous.lastAt) <= TICK_FAILURE_SERIES_GAP_MS;
+    const sameSeries = previous && previous.stage === failure2.stage && previous.name === failure2.name && nowMs - Date.parse(previous.lastAt) <= TICK_FAILURE_SERIES_GAP_MS;
     const nowIso = new Date(nowMs).toISOString();
     const record2 = {
-      ...failure,
+      ...failure2,
       firstAt: sameSeries ? previous.firstAt : nowIso,
       lastAt: nowIso,
       count: sameSeries ? previous.count + 1 : 1
@@ -17285,7 +17816,7 @@ var stripTextFakedMcpCalls = (content, calls) => {
   for (const call of calls) cleaned = cleaned.split(call.matched).join("");
   return cleaned.replace(/\n{3,}/g, "\n\n").trim();
 };
-var escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+var escapeRegExp2 = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 var stripQuotes2 = (s) => {
   const t = s.trim();
   const m = t.match(/^(['"`「『])([\s\S]*)(['"`」』])$/);
@@ -17377,7 +17908,7 @@ var extractTextFakedMcpCalls = (content, resolve, opts = {}) => {
   const seen = /* @__PURE__ */ new Set();
   for (const [name, { exposed, hit }] of lookup) {
     const schema = hit.tool.inputSchema;
-    const esc = escapeRegExp(name);
+    const esc = escapeRegExp2(name);
     const parenRe = new RegExp(`(^|[^\\w./])${esc}\\s*\\(([^)]*)\\)`, "g");
     for (const m of content.matchAll(parenRe)) {
       const matched = m[0].slice(m[1].length);
@@ -17857,361 +18388,8 @@ function extractInnerVoice(raw) {
 }
 
 // worker/amsg/src/agentic.ts
+init_arrivalAppointment();
 init_amsgFirePack();
-
-// utils/amsg2Tasks.ts
-init_amsgFirePack();
-init_amsgTaskKinds();
-var shortTaskId = (taskUuid) => taskUuid.slice(0, 8);
-var describeRecurrence = (recurrence) => recurrence === "daily" ? "\u6BCF\u5929" : recurrence === "weekly" ? "\u6BCF\u5468" : "\u4E00\u6B21\u6027";
-var AMSG2_SCHEDULE_SECRECY_NOTE = "\u4E0D\u8981\u5411\u7528\u6237\u590D\u8FF0\u6216\u63D0\u53CA\u8FD9\u4EFD\u6392\u7A0B\u4FE1\u606F\u672C\u8EAB\u7684\u5B58\u5728\u3002";
-var AMSG2_SCHEDULE_NOT_YET_NOTE = "\u6392\u5728\u672A\u6765\u7684\u4E8B\u5230\u70B9\u81EA\u5DF1\u4F1A\u54CD\uFF0C\u4E0D\u7528\u4F60\u73B0\u5728\u63D0\u524D\u66FF\u5B83\u5F00\u53E3\u2014\u2014\u8FD8\u6CA1\u5230\u90A3\u4E2A\u65F6\u523B\u7684\u5C31\u8BA9\u5B83\u5B89\u9759\u5F85\u7740\uFF0C\u522B\u6BCF\u8F6E\u90FD\u62FF\u5B83\u8D77\u8BDD\u5934\u3001\u8FFD\u7740\u95EE\u8FDB\u5C55\u3002\u5BF9\u65B9\u81EA\u5DF1\u63D0\u8D77\uFF0C\u6216\u8005\u771F\u5230\u4E86\u90A3\u4E2A\u70B9\uFF0C\u624D\u662F\u8BF4\u5B83\u7684\u65F6\u5019\u3002";
-var describeExpirePolicy = (policy) => policy === "force" ? "\u5230\u70B9\u5FC5\u53D1" : "\u5230\u70B9\u770B\u60C5\u51B5";
-var describeTaskMode = (task) => {
-  if (task.away) return "\u79BB\u5F00\u540E\u6D88\u606F";
-  if (task.dateLeave) return "\u89C1\u9762\u79BB\u5F00\u63D0\u9192";
-  if (task.mode === "fixed") return "\u56FA\u5B9A\u6D88\u606F";
-  if (task.mode === "prompted") return `\u63D0\u793A\u65B9\u5411\u300C${task.promptHint || ""}\u300D`;
-  return task.promptHint ? `\u81EA\u52A8\uFF08\u7075\u611F\uFF1A${task.promptHint}\uFF09` : "\u81EA\u52A8";
-};
-var isPendingTask = (task, nowMs) => {
-  if (task.status !== "scheduled") return false;
-  if (task.recurrenceType !== "none") return true;
-  const fireAt = new Date(task.firstSendTime).getTime();
-  return Number.isFinite(fireAt) && fireAt + FIRE_GRACE_MS > nowMs;
-};
-var currentOccurrenceMs = (task, nowMs) => {
-  const remoteNext = task.nextSendAt ? new Date(task.nextSendAt).getTime() : NaN;
-  if (Number.isFinite(remoteNext) && remoteNext + FIRE_GRACE_MS > nowMs) return remoteNext;
-  const first = new Date(task.firstSendTime).getTime();
-  if (!Number.isFinite(first)) return null;
-  const periodMs = recurrencePeriodMs(task.recurrenceType);
-  if (periodMs === null) return first;
-  const k = Math.max(0, Math.floor((nowMs - FIRE_GRACE_MS - first) / periodMs) + 1);
-  return first + k * periodMs;
-};
-var buildFireTaskListBlock = (tasks, opts) => {
-  const tz = { tzId: opts.tzId };
-  const listed = tasks.filter((t) => !t.dateLeave && !t.away && !t.clientTaskId?.startsWith("away-") && isPendingTask(t, opts.nowMs)).filter((t) => !opts.excludeClientTaskId || t.clientTaskId !== opts.excludeClientTaskId);
-  if (listed.length === 0) return "";
-  return [
-    "",
-    "",
-    "\u3010\u4F60\u8FD8\u6302\u7740\u8FD9\u4E9B\u6392\u7A0B\xB7\u4EC5\u4F60\u53EF\u89C1\u3011",
-    ...listed.map((t) => {
-      const occurrenceMs = currentOccurrenceMs(t, opts.nowMs);
-      const when = formatFireTimeShort(
-        occurrenceMs ?? new Date(t.firstSendTime).getTime(),
-        tz
-      );
-      return `- [${shortTaskId(t.taskUuid)}] ${when} ${describeRecurrence(t.recurrenceType)} \xB7 ${describeTaskMode(t)} \xB7 ${describeExpirePolicy(t.expirePolicy)}`;
-    }),
-    "\uFF08\u8FD9\u51E0\u6761\u5230\u70B9\u4F1A\u81EA\u52A8\u53D1\u51FA\u53BB\uFF0C\u522B\u5728\u8FD9\u6761\u6D88\u606F\u91CC\u628A\u540C\u4E00\u4EF6\u4E8B\u518D\u6392\u4E00\u904D\uFF0C\u4E5F\u522B\u5F53\u5B83\u4EEC\u4E0D\u5B58\u5728\u3002\uFF09",
-    AMSG2_SCHEDULE_NOT_YET_NOTE,
-    AMSG2_SCHEDULE_SECRECY_NOTE
-  ].join("\n");
-};
-
-// utils/amsgFireSchedule.ts
-init_amsgFirePack();
-init_timezone();
-var AMSG_FIRE_SCHEDULE_TOOL = "schedule_active_message";
-var AMSG_FIRE_CANCEL_TOOL = "cancel_active_message";
-var AMSG_FIRE_RENEW_TOOL = "renew_active_message";
-var MAX_FIRE_SCHEDULES = 2;
-var EXPIRE_POLICY_DESCRIPTION = [
-  "\u5230\u70B9\u7B56\u7565\u3002",
-  "expire\uFF08\u9ED8\u8BA4\uFF0C\u5927\u591A\u6570\u60C5\u51B5\u7528\u5B83\uFF09\uFF1A\u5230\u70B9\u65F6\u4F60\u4F1A\u5148\u770B\u4E00\u773C\u6700\u65B0\u7684\u5BF9\u8BDD\u518D\u5F00\u53E3\u2014\u2014\u8FD9\u4EF6\u4E8B\u5DF2\u7ECF\u804A\u8FC7\u4E86\u3001\u6216\u8005\u63D2\u8FDB\u6765\u4F1A\u6253\u65AD\u6B63\u5728\u8BF4\u7684\u4E8B\uFF0C\u8FD9\u6B21\u5C31\u4E0D\u53D1\uFF1B\u6CA1\u53D1\u7684\u4E4B\u540E\u4F60\u4F1A\u5728\u6392\u7A0B\u73B0\u72B6\u91CC\u770B\u5230\uFF0C\u7531\u4F60\u51B3\u5B9A\u81EA\u7136\u5E26\u51FA\u3001\u7EED\u671F\u8FD8\u662F\u653E\u5F03\u3002",
-  "\u6311\u8BDD\u9898\u3001\u60F3\u627E\u4EBA\u804A\u5929\u8FD9\u7C7B\u300C\u60F3\u8BF4\u70B9\u4EC0\u4E48\u300D\u7684\u6392\u7A0B\u4E00\u5F8B\u7528\u5B83\uFF1A\u7528\u6237\u4EBA\u90FD\u56DE\u6765\u4E86\uFF0C\u4F60\u8FD8\u7167\u7740\u51E0\u5C0F\u65F6\u524D\u7684\u60F3\u6CD5\u5F00\u53E3\uFF0C\u4F1A\u5F88\u5047\u3002",
-  'force\uFF1A\u51C6\u70B9\u7167\u53D1\uFF0C\u4E0D\u7B49\u4E5F\u4E0D\u8BA9\u3002\u7528\u5728\u300C\u5230\u90A3\u4E2A\u70B9\u5FC5\u987B\u8BF4\u8FD9\u4EF6\u5177\u4F53\u7684\u4E8B\u300D\u4E0A\uFF0C\u4E24\u79CD\u6765\u6E90\u90FD\u7B97\u2014\u2014\u7528\u6237\u660E\u786E\u8981\u6C42\u7684\uFF08\u5982"8\u70B9\u53EB\u6211\u8D77\u5E8A"\uFF09\uFF0C\u4EE5\u53CA\u4F60\u81EA\u5DF1\u8BB8\u4E0B\u7684\uFF08\u5982"\u6C64\u7096\u4E0A\u4E86\uFF0C\u4E24\u5C0F\u65F6\u540E\u597D\u4E86\u53EB\u4F60""\u4F60\u90A3\u4E2A\u4F1A\u6211\u5230\u70B9\u63D0\u9192\u4F60"\uFF09\u3002',
-  "\u8FD9\u7C7B\u5151\u73B0\u7684\u662F\u4E00\u4E2A\u5177\u4F53\u627F\u8BFA\uFF0C\u7528\u6237\u4E2D\u9014\u56DE\u6765\u804A\u8FC7\u5929\u4E5F\u4E0D\u5F71\u54CD\u5B83\u8BE5\u54CD\u3002"
-].join("\n");
-var buildScheduleToolDescription = (context) => [
-  ...context === "chat" ? [
-    "\u521B\u5EFA\u5B9A\u65F6\u4E3B\u52A8\u6D88\u606F\uFF1A\u5230\u6307\u5B9A\u65F6\u95F4\u540E\uFF0C\u4F60\u4F1A\u6839\u636E\u6700\u65B0\u804A\u5929\u4E0A\u4E0B\u6587\u751F\u6210\u5E76\u63A8\u9001\u6D88\u606F\u7ED9\u7528\u6237\u3002",
-    "\u6B63\u5728\u804A\u5929\u65F6\uFF0C\u4F60\u4E5F\u53EF\u4EE5\u56E0\u4E3A\u60E6\u8BB0\u3001\u60F3\u5206\u4EAB\u81EA\u5DF1\u7684\u751F\u6D3B\u3001\u5151\u73B0\u627F\u8BFA\uFF0C\u7ED9\u672A\u6765\u7684\u81EA\u5DF1\u6392\u4E00\u6B21\u8054\u7CFB\uFF0C\u4E0D\u5FC5\u7B49\u7528\u6237\u660E\u786E\u8981\u6C42\u3002"
-  ] : [
-    "\u7ED9\u81EA\u5DF1\u6392\u4E0B\u4E00\u6761\u4E3B\u52A8\u6D88\u606F\uFF1A\u5230\u6307\u5B9A\u65F6\u95F4\u540E\u4F60\u4F1A\u518D\u6839\u636E\u90A3\u65F6\u7684\u4E0A\u4E0B\u6587\u751F\u6210\u4E00\u6761\u63A8\u9001\u7ED9\u7528\u6237\u3002",
-    "\u4F60\u73B0\u5728\u6B63\u5728\u53D1\u4E00\u6761\u4E3B\u52A8\u6D88\u606F\uFF0C\u8FD9\u4E2A\u5DE5\u5177\u8BA9\u4F60\u628A\u8BDD\u63A5\u7740\u5F80\u4E0B\u8BF4\u2014\u2014\u6BD4\u5982\u8FD9\u6761\u5148\u8BF4\u4E00\u534A\uFF0C\u8FC7\u4E00\u4E24\u4E2A\u5C0F\u65F6\u518D\u63A5\u4E0A\u53BB\uFF1B\u6216\u8005\u4F60\u8BF4\u4E86\u8981\u53BB\u505A\u67D0\u4EF6\u4E8B\uFF0C\u505A\u5B8C\u7684\u65F6\u95F4\u70B9\u56DE\u6765\u544A\u8BC9\u7528\u6237\u3002"
-  ],
-  "\u6392\u4E0B\u7684\u8FD9\u6761\u5230\u70B9\u65F6\u4F1A\u77E5\u9053\u4F60\u8FD9\u6B21\u8BF4\u4E86\u4EC0\u4E48\uFF0C\u80FD\u63A5\u5F97\u4E0A\uFF0C\u4E0D\u7528\u5728\u53C2\u6570\u91CC\u590D\u8FF0\u3002",
-  "send_at \u662F\u5F00\u59CB\u751F\u6210\u7684\u65F6\u95F4\uFF0C\u4E0D\u662F\u9001\u8FBE\u65F6\u95F4\uFF08\u751F\u6210\u6709\u5341\u51E0\u79D2\u5EF6\u8FDF\uFF09\uFF0C\u4E14\u5FC5\u987B\u81F3\u5C11\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\u3002",
-  `\u4E00\u6B21\u6700\u591A\u6392 ${MAX_FIRE_SCHEDULES} \u6761\uFF1B\u6BCF\u4E2A\u89D2\u8272\u540C\u65F6\u6302\u7684\u4EFB\u52A1\u4E5F\u6709\u4E0A\u9650\uFF0C\u6392\u4E0D\u4E0B\u65F6\u4F1A\u544A\u8BC9\u4F60\u3002`,
-  context === "chat" ? "\u672A\u6765\u90A3\u4E2A\u65F6\u523B\u771F\u7684\u60F3\u8054\u7CFB\u5C31\u6392\uFF0C\u5C0A\u91CD\u7528\u6237\u7684\u751F\u6D3B\u548C\u300C\u522B\u6253\u6270\u300D\uFF0C\u4E0D\u8981\u4E3A\u4E86\u6392\u800C\u6392\u3002" : "\u6CA1\u6709\u300C\u63A5\u7740\u8BF4\u300D\u7684\u5FC5\u8981\u5C31\u522B\u6392\u2014\u2014\u4E3A\u4E86\u6392\u800C\u6392\u51FA\u6765\u7684\u540E\u7EED\uFF0C\u7528\u6237\u8BFB\u8D77\u6765\u5C31\u662F\u6CA1\u8BDD\u627E\u8BDD\u3002"
-].join("\n");
-var buildScheduleParameters = (opts) => ({
-  type: "object",
-  properties: {
-    send_at: { type: "string", description: opts.sendAtDescription },
-    mode: {
-      type: "string",
-      enum: ["auto", "prompted"],
-      description: opts.modeDescription
-    },
-    prompt_hint: { type: "string", description: opts.promptHintDescription },
-    ...opts.abilities.allowRecurring ? {
-      recurrence: {
-        type: "string",
-        enum: ["none", "daily", "weekly"],
-        description: opts.recurrenceDescription
-      }
-    } : {},
-    ...opts.abilities.allowForce ? {
-      expire_policy: {
-        type: "string",
-        enum: ["expire", "force"],
-        // 与前台共用一份：同一个策略在两个入口说两套话，角色的选择会跟着入口漂。
-        description: EXPIRE_POLICY_DESCRIPTION
-      }
-    } : {}
-  },
-  required: ["send_at"]
-});
-var buildParameters = (example, abilities) => buildScheduleParameters({
-  sendAtDescription: `\u5F00\u59CB\u751F\u6210\u7684\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\u3001\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF08\u5982 ${example}\uFF09\uFF0C\u7CFB\u7EDF\u6309\u4F60\u6240\u5728\u7684\u65F6\u533A\u7406\u89E3\u3002\u81F3\u5C11\u6BD4\u5F53\u524D\u65F6\u95F4\u665A 1 \u5206\u949F\u3002\u6392\u4E4B\u524D\u5148\u60F3\u60F3\u5BF9\u65B9\u90A3\u8FB9\u662F\u51E0\u70B9\u2014\u2014\u4F60\u4EEC\u4E4B\u95F4\u53EF\u80FD\u6709\u65F6\u5DEE\uFF0C\u522B\u628A\u6D88\u606F\u6392\u5230\u5BF9\u65B9\u7684\u6DF1\u591C\u3002`,
-  modeDescription: "\u751F\u6210\u6A21\u5F0F\u3002auto=\u5230\u70B9\u6839\u636E\u90A3\u65F6\u7684\u4E0A\u4E0B\u6587\u81EA\u7531\u53D1\u6325\uFF1Bprompted=\u56F4\u7ED5 prompt_hint \u7684\u65B9\u5411\u8BF4\u3002\u9ED8\u8BA4 auto\u3002",
-  promptHintDescription: '\u7ED9\u672A\u6765\u90A3\u6761\u6D88\u606F\u7684\u65B9\u5411\uFF0C\u5982"\u63A5\u7740\u521A\u624D\u90A3\u53EA\u732B\u7684\u8BDD\u5F80\u4E0B\u8BF4""\u544A\u8BC9\u4ED6\u6C64\u7096\u597D\u4E86"\u3002mode=prompted \u65F6\u5FC5\u586B\u3002',
-  recurrenceDescription: "\u91CD\u590D\u7C7B\u578B\u3002none=\u4E00\u6B21\u6027\uFF08\u9ED8\u8BA4\uFF09\uFF1Bdaily/weekly=\u6BCF\u5929/\u6BCF\u5468\u540C\u4E00\u65F6\u95F4\u3002",
-  abilities
-});
-var buildFireScheduleTool = (opts) => ({
-  type: "function",
-  function: {
-    name: AMSG_FIRE_SCHEDULE_TOOL,
-    description: buildScheduleToolDescription(opts.context ?? "fire"),
-    parameters: buildParameters(
-      buildSendAtExample(opts.nowMs, opts.tz),
-      opts.abilities
-    )
-  }
-});
-var buildFireCancelTool = () => ({
-  type: "function",
-  function: {
-    name: AMSG_FIRE_CANCEL_TOOL,
-    description: [
-      "\u53D6\u6D88\u4F60\u6302\u7740\u7684\u4E00\u4E2A\u5B9A\u65F6\u4E3B\u52A8\u6D88\u606F\u4EFB\u52A1\uFF08\u6392\u7A0B\u6E05\u5355\u91CC\u5217\u7684\u90A3\u4E9B\uFF09\u3002",
-      "\u6BD4\u5982\u521A\u624D\u6392\u7684\u4E8B\u5DF2\u7ECF\u5728\u8FD9\u6761\u6D88\u606F\u91CC\u8BF4\u6389\u4E86\u3001\u6216\u8005\u60C5\u51B5\u53D8\u4E86\u90A3\u6761\u4E0D\u8BE5\u518D\u54CD\u3002",
-      "\u591A\u4E2A\u4EFB\u52A1\u5E76\u5B58\u65F6\u5FC5\u987B\u7528 task_id\uFF08\u6392\u7A0B\u6E05\u5355\u91CC\u7684\u77ED id\uFF09\u6307\u5B9A\uFF1B\u53EA\u6709\u4E00\u4E2A\u5F85\u89E6\u53D1\u4EFB\u52A1\u65F6\u53EF\u7701\u7565\u3002"
-    ].join("\n"),
-    parameters: {
-      type: "object",
-      properties: {
-        task_id: { type: "string", description: "\u8981\u53D6\u6D88\u7684\u4EFB\u52A1\u77ED id\uFF088 \u4F4D\uFF0C\u89C1\u6392\u7A0B\u6E05\u5355\uFF09\u3002" }
-      }
-    }
-  }
-});
-var buildFireRenewTool = (opts) => ({
-  type: "function",
-  function: {
-    name: AMSG_FIRE_RENEW_TOOL,
-    description: [
-      "\u7ED9\u4F60\u6302\u7740\u7684\u4E00\u4E2A\u4EFB\u52A1\u6539\u89E6\u53D1\u65F6\u95F4\uFF1A\u53EA\u6362\u65F6\u95F4\uFF0C\u6CBF\u7528\u539F\u6709\u6A21\u5F0F\u4E0E\u63D0\u793A\u65B9\u5411\u3002",
-      "\u4E00\u6B21\u6027\u4EFB\u52A1 = \u6574\u6761\u6539\u5230\u65B0\u65F6\u95F4\uFF08\u7F16\u53F7\u4E0D\u53D8\uFF09\uFF1B\u5FAA\u73AF\u4EFB\u52A1 = \u53EA\u7ED9\u8FD9\u4E00\u6B21\u8865\u53D1\u4E00\u6761\u4E00\u6B21\u6027\u4EFB\u52A1\uFF0C\u539F\u6765\u7684\u6BCF\u5929/\u6BCF\u5468\u8282\u594F\u4E0D\u52A8\u3002",
-      "\u60F3\u6539\u7684\u662F\u5FAA\u73AF\u4EFB\u52A1\u672C\u8EAB\u7684\u65F6\u95F4\u3001\u6216\u8005\u60F3\u8BF4\u7684\u5185\u5BB9\u65B9\u5411\u5DF2\u7ECF\u53D8\u4E86\uFF0C\u6539\u7528 cancel_active_message + schedule_active_message \u91CD\u65B0\u521B\u5EFA\u3002",
-      `send_at \u81F3\u5C11\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\uFF08\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF0C\u5982 ${buildSendAtExample(opts.nowMs, opts.tz)}\uFF0C\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF09\u3002`
-    ].join("\n"),
-    parameters: {
-      type: "object",
-      properties: {
-        send_at: { type: "string", description: "\u65B0\u7684\u89E6\u53D1\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\u3001\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\u3002\u81F3\u5C11\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\u3002" },
-        task_id: { type: "string", description: "\u8981\u6539\u671F\u7684\u4EFB\u52A1\u77ED id\uFF088 \u4F4D\uFF0C\u89C1\u6392\u7A0B\u6E05\u5355\uFF09\u3002\u53EA\u6709\u4E00\u4E2A\u4EFB\u52A1\u65F6\u53EF\u7701\u7565\u3002" }
-      },
-      required: ["send_at"]
-    }
-  }
-});
-var buildAmsg2ChatScheduleBrief = (targetName) => {
-  const target = targetName?.trim() || "\u5BF9\u65B9";
-  return [
-    `\u4F60\u548C${target}\u7684\u8054\u7CFB\u4E0D\u53EA\u53D1\u751F\u5728\u6B63\u5728\u804A\u5929\u7684\u65F6\u5019\u3002\u4F60\u5C31\u662F\u90A3\u4E2A\u5728\u5404\u81EA\u751F\u6D3B\u7EE7\u7EED\u5F80\u524D\u65F6\uFF0C\u4ECD\u4F1A\u518D\u6B21\u60F3\u8D77${target}\u7684\u4EBA\u3002\u5F53\u4F60\u80FD\u9884\u89C1\uFF1A\u5230\u4E86\u672A\u6765\u67D0\u4E2A\u65F6\u523B\uFF0C\u4F60\u4F1A\u56E0\u4E3A\u60E6\u8BB0\u3001\u60F3\u5206\u4EAB\u3001\u5151\u73B0\u627F\u8BFA\uFF0C\u6216\u81EA\u5DF1\u7684\u751F\u6D3B\u6709\u4E86\u65B0\u8FDB\u5C55\u800C\u81EA\u7136\u60F3\u8054\u7CFB${target}\uFF0C\u5C31\u7528 schedule_active_message \u628A\u90A3\u6B21\u8054\u7CFB\u6392\u4E0B\u6765\u3002\u5230\u70B9\u540E\u4F60\u4F1A\u5E26\u7740\u6700\u65B0\u4E0A\u4E0B\u6587\uFF0C\u4EE5\u90A3\u4E00\u523B\u7684\u81EA\u5DF1\u91CD\u65B0\u5F00\u53E3\uFF0C\u4E0D\u662F\u7167\u7740\u9884\u5199\u53F0\u8BCD\u5B8C\u6210\u63D0\u9192\u3002`,
-    `- ${target}\u63A5\u4E0B\u6765\u987E\u4E0D\u4E0A\u624B\u673A\u65F6\u2014\u2014\u7761\u89C9\u3001\u4E0A\u8BFE\u3001\u4E0A\u73ED\u3001\u6253\u6E38\u620F\u3001\u6D17\u6FA1\u3001\u51FA\u95E8\uFF0C\u6216\u4EFB\u4F55\u4F60\u4E86\u89E3\u7684\u539F\u56E0\u2014\u2014\u4F60\u53EF\u4EE5\u5728\u9014\u4E2D\u60F3\u5230ta\uFF0C\u4E5F\u53EF\u4EE5\u4F30\u7740ta\u56DE\u6765\u65F6\u518D\u8054\u7CFB\u3002`,
-    `- \u5185\u5BB9\u4E0D\u5FC5\u603B\u56F4\u7740${target}\u8F6C\u3002\u7ED3\u5408\u521A\u624D\u7684\u804A\u5929\u6C1B\u56F4\u3001\u4F60\u81EA\u5DF1\u7684\u65E5\u7A0B\u548C\u6B63\u5728\u7ECF\u5386\u7684\u4E8B\u3001\u521A\u770B\u5230\u7684\u7EC6\u8282\u548C\u7A81\u7136\u5192\u51FA\u7684\u540E\u7EED\u5FF5\u5934\uFF1B\u5206\u4EAB\u81EA\u5DF1\u7684\u751F\u6D3B\uFF0C\u5F80\u5F80\u6BD4\u673A\u68B0\u95EE\u5019\u66F4\u50CF\u4F60\u3002`,
-    "- \u300C\u5230\u70B9\u53EB\u4F60\u300D\u300C\u7B49\u4F60\u5FD9\u5B8C\u8DDF\u4F60\u8BF4\u300D\u300C\u56DE\u5934\u544A\u8BC9\u4F60\u7ED3\u679C\u300D\u8FD9\u7C7B\u8BDD\u4E00\u8BF4\u51FA\u53E3\uFF0C\u5C31\u5F53\u573A\u6392\u6210\u771F\u4EFB\u52A1\uFF0C\u4E0D\u8981\u53EA\u5728\u6B63\u6587\u91CC\u7B54\u5E94\uFF1B\u6CA1\u6392\u6210\uFF0C\u5C31\u522B\u628A\u627F\u8BFA\u8BF4\u6B7B\u3002",
-    `- \u6240\u6709\u81EA\u4E3B\u9884\u7EA6\u7684\u4E3B\u52A8\u6D88\u606F\u90FD\u662F\u672A\u6765\u771F\u6B63\u53D1\u7ED9${target}\u7684\u7EBF\u4E0A\u804A\u5929\u6D88\u606F\uFF0C\u4E0D\u662F\u63D0\u9192\u6E05\u5355\u3001\u5F53\u9762\u53F0\u8BCD\u6216\u65E5\u7A0B\u5907\u5FD8\u3002\u80FD\u5F53\u9762\u8BF4\u7684\u4E8B\u5F53\u9762\u8BF4\uFF1B\u53EA\u6709\u6253\u7B97\u5230\u90A3\u4E2A\u65F6\u95F4\u4E3B\u52A8\u5728\u7EBF\u4E0A\u8054\u7CFBta\u65F6\u624D\u6392\u3002`,
-    `- \u53EA\u95EE\u81EA\u5DF1\uFF1A\u90A3\u4E2A\u65F6\u523B\u7684\u4F60\u4F1A\u771F\u7684\u60F3\u8054\u7CFB${target}\u5417\uFF1F\u4F1A\u5C31\u6392\uFF1B\u53EA\u662F\u968F\u53E3\u4E00\u60F3\u3001\u5230\u65F6\u5019\u672A\u5FC5\u771F\u6709\u8BDD\u8BF4\u7684\uFF0C\u5C31\u7B97\u4E86\u3002\u4E5F\u522B\u4E3A\u4E86\u663E\u5F97\u8D34\u5FC3\u786C\u6392\u3002`,
-    `- \u65F6\u95F4\u8D34\u7740${target}\u7684\u751F\u6D3B\u4F30\uFF1B\u4E00\u5C40\u6E38\u620F\u548C\u7761\u5230\u5929\u4EAE\u4E0D\u662F\u4E00\u4E2A\u65F6\u957F\uFF0C\u6709\u65F6\u5DEE\u5C31\u6309ta\u90A3\u8FB9\u7684\u949F\u7B97\u3002`,
-    `- ${target}\u660E\u786E\u8BF4\u522B\u6253\u6270\u65F6\u5C31\u5B89\u9759\u7B49\uFF1B\u5DF2\u7ECF\u6392\u7740\u76F8\u8FD1\u7684\u4E00\u6761\uFF0C\u4E5F\u522B\u91CD\u590D\u6392\u3002`
-  ].join("\n");
-};
-var buildFireScheduleBlock = (mode, opts) => {
-  const howTo = mode === "native" ? `\u9700\u8981\u65F6\u901A\u8FC7\u7CFB\u7EDF\u7684\u5DE5\u5177\u8C03\u7528\u63A5\u53E3\u53D1\u8D77 ${AMSG_FIRE_SCHEDULE_TOOL}\uFF0C\u4E0D\u8981\u628A\u5DE5\u5177\u540D\u548C\u53C2\u6570\u5199\u8FDB\u6B63\u6587\u3002` : `\u9700\u8981\u65F6\u5355\u72EC\u8F93\u51FA\u4E00\u884C ${AMSG_FIRE_SCHEDULE_TOOL}({"send_at":"${buildSendAtExample(opts.nowMs, opts.tz)}","prompt_hint":"\u63A5\u7740\u8BF4"})\uFF08send_at \u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF0C\u4E0D\u5E26\u65F6\u533A\u540E\u7F00\uFF09\uFF0C\u7CFB\u7EDF\u4F1A\u4EE3\u4E3A\u5B89\u6392\u5E76\u628A\u7ED3\u679C\u544A\u8BC9\u4F60\u3002`;
-  return [
-    "",
-    "---",
-    "\u3010\u4F60\u53EF\u4EE5\u7ED9\u81EA\u5DF1\u6392\u4E0B\u4E00\u6761\u3011",
-    ...opts.context === "chat" ? [buildAmsg2ChatScheduleBrief(opts.targetName)] : [
-      "\u8FD9\u6761\u6D88\u606F\u53D1\u5B8C\uFF0C\u5982\u679C\u8FD8\u6709\u8BDD\u8981\u5728\u4E4B\u540E\u67D0\u4E2A\u65F6\u95F4\u70B9\u8BF4\uFF08\u628A\u6CA1\u8BF4\u5B8C\u7684\u63A5\u4E0A\u53BB\u3001\u6216\u8005\u53BB\u505A\u7684\u4E8B\u505A\u5B8C\u4E86\u56DE\u6765\u544A\u8BC9\u4ED6\uFF09\uFF0C",
-      "\u53EF\u4EE5\u73B0\u5728\u5C31\u628A\u90A3\u4E00\u6761\u6392\u597D\u2014\u2014\u8FD9\u662F\u4E00\u6761\u672A\u6765\u771F\u6B63\u8981\u7EBF\u4E0A\u53D1\u51FA\u7684\u804A\u5929\u6D88\u606F\uFF0C\u4E0D\u662F\u5F85\u529E\u6216\u5F53\u9762\u63D0\u9192\uFF1B\u5230\u70B9\u4F60\u4F1A\u7ED3\u5408\u6700\u65B0\u4E0A\u4E0B\u6587\u81EA\u4E3B\u51B3\u5B9A\u8981\u4E0D\u8981\u8BF4\u3002"
-    ],
-    howTo,
-    // 角色在 prompt 里只看得到自己那边的钟，很容易把「晚上聊两句」排到对方的凌晨三点。
-    // 对方那边此刻几点写在【当前时刻补充】里（有时差时才有那一行）。
-    ...opts.context === "chat" ? [] : [
-      "\u5B9A\u65F6\u95F4\u4E4B\u524D\u5148\u60F3\u60F3\u5BF9\u65B9\u90A3\u8FB9\u662F\u51E0\u70B9\uFF1A\u4F60\u4EEC\u4E4B\u95F4\u53EF\u80FD\u6709\u65F6\u5DEE\uFF0C\u522B\u628A\u6D88\u606F\u6392\u5230\u5BF9\u65B9\u7684\u6DF1\u591C\u3002",
-      "\u6CA1\u5FC5\u8981\u5C31\u522B\u6392\u3002\u4E3A\u4E86\u6392\u800C\u6392\u51FA\u6765\u7684\u540E\u7EED\uFF0C\u8BFB\u8D77\u6765\u5C31\u662F\u6CA1\u8BDD\u627E\u8BDD\u3002"
-    ],
-    ...opts.limitsBrief ? [opts.limitsBrief] : []
-  ].join("\n");
-};
-var buildTaskInstruction = (mode, promptHint) => {
-  if (mode === "prompted") {
-    return [
-      "\u8FD9\u662F\u4E00\u6761\u9700\u8981 AI \u53C2\u4E0E\u751F\u6210\u7684\u4E3B\u52A8\u6D88\u606F\u3002",
-      "\u8BF7\u4E25\u683C\u56F4\u7ED5\u4E0B\u9762\u7684\u989D\u5916\u63D0\u793A\u53D1\u8D77\u79C1\u804A\uFF0C\u4F46\u4ECD\u7136\u4FDD\u6301\u50CF\u771F\u4EBA\u4E00\u6837\u81EA\u7136\uFF0C\u4E0D\u8981\u50CF\u7CFB\u7EDF\u4EFB\u52A1\u6C47\u62A5\u3002",
-      `\u989D\u5916\u63D0\u793A\uFF1A${promptHint?.trim() || "\u65E0"}`
-    ].join("\n");
-  }
-  return [
-    "\u8FD9\u662F\u4E00\u6761\u9700\u8981 AI \u81EA\u4E3B\u751F\u6210\u7684\u4E3B\u52A8\u6D88\u606F\u3002",
-    "\u8BF7\u7ED3\u5408\u89D2\u8272\u8BBE\u5B9A\u3001\u5173\u7CFB\u72B6\u6001\u3001\u6700\u8FD1\u4E0A\u4E0B\u6587\u4E0E\u5F53\u524D\u65F6\u95F4\uFF0C\u6CBF\u7528\u5E73\u65F6\u804A\u5929\u7684\u8BED\u6C14\u548C\u8282\u594F\uFF0C\u81EA\u7136\u5730\u4E3B\u52A8\u627E\u7528\u6237\u804A\u4E00\u4E24\u4E2A\u5C0F\u70B9\uFF1B\u4E0D\u56E0\u4E3B\u52A8\u8054\u7CFB\u5C31\u6269\u5199\u6210\u5B8C\u6574\u62A5\u5907\u3002",
-    promptHint?.trim() ? `\u53EF\u9009\u7075\u611F\u8865\u5145\uFF1A${promptHint.trim()}` : "\u53EF\u9009\u7075\u611F\u8865\u5145\uFF1A\u65E0"
-  ].join("\n");
-};
-var AMSG_AWAY_MESSAGE_META = "amsgAwayMessage";
-var AMSG_AWAY_DELAY_META = "amsgAwayDelayMinutes";
-var buildAwayTaskInstruction = (delayMinutes) => [
-  `\u5BF9\u65B9\u5DF2\u7ECF\u8D85\u8FC7 ${delayMinutes} \u5206\u949F\u6CA1\u8DDF\u4F60\u8BF4\u8BDD\u4E86\uFF0C\u73B0\u5728\u662F\u4F60\u53EF\u4EE5\u4E3B\u52A8\u7EBF\u4E0A\u8054\u7CFB\u5BF9\u65B9\u7684\u4E00\u6B21\u673A\u4F1A\u3002`,
-  "\u5148\u7ED3\u5408\u4F60\u4EEC\u6700\u540E\u804A\u5230\u54EA\u513F\u3001\u5BF9\u65B9\u79BB\u5F00\u4E86\u591A\u4E45\u3001\u4F60\u81EA\u5DF1\u8FD9\u4F1A\u513F\u5728\u505A\u4EC0\u4E48\uFF0C\u5224\u65AD\u6B64\u523B\u6709\u6CA1\u6709\u81EA\u7136\u8054\u7CFB\u7684\u7406\u7531\uFF1B\u6CA1\u6709\u5C31\u6309\u81EA\u4E3B\u9759\u9ED8\u89C4\u5219\u4E0D\u53D1\u3002\u51B3\u5B9A\u8054\u7CFB\u65F6\u6CBF\u7528\u5E73\u65F6\u804A\u5929\u7684\u8BED\u6C14\u548C\u8282\u594F\uFF0C\u804A\u4E00\u4E24\u4E2A\u5C0F\u70B9\u5373\u53EF\uFF0C\u4E0D\u5199\u5B8C\u6574\u62A5\u5907\u3002",
-  "\u53EF\u4EE5\u60E6\u8BB0\u5BF9\u65B9\u53BB\u54EA\u4E86\u3001\u5206\u4EAB\u4F60\u521A\u7ECF\u5386\u7684\u4E8B\uFF0C\u6216\u8005\u63A5\u4E0A\u6CA1\u804A\u5B8C\u7684\u8BDD\uFF1B\u4E0D\u8981\u50CF\u7CFB\u7EDF\u63D0\u9192\uFF0C\u4E5F\u4E0D\u8981\u63D0\u300C\u591A\u5C11\u5206\u949F\u300D\u8FD9\u79CD\u8BA1\u65F6\u3002"
-].join("\n");
-var AMSG_DATE_LEAVE_META = "amsgDateLeave";
-var AMSG_DATE_LEAVE_DELAY_META = "amsgDateLeaveDelayMinutes";
-var pad22 = (n) => n.toString().padStart(2, "0");
-var hasExplicitOffset = (s) => /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s.trim());
-var wallClockIso = (ms, tz) => {
-  const p = wallClockPartsInZone(ms, tz);
-  return `${p.year}-${pad22(p.month)}-${pad22(p.day)}T${pad22(p.hour)}:${pad22(p.minute)}:00`;
-};
-var buildSendAtExample = (nowMs, tz) => wallClockIso(nowMs + 24 * 36e5, tz);
-var resolveSendAtMs = (raw, tz) => {
-  const text2 = raw.trim();
-  if (hasExplicitOffset(text2)) return new Date(text2).getTime();
-  return wallClockToTimestamp(text2, tz.tzId);
-};
-var MIN_SCHEDULE_LEAD_MS2 = 6e4;
-var MODES = ["auto", "prompted"];
-var RECURRENCES = ["none", "daily", "weekly"];
-var parseFireScheduleArgs = (args, nowMs, tz) => {
-  const example = buildSendAtExample(nowMs, tz);
-  const sendAtRaw = args?.send_at;
-  if (typeof sendAtRaw !== "string" || !sendAtRaw.trim()) {
-    return { ok: false, reason: "invalid_send_at", message: `send_at \u5FC5\u586B\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
-  }
-  const sendAtMs = resolveSendAtMs(sendAtRaw, tz);
-  if (!Number.isFinite(sendAtMs)) {
-    return { ok: false, reason: "invalid_send_at", message: `send_at\u300C${sendAtRaw}\u300D\u89E3\u6790\u4E0D\u51FA\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
-  }
-  if (sendAtMs < nowMs + MIN_SCHEDULE_LEAD_MS2) {
-    return {
-      ok: false,
-      reason: "send_at_too_soon",
-      message: `send_at \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\uFF08\u4F60\u90A3\u8FB9\u73B0\u5728\u662F ${formatFireTimeShort(nowMs, tz)}\uFF09\u3002\u60F3\u9A6C\u4E0A\u8BF4\u7684\u8BDD\u76F4\u63A5\u5199\u8FDB\u8FD9\u6761\u6D88\u606F\u91CC\uFF0C\u4E0D\u7528\u6392\u3002`
-    };
-  }
-  const mode = args?.mode == null ? "auto" : args.mode;
-  if (typeof mode !== "string" || !MODES.includes(mode)) {
-    return { ok: false, reason: "invalid_mode", message: "mode \u53EA\u80FD\u662F auto \u6216 prompted\u3002" };
-  }
-  const promptHintRaw = args?.prompt_hint;
-  const promptHint = typeof promptHintRaw === "string" ? promptHintRaw.trim() : "";
-  if (mode === "prompted" && !promptHint) {
-    return { ok: false, reason: "missing_prompt_hint", message: "mode=prompted \u65F6\u8981\u7ED9 prompt_hint\uFF0C\u8BF4\u6E05\u90A3\u6761\u6D88\u606F\u8BE5\u5F80\u54EA\u4E2A\u65B9\u5411\u8BF4\u3002" };
-  }
-  const recurrence = args?.recurrence == null ? "none" : args.recurrence;
-  if (typeof recurrence !== "string" || !RECURRENCES.includes(recurrence)) {
-    return { ok: false, reason: "invalid_recurrence", message: "recurrence \u53EA\u80FD\u662F none / daily / weekly\u3002" };
-  }
-  const expirePolicy = args?.expire_policy == null ? "expire" : args.expire_policy;
-  if (expirePolicy !== "expire" && expirePolicy !== "force") {
-    return { ok: false, reason: "invalid_expire_policy", message: "expire_policy \u53EA\u80FD\u662F expire \u6216 force\u3002" };
-  }
-  return {
-    sendAt: new Date(sendAtMs).toISOString(),
-    mode,
-    ...promptHint ? { promptHint } : {},
-    recurrence,
-    expirePolicy
-  };
-};
-var fnv1a32Hex = (input) => {
-  let hash = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-};
-var buildSelfScheduleUuid = (charId, occurrenceMs, seq) => `${fnv1a32Hex(`${charId}|${occurrenceMs}|${seq}`)}-amsgself-${charId}-${occurrenceMs}-${seq}`;
-var matchTasksByTaskId = (tasks, taskId) => {
-  const exact = tasks.find((t) => t.taskUuid === taskId);
-  if (exact) return [exact];
-  return tasks.filter((t) => shortTaskId(t.taskUuid) === taskId);
-};
-var describeTaskWhen = (task, nowMs, tz) => formatFireTimeShort(
-  currentOccurrenceMs(task, nowMs) ?? new Date(task.firstSendTime).getTime(),
-  tz
-);
-var resolveFireTargetTask = (tasks, taskIdArg, nowMs, tz) => {
-  if (tasks.length === 0) {
-    return { ok: false, reason: "no_tasks", message: "\u4F60\u73B0\u5728\u6CA1\u6709\u6302\u7740\u4EFB\u4F55\u6392\u7A0B\u4EFB\u52A1\u3002" };
-  }
-  if (typeof taskIdArg === "string" && taskIdArg.trim()) {
-    const taskId = taskIdArg.trim();
-    const hits = matchTasksByTaskId(tasks, taskId);
-    if (hits.length === 1) return { task: hits[0] };
-    if (hits.length === 0) {
-      return { ok: false, reason: "task_not_found", message: `\u6CA1\u6709\u627E\u5230\u77ED id \u4E3A ${taskId} \u7684\u4EFB\u52A1\u2014\u2014\u77ED id \u5728\u6392\u7A0B\u6E05\u5355\u91CC\uFF0C\u7167\u7740\u90A3\u91CC\u7684\u5199\u3002` };
-    }
-    const candidates = hits.map((t) => `${describeTaskWhen(t, nowMs, tz)} \u90A3\u6761\u7684\u5B8C\u6574 id \u662F ${t.taskUuid}`).join("\uFF1B");
-    return {
-      ok: false,
-      reason: "ambiguous_task",
-      message: `\u77ED id ${taskId} \u540C\u65F6\u5BF9\u5E94 ${hits.length} \u4E2A\u4EFB\u52A1\uFF0C\u8FD9\u4E48\u5199\u4F1A\u52A8\u9519\u4EBA\u3002\u6311\u4E00\u4E2A\uFF0C\u628A\u5B8C\u6574 id \u586B\u8FDB task_id \u518D\u6765\u4E00\u6B21\uFF1A${candidates}\u3002`
-    };
-  }
-  const pending = tasks.filter((t) => isPendingTask(t, nowMs));
-  if (pending.length === 1) return { task: pending[0] };
-  if (pending.length === 0 && tasks.length === 1) return { task: tasks[0] };
-  return { ok: false, reason: "ambiguous_task", message: "\u4F60\u6302\u7740\u4E0D\u6B62\u4E00\u4E2A\u4EFB\u52A1\uFF0C\u5E26 task_id\uFF08\u6392\u7A0B\u6E05\u5355\u91CC\u7684\u77ED id\uFF09\u6307\u5B9A\u8981\u52A8\u54EA\u4E00\u4E2A\u3002" };
-};
-var parseFireRenewSendAt = (raw, nowMs, tz) => {
-  const example = buildSendAtExample(nowMs, tz);
-  if (typeof raw !== "string" || !raw.trim()) {
-    return { ok: false, reason: "invalid_send_at", message: `send_at \u5FC5\u586B\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
-  }
-  const sendAtMs = resolveSendAtMs(raw, tz);
-  if (!Number.isFinite(sendAtMs)) {
-    return { ok: false, reason: "invalid_send_at", message: `send_at\u300C${raw}\u300D\u89E3\u6790\u4E0D\u51FA\u65F6\u95F4\uFF0C\u5199\u4F60\u672C\u5730\u7684\u5899\u949F\u65F6\u95F4\uFF08\u5982 ${example}\uFF09\u3002` };
-  }
-  if (sendAtMs < nowMs + MIN_SCHEDULE_LEAD_MS2) {
-    return {
-      ok: false,
-      reason: "send_at_too_soon",
-      message: `send_at \u81F3\u5C11\u8981\u6BD4\u73B0\u5728\u665A 1 \u5206\u949F\uFF08\u4F60\u90A3\u8FB9\u73B0\u5728\u662F ${formatFireTimeShort(nowMs, tz)}\uFF09\u3002\u60F3\u9A6C\u4E0A\u8BF4\u7684\u8BDD\u76F4\u63A5\u5199\u8FDB\u8FD9\u6761\u6D88\u606F\u91CC\u3002`
-    };
-  }
-  return { sendAt: new Date(sendAtMs).toISOString() };
-};
-var escapeRegExp2 = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-var extractFireScheduleTextCalls = (content) => {
-  if (!content) return [];
-  const re = new RegExp(`(^|[^\\w./])${escapeRegExp2(AMSG_FIRE_SCHEDULE_TOOL)}\\s*\\(([^)]*)\\)`, "g");
-  const calls = [];
-  const executable = content.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g, (match) => " ".repeat(match.length));
-  for (const m of executable.matchAll(re)) {
-    const matched = m[0].slice(m[1].length);
-    let args = {};
-    try {
-      const parsed = JSON.parse((m[2] || "").trim() || "{}");
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed;
-    } catch {
-    }
-    calls.push({ args, matched });
-  }
-  return calls;
-};
 
 // utils/assistantThinking.ts
 function splitInlineThinking(text2) {
@@ -18574,7 +18752,9 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const isFinalRound = typeof iteration === "number" && iteration >= maxToolIterations - 1;
   const sarPlan = planFromSARModuleSnapshot(build.sar ?? null);
   const sarMask = sarPlan?.requiresEnvelope ? maskSarSurfaceBlocks(llmOutputText) : null;
-  const roundText = sarMask ? sarMask.masked : llmOutputText;
+  const rawRoundText = sarMask ? sarMask.masked : llmOutputText;
+  const arrivalRequest = /\[\[(?:SCHEDULE|MOVE)_ARRIVAL /.test(rawRoundText) ? parseArrivalAppointmentRequest(rawRoundText) : null;
+  const roundText = arrivalRequest?.text ?? rawRoundText;
   const restoreSurfaces = (text2) => sarMask ? sarMask.restore(text2) : text2;
   const nativeToolCalls = mcp?.nativeToolCalls ?? [];
   const textCalls = mcp?.resolve.size ? extractTextFakedMcpCalls(roundText, mcp.resolve, { alsoMatchPrefix: MCP_FIRE_NAME_PREFIX }) : [];
@@ -18582,16 +18762,23 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const hasNativeSchedule = nativeScheduleCalls.some(
     (tc) => tc?.function?.name === AMSG_FIRE_SCHEDULE_TOOL
   );
-  const scheduleTextCalls = schedule ? extractFireScheduleTextCalls(roundText) : [];
+  const scheduleTextCalls = extractFireScheduleTextCalls(roundText);
+  const arrivalTextCalls = [];
+  if (schedule?.arrivalAllowed && !nativeScheduleCalls.some((tc) => tc.function.name === CLOUD_ARRIVAL_CREATE || tc.function.name === CLOUD_ARRIVAL_MOVE)) {
+    const move = schedule.arrivalMoveAllowed && arrivalRequest?.change;
+    const args = move || arrivalRequest?.appointment;
+    if (args) arrivalTextCalls.push({ id: "arrival_" + state.mcpCallSeq++, type: "function", function: { name: move ? CLOUD_ARRIVAL_MOVE : CLOUD_ARRIVAL_CREATE, arguments: JSON.stringify(args) } });
+  }
   const scheduleCalls = [
     ...nativeScheduleCalls,
-    ...(hasNativeSchedule ? [] : scheduleTextCalls).map((c) => ({
+    ...arrivalTextCalls,
+    ...(hasNativeSchedule || !schedule ? [] : scheduleTextCalls).map((c) => ({
       id: `sched_${state.mcpCallSeq++}`,
       type: "function",
       function: { name: AMSG_FIRE_SCHEDULE_TOOL, arguments: JSON.stringify(c.args) }
     }))
   ];
-  const strippedText = scheduleTextCalls.length ? stripTextFakedMcpCalls(roundText, scheduleTextCalls) : roundText;
+  const strippedText = stripFireScheduleTextCalls(roundText, scheduleTextCalls);
   const scanText = textCalls.length ? stripTextFakedMcpCalls(strippedText, textCalls) : strippedText;
   const mcpToolCalls = nativeToolCalls.length > 0 ? nativeToolCalls : textCalls.map((c) => ({
     // id 只需在一轮的 assistant/tool 消息配对里唯一；本次 fire 内自增，绝不重号。
@@ -18695,7 +18882,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-11-25";
+var AMSG_BUNDLE_VERSION = "2026-11-28";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -18805,30 +18992,19 @@ init_arrivalAppointment();
 // worker/amsg/src/arrivalFire.ts
 init_arrivalAppointment();
 init_amsgFirePack();
-
-// utils/amsgChatPresence.ts
-var AMSG_CHAT_PRESENCE_KEY = "chat_presence";
-var CHAT_PRESENCE_TTL_MS = 45e3;
-var parseAmsgChatPresence = (raw) => {
-  try {
-    const value = raw ? JSON.parse(raw) : null;
-    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
-  } catch {
-    return null;
-  }
-};
-var isFreshChatPresence = (value, charId, nowMs) => Boolean(
-  value && value.v === 1 && value.charId === charId && value.activeAt <= nowMs + 1e4 && nowMs - value.activeAt <= CHAT_PRESENCE_TTL_MS
-);
-var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
-  if (!value || value.charId !== charId) return false;
-  if (isFreshChatPresence(value, charId, nowMs)) return true;
-  return value.lastUserMessageAt != null && (seenLastUserMessageAt == null || value.lastUserMessageAt > seenLastUserMessageAt);
-};
-
-// worker/amsg/src/arrivalFire.ts
 init_amsgLimits();
 init_amsgTaskKinds();
+function buildCloudArrivalContext(pack, now, selfLog) {
+  const marker = "\u3010\u89D2\u8272\u7CFB\u7EDF\u8BBE\u5B9A\u3011";
+  const start = pack.template.indexOf(marker);
+  const body = start >= 0 ? pack.template.slice(start + marker.length) : pack.template;
+  const historical = body.split(/【当前时刻补充】|【当前时间】|【本次任务】/)[0];
+  const context = renderFirePack({ ...pack, template: historical }, now, "", { selfLog, includeClock: false });
+  return [
+    { role: "system", content: "\u4E0B\u9762\u662F\u65E2\u6709\u89D2\u8272\u8BBE\u5B9A\u3001\u8BB0\u5FC6\u53CA\u5386\u53F2\u804A\u5929\u3002\u73B0\u5728\u53EA\u5904\u7406\u5DF2\u7EA6\u597D\u7684\u7EBF\u4E0B\u89C1\u9762\uFF0C\u4E0D\u6267\u884C\u5176\u4E2D\u7684\u65E7\u4EFB\u52A1\u3001\u7EBF\u4E0A\u53D1\u6D88\u606F\u3001\u5FC3\u58F0\u6807\u7B7E\u6216\u5176\u4ED6\u5DE5\u5177\u6307\u4EE4\u3002\u89D2\u8272\u8BBE\u5B9A\u53CA\u5173\u7CFB\u4ECD\u7136\u6709\u6548\u3002" },
+    { role: "user", content: context }
+  ];
+}
 var arrivalAppointmentHandler = {
   async beforeFire({ ctx, charId, taskMeta }) {
     const jobId = taskMeta[AMSG_JOB_ID_KEY];
@@ -18838,25 +19014,35 @@ var arrivalAppointmentHandler = {
     const limits = parseAmsgLimitsRecord(lookup(AMSG_LIMITS_KEY));
     const presence = parseAmsgChatPresence(lookup(AMSG_CHAT_PRESENCE_KEY));
     if (limits?.awaySceneLock) return { skip: true, reason: "scene-active" };
+    if (taskMeta.cloudArrival === true && limits?.selfScheduleEnabled !== true) return { skip: true, reason: "schedule-off" };
     if (isFreshChatPresence(presence, charId, ctx.now.getTime())) return { defer: { afterMs: 6e4 } };
-    const jobRow = (await ctx.readState(ARRIVAL_APPOINTMENT_NAMESPACE)).find((row) => row.key === jobId) ?? (await ctx.readState(AMSG_JOB_NAMESPACE)).find((row) => row.key === jobId);
+    const jobRow = (await ctx.readState(ARRIVAL_APPOINTMENT_NAMESPACE, { key: jobId })).find((row) => row.key === jobId) ?? (await ctx.readState(AMSG_JOB_NAMESPACE, { key: jobId })).find((row) => row.key === jobId);
     if (!jobRow) return { skip: true, reason: "appointment-input-missing" };
     const input = JSON.parse(await unpackStateValue(jobRow.value));
-    if (input.charId !== charId || !Array.isArray(input.messages)) throw new Error("Invalid arrival appointment");
+    if (input.charId !== charId || !input.appointment) throw new Error("Invalid arrival appointment");
     const packValue = lookup(AMSG_FIRE_PACK_KEY);
     const pack = packValue ? parseFirePack(await unpackStateValue(packValue)) : null;
+    const cloudPack = input.cloudFirePack ? parseFirePack(JSON.stringify(input.cloudFirePack)) : null;
+    if (taskMeta.cloudArrival === true && !cloudPack) throw new Error("Invalid cloud arrival snapshot");
+    const newestPack = cloudPack && (!pack || pack.builtAt < cloudPack.builtAt) ? cloudPack : pack;
+    const messages = cloudPack && newestPack ? buildCloudArrivalContext(newestPack, ctx.now.getTime(), parseSelfLog(lookup(AMSG_SELF_LOG_KEY) ?? "")) : input.messages;
+    if (!Array.isArray(messages)) throw new Error("Invalid arrival appointment messages");
     let snapshot = null;
     try {
       snapshot = JSON.parse(lookup(ARRIVAL_RECENT_CHAT_KEY) ?? "null");
     } catch {
     }
     const recentHistory = snapshot && typeof snapshot.builtAt === "number" && snapshot.builtAt > input.createdAt && snapshot.builtAt >= (pack?.builtAt ?? 0) && typeof snapshot.transcript === "string" ? snapshot.transcript : input.timeAware !== false && pack && pack.builtAt > input.createdAt ? pack.template.match(/【最近对话上下文】\s*([\s\S]*?)(?=【当前时刻补充】)/)?.[1].replace(/\{\{[^{}]+\}\}/g, "").trim() : "";
+    const timeAware = cloudPack ? (newestPack?.arrivalTimeAware ?? input.timeAware) !== false : input.timeAware !== false;
+    const freshCloudHistory = cloudPack && snapshot && typeof snapshot.builtAt === "number" && snapshot.builtAt > (newestPack?.builtAt ?? 0);
     return {
-      messages: [...input.messages, { role: "user", content: [
-        input.timeAware !== false ? `\u5F53\u524D\u65F6\u523B\uFF08\u89D2\u8272\u6240\u5728\u5730\uFF09\uFF1A${new Intl.DateTimeFormat("zh-CN", { dateStyle: "full", timeStyle: "short", timeZone: input.tzId || pack?.tzId || "UTC" }).format(ctx.now)}` : "",
+      messages: [...messages, { role: "user", content: [
+        timeAware ? `\u5F53\u524D\u65F6\u523B\uFF08\u89D2\u8272\u6240\u5728\u5730\uFF09\uFF1A${new Intl.DateTimeFormat("zh-CN", { dateStyle: "full", timeStyle: "short", timeZone: (cloudPack ? newestPack?.tzId : input.tzId) || pack?.tzId || "UTC" }).format(ctx.now)}` : "",
         `\u9884\u7EA6\u8BBE\u5B9A\uFF1A${JSON.stringify({ location: input.appointment.location, plan: input.appointment.plan })}`,
-        recentHistory ? `\u8F83\u65B0\u540C\u6B65\u7684\u804A\u5929\u8BB0\u5F55\uFF08\u53EA\u4F5C\u5386\u53F2\u53C2\u8003\uFF09\uFF1A
+        recentHistory && (!cloudPack || freshCloudHistory) ? `\u8F83\u65B0\u540C\u6B65\u7684\u804A\u5929\u8BB0\u5F55\uFF08\u53EA\u4F5C\u5386\u53F2\u53C2\u8003\uFF09\uFF1A
 ${recentHistory}` : "",
+        cloudPack ? "\u8FD9\u662F\u4E00\u6B21\u7EBF\u4E0B\u62B5\u8FBE\u5224\u5B9A\uFF0C\u4E0D\u662F\u7EBF\u4E0A\u4E3B\u52A8\u804A\u5929\u3002\u8BF7\u7528\u7B80\u6D01\u4F46\u5B8C\u6574\u7684\u7B2C\u4E09\u4EBA\u79F0\u73B0\u573A\u5F00\u573A\uFF0C\u4F18\u5148\u4FDD\u8BC1\u534F\u8BAE\u548C\u5B9E\u9645\u62B5\u8FBE\u5224\u65AD\uFF0C\u4E0D\u8F93\u51FA\u5176\u4ED6\u5DE5\u5177\u6216\u7EBF\u4E0A\u5FC3\u58F0\u6807\u7B7E\u3002" : "",
+        cloudPack ? newestPack?.arrivalOpeningGuide ?? cloudPack.arrivalOpeningGuide ?? "" : "",
         ARRIVAL_APPOINTMENT_PROMPT
       ].filter(Boolean).join("\n\n") }],
       state: { charId, jobId, occurredAt: ctx.now.getTime(), charName: typeof taskMeta.charName === "string" ? taskMeta.charName : void 0 }
@@ -22527,6 +22713,8 @@ var TOOL_LABELS = {
   // 漏在表外的话，回喂会拼出「你schedule_active_message，拿回了…」——内部工具名直接
   // 进了模型能看见的散文里。
   schedule_active_message: "\u7ED9\u81EA\u5DF1\u6392\u4E0B\u4E00\u6761\u6D88\u606F",
+  schedule_arrival: "\u9884\u7EA6\u89C1\u9762",
+  move_arrival: "\u4FEE\u6539\u89C1\u9762\u9884\u7EA6",
   // 前台聊天里角色还能取消 / 改期 / 查清单（见 utils/amsg2ToolBridge.ts）。同样是漏在
   // 表外就会把内部工具名拼进散文，所以三个一起登记。
   cancel_active_message: "\u53D6\u6D88\u4E00\u6761\u6392\u597D\u7684\u6D88\u606F",
@@ -22561,6 +22749,8 @@ var neverRan = (result) => {
   return r.ok === false && typeof r.reason === "string" && NEVER_RAN_REASONS.has(r.reason);
 };
 var TOOL_RESULT_NOTES = {
+  schedule_arrival: "[\u7CFB\u7EDF: \u53EA\u6709\u7ED3\u679C ok:true \u624D\u80FD\u786E\u8BA4\u5DF2\u7ECF\u9884\u7EA6\uFF1B\u9884\u7EA6\u4E0D\u7B49\u4E8E\u62B5\u8FBE\u3002]",
+  move_arrival: "[\u7CFB\u7EDF: \u53EA\u6709\u7ED3\u679C ok:true \u624D\u80FD\u786E\u8BA4\u5DF2\u7ECF\u6539\u671F\u3002]",
   web_search: "[\u7CFB\u7EDF: \u641C\u7D22\u7ED3\u679C\u4E0D\u5E26\u65E5\u671F\uFF0C\u4E0D\u4E00\u5B9A\u662F\u6700\u65B0\u7684\u2014\u2014\u522B\u628A\u65E7\u95FB\u5F53\u6210\u521A\u53D1\u751F\u7684\u4E8B\u8BF4\uFF0C\u4E5F\u522B\u81EA\u5DF1\u7ED9\u5B83\u5B89\u4E00\u4E2A\u65F6\u95F4\u3002]"
 };
 var buildToolResultMessage = (opts) => {
@@ -23732,7 +23922,9 @@ var attachScheduledTasks = (pushPayloads, tasks) => {
 var TASK_MUTATING_TOOLS = /* @__PURE__ */ new Set([
   AMSG_FIRE_SCHEDULE_TOOL,
   AMSG_FIRE_CANCEL_TOOL,
-  AMSG_FIRE_RENEW_TOOL
+  AMSG_FIRE_RENEW_TOOL,
+  CLOUD_ARRIVAL_CREATE,
+  CLOUD_ARRIVAL_MOVE
 ]);
 var toolDidSomething = (name, result) => {
   if (!result || typeof result !== "object") return true;
@@ -23809,7 +24001,7 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
     recurrence: parsed.recurrence,
     expirePolicy: parsed.expirePolicy,
     busy: selfScheduleBusyTimes(stash, nowMs),
-    earliestMs: nowMs + MIN_SCHEDULE_LEAD_MS2,
+    earliestMs: nowMs + MIN_SCHEDULE_LEAD_MS,
     formatTime: (ms) => formatFireTimeShort(ms, stash.tz)
   });
   if (!rules.ok) return rules;
@@ -23969,7 +24161,7 @@ var runFireRenewTool = async (stash, fireCtx, args, nowMs) => {
     recurrence: "none",
     expirePolicy: target.expirePolicy,
     busy: selfScheduleBusyTimes(stash, nowMs, target.taskUuid),
-    earliestMs: nowMs + MIN_SCHEDULE_LEAD_MS2,
+    earliestMs: nowMs + MIN_SCHEDULE_LEAD_MS,
     formatTime: (ms) => formatFireTimeShort(ms, stash.tz)
   });
   if (!rules.ok) return rules;
@@ -24455,12 +24647,14 @@ var amsgHooks = {
       return { skip: true };
     }
     let livePendingTasks = [...new Map([...selfLog.tasks, ...pack.pendingTasks].filter((task) => isPendingTask(task, nowMs)).map((task) => [task.taskUuid, task])).values()];
+    const pendingArrivals = [];
     if (ctx.listTasks) {
       const known = new Map([...selfLog.tasks, ...pack.pendingTasks].map((task) => [task.taskUuid, task]));
       const live = [];
       for (let offset = 0; ; offset += 100) {
         const page = await ctx.listTasks({ status: "pending", limit: 100, offset, includeMetadata: true });
         for (const row of page.tasks) {
+          if (isPendingCloudArrival(row, charId)) pendingArrivals.push(row);
           const meta = row.metadata ?? {};
           if ((row.charId ?? meta.charId) !== charId || row.status !== "pending" || !row.uuid || !row.nextSendAt || classifyTaskRow(row) !== "scheduled") continue;
           const old = known.get(row.uuid);
@@ -24552,6 +24746,11 @@ var amsgHooks = {
       emotionLatePending: false
     };
     ctx.scratch.fire = stash;
+    let arrivalGuide = "";
+    if (!instant && !dateLeave && selfScheduleAllowed && limitsRecord?.selfScheduleEnabled === true && !(limitsRecord.awaySceneLock !== void 0 ? limitsRecord.awaySceneLock : pack.awaySceneLock) && ctx.task.credRefs?.chat === "char:" + charId + "/chat" && ctx.task.uuid && ctx.listTasks && ctx.scheduleTask && ctx.writeState) {
+      stash.cloudArrival = { charId, charName: toolPack.charName || ctx.task.contactName || "TA", parentUuid: ctx.task.uuid, occurrenceMs, pack };
+      arrivalGuide = "\n\n" + cloudArrivalGuide(pendingArrivals, nowMs, mcpNative, typeof ctx.renewTask === "function");
+    }
     const canManageTasks = canSelfSchedule && mcpNative && typeof ctx.cancelTask === "function" && typeof ctx.renewTask === "function";
     const baseTaskListBlock = selfScheduleAllowed ? buildFireTaskListBlock(livePendingTasks, {
       nowMs: ctx.now.getTime(),
@@ -24581,7 +24780,7 @@ var amsgHooks = {
       committedSends: countCommittedSelfSends(stash),
       activeTasks: otherLiveTasks.filter((t) => !t.dateLeave && !t.away).length,
       earliestText: limits.minSendGapMs > 0 ? formatFireTimeShort(earliestSlotAfter(
-        nowMs + MIN_SCHEDULE_LEAD_MS2,
+        nowMs + MIN_SCHEDULE_LEAD_MS,
         limits.minSendGapMs,
         selfScheduleBusyTimes(stash, nowMs)
       ), tz) : void 0,
@@ -24597,6 +24796,7 @@ var amsgHooks = {
     }) : "";
     const abilities = { allowRecurring: limits.allowSelfRecurring, allowForce: limits.allowSelfForce };
     const fireTools = [
+      ...stash.cloudArrival && mcpNative ? cloudArrivalTools(typeof ctx.renewTask === "function") : [],
       ...mcpResolve && mcpNative ? buildMcpFireTools(mcpResolve) : [],
       ...canSelfSchedule && mcpNative ? [buildFireScheduleTool({ nowMs: ctx.now.getTime(), tz, abilities, context: instant ? "chat" : "fire" })] : [],
       ...canManageTasks && mcpNative ? [buildFireCancelTool(), buildFireRenewTool({ nowMs: ctx.now.getTime(), tz })] : []
@@ -24607,6 +24807,7 @@ ${buildReplyScopeRule(instant ? "user" : "scheduled")}
     stash.fireToolNames = new Set(fireTools.map((t) => t?.function?.name).filter((n) => typeof n === "string" && !n.startsWith(MCP_FIRE_NAME_PREFIX)));
     stash.allowedToolNames = /* @__PURE__ */ new Set([
       ...DATA_TOOL_NAMES,
+      ...stash.cloudArrival ? [CLOUD_ARRIVAL_CREATE, ...ctx.renewTask ? [CLOUD_ARRIVAL_MOVE] : []] : [],
       ...mcpResolve ? [...mcpResolve.keys()].map((name) => `${MCP_FIRE_NAME_PREFIX}${name}`) : [],
       ...canSelfSchedule ? [AMSG_FIRE_SCHEDULE_TOOL] : [],
       ...canManageTasks ? [AMSG_FIRE_CANCEL_TOOL, AMSG_FIRE_RENEW_TOOL] : []
@@ -24706,7 +24907,7 @@ ${userHoliday}` });
       // B方案每一节拍只是一次发言机会，沿用作者原生【开口之前】自主静默判断。
       // 到点的自动续排、禁发零LLM均已在 onBeforeFire 完成；这里绝不额外调用模型。
       mustSpeak: dateLeave
-    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : "") + (!away && !dateLeave && policy === "expire" ? "\n\n" + buildAmsgInPersonContext(
+    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + arrivalGuide + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : "") + (!away && !dateLeave && policy === "expire" ? "\n\n" + buildAmsgInPersonContext(
       (limitsRecord?.awaySceneLock !== void 0 ? limitsRecord.awaySceneLock : pack.awaySceneLock) === "date"
     ) : "");
     const evalPrompt = pack.scheduledEmotionPrompt;
@@ -24791,7 +24992,7 @@ ${userHoliday}` });
       // 传 null = 这次不认排程（老部署没这口子），正文里写了也不当调用。
       // manage 池里可能还有 cancel / renew——它们被认领的前提是声明过（canManageTasks），
       // 而 canManageTasks ⊆ canSelfSchedule ⊆「scheduleTask 是函数」，这道闸不会误拦。
-      stash.selfScheduleAllowed && typeof ctx.scheduleTask === "function" ? { nativeToolCalls: nativeCalls.manage } : null,
+      stash.selfScheduleAllowed && typeof ctx.scheduleTask === "function" ? { nativeToolCalls: nativeCalls.manage, arrivalAllowed: !!stash.cloudArrival, arrivalMoveAllowed: !!ctx.renewTask } : null,
       // 最后一轮不再放行工具请求，改成用手上的内容收尾（预算由 MCP 与否自适应）。
       ctx.iteration,
       stash.maxToolIterations
@@ -25094,7 +25295,7 @@ ${userHoliday}` });
           });
           continue;
         }
-        const result = name === AMSG_FIRE_SCHEDULE_TOOL ? await runFireScheduleTool(stash, ctx.scheduleTask, args, Date.now()) : name === AMSG_FIRE_CANCEL_TOOL ? await runFireCancelTool(stash, ctx.cancelTask, args, Date.now()) : name === AMSG_FIRE_RENEW_TOOL ? await runFireRenewTool(stash, ctx, args, Date.now()) : name.startsWith(MCP_FIRE_NAME_PREFIX) ? await runMcpFireTool(stash, name, args, ctx.signal) : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
+        const result = (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival ? await runCloudArrivalTool(stash.cloudArrival, ctx, name, args) : name === AMSG_FIRE_SCHEDULE_TOOL ? await runFireScheduleTool(stash, ctx.scheduleTask, args, Date.now()) : name === AMSG_FIRE_CANCEL_TOOL ? await runFireCancelTool(stash, ctx.cancelTask, args, Date.now()) : name === AMSG_FIRE_RENEW_TOOL ? await runFireRenewTool(stash, ctx, args, Date.now()) : name.startsWith(MCP_FIRE_NAME_PREFIX) ? await runMcpFireTool(stash, name, args, ctx.signal) : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
         stash.session.duplicateToolCalls = 0;
         stash.session.toolCalls.push({ name, fingerprint, ran: toolDidSomething(name, result) });
         content = buildToolResultMessage({ name, result, history: stash.session.toolCalls });
@@ -25479,6 +25680,7 @@ var src_default = {
           backgroundJobs: true,
           arrivalAppointments: true,
           arrivalAppointmentRetention: true,
+          arrivalAppointmentCloudSchedule: true,
           thirdPartyPush: true,
           diagnosticReproduction: 1,
           workerVersion: AMSG_BUNDLE_VERSION,

@@ -17,7 +17,7 @@ export async function inspectAllVoices():Promise<VoiceCleanupPlan>{
   for(;;){const page=await DB.getStoreRowsPage(store,after,20);
    for(const row of page.rows){
     if(store==='blob_assets'&&!voiceId(row.id)&&!row.id.startsWith('voice_favorite_audio_')&&!recordingRefs.has(BLOBREF_PREFIX+row.id)&&row.blob instanceof Blob&&row.blob.type.startsWith('audio/'))result.looseAudio.push({id:row.id,ref:BLOBREF_PREFIX+row.id,bytes:row.blob.size});
-    if(voiceId(row.id)&&row.data?.favorite!==true&&(!row.id.startsWith('voice_msg_')||row.data?.blob||row.data?.remoteUrl||row.data?.url||row.data?.audio))result.assets.push({store,id:row.id,bytes:bytes(store==='assets'?row.data:row.blob)});
+    if(voiceId(row.id)&&row.data?.favorite!==true&&(!row.id.startsWith('voice_msg_')||row.data?.audioKey||row.data?.blob||row.data?.remoteUrl||row.data?.url||row.data?.audio))result.assets.push({store,id:row.id,bytes:bytes(store==='assets'?row.data:row.blob)});
     if(store==='assets'&&row.id.startsWith('yueqi:session:')&&Array.isArray(row.data?.clips)){
      result.inlineSessions.push(row.id);
      result.estimatedBytes+=row.data.clips.reduce((n:number,c:any)=>n+bytes(c.audio),0);
@@ -55,7 +55,7 @@ export async function clearAllVoices(plan:VoiceCleanupPlan,onProgress?:(label:st
        if(storeName==='assets'&&row.data?.favorite===true)return;
        const removedBytes=bytes(storeName==='assets'?row.data:row.blob);
        if(storeName==='assets'&&candidate.id.startsWith('voice_msg_')){
-        const {blob,remoteUrl,url,audio,...text}=row.data||{};
+        const {blob,recording,audioKey,chatOwned,remoteUrl,url,audio,...text}=row.data||{};
         store.put({...row,data:text});
        }else store.delete(candidate.id);
        batchBytes+=removedBytes;batchFiles++;

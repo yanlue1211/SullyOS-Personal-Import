@@ -623,7 +623,7 @@ const MusicApp: React.FC = () => {
 
   return (
     <div className="absolute inset-0 overflow-hidden">
-      {manageLibrary&&<MusicLibraryManager initialPlaylist={managePlaylist} initialOwner={view==='visit_char'?visitCharId||'':''} onClose={()=>setManageLibrary(false)}/>}
+      {manageLibrary&&<MusicLibraryManager initialPlaylist={managePlaylist} initialOwner={view==='visit_char'?visitCharId||'':''} onClose={()=>setManageLibrary(false)} onOpenPlayer={()=>{setManageLibrary(false);setView('player');}}/>}
       {view === 'search' && renderSearch()}
       {view === 'player' && renderPlayer()}
       {view === 'settings' && renderSettings()}
