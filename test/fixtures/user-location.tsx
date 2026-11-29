@@ -8,28 +8,8 @@ import UserLocationNotice from '../../components/os/UserLocationNotice';
 if (location.port !== '5192') throw new Error('仅在独立验收端口 5192 使用模拟定位');
 const originalFetch = window.fetch.bind(window);
 const originalGeo = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
-const originalCreateElement = document.createElement.bind(document);
 let outside = false, deny = false, highAccuracyTimeout = false, alwaysTimeout = false, mapRequests = 0;
-// Exercise the actual sandbox callback transport using a same-origin mock script.
-// The real AMap endpoint, real GPS and real Key never leave this fixture.
-document.createElement = ((name: string, options?: ElementCreationOptions) => {
-    const element = originalCreateElement(name, options);
-    if (name === 'iframe') {
-        const descriptor = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'srcdoc')!;
-        Object.defineProperty(element, 'srcdoc', {
-            get() { return descriptor.get!.call(element); },
-            set(markup: string) {
-                if (markup.includes('https://restapi.amap.com/v3/geocode/regeo')) {
-                    mapRequests++;
-                    markup = markup.replaceAll('https://restapi.amap.com', location.origin)
-                        .replace('/v3/geocode/regeo?', '/test/fixtures/amap-user-location-mock.js?');
-                }
-                descriptor.set!.call(element, markup);
-            },
-        });
-    }
-    return element;
-}) as typeof document.createElement;
+// The real AMap endpoint, GPS and Key never leave this fixture.
 Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
     getCurrentPosition(success: (position: any) => void, failure: (error: any) => void, options?: PositionOptions) {
         if (deny) failure({ code: 1, message: '模拟权限拒绝' });
@@ -38,6 +18,10 @@ Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
     },
 } });
 window.fetch = async (input, init) => {
+    if (String(input).startsWith('https://restapi.amap.com/v3/geocode/regeo')) {
+        mapRequests++;
+        return new Response(JSON.stringify({status:'1',info:'OK',regeocode:{formatted_address:'演示市演示路123号',pois:[{name:'演示广场',distance:'20',location:'120,30',tel:'MOCK-DO-NOT-FORWARD'}]}}),{headers:{'Content-Type':'application/json'}});
+    }
     if (String(input).startsWith('https://api.geoapify.com/v1/geocode/reverse')) {
         mapRequests++;
         return new Response(JSON.stringify({results:[{country:'United Kingdom',city:'London',street:'Oxford Street',housenumber:'12',lat:30,lon:120,postcode:'SHOULD-NOT-APPEAR'}]}),{headers:{'Content-Type':'application/json'}});
@@ -64,7 +48,6 @@ function Preview() {
 const root = createRoot(document.getElementById('root')!); root.render(<Preview />);
 import.meta.hot?.dispose(() => {
     root.unmount(); window.fetch = originalFetch;
-    document.createElement = originalCreateElement;
     if (originalGeo) Object.defineProperty(navigator, 'geolocation', originalGeo);
     else delete (navigator as any).geolocation;
 });
