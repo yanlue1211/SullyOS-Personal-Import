@@ -54,7 +54,6 @@
 //     'blobref:b_' 还正好是所有令牌 id 的公共前缀，会让孤儿清理判定「引用面被截断了」
 //     从而整轮不敢删（新写入的快照已经直接写占位符，见 utils/applyAssistantPostProcessing.ts）
 //   emojis url                       ← Chat 表情导入（http 外链不是本机资源，不转）
-//   user_profile avatar / perCharAvatars ← 个人档案的头像上传 / 分角色聊天头像
 //   user_profile vrState.chibi.img   ← 手办柜 / 彼方（ChibiStudio、VRWorldApp）
 //   characters sprites / dateSkinSets[].sprites ← 见面场景布置的立绘上传（DateSettings）
 //   characters chatBackground        ← 聊天页的背景图上传（Chat）
@@ -64,7 +63,6 @@
 //   characters specialMomentRecords.*.image ← 活动留存的大图（白色情人节明信片、520 定妆照）
 //   characters specialMomentRecords.*.customData.chatCard.charAvatar ← 活动留存的聊天卡片
 //   social_posts authorAvatar / comments[].authorAvatar ← 社交发帖（值是角色 / 我方头像副本）
-//   groups avatar                    ← 群资料页（GroupChat 早已走 migrateDataUrlToRef）
 //   life_sim actionLog[].actorAvatar ← 生活模拟剧情日志（同样是头像副本）
 //   characters companionAvatar.imageRef 与 .imageWardrobe[].imageRef ← 桌面陪伴的静态形象与衣柜
 //   characters videoCallBackground   ← 视频通话的舞台背景（CallApp）
@@ -72,8 +70,9 @@
 //     ↑ 末尾这三个是「换图即删」字段，走 convertExclusive（不去重、令牌独占），
 //       衣柜里那份还得跟顶层 imageRef 同令牌。两条规矩的来由见各自函数注释。
 // 明确不碰：
- //   · characters.avatar：角色头像保持 data URL，首次渲染不必异步查询 Blob；
- //     这项个人定制排除在一键优化之外，不影响其他角色素材与图像字段。
+ //   · characters.avatar / user_profile.avatar / perCharAvatars / groups.avatar：
+ //     主头像保持 data URL，首次渲染不必异步查询 Blob；旧令牌、外链、emoji 同样不改。
+ //     这项个人定制排除在一键优化之外，不影响其他素材及历史头像副本。
 //   · 手账自己的配图，以及帖子自己的配图 social_posts.images[]——读端还不认令牌，转了就破图
 //     （帖子配图还被当成「可能是 emoji 字符串」直接渲染成文本，见 MessageItem 的 social_card）；
 //   · chibiStudio.like520.img 与 specialMomentRecords.*.customData.charChibi / userChibi——
@@ -672,22 +671,11 @@ export async function optimizeResourceStorage(
         }
 
         // ── 9) 我方头像（user_profile 单例）───────────────────────
-        // 两处都要转：整体头像 avatar，和「分角色聊天头像」perCharAvatars（charId → 头像的
-        // 对象，逐个值转）。只转 avatar 是这一面最容易犯的错——分角色那几张会静默留在 base64。
-        // 写回用通用整行写回而不是 DB.saveUserProfile：后者会把主键强行按成 'me'，而这个
-        // 循环的不重不漏建立在「主键一个都不动」上（见 iterateStoreRows 的注释）。
+        // 主头像与分角色头像一律保留，只优化我方彼方 Q 版形象；旧 Blob 继续可读。
+        // 通用整行写回保留原主键。
         for await (const p of iterateStoreRows<any>('user_profile')) {
             tick('我的头像');
             let changed = false;
-            const avatarToken = await convert(p?.avatar);
-            if (avatarToken) { p.avatar = avatarToken; changed = true; }
-            const perChar = p?.perCharAvatars;
-            if (perChar && typeof perChar === 'object') {
-                for (const charId of Object.keys(perChar)) {
-                    const token = await convert(perChar[charId]);
-                    if (token) { perChar[charId] = token; changed = true; }
-                }
-            }
             // 我方的彼方 Q 版形象，跟角色那侧同一套渲染。
             const myChibi = p?.vrState?.chibi;
             if (myChibi) {
@@ -715,11 +703,9 @@ export async function optimizeResourceStorage(
         }
 
         // ── 11) 群头像 ────────────────────────────────────────────
-        // 用户没设头像时这里躺的是代码现画的 SVG 占位符，convert 会跳过（见它开头的判断）。
-        for await (const g of iterateStoreRows<any>('groups')) {
+        // 群头像同主头像策略保留，仍逐行报告进度以保持总数口径。
+        for await (const _group of iterateStoreRows<any>('groups')) {
             tick('群头像');
-            const token = await convert(g?.avatar);
-            if (token) { g.avatar = token; await writeRow(() => DB.putStoreRows('groups', [g])); await yieldMain(); }
         }
 
         // ── 12) 生活模拟：剧情日志里的角色头像副本 ────────────────
