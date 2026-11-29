@@ -402,7 +402,7 @@ describe('优化资源存储（一次性批量迁移）', () => {
         expect(post.images[0]).toBe(TINY_JPEG);   // 读端还没改造，不在收录范围
     });
 
-    it('群头像转令牌，但代码现画的 SVG 占位符跳过（换一条 Blob 行不值几百字节）', async () => {
+    it('群头像与 SVG 占位符均原样保留', async () => {
         const SVG = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"><circle r="9"/></svg>';
         await DB.putStoreRows('groups', [
             { id: 'g1', name: '真头像群', avatar: TINY_PNG },
@@ -412,7 +412,7 @@ describe('优化资源存储（一次性批量迁移）', () => {
         await optimizeResourceStorage();
 
         const rows: any[] = (await DB.getStoreRowsPage('groups', null, 100)).rows;
-        expect(isBlobRef(rows.find(g => g.id === 'g1').avatar)).toBe(true);
+        expect(rows.find(g => g.id === 'g1').avatar).toBe(TINY_PNG);
         expect(rows.find(g => g.id === 'g2').avatar).toBe(SVG);
     });
 
@@ -795,8 +795,7 @@ describe('优化资源存储（一次性批量迁移）', () => {
         expect(r.converted).toBe(0);
     });
 
-    it('我方头像：整体头像与分角色头像两处都转，外链与文本字段不动', async () => {
-        // 只转 avatar、忘了 perCharAvatars 是这一面最容易犯的错——分角色那几张会静默留在 base64
+    it('我方头像：整体与分角色 data URL 均保留，外链与文本字段不动', async () => {
         await DB.saveUserProfile({
             name: '小明', bio: '爱吃辣', avatar: TINY_PNG,
             perCharAvatars: { c1: TINY_JPEG, c2: TINY_GIF, c3: 'https://img.host/me.png' },
@@ -805,25 +804,27 @@ describe('优化资源存储（一次性批量迁移）', () => {
         const r = await optimizeResourceStorage();
 
         const p = (await DB.getUserProfile())!;
-        expect(isBlobRef(p.avatar)).toBe(true);
-        expect(await blobBytes(p.avatar)).toEqual(new Uint8Array(await dataUrlToBlob(TINY_PNG).arrayBuffer()));
+        expect(p.avatar).toBe(TINY_PNG);
         const per = p.perCharAvatars!;
-        expect(isBlobRef(per.c1)).toBe(true);
-        expect(isBlobRef(per.c2)).toBe(true);
-        expect(await blobBytes(per.c1)).toEqual(new Uint8Array(await dataUrlToBlob(TINY_JPEG).arrayBuffer()));
-        expect(await blobBytes(per.c2)).toEqual(new Uint8Array(await dataUrlToBlob(TINY_GIF).arrayBuffer()));
+        expect(per.c1).toBe(TINY_JPEG);
+        expect(per.c2).toBe(TINY_GIF);
         expect(per.c3).toBe('https://img.host/me.png');
         expect(p.name).toBe('小明');
         expect(p.bio).toBe('爱吃辣');
-        expect(r.converted).toBe(3);
-        expect(r.uniqueBlobs).toBe(3);
+        expect(r.converted).toBe(0);
+        expect(r.uniqueBlobs).toBe(0);
         expect(r.failed).toBe(0);
     });
 
     it('我方头像独占引用的 Blob 不会被孤儿 GC 删掉（user_profile 必须在 GC 引用面清单里）', async () => {
-        await DB.saveUserProfile({ name: '小明', avatar: TINY_PNG, perCharAvatars: { c1: TINY_JPEG } } as any);
+        // 旧版已存在的 Blob 必须继续保留，不能因新上传策略而被清理。
+        const oldAvatar = await putImageBlob(dataUrlToBlob(TINY_PNG));
+        const oldOverride = await putImageBlob(dataUrlToBlob(TINY_JPEG));
+        await DB.saveUserProfile({ name: '小明', avatar: oldAvatar, perCharAvatars: { c1: oldOverride } } as any);
         await optimizeResourceStorage();
         const p = (await DB.getUserProfile())!;
+        expect(p.avatar).toBe(oldAvatar);
+        expect(p.perCharAvatars!.c1).toBe(oldOverride);
         const tokens = [p.avatar, p.perCharAvatars!.c1];
         for (const t of tokens) expect(isBlobRef(t)).toBe(true);
 
@@ -863,12 +864,15 @@ describe('优化资源存储（一次性批量迁移）', () => {
         expect(await getBlobForRef(maskToken)).not.toBeNull();   // 剧场面具上的头像
     });
 
-    it('保护角色头像，同时保留其他头像转换的幂等性', async () => {
+    it('保护所有聊天主头像，同时保留其他素材转换的幂等性', async () => {
         await DB.saveCharacter({ id: 'c1', name: '角色', avatar: TINY_PNG } as any);
-        await DB.saveUserProfile({ name: '小明', avatar: TINY_JPEG, perCharAvatars: { c1: TINY_GIF } } as any);
-
+        await DB.saveUserProfile({ name: '小明', avatar: TINY_JPEG, perCharAvatars: { c1: TINY_GIF }, vrState: { chibi: {img:TINY_PNG} } } as any);
+        await seedStore('groups', [{ id: 'g1', name: '群', avatar: TINY_JPEG }]);
         const first = await optimizeResourceStorage();
-        expect(first.converted).toBe(2);
+        expect(first.converted).toBe(1);
+        expect((await DB.getUserProfile())!.avatar).toBe(TINY_JPEG);
+        expect((await DB.getUserProfile())!.perCharAvatars!.c1).toBe(TINY_GIF);
+        expect((await DB.getStoreRowsPage('groups',null,10)).rows[0].avatar).toBe(TINY_JPEG);
 
         const second = await optimizeResourceStorage();
         expect(second.converted).toBe(0);
@@ -1662,9 +1666,9 @@ describe('全库对账：收录字段各摆一份，优化后一条 base64 都�
         const r = await optimizeResourceStorage();
 
         // 哪个字段没被收录，它就留在这里按表点名
-        expect(await scanBase64ByStore()).toEqual({});
+        // 群主头像是本次明确保留的唯一测试样本；其余收录面仍须全转。
+        expect(await scanBase64ByStore()).toEqual({groups:1});
         expect(r.failed).toBe(0);
-        // 优化器报的转换数 == 扫描数出来的张数，两边对得上才说明没有静默漏转
-        expect(r.converted).toBe(beforeTotal);
+        expect(r.converted).toBe(beforeTotal - 1);
     });
 });

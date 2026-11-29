@@ -65,7 +65,7 @@ describe('MessageItem module layout', () => {
 
     it.each(moduleModes)('HTML 卡片在 %s / %s 模式都不渲染消息外侧头像', (align, avatarMode) => {
         const markup = renderMessage(htmlCard(), align, avatarMode);
-        expect(markup).not.toContain('alt="avatar"');
+        expect(markup).not.toContain('sully-chat-message-avatar-img');
         expect(markup).toContain('sully-html-wrap');
         expect(markup).toContain(align === 'center' ? 'sully-chat-message-ai justify-center' : 'sully-chat-message-ai justify-start');
         expect(markup).toContain(align === 'center' ? 'w-fit max-w-full mx-auto sully-html-wrap' : 'max-w-[72%] ml-12 sully-html-wrap');
@@ -82,7 +82,7 @@ describe('MessageItem module layout', () => {
 
     it.each(moduleModes)('一起听卡片在 %s / %s 模式跟随模块位置且没有消息外侧头像', (align, avatarMode) => {
         const markup = renderMessage(musicCard(), align, avatarMode);
-        expect(markup).not.toContain('alt="avatar"');
+        expect(markup).not.toContain('sully-chat-message-avatar-img');
         expect(markup).toContain(align === 'center' ? 'sully-chat-message-ai justify-center' : 'sully-chat-message-ai justify-start');
         expect(markup).toContain(align === 'center' ? 'w-fit max-w-full mx-auto sully-html-wrap' : 'max-w-[72%] ml-12 sully-html-wrap');
         // 卡片内部的“一起听”双头像仍保留；只移除消息外壳头像。
@@ -100,6 +100,8 @@ describe('MessageItem module layout', () => {
             timestamp: 3,
         });
         expect(markup).toContain('alt="avatar"');
+        expect(markup).toContain('sully-chat-message-avatar-img');
+        expect(markup).not.toContain('visibility:hidden');
         expect(markup).toContain('https://example.com/char.png');
     });
 

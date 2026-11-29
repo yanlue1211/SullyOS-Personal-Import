@@ -29,19 +29,18 @@ describe('chat text handoff and avatar rendering',()=>{
             expect(host.querySelector('.animate-fade-in')).toBeNull();
         } finally {await act(async()=>root.unmount());host.remove();}
     });
-    it('keeps avatar hidden until valid pixels load, retains its box and hides failed images',async()=>{
+    it('renders direct data URL immediately, hides unresolved or failed legacy sources',async()=>{
         const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
         try {
             await act(async()=>root.render(<ChatAvatarImage value={undefined} className="avatar-box" alt="avatar"/>));
             const img=host.querySelector('img')!;
             expect(img.getAttribute('src')).toBeNull();expect(img.style.visibility).toBe('hidden');expect(img.alt).toBe('');
             await act(async()=>root.render(<ChatAvatarImage value={PNG} className="avatar-box" alt="avatar"/>));
-            expect(host.querySelector('img')).toBe(img);expect(img.getAttribute('src')).toBe(PNG);expect(img.style.visibility).toBe('hidden');
-            Object.defineProperty(img,'naturalWidth',{configurable:true,value:1});
-            await act(async()=>img.dispatchEvent(new Event('load')));
-            expect(img.style.visibility).toBe('');expect(img.alt).toBe('avatar');
+            expect(host.querySelector('img')).toBe(img);expect(img.getAttribute('src')).toBe(PNG);expect(img.style.visibility).toBe('');expect(img.alt).toBe('avatar');
             await act(async()=>img.dispatchEvent(new Event('error')));
-            expect(img.style.visibility).toBe('hidden');expect(img.alt).toBe('');
+            expect(img.style.visibility).toBe('hidden');expect(img.alt).toBe('');expect(img.getAttribute('src')).toBeNull();
+            await act(async()=>root.render(<ChatAvatarImage value={PNG+'#new'} className="avatar-box" alt="avatar"/>));
+            expect(img.style.visibility).toBe('');expect(img.alt).toBe('avatar');
         } finally {await act(async()=>root.unmount());host.remove();}
     });
     it('wires the stable identity and animation guard in production Chat',()=>{
