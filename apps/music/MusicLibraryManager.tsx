@@ -10,11 +10,16 @@ import {usePersonalPlaylists} from '../../hooks/usePersonalPlaylists';
 import {savePersonalPlaylistEdits,mergePlaylistSongs,updatePersonalPlaylists} from '../../utils/personalMusicLibrary';
 import {DB} from '../../utils/db';
 import type {CharMusicProfile, CharPlaylist} from '../../types';
-import {C, MizuHeader} from './MusicUI';
+import {C, MizuHeader, BokehBg, MiniPlayer, Sparkle} from './MusicUI';
+import {Plus, MusicNote, Playlist, TextAlignLeft} from '@phosphor-icons/react';
+import {useLocalBackHandler} from '../../hooks/useLocalBackHandler';
+import './musicLibrary.css';
 
-export default function MusicLibraryManager({onClose, initialOwner='',initialPlaylist=''}:{onClose:()=>void;initialOwner?:string;initialPlaylist?:string}) {
- const {characters,updateCharacter,addToast}=useOS();
- const {localAlbumSongs,addLocalSong,patchSongLyrics,current,cfg,playSong}=useMusic();
+export default function MusicLibraryManager({onClose, initialOwner='',initialPlaylist='',onOpenPlayer}:{onClose:()=>void;initialOwner?:string;initialPlaylist?:string;onOpenPlayer?:()=>void}) {
+ const {characters,updateCharacter,addToast,userProfile}=useOS();
+ const {localAlbumSongs,addLocalSong,patchSongLyrics,current,cfg,playSong,playing,togglePlay,nextSong,prevSong,listeningTogetherWith,removeListeningPartner}=useMusic();
+ const [panel,setPanel]=useState<'songs'|'import'|'playlists'|'lyrics'>(initialPlaylist||initialOwner?'playlists':'songs');
+ useLocalBackHandler(()=>{if(busy)return true;if(panel!=='songs')setPanel('songs');else onClose();return true;},50);
  const [owner,setOwner]=useState(initialOwner),[playlist,setPlaylist]=useState(initialPlaylist);
  const [title,setTitle]=useState(''),[artist,setArtist]=useState(''),[cover,setCover]=useState(''),[lyrics,setLyrics]=useState('');
  const [source,setSource]=useState<'file'|'url'>('url'),[audioUrl,setAudioUrl]=useState('');
@@ -70,20 +75,41 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
  const input='w-full min-w-0 rounded-xl border p-2 text-sm bg-white';
  const button='shrink-0 whitespace-nowrap rounded-xl border px-3 py-2 text-sm bg-white disabled:opacity-40';
  const choices=[...new Map([...localAlbumSongs,...(current?[current]:[]),...found].map(s=>[s.id,s])).values()];
- return <div role="dialog" aria-modal="true" aria-label="音乐管理" className="absolute inset-0 z-50 flex flex-col" style={{background:C.bg,color:C.text}}>
-  <MizuHeader title="音乐管理" onBack={onClose}/>
-  <main className="flex-1 overflow-y-auto p-4 space-y-4">
+ const companions=(listeningTogetherWith||[]).flatMap(id=>{const c=characters.find(c=>c.id===id);return c?[{id:c.id,name:c.name,avatar:c.avatar}]:[];});
+ const titles={songs:'本地音乐',import:'导入歌曲',playlists:'歌单管理',lyrics:'歌词管理'};
+ return <div role="dialog" aria-modal="true" aria-label="音乐管理" className="music-library absolute inset-0 z-50 flex flex-col overflow-hidden" style={{background:`linear-gradient(180deg,#ffffff 0%,${C.bg} 50%,${C.bgDeep} 100%)`,color:C.text}}>
+  <BokehBg/>
+  <MizuHeader title={titles[panel]} onBack={()=>panel==='songs'?onClose():setPanel('songs')} right={<button type="button" aria-label="打开歌曲导入" disabled={busy} className="music-library-plus" onClick={()=>setPanel('import')}><Plus size={18} weight="bold"/></button>}/>
+  <main className="relative flex-1 overflow-y-auto px-3 pt-3 shizuku-scrollbar" style={{paddingBottom:current?'180px':'28px'}}>
+   <div hidden={panel!=='songs'}>
+    <section className="music-library-intro shizuku-glass">
+     <div className="music-library-icon"><MusicNote size={25} weight="duotone"/><Sparkle size={11}/></div>
+     <div><p className="music-library-eyebrow">MY MUSIC</p><h2>我的曲库</h2><p className="music-library-caption">{choices.length} 首歌曲 · 链接与文件都在这里</p></div>
+    </section>
+    <nav aria-label="曲库快捷操作" className="music-library-actions">
+     <button disabled={busy} onClick={()=>setPanel('import')}><Plus size={19}/><span>导入歌曲</span></button>
+     <button disabled={busy} onClick={()=>setPanel('playlists')}><Playlist size={19}/><span>歌单管理</span></button>
+     <button disabled={busy} onClick={()=>setPanel('lyrics')}><TextAlignLeft size={19}/><span>歌词管理</span></button>
+    </nav>
+   </div>
+   <div hidden={panel==='songs'||panel==='lyrics'} className="music-library-owner">
    {playlistError&&<p role="alert">{playlistError}</p>}
    {!ready&&!playlistError&&<p>正在读取歌单…</p>}
    <label className="block text-sm">管理账号<select aria-label="管理音乐账号" className={input} value={owner} disabled={busy} onChange={e=>{setOwner(e.target.value);setPlaylist('');setPlaylistName('');}}><option value="">我的歌单与歌曲</option>{characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-   {ready&&<section className="space-y-2 rounded-2xl bg-white/60 p-3">
+   <div hidden={panel!=='playlists'}>{ready&&<section className="space-y-2 rounded-2xl bg-white/60 p-3">
     <div className="flex gap-2"><input aria-label="歌单名称" className={input} value={playlistName} onChange={e=>setPlaylistName(e.target.value)} placeholder="歌单名称" maxLength={100}/><button className={button} disabled={!playlistName.trim()} onClick={()=>{const id=crypto.randomUUID();save({...profile,playlists:[...profile.playlists,{id,title:playlistName.trim(),description:'',coverStyle:'gradient-01',songs:[],createdAt:Date.now(),updatedAt:Date.now()}]});setPlaylist(id);setPlaylistName('');}}>新建</button></div>
     <select aria-label="选择歌单" className={input} value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">选择歌单</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>{p.title}（{p.songs.length}）</option>)}</select>
     {selected&&<><button className={button} disabled={!playlistName.trim()} onClick={()=>{save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,title:playlistName.trim(),updatedAt:Date.now()}:p)});setPlaylistName('');}}>用上方名称改名</button>
     <button className={button} onClick={()=>{if(!window.confirm(`删除歌单「${selected.title}」？歌曲文件会保留。`))return;save({...profile,playlists:profile.playlists.filter(p=>p.id!==playlist)});setPlaylist('');}}>删除歌单</button>
     {selected.songs.map((s,index)=><div key={s.id} className="flex items-center gap-2 text-sm"><div className="flex-1 min-w-0">{!character?<PlaylistSongButton song={s} onPlay={()=>playSong(s,{alsoSetQueue:true,replaceQueue:selected.songs,startIdx:index})} onRemove={()=>save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,songs:p.songs.filter(x=>x.id!==s.id),updatedAt:Date.now()}:p)})}/>:<button onClick={()=>playSong(s,{alsoSetQueue:true,replaceQueue:selected.songs,startIdx:index})}>{s.name} · {s.artists}</button>}</div>{lyricControl(s)}<button className={button} onClick={()=>save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,songs:p.songs.filter(x=>x.id!==s.id),updatedAt:Date.now()}:p)})}>移出</button></div>)}</>}
-   </section>}
+   </section>}</div>
+   {panel==='import'&&ready&&<select aria-label="导入目标歌单" className={input} value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">{character?'请选择角色歌单':'仅加入我的曲库'}</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>}
+   </div>
+   <div hidden={panel!=='lyrics'}>
    <LyricCompletionPanel tracks={lyricTracks} cfg={cfg} onSave={saveMatchedLyrics}/>
+   <section className="space-y-2 mt-4"><h2 className="text-sm font-bold">导入歌词文件</h2>{lyricSongs.map(song=><div key={song.id} className="music-library-track flex items-center gap-2"><span className="flex-1 min-w-0 truncate text-sm">{song.name}</span>{lyricControl(song)}</div>)}</section>
+   </div>
+   <div hidden={panel!=='import'}>
    <BulkSongImport readDetail={id=>musicApi._raw(cfg,'/song/detail',{ids:id})} onConfirm={async songs=>{
     if(character&&!selected)throw Error('请先为角色选择歌单');
     if(selected){
@@ -107,10 +133,13 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
     <p className="text-xs opacity-60">LRC 按时间定位当前句。纯文字仅作全曲参考，可在播放页手动对轴。</p>
     <button className={button} disabled={!ready||busy||(source==='file'?!audio:!audioUrl.trim())||!title.trim()||!!character&&!selected} onClick={()=>void importSong()}>{busy?'保存中…':selected?'导入并加入此歌单':'导入到本地歌曲'}</button>
    </section>
-   <section className="space-y-2"><h2 className="text-sm font-bold">{selected?'往歌单添加歌曲':'本地歌曲'}</h2>
+   </div>
+   <section hidden={panel!=='songs'} className="music-library-tracks space-y-2"><h2 className="text-sm font-bold">{selected?'往歌单添加歌曲':'本地歌曲'}</h2>
     {selected&&<form className="flex gap-2" onSubmit={async e=>{e.preventDefault();if(busy||!query.trim())return;setBusy(true);try{const r=await musicApi.search(cfg,query.trim());setFound((r?.result?.songs||[]).map((s:any)=>({id:s.id,name:s.name,artists:(s.ar||s.artists||[]).map((a:any)=>a.name).join(' / '),album:s.al?.name||s.album?.name||'',albumPic:s.al?.picUrl||s.album?.picUrl||'',duration:(s.dt||s.duration||0)/1000,fee:s.fee||0})));}catch(e){addToast('搜索失败：'+String(e),'error');}finally{setBusy(false);}}}><input aria-label="搜索添加歌曲" className={input} value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索歌曲"/><button className={button} disabled={busy}>搜索</button></form>}
-    {choices.map(s=><div key={s.id} className="flex gap-2 items-center"><button className="flex-1 min-w-0 text-left text-sm" onClick={()=>playSong(s,{alsoSetQueue:true,replaceQueue:choices,startIdx:choices.findIndex(x=>x.id===s.id)})}>{s.name}<small className="block opacity-60">{s.artists}</small></button>{lyricControl(s)}{selected&&<button className={button} disabled={selected.songs.some(x=>x.id===s.id)} onClick={()=>add(s)}>加入</button>}</div>)}
+    {!choices.length&&<div className="music-library-empty"><Sparkle size={24}/><p>把喜欢的歌放进来</p><button className="music-library-empty-import" onClick={()=>setPanel('import')}>导入歌曲</button></div>}
+    {choices.map((s,index)=><div key={s.id} className="music-library-track flex gap-2 items-center" data-active={current?.id===s.id}><span className="music-library-track-index">{current?.id===s.id&&playing?'♫':String(index+1).padStart(2,'0')}</span><button aria-label={'播放 '+s.name} className="flex-1 min-w-0 text-left text-sm" onClick={()=>playSong(s,{alsoSetQueue:true,replaceQueue:choices,startIdx:choices.findIndex(x=>x.id===s.id)})}>{s.name}<small className="block opacity-60">{s.artists}</small></button><button aria-label={'管理歌词 '+s.name} className="music-library-more" onClick={()=>setPanel('lyrics')}>···</button>{selected&&<button className={button} disabled={selected.songs.some(x=>x.id===s.id)} onClick={()=>add(s)}>加入</button>}</div>)}
    </section>
   </main>
+  {current&&onOpenPlayer&&<MiniPlayer name={current.name} artists={current.artists} albumPic={current.albumPic} playing={playing} onTap={onOpenPlayer} onPrev={prevSong} onToggle={togglePlay} onNext={nextSong} userAvatar={userProfile?.avatar} userName={userProfile?.name} companions={companions} onKickCompanion={removeListeningPartner}/>}
  </div>;
 }

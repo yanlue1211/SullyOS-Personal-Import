@@ -39,8 +39,11 @@ jobs:
           WORKROOM_PLAYWRIGHT_MODULE="$RUNNER_TEMP/workroom-browser/node_modules/playwright/index.mjs" node scripts/workroom-startup-check.mjs
           WORKROOM_PLAYWRIGHT_MODULE="$RUNNER_TEMP/workroom-browser/node_modules/playwright/index.mjs" node scripts/personal-library-check.mjs
           WORKROOM_PLAYWRIGHT_MODULE="$RUNNER_TEMP/workroom-browser/node_modules/playwright/index.mjs" node scripts/music-playlists-check.mjs
+          MUSIC_SKIN_ORIGIN=http://127.0.0.1:4179 WORKROOM_PLAYWRIGHT_MODULE="$RUNNER_TEMP/workroom-browser/node_modules/playwright/index.mjs" node scripts/music-library-skin-check.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: personal-library-mobile
-          path: test-results/personal-library
+          path: |
+            test-results/personal-library
+            test-results/music-library
