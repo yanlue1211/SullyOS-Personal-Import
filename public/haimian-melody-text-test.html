@@ -311,7 +311,7 @@ audio{width:100%;margin-top:9px}
 如果需要扩展编曲，应尽量保持前30秒的人声旋律和歌词对应关系不变。
 
 整首歌曲的整体听感自然、温柔、清新。</textarea>
-<div class="actions"><button type="button" id="restore-original">恢复与上次完全相同的文字</button></div>
+<div class="actions"><button type="button" id="compact-original">使用仅压缩换行的原文（≤2000）</button><button type="button" id="restore-original">恢复上次请求原文（含完整排版）</button></div>
 <p id="prompt-diff" class="muted" aria-live="polite">已载入上次请求的原版文字。</p>
 </section>
 <section class="card">
@@ -346,6 +346,10 @@ const KEY='songwriting:haimian-text-only-control:v1';
 const CREDS_KEY='songwriting:haimian-credentials:v1';
 const $=id=>document.getElementById(id);
 const originalPrompt=$('prompt').value, originalLyrics=$('lyrics').value;
+const PROMPT_LIMIT=2000;
+function compactPrompt(value){return value.replace(/\n{2,}/g,'\n').replace(/([。！？；])\n(?=[^【\n])/g,'$1');}
+const compactOriginal=compactPrompt(originalPrompt);
+const sameContent=(a,b)=>a.replace(/\s/g,'')===b.replace(/\s/g,'');
 let busy=false, saved=null, voices=[];
 let audioURL=null, localA=null, localB=null;
 try{const stored=JSON.parse(localStorage.getItem(CREDS_KEY)||'null');if(stored&&typeof stored.token==='string')$('token').value=stored.token;if(stored&&typeof stored.cookie==='string')$('cookie').value=stored.cookie;}catch{}
@@ -361,9 +365,17 @@ function render(){
  $('download').disabled=busy||!saved||saved.state!=='complete';
  $('task-details').textContent=saved?'记录：'+(saved.id||'无')+' · 状态：'+saved.state+(saved.createdAt?' · 创建时间：'+new Date(saved.createdAt).toLocaleString('zh-CN'):''):'';
 }
-function changed(){const same=$('prompt').value===originalPrompt&&$('lyrics').value===originalLyrics;$('prompt-diff').textContent=same?'✅ 与上次请求的歌词和提示词完全相同。':'⚠️ 文字已经改动，这次不再是“只去掉音频”单变量对照。';$('prompt-diff').style.color=same?'#347a4c':'#a07329';}
+function changed(){
+ const prompt=$('prompt').value,lyrics=$('lyrics').value,len=prompt.trim().length;
+ const exact=prompt===originalPrompt&&lyrics===originalLyrics;
+ const formatOnly=lyrics===originalLyrics&&sameContent(prompt,originalPrompt);
+ const note=exact?'与上次请求的歌词和提示词完全相同。':formatOnly?'歌词及全部音符、文字相同，仅空白排版不同（非字节级完全相同）。':'歌词或描述内容已改动，不再是严格对照。';
+ $('prompt-diff').textContent=(len>PROMPT_LIMIT?'⚠️ 超出接口限制，不能提交。':formatOnly?'✅ ':'⚠️ ')+note+' 描述 '+len+'/'+PROMPT_LIMIT+' 字符。';
+ $('prompt-diff').style.color=len>PROMPT_LIMIT||!formatOnly?'#a07329':'#347a4c';
+}
 $('prompt').addEventListener('input',changed);$('lyrics').addEventListener('input',changed);
 $('restore-original').addEventListener('click',()=>{$('prompt').value=originalPrompt;$('lyrics').value=originalLyrics;changed();});
+$('compact-original').addEventListener('click',()=>{$('prompt').value=compactOriginal;$('lyrics').value=originalLyrics;changed();});
 async function api(path,payload,ms=90000){
  const token=$('token').value.trim(),cookie=$('cookie').value.trim();
  if(!token||!cookie)throw Error('请填写海绵连接密钥与 Cookie，或先在糯米机总设置保存');
@@ -395,8 +407,10 @@ $('generate').addEventListener('click',()=>action(async()=>{
  if(!voices.some(v=>v.id===voice))throw Error('请先读取音色并选择与上次相同的音色');
  const title=$('title').value.trim(),lyrics=$('lyrics').value.trim(),prompt=$('prompt').value.trim();
  if(!title||!lyrics||!prompt)throw Error('歌名、歌词和详细提示词都不能为空');
+ if(prompt.length>PROMPT_LIMIT)throw Error('详细描述超过 2000 字符，请使用仅压缩换行的原文；未提交、未创建任务。');
  const same=lyrics===originalLyrics&&prompt===originalPrompt;
- if(!same&&!confirm('歌词或提示词被修改了。这样就不再是只移除音频的严格对照。仍然继续吗？'))return;
+ const formatOnly=lyrics===originalLyrics&&sameContent(prompt,originalPrompt);
+ if(!same&&!confirm(formatOnly?'与 A 组歌词和描述内容一致，仅空白排版不同。本轮无参考音频，是否继续？':'歌词或提示词内容被修改了。这样就不再是严格对照。仍然继续吗？'))return;
  if(!confirm('本次【不上传任何参考音频】，但会真实扣除海绵积分。只提交一次，超时不自动重试。确定吗？'))return;
  saved={id:'',state:'unknown',createdAt:Date.now(),title};persist();render();
  message('已写入本地待核对标记，正在提交一次。若网络断开，先去官网核实，别重复点击。');
@@ -463,6 +477,7 @@ function localPlayer(inputId,playerId,which){
 }
 localPlayer('a-file','a-player','a');localPlayer('b-file','b-player','b');
 window.addEventListener('pagehide',()=>{for(const u of [audioURL,localA,localB])if(u)URL.revokeObjectURL(u);});
+if(originalPrompt.length>PROMPT_LIMIT&&compactOriginal.length<=PROMPT_LIMIT&&sameContent(compactOriginal,originalPrompt))$('prompt').value=compactOriginal;
 changed();render();if(saved)message('检测到上一轮本地任务记录：'+saved.state+'。请核对官网并手动查询；页面不会自动生成。');
 })();
 </script>
