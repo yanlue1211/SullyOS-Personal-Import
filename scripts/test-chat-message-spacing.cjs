@@ -7,7 +7,7 @@ const fs=require('node:fs');
  fs.mkdirSync('output/chat-message-spacing',{recursive:true});
  let count=0;
  try{
- for(const card of ['vr_card','phone_card','food','recall']) for(const style of ['plain','dog','yellow','green','large']){
+ for(const card of ['vr_card','phone_card','phone_ai','food','recall']) for(const style of ['plain','dog','yellow','green','large']){
   await page.goto(`http://127.0.0.1:5183/test/fixtures/chat-message-spacing.html?card=${card}&style=${style}`);
   const heart=page.locator('[data-test-message="0"] .inner-voice-chip');await heart.waitFor();
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));

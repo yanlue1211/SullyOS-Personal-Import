@@ -15,9 +15,10 @@ const geometry: Record<string,string> = {
  green:'.sully-bubble-user,.sully-bubble-ai{padding:5px 12px!important;margin-bottom:3px!important}.sully-bubble-ai::after{content:"";position:absolute;bottom:-7px;right:-6px;width:18px;height:18px;pointer-events:none;z-index:99}',
  large:'.inner-voice-chip{font-size:20px!important;padding:14px 12px!important}.sully-chat-message{margin-bottom:2px!important}',
 };
-const speech = {...CHAT_TYPE_SAMPLES.text,metadata:{innerVoice:{feeling:'测试心情',thought:'测试想法'}}, content:'晚安，明天见。'} as Message;
+const speech = {...CHAT_TYPE_SAMPLES.text,metadata:{innerVoice:{state:'准备休息',thoughts:'明天再聊',undercurrent:''}}, content:'晚安，明天见。'} as Message;
 let card:Message;
 if(kind==='recall') card={...CHAT_TYPE_SAMPLES.text,metadata:{chatRecall:{at:1,read:true,replied:false}}} as Message;
+else if(kind==='phone_ai') card={...CHAT_TYPE_SAMPLES.phone_card,metadata:{phoneCard:{kind:'ai_claude',service:'claude',title:'说不出口',detail:'虚构的深度对话'}}} as Message;
 else if(kind==='food') card={...CHAT_TYPE_SAMPLES.score_card,role:'system',metadata:{scoreCard:{type:'commerce_order',order:{id:'fixture',buyer:'char',recipient:'user',charName:'示例角色',userName:'示例用户',product:{kind:'meituan',title:'测试晚餐',shop:'示例餐厅',price:18,detail:'虚构订单'},quantity:1,createdAt:1,eta:2}}}} as Message;
 else card=CHAT_TYPE_SAMPLES[kind as keyof typeof CHAT_TYPE_SAMPLES];
 const messages=[speech,card,{...speech,role:'user',metadata:undefined},CHAT_TYPE_SAMPLES.emoji,card].map((m,i)=>({...m,id:100+i,timestamp:1000+i*1000})) as Message[];
