@@ -1087,6 +1087,7 @@ try {
     ]);
     const {payload}=aiTaskPayload({charId,charName:'小鹿',mode:'auto',firstSendTime:new Date(Date.now()+1000).toISOString(),recurrenceType:'none',expirePolicy:'expire',anchorMs:now-3600000,taskInstruction:'自行决定下一步',frozenPrompt:'FROZEN_SHOULD_NOT_BE_USED'});
     payload.credRefs={chat:'char:'+charId+'/chat'};
+    payload.maxTokens=8000;
     await scheduleTask(payload);
     await sleep(1400);
     await runCron();
@@ -1098,6 +1099,7 @@ try {
       await withClockAt(Date.parse(pending[0].nextSendAt)+1000,runCron);
       const reqs=llmRequests.slice(before).filter(req=>JSON.stringify(req).includes('FIREPACK_FRESH_char-arrival'));
       check('到点只调用一次主动消息模型',reqs.length===1 && reqs[0].model==='arrival-secondary',JSON.stringify(reqs.map(r=>r.model)));
+      check('后台见面保留用户配置的8000输出上限',reqs.length===1 && (reqs[0].max_tokens===8000 || reqs[0].max_completion_tokens===8000),JSON.stringify(reqs.map(r=>({max_tokens:r.max_tokens,max_completion_tokens:r.max_completion_tokens}))));
       check('确认抵达后送达来访结果',pushes.slice(pushBefore).some(p=>JSON.stringify(p.payload).includes('arrival-appointment') && JSON.stringify(p.payload).includes(pending[0].uuid)));
       const after=await listAllTasks();
       check('见面一次性任务结束，不自动续排',!after.tasks.some(t=>t.messageSubtype==='arrival-appointment' && t.status==='pending'));

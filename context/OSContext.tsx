@@ -1610,7 +1610,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         }
 
         try {
-            const assets = await DB.getAllAssets();
+            const assets = await DB.getStartupAssets();
             const assetMap: Record<string, string> = {};
             if (Array.isArray(assets)) {
                 assets.forEach(a => assetMap[a.id] = a.data);
