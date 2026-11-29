@@ -101,3 +101,20 @@ it('系统返回默认暂离，不打开结束菜单也不调用结束', async (
     expect(onExit).not.toHaveBeenCalled();
     expect(host.querySelector('[aria-label="收起见面菜单"]')).toBeNull();
 });
+
+it('行动建议只填入可编辑草稿，点击不自动发送', async () => {
+    const send = vi.fn(async () => '');
+    const message = row(5, '[normal] "你想看什么？"');
+    message.metadata = {...message.metadata, dateActionChoicesSource:message.content, dateActionChoices:[{kind:'daily',text:'一起看电影吧'}]} as any;
+    await act(async () => root.render(React.createElement(DateSession, {
+        char:{id:'c',name:'角色',avatar:'',dateStyleConfig:{actionChoicesEnabled:true}},
+        userProfile:{name:'用户'}, encounterId:'e',peekStatus:'',messages:[message],
+        onSendMessage:send,onReroll:async()=>'',onExit:()=>{},onEditMessage:()=>{},
+        onDeleteMessage:()=>{},onDeleteMessages:async()=>{},onSettings:()=>{},
+    } as any)));
+    const suggestion = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('一起看电影吧'));
+    expect(suggestion).toBeTruthy();
+    await act(async () => suggestion!.click());
+    expect(host.querySelector('textarea')?.value).toBe('一起看电影吧');
+    expect(send).not.toHaveBeenCalled();
+});
