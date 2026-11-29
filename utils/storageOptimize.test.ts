@@ -1426,9 +1426,8 @@ describe('气泡主题导出：分享文件里不能留令牌', () => {
     });
 });
 
-describe('头像上传：角色头像即时显示，其他头像保持原生令牌优化', () => {
-    // 角色头像因用户明确选择即时显示，保持 data URL；个人/群聊等其他头像仍按原作者
-    // 的令牌优化路径写入，使用源码锚保护这几条不同的数据契约。
+describe('头像上传：四类聊天主头像均直接保存 data URL', () => {
+    // 用户确认四类主头像统一即时显示，仍保留普通聊天图片与工坊图片的令牌优化守卫。
     const readSrc = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
     /** 截出某个 handler 的函数体（到最近的一处收尾 `};` 为止；各文件缩进不同，2/4 空格都认）。 */
@@ -1448,22 +1447,24 @@ describe('头像上传：角色头像即时显示，其他头像保持原生令�
 
     it('我的整体头像（个人档案）', () => {
         const body = handlerBody(readSrc('../apps/UserApp.tsx'), 'const handleAvatarChange');
-        expect(body).toMatch(/avatar: await migrateDataUrlToRef\(/);
-        expect(body).not.toMatch(/updateUserProfile\(\{ avatar: base64 \}\)/);
+        expect(body).toMatch(/updateUserProfile\(\{ avatar: base64 \}\)/);
+        expect(body).not.toMatch(/migrateDataUrlToRef\(/);
     });
 
     it('群头像（群聊设置）', () => {
         const body = handlerBody(readSrc('../apps/GroupChat.tsx'), 'const handleGroupAvatarUpload');
-        expect(body).toMatch(/await migrateDataUrlToRef\(/);
-        // 内存那份和落库那份必须是同一个值，否则退出重进会读回令牌、当前界面还挂着 base64
-        expect(body).not.toMatch(/avatar: base64/);
+        expect(body).toMatch(/const avatar = base64;/);
+        expect(body).not.toMatch(/migrateDataUrlToRef\(/);
+        // 内存和落库使用同一个原始 data URL，退出重进不回退旧头像。
+        expect(body).toMatch(/await updateGroup\(activeGroup.id, \{ avatar \}\)/);
+        expect(body).toMatch(/setActiveGroup\(\{ \.\.\.activeGroup, avatar \}\)/);
     });
 
-    it('分角色聊天头像：本地上传转令牌，图床外链那条路不碰', () => {
+    it('分角色聊天头像：本地上传保存 data URL，图床外链原样', () => {
         const src = readSrc('../components/user/PerCharAvatarPicker.tsx');
         const upload = handlerBody(src, 'const handleUpload');
-        expect(upload).toMatch(/setOverride\(editingId, await migrateDataUrlToRef\(/);
-        expect(upload).not.toMatch(/setOverride\(editingId, base64\)/);
+        expect(upload).toMatch(/setOverride\(editingId, base64\)/);
+        expect(upload).not.toMatch(/migrateDataUrlToRef\(/);
         // 外链只是个 http 地址，本机没有它的二进制，转不了也不该转
         const applyUrl = handlerBody(src, 'const applyUrl');
         expect(applyUrl).not.toMatch(/migrateDataUrlToRef/);
