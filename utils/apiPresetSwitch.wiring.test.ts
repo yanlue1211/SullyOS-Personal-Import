@@ -44,7 +44,7 @@ describe('草稿同步不跨区块打架', () => {
 
 describe('点预设 = 直接切过去', () => {
   it('预设名按钮走 applyPreset，不是「载入草稿」', () => {
-    expect(settings).toMatch(/onClick=\{\(\) => applyPreset\(preset\)\}/);
+    expect(settings).toMatch(/onClick=\{\(\) => \{ applyPreset\(preset\); close\(\); \}\}/);
     expect(settings).not.toMatch(/loadPreset/);
   });
 
