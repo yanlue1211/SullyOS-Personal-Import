@@ -19,7 +19,7 @@ const fs=require('node:fs');
   });
   if(metrics.bottom>metrics.next+.5||!metrics.clickable) throw new Error(`${card}/${style}: ${JSON.stringify(metrics)}`);
   await heart.click();await page.getByRole('dialog',{name:'角色心声'}).waitFor();await page.getByRole('button',{name:'关闭心声'}).click();
-  const emoji=page.locator('[data-test-message="3"] img');await emoji.first().waitFor();
+  const emoji=page.locator('[data-test-message="3"] .sully-emoji-msg');await emoji.first().waitFor();
   const img=await emoji.first().boundingBox(), next=await page.locator('[data-test-message="4"]').boundingBox();
   if(img&&next&&img.y+img.height>next.y+.5)throw new Error(`${card}/${style}: emoji overlap`);
   if(style!=='plain')await page.screenshot({path:`output/chat-message-spacing/${card}-${style}.png`,fullPage:true});
@@ -27,5 +27,5 @@ const fs=require('node:fs');
  }
  if(errors.length)throw new Error(errors.join('\n'));
  console.log(`${count} browser geometry + heart click scenarios passed`);
- }finally{await browser.close();}
+ }catch(error){await page.screenshot({path:'output/chat-message-spacing/failure.png',fullPage:true});console.error('Page errors:',errors);throw error;}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
