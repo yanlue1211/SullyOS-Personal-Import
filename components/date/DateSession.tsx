@@ -1,4 +1,5 @@
-import { getDateActionChoices, DATE_ACTION_KINDS } from '../../utils/dateActionChoices';
+import { getDateActionChoices, type DateActionChoice } from '../../utils/dateActionChoices';
+import DateActionOverlay from './DateActionOverlay';
 import { isOracleControl } from '../../features/experience/oracle';
 import MediaDraft from '../../features/experience/MediaDraft';
 import {composeMediaMessage} from '../../features/experience/media';
@@ -122,6 +123,7 @@ const getSARSurface = (message: Message): string | undefined => {
 interface DateSessionProps {
     onSessionChange?: (patch: Partial<CharacterProfile>) => void;
     onSaveDefault?: () => void;
+    onResetDefault?: () => void;
     char: CharacterProfile;
     userProfile: UserProfile;
     messages: Message[]; // The DB messages for history/novel mode
@@ -193,7 +195,7 @@ const ReadingAvatar: React.FC<{ src?: string; name: string; light: boolean }> = 
 };
 
 const DateSession: React.FC<DateSessionProps> = ({ 
-    onSessionChange, onSaveDefault,
+    onSessionChange, onSaveDefault, onResetDefault,
     onLoadMoreHistory,
     historyLoading = false,
     historyError = '',
@@ -249,6 +251,20 @@ const DateSession: React.FC<DateSessionProps> = ({
     const [isShowingOpening, setIsShowingOpening] = useState(initialState ? !!initialState.showingOpening : !!peekStatus); // True until first user interaction
     // API 失败时本地记住本轮输入，不依赖父组件的 DB 刷新是否已经完成；用户可直接点重试。
     const [pendingRetryText, setPendingRetryText] = useState('');
+    const actionChoices = React.useMemo(() => getDateActionChoices(messages), [messages]);
+    const latestChoiceMessageId = messages.at(-1)?.id;
+    const [choicePanel, setChoicePanel] = useState<{ messageId: number; open: boolean }>();
+    const setChoicesOpen = (open: boolean) => {
+        if (latestChoiceMessageId != null) setChoicePanel({ messageId: latestChoiceMessageId, open });
+    };
+    const choicesReady = char.dateStyleConfig?.actionChoicesEnabled === true && !isTyping && !pendingRetryText && actionChoices.length > 0
+        && (isNovelMode || (!isTextAnimating && dialogueQueue.length === 0));
+    const offerChoices = choicesReady && (choicePanel?.messageId === latestChoiceMessageId ? choicePanel?.open === true : !isNovelMode);
+    const chooseAction = (choice: DateActionChoice) => {
+        setInput(previous => previous.trim() ? `${previous.trimEnd()}\n${choice.text}` : choice.text);
+        setChoicesOpen(false);
+        setShowInputBox(true);
+    };
     const [mediaDraft,setMediaDraft]=useState<ExperienceMessage|null>(null),[mediaPreparing,setMediaPreparing]=useState(false);
     const [sarTruthMessageIds, setSarTruthMessageIds] = useState<Set<number>>(new Set());
     const [sarVisualTruth, setSarVisualTruth] = useState(false);
@@ -1366,6 +1382,7 @@ const DateSession: React.FC<DateSessionProps> = ({
                 )}
                 {showInputBox && (
                     <div className={`w-[90%] min-w-0 max-w-lg backdrop-blur-xl rounded-2xl p-2 flex flex-wrap gap-2 shadow-2xl animate-fade-in mb-8 pointer-events-auto ${lightReading ? 'bg-stone-100 border border-stone-300' : 'bg-white/10 border border-white/20'}`} onClick={(e) => e.stopPropagation()}>
+                        {choicesReady && !offerChoices && <div className="w-full date-composer__tools"><button type="button" aria-label="重新选择行动建议" onClick={() => setChoicesOpen(true)} className={lightReading ? '!text-stone-600' : ''}>重新选择</button></div>}
                         {mediaDraft&&<div className="w-full"><MediaDraft message={mediaDraft} disabled={isTyping} onRemove={()=>setMediaDraft(null)}/></div>}
                         {onExperienceSend&&<ExperienceTools key={char.id} scopeId={char.id} inPerson disabled={isTyping} onStageMedia={message=>{setMediaDraft(message);setShowInputBox(true);}} onMediaPreparing={setMediaPreparing} onSend={async message=>{if(isOracleControl(message)){await onExperienceSend(message);return;}setIsTyping(true);try{const reply=await onExperienceSend(message);const {observation:obs,rest}=extractObservation(reply,{lenient:observeEnabled,custom:char.dateObserve?.custom});if(hasObservation(obs))setObservation(obs);const items=parseDialogue(rest,'normal');setDialogueBatch(items);setDialogueQueue(items);if(items.length)processNextDialogue(items[0],items.slice(1));setPendingRetryText('');setIsShowingOpening(false);}finally{setIsTyping(false);}}}/>}
                         <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder={isTyping ? "等待回应..." : "输入对话..."} disabled={isTyping} className={`min-w-0 flex-1 bg-transparent px-3 sm:px-4 py-3 outline-none font-light resize-none h-14 overflow-y-auto overscroll-contain touch-pan-y no-scrollbar leading-tight ${lightReading ? 'text-stone-800 placeholder:text-stone-400' : 'text-white placeholder:text-white/30'}`} autoFocus />
@@ -1388,13 +1405,11 @@ const DateSession: React.FC<DateSessionProps> = ({
 
             {/* Settings measures its visible height on mount. A translateY entrance
                 animation here would measure the offscreen position and lock it at 0. */}
-            {char.dateStyleConfig?.actionChoicesEnabled === true && !isTyping && getDateActionChoices(messages).length > 0 && <details className="absolute bottom-24 left-3 right-3 z-40 max-h-48 overflow-y-auto rounded-2xl bg-white/95 text-slate-800 p-3 shadow-lg">
-                    <summary className="cursor-pointer text-sm p-2">行动建议</summary>
-                    {getDateActionChoices(messages).map(choice => <button type="button" key={choice.kind} disabled={isTyping} className="block w-full text-left px-3 py-2 text-sm" onClick={event => { setInput(previous => previous.trim() ? `${previous.trimEnd()}\n${choice.text}` : choice.text); setShowInputBox(true); const panel = event.currentTarget.closest('details'); if (panel) panel.open = false; }}>{DATE_ACTION_KINDS.find(item => item.id === choice.kind)?.label} · {choice.text}</button>)}
-                </details>}
+            {choicesReady && !offerChoices && !showInputBox && !showSettings && !showMenu && !isBatchSelectMode && <button type="button" onClick={event => {event.stopPropagation();setChoicesOpen(true);}} className={`absolute bottom-24 right-5 z-40 min-h-11 px-4 rounded-full border text-sm ${lightReading ? 'bg-stone-100 border-stone-300 text-stone-700' : 'bg-black/60 border-white/30 text-white'}`}>查看行动建议</button>}
+            {offerChoices && !showSettings && !showMenu && !isBatchSelectMode && <DateActionOverlay choices={actionChoices} light={!!lightReading} onSelect={chooseAction} onClose={() => setChoicesOpen(false)} />}
             {showSettings && (
                 <div className="absolute inset-0 z-[200] bg-white text-slate-800">
-                    <DateSettings char={char} onSessionChange={onSessionChange} onSaveDefault={onSaveDefault} onBack={() => setShowSettings(false)} />
+                    <DateSettings char={char} onSessionChange={onSessionChange} onSaveDefault={onSaveDefault} onResetDefault={onResetDefault} onBack={() => setShowSettings(false)} />
                 </div>
             )}
 

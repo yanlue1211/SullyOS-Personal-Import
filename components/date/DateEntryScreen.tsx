@@ -4,6 +4,7 @@ import { CaretLeft, GearSix } from '@phosphor-icons/react';
 import { DATE_ENTRY_CHOICES, DateFlourish, DateTicketFrame, DateTicketIcon, type DateEntryChoice } from './DateEntryArtwork';
 import rainWindow from '../../assets/date/rain-window.jpg';
 import './dateEntry.css';
+import { useBlobRefUrl } from '../../utils/blobRef';
 
 interface Props {
     char: CharacterProfile;
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export default function DateEntryScreen({ char, onBack, onConfirm, onSettings, choice, onChoice }: Props) {
+    const entryBackground = useBlobRefUrl(char.dateEntryBackground);
     const [entering, setEntering] = useState(false);
     const [error, setError] = useState(false);
     const entered = useRef(false);
@@ -31,8 +33,10 @@ export default function DateEntryScreen({ char, onBack, onConfirm, onSettings, c
             setError(true);
         }
     };
-    return <div className="date-entry" style={{ '--date-entry-photo': `url("${rainWindow}")` } as React.CSSProperties}>
-        <div className="date-entry__photo" aria-hidden="true" />
+    return <div className="date-entry">
+        <div className="date-entry__photo" data-custom={entryBackground ? true : undefined} aria-hidden="true">
+            <img src={entryBackground || rainWindow} alt="" onError={event => { if (event.currentTarget.getAttribute('src') !== rainWindow) event.currentTarget.src = rainWindow; }} />
+        </div>
         <div className="date-entry__scroll">
             <main className="date-entry__canvas">
                 <header className="date-entry__header">

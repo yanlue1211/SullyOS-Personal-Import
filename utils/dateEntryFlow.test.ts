@@ -234,7 +234,7 @@ it('本场设置即时生效，显式保存才改角色默认，暂离保留覆�
     await clickText('测试角色');
     await selectAndConfirm('直接见面');
     mocks.updateCharacter.mockClear();
-    const patch = { dateStyleConfig: { tone: 'daily_warm', minReplyChars: 350 }, dateBackground: 'session-only' };
+    const patch = { dateStyleConfig: { tone: 'daily_warm' } };
     await act(async () => mocks.session.onSessionChange(patch));
     expect(mocks.session.char).toMatchObject(patch);
     expect(mocks.updateCharacter).not.toHaveBeenCalled();

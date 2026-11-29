@@ -10,7 +10,7 @@ import {CharacterWeatherCities} from '../components/settings/CharacterAwarenessS
 import {cleanCharacterWeatherCities} from '../utils/characterWeather';
 import NavigationBallSettings from '../components/settings/NavigationBallSettings';
 import { useSettingsFocus } from '../utils/settingsNavigation';
-import ApiPresetGroups from '../components/settings/ApiPresetGroups';
+import ApiPresetPicker from '../components/settings/ApiPresetPicker';
 import DialogueApiFields from '../components/settings/DialogueApiFields';
 import { llmApiType, normalizeLlmBaseUrl, type LlmApiType } from '../utils/llmEndpoint';
 import { fetchLlm } from '../utils/anthropicApi';
@@ -2722,13 +2722,13 @@ const Settings: React.FC = () => {
             {apiPresets.length > 0 && (
                 <div className="mb-4">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block pl-1">我的预设 (Presets)</label>
-                    <ApiPresetGroups presets={apiPresets}>{preset => (
+                    <ApiPresetPicker presets={apiPresets} activePresetId={activePresetId}>{(preset, close) => (
                             <div key={preset.id} className={`flex items-center rounded-lg pl-3 pr-1 py-1 shadow-sm border transition-colors ${
                                 activePresetId === preset.id
                                     ? 'bg-primary/5 border-primary/30'
                                     : 'bg-white border-slate-200'
                             }`}>
-                                <button type="button" onClick={() => applyPreset(preset)}
+                                <button type="button" onClick={() => { applyPreset(preset); close(); }}
                                     title={`切换到 ${preset.name}`}
                                     className={`text-xs font-medium cursor-pointer mr-1.5 transition-colors ${
                                         activePresetId === preset.id ? 'text-primary' : 'text-slate-600 hover:text-primary'
@@ -2740,7 +2740,7 @@ const Settings: React.FC = () => {
                                     type="button"
                                     aria-label={`编辑预设 ${preset.name}`}
                                     title="编辑这条预设"
-                                    onClick={(event) => { event.stopPropagation(); openEditPreset(preset); }}
+                                    onClick={(event) => { event.stopPropagation(); close(); openEditPreset(preset); }}
                                     className="p-1 rounded-full text-slate-300 hover:bg-primary/10 hover:text-primary transition-colors">
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="M13.586 3.586a2 2 0 1 1 2.828 2.828l-.793.793-2.828-2.828.793-.793ZM11.379 5.793 3 14.172V17h2.828l8.38-8.379-2.83-2.828Z" /></svg>
                                 </button>
@@ -2762,7 +2762,7 @@ const Settings: React.FC = () => {
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg>
                                 </button>
                             </div>
-                        )}</ApiPresetGroups>
+                        )}</ApiPresetPicker>
                     <p className="text-[9px] text-slate-300 mt-1.5 pl-1">点名称直接切换并生效；铅笔改这条预设的内容；长按或双击 × 才会删除。</p>
                 </div>
             )}

@@ -595,9 +595,8 @@ export default function MomentsApp() {
                 />
               </label>
             </section>
-            {momentsApiLink.error && <p role="alert">{momentsApiLink.error}</p>}
+            <MomentsKanataApiLink linked={!!momentsApiLink.shared} moments={os.apiConfig.momentsApi} loaded={momentsApiLink.loaded} loadError={momentsApiLink.error} />
             {momentsApiLink.loaded && <>
-              <MomentsKanataApiLink linked={!!momentsApiLink.shared} moments={os.apiConfig.momentsApi} />
               <BackgroundApiEditor kind="moments" presets={os.apiPresets} inheritedApi={os.apiConfig}
                 title={momentsApiLink.shared ? "朋友圈与彼方共用 API" : "朋友圈独立 API"}
                 help="未设置时沿用角色对话 API，角色未配置时使用全局 API。"

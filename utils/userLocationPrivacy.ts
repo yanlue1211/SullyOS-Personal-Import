@@ -92,7 +92,8 @@ export function isUserLocationLookupUrl(value: string): boolean {
     try {
         const url = new URL(value);
         return url.origin === 'https://api.bigdatacloud.net' && url.pathname === '/data/reverse-geocode-client'
-            || url.origin === 'https://api.geoapify.com' && url.pathname === '/v1/geocode/reverse';
+            || url.origin === 'https://api.geoapify.com' && url.pathname === '/v1/geocode/reverse'
+            || url.origin === 'https://restapi.amap.com' && url.pathname === '/v3/geocode/regeo';
     } catch { return false; }
 }
 

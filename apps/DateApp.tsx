@@ -216,7 +216,7 @@ const DateApp: React.FC = () => {
     const [sessionOverrides, setSessionOverrides] = useState<Partial<CharacterProfile>>(dateSessionOverrides(resumed?.sessionOverrides));
     const baseChar = characters.find(c => c.id === activeCharacterId);
     const char = useMemo(() => baseChar ? resolveDateSessionCharacter(baseChar, sessionOverrides) : undefined, [baseChar, sessionOverrides]);
-    const patchSession = (patch: Partial<CharacterProfile>) => setSessionOverrides(previous => dateSessionOverrides({...previous, ...patch}));
+    const patchSession = (patch: Partial<CharacterProfile>) => setSessionOverrides(previous => dateSessionOverrides({...previous, ...patch, dateStyleConfig: {...previous.dateStyleConfig, ...patch.dateStyleConfig}}));
     const saveSessionDefault = () => {
         if (!baseChar) return;
         updateCharacter(baseChar.id, dateSessionDefaultPatch(baseChar, sessionOverrides));
@@ -1233,7 +1233,7 @@ const DateApp: React.FC = () => {
     }
 
     if (mode === 'settings') {
-        return <DateSettings char={char} onSessionChange={patchSession} onSaveDefault={saveSessionDefault} onBack={() => setMode(previousMode)} />;
+        return <DateSettings char={char} onSessionChange={patchSession} onSaveDefault={saveSessionDefault} onResetDefault={() => setSessionOverrides({})} onBack={() => setMode(previousMode)} />;
     }
 
     if (mode === 'session') {
@@ -1242,6 +1242,7 @@ const DateApp: React.FC = () => {
                 <DateSession
                     onSessionChange={patchSession}
                     onSaveDefault={saveSessionDefault}
+                    onResetDefault={() => setSessionOverrides({})}
                     char={char}
                     userProfile={userProfile}
                     messages={dateMessages}

@@ -26,6 +26,7 @@ import { mountReplyDisplay, publishReplyDisplay, stopReplyRuns } from '../utils/
 import { stopInstantChat } from '../utils/amsgInstantChat';
 import {resolvePsycheAppearance} from '../utils/psycheAppearance';
 import { computeTimeSegmentStarts, startsNewMessageGroup, startsNewTimeSegment } from '../utils/chatMessageGrouping';
+import { appendPendingChatText, type PendingChatText } from '../utils/pendingChatText';
 import EmojiExportDialog from '../components/chat/EmojiExportDialog';
 import BlobRefStyle from '../components/chat/BlobRefStyle';
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallback } from 'react';
@@ -207,6 +208,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         } catch { return 0; }
     }, []);
     const [messages, setMessages] = useState<Message[]>([]);
+    // Temporary text bubbles are display-only: no temporary IDs ever enter persisted history or a model request.
+    const pendingTextRef = useRef<PendingChatText[]>([]);
+    const [pendingText, setPendingText] = useState<PendingChatText[]>([]);
+    const pendingTextId = useRef(-1000000);
+    const manualAfterSend = useRef<string | null>(null);
+    const changePendingText = (change: (previous: PendingChatText[]) => PendingChatText[]) => {
+        pendingTextRef.current = change(pendingTextRef.current);
+        setPendingText(pendingTextRef.current);
+    };
     // 即时对话：这一轮已经交给云端、还没等到回复。它跟 isTyping 不一样——生成不在这台
     // 设备上跑，所以要扛得住关页面重开（记录落在 localStorage，见 amsgInstantChat）。
     const [instantChatPending, setInstantChatPending] = useState(false);
@@ -1002,7 +1012,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     }, [isTyping, instantChatPending, messages]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const canReroll = !isTyping && messages.length > 0 && messages[messages.length - 1].role === 'assistant';
+    const canReroll = !isTyping && !pendingText.some(item => item.message.charId === activeCharacterId) && messages.length > 0 && messages[messages.length - 1].role === 'assistant';
 
     // --- Translation: pure frontend toggle (no API calls, bilingual data is already in message content) ---
     const handleTranslateToggle = useCallback((msgId: number) => {
@@ -1197,6 +1207,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             // Update ref BEFORE any async work so stale reloadMessages calls
             // from a previous character can detect the switch and bail out.
             activeCharIdRef.current = activeCharacterId;
+            if (manualAfterSend.current !== activeCharacterId) manualAfterSend.current = null;
 
             // Clear messages immediately to prevent showing stale chat from previous character
             setMessages([]);
@@ -1391,7 +1402,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     useLayoutEffect(() => {
         if (!scrollRef.current || selectionMode) return;
-        const currentLastId = messages.length > 0 ? messages[messages.length - 1].id : null;
+        const pendingLast = pendingText.filter(item => item.message.charId === activeCharacterId && !messages.some(message => message.id === item.savedId)).at(-1);
+        const currentLastId = pendingLast?.message.id ?? (messages.length > 0 ? messages[messages.length - 1].id : null);
         // Only auto-scroll when a new message is appended (ID changes),
         // not when loading older history or updating existing messages in-place.
         // windowed 模式下用户在翻旧消息，不要被新消息打断滚走。
@@ -1404,7 +1416,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             }
             lastMsgIdRef.current = currentLastId;
         }
-    }, [messages, activeCharacterId, selectionMode, windowedFocusMsgId]);
+    }, [messages, pendingText, activeCharacterId, selectionMode, windowedFocusMsgId]);
 
     useChatViewportAnchor(scrollRef, activeCharacterId, !!char && !selectionMode && windowedFocusMsgId === null);
 
@@ -1599,6 +1611,16 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setReplyTarget(null);
         }
 
+        // Only ordinary keyboard text takes this fast visual path. Media and links keep their existing card processing.
+        const previewId = !customContent && type === 'text' && !metadata && !detectFirstUrl(text) && !detectXhsShortUrl(text) && !extractXhsNoteLink(text) && !parseChatLocation(text)
+            ? pendingTextId.current-- : null;
+        const timestamp = Date.now();
+        if (previewId !== null) {
+            msgPayload.timestamp = timestamp;
+            changePendingText(previous => [...previous, { message: { ...msgPayload, id: previewId, timestamp } }]);
+        }
+        let savedUserMsgId: number;
+        try {
         const recent = await DB.getRecentMessagesByCharId(char.id, 40, true);
         const lastTurn = recent.findLast(message => message.role === 'assistant' &&
             (message.metadata?.responseStatus || (isPrivateDialogue(message) && !message.metadata?.chatRecall)));
@@ -1607,7 +1629,27 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             Date.now() - lastTurn.timestamp < privateReadWindowMinutes(char.privateReadWindowMinutes) * 60_000 && isPrivateDialogue(msgPayload)) {
             msgPayload.metadata = { ...msgPayload.metadata, privateReadAt: Date.now() };
         }
-        const savedUserMsgId = await DB.saveMessage(msgPayload);
+        savedUserMsgId = await DB.saveMessage(msgPayload);
+        } catch (error) {
+            if (previewId === null) throw error;
+            if (manualAfterSend.current === char.id) manualAfterSend.current = null;
+            // Return unsaved text to its own character's draft, without replacing any subsequent typing.
+            try {
+                const existing = localStorage.getItem(draftKey) || '';
+                const restored = existing ? text + '\n' + existing : text;
+                localStorage.setItem(draftKey, restored);
+                if (activeCharIdRef.current === char.id) setInput(restored);
+            } catch {
+                if (activeCharIdRef.current === char.id) setInput(previous => previous ? text + '\n' + previous : text);
+            }
+            if (activeCharIdRef.current === char.id && replyTarget) setReplyTarget(previous => previous || replyTarget);
+            changePendingText(previous => previous.filter(item => item.message.id !== previewId));
+            addToast('消息未能保存，已尝试恢复草稿，请重新发送', 'error');
+            return false;
+        }
+        if (previewId !== null) {
+            changePendingText(previous => previous.map(item => item.message.id === previewId ? { ...item, savedId: savedUserMsgId } : item));
+        }
         finishDateOnOnlineUserSend(char);
         // Recognition belongs to the saved recording, independent of a later AI reply.
         if (type === 'audio' && !metadata?.audioDescription) {
@@ -1775,6 +1817,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
 
         await reloadMessages(visibleCountRef.current);
+        if (previewId !== null) {
+            // A failed refresh must not hide an already committed bubble. Only the actual DB ID is appended.
+            if (activeCharIdRef.current === char.id) setMessages(previous => previous.some(message => message.id === savedUserMsgId)
+                ? previous : [...previous, { ...msgPayload, id: savedUserMsgId, timestamp }].sort((a, b) => a.id - b.id).slice(-visibleCountRef.current));
+            changePendingText(previous => previous.filter(item => item.message.id !== previewId));
+        }
         // 最新用户消息（或替换它的小红书/网页卡片）已全部落库。
         // 交给原有的 1.5s 合批队列刷新主动消息云端上下文；
         // 不在发送按钮里强行 await 一次 PUT，避免和自动回复的 finally、
@@ -1847,11 +1895,24 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             });
             return;
         }
+        if (pendingTextRef.current.some(item => item.message.charId === char.id)) {
+            manualAfterSend.current = char.id;
+            return;
+        }
+        manualAfterSend.current = null;
         triggerAI(messages);
     };
 
+    // A lightning tap immediately after typing is queued until the real message IDs are in history.
+    useEffect(() => {
+        if (manualAfterSend.current !== activeCharacterId || !activeCharacterId || isTyping || instantChatPending) return;
+        if (pendingTextRef.current.some(item => item.message.charId === activeCharacterId)) return;
+        manualAfterSend.current = null;
+        handleManualTrigger();
+    }, [pendingText, messages, activeCharacterId, isTyping, instantChatPending]);
+
     const handleReroll = async () => {
-        if (isTyping || messages.length === 0) return;
+        if (isTyping || messages.length === 0 || pendingTextRef.current.some(item => item.message.charId === char?.id)) return;
         autoReply.cancel();
 
         const lastMsg = messages[messages.length - 1];
@@ -3727,10 +3788,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 预览整组交接前，不把同一批逐条落库的正式气泡再画一遍。
     // 仅处理本轮已匹配的 ID；旧回复、未预览的卡片和二次回复仍正常显示。
     const renderedMessages = useMemo(() => {
-        if (selectionMode || (!streamingBubbles.length && !streamingThinking)) return displayMessages;
+        const visible = selectionMode || windowedFocusMsgId !== null
+            ? displayMessages : appendPendingChatText(displayMessages, pendingText, activeCharacterId);
+        if (selectionMode || (!streamingBubbles.length && !streamingThinking)) return visible;
         const pending = new Set(streamingHandoverIds);
-        return displayMessages.filter(message => !pending.has(message.id));
-    }, [displayMessages, streamingBubbles, streamingThinking, streamingHandoverIds, selectionMode]);
+        return visible.filter(message => !pending.has(message.id));
+    }, [displayMessages, streamingBubbles, streamingThinking, streamingHandoverIds, selectionMode, windowedFocusMsgId, pendingText, activeCharacterId]);
 
     const timeSegmentStarts = useMemo(() => computeTimeSegmentStarts(renderedMessages), [renderedMessages]);
     const lastNonSystemRenderedMessage = useMemo(() => {
@@ -3744,7 +3807,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (activeCharacterId && (activeApp === AppID.Chat || homePhone)) return mountReplyDisplay(activeCharacterId);
     }, [activeCharacterId, activeApp, homePhone]);
     useLayoutEffect(() => {
-        publishReplyDisplay(activeCharacterId, renderedMessages.map(message => message.id), streamingBubbles);
+        publishReplyDisplay(activeCharacterId, renderedMessages.filter(message => message.id > 0).map(message => message.id), streamingBubbles);
     }, [activeCharacterId, renderedMessages, streamingBubbles]);
 
     const collapsedCount = Math.max(0, totalMsgCount - displayMessages.length);
@@ -4144,11 +4207,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             isLatestMessage={!nextMessage}
                             onMediaLoad={handleMessageMediaLoad}
                             moduleAlign={mergedFineTune.chatModuleAlign || 'center'}
-                            onLongPress={handleMessageLongPress}
-                            onReply={handleQuickReply}
+                            onLongPress={m.id < 0 ? () => {} : handleMessageLongPress}
+                            onReply={m.id < 0 ? () => {} : handleQuickReply}
                             selectionMode={selectionMode}
                             isSelected={selectedMsgIds.has(m.id)}
-                            onToggleSelect={toggleMessageSelection}
+                            onToggleSelect={m.id < 0 ? () => {} : toggleMessageSelection}
                             isThinkingSelected={selectedThinkingMsgIds.has(m.id)}
                             onToggleThinkingSelect={toggleThinkingSelection}
                             translationEnabled={translationEnabled && m.type === 'text' && m.role === 'assistant'}
