@@ -106,3 +106,20 @@ describe('message recording storage', () => {
         expect((await DB.getMessageVoice(msg.id))?.remoteUrl).toBe('https://audio.example/old.mp3');
     });
 });
+
+it('hydrates shared legacy audio with each message’s own subtitle timing and strips internal pointers', async () => {
+    const key = 'tts_legacy_' + 'a'.repeat(32);
+    const a = await message('legacy-timing-a'), b = await message('legacy-timing-b');
+    const blob = new Blob(['shared wave']);
+    await DB.saveAssetRaw(key, { blob, cues: [{text:'cache subtitle',start:0,end:1}], duration:1 });
+    const cues = [{text:'message subtitle',start:0.2,end:0.8}];
+    await DB.saveAssetRaw(`voice_msg_${a.id}`, {audioKey:key,chatOwned:false,originalText:'a',recording:{cues,duration:1}});
+    await DB.saveAssetRaw(`voice_msg_${b.id}`, {audioKey:key,chatOwned:false,originalText:'b',recording:undefined});
+    const timed = await DB.getMessageVoice(a.id), untimed = await DB.getMessageVoice(b.id);
+    expect(timed?.recording?.cues).toEqual(cues);
+    expect(timed?.recording?.blob).toBe(timed?.blob);
+    expect(untimed?.recording).toBeUndefined();
+    expect(await untimed?.blob?.text()).toBe('shared wave');
+    expect(timed).not.toHaveProperty('audioKey');
+    expect(timed).not.toHaveProperty('chatOwned');
+});

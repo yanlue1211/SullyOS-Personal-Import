@@ -1388,9 +1388,9 @@ const DateSession: React.FC<DateSessionProps> = ({
 
             {/* Settings measures its visible height on mount. A translateY entrance
                 animation here would measure the offscreen position and lock it at 0. */}
-            {char.dateStyleConfig?.actionChoicesEnabled === true && getDateActionChoices(messages).length > 0 && <details className="absolute bottom-24 left-3 right-3 z-40 max-h-48 overflow-y-auto rounded-2xl bg-white/95 text-slate-800 p-3 shadow-lg">
+            {char.dateStyleConfig?.actionChoicesEnabled === true && !isTyping && getDateActionChoices(messages).length > 0 && <details className="absolute bottom-24 left-3 right-3 z-40 max-h-48 overflow-y-auto rounded-2xl bg-white/95 text-slate-800 p-3 shadow-lg">
                     <summary className="cursor-pointer text-sm p-2">行动建议</summary>
-                    {getDateActionChoices(messages).map(choice => <button type="button" key={choice.kind} disabled={isTyping} className="block w-full text-left px-3 py-2 text-sm" onClick={event => { setInput(choice.text); setShowInputBox(true); const panel = event.currentTarget.closest('details'); if (panel) panel.open = false; }}>{DATE_ACTION_KINDS.find(item => item.id === choice.kind)?.label} · {choice.text}</button>)}
+                    {getDateActionChoices(messages).map(choice => <button type="button" key={choice.kind} disabled={isTyping} className="block w-full text-left px-3 py-2 text-sm" onClick={event => { setInput(previous => previous.trim() ? `${previous.trimEnd()}\n${choice.text}` : choice.text); setShowInputBox(true); const panel = event.currentTarget.closest('details'); if (panel) panel.open = false; }}>{DATE_ACTION_KINDS.find(item => item.id === choice.kind)?.label} · {choice.text}</button>)}
                 </details>}
             {showSettings && (
                 <div className="absolute inset-0 z-[200] bg-white text-slate-800">

@@ -536,24 +536,11 @@ export const withBuiltInStoryPresets = (presets: StoryTheaterPreset[]): StoryThe
     ...presets.filter(preset => !preset.id.startsWith('builtin-night-screening')),
 ];
 
-/**
- * 快捷设置历史上保存的是整份内置文档。升级内置预设时只继承同 ID 条目的
- * 开关选择，正文与新增模块始终使用最新版；自建预设仍完整保留用户内容。
- */
+/** Saved story settings are a complete snapshot; ID-only stories use the library version. */
 export const resolveStoryPresetDocument = (
     preset: StoryTheaterPreset,
-    override?: StoryTheaterPresetDocument,
-): StoryTheaterPresetDocument => {
-    if (!override) return preset.document;
-    if (!preset.builtIn) return override;
-    const enabledById = new Map(override.prompts.map(prompt => [prompt.id, prompt.enabled]));
-    return {
-        ...preset.document,
-        prompts: preset.document.prompts.map(prompt => enabledById.has(prompt.id)
-            ? { ...prompt, enabled: enabledById.get(prompt.id) === true }
-            : prompt),
-    };
-};
+    snapshot?: StoryTheaterPresetDocument,
+): StoryTheaterPresetDocument => snapshot ?? preset.document;
 
 export const parseStoryTheaterPreset = (rawText: string, sourceFileName: string, now: number = Date.now()): StoryTheaterPreset => {
     if (rawText.length > 5 * 1024 * 1024) throw new Error('预设超过 5 MB，请先移除内嵌素材或脚本数据');

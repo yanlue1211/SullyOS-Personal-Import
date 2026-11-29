@@ -1,0 +1,36 @@
+name: Personal upstream final bugfix verification
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'apps/BrowserApp.tsx'
+      - 'components/date/DateSession.tsx'
+      - 'utils/searchSnippet*'
+      - 'utils/iosStandalone*'
+      - 'utils/messageVoiceStorage*'
+      - 'utils/storyTheater*'
+      - 'utils/activeMsgClient*'
+      - 'worker/index.js'
+      - 'worker/neteaseProxy.test.ts'
+      - '.github/workflows/personal-upstream-final-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: '--max-old-space-size=8192'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/searchSnippet.test.ts utils/iosStandalone.keyboard.test.ts utils/messageVoiceStorage.test.ts utils/storyTheater.test.ts utils/storyTheaterBackup.test.ts utils/dateSessionResume.test.ts utils/activeMsgClient.test.ts worker/neteaseProxy.test.ts utils/voiceCleanup.test.ts utils/voiceFavorites.test.ts utils/voiceMessageBackup.test.ts
+      - run: pnpm build
+      - name: Preserve AMSG source and bundle agreement
+        run: git diff --exit-code -- worker/amsg/worker.bundle.js public/amsg-worker.bundle.js

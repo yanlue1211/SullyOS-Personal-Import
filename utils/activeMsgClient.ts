@@ -498,6 +498,8 @@ const resolveInitFailKind = (status: number): AmsgFailKind => {
 let lastKnownWorkerUrl = '';
 
 const normalizeActiveMsgApiError = (error: unknown, phase: string, workerUrl?: string | null) => {
+  // Preserve the inner layer's already-classified message and failure kind.
+  if (error instanceof Error && typeof (error as unknown as Record<string, unknown>)[FAIL_KIND_PROP] === 'string') return error;
   const described = describeAmsgFetchFailure(error, phase, workerUrl || lastKnownWorkerUrl);
   // 原生 DOMException（如网络 AbortError）可能把 message 做成只读 getter。
   // 直接覆写会再抛一条 TypeError，反而遮住原始网络/超时故障，连体检也无法显示原因。
