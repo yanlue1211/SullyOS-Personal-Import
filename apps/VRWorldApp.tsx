@@ -4085,8 +4085,7 @@ const VRApiSettings: React.FC<{ apiPresets: ApiPreset[]; chatApi: APIConfig; add
                 彼方里的角色会自主、按间隔登入触发模型调用，比较费 API。你可以在这里给彼方<b className="text-indigo-200">单独指定一份 API</b>（和「设置」里保存的预设共用同一批），不设则角色回复跟随角色 API，未设置则跟随全局。
             </p>
 
-            {apiLink.error && <p role="alert">{apiLink.error}</p>}
-            {apiLink.loaded && <MomentsKanataApiLink linked={!!apiLink.shared} moments={chatApi.momentsApi} />}
+            <MomentsKanataApiLink linked={!!apiLink.shared} moments={chatApi.momentsApi} loaded={apiLink.loaded} loadError={apiLink.error} dark />
             {/* 当前生效 */}
             <div className="rounded-2xl p-3.5" style={{ background: 'rgba(255,255,255,0.045)', border: '1px solid rgba(255,255,255,0.08)' }}>
                 <div className="text-[10px] tracking-[0.2em] text-indigo-200/60 mb-1.5" style={{ fontFamily: `'Noto Serif SC',serif` }}>当前生效</div>

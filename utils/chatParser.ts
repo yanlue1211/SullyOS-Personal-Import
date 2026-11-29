@@ -322,11 +322,7 @@ export const ChatParser = {
             const argsRaw = (musicMatch[2] || '').trim();
             const args = argsRaw ? argsRaw.split('|').map(s => s.trim()).filter(Boolean) : [];
             // 卡片元数据里只用 join / add / join_and_add 三种意图，把 _new 折叠回 add 系
-            const intent: 'join' | 'add' | 'join_and_add' =
-                verb === 'join' ? 'join'
-                : (verb === 'add' || verb === 'add_new') ? 'add'
-                : 'join_and_add';
-            const wantsJoin = verb === 'join' || verb === 'join_and_add' || verb === 'join_and_add_new';
+                            const wantsJoin = verb === 'join' || verb === 'join_and_add' || verb === 'join_and_add_new';
             const wantsAdd = verb !== 'join';
 
             let target: AddSongTarget | undefined;
@@ -348,6 +344,7 @@ export const ChatParser = {
             if (snap) {
                 let addedToPlaylistTitle: string | undefined;
                 let playlistCreated = false;
+                let addedSuccessfully = false;
                 if (wantsJoin) {
                     musicHooks.joinListeningTogether(charId);
                 }
@@ -369,12 +366,16 @@ export const ChatParser = {
                         };
                         const added = await replyStep(async () => musicHooks.addSongToCharPlaylist(charId, playlistSong, target));
                         if (added) {
+                            addedSuccessfully = true;
                             addedToPlaylistTitle = added.playlistTitle;
                             playlistCreated = added.created;
                         }
                     } catch { replyRun?.check(); /* 忽略 */ }
 
                 }
+                const intent = wantsJoin ? (addedSuccessfully ? 'join_and_add' : 'join') : (addedSuccessfully ? 'add' : null);
+                if (wantsAdd && !addedSuccessfully) addToast('添加到角色歌单失败，未添加歌曲', 'error');
+                if (intent) {
                 await replyStep(async () => persist({
                     charId,
                     role: 'assistant',
@@ -396,6 +397,7 @@ export const ChatParser = {
                     `${charName} 和你一起听，也加到了${playlistSuffix || '歌单'}`,
                     'info'
                 );
+                }
             } else {
                 // 两头都空：推送里没冻歌（比如那一刻角色的日程不在听歌的时段，或者是本地
                 // 聊天路径），用户此刻也没在放歌。剩下的选择只有跳过 —— 但静默跳过的结果是
