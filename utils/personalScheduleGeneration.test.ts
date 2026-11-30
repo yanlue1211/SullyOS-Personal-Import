@@ -4,6 +4,8 @@ import { generateDailyScheduleForChar } from './scheduleGenerator';
 import { ContextBuilder } from './context';
 import { DB } from './db';
 import { getScheduleDateKey } from './scheduleTime';
+import { addLocalDays } from './localDate';
+import { buildScheduleContinuityPrompt, getScheduleEventDirection, loadRecentSchedulePlans } from './scheduleContinuity';
 const api = { baseUrl:'https://schedule.example/v1', apiKey:'test', model:'test' };
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('coalesces concurrent automatic requests but allows manual reroll after saving the day', async()=>{
@@ -47,6 +49,43 @@ it.each(['lifestyle', 'mindful'])('sends life diversity to physical-life schedul
  const messages=JSON.parse((fetcher.mock.calls[0] as any)[1].body).messages;
  const sent=messages.map((message:any)=>message.content).join('\n');
  expect(sent.includes(LIFE_DIVERSITY_PROMPT)).toBe(style==='lifestyle');
+ expect(sent.includes('跨日生活连续性')).toBe(style==='lifestyle');
  expect(sent).toContain('只输出 JSON {"slots":[{"startTime":"08:00","activity":"活动","description":"简要计划","emoji":"☀️"}]}');
  expect(sent).toContain('不生成情绪或预设心声');
+});
+
+it('reads seven prior calendar days, not today or another character; sends only short activity summaries', async () => {
+ const char={id:`schedule-history-${Date.now()}`,name:'歌手',scheduleFeatureEnabled:true,scheduleStyle:'lifestyle',systemPrompt:'时代少年团艺人',memories:[],description:''} as any;
+ const today=getScheduleDateKey(char);
+ const prior=addLocalDays(today,-1);
+ const oldest=addLocalDays(today,-7);
+ const row=(id:string,date:string,activity:string)=>({id:`${id}_${date}`,charId:id,date,generatedAt:Date.now(),slots:[{startTime:'10:00',activity,description:'PRIVATE_DESCRIPTION_NOT_NEEDED'}]});
+ for(const record of [row(char.id,prior,'健身'),row(char.id,oldest,'录音'),row(char.id,addLocalDays(today,-8),'八天前的活动'),row('unrelated-char',prior,'他人活动')]) await DB.saveDailySchedule(record);
+ const history=await loadRecentSchedulePlans(char.id,today);
+ expect(history.map(s=>s.date)).toEqual([oldest,prior]);
+ vi.spyOn(ContextBuilder,'buildCharacterRequest').mockImplementation(async(_input,messages)=>messages as any);
+ const fetcher=vi.fn(async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({slots:[{startTime:'08:00',activity:'休息'}]})}}]}),{status:200,headers:{'Content-Type':'application/json'}}));vi.stubGlobal('fetch',fetcher);
+ await generateDailyScheduleForChar(char,{name:'用户'} as any,api);
+ expect(fetcher).toHaveBeenCalledTimes(1);
+ const sent=JSON.parse((fetcher.mock.calls[0] as any)[1].body).messages.map((m:any)=>m.content).join('\n');
+ expect(sent).toContain(prior+'：健身');expect(sent).toContain(oldest+'：录音');
+ expect(sent).toContain('至少一半');expect(sent).toContain('不是实际发生证明');
+ expect(sent).not.toContain('PRIVATE_DESCRIPTION_NOT_NEEDED');expect(sent).not.toContain('八天前的活动');expect(sent).not.toContain('他人活动');expect(sent).not.toContain('约八成');
+ expect(await DB.getDailySchedule(char.id,prior)).toEqual(history[1]);
+});
+it('uses a stable 3/4-day cadence, with no forced events on replanning',()=>{
+ const id='char-cadence'; const days=Array.from({length:28},(_,i)=>addLocalDays('2026-11-01',i));
+ const eventDays=days.map((d,i)=>getScheduleEventDirection(id,d)?i:-1).filter(i=>i>=0);
+ expect(eventDays).toHaveLength(8);
+ for(let i=1;i<eventDays.length;i++)expect([3,4]).toContain(eventDays[i]-eventDays[i-1]);
+ const date=days[eventDays[0]];
+ expect(getScheduleEventDirection(id,date)).toBe(getScheduleEventDirection(id,date));
+ expect(buildScheduleContinuityPrompt(id,date,[],false)).toContain('今日可选生活小插曲');
+ expect(buildScheduleContinuityPrompt(id,date,[],true)).not.toContain('今日可选生活小插曲');
+ expect(buildScheduleContinuityPrompt(id,date,[],true)).toContain('不额外抽取随机事件');
+});
+it('missing or failed history reads do not prevent generating a plan', async()=>{
+ vi.spyOn(DB,'getDailySchedule').mockRejectedValueOnce(new Error('read error')).mockResolvedValue(null);
+ expect(await loadRecentSchedulePlans('empty','2026-11-30')).toEqual([]);
+ expect(buildScheduleContinuityPrompt('empty','2026-11-30',[],false)).toContain('暂无可用历史日程');
 });
