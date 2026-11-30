@@ -126,3 +126,34 @@ describe('insertSpeechBreaks', () => {
     expect(maxPause).toBeLessThanOrEqual(0.6);
   });
 });
+
+describe('classic automatic and explicit pauses together', () => {
+  it('preserves the original classic rhythm without manual markers', () => {
+    expect(insertSpeechBreaks('你好，回来啦。')).toBe('你好，<#0.10#>回来啦。<#0.22#>');
+  });
+
+  it('honors explicit pauses around a sigh, keeping unrelated automatic pauses', () => {
+    const raw = '今天真的太累了。<#0.4#>(sighs)<#0.7#>算了，不说了。';
+    expect(insertSpeechBreaks(raw)).toBe('今天真的太累了。<#0.4#>(sighs)<#0.7#>算了，<#0.10#>不说了。<#0.22#>');
+    expect(cleanVoiceMarkupForDisplay(raw)).toBe('今天真的太累了。算了，不说了。');
+    expect(parseVoiceOutput('<语音>' + raw + '</语音>').speech).toBe(raw);
+  });
+
+  it('honors a shorter explicit pause instead of the automatic duration', () => {
+    expect(insertSpeechBreaks('是吗？<#0.1#>我知道了。')).toBe('是吗？<#0.1#>我知道了。<#0.22#>');
+  });
+
+  it('does not insert automatic pauses inside punctuation next to an explicit pause', () => {
+    expect(insertSpeechBreaks('我想想……<#0.8#>好吧。')).toBe('我想想……<#0.8#>好吧。<#0.22#>');
+    expect(insertSpeechBreaks('真的吗？！ <#0.5#>好吧。')).toBe('真的吗？！ <#0.5#>好吧。<#0.22#>');
+  });
+
+  it('collapses adjacent manual pauses without the legacy automatic cap', () => {
+    expect(insertSpeechBreaks('我知道。<#0.4#> <#1.0#>等一下。')).toBe('我知道。<#1#>等一下。<#0.22#>');
+  });
+
+  it('does not double insert around line breaks and preserves manual pauses without punctuation', () => {
+    expect(insertSpeechBreaks('第一句。\n<#0.7#>\n第二句。')).toBe('第一句。\n<#0.7#>\n第二句。<#0.22#>');
+    expect(insertSpeechBreaks('我<#0.3#>知道了。')).toBe('我<#0.3#>知道了。<#0.22#>');
+  });
+});
