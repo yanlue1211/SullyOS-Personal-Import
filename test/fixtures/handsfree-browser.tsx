@@ -5,7 +5,7 @@ const ctx=new AudioContext(),source=ctx.createOscillator(),gain=ctx.createGain()
 const analyses:AudioContext[]=[],NativeAudioContext=AudioContext,health={blocked:false};
 (window as any).AudioContext=class extends NativeAudioContext{constructor(options?:AudioContextOptions){super(options);analyses.push(this);}resume(){return health.blocked?Promise.reject(Error('QA interrupted')):super.resume();}};
 const liveAnalysis=()=>[...analyses].reverse().find(context=>context.state!=='closed');
-const q={sent:0,interrupt:async(blocked=false)=>{health.blocked=blocked;await liveAnalysis()!.suspend();},analysisState:()=>liveAnalysis()?.state,unblock:()=>{health.blocked=false;},level:async(value:number)=>{await ctx.resume();gain.gain.value=value;}};
+const q={sent:0,audioTime:()=>ctx.currentTime,pauseAudioStart:0,resumeAudioAt:0,pauseFor:async(seconds:number)=>{await ctx.resume();const now=ctx.currentTime;q.pauseAudioStart=now;q.resumeAudioAt=now+seconds;gain.gain.cancelScheduledValues(now);gain.gain.setValueAtTime(0,now);gain.gain.setValueAtTime(.08,q.resumeAudioAt);},interrupt:async(blocked=false)=>{health.blocked=blocked;await liveAnalysis()!.suspend();},analysisState:()=>liveAnalysis()?.state,unblock:()=>{health.blocked=false;},level:async(value:number)=>{await ctx.resume();gain.gain.cancelScheduledValues(ctx.currentTime);gain.gain.setValueAtTime(value,ctx.currentTime);}};
 Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:async()=>{const stream=ctx.createMediaStreamDestination();mix.connect(stream);return stream.stream;}}});
 (window as any).__hfQA=q;
 function Preview(){

@@ -12,19 +12,15 @@ try{
   await page.evaluate(()=>window.__hfQA.level(.08));
   await page.getByRole('status').filter({hasText:'听到你在说话'}).waitFor();await page.waitForTimeout(600);
   await page.evaluate(()=>window.__hfQA.interrupt());await page.waitForFunction(()=>window.__hfQA.analysisState()==='running');
-  // Anchor the simulated pause to the audio source, not screenshot/locator latency.
-  // The real four-second deadline must still never fire during this 2.6s pause.
-  await page.evaluate(async()=>{
-   const q=window.__hfQA;await q.level(0);
-   q.pauseStarted=performance.now();q.resumedAt=0;
-   setTimeout(async()=>{await q.level(.08);q.resumedAt=performance.now();},2600);
-  });
+  // Use the same audio-sample clock as the continuous meter. Headless audio
+  // can advance at a different rate from wall-clock timers under CI load.
+  await page.evaluate(()=>window.__hfQA.pauseFor(2.6));
   await page.getByRole('status').filter({hasText:'秒后发送'}).waitFor();
   await page.screenshot({path:`test-results/yueqi/${width}-handsfree-countdown.png`});
   if(await page.locator('body').evaluate(el=>el.scrollWidth>innerWidth))throw Error('Hands-free controls overflow');
-  await page.waitForFunction(()=>window.__hfQA.resumedAt>0);
-  const pause=await page.evaluate(()=>window.__hfQA.resumedAt-window.__hfQA.pauseStarted);
-  if(pause>=3900)throw Error('Test source pause exceeded the intended interval: '+pause);
+  await page.waitForFunction(()=>window.__hfQA.audioTime()>=window.__hfQA.resumeAudioAt);
+  const pause=await page.evaluate(()=>window.__hfQA.resumeAudioAt-window.__hfQA.pauseAudioStart);
+  if(Math.abs(pause-2.6)>.001)throw Error('Test source pause duration changed: '+pause);
   await page.getByRole('status').filter({hasText:'听到你在说话'}).waitFor();
   if(await page.evaluate(()=>window.__hfQA.sent)!==0)throw Error('Mid-sentence pause sent too early');
   await page.waitForTimeout(500);await page.evaluate(()=>window.__hfQA.level(0));
