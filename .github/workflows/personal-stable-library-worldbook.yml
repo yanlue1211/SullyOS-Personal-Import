@@ -1,0 +1,42 @@
+name: Personal stable library worldbook
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Library, worldbook, personal protections and Worker regression
+        run: pnpm vitest run utils/worldbook.test.ts utils/worldbookScenes.test.ts utils/worldbookSceneSummary.test.ts utils/worldbookGroupUI.test.ts utils/worldbookPersistence.test.ts utils/worldbookScope.test.ts utils/globalWorldbookUI.test.tsx utils/contextWorldbook.test.ts utils/contextPipeline.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/library.test.ts utils/personalWorldbookScenes.test.ts utils/characterCard.test.ts utils/characterStats.test.ts utils/backupRoundtrip.test.ts utils/messageVoiceStorage.test.ts utils/contentFavorites.test.ts utils/activeMsgClient.test.ts worker/amsg/src/index.test.ts
+      - run: pnpm build
+      - run: node scripts/amsg2-e2e-harness.mjs
+      - name: Browser dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/library-browser"
+          pnpm --dir "$RUNNER_TEMP/library-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/library-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Real mobile UI and persisted mount integration
+        run: |
+          pnpm dev --host 127.0.0.1 --port 5183 > /tmp/library-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/worldbook-cowork.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/library-browser/node_modules" node scripts/test-worldbook-cowork.mjs
+          NODE_PATH="$RUNNER_TEMP/library-browser/node_modules" node scripts/test-library-worldbook.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: library-worldbook-browser
+          path: |
+            output/library-worldbook
+            output/worldbook-cowork

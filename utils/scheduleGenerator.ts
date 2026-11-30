@@ -305,7 +305,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
             body: JSON.stringify({
                 model: apiConfig.model,
-                messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }])),
+                messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }])),
                 temperature: 0.85,
                 max_tokens: 8000
             }),

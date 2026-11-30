@@ -330,7 +330,7 @@ async function send(
   const range = await loadCharacterContextRange(char);
   const social = beforeSend ? prepareSocialPrivateReply(char.id, range.messages, Date.now()) : undefined;
   if (social?.allowed) prompt += social.prompt + '\n要回时，在原 JSON 里另加 privateReply，格式为 {"bubbles":["聊天气泡"]}，或者 {"status":{"type":"response_status","kind":"read","reason":"当下内情","footer":"简短状态"}}。这些内容只发到私聊。';
-  const payload = await buildChatRequestPayload({
+  const payload = await buildChatRequestPayload({scene: 'apps.moments',
     char,
     userProfile: input.user,
     groups: [],

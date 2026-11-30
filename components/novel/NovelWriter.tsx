@@ -388,7 +388,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             const relationship = char && creativeIdentity === 'collaborative' && userProfile.bio
                 ? `共创搭档「${userProfile.name}」的资料（仅用于交流，不属于作者本人）：${userProfile.bio}`
                 : '';
-            const messages = ContextBuilder.buildGroupWorldbookRequest({
+            const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
                 members, user: userProfile, history,
                 scanMessages: [
                     { role: 'user', content: storyContext },

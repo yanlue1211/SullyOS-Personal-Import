@@ -33,7 +33,7 @@ export const runLocalProactiveTurn = async (char: CharacterProfile, turn: LocalP
 
   const range = await loadCharacterContextRange(char);
   const { emojis, categories } = ChatPrompts.filterVisibleEmojis(await DB.getEmojis(), await DB.getEmojiCategories(), char.id);
-  const payload = await buildChatRequestPayload({
+  const payload = await buildChatRequestPayload({scene: 'proactive.dateLeave',
     char, userProfile, groups, emojis, categories,
     historyMsgs: range.messages,
     contextLimit: Math.max(1, range.messages.length),

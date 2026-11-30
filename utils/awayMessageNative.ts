@@ -54,7 +54,7 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
   const { emojis, categories } = ChatPrompts.filterVisibleEmojis(await DB.getEmojis(), await DB.getEmojiCategories(), char.id);
   const groups = deps.getGroups();
   const realtimeConfig = deps.getRealtimeConfig();
-  const payload = await buildChatRequestPayload({
+  const payload = await buildChatRequestPayload({scene: 'proactive.away',
     char, userProfile, groups, emojis, categories,
     historyMsgs: range.messages,
     contextLimit: Math.max(1, range.messages.length),

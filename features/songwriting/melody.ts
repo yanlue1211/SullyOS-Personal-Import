@@ -125,7 +125,7 @@ export async function askCharForMelody(
     userRequest: userRequest.slice(0, 5000),
     previous: source ? { id: source.id, bpm: source.bpm, bars: source.bars, listeningReports: source.listeningReports || [], listening: source.listening || '尚未进行音频试听分析' } : null,
   };
-  const payload = await buildChatRequestPayload({
+  const payload = await buildChatRequestPayload({scene: 'apps.songwriting',
     ...env.context, char, userProfile: env.user, historyMsgs: range.messages,
     contextLimit: Math.max(1, range.messages.length), contextHighWaterMark: range.hwm,
     recallEntryPoint: 'chat_app', recallQueryHint: song.title,

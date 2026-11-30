@@ -1,3 +1,4 @@
+import { renderWorldbookRolls } from '../../../utils/worldbook';
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
 import { CLOUD_ARRIVAL_CREATE, CLOUD_ARRIVAL_MOVE, cloudArrivalGuide, cloudArrivalTools, isPendingCloudArrival, runCloudArrivalTool, type CloudArrivalRow, type CloudArrivalSource } from './cloudArrivalSchedule';
@@ -3008,7 +3009,9 @@ export const amsgHooks = {
       '这些是已经失败或取消过的记录。无需告诉用户后台细节，已取消的安排不得继续执行。只有仍合适的话题才自然接上。',
     ].join('\n') : '';
     const taskInstruction = [taskMeta.amsgTaskInstruction, sceneNote, noticesNote].filter(Boolean).join('\n');
-    const prompt = insertUserHolidayInProfile(renderFirePack(pack, ctx.now.getTime(), taskInstruction, {
+    const proactiveKind = taskMeta[AMSG_DATE_LEAVE_META] === true ? 'dateLeave' : away ? 'away' : taskMeta.amsgSelfScheduled === true ? 'self' : 'scheduled';
+    const scenePack = Array.isArray(pack.worldbookRolls) ? { ...pack, template: renderWorldbookRolls(pack.template, pack.worldbookRolls, undefined, proactiveKind) } : pack;
+    const prompt = insertUserHolidayInProfile(renderFirePack(scenePack, ctx.now.getTime(), taskInstruction, {
       maxUnansweredSends,
       selfLog,
       taskListBlock,
