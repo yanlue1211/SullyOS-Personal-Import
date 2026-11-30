@@ -1,8 +1,11 @@
 
 import React, { useEffect, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ConfirmDialogProps {
     isOpen: boolean;
+    portal?: boolean;
+    zIndex?: number;
     title: string;
     message: React.ReactNode;
     confirmText?: string;
@@ -23,7 +26,9 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     variant = 'info',
     confirmDelaySeconds = 0,
     onConfirm,
-    onCancel
+    onCancel,
+    portal = false,
+    zIndex = 9999
 }) => {
     const [remaining, setRemaining] = useState(confirmDelaySeconds);
     // 每次打开都从头倒数；用 layout effect 赶在绘制前重置，免得上次的 0 让按钮闪一帧可点
@@ -76,8 +81,8 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         }
     };
 
-    return (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-fade-in" style={{ zIndex: 9999 }}>
+    const dialog = (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-fade-in" style={{ zIndex }}>
             <div className="absolute inset-0 bg-black/30 backdrop-blur-sm transition-opacity" onClick={onCancel}></div>
             {/* 限高 + 正文内滚：长提醒在小屏上也看得到底部按钮 */}
             <div className="relative bg-white text-slate-800 rounded-2xl shadow-2xl w-full max-w-sm max-h-full flex flex-col overflow-hidden animate-pop-in transform transition-all">
@@ -108,6 +113,7 @@ const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             </div>
         </div>
     );
+    return portal && typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 };
 
 export default ConfirmDialog;

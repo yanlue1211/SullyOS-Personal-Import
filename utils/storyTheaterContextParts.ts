@@ -12,7 +12,7 @@ export async function buildStoryCharacterContextParts(input: {
     const timeOptions = {skipTimeAwareness: !realTime || char.timeAwarenessEnabled === false};
     const core = await ContextBuilder.buildCoreContext(actor, user, true, recalled, {
         skipUserProfile: true, skipWorldbookIds, headerOverride: header,
-    }, timeOptions, {deferVolatile: true});
+    }, { ...timeOptions, worldbookScene: 'apps.storyTheater' }, {deferVolatile: true});
     const state = await ContextBuilder.buildVolatileCoreState(actor, {memoryPalaceContext: recalled, timeOptions});
     const carried = formatActorRecentMessages(char, recent, user.name, identityName, {
         includeTimestamps: realTime, preserveFullText: realTime,

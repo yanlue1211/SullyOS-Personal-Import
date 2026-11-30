@@ -2003,7 +2003,7 @@ const CallApp: React.FC = () => {
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${directorApi.apiKey || 'sk-none'}` },
           body: JSON.stringify({
             model: directorApi.model,
-            messages: (await ContextBuilder.buildCharacterRequest(characterContextInput, [{ role: 'user', content: prompt }])),
+            messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'offline.call' }, [{ role: 'user', content: prompt }])),
             temperature: 0.25,
             max_tokens: AVATAR_PERFORMANCE_PERSONA_MAX_TOKENS,
             stream: false,
@@ -2157,6 +2157,7 @@ ${sentencePlan}`;
       }
       const snapshotHistory = prepareUserCameraSnapshot(messages, userCameraSnapshot);
       const characterContext = selectedChar ? (await ContextBuilder.buildCharacterContext({
+        scene: 'offline.call',
         char: selectedChar, user: userProfile, history: snapshotHistory.messages,
         timeOptions: { conversational: true, includeUserLocation: true, includeUserClock: true },
         instructions: core => buildCallPrompt(userName, selectedChar.name, core, voiceLang || undefined, callMode, resolveCharTimeZone(selectedChar), selectedChar.innerVoiceEnabled !== false),

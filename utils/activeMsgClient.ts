@@ -1,3 +1,4 @@
+import { collectDeferredWorldbookRolls, deferWorldbookRolls, filterWorldbooksForProactive, hasWorldbookRollMarker } from './worldbook';
 import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_APPOINTMENT_NAMESPACE } from './arrivalAppointment';
 import { registerScheduledMcpCheck, resolveScheduledSampling } from './amsgScheduledThinking';
 import { filterMcpServersForChar } from './mcpFireCore';
@@ -837,7 +838,11 @@ export const buildFirePack = async (
   const recallRevision = (await DB.getCharacter(char.id))?.privateRecallRevision;
   await (await import('./tapnestCloudHistory')).recoverPetCloudHistory(char.id);
   const templateStub = opts?.templateStub === true;
-  char = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '' };
+  // Gate scene markers on the actually observed deployed bundle, never the frontend version alone.
+  const deployed = (await ActiveMsgStore.getGlobalConfig()).workerBundleVersion;
+  const markersOk = !templateStub && typeof deployed === 'string' && (compareBundleVersions(deployed, '2026-11-30') ?? -1) >= 0;
+  const sceneBooks = filterWorldbooksForProactive(char.mountedWorldbooks);
+  char = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '', mountedWorldbooks: markersOk ? deferWorldbookRolls(sceneBooks) : sceneBooks };
   const [{ lastUserMessageAt, lastCharMessageAt, recentMessages: activityMessages }, recentMessages, library, schedule] = await Promise.all([
     buildTimeGapHint(char.id),
     templateStub ? Promise.resolve([]) : loadCharacterContextMessages(char).then(projectPrivateHistory).then(orderPetCloudBackfill),
@@ -1049,6 +1054,7 @@ export const buildFirePack = async (
     ...(!templateStub && isAmsg2EnabledForChar(char) ? { arrivalOpeningGuide: (await import('./datePrompts')).buildCloudArrivalOpeningGuide(char, userProfile) } : {}),
     ...(recallRevision ? { recallRevision } : {}),
     template,
+    ...(markersOk ? { worldbookRolls: collectDeferredWorldbookRolls(char.mountedWorldbooks).filter(roll => hasWorldbookRollMarker(template, roll.id)) } : {}),
     thinkingChainEnabled: outputStyle.thinkingActive,
     ...(!templateStub && !isEmotionEvalSkipped() && buildScheduledEmotionCredRow(char) ? { scheduledEmotionPrompt: buildEmotionEvalPrompt(char, userProfile, '', [], false) } : {}),
     ...(recentAwayScene ? { recentAwayScene } : {}),

@@ -61,7 +61,7 @@ export async function generateWorkroomReply(input: {
 4. 重开和重复点击不能叠加RAF、计时器或监听器；每轮完整重置临时状态，分数、生命和完成统计只结算一次。异步存档和上报失败提供重试，避免未处理Promise；不要逐帧调用宿主接口。用户操作不能冒称角色操作。
 5. 输出代码前逐项检查：空存档进入菜单的首帧、开始、移动、碰撞、结束、重开、旧存档和窗口缩放。修复提供完整三个代码片段，不省略关键函数。逻辑自查不等于实际运行通过，不能虚称已测试。`;
         stage='组装角色上下文';
-        const payload = await buildChatRequestPayload({
+        const payload = await buildChatRequestPayload({scene: 'apps.workroom',
             ...input.context, char, userProfile: input.user, groups: input.context?.groups || [], emojis: input.context?.emojis || [], categories: input.context?.categories || [],
             historyMsgs: range.messages, contextLimit: Math.max(1, range.messages.length), contextHighWaterMark: range.hwm,
             recallEntryPoint: 'workroom', recallQueryHint: input.text, signal: input.signal, visionApiConfig: api.visionApi,

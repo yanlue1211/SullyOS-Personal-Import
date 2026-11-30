@@ -1235,6 +1235,9 @@ export type WorldbookDepthRole = 0 | 1 | 2;
 export type WorldbookSelectiveLogic = 0 | 1 | 2 | 3;
 
 export interface WorldbookEntryConfig {
+    group?: string;
+    bookDisabled?: boolean;
+    scenes?: string[] | null;
     /** Primary activation keywords. Empty for constant entries. */
     key?: string[];
     /** Optional secondary activation keywords. */
@@ -1535,9 +1538,10 @@ export interface VRCardMeta {
     /** 本次读到的段落范围 [from, to)（仅 library） */
     segRange?: [number, number];
     /** 本次写下的批注摘要（保留正文，原文省略） */
+    annotationIds?: string[];
     annotationExcerpts?: string[];
     /** 带段落锚点的批注引用（用于从动态点回原文跳转） */
-    annotationRefs?: { segIdx: number; text: string }[];
+    annotationRefs?: { id?: string; segIdx: number; text: string }[];
     // --- 听歌房专用 ---
     /** 本次评/听的当前歌（名 - 歌手） */
     songLabel?: string;

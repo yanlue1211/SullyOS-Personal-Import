@@ -702,6 +702,7 @@ export const DatePrompts = {
         // conversational 不给：peek 是「用户还没走过去」的第三人称镜头，时间块末尾那句
         // 语境框定说的是「对方还在跟你说话」，跟这里的框定正好相反（见下面的 peekInstructions）。
         const context = (await ContextBuilder.buildCharacterContext({
+            scene: 'offline.date',
             char, user: userProfile,
             history: apiMessages.map(message => ({ ...message,
                 ...(['system', 'developer'].includes(message.role) ? {name: 'sully_history_context'} : {}), content: typeof message.content === 'string'
@@ -791,6 +792,7 @@ ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单
         // 召回仍由原生 injectMemoryPalace 获取，本轮实时块读取结果，不改记忆逻辑。
         await injectMemoryPalace(char, allMsgs, undefined, userProfile?.name, { omitDates: !dateTimeOn });
         const context = (await ContextBuilder.buildCharacterContext({
+            scene: 'offline.date',
             char, user: userProfile, history: conversation,
             timeOptions: { skipTimeAwareness: !dateTimeOn, conversational: true, skipUserHoliday: true },
             layout: { deferVolatile: true },

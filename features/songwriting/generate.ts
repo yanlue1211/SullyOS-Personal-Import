@@ -152,7 +152,7 @@ export async function generateStudioReply(
   const task = target
     ? `本次生成目标严格为：${JSON.stringify(target)}。请返回该范围的候选歌词。`
     : "回应当前聊天，若用户已明确要求修改，可提出候选；确认保存由界面完成。";
-  const payload = await buildChatRequestPayload({
+  const payload = await buildChatRequestPayload({scene: 'apps.songwriting',
     ...env.context,
     char,
     userProfile: env.user,

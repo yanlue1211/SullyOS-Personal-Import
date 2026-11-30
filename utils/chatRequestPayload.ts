@@ -56,6 +56,7 @@ import { isChatConversationEntry } from './memoryPalace/trace';
 import { loadCollaborationFileCabinetBlock } from '../features/collaboration/chatLibrary';
 import { buildSARUserSurfaceRequest, selectSARUserSurfaceTargets } from './vrWorld/sarUserSurface';
 import { getSARModuleRuntimePlan } from './vrWorld/sarModuleRuntime';
+import type { WorldbookSceneId } from './worldbookScenes';
 
 export { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
 
@@ -69,6 +70,8 @@ export interface UserListeningContext {
 
 export interface BuildChatPayloadInput {
     signal?: AbortSignal;
+    /** 生产调用显式声明场景；旧接口调用兼容默认私聊。 */
+    scene?: WorldbookSceneId;
     /** Local phase timings only; no request content or telemetry. */
     onPreparationStage?: (event:ChatPreparationEvent)=>void;
     /** Replace ChatApp output/tool rules, retaining the same context pipeline and ordering. */
@@ -411,6 +414,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         recentTrackSwitch,
         {
             history: cleanedApiMessages,
+            scene: input.scene ?? 'chat.private',
             timelyByWorker: input.timelyByWorker === true,
             includeUserLocation: isChatConversationEntry(input.recallEntryPoint),
             includeUserClock: isChatConversationEntry(input.recallEntryPoint),

@@ -5774,3 +5774,17 @@ describe('推送前复查：生成期间用户开口了', () => {
     expect(decision.decision).toBe('finish');
   });
 });
+
+describe('personal worldbook scene guards at fire', () => {
+  it.each([false, true])('renders only the actual scheduled/self kind (self=%s), with no marker leaked to the model', async self => {
+    const template = `固定设定\n{{AMSG_WB_IF:self-book}}仅自主约定{{/AMSG_WB_IF}}\n${AMSG_SLOT_TASK_INSTRUCTION}`;
+    const { ctx } = makeCtx({ metadata: { amsgSelfScheduled: self }, charRows: [
+      { key: AMSG_FIRE_PACK_KEY, value: firePackValue(null, { template, worldbookRolls: [{ id: 'self-book', probability: 100, proactiveKinds: ['self'] }] }) },
+      { key: AMSG_TOOL_PACK_KEY, value: toolPackValue },
+    ] });
+    const result = fired(await amsgHooks.onBeforeFire(ctx));
+    const text = JSON.stringify(result.messages);
+    expect(text).toContain('固定设定'); expect(text).not.toContain('AMSG_WB_IF');
+    if (self) expect(text).toContain('仅自主约定'); else expect(text).not.toContain('仅自主约定');
+  });
+});

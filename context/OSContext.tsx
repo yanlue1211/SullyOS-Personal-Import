@@ -1,3 +1,4 @@
+import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
 import { collectStartupTraceReports } from '../utils/taskTraceReport';
 import { startStepTrace } from '../utils/taskTrace';
 import { privatePendingMessages } from '../utils/chatReadState';
@@ -2652,7 +2653,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 主动私聊也使用共享内心状态，不用独立 ref 缓存覆盖它。
               // 内心状态由 ContextBuilder 读取角色共享缓存。
 
-              const payload = await buildChatRequestPayload({
+              const payload = await buildChatRequestPayload({scene: 'proactive.scheduled',
                   char, userProfile: currentUserProfile!, groups: currentGroups,
                   emojis, categories,
                   historyMsgs: allMsgs,
@@ -3326,6 +3327,23 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
       window.addEventListener('char-music-profile-updated', musicProfileSyncHandler);
       window.addEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
+      // 删除图书馆读书动态时，事务内会按条件回退角色在 vr_annotations 对应书目的书签；
+      // 只把 novelBookmarks 合并回内存，避免旧内存写回把回退后的书签重新覆盖掉。
+      const vrBookmarksUpdatedHandler = (event: Event) => {
+          const updates = ((event as CustomEvent<{ updates?: VRBookmarkSyncItem[] }>).detail || {}).updates;
+          if (!Array.isArray(updates) || !updates.length) return;
+          const byChar = new Map(updates.map(u => [u.charId, u.novelBookmarks]));
+          setCharacters(previous => previous.map(character => {
+              const nextBookmarks = byChar.get(character.id);
+              if (!nextBookmarks || !character.vrState) return character;
+              return {
+                  ...character,
+                  vrState: { ...character.vrState, novelBookmarks: nextBookmarks },
+              };
+          }));
+      };
+      window.addEventListener(VR_BOOKMARKS_UPDATED, vrBookmarksUpdatedHandler);
+
       return () => {
           window.removeEventListener(PHONE_GENERATION_COMMITTED, onPhoneGenerationCommitted);
           window.removeEventListener(PHONE_CONVERSATION_COMMITTED, onPhoneConversationCommitted);
@@ -3335,6 +3353,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           window.removeEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
           window.removeEventListener('char-music-profile-updated', musicProfileSyncHandler);
           window.removeEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
+          window.removeEventListener(VR_BOOKMARKS_UPDATED, vrBookmarksUpdatedHandler);
       };
   }, []);
 

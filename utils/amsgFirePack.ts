@@ -476,6 +476,8 @@ export interface AmsgFirePack {
   v: typeof FIRE_PACK_VERSION;
   /** 完整 prompt 模板，时间性内容与本次任务指令留 AMSG_SLOT_* 槽位。 */
   template: string;
+  /** Scene-only guards; personal probability is sampled before packing. */
+  worldbookRolls?: import('./worldbook').WorldbookRoll[];
   /** 用户上次真实主动发消息的时间（epoch ms）；没有聊天记录时为 null。 */
   lastUserMessageAt: number | null;
   /** 2.0 离开后消息的 Char 发言锚点（旧包可缺省，不影响原用户互动逻辑）。 */
