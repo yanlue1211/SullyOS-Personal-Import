@@ -1050,8 +1050,9 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
 <语音 emotion="surprised">Wait... are you serious?</语音>
 <字幕>等等……你是认真的？</字幕>
 
-<语音 emotion="sad">I don't wanna move anymore... (sighs)</语音>
-<字幕>啊不想动了……（叹气）</字幕>
+${getTtsProvider() === 'minimax' ? `<语音>I don't feel like moving. I think I'll go to bed.</语音>
+<字幕>我不想动了，还是去睡觉吧。</字幕>` : `<语音 emotion="sad">I don't wanna move anymore... (sighs)</语音>
+<字幕>啊不想动了……（叹气）</字幕>`}
 
 要求：
 - <语音> 里的${langLabel}要自然口语化，符合你的性格，不要机翻味
@@ -1076,7 +1077,7 @@ ${voiceActingGuide()}`;
 <语音 emotion="happy">哎你今天干嘛去了啊？</语音>
 
 我看到一个好搞笑的视频
-<语音>你快去看！就那个什么……(chuckle)啊我忘了叫什么了，反正超搞笑的</语音>
+${getTtsProvider() === 'minimax' ? '<语音>(laughs)你快去看，最后那一段太好笑了。</语音>' : '<语音>你快去看！就那个什么……(chuckle)啊我忘了叫什么了，反正超搞笑的</语音>'}
 
 要求：
 - <语音> 里只写会被朗读的文字，不要写中文舞台指示/括号动作；想要笑、叹气等真实语气，用官方英文标签 (laughs)/(sighs)/(chuckle)/(gasps) 等（中文括号会被直接删掉、不朗读）

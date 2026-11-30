@@ -382,7 +382,7 @@ const SOUND_TAG_META: Record<string, string> = {
   chuckle: '轻笑', laughs: '笑', sighs: '叹气', coughs: '咳',
   'clear-throat': '清嗓', groans: '哼唧', breath: '换气', pant: '喘',
   inhale: '吸气', exhale: '呼气', gasps: '倒吸气', sniffs: '吸鼻',
-  snorts: '喷笑', 'lip-smacking': '咂嘴', humming: '哼唱', hissing: '嘶', emm: '嗯',
+  snorts: '喷笑', 'lip-smacking': '咂嘴', humming: '哼唱', hissing: '嘶', emm: '嗯', burps: '打嗝', sneezes: '喷嚏',
 };
 const SOUND_TAG_NAMES = Object.keys(SOUND_TAG_META).join('|');
 const SOUND_TAG_SPLIT_RE = new RegExp(`(（[^（）\\n]{1,48}）|\\((?:${SOUND_TAG_NAMES})\\)|\\n)`, 'gi');

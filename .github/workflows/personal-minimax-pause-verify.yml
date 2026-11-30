@@ -1,0 +1,26 @@
+name: MiniMax classic pause and voice regression
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'utils/minimaxTts*'
+      - '.github/workflows/personal-minimax-pause-verify.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NODE_OPTIONS: '--max-old-space-size=4096'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/minimaxTts.voice.test.ts utils/minimaxTts.params.test.ts utils/minimaxTts.transport.test.ts utils/voiceTagNormalize.test.ts utils/voiceLanguage.test.ts utils/chatPrompts.test.ts utils/callReplyFormat.test.ts utils/voicePlayback.test.ts utils/dateVoiceText.test.ts utils/messageVoiceStorage.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm run build

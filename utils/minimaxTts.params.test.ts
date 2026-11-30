@@ -87,3 +87,18 @@ describe('MiniMax parameter versions', () => {
     expect(buildMiniMaxTtsCacheKey(payload, 'natural-v2')).not.toBe(buildMiniMaxTtsCacheKey(payload, 'legacy'));
   });
 });
+
+describe('explicit MiniMax pauses in versioned payloads', () => {
+  it('keeps the classic acoustic settings and manual pause priority', () => {
+    const text = '好。<#0.8#>(sighs)<#0.5#>明天见。';
+    const legacy = buildMiniMaxTtsPayload(text, profile());
+    expect(legacy.text).toBe(text + '<#0.22#>');
+    expect(legacy.voice_setting).toEqual(buildMiniMaxTtsPayload('普通文字', profile()).voice_setting);
+    expect(buildMiniMaxTtsPayload(legacy.text, profile(), { textAlreadyPrepared: true }).text).toBe(legacy.text);
+  });
+
+  it('does not add automatic pauses in natural-v2', () => {
+    const text = '好。<#0.8#>(sighs)<#0.5#>明天见。';
+    expect(buildMiniMaxTtsPayload(text, profile({ minimaxParamVersion: 'natural-v2' })).text).toBe(text);
+  });
+});

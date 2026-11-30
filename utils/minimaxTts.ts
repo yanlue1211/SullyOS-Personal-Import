@@ -49,7 +49,7 @@ export const normalizeMiniMaxLanguageBoost = (languageBoost?: string): string | 
 export const VALID_INTERJECTION_TAGS = new Set([
   'chuckle', 'laughs', 'sighs', 'coughs', 'clear-throat', 'groans',
   'breath', 'pant', 'inhale', 'exhale', 'gasps', 'sniffs', 'snorts',
-  'lip-smacking', 'humming', 'hissing', 'emm',
+  'lip-smacking', 'humming', 'hissing', 'emm', 'burps', 'sneezes',
 ]);
 
 // MiniMax voice_setting.emotion 合法取值（整条一个值）。其余/未知一律丢弃不传。
@@ -58,43 +58,58 @@ export const VALID_EMOTIONS = new Set([
 ]);
 
 /**
- * 共享的「语音演出规范」——教 LLM 把台词写成能被 MiniMax 自然念出来的对白。
- * 聊天语音条 / 电话 / 约会复用同一份，避免各处各写一套、规则互相打架。
- *
- * 注意定位：这里只讲「怎么把字写得有呼吸、有情绪节奏」。具体的标签机制
- * （<语音> 标签怎么用、[emotion] 放哪、动作词白名单）由各调用点自己的
- * prompt 负责，本块不重复。经典参数会按标点自动补停顿；新版自然参数只保留
- * LLM 明确写出的 <#x#>，让 MiniMax 自己处理普通标点韵律。因此指南只要求在
- * 真正的情绪节点使用停顿标签，两种模式都不会把标签当普通标点来滥用。
+ * MiniMax 聊天、电话共用的默认演出指南。用户自定义覆盖仍由原设置控制。
+ * 经典模式保留自动标点停顿，显式停顿优先；新版自然模式仅保留显式停顿。
  */
-export const VOICE_ACTING_GUIDE = `### 让它听起来像活人在说话（重要）
+export const VOICE_ACTING_GUIDE = `### MiniMax 语音演出指南
 
-你写的字会被原样念出来。目标不是"写一段通顺的话"，而是"写一段读出来有呼吸、有情绪起伏的对白"。读稿感、客服腔、新闻播报腔一旦出现就重写。
+**1. 台词与表达**
+语音台词只包含角色实际说出口的话及合法语音标记。使用符合角色性格与日常习惯的自然口语，句子长短自然交错。普通情绪优先通过台词本身表达。
 
-**1. 段与段之间要换气，别无缝冲。**
-同一条语音里换行或停顿之后，如果还是你在继续说，第二段开头别一上来就冲进正题——加一个停顿、一个语气词或一次叹气当缓冲。
-✅ 我知道你不是故意的。<#0.6#>只是……我还是会有点难过。
-✅ (sighs) 算了。<#0.5#>听你的。
-❌ 我知道你不是故意的。只是我还是会有点难过。（两句贴死，像棒读）
-这些地方下一句开头尤其要缓一下：解释原因、情绪转折（吐槽转温柔 / 强硬转示弱 / 玩笑转认真）、沉默后再开口、安抚对方、委屈撒娇别扭的时候。
+**2. 停顿与节奏**
+普通标点负责正常节奏，<#秒数#> 用于思考、犹豫、情绪转折或声音动作前后确实需要的停顿。
+- <#0.2#>～<#0.3#>：短暂停顿。
+- <#0.4#>～<#0.6#>：思考或明显转折。
+- <#0.7#>～<#1.0#>：确实需要的较长沉默。
+有标点时，停顿标记放在标点之后，也可以直接连接 Sound Tag。只在实际声音或台词的两个部分之间使用，不连续堆叠标记。普通对话使用自然标点即可。
+示例：我想了想。<#0.4#>还是明天再去吧。
 
-**2. 句子长短交错。** 一连串等长的句子是棒读的头号来源。让短句砸下来，让长句铺开。想强调某个词就拆开念："我。没。拿。"
+**3. Sound Tag 声音标签**
+Sound Tag 表示角色实际发出的声音，按语境选择。仅使用以下英文半角圆括号标签：
+- (laughs)：笑出声，开心、觉得好笑或被逗笑。
+- (chuckle)：轻哼、低声冷笑，仅用于无奈、嫌弃、不以为然等反应，不用于单纯开心。
+- (breath)：自然换气。
+- (inhale)：吸气，准备开口或调整呼吸。
+- (exhale)：呼气、放松或释放情绪。**禁止在 (exhale) 前使用省略号。**
+- (gasps)：明显受惊或强烈惊讶时倒吸气。
+- (sighs)：疲惫、无奈、失望或释然时真实的叹气，遵守下文的停顿规则。
+- (sniffs)：吸鼻子。
+- (snorts)：喷鼻息、嗤笑，用于不屑、嫌弃等反应。
+- (coughs)：仅限真实咳嗽或生病时的咳嗽，不用于轻咳暗示、换气、强调或缓解尴尬。
+- (clear-throat)：确实需要清嗓时使用，与 (coughs) 区分。
+- (groans)：身体不适、痛苦或不耐烦时的闷哼。
+- (lip-smacking)：咂嘴、啧声，用于无语、嫌弃、不耐烦。
+- (humming)：轻声哼唱或带鼻音的敷衍应和。
+- (emm)：仅用于确实需要思考、犹豫、斟酌的时刻，日常闲聊、已有明确答案时不要插入。
+- (pant)：运动后或呼吸急促时的真实喘息。
+- (hissing)：疼痛等情况下发出的嘶声。
+- (burps)：打嗝。
+- (sneezes)：打喷嚏。
 
-**3. <#秒#> 停顿放在情绪节点，不要每句都塞。**
-0.2 极短换气 / 0.3 轻顿 / 0.5 普通停顿 / 0.7 犹豫·叹息后停一下 / 1.0 明显沉默·震惊·压抑。
-标记必须夹在能念的字之间（✅ 我没事。<#0.5#>只是有点累。）；别放在句首，也别两个标记连写（<#0.5#><#0.4#> 这种一定删一个）。
+较长且有情绪起伏的语音，平均每 2～4 句可自然出现一次声音标签，平淡或简短的对话按需使用，也可以完全没有。同一段语音不连续堆叠、不重复同一种标签。
+非句首的声音标签前使用自然标点或明确停顿标记作为边界。(exhale)、(breath)、(inhale)、(gasps) 可以直接接后续台词，不强制再停顿。其他声音动作也按实际节奏决定是否停顿。
 
-**4. 情绪不同，节奏不同：**
-- 温柔安抚：慢、稳、短句多。"没事。<#0.6#>先别急着吓自己。"
-- 委屈撒娇：语气软、停顿多一点但别太戏剧。"嗯……<#0.5#>你刚刚是不是又不理我。"
-- 别扭傲娇：前半句嘴硬后半句放软，中间停一下。"哈。<#0.4#>你还真会折腾我。算了，<#0.5#>我帮你就是了。"
-- 难过压抑：更慢、更多省略号、少用长句。"……我知道。<#0.8#>只是有点难受。"
-- 紧张犹豫：断裂感，短停顿多。"等等。<#0.4#>我好像……<#0.5#>有点不确定。"
-- 吐槽轻松：别太慢，轻微停顿即可。"行吧。<#0.3#>人类又发明了新的折磨方式。"
+**4. 叹气的特殊规则**
+(sighs) 仅在确实会叹气的情况下使用，不习惯性地每轮叹气，通常同一条语音最多一次。思考或犹豫可直接使用停顿标记。
+如果叹气接在上一句之后，通常在自然句末标点后添加 <#0.3#>～<#0.5#> 再叹气；叹气后还要继续说话时，通常添加 <#0.4#>～<#0.7#> 再接台词。
+示例：今天真的太累了。<#0.4#>(sighs)<#0.6#>算了，不说了。
 
-**5. 密度别失控。** 每 100 字里 <#x#> 大约 1–4 个、动作词 0–2 个。普通对话 2–4 句缓冲一次，强情绪 1–2 句一次。别整段全是同一个停顿值（会像坏掉的导航在念稿），也别连着堆同一个动作词。
+**5. Emotion 情绪参数**
+Emotion 控制整条语音的基础情绪，Sound Tag 表示局部声音动作，停顿标记控制局部节奏。
+合法 Emotion：happy、sad、angry、fearful、disgusted、surprised、calm、fluent。
+Emotion 不是必须填写的字段，由角色根据台词的整体情绪自主选择。普通聊天可以不指定；轻微情绪优先通过台词表达，按需使用语音标记。
 
-（朗读语种不是中文时，上面示例里的中文语气词换成该语言里自然的叹词 / 填充词即可，呼吸和节奏的原理不变。）`;
+语音标记仅写入实际朗读的台词，不写入普通文字消息或字幕。外语语音使用对应语言的自然口语，沿用相同的标记规则。`;
 
 // [happy]/【angry】… 这类情绪标签是给系统读取/设定 emotion 用的，绝不能被朗读或显示出来。
 const EMOTION_TAG_RE = /[\[【]\s*(?:happy|sad|angry|fearful|disgusted|surprised|calm|fluent)\s*[\]】]/gi;
@@ -240,7 +255,7 @@ export const parseVoiceOutput = (raw: string): ParsedVoiceOutput => {
  *   ……     →  0.35s  欲言又止 / 沉默感
  *   \n     →  0.25s  段落换气
  */
-export const insertSpeechBreaks = (text: string): string => {
+const insertAutomaticSpeechBreaks = (text: string): string => {
   if (!text) return '';
   return text
     // 省略号：欲言又止 / 犹豫
@@ -263,8 +278,35 @@ export const insertSpeechBreaks = (text: string): string => {
       const times = [...match.matchAll(/<#([\d.]+)#>/g)].map(m => parseFloat(m[1]));
       const maxTime = Math.min(Math.max(...times), 0.6);
       return `<#${maxTime.toFixed(2)}#>`;
-    })
-    .trim();
+    });
+};
+
+/**
+ * 保留经典参数的原有自动标点节奏；手写停顿所在位置以手写值为准，
+ * 不再与自动停顿取最大值或被旧的自动停顿 0.6s 上限截断。
+ * 先分离显式标记，保护它前面的标点/换行，其他文本仍走原算法。
+ */
+export const insertSpeechBreaks = (text: string): string => {
+  if (!text) return '';
+  const parts = text.split(/(<#\s*\d+(?:\.\d+)?\s*#>(?:\s*<#\s*\d+(?:\.\d+)?\s*#>)*)/g);
+  if (parts.length === 1) return insertAutomaticSpeechBreaks(text).trim();
+  return parts.map((part, index) => {
+    if (index % 2 === 1) {
+      // 连续手写标记只取最长值，不叠加；按 MiniMax 接口时长边界保护。
+      const seconds = [...part.matchAll(/<#\s*(\d+(?:\.\d+)?)\s*#>/g)]
+        .map(match => Number(match[1]));
+      const duration = Math.min(99.99, Math.max(0.01, ...seconds));
+      return '<#' + Number(duration.toFixed(2)) + '#>';
+    }
+    // 显式停顿之后的空白/换行不额外补停顿。
+    const leading = index > 0 ? (part.match(/^\s*/)?.[0] || '') : '';
+    const body = part.slice(leading.length);
+    // 显式标记之前整组标点都保留，但不再插入自动停顿。
+    const trailing = index < parts.length - 1
+      ? (body.match(/(?:[。！？!?，,、；;：:…\s]|——|--|\.{3,})+$/)?.[0] || '')
+      : '';
+    return leading + insertAutomaticSpeechBreaks(body.slice(0, body.length - trailing.length)) + trailing;
+  }).join('').trim();
 };
 
 /**
@@ -358,7 +400,7 @@ export const buildVoiceSettings = (
 };
 
 /**
- * 经典参数会自动在标点后补停顿；新版保留模型原生韵律，只尊重文本中明确写出的停顿标签。
+ * 经典参数自动补标点停顿，显式停顿优先；新版保留模型原生韵律，只尊重文本中明确写出的停顿标签。
  */
 export const prepareMiniMaxSpeechText = (
   text: string,
