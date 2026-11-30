@@ -25,8 +25,16 @@ it('keeps legacy personal, moves without enabling and imports external formats i
  await render(<Harness/>);expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('个人');
  await click('移至全局');expect(state.os.worldbooks[0]).toMatchObject({id:'Legacy',scope:'global',globalEnabled:false});
  await act(async()=>host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0].click());
- expect(host.querySelector('[aria-label="开启全局世界书 Legacy"]')).toBeTruthy();
- await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="开启全局世界书 Legacy"]')!.click());expect(state.os.worldbooks[0].globalEnabled).toBe(true);
+ const entrySwitch=()=>host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="启用全局词条 Legacy"]')!;
+ expect(entrySwitch().getAttribute('aria-checked')).toBe('false');
+ expect(host.querySelector('[aria-label="开启全局世界书 Legacy"]')).toBeNull();
+ await act(async()=>entrySwitch().click());expect(state.os.worldbooks[0]).toMatchObject({globalEnabled:true,disable:false});
+ expect(entrySwitch().getAttribute('aria-checked')).toBe('true');
+ await act(async()=>entrySwitch().click());expect(state.os.worldbooks[0].globalEnabled).toBe(false);
+ await act(async()=>entrySwitch().click());
+ const bookSwitch=()=>host.querySelector<HTMLButtonElement>('[role="switch"][aria-label="启用世界书 Group"]')!;
+ await act(async()=>bookSwitch().click());expect(state.os.worldbooks[0]).toMatchObject({globalEnabled:true,bookDisabled:true});
+ await act(async()=>bookSwitch().click());expect(state.os.worldbooks[0]).toMatchObject({globalEnabled:true,bookDisabled:false});
  const input=host.querySelector<HTMLInputElement>('input[type="file"]')!;Object.defineProperty(input,'files',{value:[new File(['{}'],'External.json',{type:'application/json'})],configurable:true});
  await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
  expect(state.os.worldbooks.find((b:Worldbook)=>b.title==='Imported')).toMatchObject({scope:'global',globalEnabled:false,content:'imported content'});
