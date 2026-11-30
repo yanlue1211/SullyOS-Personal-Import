@@ -1,3 +1,4 @@
+import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, { useState } from 'react';
 import type { DialogueApiConfig } from '../../types';
 import { llmApiType } from '../../utils/llmEndpoint';
@@ -46,12 +47,12 @@ export default function DialogueApiFields({ value, onChange, fetchModels, isLoad
                 {llmApiType(value) === 'gemini' && <p className="text-[10px] text-slate-400 leading-relaxed">使用 Gemini 原生接口。填写服务商根地址或 /v1beta 地址，保存时自动处理。缓存由服务端自动决定，无需设置断点或时效；中转须支持原生端点和浏览器跨域。</p>}
                 <div className="group">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block pl-1">URL</label>
-                    <input type="text" value={localUrl} onChange={(e) => setLocalUrl(e.target.value)} placeholder="https://..." className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
+                    <ApiInput type="text" value={localUrl} onChange={(e) => setLocalUrl(e.target.value)} placeholder="https://..." className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
                 </div>
 
                 <div className="group">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block pl-1">Key</label>
-                    <input type="password" value={localKey} onChange={(e) => setLocalKey(e.target.value)} placeholder="sk-..." className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
+                    <ApiSecretInput value={localKey} onApply={next => setLocalKey(next)} placeholder="sk-..." className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
                 </div>
 
                 {/* 高级（流式 / 温度）— 默认折叠，灰色低调，明确写"不建议修改" */}
@@ -116,7 +117,7 @@ export default function DialogueApiFields({ value, onChange, fetchModels, isLoad
                         <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Model</label>
                         <button onClick={fetchModels} disabled={isLoadingModels} className="text-[10px] text-primary font-bold">{isLoadingModels ? '正在拉取…' : '刷新模型列表'}</button>
                     </div>
-                    
+
                     <button
                         onClick={openModelPicker}
                         title={localModel || '选择模型…'}

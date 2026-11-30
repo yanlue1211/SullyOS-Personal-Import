@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readApiSecret } from '../test/helpers/apiField';
 import React,{act} from 'react';
 import {createRoot,type Root} from 'react-dom/client';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
@@ -12,13 +13,13 @@ const button=(label:string)=>[...document.querySelectorAll('button')].find(b=>b.
 const click=async(label:string)=>{const b=button(label);expect(b,label).toBeTruthy();await act(async()=>b!.click());};
 const open=async()=>{await act(async()=>host.querySelector('button[aria-expanded]')!.dispatchEvent(new MouseEvent('click',{bubbles:true})));};
 const preset=async(name:string)=>{await act(async()=>host.querySelector<HTMLButtonElement>('.sully-background-api__preset-trigger')!.click());await click(name);};
-const input=async(element:HTMLInputElement,value:string)=>act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));});
+const input=async(element:HTMLInputElement,value:string)=>act(async()=>{element.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));});
 beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);save.mockReset();});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
 describe('background API draft and picker',()=>{
  it('loads a whole preset snapshot only into the draft; cancel keeps the saved API and preset untouched',async()=>{
   const saved={baseUrl:'https://old.test/v1',apiKey:'old',model:'old-model'};await render(saved);expect(host.textContent).not.toContain('API Key');await open();await preset('日常按次模型');expect(save).not.toHaveBeenCalled();
-  expect(host.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('daily-key');await click('取消');expect(save).not.toHaveBeenCalled();await open();expect(host.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('old');expect(presets[0].config.model).toBe('daily-model');
+  expect(readApiSecret(host.querySelector('[data-api-secret]')!)).toBe('daily-key');await click('取消');expect(save).not.toHaveBeenCalled();await open();expect(readApiSecret(host.querySelector('[data-api-secret]')!)).toBe('old');expect(presets[0].config.model).toBe('daily-model');
  });
  it('saves only the chosen background API and preserves its stream, temperature and output limit',async()=>{
   await render();await open();await preset('日常按次模型');await click('保存配置');expect(save).toHaveBeenCalledOnce();expect(save).toHaveBeenCalledWith(presets[0].config);expect(inherited.model).toBe('main-model');

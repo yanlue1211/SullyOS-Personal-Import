@@ -1,3 +1,4 @@
+import { ApiSecretInput, ApiInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
@@ -1363,10 +1364,10 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
             </a>
           </div>
 
-          <input
-            type="password"
+          <ApiSecretInput
+
             value={cfToken}
-            onChange={(e) => setCfToken(e.target.value)}
+            onApply={next => setCfToken(next)}
             placeholder="粘贴 Cloudflare API Token"
             autoComplete="off"
             className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-violet-400"
@@ -1392,7 +1393,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
           {needsSubdomain ? (
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold text-slate-600">给这个账号起一个 workers.dev 子域名</p>
-              <input
+              <ApiInput
                 type="text"
                 value={desiredSubdomain}
                 onChange={(e) => setDesiredSubdomain(e.target.value)}
@@ -1650,7 +1651,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 block pl-1">
               Worker 地址
             </label>
-            <input
+            <ApiInput
               type="text"
               value={config.workerUrl}
               onChange={(event) => patchConfig({ workerUrl: event.target.value })}
@@ -1744,10 +1745,10 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                   一键部署已经自动填好，不用动。改了的话要和 Worker 上的 AMSG_SERVER_TOKEN 保持一致，否则会连不上。
                 </p>
                 <div className="flex gap-2">
-                  <input
-                    type="password"
+                  <ApiSecretInput
+
                     value={config.serverToken || ''}
-                    onChange={(event) => patchConfig({ serverToken: event.target.value })}
+                    onApply={next => patchConfig({ serverToken: next })}
                     placeholder="worker 配了 AMSG_SERVER_TOKEN 才需要填"
                     className="flex-1 bg-white/70 border border-slate-200 rounded-2xl px-4 py-3 text-sm"
                   />
@@ -1887,17 +1888,17 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                   >
                     ↗ 去 Cloudflare 建 Token
                   </a>
-                  <input
-                    type="password"
+                  <ApiSecretInput
+
                     value={attachToken}
-                    onChange={(e) => setAttachToken(e.target.value)}
+                    onApply={next => setAttachToken(next)}
                     placeholder="粘贴 Cloudflare API Token"
                     autoComplete="off"
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-violet-400"
                   />
 
                   {attachNeedsScriptName ? (
-                    <input
+                    <ApiInput
                       type="text"
                       value={attachScriptName}
                       onChange={(e) => setAttachScriptName(e.target.value)}
@@ -2048,7 +2049,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block pl-1">
                       {providerMeta.tokenLabel}
                     </label>
-                    <input
+                    <ApiInput
                       type="text"
                       value={tp.token || ''}
                       onChange={(e) => patchConfig({
@@ -2070,7 +2071,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                       <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1 block pl-1">
                         自定义服务器地址（可选，留空用官方服务器）
                       </label>
-                      <input
+                      <ApiInput
                         type="text"
                         value={tp.serverUrl || ''}
                         onChange={(e) => patchConfig({

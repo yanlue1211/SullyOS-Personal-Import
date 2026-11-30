@@ -1,3 +1,4 @@
+import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
 import type { AudioApiConfig, ApiPreset } from '../../types';
 import { normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from '../../utils/apiConfigNormalize';
@@ -52,7 +53,7 @@ export default function AudioApiFields({ config, presets, onChange }: {
       <div className="mt-3">{presets.length ? <ApiPresetGroups presets={presets}>{preset => <button key={preset.id} className="px-3 py-2 rounded-lg border bg-white text-xs" onClick={() => { onChange(audioConfigFromPreset(preset, config)); setStatus(`已载入音频配置：${preset.name}`); }}>{preset.name}</button>}</ApiPresetGroups> : <p className="text-xs text-slate-400">尚无 API 预设，可先在对话 API 区保存。</p>}</div>
     </details>
     {(['baseUrl', 'apiKey', 'model'] as const).map(field => <label key={field} className="block text-xs text-slate-600">{field === 'baseUrl' ? '接口地址' : field === 'apiKey' ? 'API Key' : '音频模型名称'}
-      <input className="w-full mt-1 p-2 border border-slate-200 rounded-lg bg-white" aria-label={field === 'baseUrl' ? '音频接口地址' : field === 'apiKey' ? '音频 API Key' : '音频模型名称'} type={field === 'apiKey' ? 'password' : 'text'} value={config?.[field] || ''} placeholder={field === 'baseUrl' ? 'https://example.com/v1' : field === 'model' ? '支持音频输入的模型 ID' : ''} onChange={e => update({ [field]: e.target.value })} />
+      {field === 'apiKey' ? <ApiSecretInput className="w-full mt-1 p-2 border border-slate-200 rounded-lg bg-white" aria-label="音频 API Key" value={config?.apiKey || ''} onApply={apiKey => update({ apiKey })} /> : <ApiInput className="w-full mt-1 p-2 border border-slate-200 rounded-lg bg-white" aria-label={field === 'baseUrl' ? '音频接口地址' : field === 'apiKey' ? '音频 API Key' : '音频模型名称'} type="text" value={config?.[field] || ''} placeholder={field === 'baseUrl' ? 'https://example.com/v1' : field === 'model' ? '支持音频输入的模型 ID' : ''} onChange={e => update({ [field]: e.target.value })} />}
     </label>)}
     <div className="flex gap-2"><button disabled={loading} className="text-xs px-3 py-2 rounded-lg bg-slate-100" onClick={() => void fetchModels()}>{loading ? '正在拉取…' : '拉取模型'}</button>{models.length > 0 && <button className="text-xs px-3 py-2 rounded-lg border" onClick={() => { setDraft(config?.model || ''); setShowModels(true); }}>选择模型</button>}</div>
     {status && <p role="status" className="text-xs text-slate-500">{status}</p>}

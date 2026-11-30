@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readApiSecret } from '../test/helpers/apiField';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,7 +75,7 @@ describe('character API draft transaction', () => {
     expect(onChange).not.toHaveBeenCalled();
     expect(os.apiConfig.model).toBe('global-model');
     await click('为角色使用独立 API');
-    expect((host.querySelector('input[type="password"]') as HTMLInputElement).value).toBe('global');
+    expect(readApiSecret(host.querySelector('[data-api-secret]')!)).toBe('global');
   });
   it('confirms only the role snapshot and can return to following Settings', async () => {
     await click('为角色使用独立 API'); await click('写作预设'); await click('确定');

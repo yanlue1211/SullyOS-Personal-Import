@@ -1,3 +1,4 @@
+import { readApiSecret } from '../test/helpers/apiField';
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -135,7 +136,7 @@ describe('主动消息 2.0 配置入口', () => {
     const expand = Array.from(host.querySelectorAll('button')).find((item) => item.textContent?.includes('共享密钥'));
     expect(expand).toBeTruthy();
     await act(async () => { expand!.click(); });
-    expect(host.querySelector<HTMLInputElement>('input[placeholder="worker 配了 AMSG_SERVER_TOKEN 才需要填"]')?.value).toBe('deployed-token');
+    expect(readApiSecret(host.querySelector('[data-api-secret][aria-label="worker 配了 AMSG_SERVER_TOKEN 才需要填"]')!)).toBe('deployed-token');
     expect(Array.from(host.querySelectorAll('button')).some((item) => item.textContent === '随机')).toBe(true);
   });
 

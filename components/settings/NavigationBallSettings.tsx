@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { resetNavigationBallPosition, setNavigationBallEnabled, setNavigationBallSlot, useNavigationBallEnabled, useNavigationBallSlots } from '../../utils/navigationBall';
 import { describeNavigationShortcut, type ShortcutCharacter, type ShortcutWorld, type ShortcutResources } from '../../utils/navigationShortcuts';
-import { useSettingsFocus } from '../../utils/settingsNavigation';
+import { FloatingSettingsContext, useSettingsFocus } from '../../utils/settingsNavigation';
 import { useOS } from '../../context/OSContext';
 import { AppID } from '../../types';
 const NavigationSlotPicker = React.lazy(() => import('./NavigationSlotPicker'));
@@ -17,10 +17,11 @@ function SlotPickerWithResources(props: React.ComponentProps<typeof NavigationSl
   return <NavigationSlotPicker {...props} resources={props.resources || resources} />;
 }
 export default function NavigationBallSettings({ characters = [], loadWorlds, resources }: { characters?: readonly ShortcutCharacter[]; loadWorlds?: () => Promise<ShortcutWorld[]>; resources?: ShortcutResources }) {
+  const floating = React.useContext(FloatingSettingsContext);
   const enabled = useNavigationBallEnabled();
   const slots = useNavigationBallSlots();
   const section = useRef<HTMLElement>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!floating);
   const [focusRequest, setFocusRequest] = useState(0);
   const contentId = useId();
   const [editingSlot, setEditingSlot] = useState<number | null>(null);

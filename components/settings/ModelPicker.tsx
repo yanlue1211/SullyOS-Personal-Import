@@ -1,3 +1,4 @@
+import { ApiInput } from './ApiInput';
 import React, { useMemo, useState } from 'react';
 import { MagnifyingGlass } from '@phosphor-icons/react';
 import { buildModelPickerView } from '../../utils/modelPickerView';
@@ -13,7 +14,7 @@ export default function ModelPicker({ availableModels, localModel, setLocalModel
             return (
                 <div className="space-y-3 p-1">
                     <div className="flex gap-2">
-                        <input
+                        <ApiInput
                             type="text"
                             aria-label="手动输入模型名称"
                             autoCapitalize="none"
@@ -34,7 +35,7 @@ export default function ModelPicker({ availableModels, localModel, setLocalModel
                         <div className="relative">
                             <MagnifyingGlass size={16} aria-hidden="true"
                                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                            <input
+                            <ApiInput
                                 type="text"
                                 aria-label="搜索模型"
                                 autoCapitalize="none"

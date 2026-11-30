@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { FloatingSettingsContext } from './settingsNavigation';
 import Settings from '../apps/Settings';
 import type { APIConfig } from '../types';
 
@@ -18,8 +19,9 @@ vi.mock('./avatarModelBackup', () => ({ getAvatarModelBackupInventory: async () 
 let context: any;
 let saved: APIConfig;
 const container = document.createElement('div');
+document.body.append(container);
 const root = createRoot(container);
-function Harness() {
+function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' } = {}) {
     const [apiConfig, setApiConfig] = useState(saved);
     context = {
         apiConfig, updateApiConfig: (patch: Partial<APIConfig>) => {
@@ -31,7 +33,7 @@ function Harness() {
         userProfile: {}, apiPresets: [], availableModels: [], sysOperation: { status: 'idle' },
         addToast: vi.fn(),
     };
-    return createElement(Settings);
+    return entry ? createElement(FloatingSettingsContext.Provider, { value: { entry, close: vi.fn(), open: vi.fn() } }, createElement(Settings)) : createElement(Settings);
 }
 function apiSection() {
     return Array.from(container.querySelectorAll('section')).find(section => section.querySelector('h2')?.textContent === 'API 配置')!;
@@ -60,6 +62,7 @@ describe('识图设置开关', () => {
         expect(visionTab().textContent).toContain('未接入');
         const urlInput = visionSection().querySelector<HTMLInputElement>('input[type="text"]')!;
         await act(async () => {
+            urlInput.focus();
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(urlInput, 'https://draft.test/v1');
             urlInput.dispatchEvent(new Event('input', { bubbles: true }));
         });
@@ -90,3 +93,24 @@ describe('识图设置开关', () => {
         expect(saved.model).toBe('main');
     });
 });
+
+for (const entry of ['api', 'vision', 'audio', 'backup'] as const) {
+    it(`floating ${entry} mounts only the selected existing section and keeps saved credentials`, async () => {
+        saved = { baseUrl: 'https://main.test/v1', apiKey: 'saved-key', model: 'saved-model' } as APIConfig;
+        await act(async () => root.render(createElement(Harness, { entry })));
+        expect(container.textContent).not.toContain('系统设置');
+        expect(container.textContent).not.toContain('悬浮球复位抢救');
+        if (entry === 'api' || entry === 'vision') {
+            const selected = container.querySelector('[role=tab][aria-selected=true]')!;
+            expect(selected.textContent).toContain(entry === 'vision' ? '识图' : '对话');
+            expect(container.textContent).not.toContain('语音转文字 · 通话麦克风');
+        } else if (entry === 'audio') {
+            expect(container.textContent).toContain('语音转文字 · 通话麦克风');
+            expect(container.textContent).not.toContain('新建预设');
+        } else {
+            expect(container.textContent).toContain('导出');
+            expect(container.textContent).not.toContain('新建预设');
+        }
+        expect(saved.apiKey).toBe('saved-key'); expect(saved.model).toBe('saved-model');
+    });
+}

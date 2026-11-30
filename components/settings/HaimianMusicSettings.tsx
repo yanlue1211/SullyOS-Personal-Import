@@ -1,3 +1,4 @@
+import { ApiSecretInput } from './ApiInput';
 import React from 'react';
 import { useHaimianCredentials } from '../song/HaimianCredentials';
 
@@ -13,11 +14,11 @@ export default function HaimianMusicSettings() {
             </div>
             <label className="block text-[11px] text-slate-600">
                 专用 Worker 连接密钥
-                <input type="password" autoComplete="off" spellCheck={false} className={fieldClass + ' mt-1'} value={credentials.token} onChange={event => setCredentials(old => ({ ...old, token: event.target.value }))} />
+                <ApiSecretInput autoComplete="off" className={fieldClass + ' mt-1'} value={credentials.token} onApply={next => setCredentials(old => ({ ...old, token: next }))} />
             </label>
             <label className="block text-[11px] text-slate-600">
                 海绵 Cookie
-                <input type="password" autoComplete="off" spellCheck={false} className={fieldClass + ' mt-1'} value={credentials.cookie} onChange={event => setCredentials(old => ({ ...old, cookie: event.target.value }))} />
+                <ApiSecretInput autoComplete="off" className={fieldClass + ' mt-1'} value={credentials.cookie} onApply={next => setCredentials(old => ({ ...old, cookie: next }))} />
             </label>
             <p className="text-[10px] text-slate-500 leading-relaxed">凭证仅保存到当前浏览器的本地存储，并非加密保管；不会提交到 GitHub 或写入歌曲、聊天记录。仅在个人可信设备上保存。</p>
             <div className="flex gap-2">
