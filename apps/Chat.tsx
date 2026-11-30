@@ -4163,7 +4163,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     const breaksWithPrevious = startsNewMessageGroup(prevMessage, m);
                     const breaksWithNext = !nextMessage || startsNewMessageGroup(m, nextMessage);
                     const renderId = chatTextRenderId(m.id, previewIdentityRef.current);
-                    const suppressEntranceAnimation = renderId < 0 || streamPreviewHandoverIdsRef.current.has(m.id);
+                    // Optimistic user text gets the original whole-row entrance exactly once.
+                    // Keep the class on the same visual key through DB handoff; never restart it on the inner bubble.
+                    const isOptimisticTextRow = renderId < 0;
+                    const suppressEntranceAnimation = isOptimisticTextRow || streamPreviewHandoverIdsRef.current.has(m.id);
                     // 这一轮在云端跑过哪些工具（即时对话才有，worker 挂在最后一条推送上）。
                     // 一条推送拆出的每条气泡都继承了同一份（metadata 是整份往下铺的，见
                     // activeMsgRuntime 的 mcdInheritMeta），所以只在这条推送的最后一条底下画，
@@ -4180,7 +4183,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             id={`chat-msg-${m.id}`}
                             className={[
                                 flashMsgId === m.id ? 'ring-2 ring-yellow-300 bg-yellow-50/40 rounded-2xl mx-2' : '',
-                                animatingIds.has(m.id) && !suppressEntranceAnimation ? 'animate-fade-in' : '',
+                                isOptimisticTextRow || (animatingIds.has(m.id) && !suppressEntranceAnimation) ? 'animate-fade-in' : '',
                                 'transition-all duration-300',
                             ].filter(Boolean).join(' ')}
                             onAnimationEnd={(e) => {
