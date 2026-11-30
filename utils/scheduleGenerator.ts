@@ -1,5 +1,6 @@
 import { LIFE_DIVERSITY_PROMPT } from './chatPromptPreferences';
 import { buildIdolScheduleVariationPrompt } from './scheduleIdolPrompt';
+import { buildScheduleContinuityPrompt, loadRecentSchedulePlans } from './scheduleContinuity';
 import { claimDailySchedule } from '../features/personal/innerVoice/scheduleOnce';
 
 import { CharacterProfile, UserProfile, DailySchedule, ScheduleSlot, Message, Emoji } from '../types';
@@ -290,13 +291,17 @@ async function generateDailyScheduleOnce(
     const visitPrompt=await scheduleHomeVisitPrompt(char);
     const wallTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const isReplanning = forceRegenerate && !!existing;
+    // 只在日程生成请求内读取过去七个角色日历日，不进入私聊缓存或记忆。
+    const continuityPrompt = style === 'mindful' ? '' : buildScheduleContinuityPrompt(
+        char.id, today, await loadRecentSchedulePlans(char.id, today), isReplanning,
+    );
     const planningTask = isReplanning
         ? `用户主动请求按最新聊天重排今天 ${today}（星期${dayOfWeek}）余下的日程；角色所在地现在 ${wallTime}。只生成今天现在起尚未开始的新安排，startTime 不得早于 ${wallTime}；按剩余时间安排1～5个时段。已结束时段程序会保留，不要再编一次。`
         : `为角色生成今天 ${today}（星期${dayOfWeek}）的一份初步日程。每天自动生成一次大致安排，包含角色自己的工作、爱好、休息和生活，不围绕用户打转；初步计划不是已经发生的事实。`;
     const prompt = `${planningTask}安排必须符合人设、当前真实关系和已知事件，可以因真实事件、聊天与意愿改变。${style === 'mindful' ? '角色为意识系，只安排其能力范围内的活动，不捏造实体生活。' : ''}
 【先核对已知事实】生成前参考下面最近聊天、角色记忆和已知事件；角色自己明确说过的今天工作、通告、约定与临时变动优先于职业模板和随机日常。核对事件年月日，区分昨天/今天、已发生/计划中/已取消；不要把旧安排当今天刚发生，也别把猜测写成确定的工作。没有确定安排的时段才根据人设自由发挥，保持角色独立生活。
 只输出 JSON {"slots":[{"startTime":"08:00","activity":"活动","description":"简要计划","emoji":"☀️"}]}，${isReplanning ? '剩余时间1至5个时段' : '约5至7个时段'}。不生成情绪、意识流独白或预先决定每轮心声.
-${style === 'mindful' ? '' : LIFE_DIVERSITY_PROMPT + '\n' + buildIdolScheduleVariationPrompt(char)}
+${style === 'mindful' ? '' : LIFE_DIVERSITY_PROMPT + '\n' + buildIdolScheduleVariationPrompt(char) + '\n' + continuityPrompt}
 ${chatHistoryBlock}` + homePrompt + visitPrompt;
 
     try {

@@ -49,7 +49,7 @@ export const normalizeMiniMaxLanguageBoost = (languageBoost?: string): string | 
 export const VALID_INTERJECTION_TAGS = new Set([
   'chuckle', 'laughs', 'sighs', 'coughs', 'clear-throat', 'groans',
   'breath', 'pant', 'inhale', 'exhale', 'gasps', 'sniffs', 'snorts',
-  'lip-smacking', 'humming', 'hissing', 'emm',
+  'lip-smacking', 'humming', 'hissing', 'emm', 'burps', 'sneezes',
 ]);
 
 // MiniMax voice_setting.emotion 合法取值（整条一个值）。其余/未知一律丢弃不传。
@@ -74,7 +74,7 @@ export const VOICE_ACTING_GUIDE = `### MiniMax 语音演出指南
 有标点时，停顿标记放在标点后。停顿标记可紧接合法 Sound Tag，标记自身会产生停顿，不要再为了停顿补省略号或逗号。只在有实际声音或台词的两个部分之间使用；不要放在整段开头、结尾或连续堆叠。平常一句完整的话可能完全不需要手动停顿。
 
 **3. Sound Tag（声音动作）克制使用。**
-可用标签：(laughs)、(chuckle)、(breath)、(inhale)、(exhale)、(gasps)、(sighs)、(sniffs)、(snorts)、(coughs)、(clear-throat)、(groans)、(lip-smacking)、(humming)、(emm)、(pant)、(hissing)。
+可用标签：(laughs)、(chuckle)、(breath)、(inhale)、(exhale)、(gasps)、(sighs)、(sniffs)、(snorts)、(coughs)、(clear-throat)、(groans)、(lip-smacking)、(humming)、(emm)、(pant)、(hissing)、(burps)、(sneezes)。
 只用英文半角圆括号和以上标签。较长、有情绪起伏的语音平均 2～4 句可自然出现一次，但这不是配额；平淡、简短的对话可以完全没有。不要连续堆叠，不要重复同一动作来制造情绪。非句首的动作前应有自然标点或明确停顿标记作为边界，不额外补无意义的标点。(exhale) 前不要为呼气特地添加省略号；普通吸气、呼气和轻笑不需要一律额外停顿。
 
 **4. 尤其不要习惯性叹气。**

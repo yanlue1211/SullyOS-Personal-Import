@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripEmotionTags, cleanTextForTts, parseVoiceOutput, insertSpeechBreaks, cleanVoiceMarkupForDisplay } from './minimaxTts';
+import { stripEmotionTags, cleanTextForTts, parseVoiceOutput, insertSpeechBreaks, cleanVoiceMarkupForDisplay, buildMiniMaxTtsPayload } from './minimaxTts';
 
 describe('stripEmotionTags', () => {
   it('removes [emotion] / 【emotion】 tags anywhere, leaves prose', () => {
@@ -155,5 +155,24 @@ describe('classic automatic and explicit pauses together', () => {
   it('does not double insert around line breaks and preserves manual pauses without punctuation', () => {
     expect(insertSpeechBreaks('第一句。\n<#0.7#>\n第二句。')).toBe('第一句。\n<#0.7#>\n第二句。<#0.22#>');
     expect(insertSpeechBreaks('我<#0.3#>知道了。')).toBe('我<#0.3#>知道了。<#0.22#>');
+  });
+});
+
+describe('MiniMax official Sound Tag compatibility', () => {
+  it('preserves burps and sneezes through parsing and both payload versions but hides them from subtitles', () => {
+    const raw = '等一下。<#0.4#>(sneezes)<#0.5#>不好意思，(burps)我继续。';
+    expect(cleanTextForTts(raw)).toBe(raw);
+    const parsed = parseVoiceOutput('<语音>' + raw + '</语音>');
+    expect(parsed.speech).toBe(raw);
+    for (const vp of [undefined, { voiceId: 'test', minimaxParamVersion: 'natural-v2' } as const]) {
+      const prepared = buildMiniMaxTtsPayload(parsed.speech, vp).text;
+      expect(prepared).toContain('(sneezes)<#0.5#>');
+      expect(prepared).toContain('(burps)');
+    }
+    expect(cleanVoiceMarkupForDisplay(raw)).toBe('等一下。不好意思，我继续。');
+  });
+  it('still removes unsupported sound tags from TTS without changing ordinary display parentheses', () => {
+    expect(cleanTextForTts('你好(whistles)(applause)(crying)再见')).toBe('你好再见');
+    expect(cleanVoiceMarkupForDisplay('备注(2026)')).toBe('备注(2026)');
   });
 });
