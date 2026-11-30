@@ -9,7 +9,8 @@ function Preview() {
   return <main className="relative h-full max-w-md mx-auto bg-slate-50 p-4">
     <h1>原页面</h1><textarea aria-label="原页面草稿" value={draft} onChange={e => setDraft(e.target.value)} />
     <p>当前模型：{os.apiConfig.model}</p>
-    <button onClick={() => {
+    <button disabled={!os.isDataLoaded} onClick={() => {
+      os.unlock();
       os.updateApiConfig({ baseUrl: 'https://default.example/v1', apiKey: 'demo-only', model: 'default-model' });
       os.apiPresets.filter(p => p.name === '悬浮测试预设').forEach(p => os.removeApiPreset(p.id));
       os.addApiPreset('悬浮测试预设', { baseUrl: 'https://alternate.example/v1', apiKey: 'demo-only', model: 'alternate-model' }, '测试');
