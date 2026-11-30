@@ -36,7 +36,7 @@ export function ApiTextarea({ value, onChange, ...props }: React.ComponentPropsW
   }} />;
 }
 
-type SecretProps = Pick<React.ComponentProps<'input'>, 'className' | 'style' | 'placeholder' | 'aria-label' | 'disabled' | 'name'> & {
+type SecretProps = Pick<React.ComponentProps<'input'>, 'className' | 'style' | 'placeholder' | 'aria-label' | 'disabled' | 'name' | 'autoComplete'> & {
   value: string;
   revealed?: boolean;
   onApply: (value: string) => void;
