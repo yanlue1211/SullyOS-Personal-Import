@@ -1,6 +1,8 @@
 import {createPortal} from 'react-dom';
 
 import React from 'react';
+import { FloatingSettingsContext } from '../../utils/settingsNavigation';
+import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 
 interface ModalProps {
     portal?: boolean;
@@ -12,6 +14,8 @@ interface ModalProps {
 }
 
 const Modal: React.FC<ModalProps> = ({ isOpen, title, onClose, children, footer,portal=false }) => {
+    const floating = React.useContext(FloatingSettingsContext);
+    useLocalBackHandler(() => { onClose(); return true; }, 40, isOpen && !!floating);
     if (!isOpen) return null;
 
     const content=(
@@ -30,7 +34,7 @@ const Modal: React.FC<ModalProps> = ({ isOpen, title, onClose, children, footer,
                     </div>
                 ) : (
                     <div className="px-6 pb-6 shrink-0">
-                        <button 
+                        <button
                             onClick={onClose}
                             className="w-full py-3 bg-slate-100 text-slate-500 font-bold rounded-2xl active:scale-95 transition-transform"
                         >

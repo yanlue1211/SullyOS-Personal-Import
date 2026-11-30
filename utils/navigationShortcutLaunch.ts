@@ -1,7 +1,7 @@
 import { AppID } from '../types';
 import { characterLaunch } from './characterLaunch';
 import { roomLaunch } from './roomLaunch';
-import { hasShortcutChildren, type NavigationShortcut, type ShortcutCharacter } from './navigationShortcuts';
+import { hasShortcutChildren, isSettingsShortcut, type SettingsShortcutId, type NavigationShortcut, type ShortcutCharacter } from './navigationShortcuts';
 import { appShortcutLaunch } from './appShortcutLaunch';
 
 export function launchNavigationShortcut(shortcut: NavigationShortcut, actions: {
@@ -9,7 +9,11 @@ export function launchNavigationShortcut(shortcut: NavigationShortcut, actions: 
   openApp: (id: AppID) => void;
   setActiveCharacterId: (id: string) => void;
   onMissingTarget: () => void;
+  openSettingsPanel?: (id: SettingsShortcutId) => void;
 }) {
+  if (shortcut.appId === AppID.Settings && isSettingsShortcut(shortcut.entryId) && actions.openSettingsPanel) {
+    actions.openSettingsPanel(shortcut.entryId); return;
+  }
   if (shortcut.characterId && !actions.characters.some(character => character.id === shortcut.characterId)) {
     actions.onMissingTarget(); return;
   }

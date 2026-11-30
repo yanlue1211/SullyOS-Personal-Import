@@ -6,7 +6,8 @@ import { apiPresetDisplayGroup, matchesApiPreset } from '../../utils/apiPresetDi
 
 const groupOf = apiPresetDisplayGroup;
 
-export default function ApiPresetPicker({ presets, activePresetId, children, label = '当前预设', emptyLabel = '自定义配置 · 选择预设', helpText = '点选立即切换；铅笔编辑；长按或双击 × 删除。' }: {
+export default function ApiPresetPicker({ presets, activePresetId, children, label = '当前预设', emptyLabel = '自定义配置 · 选择预设', helpText = '点选立即切换；铅笔编辑；长按或双击 × 删除。', onDismiss }: {
+  onDismiss?: () => void;
   presets: ApiPreset[];
   activePresetId?: string | null;
   label?: string;
@@ -14,7 +15,7 @@ export default function ApiPresetPicker({ presets, activePresetId, children, lab
   helpText?: string;
   children: (preset: ApiPreset, close: () => void) => React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!onDismiss);
   // Mount the input only after a search request so credential autofill cannot filter the initial list.
   const [query, setQuery] = useState<string | null>(null);
   const [group, setGroup] = useState('');
@@ -34,7 +35,7 @@ export default function ApiPresetPicker({ presets, activePresetId, children, lab
     const term = (query ?? '').trim().toLocaleLowerCase();
     return sorted.filter(p => (!group || groupOf(p) === group) && matchesApiPreset(p, term));
   }, [open, sorted, group, query]);
-  const close = () => setOpen(false);
+  const close = () => { setOpen(false); onDismiss?.(); };
   const back = () => {
     if (document.activeElement === search.current) { search.current?.blur(); dialog.current?.focus(); }
     else close();
@@ -49,12 +50,12 @@ export default function ApiPresetPicker({ presets, activePresetId, children, lab
     return () => { element.close(); trigger.current?.focus({ preventScroll: true }); };
   }, [open]);
   return <>
-    <button ref={trigger} type="button" className="api-preset-trigger" aria-haspopup="dialog" aria-expanded={open}
+    {!onDismiss && <button ref={trigger} type="button" className="api-preset-trigger" aria-haspopup="dialog" aria-expanded={open}
       onClick={() => { setQuery(null); setGroup(active ? groupOf(active) : ''); setOpen(true); }}>
       <span className="api-preset-trigger-label">{label}</span>
       <span className="api-preset-trigger-value">{active ? `${groupOf(active)} · ${active.name}` : emptyLabel}</span>
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="none"><path d="m5 8 5 5 5-5" stroke="currentColor" strokeWidth="1.5" /></svg>
-    </button>
+    </button>}
     {open && <dialog ref={dialog} tabIndex={-1} autoFocus className="api-preset-dialog api-preset-library" aria-labelledby="api-preset-title"
       onKeyDownCapture={event => { if (event.key === 'Escape' && !(event.target as HTMLElement).closest('[data-settings-select-open]')) { event.preventDefault(); event.stopPropagation(); back(); } }}
       onCancel={event => { event.preventDefault(); back(); }} onClick={event => { if (event.target === event.currentTarget) close(); }}>

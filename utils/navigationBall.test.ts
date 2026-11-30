@@ -9,6 +9,7 @@ import { NAVIGATION_SLOT_APPS, resetNavigationBallPosition, setNavigationBallEna
 import { AppID } from '../types';
 import { requestSettingsFocus, useSettingsFocus } from './settingsNavigation';
 const state = vi.hoisted(() => ({ isLocked: false, handleBack: vi.fn(), closeApp: vi.fn(), openApp: vi.fn() }));
+vi.mock('../components/settings/FloatingSettingsPanel', () => ({ default: ({ entry, close }: any) => React.createElement('section', { 'data-floating-entry': entry }, React.createElement('button', { onClick: close }, '关闭悬浮设置')) }));
 vi.mock('../context/OSContext', () => ({ useOS: () => state }));
 vi.mock('./iosStandalone', () => ({ isIOSStandaloneWebApp: () => false, readSafeAreaInsets: () => ({ top: 20, bottom: 24 }) }));
 let root: Root, host: HTMLDivElement;
@@ -89,10 +90,14 @@ it('opens API directly, migrates and persists four slots including Settings and 
   await action('打开Message'); expect(state.openApp).toHaveBeenLastCalledWith(AppID.Chat);
   await click(host.querySelector('.navigation-ball-toggle')!);
   await click([...host.querySelectorAll('.navigation-ball-panel button')].find(button => button.textContent === 'API 配置')!);
-  expect(state.openApp).toHaveBeenLastCalledWith(AppID.Settings); expect(apiFocus).toHaveBeenCalledOnce();
+  expect(host.querySelector('[data-floating-entry=api]')).not.toBeNull(); expect(apiFocus).not.toHaveBeenCalled();
+  expect(state.openApp).toHaveBeenLastCalledWith(AppID.Chat);
+  await click([...host.querySelectorAll('button')].find(b => b.textContent === '关闭悬浮设置')!);
   await action('打开设置');
-  expect(state.openApp).toHaveBeenLastCalledWith(AppID.Settings); expect(apiFocus).toHaveBeenCalledOnce();
-  await act(async () => setNavigationBallSlot(2, null)); await action('设置 App 槽位 3'); expect(navigationFocus).toHaveBeenCalledOnce();
+  expect(state.openApp).toHaveBeenLastCalledWith(AppID.Settings); expect(apiFocus).not.toHaveBeenCalled();
+  await act(async () => setNavigationBallSlot(2, null)); await action('设置 App 槽位 3'); expect(navigationFocus).not.toHaveBeenCalled();
+  expect(host.querySelector('[data-floating-entry=navigation]')).not.toBeNull();
+  await click([...host.querySelectorAll('button')].find(b => b.textContent === '关闭悬浮设置')!);
   expect(NAVIGATION_SLOT_APPS.some(app => app.id === AppID.CharCreatorDev || app.id === AppID.ThemeMaker || app.id === AppID.WorldHome)).toBe(false);
   localStorage.setItem('sully_navigation_ball_slots_v1', JSON.stringify([AppID.Room, 'invalid', AppID.CharCreatorDev]));
   await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: 'sully_navigation_ball_slots_v1' })));

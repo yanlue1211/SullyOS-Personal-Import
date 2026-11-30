@@ -43,3 +43,11 @@
 主屏幕模式的根页面使用 `--app-visible-height` 裁住安全区溢出；body 的 `--app-height` 仍保留 home 安全区绘制空间，外层不允许回弹。`--app-visible-height` 来自已有的高度脏值保护，不能直接用动画期异常的 visualViewport 高度裁页面。见 `docs/ios-status-bar-edge.md`。
 
 回归：`utils/chatInputInteraction.test.ts`、`utils/useChatViewportAnchor.test.ts`、`utils/iosStandalone.keyboard.test.ts`。模拟视口和 DOM 交互不等同于 iPhone 主屏幕模式实机验收。
+
+## 个人版正式同步：原地设置面板
+
+悬浮球的「API 配置」和「自定义」在原页面上方打开作者原生悬浮面板，关闭不会切换 App 或清除聊天草稿。设置槽位可选择 API 配置、快捷切换聊天预设、识图、语音与写歌、扩展连接、真实定位、备份、外观急救及主动消息 2.0。选择整页「设置」仍进入原设置首页。
+
+面板复用个人已有设置及保存逻辑；预设快捷切换使用 configFromPreset，并同步后台凭据，角色和各 App 的独立配置继续优先。局部返回层级在原 App 之上，先关子弹窗，再关悬浮层；不重挂载原 App。密钥以按钮显示，点开编辑后显式「应用」才进入原配置草稿，取消不修改。普通 API 文本拒绝非焦点自动填入及浏览器 autofill 标记。
+
+回归：apiInput、navigationBall、navigationSlotPicker、visionSettings 与 scripts/test-floating-settings.mjs（320/390px，原页面草稿、密钥取消、快速预设切换）。浏览器模拟不等于手机实机验收。
