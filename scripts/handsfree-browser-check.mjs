@@ -7,8 +7,12 @@ try{
  for(const width of [320,390]){
   const page=await browser.newPage({viewport:{width,height:844}});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.goto('http://127.0.0.1:4183/test/fixtures/handsfree-browser.html');
+  await page.evaluate(()=>window.__hfQA.level(0));
+  await page.waitForFunction(()=>window.__hfQA.audioTime()>=.25);
+  console.log('Hands-free source ready',width);
   await page.getByRole('button',{name:'开启免手持'}).click();
   await page.getByRole('status').filter({hasText:'等你开口'}).waitFor();
+  if(await page.evaluate(()=>window.__hfQA.sent)!==0)throw Error('Synthetic microphone emitted a startup transient: '+JSON.stringify(await page.evaluate(()=>({times:window.__hfQA.sendTimes,meter:window.__hfQA.meter}))));
   await page.evaluate(()=>window.__hfQA.level(.08));
   await page.getByRole('status').filter({hasText:'听到你在说话'}).waitFor();await page.waitForTimeout(600);
   await page.evaluate(()=>window.__hfQA.interrupt());await page.waitForFunction(()=>window.__hfQA.analysisState()==='running');
@@ -22,7 +26,8 @@ try{
   const pause=await page.evaluate(()=>window.__hfQA.resumeAudioAt-window.__hfQA.pauseAudioStart);
   if(Math.abs(pause-2.6)>.001)throw Error('Test source pause duration changed: '+pause);
   await page.getByRole('status').filter({hasText:'听到你在说话'}).waitFor();
-  if(await page.evaluate(()=>window.__hfQA.sent)!==0)throw Error('Mid-sentence pause sent too early');
+  if(await page.evaluate(()=>window.__hfQA.sent)!==0)throw Error('Mid-sentence pause sent too early: '+JSON.stringify(await page.evaluate(()=>({times:window.__hfQA.sendTimes,start:window.__hfQA.pauseAudioStart,resume:window.__hfQA.resumeAudioAt,meter:window.__hfQA.meter}))));
+  console.log('Audio-clock mid-sentence pause preserved',width);
   await page.waitForTimeout(500);await page.evaluate(()=>window.__hfQA.level(0));
   await page.waitForFunction(()=>window.__hfQA.sent===1);
   await page.getByRole('status').filter({hasText:'等你开口'}).waitFor();
@@ -44,6 +49,6 @@ try{
   await page.waitForTimeout(500);
   await page.evaluate(()=>{clearInterval(window.__hfQA.lowSpeechTimer);return window.__hfQA.level(0);});
   await page.waitForFunction(()=>window.__hfQA.sent===3);
-  await page.getByRole('button',{name:'关闭免手持'}).click();await page.close();
+  await page.getByRole('button',{name:'关闭免手持'}).click();console.log('PASS: hands-free real audio, pause restart, interruption/manual finish, soft speech',width);await page.close();
  }
 }finally{await browser.close();}
