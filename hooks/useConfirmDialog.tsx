@@ -14,7 +14,7 @@ export interface ConfirmRequestOptions {
  * 基于 Promise 的应用内二次确认 Hook。
  * 页面级组件可直接默认渲染（便于限定在家园小手机作用域及常规单测宿主节点内）；
  */
-export function useConfirmDialog(): {
+export function useConfirmDialog(options?: { portal?: boolean; zIndex?: number }): {
     requestConfirm: (req: ConfirmRequestOptions) => Promise<boolean>;
     confirmDialog: React.ReactNode;
 } {
@@ -58,6 +58,8 @@ export function useConfirmDialog(): {
             cancelText={pending?.cancelText ?? '取消'}
             variant={pending?.variant ?? 'danger'}
             confirmDelaySeconds={pending?.confirmDelaySeconds}
+            portal={options?.portal}
+            zIndex={options?.zIndex}
             onConfirm={() => settle(true)}
             onCancel={() => settle(false)}
         />

@@ -107,6 +107,9 @@ describe('VRNovelReader · 书内批注编辑与删除交互', () => {
 
         const cancelConfirm = Array.from(document.body.querySelectorAll('button')).find(b => b.textContent?.trim() === '取消');
         expect(cancelConfirm).toBeTruthy();
+        const confirmation = cancelConfirm!.closest('[role=dialog]') as HTMLElement;
+        expect(confirmation.parentElement).toBe(document.body);
+        expect(confirmation.style.zIndex).toBe('400');
         await act(async () => {
             cancelConfirm!.click();
         });
