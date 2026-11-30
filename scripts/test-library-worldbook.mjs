@@ -27,6 +27,20 @@ try { for(const width of [320,390]) {
  await page.getByRole('button',{name:'保存分组',exact:true}).click();
  await page.waitForFunction(async()=>(await window.qaBooks.DB.getAllWorldbooks())[0].group==='测试外层');
  await page.screenshot({path:`${out}/worldbooks-${width}.png`});
+ await page.evaluate(async()=>{const {DB}=window.qaBooks;await DB.saveWorldbook({id:'global-ui',title:'全局测试条目',content:'全局内容',category:'全局测试本',constant:true,scope:'global',globalEnabled:false});});
+ await page.reload();
+ const globalTab=page.getByRole('tab',{name:/全局世界书/}),personalTab=page.getByRole('tab',{name:/个人世界书/});
+ for(const tab of [globalTab,personalTab]){
+   await tab.waitFor({state:'visible'});
+   assert(await tab.evaluate(el=>{const r=el.getBoundingClientRect();const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!hit&&el.contains(hit)&&getComputedStyle(el.closest('[data-worldbook-scope]')||el.parentElement.parentElement).zIndex==='10';}));
+ }
+ await globalTab.click();await page.getByRole('heading',{name:'全局测试本',exact:true}).click();
+ const globalEntry=page.getByRole('switch',{name:'启用全局词条 全局测试条目',exact:true});
+ assert.equal(await globalEntry.getAttribute('aria-checked'),'false');
+ await globalEntry.click();await page.waitForFunction(async()=>(await window.qaBooks.DB.getAllWorldbooks()).find(b=>b.id==='global-ui').globalEnabled===true);
+ await globalEntry.click();await page.waitForFunction(async()=>(await window.qaBooks.DB.getAllWorldbooks()).find(b=>b.id==='global-ui').globalEnabled===false);
+ await page.screenshot({path:`${out}/global-worldbooks-${width}.png`});
+ await personalTab.click();await page.getByRole('heading',{name:'测试世界书',exact:true}).waitFor();
  await page.evaluate(async()=>{const {DB,buildNovel,buildAnnotation}=window.qaBooks;const novel=buildNovel('测试阅读','第一段文字。\n\n第二段文字。');window.qaBooks.novel=novel;await DB.saveVRNovel(novel);await DB.saveVRAnnotation({...buildAnnotation({novelId:novel.id,segIdx:0,authorId:'qa-reader',authorName:'测试角色',content:'原始批注'}),id:'qa-annotation'});});
  await page.getByRole('button',{name:'reader',exact:true}).click();
  await page.getByRole('button',{name:'管理 测试角色 的批注',exact:true}).click();

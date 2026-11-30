@@ -486,6 +486,8 @@ const WorldbookApp: React.FC = () => {
         }
     };
 
+    const isPackageEnabled = (pkg: WorldbookPackage<Worldbook>) => !pkg.bookDisabled && (scope !== 'global' || pkg.books.some(book => book.globalEnabled));
+
     const handleToggleOuterGroup = async (
         event: React.MouseEvent,
         packages: WorldbookPackage<Worldbook>[],
@@ -498,7 +500,7 @@ const WorldbookApp: React.FC = () => {
         const nextBookDisabled = currentlyAnyEnabled;
         setTogglingBusy(true);
         try {
-            await updateWorldbooks(ids, { bookDisabled: nextBookDisabled });
+            await updateWorldbooks(ids, { bookDisabled: nextBookDisabled, ...(scope === 'global' && !nextBookDisabled && !packages.some(pkg => pkg.books.some(book => book.globalEnabled)) ? { globalEnabled: true } : {}) });
             trackEvent('切换世界书启用状态', { 范围: '分组', 状态: nextBookDisabled ? '关' : '开' });
         } catch (error: any) {
             addToast(error?.message || '切换分组状态失败', 'error');
@@ -512,10 +514,10 @@ const WorldbookApp: React.FC = () => {
         if (togglingBusy) return;
         const ids = pkg.books.map(book => book.id);
         if (ids.length === 0) return;
-        const nextBookDisabled = !pkg.bookDisabled;
+        const nextBookDisabled = isPackageEnabled(pkg);
         setTogglingBusy(true);
         try {
-            await updateWorldbooks(ids, { bookDisabled: nextBookDisabled });
+            await updateWorldbooks(ids, { bookDisabled: nextBookDisabled, ...(scope === 'global' && !nextBookDisabled && !pkg.books.some(book => book.globalEnabled) ? { globalEnabled: true } : {}) });
             trackEvent('切换世界书启用状态', { 范围: '整本', 状态: nextBookDisabled ? '关' : '开' });
         } catch (error: any) {
             addToast(error?.message || '切换世界书状态失败', 'error');
@@ -527,10 +529,10 @@ const WorldbookApp: React.FC = () => {
     const handleToggleEntry = async (event: React.MouseEvent, book: Worldbook) => {
         event.stopPropagation();
         if (togglingBusy) return;
-        const nextDisable = !book.disable;
+        const nextDisable = scope === 'global' ? !!book.globalEnabled && !book.disable : !book.disable;
         setTogglingBusy(true);
         try {
-            await updateWorldbook(book.id, { disable: nextDisable });
+            await updateWorldbook(book.id, scope === 'global' ? (nextDisable ? { globalEnabled: false } : { globalEnabled: true, disable: false }) : { disable: nextDisable });
             trackEvent('切换世界书启用状态', { 范围: '单条', 状态: nextDisable ? '关' : '开' });
         } catch (error: any) {
             addToast(error?.message || '切换词条状态失败', 'error');
@@ -578,6 +580,7 @@ const WorldbookApp: React.FC = () => {
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-slate-400 group-hover:text-indigo-500"><path fillRule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clipRule="evenodd" /></svg>
                     </div>
                     <h3 className={`min-w-0 flex-1 break-words text-xs font-bold tracking-wider transition-colors ${bookDisabled ? 'text-slate-400' : 'text-slate-700 group-hover:text-indigo-600'}`}>{category}</h3>
+                    {scope === 'global' && !bookDisabled && !isPackageEnabled(pkg) && <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-500 shrink-0">全局未开启</span>}
                     {bookDisabled && (
                         <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-500 font-bold shrink-0">已停用</span>
                     )}
@@ -593,7 +596,7 @@ const WorldbookApp: React.FC = () => {
                     {!isSelecting && (
                         <SwitchButton
                             size="sm"
-                            checked={!bookDisabled}
+                            checked={isPackageEnabled(pkg)}
                             disabled={togglingBusy}
                             label={`启用世界书 ${category}`}
                             onClick={(event) => void handleTogglePackage(event, pkg)}
@@ -634,6 +637,11 @@ const WorldbookApp: React.FC = () => {
                 <div className={`space-y-2.5 pl-1 transition-all duration-300 ${isExpanded ? 'opacity-100 mt-2.5' : 'max-h-0 opacity-0 overflow-hidden'}`}>
                     {pagedBooks.map(book => (
                         <div key={book.id} className={`backdrop-blur-md rounded-2xl border shadow-sm transition-all group relative overflow-hidden ${book.disable || bookDisabled ? 'bg-slate-50/70 border-slate-200/60' : 'bg-white/85 border-slate-100 hover:shadow-md'}`}>
+                            {!isSelecting && (
+                                <div className="flex flex-wrap items-center justify-end gap-2 px-4 pt-3">
+                                    <button type="button" onClick={()=>void applyScopeUpdates([book.id],{scope:scope==='global'?'personal':'global',globalEnabled:false})} className="rounded-lg border border-emerald-100 px-3 py-1.5 text-[11px] text-emerald-700">移至{scope==='global'?'个人':'全局'}</button>
+                                </div>
+                            )}
                             <div
                                 onClick={() => isSelecting ? toggleBookSelection(book.id) : togglePreview(book.id)}
                                 className="p-3.5 cursor-pointer flex justify-between items-start gap-2"
@@ -653,7 +661,7 @@ const WorldbookApp: React.FC = () => {
                                     </div>
                                     <div className="flex flex-wrap gap-1.5 mt-2 pl-3.5">
                                         <span className={`text-[9px] px-2 py-0.5 rounded-full font-bold ${book.disable ? 'bg-slate-200 text-slate-500' : bookDisabled ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-500'}`}>
-                                            {book.disable ? '词条停用' : bookDisabled ? '整本已停用' : (book.constant ?? !(book.key && book.key.length > 0)) ? '常驻' : '关键词'}
+                                            {book.disable ? '词条停用' : bookDisabled ? '整本已停用' : scope === 'global' && !book.globalEnabled ? '全局未开启' : (book.constant ?? !(book.key && book.key.length > 0)) ? '常驻' : '关键词'}
                                         </span>
                                         <span className="text-[9px] px-2 py-0.5 rounded-full bg-slate-100/80 text-slate-400">
                                             {WORLDBOOK_POSITION_LABELS[book.position ?? 1]}
@@ -689,19 +697,16 @@ const WorldbookApp: React.FC = () => {
                                         </button>
                                         <SwitchButton
                                             size="sm"
-                                            checked={!book.disable}
+                                            checked={!book.disable && (scope !== 'global' || !!book.globalEnabled)}
                                             disabled={togglingBusy}
-                                            label={`启用词条 ${book.title}`}
+                                            label={scope === 'global' ? `启用全局词条 ${book.title}` : `启用词条 ${book.title}`}
                                             onClick={(e) => void handleToggleEntry(e, book)}
                                         />
                                     </div>
                                 )}
                             </div>
 
-{!isSelecting && (                                        <div className="flex items-center gap-1 px-2 py-1">
-                                        {scope==='global' && <button type="button" aria-label={`${book.globalEnabled?'关闭':'开启'}全局世界书 ${book.title}`} onClick={()=>void applyScopeUpdates([book.id],{globalEnabled:!book.globalEnabled})} className="rounded-lg px-2 py-1 text-xs text-emerald-700">{book.globalEnabled?'全局已开启':'开启全局'}</button>}
-                                        <button type="button" onClick={()=>void applyScopeUpdates([book.id],{scope:scope==='global'?'personal':'global',globalEnabled:false})} className="rounded-lg px-2 py-1 text-xs text-emerald-700">移至{scope==='global'?'个人':'全局'}</button>
-                                    </div>)}
+
                             {previewBookId === book.id && (
                                 <div className="px-4 pb-4 pt-0 animate-fade-in">
                                     <div className="h-px w-full bg-gradient-to-r from-transparent via-slate-200 to-transparent mb-3" />
@@ -1084,9 +1089,9 @@ const WorldbookApp: React.FC = () => {
                 </div>
             </div>
 
-                        <div className="mx-4 mt-3 rounded-2xl bg-white p-3 border border-emerald-100">
+            <div className="relative z-10 shrink-0 px-5 py-3 bg-white/80 border-b border-emerald-100">
                 <div className="flex gap-2" role="tablist" aria-label="世界书范围">{(['global','personal'] as const).map(value => <button key={value} role="tab" aria-selected={scope===value} onClick={()=>{setScope(value);leaveSelectionMode();setExpandedCategory(null);}} className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold ${scope===value?'bg-emerald-100 text-emerald-800':'bg-slate-50 text-slate-500'}`}>{value==='global'?'全局世界书':'个人世界书'} <span className="text-xs opacity-60">{allWorldbooks.filter(book=>worldbookScope(book)===value).length}</span></button>)}</div>
-                <p className="text-[11px] leading-relaxed text-slate-500 mt-2">{scope==='global'?'开启后供未单独排除的角色使用；整本与词条开关独立，导入不自动开启全局。':'仅供已挂载的角色使用，保留原有挂载。'}</p>
+                <p className="text-[11px] leading-relaxed text-slate-500 mt-2">{scope==='global'?'词条开关控制全局继承；整本和分组可统一暂停并恢复，导入不自动开启全局。':'仅供已挂载的角色使用，保留原有挂载。'}</p>
             </div>
 {isSelecting && (
                 <div className="relative z-10 shrink-0 bg-white/90 backdrop-blur-xl border-b border-indigo-100 px-5 py-2.5 flex flex-wrap items-center gap-3 shadow-sm">
@@ -1102,7 +1107,7 @@ const WorldbookApp: React.FC = () => {
                     </button>
                     <span className="text-[11px] text-slate-400">已选 {selectedBookIds.size} / {worldbooks.length}</span>
                     <button type="button" disabled={!selectedBookIds.size} onClick={async()=>{if(await applyScopeUpdates([...selectedBookIds],{scope:scope==='global'?'personal':'global',globalEnabled:false}))leaveSelectionMode();}} className="px-2 py-1 text-xs text-emerald-700 disabled:opacity-40">移至{scope==='global'?'个人':'全局'}</button>
-                    {scope==='global' && <button type="button" disabled={!selectedBookIds.size} onClick={async()=>{if(await applyScopeUpdates([...selectedBookIds],{globalEnabled:true}))leaveSelectionMode();}} className="px-2 py-1 text-xs text-emerald-700 disabled:opacity-40">开启全局</button>}
+                    {scope==='global' && <div className="flex items-center gap-1 text-[11px] text-slate-500">所选全局<SwitchButton size="sm" label="所选词条全局开关" disabled={!selectedBookIds.size || togglingBusy} checked={worldbooks.some(book=>selectedBookIds.has(book.id) && book.globalEnabled)} onClick={async()=>{const anyEnabled=worldbooks.some(book=>selectedBookIds.has(book.id) && book.globalEnabled);if(await applyScopeUpdates([...selectedBookIds],{globalEnabled:!anyEnabled}))leaveSelectionMode();}} /></div>}
 
                     <button
                         type="button"
@@ -1125,7 +1130,7 @@ const WorldbookApp: React.FC = () => {
                         世界书是一组按条件提供给 AI 的补充设定，可用于世界观、人物关系、地点和规则等内容。它不会自己发消息，也不等同于角色记忆。
                     </p>
                     <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-                        可点击顶部「分组」将多本世界书归入同一组一键全开或全关，也可在组内单独开关某一本。创建或导入后需在角色编辑页“扩展设定”中挂载才对该角色生效。
+                        可点击顶部「分组」将多本世界书归入同一组一键全开或全关，也可在组内单独开关某一本。个人世界书需在角色编辑页“扩展设定”中挂载；全局世界书开启后自动继承，可在角色设置中单独排除。
                     </p>
                     <p className="mt-2 rounded-xl bg-indigo-50 px-3 py-2 text-[10px] leading-relaxed text-indigo-700">
                         注意：“启用随机概率”未点亮 = 不使用随机抽取，条件满足时按 100% 通过；并不是“未激活”。
@@ -1149,6 +1154,8 @@ const WorldbookApp: React.FC = () => {
                     <div className="space-y-4">
                         {catalog.groups.map(section => {
                             const isGroupCollapsed = collapsedOuterGroups.has(section.key);
+                            const enabledPackageCount = section.packages.filter(isPackageEnabled).length;
+                            const anyEnabled = enabledPackageCount > 0;
                             return (
                                 <section
                                     key={section.key}
@@ -1166,7 +1173,7 @@ const WorldbookApp: React.FC = () => {
                                             <div className="flex items-center gap-2 flex-wrap">
                                                 <h2 className="text-sm font-bold text-slate-800 break-words">{section.name}</h2>
                                                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-semibold">
-                                                    {section.enabledPackageCount}/{section.packages.length} 本启用
+                                                    {enabledPackageCount}/{section.packages.length} 本启用
                                                 </span>
                                             </div>
                                         </div>
@@ -1188,10 +1195,10 @@ const WorldbookApp: React.FC = () => {
                                                     解散
                                                 </button>
                                                 <SwitchButton
-                                                    checked={section.anyEnabled}
+                                                    checked={anyEnabled}
                                                     disabled={togglingBusy}
                                                     label={`启用分组 ${section.name}`}
-                                                    onClick={(e) => void handleToggleOuterGroup(e, section.packages, section.anyEnabled)}
+                                                    onClick={(e) => void handleToggleOuterGroup(e, section.packages, anyEnabled)}
                                                 />
                                             </div>
                                         )}
