@@ -186,5 +186,8 @@ describe('built-in MiniMax guide tag semantics', () => {
     expect(VOICE_ACTING_GUIDE).toContain('日常闲聊、已有明确答案时不要插入');
     expect(VOICE_ACTING_GUIDE).toContain('不强制再停顿');
     expect(VOICE_ACTING_GUIDE).toContain('不是必须填写的字段');
+    expect(VOICE_ACTING_GUIDE).toContain('禁止在 (exhale) 前使用省略号');
+    expect(VOICE_ACTING_GUIDE).not.toContain('不要用省略号');
+    expect(VOICE_ACTING_GUIDE).not.toContain('错误示例');
   });
 });
