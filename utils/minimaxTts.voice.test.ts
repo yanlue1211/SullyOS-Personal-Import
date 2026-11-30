@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stripEmotionTags, cleanTextForTts, parseVoiceOutput, insertSpeechBreaks, cleanVoiceMarkupForDisplay, buildMiniMaxTtsPayload } from './minimaxTts';
+import { stripEmotionTags, cleanTextForTts, parseVoiceOutput, insertSpeechBreaks, cleanVoiceMarkupForDisplay, buildMiniMaxTtsPayload, VOICE_ACTING_GUIDE, VALID_INTERJECTION_TAGS } from './minimaxTts';
 
 describe('stripEmotionTags', () => {
   it('removes [emotion] / 【emotion】 tags anywhere, leaves prose', () => {
@@ -174,5 +174,17 @@ describe('MiniMax official Sound Tag compatibility', () => {
   it('still removes unsupported sound tags from TTS without changing ordinary display parentheses', () => {
     expect(cleanTextForTts('你好(whistles)(applause)(crying)再见')).toBe('你好再见');
     expect(cleanVoiceMarkupForDisplay('备注(2026)')).toBe('备注(2026)');
+  });
+});
+
+describe('built-in MiniMax guide tag semantics', () => {
+  it('describes every supported sound tag and preserves the personal usage guardrails', () => {
+    for (const tag of VALID_INTERJECTION_TAGS) {
+      expect(VOICE_ACTING_GUIDE).toContain('- (' + tag + ')：');
+    }
+    expect(VOICE_ACTING_GUIDE).toContain('不用于轻咳暗示、换气、强调');
+    expect(VOICE_ACTING_GUIDE).toContain('日常闲聊、已有明确答案时不要插入');
+    expect(VOICE_ACTING_GUIDE).toContain('不强制再停顿');
+    expect(VOICE_ACTING_GUIDE).toContain('不是必须填写的字段');
   });
 });
