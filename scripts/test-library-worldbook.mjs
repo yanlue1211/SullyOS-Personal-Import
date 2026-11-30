@@ -33,11 +33,12 @@ try { for(const width of [320,390]) {
  await page.getByRole('button',{name:'编辑批注',exact:true}).click();
  await page.getByLabel('批注内容').fill('编辑后的批注');
  await page.getByRole('button',{name:'保存',exact:true}).click();
- await page.getByText('编辑后的批注',{exact:true}).waitFor();
+ await page.locator('[data-annotation-id="qa-annotation"]').getByText('：编辑后的批注',{exact:true}).waitFor();
  await page.getByRole('button',{name:'管理 测试角色 的批注',exact:true}).click();
  await page.getByRole('button',{name:'删除批注',exact:true}).click();
  await page.getByRole('button',{name:'取消',exact:true}).click();
- assert.equal(await page.getByText('编辑后的批注',{exact:true}).count(),1);
+ assert((await page.locator('[data-annotation-id="qa-annotation"]').innerText()).includes('编辑后的批注'));
+ assert.equal(await page.evaluate(async()=>(await window.qaBooks.DB.getVRAnnotations(window.qaBooks.novel.id)).length),1);
  await page.screenshot({path:`${out}/reader-${width}.png`});
  await page.getByRole('button',{name:'管理 测试角色 的批注',exact:true}).click();
  await page.getByRole('button',{name:'删除批注',exact:true}).click();
