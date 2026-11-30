@@ -86,7 +86,7 @@ export const ContextBuilder = {
             + (inner.trim() ? '### 当前内心想法\n' + inner.trim() + '\n（这是你的内心状态，不是台词，不必说出口；让它自然影响你的回应。）\n\n' : '');
     },
     /** Read-only eligibility preview: never samples probability or performs recall. 不属于该场景的条目也列出，标成 otherScene、不计入。 */
-    inspectWorldbooks: (char: CharacterProfile, user: UserProfile, history: WorldbookScanMessage[], scene: WorldbookSceneId) =>
+    inspectWorldbooks: (char: CharacterProfile, user: UserProfile, history: WorldbookScanMessage[] = [], scene: WorldbookSceneId = 'chat.private') =>
         (char.mountedWorldbooks || []).map(book => {
             const content = expandWorldbookMacros(book.content || '', char.name, user.name);
             const n = Number(book.probability);
@@ -339,7 +339,7 @@ export const ContextBuilder = {
         members: CharacterProfile[],
         user: UserProfile,
         worldbookMessages: WorldbookScanMessage[] = [],
-        scene: WorldbookSceneId,
+        scene: WorldbookSceneId = 'group.groupChat',
     ): {
         text: string;
         sharedWorldbookIds: Set<string>;
@@ -866,7 +866,7 @@ function buildWorldbookRequest<T extends ContextMessage>(input: {
     userName: string;
     history: T[];
     render: (slots: { before: string; after: string }, history: T[]) => T[];
-    scene: WorldbookSceneId;
+    scene?: WorldbookSceneId;
 }): Array<T | { role: 'system' | 'user' | 'assistant'; content: string }> {
     const entries = resolveWorldbookEntries(filterWorldbooksForScene(input.books, input.scene), input.history, input.charName, input.userName);
     return renderWorldbookRequest(entries, input.history, input.render);
@@ -917,7 +917,7 @@ function buildGroupWorldbookRequest<T extends ContextMessage>(input: {
     /** 生成器将场景资料放在 system 时，可显式提供其原始材料用于关键词扫描。 */
     scanMessages?: WorldbookScanMessage[];
     render: (slots: { before: string; after: string }, history: T[]) => T[];
-    scene: WorldbookSceneId;
+    scene?: WorldbookSceneId;
 }) {
     const books = new Map<string, { book: MountedWorldbook; owners: CharacterProfile[] }>();
     for (const member of input.members) {

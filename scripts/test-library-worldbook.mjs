@@ -6,9 +6,9 @@ const out='output/library-worldbook';mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({headless:true});
 try { for(const width of [320,390]) {
  const page=await browser.newPage({viewport:{width,height:844}}),errors=[];
- page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:5183/test/fixtures/worldbook-cowork.html');
- await page.waitForFunction(()=>!!window.qaBooks);
+ page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(e.message));
+ try {await page.goto('http://127.0.0.1:5183/test/fixtures/worldbook-cowork.html');
+ await page.waitForFunction(()=>window.qaBooks?.ready===true);
  await page.evaluate(async()=>{const {DB}=window.qaBooks;await DB.saveWorldbook({id:'scene-book',title:'条目',content:'场景设定',category:'测试世界书',constant:true,scope:'personal'});});
  await page.reload(); await page.getByRole('heading',{name:'测试世界书',exact:true}).waitFor();
  await page.getByRole('switch',{name:'启用世界书 测试世界书',exact:true}).click();
@@ -16,7 +16,8 @@ try { for(const width of [320,390]) {
  await page.getByRole('switch',{name:'启用世界书 测试世界书',exact:true}).click();
  await page.waitForFunction(async()=>(await window.qaBooks.DB.getAllWorldbooks())[0].bookDisabled===false);
  await page.getByRole('button',{name:'编辑整本',exact:true}).click();
- await page.getByRole('button',{name:/启用场景/}).click();
+ await page.getByLabel('整本启用场景',{exact:true}).selectOption('set');
+ await page.getByRole('button',{name:/统一设为/}).click();
  await page.getByRole('button',{name:'所有场景全选关',exact:true}).click();
  await page.getByRole('button',{name:'保存整本',exact:true}).click();
  await page.waitForFunction(async()=>Array.isArray((await window.qaBooks.DB.getAllWorldbooks())[0].scenes)&&(await window.qaBooks.DB.getAllWorldbooks())[0].scenes.length===0);
@@ -43,5 +44,6 @@ try { for(const width of [320,390]) {
  await page.getByRole('button',{name:'删除',exact:true}).click();
  await page.waitForFunction(async()=>!(await window.qaBooks.DB.getVRAnnotations(window.qaBooks.novel.id)).length);
  assert.deepEqual(errors,[]);await page.close();
+ } catch(error) {await page.screenshot({path:`${out}/failure-${width}.png`});console.error((await page.locator('body').innerText()).slice(-3000),errors);throw error;}
  } console.log('PASS: 320/390px worldbook book switches, scene saving, grouping; reader edit, cancel deletion and confirmed deletion.');
 } finally {await browser.close();}

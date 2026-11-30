@@ -70,8 +70,8 @@ export interface UserListeningContext {
 
 export interface BuildChatPayloadInput {
     signal?: AbortSignal;
-    /** 世界书生效场景，必填：私聊、QQ 桥、家园手机等调用方各自声明。 */
-    scene: WorldbookSceneId;
+    /** 生产调用显式声明场景；旧接口调用兼容默认私聊。 */
+    scene?: WorldbookSceneId;
     /** Local phase timings only; no request content or telemetry. */
     onPreparationStage?: (event:ChatPreparationEvent)=>void;
     /** Replace ChatApp output/tool rules, retaining the same context pipeline and ordering. */
@@ -414,7 +414,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         recentTrackSwitch,
         {
             history: cleanedApiMessages,
-            scene: input.scene,
+            scene: input.scene ?? 'chat.private',
             timelyByWorker: input.timelyByWorker === true,
             includeUserLocation: isChatConversationEntry(input.recallEntryPoint),
             includeUserClock: isChatConversationEntry(input.recallEntryPoint),
