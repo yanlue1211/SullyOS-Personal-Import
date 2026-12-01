@@ -17,7 +17,17 @@ DB.saveMessage = async message => {
     }
     return saveMessage(message);
 };
-const qa = { DB, gate, logs: [] as unknown[] };
+const qa = { DB, gate, logs: [] as unknown[], voiceReads: {} as Record<number, number>, messageReads: 0 };
+const readVoice = DB.getMessageVoice;
+DB.getMessageVoice = async id => {
+    qa.voiceReads[id] = (qa.voiceReads[id] || 0) + 1;
+    return readVoice(id);
+};
+const readRecent = DB.getRecentMessagesByCharId;
+DB.getRecentMessagesByCharId = async (...args) => {
+    qa.messageReads++;
+    return readRecent(...args);
+};
 (window as any).streamQA = qa;
 function App() {
     const { openApp, characters, activeCharacterId, systemLogs } = useOS();

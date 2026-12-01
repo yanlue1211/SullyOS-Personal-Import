@@ -1,4 +1,4 @@
-import { createCoalescedRunner, STREAM_PREVIEW_INTERVAL_MS } from '../utils/chatPerfHelpers';
+import { createCoalescedRunner, STREAM_PREVIEW_INTERVAL_MS, CHAT_REFRESH_FULL_LIMIT } from '../utils/chatPerfHelpers';
 import { stripFireScheduleTextCalls } from '../utils/amsgFireSchedule';
 import { parseArrivalAppointmentRequest } from '../utils/arrivalAppointment';
 import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, syncArrivalRecentChat } from '../utils/arrivalAppointmentClient';
@@ -254,6 +254,7 @@ interface UseChatAIProps {
     /** 长报错走弹窗 (toast 一行装不下), 手机用户能看清并复制反馈 */
     showError?: (title: string, details: string) => void;
     setMessages: (msgs: Message[]) => void; // Callback to update UI messages
+    loadRefreshMessages?: (charId: string) => Promise<Message[]>;
     /** 正式消息接替流式预览前同步登记 id，避免真实气泡重新播放入场动画。 */
     onStreamPreviewHandover?: (charId: string, messageIds: number[]) => void;
     realtimeConfig: RealtimeConfig; // 实时配置（amsg2 工具排程要用，两个调用点都必传）
@@ -280,6 +281,7 @@ export const useChatAI = ({
     addToast,
     showError,
     setMessages,
+    loadRefreshMessages,
     onStreamPreviewHandover,
     realtimeConfig,  // 新增
     translationConfig,
@@ -435,6 +437,9 @@ export const useChatAI = ({
 
         // 发送时读快照，避免聊天页订阅每次播放进度更新。
         const musicSnapshot = loadMusicPlaybackSnapshot();
+        const readRefreshTail = () => loadRefreshMessages
+            ? loadRefreshMessages(char.id)
+            : DB.getRecentMessagesByCharId(char.id, CHAT_REFRESH_FULL_LIMIT);
 
         // 重 roll（回溯重生）时不带入上一轮的情绪余波：清掉 buff 注入（buffInjection/activeBuffs）和
         // 意识流（innerState/evolvedNarrative），让主回复与情绪评估两边都从干净状态独立重新生成——
@@ -1374,7 +1379,7 @@ export const useChatAI = ({
                         content: cleanChunk,
                         metadata: { mcpLeadIn: true },
                     } as any));
-                    setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                    setMessages(await replyStep(readRefreshTail));
                 }
             };
 
@@ -1456,7 +1461,7 @@ export const useChatAI = ({
                                         fromMcdMiniApp: true,
                                     },
                                 } as any));
-                                setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                                setMessages(await replyStep(readRefreshTail));
                             } catch (e) {
                                 replyRun.check();
                                 console.warn('🍔 [MCD-MiniApp] 保存 proposal 失败:', e);
@@ -1564,7 +1569,7 @@ export const useChatAI = ({
                                         fromLuckinMiniApp: true,
                                     },
                                 } as any));
-                                setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                                setMessages(await replyStep(readRefreshTail));
                             } catch (e) {
                                 replyRun.check();
                                 console.warn('☕ [Luckin-MiniApp] 保存 proposal 失败:', e);
@@ -1724,7 +1729,7 @@ export const useChatAI = ({
                                     luckinLoc: (loc && loc.longitude != null) ? { longitude: loc.longitude, latitude: loc.latitude } : undefined,
                                 },
                             } as any));
-                            setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                            setMessages(await replyStep(readRefreshTail));
                         } catch (e) { replyRun.check(); console.warn('☕ [Luckin-Chat] 存卡片失败:', e); }
 
 
@@ -1947,6 +1952,12 @@ export const useChatAI = ({
                 (maxId, message) => Math.max(maxId, message.id),
                 Number.NEGATIVE_INFINITY,
             );
+            // 交接要涵盖本轮开头；短尾够不到时沿原路径读200条。
+            const readRefreshTailForHandover = async () => {
+                const tail = await readRefreshTail();
+                if (!loadRefreshMessages || (tail.length > 0 && tail[0].id <= previewBaselineMaxId)) return tail;
+                return DB.getRecentMessagesByCharId(char.id, CHAT_REFRESH_FULL_LIMIT);
+            };
             let correctionReplyId: number | undefined;
             const setMessagesWithPreviewHandover = (msgs: Message[]) => {
                 correctionReplyId = msgs.filter(message => message.id > previewBaselineMaxId && message.role === 'assistant').at(-1)?.id ?? correctionReplyId;
@@ -2028,6 +2039,7 @@ export const useChatAI = ({
                 },
                 hooks: {
                     setMessages: setMessagesWithPreviewHandover,
+                    loadRefreshMessages: readRefreshTailForHandover,
                     addToast,
                     setRecallStatus,
                     setSearchStatus,
@@ -2080,7 +2092,7 @@ export const useChatAI = ({
                 try {
                     const arrivalId = await saveCharacterArrival(char, userProfile, apiConfig, replyRun.signal);
                     if (arrivalId != null) {
-                        setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
+                        setMessages(await readRefreshTail());
                         if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
                             void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 到访锁同步失败', error));
                         }
@@ -2170,11 +2182,11 @@ export const useChatAI = ({
             if (!/^API Error [45]\d{2}:/.test(errMsg)) {
                 console.error('[Chat] 回复处理失败', e);
             }
-            setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
+            setMessages(await readRefreshTail());
         } finally {
             try {
                 await replyRun.settle();
-                if (replyRun.signal.aborted) setMessages(await DB.getRecentMessagesByCharId(char.id, 200));
+                if (replyRun.signal.aborted) setMessages(await readRefreshTail());
             } catch (error) {
                 console.error('[chat-stop] 回复收尾失败', error);
             } finally { releaseReply(); }

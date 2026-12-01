@@ -460,6 +460,7 @@ export interface PostProcessMusicHooks {
 
 export interface PostProcessHooks {
     setMessages: (msgs: Message[]) => void;
+    loadRefreshMessages?: () => Promise<Message[]>;
     addToast: (msg: string, type: 'info' | 'success' | 'error') => void;
     setRecallStatus?: (s: string) => void;
     setSearchStatus?: (s: string) => void;
@@ -689,6 +690,7 @@ export async function applyAssistantPostProcessing(
         updateTokenUsage = () => {},
         musicHooks,
     } = hooks;
+    const readRefreshTail = hooks.loadRefreshMessages ?? (() => DB.getRecentMessagesByCharId(char.id, 200));
     const {
         xsecTokenCache: xsecTokenCacheRef,
         commentUserIdCache: commentUserIdCacheRef,
@@ -832,7 +834,7 @@ export async function applyAssistantPostProcessing(
         if (responseStatus.kind === 'read' && !ctx.isProactive) await replyStep(() => markRead(false));
         await replyStep(() => persistMessage({ charId: char.id, role: 'assistant', type: 'score_card',
             content: JSON.stringify(responseStatus), metadata: { ...(mcdInheritMeta || {}), responseStatus } }));
-        setMessages(await replyStep(() => DB.getRecentMessagesByCharId(char.id, 200)));
+        setMessages(await replyStep(readRefreshTail));
         await scheduleAlongsideStatus(rawAiContent+'\n'+replayedTagPrefix);
         return;
     }
@@ -907,7 +909,7 @@ export async function applyAssistantPostProcessing(
             pendingInnerVoice = undefined;
             await replyStep(() => persistMessage({ charId: char.id, role: 'assistant', type: 'score_card',
                 content: JSON.stringify(status), metadata: { ...(mcdInheritMeta || {}), responseStatus: status } }));
-            setMessages(await replyStep(() => DB.getRecentMessagesByCharId(char.id, 200)));
+            setMessages(await replyStep(readRefreshTail));
             await scheduleAlongsideStatus(rawContent);
             return;
         }
@@ -951,7 +953,7 @@ export async function applyAssistantPostProcessing(
                         metadata: { ...(mcdInheritMeta || {}), emojiSendFailed: { requestedName: name } } }));
                 }
             }
-            setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+            setMessages(await replyStep(readRefreshTail));
         };
 
         // 把 [[QUOTE: ...]] / [回复 "..."] 的引用文本解析成"被回复的那条用户消息"。
@@ -1017,7 +1019,7 @@ export async function applyAssistantPostProcessing(
                         const replyData = globalMsgIndex === 0 ? aiReplyTarget : undefined;
                         await replyStep(async () => typingPause(Math.min(Math.max(chunk.length * 50, 500), 2000)));
                         await replyStep(async () => persistMessage({ charId: char.id, role: 'assistant', type: 'text', content: chunk, replyTo: replyData, metadata: takeMeta(mcdInheritMeta, chunk) } as any));
-                        setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                        setMessages(await replyStep(readRefreshTail));
                         globalMsgIndex++;
                     }
                 }
@@ -1043,7 +1045,7 @@ export async function applyAssistantPostProcessing(
                     const replyData = globalMsgIndex === 0 ? aiReplyTarget : undefined;
                     await replyStep(async () => typingPause(Math.min(Math.max(biContent.length * 30, 400), 2000)));
                     await replyStep(async () => persistMessage({ charId: char.id, role: 'assistant', type: 'text', content: biContent, replyTo: replyData, metadata: takeMeta(mcdInheritMeta, biContent) } as any));
-                    setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                    setMessages(await replyStep(readRefreshTail));
                     globalMsgIndex++;
                 }
                 for (const name of inlineEmojis) await replyStep(async () => sendEmojiBubble(name));
@@ -1092,7 +1094,7 @@ export async function applyAssistantPostProcessing(
                             const cleanChunk = ChatParser.sanitize(chunk);
                             if (cleanChunk) {
                                 await replyStep(async () => persistMessage({ charId: char.id, role: 'assistant', type: 'text', content: cleanChunk, replyTo: replyData, metadata: takeMeta(mcdInheritMeta, cleanChunk) } as any));
-                                setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                                setMessages(await replyStep(readRefreshTail));
                                 globalMsgIndex++;
                                 chunkSaved = true;
                             }
@@ -1819,7 +1821,7 @@ export async function applyAssistantPostProcessing(
                 // 跟正文气泡带同一个标记 (mcdInheritMeta): 主动消息重试时靠它认出"这张卡上一趟已经发过了"
                 metadata: { xhsNote: note, ...(mcdInheritMeta || {}) }
             }));
-            setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+            setMessages(await replyStep(readRefreshTail));
         } else {
             // 笔记缓冲为空 / 越界 → 卡片发不出来. 云端回复靠 saveXhsSessionNotes 持久化恢复,
             // 走到这里说明恢复也没命中 (TTL 过期 / 跨 session), 留日志便于排查, 不再静默吞掉.
@@ -1869,7 +1871,7 @@ export async function applyAssistantPostProcessing(
         if (parsedKey) sharedXhsCardKeys.add(parsedKey);
     }
     if (mimickedXhsShares.shares.length > 0) {
-        setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+        setMessages(await replyStep(readRefreshTail));
     }
     // [[XHS_POST: 标题 | 内容 | #标签1 #标签2]]
     const xhsPostMatch = aiContent.match(/\[\[XHS_POST:\s*(.+?)\]\]/s);
@@ -2438,7 +2440,7 @@ export async function applyAssistantPostProcessing(
                         ...(mcdInheritMeta || {}),
                     }),
                 } as any));
-                setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+                setMessages(await replyStep(readRefreshTail));
                 await replyStep(async () => new Promise(r => setTimeout(r, 300)));
             } catch (e) {
                 ctx.replyRun?.check();
@@ -2459,7 +2461,7 @@ export async function applyAssistantPostProcessing(
     // - 有重生指令但没真正发起二轮 (data 不变: 未配置/无结果/无日志/已激活/二轮异常 等): A 已展示, 跳过避免重复。
     // - 没有重生 (普通回复 / 云端回复): leadInRendered 必为 false, 正常展示本轮唯一回复。
     if (leadInRendered && data === initialData) {
-        setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+        setMessages(await replyStep(readRefreshTail));
     } else {
         const sanitizedBody = ChatParser.sanitize(aiContent, { keepCitations: true })
             .replace(/\[\[INNER_STATE:\s*[\s\S]*?\]\]/g, '')
@@ -2483,7 +2485,7 @@ export async function applyAssistantPostProcessing(
                     && !message.metadata?.chatRecall);
                 const target = command[1] == null ? previousBubble : matches.length === 1 ? matches[0].id : undefined;
                 if (target != null && await replyStep(() => DB.recallPrivateMessage(target, char.id, 'assistant'))) {
-                    setMessages(await replyStep(() => DB.getRecentMessagesByCharId(char.id, 200)));
+                    setMessages(await replyStep(readRefreshTail));
                 }
                 start = offset + command[0].length;
             }
@@ -2494,13 +2496,13 @@ export async function applyAssistantPostProcessing(
             // 跑过二轮却吐空, 且本轮还没展示过任何内容 → 至少补一句, 避免整轮静默。
             await replyStep(async () => renderAndPersist('嗯...', pendingThinkingChain));
         } else {
-            setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+            setMessages(await replyStep(readRefreshTail));
         }
     }
     // Attach one heart to the final assistant message of this response, not its first bubble.
     if (pendingInnerVoice && lastAssistantMessageId != null) {
         await replyStep(async () => DB.updateMessageMetadata(lastAssistantMessageId!, previous => ({ ...(previous || {}), innerVoice: pendingInnerVoice })));
-        setMessages(await replyStep(async () => DB.getRecentMessagesByCharId(char.id, 200)));
+        setMessages(await replyStep(readRefreshTail));
     }
     if (lastAssistantMessageId != null && !ctx.isProactive) {
         const last = await replyStep(() => DB.getMessageById(lastAssistantMessageId!));

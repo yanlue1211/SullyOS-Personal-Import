@@ -4,6 +4,10 @@ on:
     paths:
       - 'hooks/useChatAI.ts'
       - 'utils/chatPerfHelpers*'
+      - 'apps/Chat.tsx'
+      - 'utils/chatPrompts.ts'
+      - 'utils/applyAssistantPostProcessing.ts'
+      - 'utils/chatTailAdaptation.test.ts'
       - 'utils/chatPerformanceIntegration.test.ts'
       - 'scripts/test-chat-stream-handover.mjs'
       - 'test/fixtures/chat-stream-handover.*'
@@ -26,7 +30,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/chatPerfHelpers.test.ts utils/chatPerformanceIntegration.test.ts utils/chatReplyLifecycle.test.ts utils/streamPreview.test.ts utils/chatRequestPayload.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/chatTailAdaptation.test.ts utils/chatPrompts.groupContext.test.ts utils/applyAssistantPostProcessing.test.ts utils/messageVoiceStorage.test.ts utils/voiceFavorites.test.ts utils/voiceMessageBackup.test.ts utils/chatPerfHelpers.test.ts utils/chatPerformanceIntegration.test.ts utils/chatReplyLifecycle.test.ts utils/streamPreview.test.ts utils/chatRequestPayload.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Real streamed Chat at 320 and 390 pixels
         run: |
