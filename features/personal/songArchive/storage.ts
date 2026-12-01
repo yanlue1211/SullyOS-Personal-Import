@@ -11,6 +11,7 @@ export interface SongSoundRecord {
   description: string;
   isTrial: boolean;
   album?: string;
+  sourceKind?: 'local' | 'netease';
   originalDescription?: string;
   updatedBy?: 'ai' | 'user';
   updatedAt: number;
@@ -27,6 +28,7 @@ const parseRecord = (songId: number, raw: string | null): SongSoundRecord | null
       artists: typeof obj.artists === 'string' ? obj.artists : '',
       description: obj.description,
       isTrial: obj.isTrial === true,
+      sourceKind: obj.sourceKind === 'local' || obj.sourceKind === 'netease' ? obj.sourceKind : undefined,
       album: typeof obj.album === 'string' ? obj.album : undefined,
       originalDescription: typeof obj.originalDescription === 'string' ? obj.originalDescription : undefined,
       updatedBy: obj.updatedBy === 'user' ? 'user' : 'ai',

@@ -96,6 +96,7 @@ export const getOrAnalyzeSongSound = (song: Song, force = false): Promise<string
     const previous = await getSongSoundRecord(song.id);
     const record = {
       description,
+      sourceKind: song.local || song.remoteAudioUrl || song.localAssetKey ? 'local' : 'netease',
       isTrial: audio.isTrial,
       songName: song.name,
       artists: song.artists,

@@ -2,7 +2,7 @@ import { songKeywordsEnabled, setSongKeywordsEnabled } from '../features/persona
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, MagnifyingGlass, MusicNotes, ArrowClockwise, PencilSimple, Trash, Check, X, FloppyDisk } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
-import { type Song } from '../context/MusicContext';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { isSongListeningAvailable } from '../utils/songListening';
 import {
   deleteSongSoundRecord,
@@ -13,6 +13,9 @@ import {
 
 const SongArchiveApp: React.FC = () => {
   const { closeApp } = useOS();
+  const { requestConfirm, confirmDialog } = useConfirmDialog();
+  const [selecting, setSelecting] = useState(false);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
   const [rows, setRows] = useState<SongSoundRecord[]>([]);
   const [keywords, setKeywords] = useState(false);
   useEffect(() => { void songKeywordsEnabled().then(setKeywords).catch(() => {}); }, []);
@@ -63,11 +66,8 @@ const SongArchiveApp: React.FC = () => {
     if (!isSongListeningAvailable()) { setNotice('请先到设置配置并启用音频 API。'); return; }
     setBusy(true); setCandidate(null); setNotice('正在重新获取歌曲音频并分析，旧内容会先保留。');
     try {
-      const song: Song = {
-        id: active.songId, name: active.songName, artists: active.artists,
-        album: active.album || '', albumPic: '', duration: 0,
-      } as Song;
-      const { analyzeSongSoundPreview } = await import('../features/personal/songArchive/reanalysis');
+      const { analyzeSongSoundPreview, resolveArchiveSong } = await import('../features/personal/songArchive/reanalysis');
+      const song = resolveArchiveSong(active);
       const result = await analyzeSongSoundPreview(song);
       setCandidate(result);
       setNotice('新分析已生成，但尚未覆盖旧档案。你可以先比较，再决定是否采用。');
@@ -87,7 +87,8 @@ const SongArchiveApp: React.FC = () => {
     finally { setBusy(false); }
   };
   const remove = async () => {
-    if (!active || busy || !window.confirm('确定删除《' + active.songName + '》的歌曲分析吗？删除后可能需要重新调用音频 API。')) return;
+    if (!active || busy) return;
+    if (!await requestConfirm({ title: '删除声音档案', message: '确定删除《' + active.songName + '》的歌曲分析吗？保留歌曲文件、歌单和听后感；再次分析需调用音频 API。', confirmText: '删除档案' })) return;
     setBusy(true);
     try {
       await deleteSongSoundRecord(active.songId);
@@ -97,8 +98,30 @@ const SongArchiveApp: React.FC = () => {
     finally { setBusy(false); }
   };
 
+  const toggleChecked = (id: number) => setChecked(previous => {
+    const next = new Set(previous);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const removeSelected = async () => {
+    const ids = rows.filter(row => checked.has(row.songId)).map(row => row.songId);
+    if (busy || !ids.length) return;
+    if (!await requestConfirm({ title: '批量删除声音档案',
+      message: `确定删除选中的 ${ids.length} 首歌曲分析吗？保留歌曲文件、歌单、聊天和听后感；再次分析需调用音频 API。`, confirmText: '删除档案' })) return;
+    setBusy(true);
+    const failed: number[] = [];
+    for (const id of ids) {
+      try { await deleteSongSoundRecord(id); } catch { failed.push(id); }
+    }
+    setChecked(new Set(failed));
+    setNotice(failed.length ? `已删除 ${ids.length - failed.length} 首，${failed.length} 首删除失败，可重试。` : `已删除 ${ids.length} 首声音档案。`);
+    await refresh();
+    setBusy(false);
+  };
+
   return (
     <div className="h-full min-h-0 flex flex-col bg-[#faf8f4] text-[#554b43]">
+      {confirmDialog}
       <div className="px-5 pt-7 pb-4 flex items-center gap-3 border-b border-[#efe7df] bg-white/90">
         <button type="button" aria-label={active ? '返回档案列表' : '返回桌面'} onClick={() => active ? (setSelected(null), setCandidate(null), setEditing(false), setNotice('')) : closeApp()} className="p-2 -ml-2 rounded-full active:bg-[#f4eee8]"><ArrowLeft size={22}/></button>
         <div className="flex-1 min-w-0">
@@ -125,10 +148,18 @@ const SongArchiveApp: React.FC = () => {
             <MagnifyingGlass size={18} className="absolute top-3.5 left-4 text-[#aa9e92]"/>
             <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索歌曲名称或歌手" className="w-full bg-white rounded-2xl border border-[#eee4db] py-3 pl-11 pr-4 outline-none focus:border-[#c99b7b] text-sm"/>
           </div>
+          <div className="mt-4 flex flex-wrap gap-3 items-center text-sm">
+            <button type="button" disabled={busy} onClick={() => { setSelecting(!selecting); setChecked(new Set()); }} className="rounded-xl bg-white border px-3 py-2">{selecting ? '取消选择' : '批量选择'}</button>
+            {selecting && <>
+              <button type="button" disabled={busy} onClick={() => setChecked(new Set(visible.map(row => row.songId)))} className="rounded-xl bg-white border px-3 py-2">全选当前结果</button>
+              <button type="button" disabled={busy || !checked.size} onClick={() => void removeSelected()} className="rounded-xl bg-rose-50 text-rose-600 border border-rose-200 px-3 py-2 disabled:opacity-50">删除已选（{checked.size}）</button>
+            </>}
+          </div>
           <div className="mt-5 space-y-3">
             {visible.map(row => (
-              <button type="button" key={row.songId} onClick={()=>open(row)} className="w-full text-left rounded-2xl border border-[#eee7e0] bg-white p-4 shadow-sm active:scale-[.99] transition-transform">
+              <button type="button" key={row.songId} disabled={busy} aria-pressed={selecting ? checked.has(row.songId) : undefined} onClick={()=>selecting ? toggleChecked(row.songId) : open(row)} className="w-full text-left rounded-2xl border border-[#eee7e0] bg-white p-4 shadow-sm active:scale-[.99] transition-transform">
                 <div className="flex gap-3 items-center">
+                  {selecting && <span aria-hidden="true" className="text-lg">{checked.has(row.songId) ? '☑' : '☐'}</span>}
                   <div className="w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center bg-[#f8ede3] text-[#c58c6e]"><MusicNotes size={24}/></div>
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold truncate">{row.songName}</div>
