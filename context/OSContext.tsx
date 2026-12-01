@@ -2114,19 +2114,24 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const suspendedCallRef = useRef(suspendedCall);
   suspendedCallRef.current = suspendedCall;
 
+  const hasScheduledCharacters = characters.length > 0;
   useEffect(() => {
-      if (!isDataLoaded || characters.length === 0) return;
+      if (!isDataLoaded || !hasScheduledCharacters) return;
       let cancelled = false;
       let scanning = false;
       const checkAllSchedules = async () => {
           if (cancelled || scanning) return;
           scanning = true;
           try {
+              let dueCharIds: Set<string>;
+              try { dueCharIds = await DB.getCharIdsWithDueScheduledMessages(); } catch { return; }
+              if (cancelled || dueCharIds.size === 0) return;
               let hasNewMessage = false;
               const unreadUpdates: Record<string, number> = {};
 
-              for (const char of characters) {
+              for (const char of charactersRef.current) {
                   try {
+                      if (!dueCharIds.has(char.id)) continue;
                       // 用户正在 DateApp 里和这个角色见面 —— 角色之前排好的定时消息
                       // ([schedule_message] 指令) 这轮先压着不投递（不删不读），
                       // 等用户离开见面界面后，下一轮 5s 检查会自然送达。
@@ -2186,7 +2191,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       schedulerRef.current = setInterval(checkAllSchedules, 5000);
       checkAllSchedules();
       return () => { cancelled = true; if (schedulerRef.current) clearInterval(schedulerRef.current); };
-  }, [isDataLoaded, characters]);
+  }, [isDataLoaded, hasScheduledCharacters]);
 
   const clearUnread = useCallback((charId: string) => {
       setUnreadMessages(prev => {
