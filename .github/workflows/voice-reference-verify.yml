@@ -1,0 +1,42 @@
+name: Personal voice reference and separate audio prompts
+on:
+  pull_request:
+    paths:
+      - 'features/personal/chatMedia/voiceReference.ts'
+      - 'features/personal/chatMedia/transcript.ts'
+      - 'features/personal/songArchive/recognitionPrompt.ts'
+      - 'components/settings/VoiceReferenceSettings.tsx'
+      - 'components/settings/AudioApiFields.tsx'
+      - 'utils/audioApi.ts'
+      - 'utils/voiceReference*.test.*'
+      - 'scripts/voice-reference-browser-check.mjs'
+      - 'test/fixtures/voice-reference.*'
+      - '.github/workflows/voice-reference-verify.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/voiceReference.test.ts utils/voiceReferenceSettings.test.tsx utils/personalAudioProtocol.test.ts utils/personalRecordingTranscript.test.ts utils/songAudioTransport.test.ts utils/songArchiveReanalysis.test.ts utils/personalChatMedia.test.ts utils/personalBackupAudit.test.ts utils/activityBackup.test.ts utils/blobGc.test.ts utils/blobRef.test.ts utils/storageStats.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Verify recording and comparison on mobile browsers
+        run: |
+          mkdir -p "$RUNNER_TEMP/voice-browser"
+          pnpm --dir "$RUNNER_TEMP/voice-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/voice-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/voice-vite.log" 2>&1 &
+          for i in $(seq 1 30); do curl --fail --silent http://127.0.0.1:5183/test/fixtures/voice-reference.html > /dev/null && break; sleep 1; done
+          VOICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/voice-browser/node_modules/playwright/index.mjs" node scripts/voice-reference-browser-check.mjs

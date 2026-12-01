@@ -18,8 +18,8 @@ it('preserves actual audio bytes through NetEase download and the real safeFetch
  const systemPrompt = String(requests[0].messages[0].content);
  expect(systemPrompt).toContain('高音、真假声转换');
  expect(systemPrompt).toContain('不等于嘶吼、撕裂');
- expect(systemPrompt).toContain('可写近似 BPM、拍号、分段时间码');
- expect(systemPrompt).toContain('听清的歌词、乐器编配');
+ expect(systemPrompt).toContain('可以补充近似BPM、拍号、乐器编配与演唱技巧');
+ expect(systemPrompt).toContain('优先从已有歌词中匹配实际唱到的原句');
  expect(requests[0].temperature).toBe(0);
  expect(requests[0].temperature).toBe(AUDIO_RECOGNITION_TEMPERATURE);
  expect(part.input_audio.format).toBe('wav');expect(atob(part.input_audio.data).slice(0,4)).toBe('RIFF');expect(part.input_audio.data).toBe(payload.base64);expect(requests[0].messages[1].content.some((p:any)=>p.type==='image_url')).toBe(false);

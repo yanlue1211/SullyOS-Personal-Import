@@ -1,3 +1,4 @@
+import VoiceReferenceSettings from './VoiceReferenceSettings';
 import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
 import type { AudioApiConfig, ApiPreset } from '../../types';
@@ -57,6 +58,7 @@ export default function AudioApiFields({ config, presets, onChange }: {
     </label>)}
     <div className="flex gap-2"><button disabled={loading} className="text-xs px-3 py-2 rounded-lg bg-slate-100" onClick={() => void fetchModels()}>{loading ? '正在拉取…' : '拉取模型'}</button>{models.length > 0 && <button className="text-xs px-3 py-2 rounded-lg border" onClick={() => { setDraft(config?.model || ''); setShowModels(true); }}>选择模型</button>}</div>
     {status && <p role="status" className="text-xs text-slate-500">{status}</p>}
+    <VoiceReferenceSettings />
     <Modal isOpen={showModels} title="选择音频模型" onClose={() => setShowModels(false)}><ModelPicker availableModels={models} localModel={draft} setLocalModel={setDraft} confirmModelPicker={model => { update({ model }); setShowModels(false); }} /></Modal>
   </div>;
 }
