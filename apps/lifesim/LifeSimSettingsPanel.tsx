@@ -40,6 +40,7 @@ const LifeSimSettingsPanel: React.FC<{
     const [useIndependentApi, setUseIndependentApi] = useState(useIndependentApiConfig);
     const [draft, setDraft] = useState<LifeSimApiDraft>(EMPTY_API_DRAFT);
     const [isSaving, setIsSaving] = useState(false);
+    const [apiError,setApiError]=useState('');
     // 参与角色多选的分组筛选（characters 由 props 传入，这里单独取 characterGroups）
     const { characterGroups } = useOS();
     const [charGroupId, setCharGroupId] = useState<string>(GROUP_FILTER_ALL);
@@ -68,6 +69,7 @@ const LifeSimSettingsPanel: React.FC<{
 
     const handleSaveAndClose = async () => {
         if (isSaving) return;
+        setApiError('');
         setIsSaving(true);
         try {
             await onSaveApiSettings({
@@ -79,6 +81,8 @@ const LifeSimSettingsPanel: React.FC<{
                 },
             });
             onClose();
+        } catch(error) {
+            setApiError(error instanceof Error?error.message:'保存失败，请重试');
         } finally {
             setIsSaving(false);
         }
@@ -123,6 +127,7 @@ const LifeSimSettingsPanel: React.FC<{
                 </div>
 
                 <div className="overflow-y-auto overflow-x-hidden no-scrollbar flex-1" style={{ padding: 10 }}>
+                    {apiError&&<p role="alert" className="text-xs text-rose-600">{apiError}</p>}
                     <div className="retro-inset" style={{ padding: '6px 8px', marginBottom: 10 }}>
                         <p style={{ fontSize: 10, color: '#6a6181', lineHeight: 1.6 }}>
                             这里可以分别控制这局 LifeSim 允许哪些角色参与，以及是否给 LifeSim 单独指定一套 API。

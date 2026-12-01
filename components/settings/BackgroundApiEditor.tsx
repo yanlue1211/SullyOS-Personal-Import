@@ -1,3 +1,4 @@
+import {validateAuxiliaryApiDraft} from '../../utils/auxiliaryApi';
 import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {CaretDown, PaperPlaneTilt, ChatsCircle, Stack, ArrowClockwise} from '@phosphor-icons/react';
@@ -54,9 +55,11 @@ export const BackgroundApiEditor:React.FC<Props>=({value,inheritedApi,presets=[]
   const save=async(reset=false)=>{
     if(saving)return;
     const api=pickDialogueApi(draft);
-    if(!reset&&(!validAddress(api.baseUrl)||!api.model)){setError('请填写有效的 HTTP / HTTPS API 地址和模型名称');return;}
+    const validation=validateAuxiliaryApiDraft(draft);
+    if(!reset&&validation.kind==='incomplete'){setError(validation.message);return;}
+    const following=reset||validation.kind==='blank';
     invalidate();setLoading(false);setSaving(true);setError('');
-    try{await onSave(reset?undefined:api);setOpen(false);setPicker(false);}catch(e){setError(e instanceof Error?e.message:'保存失败，请重试');}finally{setSaving(false);}
+    try{await onSave(following?undefined:validation.kind==='valid'?validation.normalized:api);setOpen(false);setPicker(false);}catch(e){setError(e instanceof Error?e.message:'保存失败，请重试');}finally{setSaving(false);}
   };
   const active=findActivePresetId(presets,draft),Icon=kind==='moments'?ChatsCircle:PaperPlaneTilt;
   return <section className={`sully-background-api sully-background-api--${kind}`} aria-label={title}>

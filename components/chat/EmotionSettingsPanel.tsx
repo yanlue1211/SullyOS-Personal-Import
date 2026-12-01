@@ -1,3 +1,4 @@
+import {validateAuxiliaryApiDraft} from '../../utils/auxiliaryApi';
 
 import React, { useState, useEffect } from 'react';
 import { CharacterProfile, ApiPreset, APIConfig, CharacterBuff } from '../../types';
@@ -32,6 +33,7 @@ const EmotionSettingsPanel: React.FC<EmotionSettingsPanelProps> = ({
     const [showSavePreset, setShowSavePreset] = useState(false);
     const [newPresetName, setNewPresetName] = useState('');
     const [dirty, setDirty] = useState(false);
+    const [apiError, setApiError] = useState('');
 
     // Sync form state from character
     useEffect(() => {
@@ -42,6 +44,7 @@ const EmotionSettingsPanel: React.FC<EmotionSettingsPanelProps> = ({
         setShowSavePreset(false);
         setNewPresetName('');
         setDirty(false);
+        setApiError('');
     }, [char.id]);
 
     const loadPreset = (preset: ApiPreset) => {
@@ -61,7 +64,10 @@ const EmotionSettingsPanel: React.FC<EmotionSettingsPanelProps> = ({
     const [enabled, setEnabled] = useState(char.emotionConfig?.enabled === true);
     useEffect(() => setEnabled(char.emotionConfig?.enabled === true), [char.id, char.emotionConfig?.enabled]);
     const handleSave = () => {
-        const api = url ? { baseUrl: url, apiKey: key, model } : undefined;
+        const validation = validateAuxiliaryApiDraft({baseUrl:url,apiKey:key,model});
+        if (validation.kind === 'incomplete') {setApiError(validation.message);return;}
+        setApiError('');
+        const api = validation.kind === 'valid' ? validation.normalized : undefined;
         // 情绪独立保存，不改日程开关。
 
         onSave({ enabled, api });
@@ -111,6 +117,7 @@ const EmotionSettingsPanel: React.FC<EmotionSettingsPanelProps> = ({
                 </div>
             )}
 
+            {apiError && <p role="alert" className="text-xs text-rose-600">{apiError}</p>}
             {/* API fields */}
             <div className="space-y-3">
                 <div className="flex items-center justify-between mb-0.5">

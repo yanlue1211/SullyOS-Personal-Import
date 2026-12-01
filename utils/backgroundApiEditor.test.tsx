@@ -49,4 +49,16 @@ describe('background API draft and picker',()=>{
   await act(async()=>host.querySelector<HTMLButtonElement>('.sully-background-api__model-picker')!.click());await input(document.querySelector<HTMLInputElement>('input[placeholder="手动输入模型名称..."]')!,'manual-model');await click('确定');await click('保存配置');expect(save.mock.calls[0][0].model).toBe('manual-model');
   save.mockClear();await open();await click('恢复跟随角色 API');expect(save).toHaveBeenCalledWith(undefined);
  });
+ it('saving a completely empty three-field draft explicitly restores following',async()=>{
+  await render({baseUrl:'',apiKey:'',model:'',stream:true});await open();await click('保存配置');
+  expect(save).toHaveBeenCalledWith(undefined);expect(inherited.apiKey).toBe('main-key');
+ });
+ it('keeps a partial draft open without persisting, while an empty key on a complete endpoint remains empty',async()=>{
+  await render({baseUrl:'https://local.test/v1',apiKey:'',model:''});await open();await click('保存配置');
+  expect(save).not.toHaveBeenCalled();expect(host.querySelector('[role="alert"]')?.textContent).toContain('模型');
+  await act(async()=>host.querySelector<HTMLButtonElement>('.sully-background-api__model-picker')!.click());
+  await input(document.querySelector<HTMLInputElement>('input[placeholder="手动输入模型名称..."]')!,'local-model');await click('确定');await click('保存配置');
+  expect(save).toHaveBeenCalledWith({baseUrl:'https://local.test/v1',apiKey:'',model:'local-model'});
+ });
+
 });

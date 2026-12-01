@@ -1,3 +1,4 @@
+import {resolveAuxiliaryApi, validateAuxiliaryApiDraft, isRunnableAuxiliaryApi, auxiliaryApiHeaders} from '../utils/auxiliaryApi';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useOS } from '../context/OSContext';
@@ -320,11 +321,7 @@ const StudyApp: React.FC = () => {
     const [presetPrompt, setPresetPrompt] = useState('');
 
     // Effective API config: study-specific overrides fall back to main config
-    const effectiveApi: APIConfig = {
-        baseUrl: studyApi.baseUrl || apiConfig.baseUrl,
-        apiKey: studyApi.apiKey || apiConfig.apiKey,
-        model: studyApi.model || apiConfig.model,
-    };
+    const effectiveApi: APIConfig = resolveAuxiliaryApi(studyApi, apiConfig);
 
     // Delete Confirmation State
     const [deleteTarget, setDeleteTarget] = useState<StudyCourse | null>(null);
@@ -423,10 +420,9 @@ const StudyApp: React.FC = () => {
     };
 
     const saveStudyApi = () => {
-        const cfg: Partial<APIConfig> = {};
-        if (localStudyUrl.trim()) cfg.baseUrl = localStudyUrl.trim();
-        if (localStudyKey.trim()) cfg.apiKey = localStudyKey.trim();
-        if (localStudyModel.trim()) cfg.model = localStudyModel.trim();
+        const validation=validateAuxiliaryApiDraft({baseUrl:localStudyUrl,apiKey:localStudyKey,model:localStudyModel});
+        if(validation.kind==='incomplete'){addToast(validation.message,'error');return;}
+        const cfg: Partial<APIConfig> = validation.kind==='valid'?validation.normalized:{};
         setStudyApi(cfg);
         localStorage.setItem('study_api_config', JSON.stringify(cfg));
         trackEvent('保存自习室独立 API 线路');
@@ -529,7 +525,7 @@ const StudyApp: React.FC = () => {
     };
 
     const generateCurriculum = async (title: string, text: string, preference: string): Promise<StudyCourse> => {
-        if (!effectiveApi.apiKey) throw new Error('API Key missing');
+        if (!isRunnableAuxiliaryApi(effectiveApi)) throw new Error('请先配置有效的 API 地址和模型');
 
         // Truncate text for outline generation if too long
         const contextText = text.substring(0, 30000); 
@@ -554,7 +550,7 @@ For each chapter, provide a title, a brief summary of what it covers, and a diff
 `;
         const response = await fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+            headers: auxiliaryApiHeaders(effectiveApi),
             body: JSON.stringify({
                 model: effectiveApi.model,
                 messages: [{ role: "user", content: prompt }],
@@ -624,7 +620,7 @@ For each chapter, provide a title, a brief summary of what it covers, and a diff
 
     const handleTeach = async (course: StudyCourse, chapterIdx: number, forceRegenerate: boolean = false) => {
 
-        if (!selectedChar || !effectiveApi.apiKey) return;
+        if (!selectedChar || !isRunnableAuxiliaryApi(effectiveApi)) return;
         
         const chapter = course.chapters[chapterIdx];
         
@@ -673,7 +669,7 @@ Explain this chapter's key concepts to the user based strictly on the Source Mat
 `;
             return await fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+                headers: auxiliaryApiHeaders(effectiveApi),
                 body: JSON.stringify({
                     model: effectiveApi.model,
                     messages: isFallback ? [{ role: "user", content: prompt }]
@@ -811,7 +807,7 @@ Answer the question based on the source material. Be helpful and encouraging (in
 `;
              const response = await fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+                headers: auxiliaryApiHeaders(effectiveApi),
                 body: JSON.stringify({
                     model: effectiveApi.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.study' }, [{ role: 'system', content: studyInstructions }, { role: "user", content: prompt }])),
@@ -876,7 +872,7 @@ Note: Use "我" (I) to refer to yourself.
 
         fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+            headers: auxiliaryApiHeaders(effectiveApi),
             body: JSON.stringify({ model: effectiveApi.model, messages: [{ role: "user", content: summaryPrompt }] }),
             __sullyMeta: {
                 appId: 'study',
@@ -937,7 +933,7 @@ Note: Use "我" (I) to refer to yourself.
     };
 
     const generateQuiz = async () => {
-        if (!activeCourse || !selectedChar || !effectiveApi.apiKey) return;
+        if (!activeCourse || !selectedChar || !isRunnableAuxiliaryApi(effectiveApi)) return;
         trackEvent('开始刷题', { types: [...quizTypes].sort().join('+') });
         setQuizShowSetup(false);
         setMode('quiz');
@@ -1004,7 +1000,7 @@ ${chunkText.substring(0, 10000)}
         try {
             const response = await fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+                headers: auxiliaryApiHeaders(effectiveApi),
                 body: JSON.stringify({
                     model: effectiveApi.model,
                     messages: [{ role: "user", content: prompt }],
@@ -1070,7 +1066,7 @@ ${chunkText.substring(0, 10000)}
 
     const submitQuiz = async () => {
 
-        if (!quizSession || !selectedChar || !effectiveApi.apiKey) return;
+        if (!quizSession || !selectedChar || !isRunnableAuxiliaryApi(effectiveApi)) return;
         trackEvent('交卷让老师批改');
         setQuizLoading('正在批改试卷...');
 
@@ -1131,7 +1127,7 @@ ${resultsText}
         try {
             const response = await fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+                headers: auxiliaryApiHeaders(effectiveApi),
                 body: JSON.stringify({
                     model: effectiveApi.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.study' }, [{ role: "user", content: reviewPrompt }])),
@@ -1212,7 +1208,7 @@ ${resultsText}
     // Follow-up Q&A on a specific question
     const handleFollowUp = async (questionId: string) => {
 
-        if (!followUpInput.trim() || !selectedChar || !effectiveApi.apiKey || !quizSession) return;
+        if (!followUpInput.trim() || !selectedChar || !isRunnableAuxiliaryApi(effectiveApi) || !quizSession) return;
         const question = quizSession.questions.find(q => q.id === questionId);
         if (!question) return;
 
@@ -1243,7 +1239,7 @@ Answer in character. Be helpful and clear. If they're confused about a concept, 
         try {
             const response = await fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApi.apiKey}` },
+                headers: auxiliaryApiHeaders(effectiveApi),
                 body: JSON.stringify({
                     model: effectiveApi.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.study' }, [{ role: "user", content: prompt }])),

@@ -28,7 +28,8 @@ try {
   assert.equal(await page.getByRole('textbox',{name:'原页面草稿'}).inputValue(),'草稿保留');
   assert.equal(await picker.count(),0);await ball().waitFor();
   await ball().click();await page.getByRole('button',{name:/打开设置.*语音与写歌/}).click();
-  const stt=panel.locator('[data-stt-settings]');await stt.getByText('语音转文字 · 通话麦克风',{exact:true}).waitFor();
+  const stt=panel.locator('[data-stt-settings]').filter({has:page.getByText('语音转文字 · 通话麦克风',{exact:true})});await stt.getByText('语音转文字 · 通话麦克风',{exact:true}).waitFor();
+  assert.equal(await stt.count(),1,'inspect the specific STT card, excluding separate TTS and voice prompt cards');
   assert.equal(await stt.getByRole('button').count(),3,'web exposes exactly the three API STT routes');
   for(const label of ['MiniMax ASR','鱼声 Fish ASR','ElevenLabs Scribe'])assert.equal(await stt.getByRole('button',{name:new RegExp(label)}).count(),1);
   assert.equal(await stt.getByText(/浏览器.*自带|App 系统语音识别/).count(),0,'web does not offer browser or native App STT');
