@@ -267,7 +267,7 @@ describe('useChatAI 的分流接缝', () => {
   it('保留原即时发送失败提示；本地生成失败只走原系统诊断，不写聊天或另弹窗', () => {
     expect(branchSrc()).not.toContain('replyRun.saveMessage');
     expect(branchSrc()).toMatch(/showError\(/);
-    const localFailure = sliceSrc(chatAiSrc, '本地回复失败', 'const errMsg = e?.message || String(e);', 'setMessages(await DB.getRecentMessagesByCharId(char.id, 200));');
+    const localFailure = sliceSrc(chatAiSrc, '本地回复失败', 'const errMsg = e?.message || String(e);', 'setMessages(await readRefreshTail());');
     expect(localFailure).not.toContain('DB.saveMessage');
     expect(localFailure).not.toContain('showError(');
     expect(localFailure).not.toContain('addToast(');

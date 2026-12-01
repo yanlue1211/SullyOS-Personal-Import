@@ -28,6 +28,11 @@ DB.getRecentMessagesByCharId = async (...args) => {
     qa.messageReads++;
     return readRecent(...args);
 };
+const readRecentWithCount = DB.getRecentMessagesWithCount;
+DB.getRecentMessagesWithCount = async (...args) => {
+    qa.messageReads++;
+    return readRecentWithCount(...args);
+};
 (window as any).streamQA = qa;
 function App() {
     const { openApp, characters, activeCharacterId, systemLogs } = useOS();
