@@ -21367,14 +21367,164 @@ var feishuGetDiaryByDate = async (appId, appSecret, baseId, tableId, characterNa
 var APP_VERSION = "v3.15-personal.11 (Songwriting Haimian)";
 var APP_VERSION_TAG = APP_VERSION.split(" ")[0];
 
+// utils/errorSelfCheck.ts
+var MEDIA_ERROR_LABELS = {
+  1: "\u97F3\u9891\u52A0\u8F7D\u88AB\u4E2D\u6B62 (MEDIA_ERR_ABORTED)",
+  2: "\u97F3\u9891\u7F51\u7EDC\u8BFB\u53D6\u5931\u8D25 (MEDIA_ERR_NETWORK)",
+  3: "\u97F3\u9891\u89E3\u7801\u5931\u8D25 (MEDIA_ERR_DECODE)",
+  4: "\u97F3\u9891\u6E90\u4E0D\u53EF\u7528\u6216\u683C\u5F0F\u4E0D\u652F\u6301 (MEDIA_ERR_SRC_NOT_SUPPORTED)"
+};
+function sanitizeEventResourceUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  const trimmed = raw.trim();
+  if (/^data:/i.test(trimmed)) {
+    const header = trimmed.slice(0, Math.min(trimmed.indexOf(",") >= 0 ? trimmed.indexOf(",") : 48, 48));
+    return `${header},<inline ${trimmed.length} chars>`;
+  }
+  if (/^blob:/i.test(trimmed)) return "blob:<local>";
+  return trimmed.split(/[?#]/)[0].slice(0, 160);
+}
+function formatErrorValueInternal(error, fallback, depth, seen) {
+  if (error == null || error === "") return fallback;
+  if (typeof error === "string") return error.trim() || fallback;
+  if (typeof error === "number" || typeof error === "boolean" || typeof error === "bigint") return String(error);
+  if (typeof error !== "object") return fallback;
+  if (seen.has(error)) return fallback;
+  seen.add(error);
+  const maybeMedia = error;
+  const isMediaErr = typeof MediaError !== "undefined" && error instanceof MediaError || maybeMedia?.constructor?.name === "MediaError" || typeof maybeMedia.code === "number" && maybeMedia.code >= 1 && maybeMedia.code <= 4 && typeof maybeMedia.message === "string" && /MEDIA_ERR|DEMUXER_ERROR|PIPELINE_ERROR|AUDIO_RENDERER|CHUNK_DEMUXER/i.test(maybeMedia.message);
+  if (isMediaErr && typeof maybeMedia.code === "number" && MEDIA_ERROR_LABELS[maybeMedia.code]) {
+    const label = MEDIA_ERROR_LABELS[maybeMedia.code];
+    const detail = typeof maybeMedia.message === "string" && maybeMedia.message.trim() ? `: ${maybeMedia.message.trim()}` : "";
+    return `${label}${detail}`;
+  }
+  if (typeof ErrorEvent !== "undefined" && error instanceof ErrorEvent) {
+    if (typeof error.message === "string" && error.message.trim()) return error.message.trim();
+    if (error.error != null && depth < 3) return formatErrorValueInternal(error.error, fallback, depth + 1, seen);
+    return "\u8FD0\u884C\u811A\u672C\u5F02\u5E38 (ErrorEvent)";
+  }
+  const maybeEvent = error;
+  const isDomEvent = typeof Event !== "undefined" && error instanceof Event || typeof maybeEvent.type === "string" && maybeEvent.target != null && typeof maybeEvent.target === "object" && maybeEvent.message == null && maybeEvent.error == null;
+  if (isDomEvent) {
+    let tag2 = "";
+    let resUrl = "";
+    try {
+      const target = maybeEvent.target;
+      tag2 = typeof target?.tagName === "string" && target.tagName ? target.tagName.toLowerCase() : "";
+      resUrl = sanitizeEventResourceUrl(target?.src || target?.href);
+    } catch {
+    }
+    const where = [tag2 ? `<${tag2}>` : "", resUrl].filter(Boolean).join(" ");
+    return `\u8D44\u6E90\u6216\u8BFB\u5199\u4E8B\u4EF6\u5931\u8D25 (${String(maybeEvent.type || "error")}${where ? ` \xB7 ${where}` : ""})`;
+  }
+  if (Array.isArray(error)) {
+    const parts = error.slice(0, 4).map((item) => {
+      if (item && typeof item === "object") {
+        const rec2 = item;
+        const msg = typeof rec2.msg === "string" ? rec2.msg.trim() : typeof rec2.message === "string" ? rec2.message.trim() : rec2.error != null && depth < 3 ? formatErrorValueInternal(rec2.error, "", depth + 1, seen) : "";
+        const loc = Array.isArray(rec2.loc) ? rec2.loc.filter((s) => typeof s === "string" || typeof s === "number").map(String).join(".") : "";
+        if (msg) return loc ? `${loc}: ${msg}` : msg;
+      }
+      return depth < 3 ? formatErrorValueInternal(item, "", depth + 1, seen) : "";
+    }).filter(Boolean);
+    return parts.join("; ") || fallback;
+  }
+  const rec = error;
+  let primary = "";
+  if (typeof rec.message === "string" && rec.message.trim()) {
+    primary = rec.message.trim();
+  } else if (rec.message && typeof rec.message === "object" && depth < 3) {
+    primary = formatErrorValueInternal(rec.message, "", depth + 1, seen);
+  }
+  if (!primary && typeof rec.msg === "string" && rec.msg.trim()) {
+    primary = rec.msg.trim();
+  }
+  if (!primary && rec.error != null && depth < 3) {
+    primary = formatErrorValueInternal(rec.error, "", depth + 1, seen);
+  }
+  if (!primary && rec.errors != null && depth < 3) {
+    primary = formatErrorValueInternal(rec.errors, "", depth + 1, seen);
+  }
+  const baseResp = rec.base_resp;
+  if (!primary && baseResp && typeof baseResp === "object") {
+    const bMsg = typeof baseResp.status_msg === "string" ? baseResp.status_msg.trim() : "";
+    const bCode = typeof baseResp.status_code === "number" || typeof baseResp.status_code === "string" ? String(baseResp.status_code) : "";
+    primary = bMsg ? bCode && !bMsg.includes(bCode) ? `${bMsg} [${bCode}]` : bMsg : bCode ? `status_code=${bCode}` : "";
+  }
+  if (!primary && rec.detail != null && depth < 3) {
+    primary = formatErrorValueInternal(rec.detail, "", depth + 1, seen);
+  }
+  if (!primary && rec.details != null && depth < 3) {
+    primary = formatErrorValueInternal(rec.details, "", depth + 1, seen);
+  }
+  if (!primary && typeof rec.reason === "string" && rec.reason.trim()) {
+    primary = rec.reason.trim();
+  }
+  const code = typeof rec.code === "string" || typeof rec.code === "number" ? String(rec.code).trim() : "";
+  const status = typeof rec.status === "number" || typeof rec.status === "string" ? String(rec.status).trim() : "";
+  const extraDetail = typeof rec.details === "string" && rec.details.trim() && rec.details.trim() !== primary ? rec.details.trim().slice(0, 160) : "";
+  const hint = typeof rec.hint === "string" && rec.hint.trim() ? `\u63D0\u793A: ${rec.hint.trim().slice(0, 120)}` : "";
+  const tags = [
+    code && !primary.includes(code) ? code : "",
+    !code && status && !primary.includes(status) ? `status=${status}` : ""
+  ].filter(Boolean);
+  let combined = primary;
+  if (tags.length) combined = combined ? `${combined} [${tags.join(", ")}]` : `[${tags.join(", ")}]`;
+  if (extraDetail && !combined.includes(extraDetail)) combined = combined ? `${combined} (${extraDetail})` : extraDetail;
+  if (hint && !combined.includes(hint)) combined = combined ? `${combined} \xB7 ${hint}` : hint;
+  if (!combined && !(error instanceof Error) && typeof rec.toString === "function" && rec.toString !== Object.prototype.toString) {
+    try {
+      const rendered = String(error).trim();
+      if (rendered && rendered !== "undefined" && rendered !== "null" && rendered !== "Error" && !/\[object\s+[^\]]+\]/.test(rendered)) {
+        combined = rendered;
+      }
+    } catch {
+    }
+  }
+  if (!combined && typeof rec.name === "string" && rec.name.trim() && rec.name.trim() !== "Error") {
+    combined = rec.name.trim();
+  }
+  if (rec.cause != null && depth < 2) {
+    const causeText = formatErrorValueInternal(rec.cause, "", depth + 1, seen);
+    if (causeText && !combined.includes(causeText)) {
+      combined = combined ? `${combined} (cause: ${causeText})` : causeText;
+    }
+  }
+  return combined || fallback;
+}
+function formatUnknownError(error, fallback = "\u672A\u77E5\u9519\u8BEF") {
+  try {
+    return formatErrorValueInternal(error, fallback, 0, /* @__PURE__ */ new Set());
+  } catch {
+    return fallback;
+  }
+}
+
 // utils/networkFailureDiagnosis.ts
 var readError = (error) => {
-  if (error instanceof Error) return { name: error.name || "Error", message: error.message || String(error) };
+  const extractCause = (val) => {
+    if (!val || typeof val !== "object") return void 0;
+    const c = val.cause;
+    if (c == null) return void 0;
+    const formatted = formatUnknownError(c, "");
+    return formatted || void 0;
+  };
+  if (error instanceof Error) {
+    const name = error.name || "Error";
+    const baseMsg = error.message?.trim() || "";
+    const cause = extractCause(error);
+    const message = baseMsg ? cause && !baseMsg.includes(cause) ? `${baseMsg} (cause: ${cause})` : baseMsg : cause ? `${name} (cause: ${cause})` : name;
+    return { name, message, ...cause ? { cause } : {} };
+  }
   if (error && typeof error === "object") {
     const anyErr = error;
+    const name = typeof anyErr.name === "string" && anyErr.name.trim() ? anyErr.name.trim() : "Error";
+    const formatted = formatUnknownError(error, "");
+    const cause = extractCause(error);
     return {
-      name: typeof anyErr.name === "string" ? anyErr.name : "Error",
-      message: typeof anyErr.message === "string" ? anyErr.message : String(error)
+      name,
+      message: formatted || name,
+      ...cause ? { cause } : {}
     };
   }
   return { name: "Error", message: String(error ?? "") };
