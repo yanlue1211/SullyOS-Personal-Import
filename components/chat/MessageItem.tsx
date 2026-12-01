@@ -1,3 +1,4 @@
+import GroupTopicDate from './GroupTopicDate';
 import ChatMessageLayout from './ChatMessageLayout';
 import SongArchiveRecallCard from './SongArchiveRecallCard';
 import SongwritingCard from '../song/SongwritingCard';
@@ -2452,6 +2453,7 @@ const MessageItem = React.memo(({
                     </div>
                 </div>
                 <div className="px-4 py-3">
+                    <GroupTopicDate box={box} />
                     <p className="text-[12px] leading-6 text-slate-600 whitespace-pre-wrap max-h-48 overflow-y-auto no-scrollbar">{box.summary || m.content}</p>
                 </div>
                 <div className="px-4 py-2 border-t border-violet-100 text-[9px] text-violet-400 flex justify-between">

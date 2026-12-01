@@ -1,3 +1,6 @@
+import GroupTopicDate from '../components/chat/GroupTopicDate';
+import { ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
+import { getLocalDateKey } from '../utils/localDate';
 import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
@@ -62,6 +65,7 @@ import {
     GROUP_TOPIC_HOT_ZONE,
     normalizeGroupTopicThreshold,
     groupTopicPendingCount,
+    groupTopicSummaryText,
     makeGroupTopicBox,
     planGroupTopicBatch,
 } from '../utils/groupChat/topicBoxes';
@@ -156,6 +160,7 @@ const GroupMessageItem = React.memo(({
     showTimestamp = 'always',
     timestampPosition = 'below',
     startsTimeSegment = false,
+    startsDay = false,
 }: {
     msg: Message,
     isUser: boolean,
@@ -183,6 +188,7 @@ const GroupMessageItem = React.memo(({
     showTimestamp?: 'always' | 'hover' | 'never',
     timestampPosition?: 'below' | 'top_center',
     startsTimeSegment?: boolean,
+    startsDay?: boolean,
 }) => {
     const avatar = isUser ? userAvatar : char?.avatar;
     const name = isUser ? '我' : char?.name || '未知成员';
@@ -432,10 +438,11 @@ const GroupMessageItem = React.memo(({
 
     return (
         <>
+            {startsDay && timestampPosition !== 'top_center' && showTimestamp !== 'never' && <ChatDayDivider timestamp={msg.timestamp} visibleByDefault hover={showTimestamp === 'hover'} />}
             {showTopTimeDivider && (
                 <div className={`sully-chat-time-divider flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
                     <span className={`sully-chat-timestamp text-[11px] leading-tight font-normal whitespace-nowrap ${isWechatTopCapsule ? 'bg-black/[0.05] text-[#7f7f7f] px-2.5 py-[3px] rounded-[4px]' : 'text-slate-400 px-2 py-0.5 rounded-md'}`}>
-                        {formatChatTimeDivider(msg.timestamp)}
+                        {startsDay ? `${getLocalDateKey(new Date(msg.timestamp))} ${timeStr}` : formatChatTimeDivider(msg.timestamp)}
                     </span>
                 </div>
             )}
@@ -1377,7 +1384,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 charId: memberId,
                 role: 'system',
                 type: 'group_topic_card',
-                content: `[群聊公共话题盒：${groupForArchive.name}｜${box.title}]\n${box.summary}`,
+                content: `[群聊公共话题盒：${groupForArchive.name}｜${box.title}]\n${groupTopicSummaryText(box)}`,
                 metadata: { groupTopicBox: { ...box, groupName: groupForArchive.name } },
             })));
             // 话题盒卡片是直接写进成员私聊历史的，也就是 fire_pack 转写的直接来源
@@ -1418,7 +1425,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const msgs = await DB.getMessagesByCharId(memberId, true);
             const cards = msgs.filter(m => m.type === 'group_topic_card' && m.metadata?.groupTopicBox?.id === boxId);
             await Promise.all(cards.map(async card => {
-                await DB.updateMessage(card.id, `[群聊公共话题盒：${activeGroup.name}｜${edited.title}]\n${edited.summary}`);
+                await DB.updateMessage(card.id, `[群聊公共话题盒：${activeGroup.name}｜${edited.title}]\n${groupTopicSummaryText(edited)}`);
                 await DB.updateMessageMetadata(card.id, prev => ({ ...(prev || {}), groupTopicBox: { ...edited, groupName: activeGroup.name } }));
             }));
         }));
@@ -1831,6 +1838,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 }
                 : { backgroundImage: 'none' };
     const groupFineTuneCss = buildChatFineTuneCss(osTheme);
+    const dayStarts = computeTimeSegmentStarts(displayMessages, true);
     const timeSegmentStarts = computeTimeSegmentStarts(displayMessages);
     const finalGroupRootClass = acnh
         ? 'h-full w-full flex flex-col overflow-hidden font-sans relative transition-[background-color] duration-500'
@@ -1964,9 +1972,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     const sameSpeaker = (other: Message | null) => !!other
                         && other.role === m.role
                         && other.charId === m.charId;
-                    const isFirstInGroup = !sameSpeaker(prevMessage)
+                    const isFirstInGroup = dayStarts[i] || !sameSpeaker(prevMessage)
                         || Math.abs(m.timestamp - prevMessage!.timestamp) > messageGroupGapMs;
-                    const isLastInGroup = !sameSpeaker(nextMessage)
+                    const isLastInGroup = dayStarts[i + 1] || !sameSpeaker(nextMessage)
                         || Math.abs(nextMessage!.timestamp - m.timestamp) > messageGroupGapMs;
                     const memberTheme = memberBubbleThemes.get(m.charId);
 
@@ -1996,7 +2004,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             messageSpacing={osTheme.chatMessageSpacing}
                             showTimestamp={osTheme.chatShowTimestamp}
                             timestampPosition={osTheme.chatTimestampPosition}
-                            startsTimeSegment={timeSegmentStarts[i]}
+                            startsDay={dayStarts[i]}
+                            startsTimeSegment={timeSegmentStarts[i] || dayStarts[i]}
                         />
                     );
                 })}
@@ -2358,6 +2367,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                                                         <div className="text-[9px] text-slate-400 mt-0.5">归档 {box.messageCount} 条 · {new Date(box.createdAt).toLocaleDateString('zh-CN')}</div>
                                                     </div>
                                                 </div>
+                                                <GroupTopicDate box={box} />
                                                 <p className="mt-2.5 text-[11px] leading-5 text-slate-600 whitespace-pre-wrap">{box.summary}</p>
                                                 <div className="mt-3 flex gap-2 justify-end">
                                                     <button onClick={() => { setEditingTopicBoxId(box.id); setTopicTitleDraft(box.title); setTopicSummaryDraft(box.summary); }} className="px-3 py-1.5 rounded-lg bg-violet-50 text-violet-600 text-[10px] font-bold">修改</button>
