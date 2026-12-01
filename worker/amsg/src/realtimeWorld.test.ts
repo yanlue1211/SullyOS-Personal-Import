@@ -250,3 +250,14 @@ it('selects a character city on the worker and never borrows another city’s ca
     expect(await buildRealtimeWorldBlock({...args,charId:'a'})).toContain('London');expect(fetchMock).not.toHaveBeenCalled();
     expect(await buildRealtimeWorldBlock({...args,charId:'b'})).not.toContain('London');expect(fetchMock).toHaveBeenCalled();
 });
+
+it('切换首选免费源后不复用旧天气快照，元数据不进入角色正文', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({current_condition:[{temp_C:'15',FeelsLikeC:'13',humidity:'73',weatherCode:'116'}]})));
+    const writeState = vi.fn();
+    const out = await run({toolConfig:cfg({weatherEnabled:true,weatherCity:'上海',weatherFreeSource:'wttr'}),globalRows:[weatherSnapshot('上海',NOW)],writeState});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String((fetchMock.mock.calls as unknown[][])[0][0])).toContain('wttr.in');
+    expect(out).toContain('15');
+    expect(out).not.toContain('wttr');
+    expect(writeState).toHaveBeenCalled();
+});

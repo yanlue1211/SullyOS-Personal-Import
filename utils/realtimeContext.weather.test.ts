@@ -117,7 +117,7 @@ describe('RealtimeContextManager.fetchWeather 双源策略', () => {
 
         expect(weather).toEqual({
             temp: 21, feelsLike: 19, humidity: 60,
-            description: '多云', icon: '03d', city: 'Beijing',
+            description: '多云', icon: '03d', city: 'Beijing', source: 'owm',
         });
         expect(vi.mocked(fetch).mock.calls[0][0]).toContain('openweathermap');
     });
@@ -150,4 +150,14 @@ describe('RealtimeContextManager.fetchWeather 双源策略', () => {
             makeConfig({ weatherApiKey: '', weatherCity: '北京' }));
         expect(weather).toBeNull();
     });
+});
+
+// Changing preference must bypass the former source's cached city result.
+it('切换免费源后同城不复用旧源缓存', async () => {
+    global.fetch = vi.fn().mockResolvedValueOnce(jsonResponse(GEO_BEIJING))
+        .mockResolvedValueOnce(jsonResponse(METEO_CURRENT))
+        .mockResolvedValueOnce(jsonResponse({current_condition:[{temp_C:'15',FeelsLikeC:'13',humidity:'73',weatherCode:'116'}]}));
+    expect((await RealtimeContextManager.fetchWeather(makeConfig({weatherCity:'北京',weatherFreeSource:'open-meteo'})))?.source).toBe('open-meteo');
+    expect((await RealtimeContextManager.fetchWeather(makeConfig({weatherCity:'北京',weatherFreeSource:'wttr'})))?.source).toBe('wttr');
+    expect(fetch).toHaveBeenCalledTimes(3);
 });
