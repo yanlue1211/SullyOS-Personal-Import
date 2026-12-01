@@ -119,9 +119,12 @@ export default function VoiceReferenceSettings() {
     finally { if (token === generation.current) setBusy(false); }
   };
   const toggle = async (enabled: boolean) => {
+    const previous = saved;
+    // Controlled native checkboxes must reflect the click before asynchronous storage finishes.
+    setSaved(value => value ? { ...value, enabled } : value);
     setBusy(true);
     try { await setVoiceReferenceEnabled(enabled); setSaved(value => value ? { ...value, enabled } : value); setStatus(enabled ? '语气参照已开启。' : '语气参照已关闭，录音仍保留。'); }
-    catch (error) { setStatus(error instanceof Error ? error.message : '开关保存失败'); }
+    catch (error) { setSaved(value => previous && value?.audioRef === previous.audioRef ? { ...value, enabled: previous.enabled } : value); setStatus(error instanceof Error ? error.message : '开关保存失败'); }
     finally { setBusy(false); }
   };
   const remove = async () => {
