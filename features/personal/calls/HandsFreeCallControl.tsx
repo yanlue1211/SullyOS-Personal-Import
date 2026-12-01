@@ -4,7 +4,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Microphone} from '@phosphor-icons/react';
 import type {APIConfig} from '../../../types';
 import {resolveSttProvider} from '../../../utils/speechToText';
-import {captureBrowserSpeech,captureSpeechTurn,abortError} from './handsFree';
+import {captureSystemSpeech,captureSpeechTurn,abortError} from './handsFree';
 export interface HandsFreeUtterance {audio?:Blob;duration?:number;text?:string;}
 export default function HandsFreeCallControl({enabled,onEnabledChange,ready,waitReason,sessionId,inputMode,apiConfig,language='zh-CN',onUtterance,onStart,onMeter,onCaptureChange}:{enabled:boolean;onEnabledChange:(value:boolean)=>void;ready:boolean;waitReason?:string;sessionId:string;inputMode:'real'|'native';apiConfig:Partial<APIConfig>;language?:string;onUtterance:(value:HandsFreeUtterance,signal:AbortSignal)=>Promise<void>;onStart:()=>void;onMeter?:(value:CallMeter|null)=>void;onCaptureChange?:(stop:(()=>void)|undefined)=>void}){
  const [error,setError]=useState('');
@@ -12,7 +12,7 @@ export default function HandsFreeCallControl({enabled,onEnabledChange,ready,wait
  const finishTurn=useRef<(()=>void)|undefined>();
  const [progress,setProgress]=useState<CaptureProgress>();
  const handlers=useRef({onUtterance,onEnabledChange,apiConfig,language,inputMode,onMeter,onCaptureChange});handlers.current={onUtterance,onEnabledChange,apiConfig,language,inputMode,onMeter,onCaptureChange};
- const toggle=()=>{if(enabled){onEnabledChange(false);return;}try{setError('');onStart();if(inputMode==='real'||resolveSttProvider(apiConfig)!=='browser'){context.current=new AudioContext();void context.current.resume();}onEnabledChange(true);}catch(error){setError(error instanceof Error?error.message:'麦克风无法开启');}};
+ const toggle=()=>{if(enabled){onEnabledChange(false);return;}try{setError('');if(inputMode==='native'&&!resolveSttProvider(apiConfig))throw Error('请先配置语音转文字 API，再开启免手持');onStart();if(inputMode==='real'||resolveSttProvider(apiConfig)!=='browser'){context.current=new AudioContext();void context.current.resume();}onEnabledChange(true);}catch(error){setError(error instanceof Error?error.message:'麦克风无法开启');}};
  useEffect(()=>()=>{void context.current?.close().catch(()=>{});context.current=undefined;},[]);
  useEffect(()=>{if(!enabled){setPhase('已关闭');void context.current?.close().catch(()=>{});context.current=undefined;}},[enabled]);
  useEffect(()=>{
@@ -30,7 +30,7 @@ export default function HandsFreeCallControl({enabled,onEnabledChange,ready,wait
      finishTurn.current=finish;handlers.current.onCaptureChange?.(finish);setPhase('正在听你说');
     }},onProgress:(value:CaptureProgress)=>{if(!controller.signal.aborted){setProgress(value);if(value.state==='complete'){endCapture();setPhase('正在结束录音…');}}},onMeter:(value:CallMeter|null)=>{if(!controller.signal.aborted)handlers.current.onMeter?.(value);}};
     const utterance:HandsFreeUtterance=options.inputMode==='native'&&resolveSttProvider(options.apiConfig)==='browser'
-      ? (setPhase('正在听你说'),{text:await captureBrowserSpeech(options.apiConfig,options.language,controller.signal,captureOptions)})
+      ? (setPhase('正在听你说'),{text:await captureSystemSpeech(options.apiConfig,options.language,controller.signal,captureOptions)})
       : await captureSpeechTurn(context.current||(context.current=new AudioContext()),controller.signal,captureOptions);
     controller.signal.throwIfAborted();endCapture();setProgress(undefined);
     if(utterance.text||utterance.audio){setPhase('识别并发送中');await handlers.current.onUtterance(utterance,controller.signal);}

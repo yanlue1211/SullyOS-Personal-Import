@@ -3069,6 +3069,7 @@ ${sentencePlan}`;
       await handleTurn({text: `[用户真实录音识别说明] ${description}`,ref,duration:utterance.duration || 0,description,...recognition});
     } else {
       const provider = resolveSttProvider(apiConfig);if(provider === 'browser') return;
+      if (!provider) throw new Error('请先配置语音转文字 API');
       const transcript = await transcribeAudioWithProvider(utterance.audio,provider,voiceLang === 'yue' ? 'yue' : 'zh-CN',apiConfig);
       signal.throwIfAborted();if(!transcript.trim()) return;
       const ref = await putImageBlob(utterance.audio);signal.throwIfAborted();

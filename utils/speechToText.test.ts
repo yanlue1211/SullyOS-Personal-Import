@@ -59,7 +59,7 @@ describe('speechToText provider resolution & strict key guards', () => {
     expect(resolveSttProvider(config)).toBe('elevenlabs');
   });
 
-  it('prevents selecting an unconfigured STT provider and falls back to configured provider or browser', () => {
+  it('prevents selecting an unconfigured STT provider and falls back to a configured API and leaves web unconfigured without a key', () => {
     // Explicit sttProvider is fishaudio, but fishAudioApiKey is empty; elevenlabs key is present
     expect(
       resolveSttProvider({
@@ -76,7 +76,7 @@ describe('speechToText provider resolution & strict key guards', () => {
         apiKey: 'sk-openai',
         ttsProvider: 'minimax',
       }),
-    ).toBe('browser');
+    ).toBeNull();
   });
 });
 

@@ -1,4 +1,4 @@
-import {captureBrowserSpeech} from '../personal/calls/handsFree';
+import {captureSystemSpeech} from '../personal/calls/handsFree';
 import {SpeechTurnGate,waveformRms,captureProgressReporter,type CaptureProgress} from '../personal/audio/speechTurn';
 import {recordVoice} from './recording';
 import {audioBlobToPayload,recognizeUserRecording} from '../../utils/audioApi';
@@ -9,9 +9,10 @@ import {resolveSttProvider,startStt,transcribeAudioWithProvider,encodeWavFromFlo
 /** Session-local endpointing. No recording while the character plays. Cancel discards audio. */
 export async function handsFree(api:APIConfig,cb:{text:(text:string,analysis?:string)=>void;error:(error:unknown)=>void;end:()=>void;speech:(active:boolean)=>void},options:{audioApi?:AudioApiConfig;manual?:boolean;transcribing?:()=>void;progress?:(progress:CaptureProgress)=>void}={}):Promise<CaptureCancel>{
  let cancelled=false;
+ if(!options.audioApi&&!resolveSttProvider(api))throw Error('请先配置音频理解或语音转文字 API');
  if(!options.audioApi&&resolveSttProvider(api)==='browser'){
   const controller=new AbortController();let finish:(()=>void)|undefined,wantsFinish=false;
-  void captureBrowserSpeech(api,'zh-CN',controller.signal,{onStarted:stop=>{finish=stop;if(wantsFinish)stop();},onProgress:progress=>{options.progress?.(progress);cb.speech(progress.state==='speaking'||progress.state==='pausing'||progress.state==='interrupted'||progress.state==='complete');}})
+  void captureSystemSpeech(api,'zh-CN',controller.signal,{onStarted:stop=>{finish=stop;if(wantsFinish)stop();},onProgress:progress=>{options.progress?.(progress);cb.speech(progress.state==='speaking'||progress.state==='pausing'||progress.state==='interrupted'||progress.state==='complete');}})
    .then(text=>{if(!cancelled&&text.trim())cb.text(text);}).catch(error=>{if(!cancelled)cb.error(error);}).finally(()=>{if(!cancelled)cb.end();});
   const cancel:CaptureCancel=()=>{cancelled=true;controller.abort();};cancel.finish=()=>{wantsFinish=true;finish?.();};return cancel;
  }
