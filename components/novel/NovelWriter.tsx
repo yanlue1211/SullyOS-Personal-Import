@@ -16,7 +16,7 @@ import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
 import { useOS } from '../../context/OSContext';
 import { safeFetchJson, safeResponseJson } from '../../utils/safeApi';
-import { readNovelStreamPreview, type NovelStreamPreview } from '../../utils/novelStream';
+import { keepNovelPreview, readNovelStreamPreview, type NovelStreamPreview } from '../../utils/novelStream';
 import { DB } from '../../utils/db';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../character/CharacterGroupFilter';
 import { buildNovelCard, type NovelCardData } from '../../utils/novelCards';
@@ -58,13 +58,13 @@ const layouts = [
 ];
 const layoutKey = 'sullyos.novel.layout';
 
-function NovelBody({ text, layout }: { text: string; layout: typeof layouts[number] }) {
+const NovelBody = React.memo(function NovelBody({ text, layout }: { text: string; layout: typeof layouts[number] }) {
     return <div className="whitespace-pre-wrap break-words" style={{ fontSize: layout.fontSize, lineHeight: layout.lineHeight }}>
         {text.split(/\r?\n(?:[^\S\r\n]*\r?\n)+/).map((paragraph, index) => (
             <p key={index} style={{ marginTop: index ? layout.gap : 0 }}>{paragraph}</p>
         ))}
     </div>;
-}
+});
 
 const PersonaPanel: React.FC<PersonaPanelProps> = ({
     char, userProfile, targetCharId, isTyping, setIsTyping, setConfirmDialog, addToast, apiConfig, updateCharacter
@@ -172,6 +172,8 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
     const [segments, setSegments] = useState<NovelSegment[]>(activeBook.segments);
     const [streamPreview, setStreamPreview] = useState<NovelStreamPreview | null>(null);
     const followTail = useRef(true);
+    const touchingReader = useRef(false);
+    const [unsavedRecovery, setUnsavedRecovery] = useState<string | null>(null);
     const streamStoryId = useRef('');
     const [layoutIndex, setLayoutIndex] = useState(() => {
         try {
@@ -236,7 +238,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 return;
             }
         }
-        if (followTail.current) node.scrollTop = node.scrollHeight;
+        if (followTail.current && !touchingReader.current) node.scrollTop = node.scrollHeight;
     }, [segments, isTyping, isEditModalOpen, streamPreview]);
 
     useLayoutEffect(() => {
@@ -348,6 +350,16 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
         setIsTyping(true);
         setLastTokenUsage(null);
         let received = '';
+        let lastPreview: NovelStreamPreview | null = null;
+        let previewTimer: ReturnType<typeof setTimeout> | undefined;
+        const readPreview = (raw: string) => {
+            lastPreview = keepNovelPreview(lastPreview, readNovelStreamPreview(raw));
+            return lastPreview;
+        };
+        const cancelPreviewTimer = () => {
+            if (previewTimer !== undefined) clearTimeout(previewTimer);
+            previewTimer = undefined;
+        };
         const appendResults = async (results: NovelSegment[], metadata: unknown = undefined) => {
             const next = [...contextSegments, ...results];
             const metaPatch = results.some(segment => segment.type === 'story' && segment.authorId !== 'user')
@@ -432,51 +444,70 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             }, apiConfig.stream ? {
                 onDelta: (_, fullText) => {
                     received = fullText;
-                    setStreamPreview(readNovelStreamPreview(fullText));
+                    if (previewTimer === undefined) {
+                        previewTimer = setTimeout(() => {
+                            previewTimer = undefined;
+                            setStreamPreview(readPreview(received));
+                        }, 80);
+                    }
                 },
             } : undefined);
 
             if (data.usage?.total_tokens) setLastTokenUsage(data.usage.total_tokens);
 
-            let content = data.choices[0].message.content.trim();
-            received = content;
-            content = content.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+            cancelPreviewTimer();
+            const finalRaw = data.choices[0].message.content.trim();
+            // A gateway's final completion can be shorter than the cumulative SSE text.
+            // Preserve the observed full stream instead of letting the shorter envelope erase it.
+            const streamRaw = received;
+            const shortened = Boolean(streamRaw && streamRaw.trim().startsWith(finalRaw) && streamRaw.trim() !== finalRaw);
+            received = shortened ? streamRaw : finalRaw;
+            const preview = readPreview(received);
+            let content = received.replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
             const jsonMatch = content.match(/\{[\s\S]*\}/);
             if (jsonMatch) content = jsonMatch[0];
 
-            let res;
-            try { res = JSON.parse(content); } catch {
-                throw new Error('返回格式有误，请检查模型输出后手动继续');
-            }
-
+            let res: any = {};
+            let invalidJson = false;
+            try { res = JSON.parse(content) || {}; } catch { invalidJson = true; }
             const newAiSegments: NovelSegment[] = [];
             const baseTime = Date.now();
+            const formatRecovered = invalidJson || shortened
+                || (genOptions.write && preview.body !== (res.writer?.content || ''))
+                || (genOptions.comment && preview.comment !== (res.comment?.content || ''))
+                || (genOptions.analyze && preview.analysis !== (res.analysis?.critique || res.analysis?.reaction || ''));
+            const recovery = formatRecovered ? { rawRecovery: received } : {};
 
-            if (genOptions.analyze && res.analysis && (res.analysis.critique || res.analysis.reaction)) {
-                newAiSegments.push({ id: `seg-${baseTime}-a`, role: 'analyst', type: 'analysis', authorId: char?.id || 'ai', creativeIdentity, content: res.analysis.critique || JSON.stringify(res.analysis), focus: res.analysis.focus, meta: { reaction: res.analysis.reaction }, timestamp: baseTime + 1 });
+            if (genOptions.analyze && preview.analysis.trim()) {
+                newAiSegments.push({ id: `seg-${baseTime}-a`, role: 'analyst', type: 'analysis', authorId: char?.id || 'ai', creativeIdentity, content: preview.analysis, focus: res.analysis?.focus, meta: { reaction: res.analysis?.reaction, ...recovery }, timestamp: baseTime + 1 });
             }
-            if (genOptions.write && typeof res.writer?.content === 'string' && res.writer.content.trim()) {
-                newAiSegments.push({ id: storyId, role: 'writer', type: 'story', authorId: char?.id || 'ai', creativeIdentity, content: res.writer.content, meta: { ...(res.meta || {}), technique: res.writer.technique, mood: res.writer.mood }, timestamp: baseTime + 2 });
+            if (genOptions.write && preview.body.trim()) {
+                newAiSegments.push({ id: storyId, role: 'writer', type: 'story', authorId: char?.id || 'ai', creativeIdentity, content: preview.body, meta: { ...(res.meta || {}), technique: res.writer?.technique, mood: res.writer?.mood, ...recovery }, timestamp: baseTime + 2 });
             }
-            if (genOptions.comment && typeof res.comment?.content === 'string' && res.comment.content.trim()) {
-                newAiSegments.push({ id: `seg-${baseTime}-c`, role: 'commenter', type: 'discussion', authorId: char?.id || 'ai', creativeIdentity, content: res.comment.content, timestamp: baseTime + 3 });
+            if (genOptions.comment && preview.comment.trim()) {
+                newAiSegments.push({ id: `seg-${baseTime}-c`, role: 'commenter', type: 'discussion', authorId: char?.id || 'ai', creativeIdentity, content: preview.comment, ...(formatRecovered ? { meta: recovery } : {}), timestamp: baseTime + 3 });
             }
 
             if (!newAiSegments.length) throw new Error('未收到所选任务的有效内容');
-            await appendResults(newAiSegments, res.bookMeta);
+            await appendResults(newAiSegments, preview.bookMeta ?? res.bookMeta);
+            if (formatRecovered) addToast('输出格式异常，已尽量保留正文；可下载原始响应核对。', 'info');
         } catch (e: any) {
-            const preview = genOptions.write ? readNovelStreamPreview(received) : null;
-            const partial = preview?.body || '';
+            cancelPreviewTimer();
+            const preview = readPreview(received);
+            const partial = genOptions.write ? preview.body : '';
             if (partial.trim()) {
                 await appendResults([{
                     id: storyId, role: 'writer', type: 'story',
                     authorId: char?.id || 'ai', creativeIdentity, content: partial, timestamp: Date.now(),
-                }], preview?.bookMeta);
+                    meta: { rawRecovery: received },
+                }], preview.bookMeta);
                 addToast('已保留收到的正文，可以手动继续写。', 'info');
             } else {
+                if (received) setUnsavedRecovery(received);
                 addToast('请求失败: ' + e.message, 'error');
             }
         } finally {
+            cancelPreviewTimer();
             setStreamPreview(null);
             setIsTyping(false);
         }
@@ -677,6 +708,17 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
         setSelectedChapterIds(allChaptersSelected ? new Set() : new Set(historicalSummaries.map(s => s.id)));
     };
 
+    const downloadRecovery = (raw: string) => {
+        const url = URL.createObjectURL(new Blob([raw], { type: 'text/plain;charset=utf-8' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = '笔友会-原始响应-' + Date.now() + '.txt';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
     const downloadTxt = () => {
         const chapters = [...chapterContentList, { title: `第 ${chapterCount} 章`, segments: displaySegments }];
         const text = chapters.flatMap(chapter => {
@@ -838,6 +880,7 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                     : <button disabled={isTyping || isGeneratingSummary} onClick={() => handleGenerateSummary('work')}>完结作品</button>}
                 <button onClick={() => openForwardModal('work')}>分享全文</button>
                 <button onClick={downloadTxt}>导出 TXT</button>
+                {unsavedRecovery && <button onClick={() => downloadRecovery(unsavedRecovery)}>下载未解析原文</button>}
                 <label className="inline-flex items-center gap-1">排版
                     <select aria-label="正文字号" value={layoutIndex} onChange={event => changeLayout(Number(event.target.value))} className="bg-transparent">
                         {layouts.map((preset, index) => <option key={preset.label} value={index}>{preset.label}</option>)}
@@ -848,10 +891,20 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
             </div>
 
             {/* Content Stream */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-6 no-scrollbar pb-40" ref={scrollRef} onScroll={event => {
-                const node = event.currentTarget;
-                followTail.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 6;
-            }}>
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6 no-scrollbar pb-40" ref={scrollRef}
+                style={{ touchAction: 'pan-y', overflowAnchor: 'none' }}
+                onTouchStart={() => { touchingReader.current = true; followTail.current = false; }}
+                onTouchEnd={event => {
+                    touchingReader.current = false;
+                    const node = event.currentTarget;
+                    followTail.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 6;
+                }}
+                onTouchCancel={() => { touchingReader.current = false; }}
+                onWheel={() => { followTail.current = false; }}
+                onScroll={event => {
+                    const node = event.currentTarget;
+                    if (!touchingReader.current) followTail.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 6;
+                }}>
                 {isReading && !isSingle && <nav className="flex flex-wrap gap-2 text-xs">
                     {chapterContentList.map((chapter, index) => <button key={chapter.id} onClick={() => setReadingChapterIndex(index)}>{chapter.title}</button>)}
                     <button onClick={() => scrollRef.current?.querySelector('#novel-current-chapter')?.scrollIntoView()}>当前章</button>
@@ -873,6 +926,7 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                     const role = seg.role || (seg.type === 'story' ? 'writer' : (seg.type === 'analysis' ? 'analyst' : 'commenter'));
                     const hoverMenu = !isPreview && !isTyping && !isGeneratingSummary && (
                         <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1 z-10 bg-white/80 backdrop-blur rounded-lg p-1 shadow-sm border border-slate-100">
+                            {seg.meta?.rawRecovery && <button onClick={() => downloadRecovery(seg.meta!.rawRecovery!)} className="px-1 text-xs text-slate-600">原始响应</button>}
                             {role === 'writer' && <button onClick={() => openForwardModal('paragraph', seg)} className="px-1 text-xs text-slate-600">分享此段</button>}
                             <button onClick={() => handleEditSegment(seg)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" /></svg></button>
                             <button onClick={() => handleDeleteSegment(seg.id)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-red-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" /></svg></button>

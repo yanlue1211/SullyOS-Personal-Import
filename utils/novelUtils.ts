@@ -522,7 +522,7 @@ ${userText || '[本轮无附加指令，请根据现有内容完成所选任务]
 `;
 
     let tasks = `### [创作任务]
-请按以下结构输出JSON。
+请按以下结构输出一个 JSON 对象。每个字段只出现一次；将本轮全部正文写入同一个 writer.content 字符串，段落换行使用 JSON 转义，不要为每段重新开启字段或对象。
 `;
 
     let jsonStructure: string[] = [];

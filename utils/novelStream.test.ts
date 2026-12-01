@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readNovelStreamPreview } from './novelStream';
+import { keepNovelPreview, readNovelStreamPreview } from './novelStream';
 
 describe('novel streaming fields', () => {
     it('previews a partial JSON string without field names or unfinished escaped characters', () => {
@@ -23,5 +23,22 @@ describe('novel streaming fields', () => {
         expect(readNovelStreamPreview('```json\n{"meta":{"content":"假正文"},"writer":{"content":"第一段')).toEqual({
             body: '第一段', comment: '', analysis: '',
         });
+    });
+
+    it('keeps repeated content fields, repeated writer objects and successive JSON blocks', () => {
+        const raw = '{"writer":{"content":"开头","content":"中间"},"writer":{"content":"后续"}}\n{"writer":{"content":"末尾"}}';
+        expect(readNovelStreamPreview(raw).body).toBe('开头\n\n中间\n\n后续\n\n末尾');
+    });
+
+    it('keeps prose with invalid newlines, unescaped quotes, unknown escapes and missing commas', () => {
+        expect(readNovelStreamPreview('{"writer":{"content":"他说"你好"然后走了。\n第二段" "content":"末尾"}}').body)
+            .toBe('他说"你好"然后走了。\n第二段\n\n末尾');
+        expect(readNovelStreamPreview('{"writer":{"content":"开头\\q末尾"}}').body).toBe('开头\\q末尾');
+    });
+
+    it('does not clear a previously visible draft on a temporary parse regression', () => {
+        const first = readNovelStreamPreview('{"writer":{"content":"开头正文"}');
+        expect(keepNovelPreview(first, readNovelStreamPreview('')).body).toBe('开头正文');
+        expect(keepNovelPreview(first, readNovelStreamPreview('{"writer":{"content":"开头正文和结尾"}}')).body).toBe('开头正文和结尾');
     });
 });
