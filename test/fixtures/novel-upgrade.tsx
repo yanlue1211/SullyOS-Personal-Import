@@ -30,7 +30,7 @@ const initial: NovelBook = {
 function App() {
     const [book, setBook] = useState(initial);
     const [target, setTarget] = useState(characterMode ? author.id : '');
-    const apiConfig = { baseUrl: `${location.origin}/novel-test-main/v1`, apiKey: 'mock', model: 'mock-main', stream: true };
+    const apiConfig = { baseUrl: `${location.origin}/novel-test-main/v1`, apiKey: 'mock', model: 'mock-main', stream: !new URLSearchParams(location.search).has('nonstream') };
     const value = {
         addToast: (message: string) => console.info(message), characterGroups: [],
         memoryPalaceConfig: { lightLLM: { baseUrl: `${location.origin}/novel-test-summary/v1`, apiKey: 'mock', model: 'mock-summary' } },

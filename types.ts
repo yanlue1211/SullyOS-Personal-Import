@@ -1305,6 +1305,8 @@ export interface NovelSegment {
         reaction?: string;
         technique?: string;
         mood?: string;
+        /** Local recovery copy, only attached to a malformed/truncated generation. */
+        rawRecovery?: string;
     };
 }
 
