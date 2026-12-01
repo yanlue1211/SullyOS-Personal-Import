@@ -1,3 +1,4 @@
+import { resolveTimeContractTheme, notifyTimeContractChanged } from '../utils/timeContract';
 
 
 
@@ -78,7 +79,7 @@ const THEMES: Record<ThemeMode, any> = {
 };
 
 const ScheduleApp: React.FC = () => {
-    const { closeApp, characters, activeCharacterId, apiConfig, addToast, userProfile, characterGroups } = useOS();
+    const { closeApp, openApp, theme: osTheme, characters, activeCharacterId, apiConfig, addToast, userProfile, characterGroups } = useOS();
     const localDateKey = useLocalDateKey();
     const [tasks, setTasks] = useState<Task[]>([]);
     const [anniversaries, setAnniversaries] = useState<Anniversary[]>([]);
@@ -89,7 +90,8 @@ const ScheduleApp: React.FC = () => {
     const [processingTaskIds, setProcessingTaskIds] = useState<Set<string>>(new Set());
 
     // Theme State
-    const [currentThemeMode, setCurrentThemeMode] = useState<ThemeMode>('cyber');
+    const selectedTheme = resolveTimeContractTheme(osTheme.scheduleAppTheme);
+    const currentThemeMode: ThemeMode = selectedTheme === 'system' ? (osTheme.darkMode ? 'cyber' : 'minimal') : selectedTheme;
     const theme = THEMES[currentThemeMode];
 
     // Add Modal States
@@ -98,6 +100,7 @@ const ScheduleApp: React.FC = () => {
 
     // Forms
     const [newTaskTitle, setNewTaskTitle] = useState('');
+    const [newTaskDate, setNewTaskDate] = useState('');
     const [newTaskSupervisor, setNewTaskSupervisor] = useState<string>(activeCharacterId || '');
     const [supervisorGroupId, setSupervisorGroupId] = useState<string>(GROUP_FILTER_ALL); // 选监督人的分组筛选
 
@@ -106,23 +109,7 @@ const ScheduleApp: React.FC = () => {
     const [newAnniChar, setNewAnniChar] = useState<string>(activeCharacterId || '');
     const [anniCharGroupId, setAnniCharGroupId] = useState<string>(GROUP_FILTER_ALL); // 纪念日关联对象的分组筛选
 
-    useEffect(() => {
-        loadData();
-        // Load theme from local storage if needed, defaulting to cyber
-        const saved = localStorage.getItem('schedule_app_theme');
-        if (saved && THEMES[saved as ThemeMode]) {
-            setCurrentThemeMode(saved as ThemeMode);
-        }
-    }, []);
-
-    const toggleTheme = () => {
-        const modes: ThemeMode[] = ['cyber', 'soft', 'minimal'];
-        const nextIndex = (modes.indexOf(currentThemeMode) + 1) % modes.length;
-        const nextMode = modes[nextIndex];
-        setCurrentThemeMode(nextMode);
-        localStorage.setItem('schedule_app_theme', nextMode);
-        trackEvent('切换日程界面主题', { theme: nextMode });
-    };
+    useEffect(() => { void loadData().catch(() => addToast('时光契约读取失败，请重新打开', 'error')); }, []);
 
     const loadData = async () => {
         const [t, a] = await Promise.all([DB.getAllTasks(), DB.getAllAnniversaries()]);
@@ -315,20 +302,24 @@ const ScheduleApp: React.FC = () => {
         const task: Task = {
             id: `task-${Date.now()}`,
             title: newTaskTitle,
-            supervisorId: newTaskSupervisor || characters[0]?.id,
+            supervisorId: newTaskSupervisor || characters[0]?.id || '',
+            deadline: newTaskDate || undefined,
             tone: 'gentle', // Deprecated but kept for type compatibility
             isCompleted: false,
             createdAt: Date.now()
         };
         await DB.saveTask(task);
+        notifyTimeContractChanged();
         setTasks(prev => [task, ...prev]);
         setShowTaskModal(false);
         setNewTaskTitle('');
+        setNewTaskDate('');
     };
 
     const handleToggleTask = async (task: Task) => {
         const updated = { ...task, isCompleted: !task.isCompleted, completedAt: !task.isCompleted ? Date.now() : undefined };
         await DB.saveTask(updated);
+        notifyTimeContractChanged();
         setTasks(prev => prev.map(t => t.id === task.id ? updated : t));
         
         if (updated.isCompleted) {
@@ -349,6 +340,7 @@ const ScheduleApp: React.FC = () => {
 
     const handleDeleteTask = async (id: string) => {
         await DB.deleteTask(id);
+        notifyTimeContractChanged();
         setTasks(prev => prev.filter(t => t.id !== id));
     };
 
@@ -361,6 +353,7 @@ const ScheduleApp: React.FC = () => {
             charId: newAnniChar || characters[0]?.id
         };
         await DB.saveAnniversary(anni);
+        notifyTimeContractChanged();
         setAnniversaries(prev => [...prev, anni].sort((a, b) => a.date.localeCompare(b.date)));
         setShowAnniModal(false);
         setNewAnniTitle('');
@@ -371,6 +364,7 @@ const ScheduleApp: React.FC = () => {
 
     const handleDeleteAnni = async (id: string) => {
         await DB.deleteAnniversary(id);
+        notifyTimeContractChanged();
         setAnniversaries(prev => prev.filter(a => a.id !== id));
     };
 
@@ -422,15 +416,10 @@ const ScheduleApp: React.FC = () => {
 
                 {/* Right Actions */}
                 <div className="flex gap-2">
-                    {/* Theme Switcher */}
-                    <button onClick={toggleTheme} className={`p-2 rounded-full active:scale-90 transition-transform ${currentThemeMode === 'minimal' ? 'shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]' : 'bg-white/10 hover:bg-white/20'}`}>
-                        {currentThemeMode === 'cyber' && <img src={twemojiUrl('1f47e')} alt="alien" className="w-5 h-5" />}
-                        {currentThemeMode === 'soft' && <img src={twemojiUrl('1f338')} alt="blossom" className="w-5 h-5" />}
-                        {currentThemeMode === 'minimal' && <img src={twemojiUrl('26aa')} alt="circle" className="w-5 h-5" />}
-                    </button>
+                    <button onClick={() => openApp(ShortcutAppID.Appearance)} className="min-h-10 px-1 text-xs shrink-0" aria-label="外观设置">外观</button>
 
                     {/* Add Button */}
-                    <button onClick={() => { activeTab === 'quest' ? setShowTaskModal(true) : setShowAnniModal(true); trackEvent('打开新建条目弹窗', { kind: activeTab }); }} className={`p-2 rounded-full active:scale-90 transition-transform ${theme.accent} ${currentThemeMode === 'minimal' ? 'shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]' : 'hover:bg-white/10'}`}>
+                    <button aria-label={activeTab === 'quest' ? '新建待办' : '新建纪念日'} onClick={() => { activeTab === 'quest' ? setShowTaskModal(true) : setShowAnniModal(true); trackEvent('打开新建条目弹窗', { kind: activeTab }); }} className={`p-2 rounded-full active:scale-90 transition-transform ${theme.accent} ${currentThemeMode === 'minimal' ? 'shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]' : 'hover:bg-white/10'}`}>
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
                     </button>
                 </div>
@@ -440,10 +429,10 @@ const ScheduleApp: React.FC = () => {
                 {currentThemeMode === 'cyber' && <div className="absolute bottom-0 left-0 h-[1px] w-full bg-gradient-to-r from-transparent via-cyan-500/50 to-transparent"></div>}
             </div>
 
-            <div className="flex-1 overflow-y-auto no-scrollbar p-6 space-y-8 z-10">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 space-y-6 z-10">
                 
                 {/* Hero Anniversary Card */}
-                {upcomingAnni && (
+                {activeTab === 'server_events' && upcomingAnni && (
                     <div className={`w-full rounded-2xl p-5 relative overflow-hidden group transition-all duration-300 ${currentThemeMode === 'minimal' ? 'bg-[#eef2f6] shadow-[inset_5px_5px_10px_#d1d9e6,inset_-5px_-5px_10px_#ffffff]' : (currentThemeMode === 'soft' ? 'bg-gradient-to-r from-pink-300 to-purple-300 text-white shadow-lg shadow-pink-200' : 'bg-gradient-to-r from-slate-900 to-slate-800 border border-purple-500/30')}`}>
                         <div className="relative z-10">
                             <div className="flex justify-between items-start mb-2">
@@ -578,6 +567,7 @@ const ScheduleApp: React.FC = () => {
             <Modal isOpen={showTaskModal} title={currentThemeMode === 'cyber' ? "INITIALIZE QUEST" : "新建任务"} onClose={() => setShowTaskModal(false)} footer={<button onClick={handleAddTask} className={`w-full py-3 font-bold transition-all ${theme.buttonPrimary}`}>确认添加</button>}>
                 <div className={`space-y-6 ${currentThemeMode === 'minimal' ? 'p-2' : ''}`}>
                     <input autoFocus value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)} placeholder="任务目标 (例如: 背单词)" className={`w-full px-4 py-3 text-sm focus:outline-none ${theme.input}`} />
+                    <label className="block text-xs text-slate-500">日期（可选）<input aria-label="待办日期" type="date" value={newTaskDate} onChange={e => setNewTaskDate(e.target.value)} className={`mt-2 w-full px-4 py-3 text-sm ${theme.input}`} /></label>
                     
                     <div>
                         <label className="text-[10px] font-bold text-slate-400 uppercase mb-2 block tracking-widest">选择监督人</label>

@@ -166,6 +166,7 @@ export interface JournalAppearance {
 }
 
 export interface OSTheme {
+  scheduleAppTheme?: import('./utils/timeContract').TimeContractTheme;
   chatProfileAppearance?: import('./utils/chatProfileAppearance').ChatProfileAppearance;
   storyAppearance?: import('./utils/meetingAppearance').MeetingAppearance;
   hue: number;

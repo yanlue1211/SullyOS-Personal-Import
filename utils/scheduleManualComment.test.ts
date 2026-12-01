@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../context/OSContext', () => ({
     useOS: () => ({
+        theme: {}, openApp: vi.fn(),
         characters: [{ id: 'role', name: '小鹿' }],
         apiConfig: { apiKey: 'test', baseUrl: 'https://example.invalid', model: 'test' },
         addToast: mocks.toast,

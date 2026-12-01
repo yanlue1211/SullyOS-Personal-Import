@@ -1,0 +1,40 @@
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const browser=await chromium.launch({headless:true});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:5197/test/fixtures/time-contract-personal.html');
+ const calendar=page.getByRole('region',{name:'时光契约桌面日历'});
+ await calendar.waitFor();
+ assert.equal(await calendar.locator('[data-calendar-list] > button').count(),50);
+ await calendar.getByRole('button',{name:'下一页',exact:true}).click();
+ assert.equal(await calendar.locator('[data-calendar-list] > button').count(),25);
+ const marked=calendar.getByRole('button',{name:/纪念日 待办/});
+ assert.equal(await marked.count(),1);
+ assert(await marked.evaluate(el=>!!el.style.background));
+ assert.equal(await marked.locator('span[aria-hidden]').count(),1);
+ await marked.click();assert.equal(await marked.getAttribute('aria-pressed'),'true');
+ await calendar.getByRole('button',{name:'整月',exact:true}).click();
+ await calendar.getByRole('button',{name:'下个月',exact:true}).click();
+ await calendar.getByText('这个月没有安排',{exact:true}).waitFor();
+ await calendar.getByRole('button',{name:'上个月',exact:true}).click();
+ for(const width of [390,320]){await page.setViewportSize({width,height:740});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert(await calendar.locator('[data-calendar-list]').evaluate(el=>el.clientHeight>0&&el.scrollHeight>el.clientHeight));}
+ await page.getByRole('button',{name:'完整桌面',exact:true}).click();
+ const full=page.getByRole('region',{name:'时光契约桌面日历'});await full.waitFor();
+ await page.waitForFunction(()=>document.querySelector('[data-calendar-list]')?.children.length===50);
+ await page.getByRole('button',{name:'时光契约',exact:true}).click();
+ await page.getByRole('button',{name:'新建待办',exact:true}).click();
+ await page.getByPlaceholder('任务目标 (例如: 背单词)').fill('带日期的新待办');
+ const today=await page.evaluate(()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;});
+ await page.getByLabel('待办日期',{exact:true}).fill(today);
+ await page.getByRole('button',{name:'确认添加',exact:true}).click();
+ await page.waitForFunction(async()=>{const {DB}=await import('/utils/db.ts');return (await DB.getAllTasks()).some(t=>t.title==='带日期的新待办');});
+ const saved=await page.evaluate(async()=>{const {DB}=await import('/utils/db.ts');return (await DB.getAllTasks()).find(t=>t.title==='带日期的新待办');});
+ assert.equal(saved.deadline,today);
+ await page.getByRole('button',{name:'桌面日历',exact:true}).click();
+ await page.getByRole('region',{name:'时光契约桌面日历'}).getByText(/76项/).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('PASS: month/day filters, event cell, pending dot, 50-item paging and real Launcher loading without roles at 320/390');
+}finally{await browser.close();}
