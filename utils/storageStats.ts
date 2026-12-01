@@ -251,6 +251,7 @@ export function categoryOfStore(storeName: string): StorageCategoryKey {
  */
 const ASSET_KEY_CATEGORY: [prefix: string, category: StorageCategoryKey][] = [
     ['voice_msg_', 'chat'],
+    ['personal_voice_reference_v1', 'chat'],
     ['tts_', 'ttsCache'],
     ['acestep_', 'songwriting'],
     ['songwriting:', 'songwriting'],
