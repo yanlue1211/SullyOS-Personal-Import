@@ -1,0 +1,38 @@
+name: Song archive source and batch deletion
+on:
+  pull_request:
+    paths:
+      - 'apps/SongArchiveApp.tsx'
+      - 'features/personal/songArchive/**'
+      - 'utils/songArchiveReanalysis.test.ts'
+      - 'scripts/song-archive-browser-check.mjs'
+      - 'test/fixtures/song-archive.*'
+      - '.github/workflows/song-archive-verify.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/songArchiveReanalysis.test.ts utils/songAudioTransport.test.ts utils/personalBackupAudit.test.ts utils/novelStream.test.ts utils/novelNarration.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Verify mobile batch deletion
+        run: |
+          mkdir -p "$RUNNER_TEMP/song-browser"
+          pnpm --dir "$RUNNER_TEMP/song-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/song-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/song-vite.log" 2>&1 &
+          for i in $(seq 1 30); do curl --fail --silent http://127.0.0.1:5183/test/fixtures/song-archive.html > /dev/null && break; sleep 1; done
+          SONG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/song-browser/node_modules/playwright/index.mjs" node scripts/song-archive-browser-check.mjs
