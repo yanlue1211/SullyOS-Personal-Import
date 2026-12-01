@@ -1,4 +1,5 @@
-import { chromium } from 'playwright';
+import {pathToFileURL} from 'node:url';
+const {chromium} = await import(process.env.STREAM_QA_PLAYWRIGHT ? pathToFileURL(process.env.STREAM_QA_PLAYWRIGHT).href : 'playwright');
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -17,8 +18,8 @@ const server = createServer(async (req, res) => {
     res.end('data: [DONE]\n\n');
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.STREAM_QA_CHROMIUM || undefined });
+const page = await browser.newPage({ viewport: { width: Number(process.env.STREAM_QA_WIDTH || 390), height: 844 } });
 const errors = []; page.on('pageerror', e => errors.push(e.stack || e.message));
 const messages = () => page.evaluate(() => window.streamQA.DB.getMessagesByCharId('qa-stream', true));
 const preview = page.locator('[data-stream-preview]');
@@ -86,7 +87,8 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('[data-stream-preview]').length === 0);
     const partial = await messages();
     assert.equal(partial.filter(m => m.role === 'assistant').length, 7, 'failed unsaved previews are removed, persisted bubble remains');
-    assert(partial.some(m => m.role === 'system' && m.content.includes('QA simulated persistence failure')));
+    assert(!partial.some(m => m.role === 'system' && m.content.includes('QA simulated persistence failure')), 'technical failure stays outside character history');
+    assert(await page.evaluate(() => window.streamQA.logs.some(log => JSON.stringify(log).includes('QA simulated persistence failure'))), 'technical failure remains visible in system diagnostics');
     assert.equal(await page.locator('.sully-bubble-ai').count(), 7);
     assert.deepEqual(errors, []);
     console.log('PASS: actual SSE + Chat/useChatAI/postprocessing/IndexedDB; two rounds of 3 bubbles remain stable during slow writes, no duplicate entrance; partial failure cleans preview.');

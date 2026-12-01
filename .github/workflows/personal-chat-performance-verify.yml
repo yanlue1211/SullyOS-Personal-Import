@@ -1,0 +1,39 @@
+name: Personal November chat performance
+on:
+  pull_request:
+    paths:
+      - 'hooks/useChatAI.ts'
+      - 'utils/chatPerfHelpers*'
+      - 'utils/chatPerformanceIntegration.test.ts'
+      - 'scripts/test-chat-stream-handover.mjs'
+      - 'test/fixtures/chat-stream-handover.*'
+      - '.github/workflows/personal-chat-performance-verify.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/chatPerfHelpers.test.ts utils/chatPerformanceIntegration.test.ts utils/chatReplyLifecycle.test.ts utils/streamPreview.test.ts utils/chatRequestPayload.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Real streamed Chat at 320 and 390 pixels
+        run: |
+          mkdir -p "$RUNNER_TEMP/stream-browser"
+          pnpm --dir "$RUNNER_TEMP/stream-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/stream-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/stream-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5183/test/fixtures/chat-stream-handover.html > /dev/null && break; sleep 1; done
+          STREAM_QA_PLAYWRIGHT="$RUNNER_TEMP/stream-browser/node_modules/playwright/index.mjs" STREAM_QA_WIDTH=320 node scripts/test-chat-stream-handover.mjs
+          STREAM_QA_PLAYWRIGHT="$RUNNER_TEMP/stream-browser/node_modules/playwright/index.mjs" STREAM_QA_WIDTH=390 node scripts/test-chat-stream-handover.mjs
