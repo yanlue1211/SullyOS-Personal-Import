@@ -478,3 +478,9 @@ Resource Timing: responseStatus=429, transferSize=0 → 对方其实回了 HTTP 
 ### 3D 素材的正常取消
 
 `Home3DView` 将实际编辑器初始化推迟到微任务，跳过 StrictMode 已清理的首次 effect，不发出废弃的素材请求。卸载时由 signal 通知编辑器清理，取消原因标记为 `Home3D disposed`。全局 fetch 日志只对 room3d 路径、信号确已取消且原因为该标记的 AbortError 不生成网络故障日志；仍把异常交回调用方。未标记取消、超时、HTTP 失败和真实联网失败保持原有诊断。回归：homeEditorLifecycle / homeAssetCancellation / networkFailureDiagnosis。
+
+## 正式版报错自检（个人版十一月补同步）
+
+此入口与本页开发捕获开关独立：`StatusBar`按当前会话日志生成中文建议和同类计数，技术详情默认折叠；已查看提示收起，新错误再提示。旁路静默日志仍在设置底部`SystemErrorDiagnosticDetails`可见。复制通过`serializeSystemLogsExport`附构建版本与环境摘要，再次脱敏，剪贴板受限时保留可选中文本。清空仅清当前内存日志，不清聊天/记忆/API记录。角色私聊的SYSTEM ERROR沿原路径显示，不把技术日志写进角色上下文。
+
+诊断工具以已转正的十一月`b6afbb3e`适配；媒体/DOM异常、包装error和React componentStack可读，普通业务对象不展开。`OSContext`保留个人请求兼容/计费/流式/取消路径，诊断只观察响应副本，不新增付费重试。HTTP401/403/429优先提示认证/权限/频率额度；背景中断和流式截断保留原证据。全局异常监听和console/fetch包装在卸载时按归属清理，不影响后来接管者。

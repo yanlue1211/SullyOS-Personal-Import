@@ -1,0 +1,44 @@
+name: Personal November diagnostics adaptation
+on:
+  pull_request:
+    paths:
+      - 'utils/errorSelfCheck*'
+      - 'utils/networkFailureDiagnosis*'
+      - 'utils/networkRequestSource*'
+      - 'utils/diagnosticPersonal.test.ts'
+      - 'components/os/StatusBar.tsx'
+      - 'components/os/ErrorDialog.tsx'
+      - 'components/SystemErrorDiagnosticDetails.tsx'
+      - 'scripts/personal-diagnostics-browser-check.mjs'
+      - 'test/fixtures/personal-diagnostics.*'
+      - '.github/workflows/personal-diagnostics-verify.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/diagnosticPersonal.test.ts utils/errorSelfCheck.test.ts utils/networkFailureDiagnosis.test.ts utils/networkFailureDiagnosis.upstreamNovember.test.ts utils/networkRequestSource.test.ts utils/networkRequestSource.upstreamNovember.test.ts worker/amsg/src/index.test.ts utils/voiceReference.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - run: git diff --exit-code -- worker/amsg/worker.bundle.js
+      - run: node scripts/amsg2-e2e-harness.mjs
+      - name: Verify original diagnostic UI at mobile sizes
+        run: |
+          mkdir -p "$RUNNER_TEMP/diagnostic-browser"
+          pnpm --dir "$RUNNER_TEMP/diagnostic-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/diagnostic-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/diagnostic-vite.log" 2>&1 &
+          for i in $(seq 1 30); do curl --fail --silent http://127.0.0.1:5183/test/fixtures/personal-diagnostics.html > /dev/null && break; sleep 1; done
+          DIAG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/diagnostic-browser/node_modules/playwright/index.mjs" node scripts/personal-diagnostics-browser-check.mjs

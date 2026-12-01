@@ -31,7 +31,7 @@ function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' } = 
         },
         theme: {}, realtimeConfig: {}, cloudBackupConfig: {}, characters: [], groups: [],
         userProfile: {}, apiPresets: [], availableModels: [], sysOperation: { status: 'idle' },
-        addToast: vi.fn(),
+        addToast: vi.fn(), systemLogs: [], clearLogs: vi.fn(),
     };
     return entry ? createElement(FloatingSettingsContext.Provider, { value: { entry, close: vi.fn(), open: vi.fn() } }, createElement(Settings)) : createElement(Settings);
 }

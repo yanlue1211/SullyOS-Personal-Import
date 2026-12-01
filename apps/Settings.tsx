@@ -1,3 +1,4 @@
+import SystemErrorDiagnosticDetails from '../components/SystemErrorDiagnosticDetails';
 import { ApiInput, ApiSecretInput } from '../components/settings/ApiInput';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import RescueArchiveDialog from '../components/settings/RescueArchiveDialog';
@@ -3921,6 +3922,7 @@ const Settings: React.FC = () => {
         )}
 
         <VersionInfo />
+        <SystemErrorDiagnosticDetails />
 
       </SettingsContents>
 

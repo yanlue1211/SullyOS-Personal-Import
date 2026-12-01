@@ -1,3 +1,5 @@
+import { identifyNetworkRequestSource, redactRelayTokensInText, captureCallerHint, extractCallerHint, sanitizeUrlForLog } from '../utils/networkRequestSource';
+import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
 import { collectStartupTraceReports } from '../utils/taskTraceReport';
 import { startStepTrace } from '../utils/taskTrace';
@@ -90,7 +92,7 @@ import { captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiC
 import { isUserLocationLookupUrl } from '../utils/userLocationPrivacy';
 import { isGlobalStreamEnabled, upgradeChatBodyToStream, assembleUpgradedResponse } from '../utils/streamUpgrade';
 import { rewriteStaleWorkerUrl } from '../utils/proxyWorker';
-import { describeConsoleErrorArgs, buildConsoleErrorSystemLog, buildFetchFailureSystemLog, buildHttpErrorSystemLog, describeReachabilityProbe, parseTargetUrl, probeOriginReachability, shouldProbeReachability, type ReceivedResponseHeadersInfo } from '../utils/networkFailureDiagnosis';
+import { describeConsoleErrorArgs, buildConsoleErrorSystemLog, buildFetchFailureSystemLog, buildHttpErrorSystemLog, describeReachabilityProbe, parseTargetUrl, probeOriginReachability, shouldProbeReachability, shouldLogHttpStatusError, ApplicationErrorReport, type ReceivedResponseHeadersInfo } from '../utils/networkFailureDiagnosis';
 import { INSTALLED_APPS, HIDDEN_APP_NAMES } from '../constants';
 import { isAnalyticsRequestUrl, trackEvent, shouldReportSnapshot, trackDataScaleOnce, trackCurrentAppearanceOnce, trackCurrentCharSettingsOnce, trackCurrentFeaturesOnce, trackCurrentSARFeaturesOnce } from '../utils/analytics';
 import { loadChatInputPreferences, saveChatInputPreferences } from '../utils/chatInputPreferences';
@@ -469,8 +471,8 @@ interface OSContextType {
 
   // 长报错弹窗：toast 一行装不下 / 手机没法开 console 时, 用 showError 弹一个
   // 多行预览框 + 复制按钮, 方便用户把原文反馈过来。
-  errorDialog: { title: string; details: string } | null;
-  showError: (title: string, details: string) => void;
+  errorDialog: { title: string; details: string; advice?: ErrorAdvice } | null;
+  showError: (title: string, details: string, endpoint?: { baseUrl: string; model: string }) => void;
   dismissError: () => void;
 
   // Icons
@@ -1046,7 +1048,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [customIcons, setCustomIcons] = useState<Record<string, string>>({});
   const [appearancePresets, setAppearancePresets] = useState<AppearancePreset[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [errorDialog, setErrorDialog] = useState<{ title: string; details: string } | null>(null);
+  const [errorDialog, setErrorDialog] = useState<{ title: string; details: string; advice?: ErrorAdvice } | null>(null);
   
   const [lastMsgTimestamp, setLastMsgTimestamp] = useState<number>(0);
   const [unreadMessages, setUnreadMessages] = useState<Record<string, number>>({});
@@ -1054,6 +1056,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   
   // LOGS
   const [systemLogs, setSystemLogs] = useState<SystemLog[]>([]);
+  const errorRoutes = useRef({ apiConfig, apiPresets, memoryPalaceConfig, characters });
+  errorRoutes.current = { apiConfig, apiPresets, memoryPalaceConfig, characters };
   
   // Sys Operation Status
   const [sysOperation, setSysOperation] = useState<{ status: 'idle' | 'processing', message: string, progress: number }>({ status: 'idle', message: '', progress: 0 });
@@ -1256,6 +1260,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // App now; reading the ambient value after a long response would label
           // the request as whichever App the user navigated to in the meantime.
           const ambientMetaAtStart = getApiCallAmbientContext();
+          const routesAtStart = errorRoutes.current;
           const method = ((config as RequestInit | undefined)?.method
               || (typeof Request !== 'undefined' && resource instanceof Request ? resource.method : 'GET'))
               .toUpperCase();
@@ -1400,7 +1405,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       explicitMeta: (config as any)?.__sullyMeta,
                       ambientMeta: ambientMetaAtStart,
                   };
-                  const appendHttpError = (log: SystemLog) => setSystemLogs(prev => [log, ...prev.slice(0, 49)]);
+                  const appendHttpError = (log: SystemLog) => {
+                      const identity = identifyNetworkRequestSource(input);
+                      if (!shouldLogHttpStatusError({ status: response.status, identity, method })) return;
+                      const route = requestErrorAdvice(routesAtStart, urlStr, response.url, response.status, log.message + '\n' + (log.detail || ''), identity.model, input.explicitMeta || ambientMetaAtStart, input.headers);
+                      if (route) log.advice = route;
+                      setSystemLogs(prev => [log, ...prev.slice(0, 49)]);
+                  };
                   const fallback = () => appendHttpError(buildHttpErrorSystemLog({ ...input, unreadableBody: true }));
                   try {
                       void response.clone().text().then(
@@ -1437,6 +1448,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       responseHeadersReceived,
                       recentSuccessfulSameRequest: recentSuccessfulFetches.get(requestComparisonKey),
                   });
+                  const requestMeta = (config as any)?.__sullyMeta || ambientMetaAtStart;
+                  const routeAdvice = requestErrorAdvice(routesAtStart, urlStr, '', 0, '', log.context?.model, requestMeta, sendArgs[1]?.headers);
+                  if (routeAdvice && kind !== 'aborted' && !responseHeadersReceived && !log.context?.backgroundedDuringRequest) log.advice = routeAdvice;
                   const logId = log.id;
                   setSystemLogs(prev => [log, ...prev.slice(0, 49)]);
 
@@ -1472,18 +1486,120 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       }
 
       const originalConsoleError = console.error;
-      console.error = (...args) => {
-          const { message: msg, stacks } = describeConsoleErrorArgs(args);
-          // MediaPipe/TFLite 把这条成功初始化信息写到了 stderr，浏览器因而走
-          // console.error；改回 info，避免系统日志把“CPU 加速创建成功”报成红色错误。
-          if (isBenignApplicationConsoleMessage(msg)) {
-              console.info(...args);
+      let inConsoleError = false;
+      const patchedConsoleError: typeof console.error = (...args) => {
+          if (inConsoleError) {
+              originalConsoleError(...args);
               return;
           }
-          originalConsoleError(...args);
-          if (msg.includes('Warning:')) return;
-          const log = buildConsoleErrorSystemLog({ message: msg, stacks, ambientMeta: getApiCallAmbientContext() });
-          setSystemLogs(prev => [log, ...prev.slice(0, 49)]);
+          inConsoleError = true;
+          try {
+              const { message: msg, stacks } = describeConsoleErrorArgs(args);
+              // MediaPipe/TFLite 把这条成功初始化信息写到了 stderr，浏览器因而走
+              // console.error；改回 info，避免系统日志把“CPU 加速创建成功”报成红色错误。
+              if (isBenignApplicationConsoleMessage(msg)) {
+                  console.info(...args);
+                  return;
+              }
+              originalConsoleError(...args);
+              // detail 只有真拿到堆栈才用堆栈，否则回退完整 msg（stacks 为空串时）。
+              if (msg.includes('Warning:')) return;
+              const caller = captureCallerHint();
+              const ambient = getApiCallAmbientContext();
+              const errLog = buildConsoleErrorSystemLog({
+                  report: args[0] instanceof ApplicationErrorReport ? args[0] : undefined,
+                  message: msg,
+                  stacks,
+                  caller,
+                  ambientMeta: ambient,
+                  advice: textErrorAdvice(msg, stacks),
+                  silent: /^Failed to fetch weather:|^\[hot_news\] 所有新闻源均未返回内容/.test(msg) || undefined,
+              });
+              const dedupeCore = errLog.message.replace(/^App Crash:\s*/i, '').trim().slice(0, 60);
+              setSystemLogs(prev => {
+                  const top = prev[0];
+                  if (top && Date.now() - top.timestamp < 300 && dedupeCore.length >= 8 && top.message.includes(dedupeCore)) {
+                      return [errLog, ...prev.slice(1, 50)];
+                  }
+                  return [errLog, ...prev.slice(0, 49)];
+              });
+          } catch {
+              originalConsoleError(...args);
+          } finally {
+              inConsoleError = false;
+          }
+      };
+
+      // 捕获启动挂载完成后浏览器未经过 console.error 的运行时未捕获异常与未处理 Promise 拒绝
+      const onWindowError = (event: Event) => {
+          const target = event.target as HTMLElement | Window | null;
+          if (target && target !== window) {
+              // 仅捕获 <script> 加载失败；日常 <img>/<link> 外链资源失败沿用各自占位策略，不写系统报错
+              if ((target as HTMLElement).tagName !== 'SCRIPT') return;
+              const scriptSrc = (target as HTMLScriptElement).src || '';
+              if (!scriptSrc || isAnalyticsRequestUrl(scriptSrc)) return;
+              const ambient = getApiCallAmbientContext();
+              const safeScriptUrl = sanitizeUrlForLog(scriptSrc).split('?')[0];
+              const scriptLog = buildConsoleErrorSystemLog({
+                  message: `[ScriptLoad] 脚本资源加载失败: ${safeScriptUrl}`,
+                  ambientMeta: ambient,
+              });
+              setSystemLogs(prev => [scriptLog, ...prev.slice(0, 49)]);
+              return;
+          }
+          const errEvent = event as ErrorEvent;
+          const rawMsg = formatUnknownError(errEvent.error ?? errEvent.message, '');
+          if (!rawMsg || /ResizeObserver loop/i.test(rawMsg)) return;
+          const safeRawMsg = redactRelayTokensInText(rawMsg);
+          const safeFilename = errEvent.filename ? sanitizeUrlForLog(errEvent.filename) : '';
+          const stacks = typeof (errEvent.error as Error | undefined)?.stack === 'string'
+              ? (errEvent.error as Error).stack
+              : (safeFilename ? `${safeFilename}:${errEvent.lineno || 0}:${errEvent.colno || 0}` : undefined);
+          const ambient = getApiCallAmbientContext();
+          const winErrLog = buildConsoleErrorSystemLog({
+              message: `[UncaughtError] ${safeRawMsg}`,
+              stacks,
+              caller: extractCallerHint(stacks, { skipTopFrames: 0 }),
+              ambientMeta: ambient,
+          });
+          setSystemLogs(prev => {
+              const needle = safeRawMsg.slice(0, 60);
+              if (prev[0] && Date.now() - prev[0].timestamp < 600 && needle && prev[0].message.includes(needle)) return prev;
+              return [winErrLog, ...prev.slice(0, 49)];
+          });
+      };
+
+      const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+          const reason = event.reason;
+          if (!reason) return;
+          const reasonName = typeof (reason as { name?: unknown })?.name === 'string' ? (reason as { name: string }).name : '';
+          if (reasonName === 'AbortError' || isHomeAssetDisposal(reason, undefined, '') || isPetControlCancellation(reason, undefined, '')) return;
+          const rawMsg = formatUnknownError(reason, '');
+          if (!rawMsg || /^aborted$/i.test(rawMsg)) return;
+          const safeRawMsg = redactRelayTokensInText(rawMsg);
+          const stacks = typeof (reason as Error | undefined)?.stack === 'string' ? (reason as Error).stack : undefined;
+          const ambient = getApiCallAmbientContext();
+          const rejLog = buildConsoleErrorSystemLog({
+              message: `[UnhandledRejection] ${safeRawMsg}`,
+              stacks,
+              caller: extractCallerHint(stacks, { skipTopFrames: 0 }),
+              ambientMeta: ambient,
+          });
+          setSystemLogs(prev => {
+              const needle = safeRawMsg.slice(0, 60);
+              if (prev[0] && Date.now() - prev[0].timestamp < 600 && needle && prev[0].message.includes(needle)) return prev;
+              return [rejLog, ...prev.slice(0, 49)];
+          });
+      };
+
+      console.error = patchedConsoleError;
+      window.addEventListener('error', onWindowError, true);
+      window.addEventListener('unhandledrejection', onUnhandledRejection);
+      return () => {
+          window.removeEventListener('error', onWindowError, true);
+          window.removeEventListener('unhandledrejection', onUnhandledRejection);
+          if (window.fetch === patchedFetch) window.fetch = originalFetch;
+          if (console.error === patchedConsoleError) console.error = originalConsoleError;
       };
   }, []);
 
@@ -4052,8 +4168,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       else await DB.deleteAsset(`icon_${appId}`);
   };
   const addToast = (message: string, type: Toast['type'] = 'info') => { const id = Date.now().toString(); setToasts(prev => [...prev, { id, message, type }]); setTimeout(() => { setToasts(prev => prev.filter(t => t.id !== id)); }, 3000); };
-  const showError = (title: string, details: string) => {
-      setErrorDialog({ title, details });
+  const showError = (title: string, details: string, endpoint?: { baseUrl: string; model: string }) => {
+      const status = Number(details.match(/(?:API Error|HTTP)\s+(\d{3})/i)?.[1]) || 0;
+      const route = endpoint && requestErrorAdvice(errorRoutes.current, endpoint.baseUrl, '', status, details, endpoint.model);
+      const resolvedAdvice = textErrorAdvice(title, details) ?? route;
+      setErrorDialog({ title, details, advice: resolvedAdvice });
+      const firstLine = redactRelayTokensInText(String(details || '').split(/\r?\n/)[0]?.trim() || title);
+      const dialogLog = buildConsoleErrorSystemLog({ message: `[${title}] ${firstLine}`, stacks: details.includes('\n') ? details : undefined,
+          ambientMeta: getApiCallAmbientContext(), advice: resolvedAdvice, silent: true });
+      setSystemLogs(previous => {
+          const top = previous[0];
+          if (top && Date.now() - top.timestamp < 1500 && (status && top.context?.httpStatus === status
+              || firstLine && (top.message.includes(firstLine.slice(0,40)) || top.detail?.includes(firstLine.slice(0,40))))) return previous;
+          return [dialogLog, ...previous.slice(0,49)];
+      });
       // showError 是分发型入口，title 由调用方传。这里写显式白名单：
       // 只有下面这两个写死的 title 会上报，其它（含以后新加的）一律不发，
       // 也绝不把 title 原样透传出去（免得哪天有人往里塞 URL 或报错原文）。

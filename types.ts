@@ -71,6 +71,12 @@ export interface SystemLogContext {
     /** 请求体中的模型标识（仅模型类请求） */
     model?: string;
     httpStatus?: number;
+    statusText?: string;
+    contentType?: string;
+    requestId?: string;
+    cfRay?: string;
+    retryAfter?: string;
+    cause?: string;
     durationMs?: number;
     /** 响应头到达耗时（仅已收到响应头后在流式读取阶段中断时存在） */
     headersMs?: number;
@@ -90,6 +96,8 @@ export interface SystemLogContext {
 }
 
 export interface SystemLog {
+    /** Passive diagnostic history: retained without repeatedly showing the status alert. */
+    silent?: boolean;
     time?: string;
     context?: SystemLogContext;
     advice?: { title: string; action: string };
