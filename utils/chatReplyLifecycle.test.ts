@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { useChatAI } from '../hooks/useChatAI';
 import { KeepAlive } from './keepAlive';
 
-vi.mock('../context/MusicContext', () => ({ useMusic: () => ({}), loadMusicHooks: () => null }));
+vi.mock('../context/MusicContext', () => ({ loadMusicPlaybackSnapshot: () => null, loadMusicHooks: () => null }));
 vi.mock('./keepAlive', () => ({ KeepAlive: { start: vi.fn(), stop: vi.fn() } }));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 

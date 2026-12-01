@@ -17,9 +17,11 @@ DB.saveMessage = async message => {
     }
     return saveMessage(message);
 };
-(window as any).streamQA = { DB, gate };
+const qa = { DB, gate, logs: [] as unknown[] };
+(window as any).streamQA = qa;
 function App() {
-    const { openApp, characters, activeCharacterId } = useOS();
+    const { openApp, characters, activeCharacterId, systemLogs } = useOS();
+    qa.logs = systemLogs;
     useEffect(() => { openApp(AppID.Chat); }, []);
     return characters.some(character => character.id === activeCharacterId) ? <Chat/> : <p>等待角色载入</p>;
 }

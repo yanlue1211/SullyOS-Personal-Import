@@ -1,3 +1,4 @@
+import { createCoalescedRunner, STREAM_PREVIEW_INTERVAL_MS } from '../utils/chatPerfHelpers';
 import { stripFireScheduleTextCalls } from '../utils/amsgFireSchedule';
 import { parseArrivalAppointmentRequest } from '../utils/arrivalAppointment';
 import { listArrivalAppointments, moveArrivalAppointment, scheduleArrivalAppointment, syncArrivalRecentChat } from '../utils/arrivalAppointmentClient';
@@ -23,7 +24,7 @@ import { ProactiveChat } from '../utils/proactiveChat';
 import { ContextBuilder } from '../utils/context';
 import { ChatParser } from '../utils/chatParser';
 // 思考链 / HTML / MCD / memoryPalace 注入已下沉到 chatRequestPayload；这里不再直接调用
-import { useMusic, loadMusicHooks } from '../context/MusicContext';
+import { loadMusicPlaybackSnapshot, loadMusicHooks } from '../context/MusicContext';
 import { processNewMessagesWithAutoArchive } from '../utils/memoryPalace/autoArchive';
 import { incrementDigestRound, runCognitiveDigestion, detectPersonalityStyle } from '../utils/memoryPalace';
 // evolveFlowNarrative 保留为低频深刷新备用，日常意识流由副 API 的情绪评估同轮产出（innerState 字段）
@@ -292,8 +293,8 @@ export const useChatAI = ({
     worldbookScene,
 }: UseChatAIProps) => {
     
-    // 音乐上下文 — 用于聊天时注入"user 正在听什么 + 当前歌词窗口"
-    const music = useMusic();
+    const streamPreviewPumpRef = useRef<ReturnType<typeof createCoalescedRunner> | null>(null);
+    useEffect(() => () => streamPreviewPumpRef.current?.stop(), []);
 
     const [localTyping, setLocalTyping] = useState(false);
     const characterTyping = useSyncExternalStore(subscribeChatReplies, () => isChatReplyActive(char?.id), () => false);
@@ -432,6 +433,9 @@ export const useChatAI = ({
         const effectiveApi = resolveDialogueApi(apiConfig, char, overrideApiConfig);
         if (!effectiveApi.baseUrl) { alert("请先在设置中配置 API URL"); return; }
 
+        // 发送时读快照，避免聊天页订阅每次播放进度更新。
+        const musicSnapshot = loadMusicPlaybackSnapshot();
+
         // 重 roll（回溯重生）时不带入上一轮的情绪余波：清掉 buff 注入（buffInjection/activeBuffs）和
         // 意识流（innerState/evolvedNarrative），让主回复与情绪评估两边都从干净状态独立重新生成——
         // 否则上一次生成留下的情绪 buff 与内心独白会被原样再注入，两次 roll 受同一情绪底色裹挟，失去独立性。
@@ -454,6 +458,7 @@ export const useChatAI = ({
         const replyRun = createReplyRun(char.id);
         amsg2Session.signal = replyRun.signal;
         const replyStep = <T>(operation: () => Promise<T>) => withReplyCancellation(replyRun, operation);
+        let streamPreviewPump: ReturnType<typeof createCoalescedRunner> | undefined;
         setLocalTyping(true);
         setArrivalToolFeedback(null);
         setStreamingBubbles([]);
@@ -713,7 +718,7 @@ export const useChatAI = ({
                 contextHighWaterMark: contextRange?.hwm,
                 realtimeConfig,
                 innerState: skipEmotionInjection ? '' : undefined,
-                musicSnapshot: music,
+                musicSnapshot,
                 translationConfig,
                 htmlMode: { enabled: !!(char as any).htmlModeEnabled, customPrompt: (char as any).htmlModeCustomPrompt },
                 thinkingChain: resolveThinkingChainSettings(char, userProfile),
@@ -1178,7 +1183,7 @@ export const useChatAI = ({
             // 跨行 <翻译> 标签里。这两类连正文/思考钩子都不挂，完整走原有整包路径。
             // 语音、日记、HTML 等由内容标签动态识别，computeStreamPreviewBubbles 会扣住控制块，
             // 只允许标签外确实属于普通文字的部分预览。
-            // 每次 onDelta 基于累计全文全量重算（safeFetchJson 重试会重开流，天然重置）；
+            // 每60ms基于最新累计全文重算，收尾同步补算（重试流仍以新累计全文覆盖）；
             // 正文尾句和思考内容只在累计文本确实变化时触发重渲染。
             // SAR 的正文包在结构化容器里，流式阶段不能把 TRUE/SURFACE 控制标签闪给用户。
             const streamUiEligible = !!userStream && !toolModeActive && !bilingualActive && !sarModulePlan.requiresEnvelope;
@@ -1199,27 +1204,35 @@ export const useChatAI = ({
                 if (combined) streamThinkingShown = true;
                 setStreamingThinking(prev => prev === combined ? prev : combined);
             };
+            let pendingStreamText: string | null = null;
+            const previewPump = createCoalescedRunner(() => {
+                if (replyRun.signal.aborted) return;
+                const fullText = pendingStreamText;
+                pendingStreamText = null;
+                if (fullText !== null && streamPreviewEligible) {
+                    const bubbles = computeStreamPreviewBubbles(fullText);
+                    latestStreamPreviewBubbles = bubbles;
+                    if (bubbles.length > 0) streamPreviewShown = true;
+                    setStreamingBubbles(prev =>
+                        (prev.length === bubbles.length && prev.every((b, i) => b === bubbles[i])) ? prev : bubbles
+                    );
+                }
+                if (!streamThinkingEligible) return;
+                if (fullText !== null) latestEmbeddedThinking = extractStreamingEmbeddedThinking(fullText);
+                publishStreamingThinking();
+            }, STREAM_PREVIEW_INTERVAL_MS);
+            streamPreviewPump = previewPump;
+            streamPreviewPumpRef.current = previewPump;
             const streamHooks = (streamPreviewEligible || streamThinkingEligible) ? {
                 onDelta: (_delta: string, fullText: string) => {
                     if (replyRun.signal.aborted) return;
-                    if (streamPreviewEligible) {
-                        const bubbles = computeStreamPreviewBubbles(fullText);
-                        latestStreamPreviewBubbles = bubbles;
-                        if (bubbles.length > 0) streamPreviewShown = true;
-                        setStreamingBubbles(prev =>
-                            (prev.length === bubbles.length && prev.every((b, i) => b === bubbles[i])) ? prev : bubbles
-                        );
-                    }
-                    if (streamThinkingEligible) {
-                        latestEmbeddedThinking = extractStreamingEmbeddedThinking(fullText);
-                        publishStreamingThinking();
-                    }
+                    pendingStreamText = fullText;
+                    previewPump.schedule();
                 },
                 onReasoningDelta: (_delta: string, fullReasoning: string) => {
-                    if (replyRun.signal.aborted) return;
-                    if (!streamThinkingEligible) return;
+                    if (replyRun.signal.aborted || !streamThinkingEligible) return;
                     latestNativeReasoning = fullReasoning;
-                    publishStreamingThinking();
+                    previewPump.schedule();
                 },
             } : undefined;
 
@@ -1927,6 +1940,8 @@ export const useChatAI = ({
             // worker 识别好的 directives 重放。
             // 后处理会逐条写库/刷新，第一条落库并不代表其余气泡已准备好。
             // 整轮结束前保持预览，登记对应正式消息供 UI 暂时隐藏；全部落库后再一起交接。
+            // 最后一个网络片段同步补算，避免预览交接漏尾或重播动画。
+            previewPump.flush();
             const previewHandoverIds = new Set<number>();
             const previewBaselineMaxId = contextMsgs.reduce(
                 (maxId, message) => Math.max(maxId, message.id),
@@ -2171,6 +2186,8 @@ export const useChatAI = ({
             // 全局横幅熄灭（成功/失败/即时对话均经过这里；OSContext 同时借它兜底刷新，
             // 覆盖失败前可能已落库的真实回复）。
             announceChatGen(CHAT_GEN_EVENTS.replyEnd, { charId: char.id, charName: char.name });
+            streamPreviewPump?.stop();
+            if (streamPreviewPumpRef.current === streamPreviewPump) streamPreviewPumpRef.current = null;
             setStreamingBubbles([]);  // 错误/中断路径兜底清预览
             setStreamingThinking('');
             setStreamingHandoverIds([]);
