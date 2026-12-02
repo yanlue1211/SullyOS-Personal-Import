@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 /**
  * 手账主编排
  *
@@ -11,7 +12,7 @@
  * 这里只放 state、handlers、整体壳。
  */
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { HandbookEntry, HandbookPage, HandbookLayout, Tracker } from '../types';
@@ -35,9 +36,15 @@ import { CaretLeft, Plus, Sparkle } from '@phosphor-icons/react';
 const HandbookApp: React.FC = () => {
     const { closeApp, characters, apiConfig, userProfile, addToast } = useOS();
 
+    const { requestConfirm, confirmDialog } = useConfirmDialog();
+    const actionPending = useRef(false);
+    const alive = useRef(true);
+    useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
     type View = 'list' | 'day';
     const [view, setView] = useState<View>('list');
     const [activeDate, setActiveDate] = useState<string>(getLocalDateStr());
+    const activeDateRef = useRef(activeDate);
+    activeDateRef.current = activeDate;
     const [entries, setEntries] = useState<HandbookEntry[]>([]);
     const [loading, setLoading] = useState(true);
     const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -125,11 +132,20 @@ const HandbookApp: React.FC = () => {
     const [genProgress, setGenProgress] = useState<{ name: string; i: number; n: number } | null>(null);
 
     const runGenerate = async () => {
-        setShowCharPicker(false);
+        if (actionPending.current || generating) return;
         if (!apiConfig.apiKey || !apiConfig.baseUrl) {
             addToast('请先在设置里配置主 API', 'error');
             return;
         }
+        actionPending.current = true;
+        const date = activeDate;
+        try {
+            if (activeEntry?.pages.some(p => p.generatedBy === 'llm')) {
+                if (!await requestConfirm({ title: '重新生成今日 AI 手账？', message: '今天已生成的 AI 手账页将被替换。', confirmText: '重新生成', variant: 'warning' })) return;
+            }
+            if (!alive.current || activeDateRef.current !== date) return;
+        } finally { actionPending.current = false; }
+        setShowCharPicker(false);
         setGenerating(true);
         setGenProgress(null);
         trackEvent('生成今日手账');
@@ -238,14 +254,24 @@ const HandbookApp: React.FC = () => {
         trackEvent('保存手账页编辑');
     };
 
-    const handleDeletePage = async (pageId: string) => {
-        if (!confirm('撕掉这页?')) return;
-        await upsertEntry(activeDate, prev => {
-            const newPages = prev.pages.filter(p => p.id !== pageId);
-            const layouts = recomputeLayouts(prev.layouts, newPages);
-            return { ...prev, pages: newPages, layouts };
-        });
-        trackEvent('撕掉一页手账');
+    const handleDeletePage = async (pageId: string): Promise<boolean> => {
+        if (actionPending.current || generating) return false;
+        actionPending.current = true;
+        const date = activeDate;
+        try {
+            if (!await requestConfirm({ title: '撕掉这页？', message: '撕掉后这一页的内容将从当天手账移除，无法恢复。', confirmText: '撕掉', variant: 'danger' })) return false;
+            if (!alive.current || activeDateRef.current !== date) return false;
+            await upsertEntry(date, prev => {
+                const newPages = prev.pages.filter(p => p.id !== pageId);
+                const layouts = recomputeLayouts(prev.layouts, newPages);
+                return { ...prev, pages: newPages, layouts };
+            });
+            trackEvent('撕掉一页手账');
+            return alive.current && activeDateRef.current === date;
+        } catch {
+            addToast('撕页未完成，请重新打开当日手账核对', 'error');
+            return false;
+        } finally { actionPending.current = false; }
     };
 
     const handleToggleExclude = async (pageId: string) => {
@@ -608,6 +634,7 @@ const HandbookApp: React.FC = () => {
                 depth={lifestreamDepth}
                 onDepthChange={updateLifestreamDepth}
             />
+            {confirmDialog}
         </div>
     );
 };

@@ -8,6 +8,9 @@
     --gold: #b99960;
     --serif: "Baskervville", "Songti SC", "Noto Serif CJK SC", "SimSun", Georgia, serif;
     --rail: 38px;
+    --schedule-text: var(--ink);
+    --schedule-accent: var(--gold);
+    --schedule-base: var(--paper);
     width: min(352px, calc(100% - 32px));
     height: min(510px, 76dvh, var(--visual-viewport-height, 100dvh));
     max-width: 100%;

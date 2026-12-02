@@ -1,3 +1,4 @@
+import ScheduleTheaterButton from '../schedule/ScheduleTheaterButton';
 import { trackEvent } from '../../utils/analytics';
 import React, { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { CaretRight, LinkSimple, SlidersHorizontal, X } from '@phosphor-icons/react';
@@ -143,7 +144,7 @@ export default function ChatCharacterProfile({ character, schedule, initialTab =
                             <time>{slot.startTime}</time><div><h3>{slot.emoji && <span aria-hidden="true">{slot.emoji} </span>}{slot.activity}{i === current && <small>当前</small>}</h3>
                                 {slot.location && <p>{slot.location}</p>}{slot.description && <p>{slot.description}</p>}
                             </div>
-                            <button type="button" disabled={i > current} onClick={() => onPlayTheater(i)}>查看小剧场</button>
+                            <ScheduleTheaterButton key={character.id + slot.startTime} slot={slot} future={i > current} onPlay={() => onPlayTheater(i)} />
                         </li>)}</ol> : <p className="chat-profile-empty">{scheduleOn ? '今天还没有日程。' : '日程未开启。'}</p>}
                     </section>}
                 </>}
