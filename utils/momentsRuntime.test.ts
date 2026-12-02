@@ -135,6 +135,8 @@ it("sends one real payload using the actor credentials and no other character pr
   expect(p.body.model).toBe("actor-model");
   expect(JSON.stringify(call[1]?.headers)).toContain("actor-key");
   expect(p.text).toContain("甲的独立人设");
+  expect(p.text).toContain("若多条动态都同样有话可说，优先选择还没有评论或评论较少的动态");
+  expect(p.text).toContain("不为平衡数量多发评论");
   expect(p.text).not.toContain("B的私人秘密资料");
   expect(p.text).not.toContain("B的秘密人设");
   expect((await getRow<Post>(post.id))?.likes[0].authorId).toBe("a");
