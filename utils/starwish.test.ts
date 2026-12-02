@@ -1,10 +1,12 @@
+import {packStars,outlinePolygon,inside} from '../features/starwish/packing';
+import {outlines} from '../features/starwish/BottleArt';
 import {beforeEach,describe,expect,it} from 'vitest';
 import {applyAction,emptyState,dynamicContext,canWrite,stats,status,visible,PALETTES,type Action,type WishState} from '../features/starwish/model';
 import {cloudProjection,cloudWishGuide,runCloudWish,WISH_SNAPSHOT,WISH_JOURNAL} from '../features/starwish/cloud';
 import {DB,openDB} from './db';
 import {perform,readState,stateKey} from '../features/starwish/storage';
 import {wishMessageText} from '../features/starwish/message';
-import {consumeWishActions,wishContext} from '../features/starwish/bridge';
+import {consumeWishActions,wishContext,resolveWishTurn} from '../features/starwish/bridge';
 import {isActivityTextAsset,exportActivityTextAsset} from './activityBackup';
 import {classifyLLMOutput} from '../worker/amsg/src/classifier';
 import {sanitizeForNotification} from './sanitize';
@@ -31,3 +33,8 @@ describe('worker real action journal contract',()=>{
  it('recognizes non-native action tags and strips private body from notifications',()=>{const raw='<星愿瓶>{"action":"list"}</星愿瓶>';const classified=classifyLLMOutput(raw);expect(classified.kind).toBe('tool-request');expect(sanitizeForNotification(raw)).toBe('');});
  it('replays live progress, writes once, and re-emits silent result on retry without changing snapshot',async()=>{const source=create('gift','char',30);const values=new Map([[WISH_SNAPSHOT,JSON.stringify(source.s)]]);const pushes:any[]=[];const io={readState:async(_ns:string,opt?:{key:string})=>[...values].filter(([key])=>!opt||key===opt.key).map(([key,value])=>({key,value})),writeState:async(_ns:string,rows:any[])=>{rows.forEach(r=>values.set(r.key,r.value));},emitResult:async(p:any)=>{pushes.push(p);}};const action:Action={action:'write',bottleId:source.id,texts:['第一天写下的秘密']};await runCloudWish(io,'a',action,'background-1',2000);await runCloudWish(io,'a',action,'background-1',2000);expect(JSON.parse(values.get(WISH_JOURNAL)!)).toHaveLength(1);expect(values.get(WISH_SNAPSHOT)).toBe(JSON.stringify(source.s));expect(await cloudWishGuide(io,'a')).toContain('第一天写下的秘密');expect(pushes.every(p=>p.notification.show===false)).toBe(true);});
 });
+
+it('keeps the full silhouette of every piled star inside all seven bottles',()=>{for(const path of Object.values(outlines)){const poly=outlinePolygon(path);for(const count of [1,23,52,85]){const positions=packStars(path,count);expect(positions.length).toBeGreaterThan(0);for(const p of positions){for(let n=0;n<12;n++){const a=n*Math.PI/6;expect(inside(poly,p.x+p.size/2+Math.cos(a)*p.size*.55,p.y+p.size/2+Math.sin(a)*p.size*.55)).toBe(true);}}}}});
+it('restores complete bottle originals and colors using the actual full backup/import path',async()=>{const current=await readState('a');const exported=await DB.exportFullData();expect(exported.assets?.find(a=>a.id===stateKey('a'))?.data).toBe(JSON.stringify(current));await DB.saveAsset(stateKey('a'),JSON.stringify(emptyState('a')));await DB.importFullData(exported as any);expect(await readState('a')).toEqual(current);});
+
+it('feeds actual opened text into only one continuation and never executes a nested action',async()=>{await DB.saveCharacter({id:'continuation',name:'C'} as any);await perform('continuation','user',{action:'settings',enabled:true});const b=await perform('continuation','user',{action:'create',name:'回顾',kind:'shared',capacity:10,shape:'star',palette:'grape'});await perform('continuation','user',{action:'write',bottleId:b.bottleId!,texts:['必须读取的真实原文']});let calls=0;const raw='<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';const result=await resolveWishTurn(raw,'continuation','read-first',async data=>{calls++;expect(data).toContain('必须读取的真实原文');return '我看到了。<星愿瓶>{"action":"create"}</星愿瓶>';});expect(result.text).toBe('我看到了。');expect(calls).toBe(1);expect((await readState('continuation')).bottles).toHaveLength(1);});

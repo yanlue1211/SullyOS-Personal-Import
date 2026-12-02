@@ -45,7 +45,7 @@ import { enqueuePendingDiary, removePendingDiary } from './pendingDiary';
 import { parseXhsCount, XhsMcpClient } from './xhsMcpClient';
 import { extractPublishedNoteId, ownedPostToNote } from './xhsFreeRoamOwnership';
 import { selectOwnedPostsForReference } from './xhsOwnedPostReference';
-import { safeFetchJson } from './safeApi';
+import { safeFetchJson, extractContent } from './safeApi';
 import { extractHtmlBlocks } from './htmlPrompt';
 import {
     AgenticToolCtx,
@@ -611,6 +611,18 @@ export async function applyAssistantPostProcessing(
     const firstTurnMessage = initialData?.choices?.[0]?.message || { content: rawAiContent };
     rawAiContent = splitInlineThinking(rawAiContent).content;
     let commerceResponseData = initialData;
+    if(rawAiContent.includes('<星愿瓶')){
+        const {resolveWishTurn}=await import('../features/starwish/bridge');
+        const wish=await replyStep(()=>resolveWishTurn(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,
+            skipSecondPassLLM?undefined:async(result)=>{
+                const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
+                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,{role:'system',content:'星愿瓶本轮实际执行结果：'+result+'\n现在结合准确原文自然回应User。不再输出任何动作指令。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})},0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'星愿瓶拆阅与回顾'}));
+                commerceResponseData=continued;hooks.updateTokenUsage?.(continued,historyMsgCount,'starwish-read');return extractContent(continued);
+            },message=>hooks.addToast('星愿瓶：'+message,'info')));
+        if(wish.privateAction){hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));return;}
+        rawAiContent=wish.text;
+    }
+
     // Local catalogue access runs only after an explicit browse request, including cloud instant replies.
     // Keep it before all side effects so intermediate shopping/heart text is never persisted.
     if (hasCommerceBrowse(rawAiContent)) {
@@ -864,8 +876,6 @@ export async function applyAssistantPostProcessing(
     let aiContent = replayedTagPrefix ? `${replayedTagPrefix}${rawAiContent}` : rawAiContent;
     const heart = extractInnerVoice(aiContent); pendingInnerVoice = char.innerVoiceEnabled === false ? undefined : heart.innerVoice;
     aiContent = await replyStep(() => consumeWorkroomActions(heart.text, char.id, message => addToast('造物间操作未完成：'+message,'info'), ctx.replyRun?.signal));
-    { const {consumeWishActions}=await import('../features/starwish/bridge');
-      const wish=await replyStep(()=>consumeWishActions(aiContent,char.id,ctx.replyRun?.uuid || `reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id || spokenAt}`,message=>addToast('星愿瓶操作未完成：'+message,'info'))); aiContent=wish.text; if(wish.privateAction)pendingInnerVoice=undefined; }
     const initialCallInvite = parseIncomingCallInvite(aiContent);
     aiContent = initialCallInvite.text;
     aiContent = normalizeAiContent(aiContent);

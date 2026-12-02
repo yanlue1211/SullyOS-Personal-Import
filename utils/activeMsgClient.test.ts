@@ -769,6 +769,7 @@ describe('scheduleCharacterTask 与欠着的即时对话 chat 段', () => {
     });
     reiClient._encrypt.mockReset().mockResolvedValue({ iv: 'iv', authTag: 'tag', encryptedData: 'enc' });
     // 模板本体、表情全库、推送登记这些都不在被测范围，桩掉。
+    vi.spyOn(DB, 'getAsset').mockResolvedValue(null); // 星愿瓶默认未启用，快照读取不使用真实IDB异步计时。
     vi.spyOn(DB, 'getCharacter').mockResolvedValue(undefined);
     vi.spyOn(DB, 'getRecentMessagesByCharId').mockResolvedValue([] as any);
     vi.spyOn(DB, 'ensureHomeContextMessages').mockResolvedValue(undefined);

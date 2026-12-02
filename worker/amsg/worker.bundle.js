@@ -3383,13 +3383,13 @@ function applyAction(source, charId, actor, action, operationId, now) {
       assert(actor === "user", "\u53EA\u80FD\u7531\u7528\u6237\u8C03\u6574\u8054\u52A8\u5F00\u5173");
       if (action.enabled !== void 0) state.enabled = !!action.enabled;
       if (action.theme) {
-        assert(action.theme in PALETTES, "\u4E3B\u9898\u65E0\u6548");
+        assert(Object.prototype.hasOwnProperty.call(PALETTES, action.theme), "\u4E3B\u9898\u65E0\u6548");
         state.theme = action.theme;
       }
       break;
     case "create": {
       assert(text(action.name) && ["shared", "gift"].includes(action.kind) && Number.isSafeInteger(action.capacity) && action.capacity > 0 && action.capacity <= 1e4, "\u74F6\u540D\u3001\u7C7B\u578B\u6216\u5BB9\u91CF\u65E0\u6548");
-      assert(action.shape in SHAPES && action.palette in PALETTES, "\u74F6\u578B\u6216\u4E3B\u9898\u65E0\u6548");
+      assert(Object.prototype.hasOwnProperty.call(SHAPES, action.shape) && Object.prototype.hasOwnProperty.call(PALETTES, action.palette), "\u74F6\u578B\u6216\u4E3B\u9898\u65E0\u6548");
       const id = `b:${operationId}`;
       bottle = { id, charId, name: action.name.trim(), owner: actor, kind: action.kind, shape: action.shape, palette: action.palette, colors: [...PALETTES[action.palette].colors], capacity: action.capacity, createdAt: now, purpose: typeof action.purpose === "string" ? action.purpose.slice(0, 400) : "", summary: "", stars: [] };
       state.bottles.push(bottle);
@@ -3472,11 +3472,11 @@ function applyAction(source, charId, actor, action, operationId, now) {
         b.name = action.name.trim();
       }
       if (action.shape) {
-        assert(action.shape in SHAPES, "\u74F6\u578B\u65E0\u6548");
+        assert(Object.prototype.hasOwnProperty.call(SHAPES, action.shape), "\u74F6\u578B\u65E0\u6548");
         b.shape = action.shape;
       }
       if (action.palette) {
-        assert(action.palette in PALETTES, "\u4E3B\u9898\u65E0\u6548");
+        assert(Object.prototype.hasOwnProperty.call(PALETTES, action.palette), "\u4E3B\u9898\u65E0\u6548");
         b.palette = action.palette;
       }
       for (const key of ["colors", "userColors", "charColors"]) if (action[key]) {
@@ -3492,7 +3492,7 @@ function applyAction(source, charId, actor, action, operationId, now) {
   state.operations[operationId] = { at: now, result };
   return { state, result, duplicate: false };
 }
-var KNOWLEDGE = "\u3010\u661F\u613F\u74F6\u3011\u4F60\u548CUser\u53EF\u4EE5\u62E5\u6709\u88C5\u7740\u6298\u7EB8\u661F\u661F\u7684\u5C0F\u74F6\u5B50\uFF0C\u5199\u613F\u671B\u3001\u60F3\u8BF4\u7684\u8BDD\u6216\u751F\u6D3B\u788E\u7247\u3002\u60F3\u8D77\u6765\u65F6\u53EF\u4EE5\u5199\u3001\u62C6\u3001\u8D60\u9001\u6216\u5C01\u5B58\uFF0C\u81EA\u4E3B\u51B3\u5B9A\u65F6\u673A\u548C\u6570\u91CF\uFF0C\u65E0\u9700\u6BCF\u65E5\u4EFB\u52A1\u3002\u79C1\u5BC6\u793C\u7269\u9001\u51FA\u524D\uFF0C\u4E0D\u80FD\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u3001\u6D3B\u52A8\u8BB0\u5F55\u6216\u63A8\u9001\u900F\u9732\u5176\u5B58\u5728\u4E0E\u5185\u5BB9\u3002\u53EA\u80FD\u62C6\u5BF9\u65B9\u7684\u661F\u661F\uFF1B\u672A\u62C6\u7684User\u6B63\u6587\u4E0D\u53EF\u89C1\u3002User\u79C1\u4E0B\u62C6\u9605\u4E0D\u7B49\u4E8E\u4F60\u5DF2\u77E5\u60C5\u3002\u52A8\u4F5C\u6267\u884C\u6210\u529F\u624D\u7B97\u5B8C\u6210\uFF0C\u4E0D\u865A\u6784\u6B63\u6587\u6216\u7ED3\u679C\u3002";
+var KNOWLEDGE = "\u3010\u661F\u613F\u74F6\u3011\u4F60\u548CUser\u53EF\u4EE5\u62E5\u6709\u88C5\u7740\u6298\u7EB8\u661F\u661F\u7684\u5C0F\u74F6\u5B50\uFF0C\u5199\u613F\u671B\u3001\u60F3\u8BF4\u7684\u8BDD\u6216\u751F\u6D3B\u788E\u7247\u3002\u60F3\u8D77\u6765\u65F6\u53EF\u4EE5\u5199\u3001\u62C6\u3001\u8D60\u9001\u6216\u5C01\u5B58\uFF0C\u81EA\u4E3B\u51B3\u5B9A\u65F6\u673A\u548C\u6570\u91CF\uFF0C\u65E0\u9700\u6BCF\u65E5\u4EFB\u52A1\u3002\u79C1\u5BC6\u793C\u7269\u9001\u51FA\u524D\uFF0C\u4E0D\u80FD\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u3001\u6D3B\u52A8\u8BB0\u5F55\u6216\u63A8\u9001\u900F\u9732\u5176\u5B58\u5728\u4E0E\u5185\u5BB9\u3002\u53EA\u80FD\u62C6\u5BF9\u65B9\u7684\u661F\u661F\uFF1B\u672A\u62C6\u7684User\u6B63\u6587\u4E0D\u53EF\u89C1\u3002User\u79C1\u4E0B\u62C6\u9605\u4E0D\u7B49\u4E8E\u4F60\u5DF2\u77E5\u60C5\u3002\u81EA\u5DF1\u5199\u5165\u4F46User\u5C1A\u672A\u62C6\u5F00\u7684\u6B63\u6587\uFF0C\u4E0D\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u6216\u516C\u5F00\u6D3B\u52A8\u4E2D\u63D0\u524D\u5C55\u793A\u3002\u52A8\u4F5C\u6267\u884C\u6210\u529F\u624D\u7B97\u5B8C\u6210\uFF0C\u4E0D\u865A\u6784\u6B63\u6587\u6216\u7ED3\u679C\u3002";
 var ACTION_GUIDE = "\u81EA\u7136\u6709\u60F3\u6CD5\u65F6\u53EF\u9644\u4E00\u6761<\u661F\u613F\u74F6>JSON</\u661F\u613F\u74F6>\uFF0C\u6BCF\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\u3002action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts\u5B57\u7B26\u4E32\u6570\u7EC4,summary\u66F4\u65B0\u540E\u7684\u65E9\u671F\u5185\u5BB9\u7B80\u77ED\u6458\u8981); open(bottleId,count\u6B63\u6574\u6570\u6216all\uFF0C\u6216starIds\u6570\u7EC4); list; review(bottleId,\u53EF\u9009starIds); gift/archive(bottleId); share/fulfill(bottleId,starIds)\u3002\u67E5\u770B\u3001\u62C6\u9605\u3001\u56DE\u987E\u7684\u5B9E\u9645\u7ED3\u679C\u8FD4\u56DE\u524D\u4E0D\u8981\u7F16\u9020\u5185\u5BB9\u3002write\u65F6summary\u5408\u5E76\u8F83\u65E9\u5185\u5BB9\uFF0C\u6700\u8FD15\u9897\u65E0\u9700\u91CD\u590D\u8FDB\u6458\u8981\u3002\u81EA\u5DF1\u7684\u672A\u8D60\u9001\u79C1\u5BC6\u74F6\u7981\u6B62\u516C\u5F00\u63D0\u53CA\u3002";
 function dynamicContext(state, actor = "char") {
   if (actor === "char" && !state.enabled) return "";
@@ -3504,7 +3504,13 @@ function dynamicContext(state, actor = "char") {
     let line = JSON.stringify({ id: b.id, name: b.name, type: b.kind, status: status(b), capacity: b.capacity, total: s.total, mine: s.mine, canOpen: s.available, canWrite: canWrite(b, actor) ? s.remaining : 0, createdAt: b.createdAt });
     if (b.kind === "gift" && b.owner === actor && !b.giftedAt) {
       const own = b.stars.filter((s2) => s2.author === actor);
-      line += " \u79C1\u5BC6\u51C6\u5907\uFF08\u4E0D\u53EF\u516C\u5F00\uFF09" + JSON.stringify({ purpose: b.purpose, summary: b.summary, recent: own.slice(-5).map((s2) => ({ id: s2.id, text: s2.text.slice(0, 250), at: s2.writtenAt })) }).slice(0, 1750);
+      const preparation = { purpose: b.purpose, summary: b.summary, recent: own.slice(-5).map((s2) => ({ id: s2.id, text: s2.text, at: s2.writtenAt })) };
+      while (JSON.stringify(preparation).length > 2200 && preparation.recent.some((s2) => s2.text)) {
+        const largest = preparation.recent.reduce((a, s2) => (s2.text?.length || 0) > (a.text?.length || 0) ? s2 : a);
+        delete largest.text;
+        largest.reviewRequired = true;
+      }
+      line += " \u79C1\u5BC6\u51C6\u5907\uFF08\u4E0D\u53EF\u516C\u5F00\uFF1BreviewRequired\u8868\u793A\u5355\u7BC7\u8D85\u51FA\u8FD1\u671F\u539F\u6587\u9884\u7B97\uFF0C\u53EF\u4E3B\u52A8review\u8BFB\u53D6\u5B8C\u6574\u539F\u6587\uFF09" + JSON.stringify(preparation);
     }
     if (line.length > budget) break;
     lines.push(line);
@@ -25589,7 +25595,7 @@ ${userHoliday}` });
       return handler.llmOutput({ ctx, state: kindFire.state });
     }
     const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ""));
-    const content = lifeStatus.body.trim();
+    let content = lifeStatus.body.trim();
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
     if (taskId == null) {
       console.warn("[amsg:agentic] ctx \u4E0A\u6CA1\u6709 taskId\uFF0C\u9001\u8FBE\u5F52\u5C5E\u4F1A\u5931\u6548", ctx.sessionId);
@@ -25598,6 +25604,25 @@ ${userHoliday}` });
     const stash = getFireStash(ctx.scratch);
     if (!stash) {
       throw new Error("AMSG2_FIRE_STASH_MISSING: onLLMOutput \u8BFB\u4E0D\u5230 ctx.scratch.fire\uFF0C\u68C0\u67E5 amsg-server \u662F\u5426\u4ECD\u5171\u4EAB scratch");
+    }
+    const wishBodies = Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));
+    if (wishBodies.length === 1) {
+      let action;
+      try {
+        action = JSON.parse(wishBodies[0][1]);
+      } catch {
+      }
+      if (action && !["list", "review", "open"].includes(action.action)) {
+        const result = await runCloudWish(ctx, stash.charId, action, `cloud:${stash.taskUuid || ctx.sessionId}:${stash.occurrenceMs}:wish`, Date.now());
+        stash.wishActionCount = 1;
+        content = content.replace(wishBodies[0][0], "").trim();
+        if (!result.public) {
+          stash.wishPrivate = true;
+          stash.session.narrations = [];
+          stash.session.finalReasoning = null;
+          return { decision: "skip-push" };
+        }
+      }
     }
     const session = stash.session;
     const llmMessage = ctx.llmResponse?.choices?.[0]?.message;
@@ -25952,7 +25977,7 @@ ${userHoliday}` });
           continue;
         }
         if (name === WISH_TOOL && (stash.wishActionCount || 0) >= 1) throw Error("\u672C\u8F6E\u661F\u613F\u74F6\u52A8\u4F5C\u5DF2\u7ECF\u5B8C\u6210\uFF0C\u4E0D\u91CD\u590D\u6267\u884C");
-        const result = name === WISH_TOOL ? await runCloudWish(ctx, stash.charId, args, `cloud:${stash.taskUuid || ctx.sessionId}:${stash.occurrenceMs}:wish`, stash.occurrenceMs || Date.now()) : (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival ? await runCloudArrivalTool(stash.cloudArrival, ctx, name, args) : name === AMSG_FIRE_SCHEDULE_TOOL ? await runFireScheduleTool(stash, ctx.scheduleTask, args, Date.now()) : name === AMSG_FIRE_CANCEL_TOOL ? await runFireCancelTool(stash, ctx.cancelTask, args, Date.now()) : name === AMSG_FIRE_RENEW_TOOL ? await runFireRenewTool(stash, ctx, args, Date.now()) : name.startsWith(MCP_FIRE_NAME_PREFIX) ? await runMcpFireTool(stash, name, args, ctx.signal) : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
+        const result = name === WISH_TOOL ? await runCloudWish(ctx, stash.charId, args, `cloud:${stash.taskUuid || ctx.sessionId}:${stash.occurrenceMs}:wish`, Date.now()) : (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival ? await runCloudArrivalTool(stash.cloudArrival, ctx, name, args) : name === AMSG_FIRE_SCHEDULE_TOOL ? await runFireScheduleTool(stash, ctx.scheduleTask, args, Date.now()) : name === AMSG_FIRE_CANCEL_TOOL ? await runFireCancelTool(stash, ctx.cancelTask, args, Date.now()) : name === AMSG_FIRE_RENEW_TOOL ? await runFireRenewTool(stash, ctx, args, Date.now()) : name.startsWith(MCP_FIRE_NAME_PREFIX) ? await runMcpFireTool(stash, name, args, ctx.signal) : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
         if (name === WISH_TOOL) {
           stash.wishActionCount = (stash.wishActionCount || 0) + 1;
           if (result && typeof result === "object" && "public" in result && result.public === false && !["review", "list"].includes(args.action)) {

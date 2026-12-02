@@ -3064,7 +3064,7 @@ export const amsgHooks = {
     }
 
     const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ''));
-    const content = lifeStatus.body.trim();
+    let content = lifeStatus.body.trim();
 
     // 任务身份直接从 ctx 上读（sessionId 是给日志和去重用的不透明串，不拿它切）。
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
@@ -3082,6 +3082,16 @@ export const amsgHooks = {
     const stash = getFireStash(ctx.scratch);
     if (!stash) {
       throw new Error('AMSG2_FIRE_STASH_MISSING: onLLMOutput 读不到 ctx.scratch.fire，检查 amsg-server 是否仍共享 scratch');
+    }
+    // Pure mutations finish inside the existing generation; only actual reads request a continuation.
+    const wishBodies=Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));
+    if(wishBodies.length===1){
+      let action: any;try{action=JSON.parse(wishBodies[0][1]);}catch{}
+      if(action && !['list','review','open'].includes(action.action)){
+        const result=await runCloudWish(ctx,stash.charId,action,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish`,Date.now());
+        stash.wishActionCount=1;content=content.replace(wishBodies[0][0],'').trim();
+        if(!result.public){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;return {decision:'skip-push' as const};}
+      }
     }
     const session = stash.session;
 
@@ -3569,7 +3579,7 @@ export const amsgHooks = {
         //   排程 → 在 D1 里建下一条任务；MCP → 直连用户配的服务器；其余 → 内置数据工具。
         if(name===WISH_TOOL && (stash.wishActionCount||0)>=1)throw Error('本轮星愿瓶动作已经完成，不重复执行');
         const result = name === WISH_TOOL
-          ? await runCloudWish(ctx,stash.charId,args,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish`,stash.occurrenceMs||Date.now())
+          ? await runCloudWish(ctx,stash.charId,args,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish`,Date.now())
           : (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival
           ? await runCloudArrivalTool(stash.cloudArrival, ctx, name, args)
           : name === AMSG_FIRE_SCHEDULE_TOOL

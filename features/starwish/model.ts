@@ -37,9 +37,9 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  if('bottleId' in action){assert(bottle&&bottle.charId===charId&&visible(bottle,actor),'瓶子不存在或不可见');result={...result,bottleId:bottle.id,title:bottle.name,shape:bottle.shape,palette:bottle.palette};}
  const b=bottle!;
  switch(action.action){
- case 'settings': assert(actor==='user','只能由用户调整联动开关');if(action.enabled!==undefined)state.enabled=!!action.enabled;if(action.theme){assert(action.theme in PALETTES,'主题无效');state.theme=action.theme;}break;
+ case 'settings': assert(actor==='user','只能由用户调整联动开关');if(action.enabled!==undefined)state.enabled=!!action.enabled;if(action.theme){assert(Object.prototype.hasOwnProperty.call(PALETTES,action.theme),'主题无效');state.theme=action.theme;}break;
  case 'create': {
- assert(text(action.name)&&['shared','gift'].includes(action.kind)&&Number.isSafeInteger(action.capacity)&&action.capacity>0&&action.capacity<=10000,'瓶名、类型或容量无效');assert(action.shape in SHAPES&&action.palette in PALETTES,'瓶型或主题无效');
+ assert(text(action.name)&&['shared','gift'].includes(action.kind)&&Number.isSafeInteger(action.capacity)&&action.capacity>0&&action.capacity<=10000,'瓶名、类型或容量无效');assert(Object.prototype.hasOwnProperty.call(SHAPES,action.shape)&&Object.prototype.hasOwnProperty.call(PALETTES,action.palette),'瓶型或主题无效');
  const id=`b:${operationId}`;bottle={id,charId,name:action.name.trim(),owner:actor,kind:action.kind,shape:action.shape,palette:action.palette,colors:[...PALETTES[action.palette].colors],capacity:action.capacity,createdAt:now,purpose:typeof action.purpose==='string'?action.purpose.slice(0,400):'',summary:'',stars:[]};state.bottles.push(bottle);result={...result,bottleId:id,title:bottle.name,shape:bottle.shape,palette:bottle.palette,detail:action.kind==='shared'?'邀请一起积攒一瓶星星。':'开始准备一份礼物。',public:action.kind==='shared'};break;}
  case 'write': {
  assert(canWrite(b,actor),'瓶子已停止写入或没有写入权限');assert(Array.isArray(action.texts)&&action.texts.length>0&&action.texts.every(t=>text(t,100000)),'请填写星星内容');assert(b.stars.length+action.texts.length<=b.capacity,'超过瓶子剩余容量');
@@ -62,20 +62,20 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  result.stars=structuredClone(selected as Star[]);result.public=true;result.detail=action.action==='share'?'又翻到了这些星星。':'这些愿望已经实现。';break;}
  case 'review':{const selected=b.stars.filter(s=>(s.author===actor||s.openedAt)&&(!action.starIds||action.starIds.includes(s.id)));result.stars=structuredClone(selected);result.detail='回顾自己写过或已经读过的星星。';break;}
  case 'list':result.detail=JSON.stringify(state.bottles.filter(b=>visible(b,actor)).map(b=>({id:b.id,name:b.name,type:b.kind,status:status(b),...stats(b,actor)})));break;
- case 'beautify':assert(actor==='user','美化请在应用内设置');if(action.name!==undefined){assert(text(action.name),'瓶名无效');b.name=action.name.trim();}if(action.shape){assert(action.shape in SHAPES,'瓶型无效');b.shape=action.shape;}if(action.palette){assert(action.palette in PALETTES,'主题无效');b.palette=action.palette;}for(const key of ['colors','userColors','charColors'] as const)if(action[key]){assert(validColors(action[key]),'折纸配色无效');b[key]=action[key]!;}break;
+ case 'beautify':assert(actor==='user','美化请在应用内设置');if(action.name!==undefined){assert(text(action.name),'瓶名无效');b.name=action.name.trim();}if(action.shape){assert(Object.prototype.hasOwnProperty.call(SHAPES,action.shape),'瓶型无效');b.shape=action.shape;}if(action.palette){assert(Object.prototype.hasOwnProperty.call(PALETTES,action.palette),'主题无效');b.palette=action.palette;}for(const key of ['colors','userColors','charColors'] as const)if(action[key]){assert(validColors(action[key]),'折纸配色无效');b[key]=action[key]!;}break;
  default:throw Error('未识别的星愿瓶动作');
  }
  if(bottle)result.stats=stats(bottle,actor);
  state.revision++;state.operations[operationId]={at:now,result};return {state,result,duplicate:false};
 }
-export const KNOWLEDGE='【星愿瓶】你和User可以拥有装着折纸星星的小瓶子，写愿望、想说的话或生活碎片。想起来时可以写、拆、赠送或封存，自主决定时机和数量，无需每日任务。私密礼物送出前，不能在台词、心声、活动记录或推送透露其存在与内容。只能拆对方的星星；未拆的User正文不可见。User私下拆阅不等于你已知情。动作执行成功才算完成，不虚构正文或结果。';
+export const KNOWLEDGE='【星愿瓶】你和User可以拥有装着折纸星星的小瓶子，写愿望、想说的话或生活碎片。想起来时可以写、拆、赠送或封存，自主决定时机和数量，无需每日任务。私密礼物送出前，不能在台词、心声、活动记录或推送透露其存在与内容。只能拆对方的星星；未拆的User正文不可见。User私下拆阅不等于你已知情。自己写入但User尚未拆开的正文，不在台词、心声或公开活动中提前展示。动作执行成功才算完成，不虚构正文或结果。';
 export const ACTION_GUIDE='自然有想法时可附一条<星愿瓶>JSON</星愿瓶>，每轮最多一个动作。action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts字符串数组,summary更新后的早期内容简短摘要); open(bottleId,count正整数或all，或starIds数组); list; review(bottleId,可选starIds); gift/archive(bottleId); share/fulfill(bottleId,starIds)。查看、拆阅、回顾的实际结果返回前不要编造内容。write时summary合并较早内容，最近5颗无需重复进摘要。自己的未赠送私密瓶禁止公开提及。';
 /** No user-private existence, recipient read identities or unopened user text. Global budget never grows with archive count. */
 export function dynamicContext(state:WishState,actor:Actor='char'):string {
  if(actor==='char'&&!state.enabled)return '';
  const all=state.bottles.filter(b=>isActive(b,actor));const lines:string[]=[];let budget=5500;
  for(const b of all){const s=stats(b,actor);let line=JSON.stringify({id:b.id,name:b.name,type:b.kind,status:status(b),capacity:b.capacity,total:s.total,mine:s.mine,canOpen:s.available,canWrite:canWrite(b,actor)?s.remaining:0,createdAt:b.createdAt});
- if(b.kind==='gift'&&b.owner===actor&&!b.giftedAt){const own=b.stars.filter(s=>s.author===actor);line+=' 私密准备（不可公开）'+JSON.stringify({purpose:b.purpose,summary:b.summary,recent:own.slice(-5).map(s=>({id:s.id,text:s.text.slice(0,250),at:s.writtenAt}))}).slice(0,1750);}
+ if(b.kind==='gift'&&b.owner===actor&&!b.giftedAt){const own=b.stars.filter(s=>s.author===actor);const preparation:{purpose:string;summary:string;recent:Array<{id:string;text?:string;at:number;reviewRequired?:boolean}>}={purpose:b.purpose,summary:b.summary,recent:own.slice(-5).map(s=>({id:s.id,text:s.text,at:s.writtenAt}))};while(JSON.stringify(preparation).length>2200&&preparation.recent.some(s=>s.text)){const largest=preparation.recent.reduce((a,s)=>(s.text?.length||0)>(a.text?.length||0)?s:a);delete largest.text;largest.reviewRequired=true;}line+=' 私密准备（不可公开；reviewRequired表示单篇超出近期原文预算，可主动review读取完整原文）'+JSON.stringify(preparation);}
  if(line.length>budget)break;lines.push(line);budget-=line.length;}
  return lines.join('\n')+(lines.length<all.length?`\n另有${all.length-lines.length}瓶，可用list查看（状态正文不在此注入）。`:'');
 }
