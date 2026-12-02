@@ -1,0 +1,42 @@
+name: Personal November handbook and schedule finishing
+on:
+  pull_request:
+    paths:
+      - 'apps/HandbookApp.tsx'
+      - 'components/handbook/HandbookDayView.tsx'
+      - 'components/schedule/ScheduleTheaterButton*'
+      - 'components/schedule/ScheduleCard.tsx'
+      - 'components/chat/ChatCharacterProfile*'
+      - 'utils/handbookConfirmation.test.tsx'
+      - 'utils/scheduleTheaterButton.test.tsx'
+      - 'scripts/test-november-next.mjs'
+      - 'test/fixtures/november-next.*'
+      - '.github/workflows/personal-november-next.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/handbookConfirmation.test.tsx utils/scheduleTheaterButton.test.tsx utils/timeContractConfirmation.test.ts utils/timeContract.test.ts utils/scheduleAppearance.test.ts utils/scheduleTime.test.ts utils/scheduleManualComment.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Verify original handbook and schedule UI
+        run: |
+          mkdir -p "$RUNNER_TEMP/november-next-browser"
+          pnpm --dir "$RUNNER_TEMP/november-next-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/november-next-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5199 > "$RUNNER_TEMP/november-next-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5199/test/fixtures/november-next.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/november-next-browser/node_modules/playwright" node scripts/test-november-next.mjs

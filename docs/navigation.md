@@ -63,3 +63,9 @@
 相册选图先显示作者PhotoSendDialog，默认不勾原图；普通私聊保留5MB内原文件并按需处理大静态图，普通群聊仍600px JPEG。显式原图直接存原始Blob，首次提醒识图Token与存储成本；“不再提示”仅确认后本机保存。相机直拍和视频分流不变。切会话关闭待确认图片，取消不发消息；弹层位于输入栏外，文件input不随面板关闭卸载。确认层高于选图层，发送防重入及卸载继续确认。
 
 回归：photoSendDialog、chatPhotoUpload、chatInputInteraction、chatImageSize和scripts/test-chat-photo-send.mjs；后者在320/390真实ChatInputArea及存储函数上检查普通/原图字节、群压缩、提醒取消/记住、切角色和视频分流，不等同完整App或手机硬件验收。原图沿既有blob_assets/消息token/ZIP备份，不添加新数据表。
+
+## 日程小剧场入口（十一月收尾适配）
+
+日程卡和名片共用原ScheduleTheaterButton：实际台词存在才显示重看，空缓存显示窥视入口；未来点击只显示短提示，不请求模型。父卡长按在按钮按下时取消，点击不冒泡；卸载回收提示定时器。日程按原角色时区计算，按钮不参与时间/缓存数据写入，名片映射自己的纸张/强调/文字色。
+
+手账撕页与已有AI页替换采用原useConfirmDialog；取消不关闭原面板、不写入或生成，确认删除成功才退出页编辑器。错误提示核对实际记录，不把刷新失败误说成未写入。回归：handbookConfirmation、scheduleTheaterButton、timeContractConfirmation与scripts/test-november-next.mjs（320/390真实组件与隔离IDB，非手机实机）。
