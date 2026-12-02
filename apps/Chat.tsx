@@ -1,3 +1,4 @@
+import ChatRecordManager from '../components/chat/ChatRecordManager';
 import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
 import { readChatTranslationStyle, readSubtitleSettings, saveSubtitleSettings, type ChatTranslationStyle } from '../utils/chatTranslationStyle';
 import { readChatRefreshTail, pickVoiceHydrationTargets } from '../utils/chatPerfHelpers';
@@ -2017,23 +2018,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     };
 
-    const exportingChatRef = useRef(false);
-    const handleExportChat = async () => {
-        if (!char || exportingChatRef.current) return;
-        exportingChatRef.current = true;
-        const target = char;
-        setShowPanel('none');
-        try {
-            const [{ formatChatTextExport }, { shareOrDownloadFile }] = await Promise.all([
-                import('../utils/chatTextExport'), import('../utils/shareExport'),
-            ]);
-            const content = formatChatTextExport(await DB.getMessagesByCharId(target.id, true));
-            if (!content.slice(1).trim()) { addToast('暂无可导出的聊天记录', 'info'); return; }
-            await shareOrDownloadFile({ content, fileName: `${target.name.replace(/[\\/:*?"<>|]/g, '_')}_聊天原文.txt`, mimeType: 'text/plain;charset=utf-8', shareTitle: `${target.name}的聊天原文` });
-            addToast('聊天原文已导出（含每条消息的原始时间）', 'success');
-        } catch { addToast('聊天记录导出失败，请重试', 'error'); }
-        finally { exportingChatRef.current = false; }
-    };
+    const [recordManagerOpen, setRecordManagerOpen] = useState(false);
 
     const handlePanelAction = (type: string, payload?: any) => {
         // 只统计「打开某个面板 / 开关某个能力」这几个固定入口，名单写死在这里；
@@ -2052,7 +2037,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
             case 'voice-input': setShowPanel('none'); setPersonalMediaPanel('voice'); break;
             case 'virtual-media': setShowPanel('none'); setPersonalMediaPanel('visual'); break;
-            case 'export-chat': void handleExportChat(); break;
+            case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'collaboration': setShowPanel('none'); setCollaborationOpen(true); break;
             case 'memory-link': setShowPanel('none'); setMemoryRepairOpen(true); break;
             case 'favorites': setShowPanel('none'); setFavoritesOpen(true); break;
@@ -4652,6 +4637,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 message="检测到分享链接，要关闭自动转卡片吗？关闭后，本条及之后的链接会按原文发送，方便角色用你配置的 MCP 读取。保留卡片也会带上原链接。两类解析可在加号 → 设置中分别调整。"
                 confirmText="关闭，发送原文" cancelText="保留卡片"
                 onConfirm={() => answerLinkCard(false)} onCancel={() => answerLinkCard(true)} />
+            {recordManagerOpen && char && <ChatRecordManager key={char.id} owner={{ id: char.id }} name={char.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void reloadMessages(visibleCountRef.current); }} />}
             <ChatModals
                 compactHome={!!homePhone}
                 modalType={modalType} setModalType={setModalType}

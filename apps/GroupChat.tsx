@@ -1,3 +1,4 @@
+import ChatRecordManager from '../components/chat/ChatRecordManager';
 import GroupTopicDate from '../components/chat/GroupTopicDate';
 import { ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
 import { getLocalDateKey } from '../utils/localDate';
@@ -1204,8 +1205,10 @@ const GroupChat: React.FC = () => {
 
     // ChatInputArea 的面板动作：群聊只处理表情发送/分类切换，
     // 表情包管理（导入/改名/删除/建分类）引导去私聊做——那套 Modal 全在 ChatModals 里
+    const [recordManagerOpen, setRecordManagerOpen] = useState(false);
     const handlePanelAction = (type: string, payload?: any) => {
         switch (type) {
+            case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'send-emoji':
                 handleSendMessage(payload.url, 'emoji');
                 break;
@@ -2683,6 +2686,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     />
                 </div>
             </Modal>
+
+            {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>
     );

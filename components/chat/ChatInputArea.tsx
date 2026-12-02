@@ -762,7 +762,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         </button>,
         <button key="export-chat" onClick={() => onPanelAction('export-chat')} className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${acnh ? 'text-[#725d42]' : isDiscordStyle ? 'text-slate-200' : 'text-slate-600'}`}>
           <span className={`w-14 h-14 rounded-2xl grid place-items-center shadow-sm border ${acnh ? 'bg-white/70 border-[#e6dab4]' : isDiscordStyle ? 'bg-slate-800 border-slate-600' : 'bg-slate-50 border-slate-200'}`}><BookOpenText className="w-6 h-6" weight="bold" /></span>
-          <span className="text-xs font-bold">导出记录</span>
+          <span className="text-xs font-bold">记录管理</span>
         </button>
     ].filter(tile=>!compactHome||['voice-input','virtual-media','transfer','poke','image','reroll','memory-link','favorites'].includes(String(tile.key))).sort((a,b) => { if(a.key==='archived-cleanup')return 1;if(b.key==='archived-cleanup')return -1;if (!personalMediaEnabled) return 0; const rank = (key: string) => key==='archived-cleanup'?10000:key === 'schedule' ? 8 : firstPageOrder.includes(key) ? firstPageOrder.indexOf(key) : 9; return rank(String(a.key)) - rank(String(b.key)); });
     const actionPageCount = Math.max(1, Math.ceil(actionTiles.length / ACTION_PAGE_SIZE));
