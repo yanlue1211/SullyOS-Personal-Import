@@ -197,7 +197,7 @@ it('automatically reads identity and the home timeline immediately after QR conf
             :{session:account,posts:[],nextCursor:null});
     });vi.stubGlobal('fetch',fetcher);
     const host=await render(React.createElement(FriendFeedWeiboConnection,{circleId}));
-    await act(async()=>{host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();});await click(host,'扫码连接微博');
+    await act(async()=>{[...host.querySelectorAll('label')].find(label=>label.textContent?.includes('我了解登录凭据'))!.querySelector<HTMLInputElement>('input')!.click();});await click(host,'扫码连接微博');
     await act(async()=>{await new Promise(r=>setTimeout(r,2650));});
     expect(fetcher.mock.calls.map(([,o])=>JSON.parse(o.body).action).sort()).toEqual(['home','poll','posts','profile','start']);
     expect(host.textContent).toContain('返回 0 条');expect((await readFriendFeed()).weiboStreams?.[0].enabled).toBe(true);

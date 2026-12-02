@@ -29,7 +29,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/callReplyFormat.test.ts utils/personalHandsFree.test.ts utils/personalHandsFreeUI.test.tsx utils/friendFeedWeibo.test.ts worker/weibo.test.ts utils/lsMirror.test.ts utils/messageVoiceStorage.test.ts utils/personalBackupAudit.test.ts utils/scheduleManualComment.test.ts utils/timeContract.test.ts utils/timeContractConfirmation.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/callReplyFormat.test.ts utils/personalHandsFree.test.ts utils/personalCallCapture.test.ts utils/personalHandsFreeUI.test.tsx utils/friendFeedWeibo.test.ts utils/friendFeedApp.test.ts worker/weibo.test.ts utils/lsMirror.test.ts utils/messageVoiceStorage.test.ts utils/personalBackupAudit.test.ts utils/scheduleManualComment.test.ts utils/timeContract.test.ts utils/timeContractConfirmation.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Real call rendering and remembered login at phone widths
         run: |
