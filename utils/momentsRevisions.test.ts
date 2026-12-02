@@ -57,3 +57,34 @@ it('rejects management of other characters and stale edit versions',async()=>{
  await expect(revisePost('user',post.id,{...post,text:'改'},true,post.revision+1)).rejects.toThrow('变化');
  expect((await getRow<Post>(post.id))?.text).toBe(post.text);
 });
+
+it('keeps user-edited posts discoverable to unread friends with the latest text and first-comment eligibility',async()=>{
+ const next=await revisePost('user',post.id,{...post,text:'修改后的生活记录'},true,post.revision);
+ const events=await rows<any>('event','c');expect(events.some(e=>e.postId===post.id&&e.status==='pending')).toBe(true);
+ const {reserveActivity}=await import('../features/moments/runtime');const task=await reserveActivity('c',false);
+ expect(task?.posts.find(p=>p.id===post.id)?.text).toBe(next.text);
+ expect(task?.review?.[post.id]).toMatchObject({firstView:true,allowRoot:true});
+ expect((await feedPage('c')).posts.some(p=>p.id===post.id)).toBe(true);
+});
+it('does not offer already-read edited text as another comment opportunity without new comments',async()=>{
+ await revisePost('user',post.id,{...post,text:'只改正文'},true,post.revision);
+ const {reserveActivity}=await import('../features/moments/runtime');const task=await reserveActivity('b',false);
+ expect(task?.posts.some(p=>p.id===post.id)??false).toBe(false);
+ expect((await getRow<Seen>('seen:b:'+post.id))?.projection.text).toBe('只改正文');
+});
+it('requeues edits only for permitted viewers and keeps unrelated pending posts intact',async()=>{
+ const other=await publish('a','a',{text:'另一条动态',media:[],visibility:{mode:'all',ids:[]},theme:'另一条'});
+ await revisePost('user',post.id,{...post,text:'部分好友可见',visibility:{mode:'exclude',ids:['c']}},true,post.revision);
+ const events=await rows<any>('event','c');expect(events.some(e=>e.postId===post.id)).toBe(false);
+ expect(events.some(e=>e.postId===other.id&&e.status==='pending')).toBe(true);
+ expect((await feedPage('c')).posts.some(p=>p.id===post.id)).toBe(false);
+});
+it('preserves unseen new comments for an existing viewer across a user text edit',async()=>{
+ const {interact}=await import('../features/moments/storage');await interact('user','用户',post.id,{kind:'comment',text:'编辑前刚到的新留言'});
+ const live=(await getRow<Post>(post.id))!;
+ await revisePost('user',post.id,{...live,text:'更新正文'},true,live.revision);
+ const {reserveActivity}=await import('../features/moments/runtime');const task=await reserveActivity('b',false);
+ expect(task?.posts.some(p=>p.id===post.id)).toBe(true);
+ expect(task?.review?.[post.id]).toMatchObject({firstView:false,allowRoot:false});
+ expect(task?.review?.[post.id].newCommentIds).toContain(live.comments[0].id);
+});

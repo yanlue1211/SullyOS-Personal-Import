@@ -731,6 +731,7 @@ it('liking both posts while commenting on one marks both seen; later events do n
 });
 
 it('three same-batch posts all keep first-comment eligibility for each fresh viewer',async()=>{
+ let clock=Date.now()+1000;vi.spyOn(Date,'now').mockImplementation(()=>clock++);
  const third=await publish('user','小雨',{text:'第三条普通生活动态',theme:'第三条',media:[],visibility:{mode:'all',ids:[]}});
  const second=await publish('user','小雨',{text:'第二条普通生活动态',theme:'第二条',media:[],visibility:{mode:'all',ids:[]}});
  const expected=[post.id,third.id,second.id];

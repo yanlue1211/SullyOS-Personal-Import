@@ -27,7 +27,10 @@ export async function reviseIn(s:IDBObjectStore,tx:IDBTransaction,actor:string,i
   await new Promise<void>((resolve,reject)=>{request.onerror=()=>reject(request.error);request.onsuccess=()=>{const cur=request.result;if(!cur){resolve();return;}const m=cur.value;if(Array.isArray(m.metadata?.momentsActivityParts)&&m.metadata.momentsActivityParts.some((part:any)=>part.postId===id)){const parts=m.metadata.momentsActivityParts.flatMap((part:any)=>part.postId!==id?[part]:change&&projectPost(c,m.charId,next)?[{postId:id,text:`[用户修订后的朋友圈]\n${postText(projectPost(c,m.charId,next)!)}\n动态ID：${id}`}]:[]);if(!parts.length)cur.delete();else cur.update({...m,content:activityCardText(parts,m.metadata.momentsActivityAt),metadata:{...m.metadata,momentsActivityParts:parts,momentsPostIds:parts.map((p:any)=>p.postId),momentsPostId:parts.length===1?parts[0].postId:undefined}});}else if(m.metadata?.momentsPostId===id){if(!change||!projectPost(c,m.charId,next))cur.delete();else cur.update({...m,content:`[私人朋友圈]\n${postText(next)}\n动态ID：${id}`});}cur.continue();};});
 
  }
- if(change&&!reality)await enqueue(s,c,next,'post');
+ // Text/visibility edits invalidate old events, but unread permitted viewers
+ // still need the latest revision. The runtime drops seen posts with no new
+ // comments locally, so this does not force another model call for old readers.
+ if(change)await enqueue(s,c,next,'post');
  if(actor!=="user"){await markSeen(s,c,actor,change?next:p);await refreshSnapshot(s,c,actor);}
  for(const snap of await rows<Snapshot>('snapshot',undefined,10000,Infinity,s))await refreshSnapshot(s,c,snap.owner);
  return next;
