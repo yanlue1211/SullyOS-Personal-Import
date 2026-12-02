@@ -1,3 +1,6 @@
+import { prepareChatPhoto } from '../utils/chatPhotoUpload';
+import PhotoSendDialog from '../components/chat/PhotoSendDialog';
+import ChatRecordManager from '../components/chat/ChatRecordManager';
 import GroupTopicDate from '../components/chat/GroupTopicDate';
 import { ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
 import { getLocalDateKey } from '../utils/localDate';
@@ -646,6 +649,8 @@ const GroupChat: React.FC = () => {
     
     // Refs
     const scrollRef = useRef<HTMLDivElement>(null);
+    const [pendingPhoto, setPendingPhoto] = useState<{ file: File; owner: string } | null>(null);
+    useEffect(() => setPendingPhoto(null), [activeGroup?.id]);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const groupAvatarInputRef = useRef<HTMLInputElement>(null);
     // 生成中的取消句柄：非空 = 正在生成，再点触发按钮 = 停止
@@ -1028,13 +1033,11 @@ const GroupChat: React.FC = () => {
         }
     };
 
-    const handleImageFile = async (file: File) => {
+    const handleImageFile = async (file: File, original = false) => {
         const finishImage = autoReply.beginSend(activeGroup?.id || null);
         try {
-            const base64 = await processImage(file, { maxWidth: 600, quality: 0.7, forceJpeg: true });
-            // 群聊图消息存令牌，二进制单独躺在 blob_assets 里（省掉 base64 那 ~33% 的膨胀）。
-            // 同一张图之前存过就复用它的令牌；转不动时原样还回这条 data URL，图不会丢。
-            await handleSendMessage(await migrateDataUrlToRef(base64), 'image');
+            const token = await prepareChatPhoto(file, original, true);
+            await handleSendMessage(token, 'image');
         } catch (err) {
             addToast('图片发送失败', 'error');
         } finally {
@@ -1047,7 +1050,7 @@ const GroupChat: React.FC = () => {
         const file = e.target.files?.[0];
         if (e.target) e.target.value = '';
         if (!file) return;
-        await handleImageFile(file);
+        if (activeGroup) setPendingPhoto({ file, owner: activeGroup.id });
     };
 
     // --- Logic: 红包 2.0 ---
@@ -1204,8 +1207,10 @@ const GroupChat: React.FC = () => {
 
     // ChatInputArea 的面板动作：群聊只处理表情发送/分类切换，
     // 表情包管理（导入/改名/删除/建分类）引导去私聊做——那套 Modal 全在 ChatModals 里
+    const [recordManagerOpen, setRecordManagerOpen] = useState(false);
     const handlePanelAction = (type: string, payload?: any) => {
         switch (type) {
+            case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'send-emoji':
                 handleSendMessage(payload.url, 'emoji');
                 break;
@@ -2683,6 +2688,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     />
                 </div>
             </Modal>
+
+            {pendingPhoto && pendingPhoto.owner === activeGroup?.id && <PhotoSendDialog key={activeGroup.id} file={pendingPhoto.file} onClose={() => setPendingPhoto(null)} onSend={original => { const file = pendingPhoto.file; setPendingPhoto(null); void handleImageFile(file, original); }} />}
+            {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>
     );

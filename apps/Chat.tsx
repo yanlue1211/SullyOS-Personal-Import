@@ -1,3 +1,7 @@
+import { prepareChatPhoto } from '../utils/chatPhotoUpload';
+import ChatRecordManager from '../components/chat/ChatRecordManager';
+import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
+import { readChatTranslationStyle, readSubtitleSettings, saveSubtitleSettings, type ChatTranslationStyle } from '../utils/chatTranslationStyle';
 import { readChatRefreshTail, pickVoiceHydrationTargets } from '../utils/chatPerfHelpers';
 import ArrivalAppointmentModal from '../components/chat/ArrivalAppointmentModal';
 import { ActiveMsgStore } from '../utils/activeMsgStore';
@@ -39,7 +43,7 @@ import { isVisibleChatMessage, orderChatMessagesAroundKanata } from '../utils/ch
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
-import { processChatImage, processImageToBlob } from '../utils/file';
+import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCss';
 import TokenImg from '../components/os/TokenImg';
@@ -196,6 +200,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const wardrobeCharacter = characters.find(c => c.id === osActiveCharacterId) || characters[0];
     const liveTrial = !homePhone && activeApp === AppID.Chat && !!decorationTrial
         && characters.some(c => c.id === decorationTrial.characterId) ? decorationTrial : null;
+    const { appearancePresets = [] } = useOS();
+    const osAppearanceFonts = useMemo(() => appearancePresets.flatMap(preset => preset.theme.customFont?.startsWith('data:') ? [{ name: preset.name, source: preset.theme.customFont }] : []), [appearancePresets]);
     const activeCharacterId = homePhone?.characterId ?? liveTrial?.characterId ?? osActiveCharacterId;
 
     const osTheme = useMemo(()=>homePhone?homePhoneAppearance(baseOsTheme):resolveDecorationTheme(baseOsTheme,liveTrial ? {...(characters.find(c=>c.id===activeCharacterId)||characters[0]),...liveTrial.patch} : characters.find(c=>c.id===activeCharacterId)||characters[0]),[baseOsTheme,characters,activeCharacterId,!!homePhone,liveTrial]);
@@ -394,6 +400,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [translationExpanded, setTranslationExpanded] = useState(() => {
         try { return JSON.parse(localStorage.getItem(`chat_translate_expanded_${activeCharacterId}`) || 'false'); } catch { return false; }
     });
+    const [translationStyle, setTranslationStyle] = useState<ChatTranslationStyle>(() => readChatTranslationStyle(activeCharacterId));
+    const [subtitleSettings, setSubtitleSettings] = useState(() => readSubtitleSettings(activeCharacterId));
     // Which messages are currently showing "译" version (toggle state only, no API calls)
     const [showingTargetIds, setShowingTargetIds] = useState<Set<number>>(new Set());
 
@@ -1266,6 +1274,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             try {
                 setTranslationExpanded(JSON.parse(localStorage.getItem(`chat_translate_expanded_${activeCharacterId}`) || 'false'));
             } catch { setTranslationExpanded(false); }
+            setTranslationStyle(readChatTranslationStyle(activeCharacterId));
+            setSubtitleSettings(readSubtitleSettings(activeCharacterId));
             setVisibleCount(30);
             visibleCountRef.current = 30;
             lastMsgIdRef.current = null;
@@ -1963,11 +1973,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         triggerAI(newHistory, undefined, { skipEmotionInjection: true });
     };
 
-    const handleImageSelect = async (file: File) => {
+    const handleImageSelect = async (file: File, original = false) => {
         const finishImage = autoReply.beginSend(char?.id || null);
         try {
-            const blob = await processChatImage(file);
-            const { token } = await putImageBlobDeduped(blob);
+            const token = await prepareChatPhoto(file, original);
             if (!inputPreferences.autoReply) setShowPanel('none');
             await handleSendText(token, 'image');
         } catch (err: any) {
@@ -2009,23 +2018,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     };
 
-    const exportingChatRef = useRef(false);
-    const handleExportChat = async () => {
-        if (!char || exportingChatRef.current) return;
-        exportingChatRef.current = true;
-        const target = char;
-        setShowPanel('none');
-        try {
-            const [{ formatChatTextExport }, { shareOrDownloadFile }] = await Promise.all([
-                import('../utils/chatTextExport'), import('../utils/shareExport'),
-            ]);
-            const content = formatChatTextExport(await DB.getMessagesByCharId(target.id, true));
-            if (!content.slice(1).trim()) { addToast('暂无可导出的聊天记录', 'info'); return; }
-            await shareOrDownloadFile({ content, fileName: `${target.name.replace(/[\\/:*?"<>|]/g, '_')}_聊天原文.txt`, mimeType: 'text/plain;charset=utf-8', shareTitle: `${target.name}的聊天原文` });
-            addToast('聊天原文已导出（含每条消息的原始时间）', 'success');
-        } catch { addToast('聊天记录导出失败，请重试', 'error'); }
-        finally { exportingChatRef.current = false; }
-    };
+    const [recordManagerOpen, setRecordManagerOpen] = useState(false);
 
     const handlePanelAction = (type: string, payload?: any) => {
         // 只统计「打开某个面板 / 开关某个能力」这几个固定入口，名单写死在这里；
@@ -2044,7 +2037,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
             case 'voice-input': setShowPanel('none'); setPersonalMediaPanel('voice'); break;
             case 'virtual-media': setShowPanel('none'); setPersonalMediaPanel('visual'); break;
-            case 'export-chat': void handleExportChat(); break;
+            case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'collaboration': setShowPanel('none'); setCollaborationOpen(true); break;
             case 'memory-link': setShowPanel('none'); setMemoryRepairOpen(true); break;
             case 'favorites': setShowPanel('none'); setFavoritesOpen(true); break;
@@ -4137,6 +4130,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
             <StreamingVoiceBar state={streamingVoice.state} onStop={stopStreamingVoice} />
             <div ref={scrollRef} onScroll={handleChatScroll} onClick={() => setShowPanel('none')} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
+                <ChatSubtitleLayer settings={subtitleSettings} enabled={translationEnabled && translationExpanded && translationStyle === 'subtitle'}>
                 {windowedFocusMsgId !== null && (
                     <div className="sticky top-0 z-20 flex justify-center pb-2 pointer-events-none">
                         <button onClick={handleBackToCurrent} className="pointer-events-auto px-4 py-2 bg-primary text-white rounded-full text-xs font-bold shadow-lg active:scale-95 transition-transform flex items-center gap-1.5">
@@ -4242,6 +4236,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onToggleThinkingSelect={toggleThinkingSelection}
                             translationEnabled={translationEnabled && m.type === 'text' && m.role === 'assistant'}
                             translationExpanded={translationExpanded}
+                translationStyle={translationStyle}
                             isShowingTarget={showingTargetIds.has(m.id)}
                             onTranslateToggle={handleTranslateToggle}
                             voiceData={voiceDataMap[m.id]}
@@ -4391,6 +4386,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                         </div>
                     </div>
                 )}
+                </ChatSubtitleLayer>
             </div>
 
             <div className="relative z-40">
@@ -4494,6 +4490,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     onRemoveTheme={removeCustomTheme} activeThemeId={currentThemeId}
                     onPanelAction={handlePanelAction}
                     onImageSelect={handleImageSelect}
+                    photoProcessingHint="普通发送保留5MB内的原始文件，较大静态图按需压缩；勾选原图则保留文件原始画质。"
                     onVideoSelect={handleVideoSelect}
                     isSummarizing={isSummarizing}
                     categories={visibleCategories}
@@ -4641,6 +4638,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 message="检测到分享链接，要关闭自动转卡片吗？关闭后，本条及之后的链接会按原文发送，方便角色用你配置的 MCP 读取。保留卡片也会带上原链接。两类解析可在加号 → 设置中分别调整。"
                 confirmText="关闭，发送原文" cancelText="保留卡片"
                 onConfirm={() => answerLinkCard(false)} onCancel={() => answerLinkCard(true)} />
+            {recordManagerOpen && char && <ChatRecordManager key={char.id} owner={{ id: char.id }} name={char.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void reloadMessages(visibleCountRef.current); }} />}
             <ChatModals
                 compactHome={!!homePhone}
                 modalType={modalType} setModalType={setModalType}
@@ -4693,10 +4691,20 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 translateSourceLang={translateSourceLang}
                 translateTargetLang={translateTargetLang}
                 translationExpanded={translationExpanded}
-                onToggleTranslationExpanded={() => {
-                    const next = !translationExpanded;
-                    setTranslationExpanded(next);
+                translationStyle={translationStyle}
+                subtitleSettings={subtitleSettings}
+                appearanceFonts={osAppearanceFonts}
+                onSetSubtitleSettings={(settings) => {
+                    saveSubtitleSettings(activeCharacterId!, settings);
+                    setSubtitleSettings(settings);
+                }}
+                onSetTranslationMode={mode => {
+                    const next = mode !== 'collapsed';
+                    const style = mode === 'subtitle' ? 'subtitle' : 'bubble';
+                    localStorage.setItem(`chat_translate_style_${activeCharacterId}`, style);
                     localStorage.setItem(`chat_translate_expanded_${activeCharacterId}`, JSON.stringify(next));
+                    setTranslationExpanded(next);
+                    setTranslationStyle(style);
                     setShowingTargetIds(new Set());
                     trackEvent('切换翻译展开模式', { enabled: next ? 'on' : 'off' });
                 }}

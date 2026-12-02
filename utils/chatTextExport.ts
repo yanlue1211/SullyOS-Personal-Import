@@ -2,9 +2,9 @@ import type { Message } from '../types';
 import { isVisibleChatMessage } from './chatMessageVisibility';
 
 /** Export persisted dialogue, including archived history; never export prompts or media payloads. */
-export function formatChatTextExport(messages: Message[]): string {
+export function formatChatTextExport(messages: Message[], options?: { groupId?: string }): string {
     return '\uFEFF' + [...messages]
-        .filter(message => isVisibleChatMessage(message) && (message.role === 'user' || message.role === 'assistant'))
+        .filter(message => (options?.groupId ? message.groupId === options.groupId && isVisibleChatMessage({ ...message, groupId: undefined }) : isVisibleChatMessage(message)) && (message.role === 'user' || message.role === 'assistant'))
         .sort((a, b) => a.timestamp - b.timestamp || a.id - b.id)
         .map(message => {
             const date = new Date(message.timestamp);

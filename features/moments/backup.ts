@@ -129,6 +129,11 @@ export function validateMomentsBackup(value: unknown): Row[] {
       (typeof r.text !== "string" || r.text.length > 1500)
     )
       throw Error("日志无效");
+    if (r.kind === 'log' && r.posts !== undefined && (!Array.isArray(r.posts) || r.posts.length > 5 || r.posts.some((p:any) =>
+      !p || (p.browsed !== undefined && typeof p.browsed !== 'boolean') || typeof p.postId !== 'string' || p.postId.length > 500 || typeof p.owner !== 'string' || p.owner.length > 500 ||
+      !Number.isFinite(p.at) || typeof p.firstView !== 'boolean' || typeof p.rootAllowed !== 'boolean' ||
+      ['proposedComments','savedComments','skippedComments','savedLikes'].some(key => !Number.isInteger(p[key]) || p[key] < 0 || p[key] > 15))))
+      throw Error('逐条活动日志无效');
   }
   if (value.length && !value.some((r) => r.id === "config"))
     throw Error("朋友圈备份缺少配置");

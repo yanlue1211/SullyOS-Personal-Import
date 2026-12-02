@@ -9,6 +9,7 @@ import {
   getConfig,
   publish,
   rows,
+  log, transaction,
 } from "../features/moments/storage";
 import { participantDefaults, type Post } from "../features/moments/schema";
 import { handleLocalBack } from "./localBackHandlers";
@@ -238,4 +239,11 @@ it('offers an isolated temporary monitor with clear and stop controls in setting
 it('opens comment editing by long-press menu and saves the updated body',async()=>{
  await enable();const p=await publish('user','小雨',{text:'测试长评论',theme:'',media:[],visibility:{mode:'all',ids:[]}});const {interact}=await import('../features/moments/storage');await interact('a','阿青',p.id,{kind:'comment',text:'等待修改的内容'});await render();
  await act(async()=>button('回复评论 阿青：等待修改的内容').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})));await settle();await click('修改评论');await field(host.querySelector('[aria-label="修改评论正文"]')!,'更新后的评论内容');await click('保存修改');expect(host.querySelector('.mm-interactions')?.textContent).toContain('更新后的评论内容');expect(host.querySelector('.mm-interactions')?.textContent).not.toContain('等待修改的内容');expect(host.querySelector('.mm-delete-comment')).toBeNull();expect(host.querySelector('.mm-comment-time')?.parentElement?.className).toBe('mm-comment');
+});
+
+it('shows per-post processing counts without replacing legacy activity summaries',async()=>{
+ await enable();
+ await transaction(async s=>{await log(s,'a','旧版汇总记录');await log(s,'a','浏览2条；点赞2；评论/回复1',[{postId:'synthetic',owner:'b',at:1700000000000,firstView:true,rootAllowed:true,proposedComments:0,savedComments:0,skippedComments:0,savedLikes:1}]);},true);
+ await render();await click('朋友圈设置');await click('巡检状态与活动记录');
+ expect(host.textContent).toContain('旧版汇总记录');expect(host.textContent).toContain('逐条处理结果');expect(host.textContent).toContain('小白');expect(host.textContent).toContain('首次浏览');expect(host.textContent).toContain('模型选择评论/回复0条；实际保存0条；拦截0条；点赞1条');
 });

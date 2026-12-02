@@ -323,13 +323,31 @@ describe('private chat input controls', () => {
         const photo = new File(['jpeg-bytes'], 'photo.jpg', { type: 'image/jpeg' });
         Object.defineProperty(fileInput, 'files', { configurable: true, value: [photo] });
         act(() => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
-        expect(props.onImageSelect).toHaveBeenCalledWith(photo);
+        expect(props.onImageSelect).not.toHaveBeenCalled();
+        const photoDialog = document.querySelector('[aria-label="发送相册图片"]')!;
+        expect(photoDialog).not.toBeNull();
+        act(() => Array.from(photoDialog.querySelectorAll('button')).find(b => b.textContent === '发送')!.click());
+        expect(props.onImageSelect).toHaveBeenCalledWith(photo, false);
         const video = new File(['video-bytes'], 'clip.mp4', { type: 'video/mp4' });
         Object.defineProperty(fileInput, 'files', { configurable: true, value: [video] });
         act(() => { fileInput.dispatchEvent(new Event('change', { bubbles: true })); });
         expect(onVideoSelect).toHaveBeenCalledWith(video);
         expect(props.onImageSelect).toHaveBeenCalledTimes(1);
 
+    });
+
+    it('cancels a pending album choice when switching conversations, including an open original warning', async () => {
+        renderInput({ activeCharacterId: 'a' });
+        const input = container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"]')!;
+        Object.defineProperty(input, 'files', { configurable: true, value: [new File(['png'], 'a.png', { type: 'image/png' })] });
+        act(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+        act(() => document.querySelector<HTMLInputElement>('[aria-label="发送相册图片"] input')!.click());
+        await act(async () => Array.from(document.querySelectorAll('[aria-label="发送相册图片"] button')).find(b => b.textContent === '发送')!.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+        expect(document.body.textContent).toContain('发送原图提醒');
+        await act(async () => renderInput({ activeCharacterId: 'b' }));
+        expect(document.querySelector('[aria-label="发送相册图片"]')).toBeNull();
+        expect(document.body.textContent).not.toContain('发送原图提醒');
+        expect(props.onImageSelect).not.toHaveBeenCalled();
     });
 
     it('does not dismiss the open toolbar when interacting with a modal dialog above chat', () => {

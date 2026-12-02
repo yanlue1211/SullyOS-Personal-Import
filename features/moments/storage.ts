@@ -22,6 +22,7 @@ import {
   type Snapshot,
   type FeedEvent,
   type Log,
+  type PostActivityTrace,
 } from "./schema";
 import { areFriends, canRead, projectPost, projectSeenPost, activeComments, postText } from "./permissions";
 export async function transaction<T>(
@@ -483,13 +484,14 @@ export async function refreshSnapshot(
   s.put(snap);
   return snap;
 }
-export async function log(s: IDBObjectStore, owner: string, text: string) {
+export async function log(s: IDBObjectStore, owner: string, text: string, posts?: PostActivityTrace[]) {
   s.add({
     id: uid(),
     kind: "log",
     owner,
     at: Date.now(),
     text: text.slice(0, 1500),
+    ...(posts?.length ? { posts: posts.slice(0,5) } : {}),
   } satisfies Log);
   const old = await rows<Log>("log", undefined, 400, Infinity, s);
   for (const row of old.slice(200)) s.delete(row.id);

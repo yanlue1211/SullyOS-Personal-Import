@@ -29,6 +29,7 @@ import {
   type Call,
   type Activity,
   type Seen,
+  type Log,
 } from "../features/moments/schema";
 import {
   chatMomentsContext,
@@ -134,6 +135,8 @@ it("sends one real payload using the actor credentials and no other character pr
   expect(p.body.model).toBe("actor-model");
   expect(JSON.stringify(call[1]?.headers)).toContain("actor-key");
   expect(p.text).toContain("甲的独立人设");
+  expect(p.text).toContain("若多条动态都同样有话可说，优先选择还没有评论或评论较少的动态");
+  expect(p.text).toContain("不为平衡数量多发评论");
   expect(p.text).not.toContain("B的私人秘密资料");
   expect(p.text).not.toContain("B的秘密人设");
   expect((await getRow<Post>(post.id))?.likes[0].authorId).toBe("a");
@@ -515,6 +518,7 @@ it('consumes closed-thread events without forcing the model to answer an unrelat
  expect((await getRow<Seen>(`seen:a:${post.id}`))!.projection.comments).toHaveLength(p.comments.length);
  expect((await rows('event','a')).filter(x=>(x as any).status==='pending')).toHaveLength(0);
  expect((await rows('log','a')).map(x=>(x as any).text).join('\n')).toContain('跳过已收束话题'+(newTopicAllowed?'1':'2')+'条');
+ expect((await rows<Log>('log','a')).find(l=>l.posts?.length)?.posts?.[0]).toMatchObject({proposedComments:2,savedComments:newTopicAllowed?1:0,skippedComments:newTopicAllowed?1:2});
 });
 
 it("a post owner may select only two replies from a busy new-comment batch", async () => {
@@ -683,4 +687,63 @@ it("reaching the hard limit stops even priority user events and failed attempts 
   for(let i=0;i<3;i++)await seedAutomaticCall("failed-"+i,"failed");
   expect(await reserveActivity("a",true)).toBeUndefined();
   expect((await rows<Call>("call")).filter(x=>x.automatic && x.phase === "failed")).toHaveLength(3);
+});
+
+it('one model request can comment on two different authors posts in the same activity',async()=>{
+ await saveConfig(c=>{c.friends=[['a','b']];});
+ const second=await publish('b','乙',{text:'另一位朋友刚发的动态',theme:'第二条',media:[],visibility:{mode:'all',ids:[]}});
+ vi.mocked(safeFetchJson).mockImplementation(async(_url,options)=>{
+  const {id}=promptRequest(options);
+  return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({requestId:id,browsed:[post.id,second.id],actions:[
+   {kind:'comment',postId:post.id,text:'海边的风舒服',recipientId:'user'},
+   {kind:'comment',postId:second.id,text:'这条也有想说的',recipientId:'b'},
+  ],post:null,important:[]})}}]};
+ });
+ expect(await runActivity('a',{api:global,user:{name:'小雨'} as any})).toBe(true);
+ expect(safeFetchJson).toHaveBeenCalledTimes(1);
+ for(const id of [post.id,second.id])expect((await getRow<Post>(id))?.comments.filter(c=>c.authorId==='a')).toHaveLength(1);
+});
+it('liking both posts while commenting on one marks both seen; later events do not reopen root comments',async()=>{
+ await saveConfig(c=>{c.friends=[['a','b']];});
+ const second=await publish('b','乙',{text:'第二条仅点赞',theme:'第二条',media:[],visibility:{mode:'all',ids:[]}});
+ vi.mocked(safeFetchJson).mockImplementation(async(_url,options)=>{
+  const {id}=promptRequest(options);
+  return {choices:[{finish_reason:'stop',message:{content:JSON.stringify({requestId:id,browsed:[post.id,second.id],actions:[
+   {kind:'like',postId:post.id},{kind:'like',postId:second.id},
+   {kind:'comment',postId:post.id,text:'只对第一条有话说',recipientId:'user'},
+  ],post:null,important:[]})}}]};
+ });
+ expect(await runActivity('a',{api:global,user:{name:'小雨'} as any})).toBe(true);
+ expect(safeFetchJson).toHaveBeenCalledTimes(1);
+ expect((await getRow<Post>(second.id))?.likes.some(x=>x.authorId==='a')).toBe(true);
+ expect((await getRow<Post>(second.id))?.comments).toHaveLength(0);
+ for(const id of [post.id,second.id])expect(await getRow<Seen>(`seen:a:${id}`)).toBeDefined();
+ await interact('user','小雨',second.id,{kind:'comment',text:'新留言'});
+ const task=await reserveActivity('a',false);expect(task?.posts.some(p=>p.id===second.id)).toBe(true);
+ expect(task?.review?.[second.id]).toMatchObject({firstView:false,allowRoot:false});
+ expect(task?.review?.[second.id].newCommentIds.length).toBeGreaterThan(0);
+ const trace=(await rows<Log>('log','a')).find(l=>l.posts?.length===2)?.posts;
+ expect(trace?.find(p=>p.postId===second.id)).toMatchObject({firstView:true,rootAllowed:true,proposedComments:0,savedComments:0,skippedComments:0,savedLikes:1});
+ expect(trace?.find(p=>p.postId===post.id)).toMatchObject({proposedComments:1,savedComments:1,skippedComments:0});
+ const backup=await DB.exportFullData(); await DB.importFullData(backup as any);
+ expect((await rows<Log>('log','a')).find(l=>l.posts?.length===2)?.posts).toEqual(trace);
+ const invalid=structuredClone(backup.momentsRecords!);const entry:any=invalid.find((r:any)=>r.kind==='log'&&r.posts?.length);entry.posts[0].savedComments=-1;
+ expect(()=>validateMomentsBackup(invalid)).toThrow('逐条活动日志无效');
+
+});
+
+it('three same-batch posts all keep first-comment eligibility for each fresh viewer',async()=>{
+ let clock=Date.now()+1000;vi.spyOn(Date,'now').mockImplementation(()=>clock++);
+ const third=await publish('user','小雨',{text:'第三条普通生活动态',theme:'第三条',media:[],visibility:{mode:'all',ids:[]}});
+ const second=await publish('user','小雨',{text:'第二条普通生活动态',theme:'第二条',media:[],visibility:{mode:'all',ids:[]}});
+ const expected=[post.id,third.id,second.id];
+ const observed:string[][]=[];
+ for(const id of ['a','b']){
+  const task=(await reserveActivity(id,false))!;
+  expect(task.posts.map(p=>p.id)).toEqual(expected);
+  for(const postId of expected)expect(task.review?.[postId]).toMatchObject({firstView:true,allowRoot:true});
+  observed.push(task.posts.map(p=>p.id));
+  await transaction(async s=>{const c=await getConfig(s);s.put({...c,lease:undefined});s.put({...task.call,phase:'success',until:0});},true);
+ }
+ expect(observed[0]).toEqual(observed[1]);
 });

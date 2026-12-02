@@ -1,0 +1,41 @@
+name: Personal chat record management
+on:
+  pull_request:
+    paths:
+      - 'apps/Chat.tsx'
+      - 'apps/GroupChat.tsx'
+      - 'components/chat/ChatRecordManager.tsx'
+      - 'components/chat/ChatInputArea.tsx'
+      - 'utils/chatRecordManagement*'
+      - 'utils/chatTextExport.ts'
+      - 'scripts/test-chat-record-manager.mjs'
+      - 'test/fixtures/chat-record-manager.*'
+      - '.github/workflows/personal-record-management.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/chatRecordManagement.test.ts utils/communityExports.test.ts utils/groupChat/topicBoxes.test.ts utils/groupChat/dispatch.test.ts utils/personalBackupAudit.test.ts utils/messageVoiceStorage.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Verify read-only records and explicit import
+        run: |
+          mkdir -p "$RUNNER_TEMP/record-browser"
+          pnpm --dir "$RUNNER_TEMP/record-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/record-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5199 > "$RUNNER_TEMP/record-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5199/test/fixtures/chat-record-manager.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/record-browser/node_modules/playwright" node scripts/test-chat-record-manager.mjs
