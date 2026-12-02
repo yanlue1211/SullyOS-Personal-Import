@@ -69,7 +69,7 @@ import { deleteAvatarModel, inspectAvatarFile, saveAvatarModel } from '../utils/
 import { getLive2DAIActions, prewarmLive2DModelSource, saveLive2DModelFromFiles, saveLive2DModelFromZip, upgradeLive2DAutoPermissions, type Live2DAvatarConfig } from '../utils/live2dModelStore';
 import { preloadLive2DRuntime } from '../utils/live2dCore';
 import { applyThinkingChainPrompt, buildThinkingChainPrompt, resolveThinkingChainSettings } from '../utils/thinkingChainPrompt';
-import { parseCallAssistantMessage, stripCallTextFormatting, stripCallSourceLabels, type ParsedCallReply } from '../utils/callReplyFormat';
+import { hasCallDisplayDialogue, callVoiceTagDisplay, parseCallAssistantMessage, stripCallTextFormatting, stripCallSourceLabels, type ParsedCallReply } from '../utils/callReplyFormat';
 import { runCallMemoryPalacePostFlow } from '../utils/memoryPalace/callPostFlow';
 import {
   buildAvatarPerformancePrompt,
@@ -337,15 +337,16 @@ const CALL_SPARKLES = [
 /** 从 AI 回复中提取 <语音 emotion="…">…</语音> 标签内容 + emotion（兼容繁体 語音、无属性）
  *  先跑 normalizeVoiceTags 自愈（未闭合/孤儿闭合/全角符号/属性写歪）——通话是 LLM 原文直达，
  *  没有落库 sanitize 兜底，掉格式的标签会直接被念出来。 */
-const extractVoiceTag = (text: string): { display: string; speech: string; voiceText: string; emotion?: string } => {
+export const extractVoiceTag = (text: string): { display: string; speech: string; voiceText: string; emotion?: string; voiceIsVisible?: boolean } => {
   text = normalizeVoiceTags(text);
   const match = text.match(/<[语語]音(?:[^>]*?emotion\s*=\s*["']?([a-zA-Z]+)["']?)?[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>/);
   if (!match) return { display: text, speech: '', voiceText: '', emotion: undefined };
   const rawEmotion = (match[1] || '').trim().toLowerCase();
   const emotion = VALID_EMOTIONS.has(rawEmotion) ? rawEmotion : undefined;
   const voiceText = match[2].trim();
-  const display = text.replace(/<[语語]音[^>]*>[\s\S]*?<\/\s*[语語]音\s*>/g, '').trim();
-  return { display, speech: voiceText, voiceText, emotion };
+  const separateDisplay = text.replace(/<[语語]音[^>]*>[\s\S]*?<\/\s*[语語]音\s*>/g, '').trim();
+  const display = callVoiceTagDisplay(text, separateDisplay, body => stripCallTextFormatting(body));
+  return { display, speech: voiceText, voiceText, emotion, voiceIsVisible: !hasCallDisplayDialogue(separateDisplay) };
 };
 const splitTextForTts = (rawText: string, maxChunkLen = 120): string[] => {
   const normalized = rawText.replace(/\s+/g, ' ').trim();
@@ -439,7 +440,7 @@ const renderSpokenCallLine = (text: string, accent = '#8b5cf6') => {
     return <React.Fragment key={`t-${idx}`}>{part}</React.Fragment>;
   });
 };
-const renderAssistantLine = (text: string, accent = '#8b5cf6') => splitCallNarration(stripCallSourceLabels(text)).map((part, index) => part.kind === 'narration'
+export const renderAssistantLine = (text: string, accent = '#8b5cf6') => splitCallNarration(stripCallSourceLabels(text)).map((part, index) => part.kind === 'narration'
   ? <span key={index} className="sully-call-narration block my-2 text-sm italic text-violet-300/90" style={{ fontFamily: 'Georgia, "Noto Serif SC", serif' }}>{part.text}</span>
   : <React.Fragment key={index}>{renderSpokenCallLine(part.text, accent)}</React.Fragment>);
 
@@ -3850,9 +3851,9 @@ ${sentencePlan}`;
               {item.role === 'user' && <CallSnapshotImage imageRef={item.cameraSnapshotRef} expired={item.cameraSnapshotExpired} />}
               <div className="text-sm mt-1 leading-relaxed">{(() => {
                 if (item.role !== 'assistant') return item.text;
-                const { display, voiceText } = extractVoiceTag(item.text);
+                const { display, voiceText, voiceIsVisible } = extractVoiceTag(item.text);
                 const cleanVoice = stripTtsMarkupForDisplay(stripCallNarration(voiceText), apiConfig);
-                return <>{renderAssistantLine(display, accentColor)}{showTranslatedText && cleanVoice && <div className="mt-1 text-[10px] text-white/40 italic">{cleanVoice}</div>}</>;
+                return <>{renderAssistantLine(display, accentColor)}{showTranslatedText && !voiceIsVisible && cleanVoice && <div className="mt-1 text-[10px] text-white/40 italic">{cleanVoice}</div>}</>;
               })()}</div>
               {item.role === 'assistant' && (
                 <button
@@ -4246,7 +4247,7 @@ ${sentencePlan}`;
             {bubble.role === 'user' && <CallSnapshotImage imageRef={bubble.cameraSnapshotRef} expired={bubble.cameraSnapshotExpired} compact />}
             <div className={`${sizeClass} whitespace-pre-wrap leading-relaxed ${bubble.role === 'user' ? 'inline-block text-left text-white/90 bg-white/[0.06] border border-white/10 rounded-2xl rounded-tr-sm px-3 py-1.5' : 'text-white/95'}`}>
               {bubble.role === 'assistant' ? (() => {
-                const { display, voiceText } = extractVoiceTag(line || bubble.text);
+                const { display, voiceText, voiceIsVisible } = extractVoiceTag(line || bubble.text);
                 const cleanVoice = stripTtsMarkupForDisplay(stripCallNarration(voiceText), apiConfig);
                 return <>
                   {bubble.thinkingChain && (
@@ -4256,7 +4257,7 @@ ${sentencePlan}`;
                     </details>
                   )}
                   {renderAssistantLine(display, accentColor)}
-                  {showTranslatedText && cleanVoice && <div className="mt-1 text-[11px] text-white/45 italic">{cleanVoice}</div>}
+                  {showTranslatedText && !voiceIsVisible && cleanVoice && <div className="mt-1 text-[11px] text-white/45 italic">{cleanVoice}</div>}
                 </>;
               })() : (line || bubble.text)}
               {bubble.role === 'assistant' && <EditableInnerVoice messageId={bubble.dbId} value={bubble.innerVoice} dark={!lightTheme} />}

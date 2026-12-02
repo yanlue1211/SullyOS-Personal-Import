@@ -1,0 +1,12 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {extractVoiceTag,renderAssistantLine} from '../../apps/CallApp';
+import {FriendFeedWeiboConnection} from '../../apps/FriendFeedWeibo';
+import {setProxyWorkerUrlOverride} from '../../utils/proxyWorker';
+import {ContinuousCallGate} from '../../features/personal/calls/callActivity';
+import '../../apps/friendFeed.css';import '../../apps/friendFeedSettings.css';
+setProxyWorkerUrlOverride('https://proxy.test');
+const raw='<旁白>把手机拿近了一点。</旁白><语音 emotion="happy">我在听，你接着说。</语音><旁白>笑着点了点头。</旁白>';
+const parsed=extractVoiceTag(raw);
+Object.assign(window,{callFixQA:{ContinuousCallGate,parsed}});
+createRoot(document.getElementById('root')!).render(<main><section data-call-line>{renderAssistantLine(parsed.display)}</section><FriendFeedWeiboConnection/></main>);

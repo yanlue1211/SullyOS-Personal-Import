@@ -1,7 +1,7 @@
 import React,{useEffect,useId,useRef,useState} from 'react';
 import {ArrowRight,CaretDown,CheckCircle,QrCode,LinkSimple,ArrowClockwise} from '@phosphor-icons/react';
 import {getProxyWorkerUrl,PROXY_WORKER_CHANGED_EVENT} from '../utils/proxyWorker';
-import {disconnectWeibo,readWeiboConnection,startWeiboLogin,pollWeiboLogin,WEIBO_CONNECTION_CHANGED,
+import {setWeiboRemembered,disconnectWeibo,readWeiboConnection,startWeiboLogin,pollWeiboLogin,WEIBO_CONNECTION_CHANGED,
     saveWeiboBinding,setWeiboStream,syncWeibo,syncWeiboHome,syncWeiboOwnPosts,weiboSyncMessage,saveWeiboHomeMode,saveWeiboSyncLimit,type WeiboSyncResult} from '../utils/friendFeedWeibo';
 import {resolveFriendFeedSettings} from '../utils/friendFeedSettings';
 import {saveFriendFollows,type FriendFeedState} from '../utils/friendFeed';
@@ -11,6 +11,7 @@ import {FriendFeedGroupedList} from './FriendFeedGroupedList';
 
 export function FriendFeedWeiboConnection({circleId,onTimeline}:{circleId?:string;onTimeline?:()=>void}={}) {
     const [connection,setConnection]=useState(readWeiboConnection),[proxy,setProxy]=useState(getProxyWorkerUrl);
+    const [remember,setRemember]=useState(true);
     const [accepted,setAccepted]=useState(false),[image,setImage]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
     const controller=useRef<AbortController>(), timer=useRef<ReturnType<typeof setTimeout>>();
     useEffect(()=>{
@@ -35,7 +36,7 @@ export function FriendFeedWeiboConnection({circleId,onTimeline}:{circleId?:strin
         setBusy(true);setStatus('正在准备二维码…');
         try {
             let ticket=await startWeiboLogin(abort.signal);if(abort.signal.aborted)return;setImage(ticket.image!);setStatus('用微博 App 扫码，并在手机上确认');
-            const poll=async()=>{try{const next=await pollWeiboLogin(ticket,abort.signal);if(abort.signal.aborted)return;ticket={...ticket,...next};
+            const poll=async()=>{try{const next=await pollWeiboLogin(ticket,abort.signal,remember);if(abort.signal.aborted)return;ticket={...ticket,...next};
                 if(next.phase==='connected'){setImage('');setConnection(readWeiboConnection());await readMine(abort);return;}
                 setStatus(next.phase==='scanned'?'已扫码，请在微博 App 确认':'等待扫码');timer.current=setTimeout(poll,2500);
             }catch(e){if(!abort.signal.aborted){setStatus(e instanceof Error?e.message:'连接失败');setBusy(false);setImage('');}}};
@@ -47,7 +48,7 @@ export function FriendFeedWeiboConnection({circleId,onTimeline}:{circleId?:strin
         <div className="ff-connection-route"><LinkSimple size={20} aria-hidden="true"/><div><span>当前连接服务</span><code className="friend-feed-proxy">{proxy}</code><small>跟随系统「网络代理」设置</small></div><span className="ff-connection-state" data-connected={!!connection}>{connection?'已连接':'未连接'}</span></div>
         <details className="friend-feed-privacy ff-disclosure"><summary><span>这会涉及哪些隐私？</span><CaretDown size={16} aria-hidden="true"/></summary>
             <p>扫码会产生微博登录凭据，相当于登录状态，属于敏感信息。当前代理会处理这份凭据，以及读取到的主页、关注动态、原评论和你主动读取的关注名单；代理运营者在技术上能够接触这些数据。</p>
-            <p>登录凭据只保存在本机当前浏览器会话，读取时通过 HTTPS 发送给上述代理转发。公共代理不保存账号或凭据，不需要每位用户配置服务器；同步内容保存在本机。本项目没有查看账号的管理后台，部署者仍需避免记录敏感请求日志。</p>
+            <p>可选择在本机记住登录，最多保留30天；不勾选则只保留当前浏览器会话、最长24小时。凭据不进入聊天、备份或模型请求，读取微博时通过 HTTPS 发给上述代理。微博撤销或登录过期后仍需重新扫码。公共代理不保存账号或凭据，不需要每位用户配置服务器；同步内容保存在本机。本项目没有查看账号的管理后台，部署者仍需避免记录敏感请求日志。</p>
             <p>功能只读取，不替你在微博发帖、评论、点赞或关注。你可在网络代理设置中使用自己的 Worker。只有允许角色阅读后，选中的内容才会发送给你配置的 AI 服务；登录凭据不会发送。</p>
             <p>断开会清除本机连接；若需撤销微博端登录，请在微博的账号安全设置中管理登录设备。</p>
             <p>配图优先直连微博图片服务器；加载失败时由当前代理转发图片地址，不携带微博登录凭据。图片仅用于展示，不自动发送给 AI。</p>
@@ -57,6 +58,7 @@ export function FriendFeedWeiboConnection({circleId,onTimeline}:{circleId?:strin
             <strong>{connection?'微博已连接':image?'用微博 App 扫一扫':busy?'正在准备二维码':'扫码连接你的账号'}</strong>
             <p>{connection?`UID ${connection.uid}`:image?'请在手机上确认登录':'确认登录后，读取昵称、头像、我的微博和首页关注动态。'}</p>
         </div>
+        <label className="friend-feed-cover-option ff-consent"><input type="checkbox" checked={connection?!!connection.remembered:remember} disabled={busy} onChange={e=>{setRemember(e.target.checked);if(connection)setWeiboRemembered(e.target.checked);}}/><span>在这台设备记住登录（最多30天）</span></label>
         {connection?<>
             <button type="button" className="ff-setting-button ff-setting-primary ff-full-width" disabled={busy||!circleId} onClick={()=>{controller.current?.abort();const abort=new AbortController();controller.current=abort;void readMine(abort);}}>{busy?'正在读取微博…':'同步微博首页'}</button>
             {onTimeline&&<button type="button" className="ff-setting-link ff-full-width" onClick={onTimeline}>查看动态<ArrowRight size={17} aria-hidden="true"/></button>}

@@ -121,7 +121,10 @@ describe('continuous phone-only voice activity',()=>{
  it('detects immediate quiet speech without a calibration blind window',()=>{
   const gate=new ContinuousCallGate();
   expect(gate.update(.0015,40)).toBe('waiting');
-  expect(gate.update(.0015,40)).toBe('speaking');
+  expect(gate.update(.0015,40)).toBe('waiting');
+  expect(gate.hasSpeech).toBe(false);
+  for(let i=0;i<5;i++)expect(gate.update(.008,40)).toBe('waiting');
+  expect(gate.update(.008,40)).toBe('speaking');
   expect(gate.hasSpeech).toBe(true);
  });
  it('ignores a single spike and waits without producing a silent turn',()=>{
@@ -132,17 +135,17 @@ describe('continuous phone-only voice activity',()=>{
  });
  it('counts actual silent samples and immediately resets on a quiet resumed syllable',()=>{
   const gate=new ContinuousCallGate();
-  gate.update(.03,40);gate.update(.03,40);
+  for(let i=0;i<6;i++)gate.update(.03,40);
   for(let i=0;i<99;i++)expect(gate.update(.0001,40)).not.toBe('complete');
   expect(gate.remainingMs).toBe(40);
-  expect(gate.update(.001,40)).toBe('speaking');
+  expect(gate.update(.004,40)).toBe('speaking');
   expect(gate.remainingMs).toBe(4000);
   for(let i=0;i<99;i++)expect(gate.update(.0001,40)).not.toBe('complete');
   expect(gate.update(.0001,40)).toBe('complete');
  });
  it('does not count a missing audio interval as silence',()=>{
   const gate=new ContinuousCallGate();
-  gate.update(.02,40);gate.update(.02,40);
+  for(let i=0;i<6;i++)gate.update(.02,40);
   for(let i=0;i<90;i++)gate.update(.0001,40);
   gate.interrupt();expect(gate.remainingMs).toBe(4000);
   expect(gate.update(.0001,5000)).toBe('interrupted');
@@ -158,4 +161,14 @@ it('browser speech events prevent slow transcript delivery from ending a speakin
  await vi.advanceTimersByTimeAsync(6500);expect(stop).not.toHaveBeenCalled();
  callbacks.onSpeechActivity(false);await vi.advanceTimersByTimeAsync(4100);
  expect(await result).toBe('第一句');expect(stop).toHaveBeenCalledOnce();
+});
+
+it('does not open a call turn on prolonged soft breath or restart the pause from it',()=>{
+ const gate=new ContinuousCallGate();
+ for(let i=0;i<200;i++)expect(gate.update(.0025+(i%4)*.0004,40)).toBe('waiting');
+ expect(gate.hasSpeech).toBe(false);
+ for(let i=0;i<6;i++)gate.update(.008,40);expect(gate.hasSpeech).toBe(true);
+ const spoken=new ContinuousCallGate();for(let i=0;i<6;i++)spoken.update(.02,40);
+ for(let i=0;i<99;i++)expect(spoken.update(.002,40)).not.toBe('complete');
+ expect(spoken.update(.002,40)).toBe('complete');
 });

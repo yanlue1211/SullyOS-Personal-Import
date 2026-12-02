@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { resolveTimeContractTheme, notifyTimeContractChanged } from '../utils/timeContract';
 
 
@@ -80,6 +81,8 @@ const THEMES: Record<ThemeMode, any> = {
 
 const ScheduleApp: React.FC = () => {
     const { closeApp, openApp, theme: osTheme, characters, activeCharacterId, apiConfig, addToast, userProfile, characterGroups } = useOS();
+    const { requestConfirm, confirmDialog } = useConfirmDialog();
+    const deletedAnniversaries = useRef(new Set<string>());
     const localDateKey = useLocalDateKey();
     const [tasks, setTasks] = useState<Task[]>([]);
     const [anniversaries, setAnniversaries] = useState<Anniversary[]>([]);
@@ -280,7 +283,7 @@ const ScheduleApp: React.FC = () => {
             const data = await safeResponseJson(response);
             const text = data.choices?.[0]?.message?.content?.trim().replace(/^["']|["']$/g, '');
             
-            if (text) {
+            if (text && !deletedAnniversaries.current.has(anni.id)) {
                 const updatedAnni = { ...anni, aiThought: text, lastThoughtGeneratedAt: Date.now() };
                 await DB.saveAnniversary(updatedAnni);
                 setAnniversaries(prev => prev.map(a => a.id === anni.id ? updatedAnni : a));
@@ -297,6 +300,23 @@ const ScheduleApp: React.FC = () => {
 
     // --- Actions ---
 
+    const pendingWrites = useRef(new Set<string>());
+    const persist = async (kind: 'task' | 'anniversary', action: 'create' | 'update' | 'delete', id: string, write: () => Promise<unknown>) => {
+        const key = action === 'create' ? kind + ':create' : kind + ':' + id;
+        if (pendingWrites.current.has(key)) return false;
+        pendingWrites.current.add(key);
+        try {
+            await write();
+            notifyTimeContractChanged();
+            trackEvent('保存时光契约条目', { kind, action, outcome: 'success' });
+            return true;
+        } catch {
+            trackEvent('保存时光契约条目', { kind, action, outcome: 'failed' });
+            addToast('保存失败，请重试；原记录仍保留', 'error');
+            return false;
+        } finally { pendingWrites.current.delete(key); }
+    };
+
     const handleAddTask = async () => {
         if (!newTaskTitle.trim()) return;
         const task: Task = {
@@ -308,8 +328,7 @@ const ScheduleApp: React.FC = () => {
             isCompleted: false,
             createdAt: Date.now()
         };
-        await DB.saveTask(task);
-        notifyTimeContractChanged();
+        if (!await persist('task', 'create', task.id, () => DB.saveTask(task))) return;
         setTasks(prev => [task, ...prev]);
         setShowTaskModal(false);
         setNewTaskTitle('');
@@ -318,8 +337,7 @@ const ScheduleApp: React.FC = () => {
 
     const handleToggleTask = async (task: Task) => {
         const updated = { ...task, isCompleted: !task.isCompleted, completedAt: !task.isCompleted ? Date.now() : undefined };
-        await DB.saveTask(updated);
-        notifyTimeContractChanged();
+        if (!await persist('task', 'update', task.id, () => DB.saveTask(updated))) return;
         setTasks(prev => prev.map(t => t.id === task.id ? updated : t));
         
         if (updated.isCompleted) {
@@ -339,8 +357,15 @@ const ScheduleApp: React.FC = () => {
     };
 
     const handleDeleteTask = async (id: string) => {
-        await DB.deleteTask(id);
-        notifyTimeContractChanged();
+        const task = tasks.find(t => t.id === id);
+        const confirmed = await requestConfirm({
+            title: '删除任务？',
+            message: task ? `确定删除任务「${task.title}」吗？` : '确定删除这条任务吗？',
+            confirmText: '删除',
+            variant: 'danger',
+        });
+        if (!confirmed) return;
+        if (!await persist('task', 'delete', id, () => DB.deleteTask(id))) return;
         setTasks(prev => prev.filter(t => t.id !== id));
     };
 
@@ -352,8 +377,7 @@ const ScheduleApp: React.FC = () => {
             date: newAnniDate,
             charId: newAnniChar || characters[0]?.id
         };
-        await DB.saveAnniversary(anni);
-        notifyTimeContractChanged();
+        if (!await persist('anniversary', 'create', anni.id, () => DB.saveAnniversary(anni))) return;
         setAnniversaries(prev => [...prev, anni].sort((a, b) => a.date.localeCompare(b.date)));
         setShowAnniModal(false);
         setNewAnniTitle('');
@@ -363,8 +387,16 @@ const ScheduleApp: React.FC = () => {
     };
 
     const handleDeleteAnni = async (id: string) => {
-        await DB.deleteAnniversary(id);
-        notifyTimeContractChanged();
+        const anni = anniversaries.find(a => a.id === id);
+        const confirmed = await requestConfirm({
+            title: '删除纪念日？',
+            message: anni ? `确定删除纪念日「${anni.title}」吗？` : '确定删除这条纪念日吗？',
+            confirmText: '删除',
+            variant: 'danger',
+        });
+        if (!confirmed) return;
+        deletedAnniversaries.current.add(id);
+        if (!await persist('anniversary', 'delete', id, () => DB.deleteAnniversary(id))) { deletedAnniversaries.current.delete(id); return; }
         setAnniversaries(prev => prev.filter(a => a.id !== id));
     };
 
@@ -403,15 +435,15 @@ const ScheduleApp: React.FC = () => {
 
              {/* Header */}
              <div className={`border-b ${theme.border} backdrop-blur-sm sticky top-0 z-20 shrink-0 relative transition-colors duration-300`} style={{ paddingTop: 'var(--safe-top)' }}>
-                <div className="pt-12 pb-4 px-6 flex items-center justify-between h-24 box-border">
+                <div className="pt-8 pb-3 px-4 flex items-center justify-between gap-2 min-h-20 box-border">
                 <button onClick={closeApp} className={`p-2 -ml-2 rounded-full active:scale-90 transition-transform ${currentThemeMode === 'minimal' ? 'bg-[#eef2f6] shadow-[4px_4px_8px_#d1d9e6,-4px_-4px_8px_#ffffff]' : 'hover:bg-black/5'}`}>
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className={`w-6 h-6 ${theme.accent}`}><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                 </button>
 
                 {/* Tabs */}
-                <div className={`flex gap-1 p-1 rounded-lg ${currentThemeMode === 'cyber' ? 'bg-black/40 border border-cyan-900/50' : (currentThemeMode === 'minimal' ? 'bg-[#eef2f6] shadow-[inset_2px_2px_5px_#d1d9e6,inset_-2px_-2px_5px_#ffffff]' : 'bg-white/50')}`}>
-                    <button onClick={() => { setActiveTab('quest'); trackEvent('切换日程标签页', { tab: 'quest' }); }} className={`px-4 py-1.5 rounded text-xs font-bold transition-all ${activeTab === 'quest' ? `${theme.accent} ${currentThemeMode === 'cyber' ? 'bg-cyan-900/50 shadow-sm' : (currentThemeMode === 'minimal' ? 'shadow-[2px_2px_5px_#d1d9e6,-2px_-2px_5px_#ffffff] bg-[#eef2f6]' : 'bg-white shadow-sm')}` : `${theme.textSub}`}`}>{theme.label}</button>
-                    <button onClick={() => { setActiveTab('server_events'); trackEvent('切换日程标签页', { tab: 'server_events' }); }} className={`px-4 py-1.5 rounded text-xs font-bold transition-all ${activeTab === 'server_events' ? `${theme.accent} ${currentThemeMode === 'cyber' ? 'bg-cyan-900/50 shadow-sm' : (currentThemeMode === 'minimal' ? 'shadow-[2px_2px_5px_#d1d9e6,-2px_-2px_5px_#ffffff] bg-[#eef2f6]' : 'bg-white shadow-sm')}` : `${theme.textSub}`}`}>{theme.eventLabel}</button>
+                <div className={`flex gap-1 p-1 rounded-lg shrink-0 ${currentThemeMode === 'cyber' ? 'bg-black/40 border border-cyan-900/50' : (currentThemeMode === 'minimal' ? 'bg-[#eef2f6] shadow-[inset_2px_2px_5px_#d1d9e6,inset_-2px_-2px_5px_#ffffff]' : 'bg-white/50')}`}>
+                    <button onClick={() => { setActiveTab('quest'); trackEvent('切换日程标签页', { tab: 'quest' }); }} className={`px-3 py-2.5 whitespace-nowrap rounded text-xs font-bold transition-all ${activeTab === 'quest' ? `${theme.accent} ${currentThemeMode === 'cyber' ? 'bg-cyan-900/50 shadow-sm' : (currentThemeMode === 'minimal' ? 'shadow-[2px_2px_5px_#d1d9e6,-2px_-2px_5px_#ffffff] bg-[#eef2f6]' : 'bg-white shadow-sm')}` : `${theme.textSub}`}`}>待办事项</button>
+                    <button onClick={() => { setActiveTab('server_events'); trackEvent('切换日程标签页', { tab: 'server_events' }); }} className={`px-3 py-2.5 whitespace-nowrap rounded text-xs font-bold transition-all ${activeTab === 'server_events' ? `${theme.accent} ${currentThemeMode === 'cyber' ? 'bg-cyan-900/50 shadow-sm' : (currentThemeMode === 'minimal' ? 'shadow-[2px_2px_5px_#d1d9e6,-2px_-2px_5px_#ffffff] bg-[#eef2f6]' : 'bg-white shadow-sm')}` : `${theme.textSub}`}`}>纪念日</button>
                 </div>
 
                 {/* Right Actions */}
@@ -499,7 +531,7 @@ const ScheduleApp: React.FC = () => {
                                         </button>
                                     )}
                                     
-                                    <button onClick={() => handleDeleteTask(task.id)} className="absolute top-2 right-2 text-slate-400 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity p-1">×</button>
+                                    <button onClick={() => handleDeleteTask(task.id)} aria-label={`删除待办 ${task.title}`} className="absolute top-2 right-2 min-w-10 min-h-10 text-slate-400 hover:text-red-400 p-1">×</button>
                                 </div>
                             );
                         })}
@@ -511,7 +543,7 @@ const ScheduleApp: React.FC = () => {
                                     <div key={task.id} className={`flex items-center gap-3 py-2 px-2 border-b ${currentThemeMode === 'cyber' ? 'border-slate-800/50' : 'border-slate-100'}`}>
                                         <div className={`${theme.iconDone} text-xs font-mono`}>[DONE]</div>
                                         <span className={`text-sm line-through ${theme.textSub}`}>{task.title}</span>
-                                        <button onClick={() => handleDeleteTask(task.id)} className="ml-auto text-slate-400 hover:text-red-500 text-xs">DEL</button>
+                                        <button onClick={() => handleDeleteTask(task.id)} aria-label={`删除已完成待办 ${task.title}`} className="ml-auto shrink-0 min-h-10 px-2 text-slate-400 hover:text-red-500 text-xs">删除</button>
                                     </div>
                                 ))}
                             </div>
@@ -537,7 +569,7 @@ const ScheduleApp: React.FC = () => {
                                                  <button type="button" disabled={generatingComment !== null} onClick={() => void generateAnniversaryThought(a)} className="px-2 py-2 text-xs disabled:opacity-50">
                                                      {generatingComment === a.id ? '生成中…' : a.aiThought ? '重新生成留言' : '生成留言'}
                                                  </button>
-                                                 <button disabled={generatingComment === a.id} onClick={() => handleDeleteAnni(a.id)} className="text-slate-400 hover:text-red-400 p-2 opacity-0 group-hover:opacity-100 transition-opacity">×</button>
+                                                 <button disabled={generatingComment === a.id} onClick={() => handleDeleteAnni(a.id)} aria-label={`删除纪念日 ${a.title}`} className="shrink-0 min-h-10 px-2 text-slate-400 hover:text-red-400">删除</button>
                                              </div>
                                          </div>
                                      </div>
@@ -554,6 +586,7 @@ const ScheduleApp: React.FC = () => {
                                          <div className={`absolute -left-[20px] top-2 w-2 h-2 rounded-full z-10 ${currentThemeMode === 'cyber' ? 'bg-black border border-green-600' : 'bg-slate-300'}`}></div>
                                          <div className={`text-xs ${theme.textSub} font-mono`}>[{new Date(t.completedAt || 0).toLocaleDateString()}] 任务完成</div>
                                          <div className={`text-sm ${theme.text} font-bold mt-1 pl-1 border-l-2 ${theme.decoLine}`}>{t.title}</div>
+                                         <button onClick={() => handleDeleteTask(t.id)} aria-label={`删除完成履历 ${t.title}`} className="min-h-10 px-2 text-xs text-slate-400 hover:text-red-500">删除</button>
                                      </div>
                                  ))}
                              </div>
@@ -563,6 +596,7 @@ const ScheduleApp: React.FC = () => {
 
             </div>
 
+            {confirmDialog}
             {/* Task Modal */}
             <Modal isOpen={showTaskModal} title={currentThemeMode === 'cyber' ? "INITIALIZE QUEST" : "新建任务"} onClose={() => setShowTaskModal(false)} footer={<button onClick={handleAddTask} className={`w-full py-3 font-bold transition-all ${theme.buttonPrimary}`}>确认添加</button>}>
                 <div className={`space-y-6 ${currentThemeMode === 'minimal' ? 'p-2' : ''}`}>

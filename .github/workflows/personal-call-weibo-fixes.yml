@@ -1,0 +1,41 @@
+name: Personal call and remembered Weibo fixes
+on:
+  pull_request:
+    paths:
+      - 'apps/CallApp.tsx'
+      - 'apps/FriendFeedWeibo.tsx'
+      - 'utils/friendFeedWeibo*'
+      - 'utils/callReplyFormat*'
+      - 'utils/personalHandsFree*'
+      - 'features/personal/calls/**'
+      - 'test/fixtures/call-weibo-fixes.*'
+      - 'scripts/test-call-weibo-fixes.mjs'
+      - '.github/workflows/personal-call-weibo-fixes.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/callReplyFormat.test.ts utils/personalHandsFree.test.ts utils/personalHandsFreeUI.test.tsx utils/friendFeedWeibo.test.ts worker/weibo.test.ts utils/lsMirror.test.ts utils/messageVoiceStorage.test.ts utils/personalBackupAudit.test.ts utils/scheduleManualComment.test.ts utils/timeContract.test.ts utils/timeContractConfirmation.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Real call rendering and remembered login at phone widths
+        run: |
+          mkdir -p "$RUNNER_TEMP/call-browser"
+          pnpm --dir "$RUNNER_TEMP/call-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/call-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5197 > "$RUNNER_TEMP/call-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5197/test/fixtures/call-weibo-fixes.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/call-browser/node_modules/playwright" node scripts/test-call-weibo-fixes.mjs
