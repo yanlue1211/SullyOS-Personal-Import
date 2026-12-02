@@ -9,6 +9,7 @@ on:
       - 'utils/chatPhotoUpload*'
       - 'utils/photoSendDialog.test.ts'
       - 'utils/chatInputInteraction.test.ts'
+      - 'utils/chatAvatarStoragePolicy.test.ts'
       - 'utils/file.ts'
       - 'scripts/test-chat-photo-send.mjs'
       - 'test/fixtures/chat-photo-send.*'
@@ -31,7 +32,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/photoSendDialog.test.ts utils/chatPhotoUpload.test.ts utils/chatInputInteraction.test.ts utils/chatImageSize.test.ts utils/photoChoice.test.ts utils/personalChatMediaComposer.test.ts utils/personalChatMedia.test.ts utils/blobRef.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/photoSendDialog.test.ts utils/chatPhotoUpload.test.ts utils/chatAvatarStoragePolicy.test.ts utils/chatInputInteraction.test.ts utils/chatImageSize.test.ts utils/photoChoice.test.ts utils/personalChatMediaComposer.test.ts utils/personalChatMedia.test.ts utils/blobRef.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Verify album choices and exact original storage
         run: |
