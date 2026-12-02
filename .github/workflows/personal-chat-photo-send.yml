@@ -1,0 +1,43 @@
+name: Personal chat photo send
+on:
+  pull_request:
+    paths:
+      - 'apps/Chat.tsx'
+      - 'apps/GroupChat.tsx'
+      - 'components/chat/PhotoSendDialog.tsx'
+      - 'components/chat/ChatInputArea.tsx'
+      - 'utils/chatPhotoUpload*'
+      - 'utils/photoSendDialog.test.ts'
+      - 'utils/chatInputInteraction.test.ts'
+      - 'utils/file.ts'
+      - 'scripts/test-chat-photo-send.mjs'
+      - 'test/fixtures/chat-photo-send.*'
+      - '.github/workflows/personal-chat-photo-send.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/photoSendDialog.test.ts utils/chatPhotoUpload.test.ts utils/chatInputInteraction.test.ts utils/chatImageSize.test.ts utils/photoChoice.test.ts utils/personalChatMediaComposer.test.ts utils/personalChatMedia.test.ts utils/blobRef.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Verify album choices and exact original storage
+        run: |
+          mkdir -p "$RUNNER_TEMP/photo-browser"
+          pnpm --dir "$RUNNER_TEMP/photo-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/photo-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5199 > "$RUNNER_TEMP/photo-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5199/test/fixtures/chat-photo-send.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/photo-browser/node_modules/playwright" node scripts/test-chat-photo-send.mjs

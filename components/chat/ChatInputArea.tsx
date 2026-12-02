@@ -1,3 +1,4 @@
+import PhotoSendDialog from './PhotoSendDialog';
 import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
 import EmojiExportDialog from './EmojiExportDialog';
 import ChatCamera from './ChatCamera';
@@ -59,7 +60,8 @@ interface ChatInputAreaProps {
     /** 提供时整体替换内置 actions 双页网格——群聊传自己的功能格。不传 = 原行为 */
     actionsContent?: React.ReactNode;
     onPanelAction: (type: string, payload?: any) => void;
-    onImageSelect: (file: File) => void;
+    onImageSelect: (file: File, original?: boolean) => void;
+    photoProcessingHint?: string;
     onVideoSelect?: (file: File) => void;
     isSummarizing: boolean;
     // Categories Support
@@ -107,7 +109,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     customThemes = [], onUpdateTheme = () => {}, onRemoveTheme = () => {}, activeThemeId = '',
     actionsContent,
     previewActionsPage=0,
-    onPanelAction, onImageSelect, onVideoSelect, isSummarizing,
+    onPanelAction, onImageSelect, photoProcessingHint, onVideoSelect, isSummarizing,
     categories = [], activeCategory = 'default',
     onReroll, canReroll,
     isProactiveActive,
@@ -130,6 +132,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     acnh = false,
 }) => {
     const chatImageInputRef = useRef<HTMLInputElement>(null);
+    const [pendingPhoto, setPendingPhoto] = useState<{ file: File; owner: string } | null>(null);
+    useEffect(() => setPendingPhoto(null), [activeCharacterId]);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
     useEffect(() => setCameraOpen(false), [activeCharacterId]);
@@ -268,7 +272,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         if (e.target) e.target.value = '';
         if (!file) return;
         if (file.type.startsWith('video/')) onVideoSelect?.(file);
-        else onImageSelect(file);
+        else setPendingPhoto({ file, owner: activeCharacterId });
     };
 
     // --- Unified Touch/Long-Press Logic ---
@@ -776,6 +780,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         {exportEmojis && <EmojiExportDialog emojis={exportEmojis} onClose={() => setExportEmojis(null)} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
         <input type="file" ref={chatImageInputRef} className="hidden" accept={onVideoSelect ? "image/*,video/*" : "image/*"} onChange={handleMediaChange} />
+        {pendingPhoto && pendingPhoto.owner === activeCharacterId && <PhotoSendDialog key={activeCharacterId} file={pendingPhoto.file} normalHint={photoProcessingHint} onClose={() => setPendingPhoto(null)} onSend={original => { const file = pendingPhoto.file; setPendingPhoto(null); onImageSelect(file, original); }} />}
         {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (

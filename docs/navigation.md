@@ -57,3 +57,9 @@
 桌面最后一页复用作者TimeContractCalendar，按月/按日筛选纪念日和有日期的未完成待办，纪念日整格着色、待办圆点，同日可以同时显示；列表50项分页并保留纵向滚动。没有角色也能加载本机契约。待办可选日期，留空保持旧语义；已完成待办不进入日历，已有完成记录不删除。新增/完成/删除后以本机time-contract-changed刷新，回前台也更新，不请求模型。
 
 外观→系统主题新增作者原时光契约主题选择（跟随系统/赛博/柔和/简约），同时用于App和桌面日历。优先OSTheme.scheduleAppTheme，无字段仍读取旧schedule_app_theme；原完整/文字备份随theme整包保留新值，旧偏好也继续备份。App外观按钮跳转原外观入口；纪念日留言仍只有用户明确点击才生成。未接安卓闹钟桥，本批未改提示词、记忆或原任务奖励。
+
+## 聊天相册原图（个人适配候选）
+
+相册选图先显示作者PhotoSendDialog，默认不勾原图；普通私聊保留5MB内原文件并按需处理大静态图，普通群聊仍600px JPEG。显式原图直接存原始Blob，首次提醒识图Token与存储成本；“不再提示”仅确认后本机保存。相机直拍和视频分流不变。切会话关闭待确认图片，取消不发消息；弹层位于输入栏外，文件input不随面板关闭卸载。确认层高于选图层，发送防重入及卸载继续确认。
+
+回归：photoSendDialog、chatPhotoUpload、chatInputInteraction、chatImageSize和scripts/test-chat-photo-send.mjs；后者在320/390真实ChatInputArea及存储函数上检查普通/原图字节、群压缩、提醒取消/记住、切角色和视频分流，不等同完整App或手机硬件验收。原图沿既有blob_assets/消息token/ZIP备份，不添加新数据表。

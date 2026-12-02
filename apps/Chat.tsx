@@ -1,3 +1,4 @@
+import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
 import { readChatTranslationStyle, readSubtitleSettings, saveSubtitleSettings, type ChatTranslationStyle } from '../utils/chatTranslationStyle';
@@ -42,7 +43,7 @@ import { isVisibleChatMessage, orderChatMessagesAroundKanata } from '../utils/ch
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
-import { processChatImage, processImageToBlob } from '../utils/file';
+import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCss';
 import TokenImg from '../components/os/TokenImg';
@@ -1972,11 +1973,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         triggerAI(newHistory, undefined, { skipEmotionInjection: true });
     };
 
-    const handleImageSelect = async (file: File) => {
+    const handleImageSelect = async (file: File, original = false) => {
         const finishImage = autoReply.beginSend(char?.id || null);
         try {
-            const blob = await processChatImage(file);
-            const { token } = await putImageBlobDeduped(blob);
+            const token = await prepareChatPhoto(file, original);
             if (!inputPreferences.autoReply) setShowPanel('none');
             await handleSendText(token, 'image');
         } catch (err: any) {
@@ -4490,6 +4490,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     onRemoveTheme={removeCustomTheme} activeThemeId={currentThemeId}
                     onPanelAction={handlePanelAction}
                     onImageSelect={handleImageSelect}
+                    photoProcessingHint="普通发送保留5MB内的原始文件，较大静态图按需压缩；勾选原图则保留文件原始画质。"
                     onVideoSelect={handleVideoSelect}
                     isSummarizing={isSummarizing}
                     categories={visibleCategories}
