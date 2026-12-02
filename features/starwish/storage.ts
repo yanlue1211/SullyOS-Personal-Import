@@ -10,6 +10,7 @@ export function cardText(result:Outcome):string {
 }
 /** State, operation receipt and public card commit together. Retries cannot duplicate side effects. */
 export async function perform(charId:string,actor:Actor,action:Action,operationId:string=crypto.randomUUID(),occurredAt=Date.now()):Promise<Outcome>{
+ const local=await readState(charId);const {authoritativeMutation}=await import('./cloudTransport');const remote=await authoritativeMutation(local,actor,action,operationId);if(remote){await commitAuthorityState(remote.state);if(!remote.result)throw Error('星愿瓶云端结果缺失');return remote.result;}
  const db=await openDB();let result!:Outcome,changed=false;
  await new Promise<void>((resolve,reject)=>{
  const tx=db.transaction(['assets','characters','messages'],'readwrite');let failure:unknown;
@@ -28,4 +29,18 @@ export async function perform(charId:string,actor:Actor,action:Action,operationI
  });
  if(changed&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent(WISH_UPDATED,{detail:{charId}}));if(result.public)window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));}
  return result;
+}
+
+/** Installs only a newer authoritative receipt set and creates every missing public card in the same transaction. */
+export async function commitAuthorityState(incoming:WishState):Promise<void>{
+ if(incoming.version!==1||!incoming.operations||!Array.isArray(incoming.bottles)||incoming.bottles.some(b=>b.charId!==incoming.charId))throw Error('星愿瓶回包归属无效，原记录已保留');
+ const charId=incoming.charId,db=await openDB();let changed=false;
+ await new Promise<void>((resolve,reject)=>{const tx=db.transaction(['assets','messages','characters'],'readwrite');let error:unknown;const fail=(e:unknown)=>{error=e;tx.abort();};
+ const owner=tx.objectStore('characters').get(charId);owner.onsuccess=()=>{if(!owner.result){fail(Error('角色已不存在'));return;}const assets=tx.objectStore('assets'),req=assets.get(stateKey(charId));req.onsuccess=()=>{try{const current:WishState=req.result?.data?JSON.parse(req.result.data):emptyState(charId);
+ if(current.cloudLinked&&incoming.revision<current.revision)return;
+ if(Object.keys(current.operations).some(key=>!incoming.operations[key]))throw Error('本机有未合并的星愿瓶记录，原文已保留，未覆盖');
+ for(const [key,receipt] of Object.entries(incoming.operations)){if(current.operations[key]||!receipt.result.public)continue;const result=receipt.result,actor=key.startsWith('char:')?'char':'user';tx.objectStore('messages').add({charId,role:'system',type:'starwish_card',timestamp:result.at,content:cardText(result),metadata:{source:'starwish',wishEvent:{...result,id:key,actor},deliveryId:'starwish:'+key}});}
+ assets.put({id:stateKey(charId),data:JSON.stringify({...incoming,cloudLinked:true})});changed=true;
+ }catch(e){fail(e);}};};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(error||tx.error);tx.onabort=()=>reject(error||tx.error);});
+ if(changed&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent(WISH_UPDATED,{detail:{charId}}));window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));}
 }

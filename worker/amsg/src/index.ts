@@ -1,3 +1,4 @@
+import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
 import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
 import { renderWorldbookRolls } from '../../../utils/worldbook';
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
@@ -3681,7 +3682,7 @@ export const buildWorkerConfig = (env: Env) => {
     // 满血 fire-time hooks（onBeforeFire 现场填槽 + onLLMOutput 分类 +
     // executeToolCalls 服务端工具循环）；总超时用库默认 240s，轮数由 onBeforeFire 按
     // 是否接入 MCP 返回 5 / 12；即时对话再把总超时抬到 INSTANT_TOTAL_TIMEOUT_MS。
-    hooks: amsgHooks,
+    hooks: {...amsgHooks,onBeforeFire:async(ctx:FireCtx)=>{const charId=ctx.task.metadata?.charId;if(typeof charId==='string')ctx.scratch.wishAuthority=wishAuthority(env,ctx.userId,charId);return amsgHooks.onBeforeFire(ctx);}},
     leaseHeartbeatMs: 1000,
     // 用户主动触发的即时对话：生成失败本轮就结束，由用户决定是否重发。
     // 策略由上游在 onBeforeFire 前解析，读取上下文失败也覆盖；整批入箱后仍可补推原文。
@@ -4150,6 +4151,8 @@ const inspectSchema = async (env: Env): Promise<{ schema: SchemaProbe; error: Am
  * cron 仍然留着：它是所有定时任务的正常投递通道，同时也是这一跳万一没跑成时的兜底。
  */
 export class InstantTickDO extends DurableObject<Env> {
+  async wish(args:import('./starwishAuthority').WishAuthorityArgs){return withWishStorage(this.ctx,this.env,args);}
+
   /**
    * Cloudflare Free 普通 Worker 每次 HTTP 只有 10ms CPU，
    * 大 fire_pack 的加密/切块/D1 写入偶发需要 ~21ms，导致 exceededCpu。
@@ -4247,6 +4250,8 @@ export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
     const method = request.method.toUpperCase();
+
+    if(pathname.endsWith('/starwish-authority')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleWishAuthority(request,env, jsonWithCors);}
 
     if (pathname.includes('/tapnest-cloud/')) {
       if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});

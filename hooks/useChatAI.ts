@@ -1102,7 +1102,7 @@ export const useChatAI = ({
             // 「已开启」、界面毫无异样，用户查无可查。
             if (instantChatRoute) {
                 const wishState=await replyStep(()=>import('../features/starwish/storage').then(m=>m.readState(char.id)));
-                if(wishState.enabled){const global=await ActiveMsgStore.getGlobalConfig();if(!global.workerBundleVersion||global.workerBundleVersion<'2026-12-03')throw Error('星愿瓶后台能力需要更新主动消息2.0 Worker至2026-12-03或更新版本；本轮未切换API或执行动作。');}
+                if(wishState.enabled){const global=await ActiveMsgStore.getGlobalConfig();if(!global.workerBundleVersion||global.workerBundleVersion<'2026-12-03.1')throw Error('星愿瓶后台能力需要更新主动消息2.0 Worker至2026-12-03.1或更新版本；本轮未切换API或执行动作。');}
                 // 回执跟着 chat 段上云：台账（collectAmsg2TaskContext）在上面已经读过了。
                 // 本地路径靠 withAmsg2TaskContext 注入的排程清单和能力简介，
                 // worker 的 instant timely block 现算清单、复用 buildAmsg2ChatScheduleBrief；唯独回执云端没有——

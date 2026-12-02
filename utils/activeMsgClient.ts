@@ -1739,10 +1739,11 @@ const buildCharStateEntries = async (
   char: CharacterProfile,
   firePack: AmsgFirePack,
   updatedAt: number,
-) => [
+) => {
+  if(isAmsg2EnabledForChar(char))await (await import('../features/starwish/cloudClient')).prepareCloudWish(char.id);
+  return [
   ...(await stoppedReplyStateEntries(char.id)).map(entry => ({ ...entry, namespace: amsgStateNamespace(char.id), updatedAt })),
   buildLimitsEntry(char, updatedAt),
-  { namespace: amsgStateNamespace(char.id), key: 'starwish_snapshot_v1', owner: { type: 'character', id: char.id, label: char.name }, value: JSON.stringify((await import('../features/starwish/cloud')).cloudProjection(await (await import('../features/starwish/storage')).readState(char.id))), updatedAt },
   {
     namespace: amsgStateNamespace(char.id),
     key: AMSG_FIRE_PACK_KEY,
@@ -1760,6 +1761,7 @@ const buildCharStateEntries = async (
     updatedAt,
   },
 ];
+};
 
 /** 全局工具凭据条目（v2 服务端工具循环用的搜索 / Notion / 飞书 / 小红书 / 自配 MCP 配置）。 */
 const buildToolConfigEntry = (
@@ -2104,6 +2106,8 @@ const OUTBOX_MAX_PAGES = 20;
 const OUTBOX_ACK_BATCH_SIZE = 200;
 
 export const ActiveMsgClient = {
+  async starwishAuthority(body:Record<string,unknown>){const config=await ensureWorkerReady();const response=await fetchWithAuthRaw('starwish-authority',config,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},'星愿瓶同步');if(response.status!==200||!response.body?.success)throw Error(response.body?.error?.message||'星愿瓶云端未提交，原记录已保留');return response.body.data as import('../features/starwish/authority').WishAuthorityReply;},
+
   async registerPetCloud(payload:unknown):Promise<{workerUrl:string;capability:string;expiresAt:number}> {
     const config=await ensureWorkerReady();
     const probe=await fetchWithAuth('config-check',config,{method:'GET',signal:AbortSignal.timeout(10000)},'桌宠通道检查');

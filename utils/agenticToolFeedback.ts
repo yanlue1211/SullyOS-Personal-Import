@@ -57,6 +57,7 @@ export interface ToolCallRecord {
 
 /** 工具名 → 给模型看的说法。认不出来的直接用原名，不编。 */
 const TOOL_LABELS: Record<string, string> = {
+  starwish_action: '翻开星愿瓶',
   recall: '调取某个月的记忆',
   web_search: '联网搜索',
   notion_read_diary: '翻日记（Notion）',
