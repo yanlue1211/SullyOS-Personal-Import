@@ -1157,13 +1157,18 @@ export default function MomentsApp() {
             <section>
               <h2>最近活动</h2>
               {logs.map((l) => (
-                <p key={l.id}>
-                  <small>
-                    {new Date(l.at).toLocaleString()} · {name(l.owner)}
-                  </small>
-                  <br />
-                  {l.text}
-                </p>
+                <div key={l.id}>
+                  <p><small>{new Date(l.at).toLocaleString()} · {name(l.owner)}</small><br />{l.text}</p>
+                  {!!l.posts?.length && <details className="mm-activity-details">
+                    <summary>逐条处理结果</summary>
+                    {l.posts.map((post) => <p key={post.postId}>
+                      <small>{name(post.owner)} · {new Date(post.at).toLocaleString()}</small><br />
+                      {post.browsed === false ? '本轮候选，模型未报告浏览' : post.firstView ? '首次浏览' : '已浏览过'}；{post.rootAllowed ? '可直接评论' : '本轮不开放直接评论'}<br />
+                      模型选择评论/回复{post.proposedComments}条；实际保存{post.savedComments}条；拦截{post.skippedComments}条；点赞{post.savedLikes}条
+                    </p>)}
+                    <small>直接评论指另开一条评论，回复留言另算。这里只记录动作计数，不记录未评论的原因。</small>
+                  </details>}
+                </div>
               ))}
               {!logs.length && <p>还没有活动记录</p>}
             </section>

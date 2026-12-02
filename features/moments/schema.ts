@@ -187,7 +187,21 @@ export interface Call {
   until: number;
   error?: string;
 }
+/** Local per-post counters only; no request/response body or private reasoning. */
+export interface PostActivityTrace {
+  browsed?: boolean;
+  postId: string;
+  owner: string;
+  at: number;
+  firstView: boolean;
+  rootAllowed: boolean;
+  proposedComments: number;
+  savedComments: number;
+  skippedComments: number;
+  savedLikes: number;
+}
 export interface Log {
+  posts?: PostActivityTrace[];
   id: string;
   kind: "log";
   owner: string;

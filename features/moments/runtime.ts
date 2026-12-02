@@ -469,6 +469,10 @@ export async function applyActivity(
       await markSeen(s,c,char.id,material,reactions.get(id));
     }
     const dedup = new Set<string>();
+    const savedCommentsByPost = new Map<string, number>();
+    const savedLikesByPost = new Map<string, number>();
+    const skippedCommentsByPost = new Map<string, number>();
+    const skippedComment = (postId: string) => skippedCommentsByPost.set(postId, (skippedCommentsByPost.get(postId) || 0) + 1);
     let submittedComments = 0;
     let closedComments = 0;
     for (const action of response.actions) {
@@ -512,11 +516,11 @@ export async function applyActivity(
           : opportunity?.allowRoot;
         const current=await getRow<Post>(action.postId,s);
         if (!allowed || !current || !momentsAutoBudgetAllows(current, char.id, action.replyTo || undefined)) {
-          closedComments++; continue;
+          skippedComment(action.postId); closedComments++; continue;
         }
         const maxPerRound=current.owner===char.id?2:1;
         const sinceStart=current.comments.filter(x=>x.authorId===char.id&&!x.deletedAt&&!task.posts.find(p=>p.id===action.postId)?.comments.some(y=>y.id===x.id));
-        if(sinceStart.length>=maxPerRound) { closedComments++; continue; }
+        if(sinceStart.length>=maxPerRound) { skippedComment(action.postId); closedComments++; continue; }
       }
       // A model may still select a closed thread. Consume the browse normally
       // and keep other valid actions instead of rolling the whole activity back.
@@ -524,7 +528,7 @@ export async function applyActivity(
       if (action.kind === 'comment' && action.replyTo) {
         const current = await getRow<Post>(action.postId, s);
         if (current && !mayReply(current, action.replyTo)) {
-          closedComments++;
+          skippedComment(action.postId); closedComments++;
           continue;
         }
       }
@@ -532,7 +536,9 @@ export async function applyActivity(
         ...action,
         id: `${call.id}:${key}`,
       });
+      if (action.kind === 'like') savedLikesByPost.set(action.postId, (savedLikesByPost.get(action.postId) || 0) + 1);
       if(action.kind==='comment'){
+        savedCommentsByPost.set(action.postId, (savedCommentsByPost.get(action.postId) || 0) + 1);
         submittedComments++;
         const material=task.posts.find(p=>p.id===action.postId)!;
         const updated=(await getRow<Post>(action.postId,s))!;
@@ -632,6 +638,16 @@ export async function applyActivity(
       s,
       char.id,
       `浏览${browsed.size}条；点赞${response.actions.filter((a: any) => a.kind === "like").length}；评论/回复${submittedComments}；${published ? "发布新动态" : "未发布"}${closedComments ? `；跳过已收束话题${closedComments}条` : ''}${!browsed.size && !response.actions.length && !published ? "；选择不操作" : ""}`,
+      task.posts.map(post => ({
+        browsed: browsed.has(post.id),
+        postId: post.id, owner: post.owner, at: post.at,
+        firstView: task.review?.[post.id]?.firstView === true,
+        rootAllowed: participant.comment && task.review?.[post.id]?.allowRoot === true,
+        proposedComments: response.actions.filter((a:any) => a.kind === 'comment' && a.postId === post.id).length,
+        savedComments: savedCommentsByPost.get(post.id) || 0,
+        skippedComments: skippedCommentsByPost.get(post.id) || 0,
+        savedLikes: savedLikesByPost.get(post.id) || 0,
+      })),
     );
   }, true);
   if (card) announceHistory(char.id);

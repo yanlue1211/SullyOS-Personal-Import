@@ -29,6 +29,7 @@ import {
   type Call,
   type Activity,
   type Seen,
+  type Log,
 } from "../features/moments/schema";
 import {
   chatMomentsContext,
@@ -515,6 +516,7 @@ it('consumes closed-thread events without forcing the model to answer an unrelat
  expect((await getRow<Seen>(`seen:a:${post.id}`))!.projection.comments).toHaveLength(p.comments.length);
  expect((await rows('event','a')).filter(x=>(x as any).status==='pending')).toHaveLength(0);
  expect((await rows('log','a')).map(x=>(x as any).text).join('\n')).toContain('跳过已收束话题'+(newTopicAllowed?'1':'2')+'条');
+ expect((await rows<Log>('log','a')).find(l=>l.posts?.length)?.posts?.[0]).toMatchObject({proposedComments:2,savedComments:newTopicAllowed?1:0,skippedComments:newTopicAllowed?1:2});
 });
 
 it("a post owner may select only two replies from a busy new-comment batch", async () => {
@@ -718,6 +720,14 @@ it('liking both posts while commenting on one marks both seen; later events do n
  const task=await reserveActivity('a',false);expect(task?.posts.some(p=>p.id===second.id)).toBe(true);
  expect(task?.review?.[second.id]).toMatchObject({firstView:false,allowRoot:false});
  expect(task?.review?.[second.id].newCommentIds.length).toBeGreaterThan(0);
+ const trace=(await rows<Log>('log','a')).find(l=>l.posts?.length===2)?.posts;
+ expect(trace?.find(p=>p.postId===second.id)).toMatchObject({firstView:true,rootAllowed:true,proposedComments:0,savedComments:0,skippedComments:0,savedLikes:1});
+ expect(trace?.find(p=>p.postId===post.id)).toMatchObject({proposedComments:1,savedComments:1,skippedComments:0});
+ const backup=await DB.exportFullData(); await DB.importFullData(backup as any);
+ expect((await rows<Log>('log','a')).find(l=>l.posts?.length===2)?.posts).toEqual(trace);
+ const invalid=structuredClone(backup.momentsRecords!);const entry:any=invalid.find((r:any)=>r.kind==='log'&&r.posts?.length);entry.posts[0].savedComments=-1;
+ expect(()=>validateMomentsBackup(invalid)).toThrow('逐条活动日志无效');
+
 });
 
 it('three same-batch posts all keep first-comment eligibility for each fresh viewer',async()=>{
