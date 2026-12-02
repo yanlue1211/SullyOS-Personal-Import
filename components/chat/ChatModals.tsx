@@ -1,3 +1,5 @@
+import TranslationStylePicker from './TranslationStylePicker';
+import type { ChatTranslationStyle } from '../../utils/chatTranslationStyle';
 import LocalScheduledMessages from './LocalScheduledMessages';
 import { isEmotionFeatureOn } from '../../utils/scheduleFeature';
 
@@ -103,6 +105,8 @@ interface ChatModalsProps {
     // Translation
     translationEnabled?: boolean;
     onToggleTranslation?: () => void;
+    translationStyle?: ChatTranslationStyle;
+    onSetTranslationStyle?: (style: ChatTranslationStyle) => void;
     translationExpanded?: boolean;
     onToggleTranslationExpanded?: () => void;
     translateSourceLang?: string;
@@ -270,7 +274,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     onArchive, onCreatePrompt, onEditPrompt, onSavePrompt, onDeletePrompt,
     onSetHistoryStart, onRestoreAdaptiveContext, onJumpToMessageInChat, onEnterSelectionMode, onReplyMessage, onEditMessageStart, onConfirmEditMessage, onDeleteMessage, onRecallMessage, onCopyMessage, onToggleMessageFavorite, messageFavorited, onDeleteEmoji, onDeleteCategory, onRenameCategory, onDownloadCategory,
     allCharacters = [], onSaveCategoryVisibility,
-    translationEnabled, onToggleTranslation, translationExpanded, onToggleTranslationExpanded, translateSourceLang, translateTargetLang, onSetTranslateSourceLang, onSetTranslateLang,
+    translationEnabled, onToggleTranslation, translationStyle = 'bubble', onSetTranslationStyle, translationExpanded, onToggleTranslationExpanded, translateSourceLang, translateTargetLang, onSetTranslateSourceLang, onSetTranslateLang,
     xhsEnabled, onToggleXhs,
     stickerVisionEnabled, onToggleStickerVision, htmlModeEnabled, onToggleHtmlMode, htmlModeCustomPrompt, setHtmlModeCustomPrompt,
     chatVoiceEnabled, onToggleChatVoice, chatVoiceAutoPlay, onToggleChatVoiceAutoPlay, chatVoiceLang, onSetChatVoiceLang,
@@ -619,6 +623,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                             <span className={`w-4 h-4 bg-white rounded-full shadow-sm transition-transform ${translationExpanded ? 'translate-x-4' : ''}`} />
                                         </span>
                                     </button>
+                                    {translationExpanded && <TranslationStylePicker value={translationStyle} onChange={onSetTranslationStyle} />}
                                     {/* Preview */}
                                     <div className="text-[11px] text-center text-slate-500 bg-slate-50 rounded-lg py-2">
                                         选<span className="font-bold text-slate-700">{translateSourceLang || '?'}</span> 译<span className="font-bold text-primary">{translateTargetLang || '?'}</span>

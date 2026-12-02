@@ -1,0 +1,39 @@
+name: Personal translation subtitle compatibility
+on:
+  pull_request:
+    paths:
+      - 'apps/Chat.tsx'
+      - 'components/chat/**'
+      - 'utils/chatTranslation*'
+      - 'assets/fonts/subtitle-*'
+      - 'test/fixtures/chat-translation.*'
+      - 'scripts/test-chat-translation.mjs'
+      - '.github/workflows/personal-translation-subtitles.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/chatTranslationBackup.test.ts utils/personalBackupAudit.test.ts utils/personalCallMedia.test.ts utils/worldbookPersistence.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Verify actual subtitle rendering
+        run: |
+          mkdir -p "$RUNNER_TEMP/subtitle-browser"
+          pnpm --dir "$RUNNER_TEMP/subtitle-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/subtitle-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5198 > "$RUNNER_TEMP/subtitle-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5198/test/fixtures/chat-translation.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/subtitle-browser/node_modules/playwright" node scripts/test-chat-translation.mjs
