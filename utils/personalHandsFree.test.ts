@@ -172,3 +172,11 @@ it('does not open a call turn on prolonged soft breath or restart the pause from
  for(let i=0;i<99;i++)expect(spoken.update(.002,40)).not.toBe('complete');
  expect(spoken.update(.002,40)).toBe('complete');
 });
+
+it('accepts modulated soft syllables separated by short gaps without accepting low breath',()=>{
+ const gate=new ContinuousCallGate();let speaking=false;
+ for(let cycle=0;cycle<4;cycle++)for(const level of [.004,.012,.005,.01,.006])for(let frame=0;frame<5;frame++){
+  if(gate.update(level/Math.sqrt(2),20)==='speaking')speaking=true;
+ }
+ expect(speaking).toBe(true);expect(gate.hasSpeech).toBe(true);
+});

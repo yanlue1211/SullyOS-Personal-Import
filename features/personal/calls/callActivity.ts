@@ -28,7 +28,8 @@ export class ContinuousCallGate {
                     return 'speaking';
                 }
             } else {
-                this.candidateMs = 0;
+                this.candidateMs = Math.max(0, this.candidateMs - frameMs * .2);
+                // Let brief syllable gaps decay evidence; one spike still fades before it can open a turn.
                 // Learn only below the opening threshold; no mandatory half-second blind window.
                 this.noise = Math.min(.0025, this.noise * .97 + rms * .03);
             }
