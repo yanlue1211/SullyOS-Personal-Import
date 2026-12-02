@@ -6,6 +6,8 @@ import {
     GROUP_TOPIC_HOT_ZONE,
     groupTopicPendingCount,
     makeGroupTopicBox,
+    groupTopicDateRange,
+    groupTopicSummaryText,
     planGroupTopicBatch,
     normalizeGroupTopicThreshold,
 } from './topicBoxes';
@@ -74,5 +76,23 @@ describe('群公共话题盒批处理', () => {
         expect(prompt).toContain('说话简洁');
         expect(prompt).toContain('爱开玩笑');
         expect(prompt).toContain('客观视角');
+    });
+});
+
+describe('话题盒的原始日期', () => {
+    it('跨年原始聊天日期进入盒子、群上下文和私聊摘要，归档时间不冒充聊天时间', () => {
+        const batch = messages(2).map((m,i)=>({...m,timestamp:new Date(2025,11,31+i,23).getTime()}));
+        const box=makeGroupTopicBox(group,batch,'跨年','一起守岁。');
+        expect(box.sourceDateRange).toBe('2025-12-31 至 2026-01-01');
+        expect(groupTopicSummaryText(box)).toBe('聊天日期：2025-12-31 至 2026-01-01\n一起守岁。');
+        expect(buildGroupTopicContext({...group,topicBoxes:[box]})).toContain(box.sourceDateRange!);
+        expect(buildGroupTopicPrompt(group,batch,[],'用户')).toContain('2025');
+    });
+    it('同日不重复区间；无效或缺原日期不编造', () => {
+        const time=new Date(2025,1,4).getTime();
+        expect(groupTopicDateRange([time,time+60000])).toBe('2025-02-04');
+        expect(groupTopicDateRange([])).toBeUndefined();
+        expect(groupTopicDateRange([NaN])).toBeUndefined();
+        expect(groupTopicSummaryText({summary:'旧摘要'})).toBe('旧摘要');
     });
 });

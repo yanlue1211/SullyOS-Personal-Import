@@ -128,7 +128,7 @@ export async function captureSpeechTurn(context:AudioContext|undefined,signal:Ab
   if(signal.aborted)abort();
  });
 }
-export function captureBrowserSpeech(config:Partial<APIConfig>,language:string,signal:AbortSignal,options:CaptureOptions={}):Promise<string>{
+export function captureSystemSpeech(config:Partial<APIConfig>,language:string,signal:AbortSignal,options:CaptureOptions={}):Promise<string>{
  const report=captureProgressReporter(options.onProgress);
  return new Promise((resolve,reject)=>{
   let text='',base='',session:SttSession|undefined,closed=false,stopping=false,lastResult=0,generation=0,speechActive=false;
@@ -155,7 +155,7 @@ export function captureBrowserSpeech(config:Partial<APIConfig>,language:string,s
     onEnd:()=>{
      if(closed||token!==generation)return;
      session=undefined;if(speechActive){speechActive=false;lastResult=performance.now();}
-     // Mobile browsers can end their own recognition session at a short pause.
+     // Native system recognition can end its session at a short pause.
      // Keep the same turn and countdown alive so resuming speech can extend it.
      if(!stopping&&text&&performance.now()-lastResult<TURN_PAUSE_MS){base=text;generation++;restart=setTimeout(open,100);}
      else finish();

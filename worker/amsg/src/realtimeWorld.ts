@@ -67,6 +67,7 @@ type WriteState = (
 ) => Promise<unknown>;
 
 interface WeatherSnapshot {
+  freeSource?: AmsgToolConfig['weatherFreeSource'];
   city: string;
   data: WeatherData;
   fetchedAt: number;
@@ -127,22 +128,22 @@ const loadWeather = async (
 
   const snap = parseSnapshot<WeatherSnapshot>(globalRows, AMSG_WEATHER_SNAPSHOT_KEY,
     (v) => v && typeof v.city === 'string' && v.data && typeof v.fetchedAt === 'number');
-  if (snap && snap.city === city && nowMs - snap.fetchedAt < WEATHER_TTL_MS) {
+  if (snap && snap.city === city && (snap.freeSource || 'open-meteo') === (cfg.weatherFreeSource || 'open-meteo') && nowMs - snap.fetchedAt < WEATHER_TTL_MS) {
     console.log('[amsg:world] 天气命中快照', { city, ageMin: Math.round((nowMs - snap.fetchedAt) / 60000) });
     return snap.data;
   }
 
-  const fresh = await fetchWeatherWithFallback(city, cfg.weatherApiKey);
+  const fresh = await fetchWeatherWithFallback(city, cfg.weatherApiKey, cfg.weatherFreeSource);
   if (fresh) {
     pendingWrites.push({
       key: AMSG_WEATHER_SNAPSHOT_KEY,
-      value: JSON.stringify({ city, data: fresh, fetchedAt: nowMs } satisfies WeatherSnapshot),
+      value: JSON.stringify({ city, freeSource: cfg.weatherFreeSource, data: fresh, fetchedAt: nowMs } satisfies WeatherSnapshot),
     });
     return fresh;
   }
   // 拉不到就用手上这份旧的：半小时前的气温也比「今天天气怎么样都不知道」强，
   // 而且不写快照，下次触发会再试一次。城市换过了、或者旧得过头了就宁可不说。
-  if (snap && snap.city === city && nowMs - snap.fetchedAt <= WEATHER_FALLBACK_MAX_AGE_MS) {
+  if (snap && snap.city === city && (snap.freeSource || 'open-meteo') === (cfg.weatherFreeSource || 'open-meteo') && nowMs - snap.fetchedAt <= WEATHER_FALLBACK_MAX_AGE_MS) {
     console.warn('[amsg:world] 天气拉取失败，先用上一次的读数', { city });
     return snap.data;
   }

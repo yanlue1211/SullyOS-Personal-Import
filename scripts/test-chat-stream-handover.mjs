@@ -80,6 +80,14 @@ try {
         assert(frames.length > 0);
         assert(frames.every(frame => frame.bubbles === final.length), `no disappearance or duplication: ${JSON.stringify(frames)}`);
         writeFileSync(`${out}/frames-${round}.json`, JSON.stringify(frames));
+        // Trigger a real OS->Chat DB reload without changing any message or voice.
+        const beforeReads = await page.evaluate(() => ({voice: {...window.streamQA.voiceReads}, messages: window.streamQA.messageReads}));
+        await page.evaluate(() => window.dispatchEvent(new CustomEvent('chat-gen-reply-end')));
+        await page.waitForFunction(n => window.streamQA.messageReads > n, beforeReads.messages);
+        await page.waitForTimeout(120);
+        const afterReads = await page.evaluate(() => window.streamQA.voiceReads);
+        for (const message of final) assert.equal(afterReads[message.id], beforeReads.voice[message.id], 'cached absent voices are not queried again after a real message refresh');
+
     }
     await start(2);
     assert.equal(await preview.count(), 3);

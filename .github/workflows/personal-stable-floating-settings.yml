@@ -18,7 +18,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/apiInput.test.tsx utils/navigationBall.test.ts utils/navigationSlotPicker.test.ts utils/navigationShortcuts.test.ts utils/backgroundApiEditor.test.tsx utils/characterApiPanel.test.ts utils/activeMsgSettingsModal.test.ts utils/apiPresetSwitch.wiring.test.ts utils/audioApiFields.test.ts utils/localBackHandlers.test.ts utils/visionSettings.test.ts utils/apiPresetDisplayGroup.test.ts utils/amsgReproductionPanel.test.ts utils/apiPresetSwitch.test.ts utils/characterApiPersistence.test.ts utils/amsgLlmCredentials.test.ts
+      - run: env -u ELEVENLABS_TEST_KEY pnpm vitest run utils/apiInput.test.tsx utils/navigationBall.test.ts utils/navigationSlotPicker.test.ts utils/navigationShortcuts.test.ts utils/backgroundApiEditor.test.tsx utils/characterApiPanel.test.ts utils/activeMsgSettingsModal.test.ts utils/apiPresetSwitch.wiring.test.ts utils/audioApiFields.test.ts utils/localBackHandlers.test.ts utils/visionSettings.test.ts utils/apiPresetDisplayGroup.test.ts utils/amsgReproductionPanel.test.ts utils/apiPresetSwitch.test.ts utils/characterApiPersistence.test.ts utils/amsgLlmCredentials.test.ts utils/speechToText.test.ts utils/speechToText.noBrowser.test.ts utils/auxiliaryApi.test.ts utils/auxiliaryApiUI.test.tsx utils/auxiliaryApi.wiring.test.ts utils/personalHandsFree.test.ts utils/personalHandsFreeUI.test.tsx utils/personalCallAutoRecording.test.tsx utils/yueqiAudioInput.test.ts utils/yueqiRecording.test.ts
       - name: Browser dependencies
         run: |
           mkdir -p "$RUNNER_TEMP/floating-browser"

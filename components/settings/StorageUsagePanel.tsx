@@ -19,6 +19,7 @@ import {
 } from '../../utils/storageStats';
 import { optimizeResourceStorage, type OptimizeProgress, type OptimizeResult } from '../../utils/storageOptimize';
 import VoiceCleanupPanel from './VoiceCleanupPanel';
+import { scanDuplicateChatVoices, mergeDuplicateChatVoices, type VoiceScan } from '../../utils/duplicateChatVoices';
 import { trackEvent } from '../../utils/analytics';
 
 /**
@@ -105,6 +106,11 @@ const StorageUsagePanel: React.FC = () => {
     const [optimizeResult, setOptimizeResult] = useState<OptimizeResult | null>(null);
     const [optimizeError, setOptimizeError] = useState<string | null>(null);
 
+    const [voiceScan, setVoiceScan] = useState<VoiceScan | null>(null);
+    const [voiceBusy, setVoiceBusy] = useState(false);
+    const [voiceStatus, setVoiceStatus] = useState('');
+    const voiceLock = useRef(false);
+
     const aliveRef = useRef(true);
     useEffect(() => {
         aliveRef.current = true;
@@ -167,6 +173,41 @@ const StorageUsagePanel: React.FC = () => {
             if (aliveRef.current) { setOptimizing(false); setOptimizeProgress(null); }
         }
     }, [optimizing, refreshOverview]);
+
+    const handleVoices = async (plan?: VoiceScan) => {
+        if (voiceLock.current || optimizing) return;
+        voiceLock.current = true;
+        const action = plan ? '合并' : '扫描';
+        setVoiceBusy(true);
+        setVoiceScan(null);
+        setVoiceStatus(`正在${action}…`);
+        const progress = (done: number, total: number) => {
+            if (aliveRef.current && done % 10 === 0) setVoiceStatus(`正在${action}（${done + 1}/${total}）…`);
+        };
+        try {
+            if (plan) {
+                const { count, bytes } = await mergeDuplicateChatVoices(plan, progress);
+                trackEvent('整理重复语音', { 操作: '合并', 结果: '完成' });
+                cachedBreakdown = null;
+                if (!aliveRef.current) return;
+                setBreakdown(null);
+                setVoiceStatus(count ? `已合并 ${count} 份重复录音，减少约 ${formatBytes(bytes)} 音频数据。` : '录音已变化，无需合并。');
+                await refreshOverview();
+            } else {
+                const result = await scanDuplicateChatVoices(progress);
+                trackEvent('整理重复语音', { 操作: '扫描', 结果: '完成' });
+                if (!aliveRef.current) return;
+                setVoiceScan(result.duplicates.length ? result : null);
+                setVoiceStatus(result.duplicates.length ? `找到 ${result.duplicates.length} 份重复录音，预计可减少 ${formatBytes(result.bytes)}。` : '本机没有可合并的重复私聊录音。');
+            }
+        } catch {
+            trackEvent('整理重复语音', { 操作: action, 结果: '失败' });
+            if (aliveRef.current) setVoiceStatus(`${action}未完成，可以重新扫描。`);
+        } finally {
+            voiceLock.current = false;
+            if (aliveRef.current) setVoiceBusy(false);
+        }
+    };
 
     const handlePersist = useCallback(async () => {
         setPersisting(true);
@@ -269,7 +310,7 @@ const StorageUsagePanel: React.FC = () => {
                     <button
                         type="button"
                         onClick={handleOptimize}
-                        disabled={optimizing}
+                        disabled={optimizing || voiceBusy}
                         className="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-500 active:scale-95 transition-all disabled:opacity-50"
                     >
                         {optimizing ? '优化中…' : '一键优化'}
@@ -286,6 +327,16 @@ const StorageUsagePanel: React.FC = () => {
                                 ? describeOptimizeResult(optimizeResult)
                                 : '把旧版格式的图片和记忆数据转成更省空间的格式，并合并重复存了多份的同一张图片（不影响画质与聊天记录）。做过一次就干净；导入过旧备份后可以再点。'}
                 </p>
+                <div className="mt-3 border-t border-slate-200/70 pt-2">
+                    <button type="button" disabled={optimizing || voiceBusy || mergeReloadScheduled} onClick={() => void handleVoices()}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 disabled:opacity-50">扫描重复语音</button>
+                    <p role="status" className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+                        {voiceStatus || '检查本机的旧私聊录音（不含收藏），先预估可省空间；合并后仍可从原消息回听。'}
+                    </p>
+                    {voiceScan && <button type="button" disabled={optimizing || voiceBusy || mergeReloadScheduled}
+                        onClick={() => void handleVoices(voiceScan)}
+                        className="mt-2 rounded-lg bg-primary px-3 py-1.5 text-[11px] font-semibold text-white">确认合并重复语音</button>}
+                </div>
                 {/* 合并动的是库里的引用，内存里的 theme / customIcons 还捏着合并前的令牌。
                     不刷新的话：界面照常显示，但导出的备份里 metadata 写的仍是旧令牌，
                     同一张图又变成两份进包——看起来就像「优化根本没生效」。所以优化一跑完就

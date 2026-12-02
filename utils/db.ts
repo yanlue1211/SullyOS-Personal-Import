@@ -2550,6 +2550,19 @@ export const DB = {
       });
   },
 
+  /** Readonly preflight: find due owners once before per-character delivery. */
+  getCharIdsWithDueScheduledMessages: async (): Promise<Set<string>> => {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_SCHEDULED, 'readonly').objectStore(STORE_SCHEDULED).getAll();
+          request.onsuccess = () => {
+              const now = Date.now();
+              resolve(new Set((request.result as ScheduledMessage[]).filter(m => m.dueAt <= now).map(m => m.charId)));
+          };
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   deleteScheduledMessage: async (id: string): Promise<void> => {
       const db = await openDB();
       return new Promise((resolve, reject) => {

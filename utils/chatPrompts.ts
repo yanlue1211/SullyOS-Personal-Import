@@ -1,3 +1,4 @@
+import { groupTopicSummaryText } from './groupChat/topicBoxes';
 import { buildEmojiNameReminder } from './emojiNameResolver';
 import {readRealMedia,realMediaContent} from '../features/experience/format';
 import { RESPONSE_STATUS_SYSTEM, PROACTIVE_STATUS_SYSTEM } from '../features/personal/responseStatus/protocol';
@@ -108,7 +109,7 @@ function summarizeGroupMsgContent(m: Message): string {
         case 'world_card': return `[家园生活记录${meta.worldName ? '：' + meta.worldName : ''}]`;
         case 'sim_card': return `[一段回忆${meta.simCard?.theme ? '：' + meta.simCard.theme : ''}]`;
         case 'phone_card': return `[手机内容${meta.phoneCard?.title ? '：' + meta.phoneCard.title : ''}]`;
-        case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary || m.content || ''}`;
+        case 'group_topic_card': return `[群聊公共话题盒${meta.groupTopicBox?.title ? '：' + meta.groupTopicBox.title : ''}] ${meta.groupTopicBox?.summary ? groupTopicSummaryText(meta.groupTopicBox) : m.content || ''}`;
         default: {
             const c = typeof m.content === 'string' ? m.content : '';
             // 兜底：任何 data:/http(s) 链接、blobref 令牌都不内联，防止异常/未来新增类型漏网
@@ -457,13 +458,16 @@ export const ChatPrompts = {
                 const memberGroups = groups.filter(g => g.members.includes(char.id));
                 if (memberGroups.length === 0) return '';
                 const perGroup = await Promise.all(
-                    memberGroups.map(g => DB.getGroupMessages(g.id).then(msgs => ({
-                        groupName: g.name,
-                        cap: g.privateContextCap ?? 80,
-                        // 已经进入公共话题盒的旧原文不再重复塞进私聊背景；成盒时送达的
-                        // group_topic_card 会沿私聊自身的历史/归档链继续被角色感知。
-                        msgs: msgs.filter(m => m.id > (g.archivedThroughMessageId || 0)),
-                    })))
+                    memberGroups.map(async g => {
+                        const cap = g.privateContextCap ?? 80;
+                        const msgs = Number.isInteger(cap) && cap > 0
+                            ? (await DB.getRecentGroupMessagesWithCount(g.id, cap)).messages
+                            : await DB.getGroupMessages(g.id);
+                        return {
+                            groupName: g.name, cap,
+                            msgs: msgs.filter(m => m.id > (g.archivedThroughMessageId || 0)),
+                        };
+                    })
                 );
                 const allGroupMsgs: (Message & { groupName: string })[] = [];
                 for (const { groupName, cap, msgs } of perGroup) {

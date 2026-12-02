@@ -58,3 +58,9 @@ URL / Key / Model 整套选择，禁止逐字段从不同配置补齐。空 Key 
 模型拉取沿用 `fetchLlm` 和 `extractModelIds`，支持 OpenAI 兼容、Anthropic 原生及 [Gemini 原生](./gemini-native.md)模型列表地址和鉴权。切换接口、预设、关闭或卸载会使旧请求失效；列表失败允许手填，不自动换模型。主动消息保存继续走已有凭据同步，朋友圈保存继续使用原独立配置字段，调用范围与回退规则未变。
 
 验证：`pnpm vitest run utils/backgroundApiEditor.test.tsx`，覆盖两个入口、保存/取消、参数隔离、原生鉴权、搜索、迟到响应和失败手填。
+
+## 普通副API的空槽与免密
+
+`auxiliaryApi.ts`仅提供作者十一月slot验证与整套凭据选择，不建立预设绑定或自动保存。地址、Key、模型三项全空后保存才恢复跟随；地址和模型完整时允许Key为空；半填保留草稿并提示。自习室与模拟人生旧半填配置不借主Key/模型，需补完整后使用。情绪和Background编辑器保持原入口。API请求失败不变更已保存槽位，也不自动调用主API。
+
+本规则不覆盖显式独立后台功能的费用保护、原角色主动消息2.0/主动见面和记忆后台协议；音频理解、识图与TTS配置仍沿各自规则。当前属于未发布整合候选，其他App和旧配置消费链仍在核对。测试见auxiliaryApi、auxiliaryApiUI、backgroundApiEditor及原characterApi/AMSG凭据回归。

@@ -1,3 +1,4 @@
+import { callVoiceTagDisplay } from './callReplyFormat';
 import { describe, expect, it } from 'vitest';
 import { extractAvatarPerformance, inferAvatarPerformanceFromText, resolveAvatarPerformance } from './avatarPerformance';
 import { parseCallAssistantMessage, stripCallTextFormatting } from './callReplyFormat';
@@ -65,4 +66,13 @@ describe('角色挂断动作', () => {
     }
     expect(parseCallAssistantMessage({ reasoning_content: '[[CALL_HANGUP]]\n晚点找你。' }).hangup).toBeUndefined();
   });
+});
+
+it('keeps spoken text in order when only voice tags carry dialogue, without duplicating bilingual copies',()=>{
+ const identity=(s:string)=>s;
+ const raw='<旁白>偏头。</旁白><语音 emotion="happy">我在听。</语音><旁白>笑了。</旁白><语音>接着说。</语音>';
+ expect(callVoiceTagDisplay(raw,'<旁白>偏头。</旁白><旁白>笑了。</旁白>',identity)).toBe('<旁白>偏头。</旁白>我在听。<旁白>笑了。</旁白>接着说。');
+ expect(callVoiceTagDisplay('<语音>我在听。</语音>。<旁白>点头。</旁白>','。<旁白>点头。</旁白>',identity)).toBe('我在听。。<旁白>点头。</旁白>');
+ expect(callVoiceTagDisplay('我在听。<语音>I am listening.</语音>','我在听。',identity)).toBe('我在听。');
+ expect(callVoiceTagDisplay('<旁白>点头。</旁白>','<旁白>点头。</旁白>',identity)).toBe('<旁白>点头。</旁白>');
 });

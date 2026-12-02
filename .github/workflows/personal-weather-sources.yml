@@ -1,0 +1,69 @@
+name: Personal weather sources compatibility
+on:
+  pull_request:
+    paths:
+      - 'apps/Launcher.tsx'
+      - 'apps/ScheduleApp.tsx'
+      - 'utils/timeContract*'
+      - 'components/schedule/TimeContractCalendar.tsx'
+      - 'test/fixtures/time-contract-personal.*'
+      - 'scripts/test-time-contract-personal.mjs'
+      - 'utils/duplicate*'
+      - 'components/settings/StorageUsagePanel.tsx'
+      - 'test/fixtures/duplicate-chat-voices.*'
+      - 'scripts/test-duplicate-chat-voices.mjs'
+      - 'apps/GroupChat.tsx'
+      - 'utils/groupChat/topic*'
+      - 'utils/chatMessageGrouping*'
+      - 'components/chat/GroupTopicDate.tsx'
+      - 'components/chat/ChatAvatarTimestamp.tsx'
+      - 'scripts/test-group-chat-dates.mjs'
+      - 'utils/*weather*'
+      - 'utils/*Weather*'
+      - 'utils/realtimeWorldCore*'
+      - 'utils/realtimeContext*'
+      - 'utils/amsgToolPack.ts'
+      - 'worker/amsg/src/realtimeWorld*'
+      - 'components/settings/WeatherSourceSettings.tsx'
+      - 'apps/Settings.tsx'
+      - 'test/fixtures/weather-sources.*'
+      - 'scripts/test-weather-sources.mjs'
+      - '.github/workflows/personal-weather-sources.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/realtimeWorldCore.weather.test.ts utils/weatherSourceSettings.test.ts utils/realtimeContext.weather.test.ts utils/characterWeather.test.ts worker/amsg/src/realtimeWorld.test.ts utils/timeContract.test.ts utils/timeContractConfirmation.test.ts utils/appShortcutLaunch.test.ts utils/scheduleManualComment.test.ts utils/duplicateChatVoices.test.ts utils/duplicateVoicePanel.test.ts utils/messageVoiceStorage.test.ts utils/voiceFavorites.test.ts utils/voiceMessageBackup.test.ts utils/personalBackupAudit.test.ts utils/backupRoundtrip.test.ts utils/groupChat/topicBoxes.test.ts utils/groupChat/topicDateDisplay.test.ts utils/chatPrompts.groupContext.test.ts utils/chatMessageGrouping.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - run: node scripts/amsg2-e2e-harness.mjs
+      - name: Original weather controls at 320 and 390 pixels
+        run: |
+          mkdir -p "$RUNNER_TEMP/weather-browser"
+          pnpm --dir "$RUNNER_TEMP/weather-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/weather-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5197 > "$RUNNER_TEMP/weather-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5197/test/fixtures/weather-sources.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/weather-browser/node_modules/playwright" node scripts/test-weather-sources.mjs
+      - name: Real group history dates
+        run: |
+          pnpm exec vite --host 127.0.0.1 --port 5177 > "$RUNNER_TEMP/group-dates-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5177/test/fixtures/group-chat-input.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/weather-browser/node_modules/playwright" node scripts/test-group-chat-dates.mjs
+      - name: Real voice scan and explicit merge
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/weather-browser/node_modules/playwright" node scripts/test-duplicate-chat-voices.mjs
+      - name: Time contract calendar and real Launcher
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/weather-browser/node_modules/playwright" node scripts/test-time-contract-personal.mjs

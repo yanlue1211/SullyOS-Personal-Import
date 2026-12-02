@@ -87,11 +87,11 @@ it('uses continuous worklet audio frames rather than sampled analyser time and k
  const meter=vi.fn();const result=captureSpeechTurn(context as any,new AbortController().signal,{onMeter:meter});
  await flush();expect(addModule).toHaveBeenCalledOnce();expect(analyser).not.toHaveBeenCalled();
  const frame=(rms:number)=>port.onmessage?.({data:{rms,frameMs:40}});
- frame(.0015);frame(.0015);
- expect(meter).toHaveBeenLastCalledWith(expect.objectContaining({rms:.0015}));
+ for(let i=0;i<6;i++)frame(.008);
+ expect(meter).toHaveBeenLastCalledWith(expect.objectContaining({rms:.008}));
  for(let i=0;i<99;i++)frame(.0001);
  expect(recordingToWav).not.toHaveBeenCalled();
- frame(.001); // a soft resumed syllable resets the actual sample countdown
+ frame(.004); // a soft resumed syllable resets the actual sample countdown
  for(let i=0;i<99;i++)frame(.0001);
  expect(recordingToWav).not.toHaveBeenCalled();frame(.0001);
  expect((await result).audio?.type).toBe('audio/wav');expect(tracks).toHaveBeenCalledOnce();expect(disconnect).toHaveBeenCalledOnce();

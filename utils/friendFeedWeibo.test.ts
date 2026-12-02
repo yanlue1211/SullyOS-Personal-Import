@@ -1,3 +1,4 @@
+import { setWeiboRemembered, WEIBO_REMEMBER_KEY } from './friendFeedWeibo';
 // @vitest-environment jsdom
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import {DB} from './db';
@@ -338,4 +339,38 @@ it('rejects malformed source dates without damaging saved feed data',async()=>{
         .mockResolvedValueOnce(Response.json({session:session(),posts:[post('111111')],nextPage:2}));vi.stubGlobal('fetch',fetcher);
     await expect(syncWeibo(circle,'user')).rejects.toThrow('格式');expect((await readFriendFeed()).posts).toHaveLength(0);
     await syncWeibo(circle,'user');expect((await readFriendFeed()).posts[0].authorName).toBe('小雨');
+});
+
+it('remembered login survives a new browser session and a day while refreshing only the request envelope',async()=>{
+ disconnectWeibo();connection();setWeiboRemembered(true);
+ const saved=JSON.parse(localStorage.getItem(WEIBO_REMEMBER_KEY)!);
+ const start=Date.now();sessionStorage.clear();vi.spyOn(Date,'now').mockReturnValue(start+2*24*60*60*1000);
+ expect(readWeiboConnection()?.id).toBe(saved.id);
+ const fetcher=vi.fn(async(_url:any,init:any)=>{const body=JSON.parse(init.body);expect(body.session.expires).toBeGreaterThan(Date.now());expect(body.session.expires).toBeLessThanOrEqual(Date.now()+24*60*60*1000);return Response.json({session:body.session,profile:{uid:'123456',name:'账号',description:''}});});
+ vi.stubGlobal('fetch',fetcher);await fetchWeibo('profile');
+ expect(readWeiboConnection()?.expires).toBe(saved.expires);
+ expect(fetcher).toHaveBeenCalledOnce();
+ disconnectWeibo();expect(localStorage.getItem(WEIBO_REMEMBER_KEY)).toBeNull();expect(readWeiboConnection()).toBeUndefined();
+});
+it('keeps remembered credentials on temporary failures but removes them after actual authentication failure',async()=>{
+ disconnectWeibo();connection();setWeiboRemembered(true);
+ vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({error:'服务暂不可用'},{status:503})).mockResolvedValueOnce(Response.json({error:'微博登录已失效'},{status:401})));
+ await expect(fetchWeibo('profile')).rejects.toThrow('服务暂不可用');expect(readWeiboConnection()).toBeDefined();
+ await expect(fetchWeibo('profile')).rejects.toThrow('微博登录已失效');expect(readWeiboConnection()).toBeUndefined();expect(localStorage.getItem(WEIBO_REMEMBER_KEY)).toBeNull();
+});
+it('forgetting the device restores session-only retention and never exports remembered credentials to feed data',async()=>{
+ disconnectWeibo();connection();setWeiboRemembered(true);
+ expect(JSON.stringify(await readFriendFeed())).not.toContain('private-browser-cookie');
+ setWeiboRemembered(false);expect(localStorage.getItem(WEIBO_REMEMBER_KEY)).toBeNull();
+ expect(readWeiboConnection()?.remembered).toBe(false);
+ sessionStorage.clear();expect(readWeiboConnection()).toBeUndefined();
+});
+
+it('a late read cannot silently re-enable remembered login after it was disabled',async()=>{
+ disconnectWeibo();connection();setWeiboRemembered(true);
+ let finish!:(response:Response)=>void;
+ vi.stubGlobal('fetch',vi.fn().mockImplementation(()=>new Promise(resolve=>{finish=resolve;})));
+ const pending=fetchWeibo('profile');setWeiboRemembered(false);
+ finish(Response.json({session:session(),profile:{uid:'123456',name:'测试',description:''}}));
+ await expect(pending).rejects.toThrow('切换');expect(localStorage.getItem(WEIBO_REMEMBER_KEY)).toBeNull();expect(readWeiboConnection()?.remembered).toBe(false);
 });

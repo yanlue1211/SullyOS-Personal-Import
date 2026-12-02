@@ -91,3 +91,9 @@ Umami 只在 `当前功能启用` 冷启动快照中报告「真实定位」开�
 天气感知保留默认城市，并提供按角色设置城市的可折叠列表。空白或「恢复默认」沿用默认城市；配置 `RealtimeConfig.weatherCities` 按角色 ID 保存，与真实定位授权和角色时区互不关联。天气缓存按城市与 API Key 隔离；城市失败时不借用别的城市天气。前台聊天选取目标角色的有效城市；后台主动／即时消息通过 tool_config 的城市映射与任务 charId 取城，同样禁止复用其他城市快照。用户自建的主动消息 Worker 需要更新为包含此逻辑的新 bundle，旧 Worker 不识别城市映射。
 
 验收：`test/fixtures/character-awareness.html` 使用模拟角色与本地组件；`characterWeather.test.ts`、`characterAwarenessSettings.test.ts`、`userLocationContext.test.ts` 与 Worker realtimeWorld 测试覆盖选择、恢复默认、未授权零查询、在途撤权和多城市隔离。
+
+## 天气源选择（2026-12-01 整合候选）
+
+天气与真实设备定位保持独立，只使用用户配置的默认城市或角色城市。未填 Key 时保留原 Open-Meteo 默认，可手动选 wttr.in；首选失败再尝试另一免费源。有 Key 时先 OWM，再按免费源偏好回落。单源测试不会自动回落，预览与聊天共用自动切换路由。空白城市不联网，wttr 拒绝特殊路径，避免按 IP 取城；每次查询有超时预算。
+
+复用作者十一月 #838 的 WeatherSourceSettings UI，修改城市、Key 或源后丢弃迟到测试结果；偏好随 RealtimeConfig 保存/备份，不引入预设绑定。前台缓存及 Worker 天气快照按首选源隔离，旧快照缺少该字段时按原 Open-Meteo 处理；按角色城市隔离保留。天气来源元数据只用于设置反馈，不新增角色提示词。Worker 需单独发布新版 bundle 才生效，本批仅生成候选。

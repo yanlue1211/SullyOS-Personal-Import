@@ -157,3 +157,10 @@ describe('chatMessageGrouping & timestamp position', () => {
     expect(startsNewMessageGroup(speech, recalled)).toBe(true);
     expect(startsNewMessageGroup(recalled, speech)).toBe(true);
  });
+
+it('按日模式保留同日长间隔，跨午夜一分钟也分段，系统卡片不吞日期', () => {
+    const stamps=[new Date(2026,10,30,12),new Date(2026,10,30,23,59),new Date(2026,11,1,0),new Date(2026,11,1,0,1)];
+    const msgs=stamps.map((d,i)=>({role:i===2?'system':'assistant',timestamp:d.getTime()} as any));
+    expect(computeTimeSegmentStarts(msgs,true)).toEqual([true,false,false,true]);
+    expect(computeTimeSegmentStarts(msgs)).toEqual([true,true,false,false]);
+});

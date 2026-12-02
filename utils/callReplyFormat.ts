@@ -1,3 +1,4 @@
+import { stripCallNarration } from '../features/personal/chatMedia/callFormat';
 import { extractInnerVoice, type InnerVoice } from '../features/personal/innerVoice/protocol';
 import { extractAvatarPerformanceTimeline, type AvatarPerformanceCue, type AvatarPerformanceDirection } from './avatarPerformance';
 
@@ -72,3 +73,12 @@ export const parseCallAssistantMessage = (message: any, keepThinking = false): P
     ...(cues.length ? { performance: cues[0].direction, performanceCues: cues } : {}),
   };
 };
+
+export function hasCallDisplayDialogue(display: string): boolean {
+  return /[\p{L}\p{N}]/u.test(stripCallNarration(stripCallTextFormatting(display)));
+}
+/** A voice-only reply has no duplicate display copy; keep its spoken words visible. */
+export function callVoiceTagDisplay(normalized: string, display: string, cleanVoice: (text: string) => string): string {
+  if (hasCallDisplayDialogue(display)) return display;
+  return normalized.replace(/<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>/g, (_tag, body: string) => cleanVoice(body));
+}

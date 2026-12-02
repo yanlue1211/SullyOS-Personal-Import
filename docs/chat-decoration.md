@@ -131,3 +131,7 @@ HTML 卡片仍在独立 iframe 沙盒中；白框控制其外壳和排版，不�
 `.sully-chat-message-layout` 包住通用消息，保留原 `.sully-chat-message` / `.sully-chat-message-content` / `.sully-chat-message-meta` 钩子。时间与心声保持原定位；外壳通过 `--sully-chat-meta-clearance` 只补足 footer 超出现有消息/组间距的部分，避免日常消息重复留白，并防止美化放大心声后被下一张卡片覆盖。静态预览不重复预留，交互挂载后随尺寸重测。卡片与撤回独立成组，避免隐藏相邻普通对话的心声。不用 z-index 把心声强压在卡片上，也不改写用户 CSS。
 
 回归：`utils/chatMessageLayout.test.tsx`、`utils/chatMessageGrouping.test.ts` 与 `scripts/test-chat-message-spacing.cjs`。浏览器测试只复现用户三款气泡的布局参数，外部图片不写入仓库，不代表对任意自定义绝对定位/负边距 CSS 的兼容承诺。
+
+### 群聊原始日期（2026-12-01 整合候选）
+
+群聊按设备日历日显示日期条；五分钟段与按日段分别计算，跨午夜一分钟也重新开始气泡分组，时间隐藏/悬停配置继续有效。复用作者ChatDayDivider与GroupTopicDate；日期不采用角色虚拟时区。新话题盒保存原消息单日/起止日，并在群上下文及私聊卡片摘要保留。旧盒子只读首尾原消息恢复显示，缺失或跨群不猜测、不回写；编辑仍保留原日期。个人归档阈值、热区、成员通知及角色时区上下文不变。

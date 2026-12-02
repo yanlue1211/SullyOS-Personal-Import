@@ -55,7 +55,8 @@ export interface RealtimeConfig {
     userHolidays?: UserHolidayConfig;
     // 天气配置
     weatherEnabled: boolean;
-    weatherApiKey: string;  // OpenWeatherMap API Key（可选；留空走免 key 的 Open-Meteo）
+    weatherApiKey: string;  // OpenWeatherMap API Key（可选）
+    weatherFreeSource?: import('./weatherSources').FreeWeatherSource;
     weatherCities?: Record<string, string>; // Per-character override; missing/blank inherits weatherCity.
     weatherCity: string;    // 城市名 (如 "北京"、"Beijing"，Open-Meteo 支持中文)
 
@@ -140,13 +141,13 @@ export const RealtimeContextManager = {
         const cacheMs = config.cacheMinutes * 60 * 1000;
 
         // 检查缓存
-        const key = JSON.stringify([config.weatherCity.trim(), config.weatherApiKey]);
+        const key = JSON.stringify([config.weatherCity.trim(), config.weatherApiKey, config.weatherFreeSource || 'open-meteo']);
         const cached = weatherCache.get(key);
         if (cached && (now - cached.timestamp) < cacheMs) {
             return cached.data;
         }
 
-        const weather = await fetchWeatherWithFallback(config.weatherCity, config.weatherApiKey);
+        const weather = await fetchWeatherWithFallback(config.weatherCity, config.weatherApiKey, config.weatherFreeSource);
         if (!weather) {
             return null;
         }

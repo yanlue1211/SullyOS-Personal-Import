@@ -142,3 +142,12 @@ it('keeps the archived SAR value when quota blocks healing and a partial snapsho
     expect(await healLocalStorageMirror()).toContain('vr_fishing_market_v1');
     expect(localStorage.getItem('vr_fishing_market_v1')).toBe(saved);
 });
+
+it('never mirrors remembered Weibo credentials into assets or a recoverable backup',async()=>{
+ localStorage.setItem('sully:weibo-session:remembered:v2',JSON.stringify({cookies:[{value:'remembered-private-cookie'}]}));
+ await snapshotLocalStorageMirror();
+ expect(JSON.stringify(await DB.getAssetRaw('ls_mirror_v1'))).not.toContain('remembered-private-cookie');
+ localStorage.removeItem('sully:weibo-session:remembered:v2');
+ await healLocalStorageMirror();
+ expect(localStorage.getItem('sully:weibo-session:remembered:v2')).toBeNull();
+});

@@ -8,13 +8,15 @@ import {isFriendFeedSource, isWeiboImageUrl, type FriendFeedSource} from './frie
 import {friendAccounts, resolveFriendFeedSettings,type WeiboHomeMode} from './friendFeedSettings';
 const KEY='sully:weibo-session:v2', LEGACY_KEY='sully:weibo-session:v1';
 const CONNECTION_LIFETIME=24*60*60*1000;
+export const WEIBO_REMEMBER_KEY='sully:weibo-session:remembered:v2';
+const REMEMBER_LIFETIME=30*CONNECTION_LIFETIME;
 export const WEIBO_CONNECTION_CHANGED='sully:weibo-connection-changed';
 export interface WeiboSession {
     version:2;origin:string;kind:'qr'|'account';expires:number;uid?:string;qrid?:string;
     cookies:{name:string;value:string;domain:string;path:string;hostOnly:boolean}[];
 }
 // expires is the browser's retention deadline; session.expires belongs to the proxy clock.
-export interface WeiboConnection {proxy:string; session:WeiboSession; uid:string; expires:number; id:string}
+export interface WeiboConnection {proxy:string; session:WeiboSession; uid:string; expires:number; id:string; remembered?:boolean; proxyClockOffset?:number}
 export interface WeiboFollowAccount {uid:string;name:string;description:string;avatar?:string}
 export interface WeiboProfile {uid:string;name:string;description:string;avatar?:string}
 export interface WeiboSyncResult {received:number;added:number;existing:number;hidden:number;posts?:FriendFeedSource[];nextCursor?:string|null}
@@ -36,16 +38,35 @@ function validSession(s:WeiboSession):boolean {
         && Array.isArray(s.cookies) && s.cookies.length<=40 && JSON.stringify(s.cookies).length<=14000
         && s.cookies.every(c=>c&&typeof c.name==='string'&&typeof c.value==='string'&&typeof c.domain==='string'&&typeof c.path==='string'&&typeof c.hostOnly==='boolean');
 }
-export function disconnectWeibo() {epoch++; try {sessionStorage.removeItem(KEY);sessionStorage.removeItem(LEGACY_KEY);} catch {} if(typeof window!=='undefined') window.dispatchEvent(new Event(WEIBO_CONNECTION_CHANGED));}
+export function disconnectWeibo() {epoch++; try {sessionStorage.removeItem(KEY);sessionStorage.removeItem(LEGACY_KEY);} catch {} try{localStorage.removeItem(WEIBO_REMEMBER_KEY);}catch{} if(typeof window!=='undefined') window.dispatchEvent(new Event(WEIBO_CONNECTION_CHANGED));}
 if(typeof window!=='undefined') {window.addEventListener(PROXY_WORKER_CHANGED_EVENT,disconnectWeibo);
-    window.addEventListener('storage',e=>{if(e.key==='sully_proxy_worker_url_v1' || e.key===null) disconnectWeibo();});}
+    window.addEventListener('storage',e=>{
+        if(e.key==='sully_proxy_worker_url_v1' || e.key===null || (e.key===WEIBO_REMEMBER_KEY && !e.newValue)) {disconnectWeibo();return;}
+        if(e.key===WEIBO_REMEMBER_KEY)try{
+            if(JSON.parse(e.oldValue||'null')?.id!==JSON.parse(e.newValue||'null')?.id){epoch++;sessionStorage.removeItem(KEY);window.dispatchEvent(new Event(WEIBO_CONNECTION_CHANGED));}
+        }catch{disconnectWeibo();}
+    });}
+function rememberedValue():string|null {try{return localStorage.getItem(WEIBO_REMEMBER_KEY);}catch{return null;}}
 export function readWeiboConnection():WeiboConnection|undefined {
-    try {sessionStorage.removeItem(LEGACY_KEY);const c=JSON.parse(sessionStorage.getItem(KEY)||'null');
+    try {sessionStorage.removeItem(LEGACY_KEY);const c=JSON.parse(rememberedValue()||sessionStorage.getItem(KEY)||'null');
         const now=Date.now();
         if(c && c.proxy===getProxyWorkerUrl() && validSession(c.session) && c.session.kind==='account' && c.uid===c.session.uid
-            && Number.isSafeInteger(c.expires) && c.expires>now && c.expires<=now+CONNECTION_LIFETIME)return c;
+            && Number.isSafeInteger(c.expires) && c.expires>now && c.expires<=now+(c.remembered===true?REMEMBER_LIFETIME:CONNECTION_LIFETIME))return c;
         if(c)disconnectWeibo();
     }catch{} return undefined;
+}
+function storeConnection(connection:WeiboConnection) {
+    const encoded=JSON.stringify(connection);
+    // Never mirrored or backed up: this key is intentionally absent from all export allowlists.
+    if(connection.remembered)localStorage.setItem(WEIBO_REMEMBER_KEY,encoded);
+    else localStorage.removeItem(WEIBO_REMEMBER_KEY);
+    sessionStorage.setItem(KEY,encoded);
+}
+export function setWeiboRemembered(remembered:boolean) {
+    const connection=readWeiboConnection();if(!connection)return;
+    epoch++;
+    storeConnection({...connection,id:createLocalId(),remembered,expires:Date.now()+(remembered?REMEMBER_LIFETIME:CONNECTION_LIFETIME)});
+    window.dispatchEvent(new Event(WEIBO_CONNECTION_CHANGED));
 }
 export function parseWeiboUid(value:string) {
     const trimmed=value.trim(); if(/^\d{4,25}$/.test(trimmed))return trimmed;
@@ -65,6 +86,7 @@ async function requestWeibo(proxy:string, payload:object, signal?:AbortSignal):P
     if(!response.ok) {
         // Preserve the bridge's explicit reason: upstream rejection is not an expired local login.
         let reason='';try{const data=await response.json();if(typeof data?.error==='string')reason=data.error.slice(0,200);}catch{}
+        if(response.status===401)throw Object.assign(Error(reason||'微博连接已失效，请重新扫码'),{weiboAuthExpired:true});
         if(reason)throw Error(reason);
         if(response.status===401)throw Error('微博连接已失效，请重新扫码');
         if(response.status===503)throw Error('微博连接服务暂不可用；若代理尚未启用微博，请联系代理维护者完成配置');
@@ -84,13 +106,13 @@ export async function startWeiboLogin(signal?:AbortSignal) {
     if(!data.image || !/^https:\/\/v2\.qr\.weibo\.cn\//.test(data.image))throw Error('二维码来源不正确');
     return {...data,proxy,generation};
 }
-export async function pollWeiboLogin(ticket:{proxy:string;session:WeiboSession;generation:number},signal?:AbortSignal) {
+export async function pollWeiboLogin(ticket:{proxy:string;session:WeiboSession;generation:number},signal?:AbortSignal,remembered=false) {
     if(ticket.proxy!==getProxyWorkerUrl() || ticket.generation!==epoch)throw Error('连接设置已变化，请重新扫码');
     const data=await requestWeibo(ticket.proxy,{action:'poll',session:ticket.session},signal);
     if(ticket.proxy!==getProxyWorkerUrl() || ticket.generation!==epoch)throw Error('连接设置已变化，请重新扫码');
     if(data.phase==='connected') {
         if(data.session.kind!=='account'||data.uid!==data.session.uid||data.expires!==data.session.expires)throw Error('微博会话格式不正确');
-        sessionStorage.setItem(KEY,JSON.stringify({proxy:ticket.proxy,session:data.session,uid:data.uid,expires:Date.now()+CONNECTION_LIFETIME,id:createLocalId()}));
+        storeConnection({proxy:ticket.proxy,session:data.session,uid:data.uid!,expires:Date.now()+(remembered?REMEMBER_LIFETIME:CONNECTION_LIFETIME),id:createLocalId(),remembered,proxyClockOffset:data.session.expires-Date.now()-CONNECTION_LIFETIME});
         window.dispatchEvent(new Event(WEIBO_CONNECTION_CHANGED));
     }
     return {...ticket,...data};
@@ -98,11 +120,16 @@ export async function pollWeiboLogin(ticket:{proxy:string;session:WeiboSession;g
 export async function fetchWeibo(action:'profile'|'posts'|'following'|'home'|'followingAccounts'|'comments',options:{uid?:string;page?:number;cursor?:string;mid?:string}={},signal?:AbortSignal) {
     const connection=readWeiboConnection(), generation=epoch;
     if(!connection)throw Error('请先连接微博');
-    const data=await requestWeibo(connection.proxy,{action,session:connection.session,...options},signal);
+    // The v2 envelope is a client-owned request deadline, not a signed login token.
+    // Renew only that envelope for an explicitly remembered account; Weibo still authenticates cookies.
+    const session=connection.remembered?{...connection.session,expires:Date.now()+(connection.proxyClockOffset||0)+60*60*1000}:connection.session;
+    let data:WeiboResponse;
+    try{data=await requestWeibo(connection.proxy,{action,session,...options},signal);}
+    catch(error){if((error as {weiboAuthExpired?:boolean})?.weiboAuthExpired && generation===epoch && readWeiboConnection()?.id===connection.id)disconnectWeibo();throw error;}
     if(generation!==epoch || readWeiboConnection()?.id!==connection.id)throw Error('微博连接已切换，已丢弃旧响应');
     if(data.session.kind!=='account'||data.session.uid!==connection.uid)throw Error('微博账号不匹配，请重新扫码');
-    // Reads may refresh cookies, but must never renew the browser's retention window.
-    sessionStorage.setItem(KEY,JSON.stringify({...connection,session:data.session}));
+    // Refresh cookies without extending the fixed local retention window.
+    storeConnection({...connection,session:data.session});
     return data;
 }
 export async function saveWeiboBinding(ownerId:string,value:string,enabled=true) {

@@ -16,6 +16,7 @@ export async function recordVoice(api: APIConfig, cb: Callbacks, options: {
     audioApi?: AudioApiConfig; manual?: boolean; transcribing?: () => void;
     progress?: (progress: CaptureProgress) => void;
 }): Promise<CaptureCancel> {
+    if (!options.audioApi && !resolveSttProvider(api)) throw new Error('请先配置音频理解或语音转文字 API');
     const controller = new AbortController();
     let stop: (() => void) | undefined, finishRequested = false;
     const cancel: CaptureCancel = () => { controller.abort(); cb.speech(false); };

@@ -1,3 +1,4 @@
+import {resolveAuxiliaryApi, validateAuxiliaryApiDraft, isRunnableAuxiliaryApi, auxiliaryApiHeaders} from '../utils/auxiliaryApi';
 import { ContextBuilder, type CharacterContextInput } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 /**
@@ -87,7 +88,7 @@ async function callCharAI(
                 `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
                 {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
+                    headers: auxiliaryApiHeaders(apiConfig),
                     body: JSON.stringify({
                         model: apiConfig.model,
                         messages: characterContext
@@ -190,13 +191,7 @@ const LifeSimApp: React.FC = () => {
 
     const resolveLifeSimApiConfig = useCallback((state: LifeSimState | null | undefined) => {
         if (!state?.useIndependentApiConfig) return apiConfig;
-        const override = state.independentApiConfig || {};
-        return {
-            ...apiConfig,
-            baseUrl: override.baseUrl?.trim() || apiConfig.baseUrl,
-            apiKey: override.apiKey?.trim() || apiConfig.apiKey,
-            model: override.model?.trim() || apiConfig.model,
-        };
+        return resolveAuxiliaryApi(state.independentApiConfig, apiConfig);
     }, [apiConfig]);
 
     const buildMainPlotAction = useCallback(async (state: LifeSimState) => {
@@ -208,7 +203,7 @@ const LifeSimApp: React.FC = () => {
 
         try {
             let decision = fallback;
-            const canUseApi = !!(resolvedApiConfig?.baseUrl && resolvedApiConfig?.apiKey && resolvedApiConfig?.model);
+            const canUseApi = !!(isRunnableAuxiliaryApi(resolvedApiConfig));
 
             if (canUseApi) {
                 const raw = await callCharAI({ baseUrl: resolvedApiConfig.baseUrl, apiKey: resolvedApiConfig.apiKey, model: resolvedApiConfig.model },
@@ -427,7 +422,7 @@ const LifeSimApp: React.FC = () => {
         let s = deepClone(initialState);
         const replayActions: SimAction[] = [...seededReplayActions];
         const resolvedApiConfig = resolveLifeSimApiConfig(initialState);
-        const canUseApi = !!(resolvedApiConfig?.baseUrl && resolvedApiConfig?.apiKey && resolvedApiConfig?.model);
+        const canUseApi = !!(isRunnableAuxiliaryApi(resolvedApiConfig));
 
         for (const charId of s.charQueue) {
             const char = characters.find(c => c.id === charId);
@@ -712,14 +707,12 @@ const LifeSimApp: React.FC = () => {
         config: { baseUrl: string; apiKey: string; model: string };
     }) => {
         if (!gameState) return;
+        const validation=validateAuxiliaryApiDraft(payload.config);
+        if(validation.kind==='incomplete')throw new Error(validation.message);
         await saveState({
             ...gameState,
-            useIndependentApiConfig: payload.enabled,
-            independentApiConfig: {
-                baseUrl: payload.config.baseUrl,
-                apiKey: payload.config.apiKey,
-                model: payload.config.model,
-            },
+            useIndependentApiConfig: payload.enabled&&validation.kind==='valid',
+            independentApiConfig: validation.kind==='valid'?validation.normalized:{baseUrl:'',apiKey:'',model:''},
         });
     }, [gameState, saveState]);
 
@@ -778,7 +771,7 @@ const LifeSimApp: React.FC = () => {
 
         try {
             let summary = fallbackSummary;
-            const canUseApi = !!(userProfile && resolvedApiConfig?.baseUrl && resolvedApiConfig?.apiKey && resolvedApiConfig?.model);
+            const canUseApi = !!(userProfile && isRunnableAuxiliaryApi(resolvedApiConfig));
 
             if (canUseApi && userProfile) {
                 const raw = await callCharAI({ baseUrl: resolvedApiConfig.baseUrl, apiKey: resolvedApiConfig.apiKey, model: resolvedApiConfig.model },

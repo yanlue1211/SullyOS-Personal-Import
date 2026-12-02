@@ -1,3 +1,4 @@
+import { readChatRefreshTail, pickVoiceHydrationTargets } from '../utils/chatPerfHelpers';
 import ArrivalAppointmentModal from '../components/chat/ArrivalAppointmentModal';
 import { ActiveMsgStore } from '../utils/activeMsgStore';
 import { isAmsg2WorkerActive } from '../utils/amsgGlobalGate';
@@ -543,6 +544,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setMessages(msgs);
     }, []);
 
+    const loadRefreshMessages = useCallback((charId: string) => readChatRefreshTail(
+        limit => DB.getRecentMessagesByCharId(charId, limit), visibleCountRef.current,
+        message => isVisibleChatMessage(message, !!charRef.current?.hideSystemLogs),
+    ), []);
+
     // 即时对话的「正在输入…」：受理 / 收到回复 / 超时判失败都会广播一次，界面跟着它亮灭。
     // 进这个角色时先读一次落盘记录——上一轮的回复可能是在应用关着的时候还没回来。
     // 这个 CustomEvent 只在本标签页内派发；别的标签页销账走下面那个 storage 监听
@@ -567,6 +573,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         addToast,
         showError,
         setMessages: setMessagesFromGen,
+        loadRefreshMessages,
         onStreamPreviewHandover: registerStreamPreviewHandover,
         realtimeConfig,
         translationConfig: translationEnabled
@@ -611,6 +618,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 消息会被反复重试、每次再弹一个「语音生成失败」。只挡自动那条路：用户自己点「转换语音」
     // 照样能重试（换了网络/补了 key 之后就该能成）。换角色时清空。
     const voiceFailedRef = useRef<Set<number>>(new Set());
+    const voiceCheckedEmptyRef = useRef<Set<number>>(new Set());
     // Track blob: URLs we created so we can revoke them on character switch / unmount.
     const voiceBlobUrlsRef = useRef<Set<string>>(new Set());
     // We warn the user at most once (per character) that the active TTS provider isn't configured —
@@ -854,6 +862,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             const storedLang = voiceLang || undefined;
             // Persist so the voice bar survives leaving and re-entering the chat.
             const current = await persistVoice(msg, blobUrl, blob, originalText, storedSpokenText, storedLang, recording, source);
+            voiceCheckedEmptyRef.current.delete(msg.id);
             if (!current || !voiceMountedRef.current || activeCharIdRef.current !== msg.charId) {
                 if (blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
                 return null;
@@ -1049,7 +1058,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     useEffect(() => {
         if (!messages.length) return;
         const map = voiceDataMap;
-        const toFetch = messages.filter(m => m.id && m.type === 'text' && m.role !== 'user' && !map[m.id]);
+        const checkedEmpty = voiceCheckedEmptyRef.current;
+        const toFetch = pickVoiceHydrationTargets(messages, id => !!map[id], checkedEmpty);
         if (!toFetch.length) return;
         let cancelled = false;
         (async () => {
@@ -1061,10 +1071,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             );
             if (!cancelled) setChatFavoriteKeys(favoriteKeys);
             for (const m of toFetch) {
+                if (cancelled) return;
                 try {
                     const stored = await DB.getMessageVoice(m.id);
                     if (cancelled) break;
-                    if (!stored) continue;
+                    if (!stored) { checkedEmpty.add(m.id); continue; }
                     let url: string | null = null;
                     if (stored.blob instanceof Blob) {
                         url = URL.createObjectURL(stored.blob);
@@ -1072,7 +1083,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     } else if (stored.remoteUrl) {
                         url = stored.remoteUrl;
                     }
-                    if (!url) continue;
+                    if (!url) { checkedEmpty.add(m.id); continue; }
                     let originalText = stored.originalText || '';
                     // 存量毒数据自愈: 07-02~07-04 的版本曾把同回合的闲聊短句当翻译存进来
                     // (收字幕没做对齐校验)。显示时忽略错翻译，避免为字幕回写整段录音。
@@ -1154,6 +1165,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         ttsWarnedRef.current = false;
         // 自动合成的失败记录也跟着换角色清空：这一位的失败不该拦着下一位。
         voiceFailedRef.current.clear();
+        voiceCheckedEmptyRef.current.clear();
         const urls = voiceBlobUrlsRef.current;
         return () => {
             voiceMountedRef.current = false;

@@ -3,7 +3,7 @@ import { TURN_PAUSE_MS, type CaptureProgress } from '../audio/speechTurn';
 /** Phone-only meter: one frame represents actual captured samples, not elapsed wall time. */
 export interface CallMeter { rms: number; elapsedMs: number; }
 export class ContinuousCallGate {
-    private noise = .00025;
+    private noise = .001;
     private candidateMs = 0;
     private spoken = false;
     private quietMs = 0;
@@ -17,24 +17,25 @@ export class ContinuousCallGate {
             this.interrupt(); return 'interrupted';
         }
         this.totalMs += frameMs;
-        const threshold = this.spoken ? Math.max(.00065, this.noise * 1.35 + .0001)
-            : Math.max(.001, this.noise * 2 + .00015);
+        const threshold = this.spoken ? Math.max(.003, this.noise * 1.6 + .0002)
+            : Math.max(.006, this.noise * 2.5 + .0005);
         if (!this.spoken) {
             if (rms >= threshold) {
                 this.candidateMs += frameMs;
-                if (this.candidateMs >= 80) {
+                if (this.candidateMs >= 240) {
                     this.spoken = true;
                     this.quietMs = 0;
                     return 'speaking';
                 }
             } else {
-                this.candidateMs = 0;
+                this.candidateMs = Math.max(0, this.candidateMs - frameMs * .2);
+                // Let brief syllable gaps decay evidence; one spike still fades before it can open a turn.
                 // Learn only below the opening threshold; no mandatory half-second blind window.
-                this.noise = this.noise * .97 + rms * .03;
+                this.noise = Math.min(.0025, this.noise * .97 + rms * .03);
             }
             return 'waiting';
         }
-        // Freeze the floor for this turn. Any audible resumption immediately resets silence.
+        // Freeze the floor for this turn. Speech-level resumption resets silence; low breath does not.
         if (rms >= threshold) this.quietMs = 0;
         else this.quietMs += frameMs;
         if (this.quietMs >= TURN_PAUSE_MS) return 'complete';

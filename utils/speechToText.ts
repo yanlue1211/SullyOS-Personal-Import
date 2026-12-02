@@ -1,11 +1,11 @@
 /**
  * Unified speech-to-text (STT) — used by the Call app for voice input.
  *
- * Supports four user-selectable STT routes:
+ * API STT plus a separate Capacitor-only native speech bridge:
  *   - 'minimax'    → MiniMax official ASR (`POST /v1/speech_to_text`, model `asr-1.0`)
  *   - 'fishaudio'  → Fish Audio official ASR (`POST /v1/asr`, model `transcribe-1-pro`)
  *   - 'elevenlabs' → ElevenLabs official Scribe (`POST /v1/speech-to-text`, model `scribe_v2`)
- *   - 'browser'    → Browser `SpeechRecognition` / Capacitor native speech recognition (free)
+ *   - legacy 'browser' → Capacitor native speech recognition only (no web fallback)
  *
  * Strict policy:
  *   - Paid STT providers are only selectable/usable when the corresponding official platform
@@ -20,11 +20,11 @@ import { getProxyWorkerUrl } from './proxyWorker';
 import { isStaticWebDeployment } from './staticWebDeployment';
 
 export interface SttCallbacks {
-  /** Fired repeatedly with the best-so-far transcript (interim + final, browser mode). */
+  /** Fired repeatedly with the best-so-far transcript (interim + final, native system mode). */
   onPartial?: (text: string) => void;
   /** Optional actual PCM level for the call UI; system recognition exposes no PCM. */
   onAudioLevel?: (rms: number) => void;
-  /** Browser speech events, independent of the speed of transcript delivery. */
+  /** Native speech events, independent of the speed of transcript delivery. */
   onSpeechActivity?: (speaking: boolean) => void;
   /** Fired once with the final transcript when recognition settles. */
   onFinal?: (text: string) => void;
@@ -49,7 +49,11 @@ export interface SttProviderOption {
   keyHint: string;
 }
 
-export const STT_PROVIDER_OPTIONS: SttProviderOption[] = [
+const isNative = (): boolean => {
+  try { return Capacitor.isNativePlatform(); } catch { return false; }
+};
+
+export const STT_PROVIDER_OPTIONS: SttProviderOption[] = ([
   {
     id: 'minimax',
     label: 'MiniMax ASR',
@@ -72,20 +76,13 @@ export const STT_PROVIDER_OPTIONS: SttProviderOption[] = [
     keyHint: '需先填写 ElevenLabs API Key',
   },
   {
-    id: 'browser',
-    label: '浏览器 / 系统自带（免费）',
-    shortLabel: '浏览器自带',
-    desc: '不消耗 API 额度，依赖当前浏览器或系统语音服务（部分浏览器不支持）',
+    id: 'browser', // Legacy persisted ID; only offered in a Capacitor native app.
+    label: 'App 系统语音识别',
+    shortLabel: '系统语音',
+    desc: '使用当前原生 App 的系统语音桥，不调用网页浏览器识别',
     keyHint: '',
   },
-];
-
-const isNative = (): boolean => {
-  try { return Capacitor.isNativePlatform(); } catch { return false; }
-};
-
-const getWebCtor = (): any =>
-  (typeof window !== 'undefined' && ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)) || null;
+] as SttProviderOption[]).filter(option => option.id !== 'browser' || isNative());
 
 const useStaticWorker = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -131,7 +128,7 @@ export const isSttProviderConfigured = (
   provider: SttProvider,
   apiConfig?: Partial<APIConfig> | null,
 ): boolean => {
-  if (provider === 'browser') return true;
+  if (provider === 'browser') return isNative();
   if (provider === 'minimax') return Boolean(resolveMiniMaxSttApiKey(apiConfig));
   if (provider === 'fishaudio') return Boolean(resolveFishAudioSttApiKey(apiConfig));
   if (provider === 'elevenlabs') return Boolean(resolveElevenLabsSttApiKey(apiConfig));
@@ -150,14 +147,14 @@ export const hasAnyApiSttConfigured = (apiConfig?: Partial<APIConfig> | null): b
 
 /**
  * Resolve the active STT provider:
- * 1. If user explicitly chose `apiConfig.sttProvider` and its Key is configured (or 'browser'), use it.
+ * 1. Use the configured explicit API, or legacy system bridge only in a native app.
  * 2. Otherwise, if the current `ttsProvider` has its STT Key configured, follow `ttsProvider`.
  * 3. Otherwise, pick the first configured API STT provider (`elevenlabs` -> `fishaudio` -> `minimax`).
- * 4. Otherwise, fall back to `'browser'`.
+ * 4. Native apps may use their existing system bridge; web returns null and asks for configuration.
  */
-export const resolveSttProvider = (apiConfig?: Partial<APIConfig> | null): SttProvider => {
+export const resolveSttProvider = (apiConfig?: Partial<APIConfig> | null): SttProvider | null => {
   const explicit = apiConfig?.sttProvider;
-  if (explicit === 'browser') return 'browser';
+  if (explicit === 'browser' && isNative()) return 'browser';
   if (explicit && isSttProviderConfigured(explicit, apiConfig)) {
     return explicit;
   }
@@ -172,17 +169,11 @@ export const resolveSttProvider = (apiConfig?: Partial<APIConfig> | null): SttPr
   const configured = getConfiguredApiSttProviders(apiConfig);
   if (configured.length > 0) return configured[0];
 
-  return 'browser';
+  return isNative() ? 'browser' : null;
 };
 
-export const getSttProviderLabel = (provider: SttProvider): string =>
-  STT_PROVIDER_OPTIONS.find((o) => o.id === provider)?.shortLabel || provider;
-
-/** Whether browser/system native SpeechRecognition is available. */
-export const isBrowserSttSupported = (): boolean => {
-  if (isNative()) return true;
-  return !!getWebCtor();
-};
+export const getSttProviderLabel = (provider: SttProvider | null): string =>
+  STT_PROVIDER_OPTIONS.find((o) => o.id === provider)?.shortLabel || provider || '未配置';
 
 /** Whether microphone audio capture (`getUserMedia`) is available for API STT. */
 export const isAudioRecordingSupported = (): boolean =>
@@ -193,17 +184,17 @@ export const isAudioRecordingSupported = (): boolean =>
 /** Whether voice input is usable in the current environment. */
 export const isSttSupported = (apiConfig?: Partial<APIConfig> | null): boolean => {
   if (hasAnyApiSttConfigured(apiConfig) && isAudioRecordingSupported()) return true;
-  return isBrowserSttSupported() || isAudioRecordingSupported();
+  return isNative();
 };
 
-const friendlyBrowserError = (raw: string, hasPaidConfigured: boolean): string => {
+const friendlyNativeError = (raw: string, hasPaidConfigured: boolean): string => {
   const suffix = hasPaidConfigured
     ? '可在「通话偏好」或「设置 → 其他 API」切换为已配置的付费语音识别'
     : '可在「设置 → 其他 API」配置 ElevenLabs、鱼声 Fish 或 MiniMax Key 开启高精度语音转文字';
   if (/not-allowed|permission|denied/i.test(raw)) return '麦克风权限被拒绝，请在浏览器或系统设置里放行';
   if (/no-speech/i.test(raw)) return '没听清，再试一次？';
   if (/audio-capture/i.test(raw)) return '找不到可用麦克风';
-  if (/network|service-not-allowed/i.test(raw)) return `当前浏览器语音服务不可用，${suffix}`;
+  if (/network|service-not-allowed/i.test(raw)) return `当前系统语音服务不可用，${suffix}`;
   return `语音识别不可用（${raw || 'unknown'}），${suffix}`;
 };
 
@@ -518,7 +509,7 @@ const startApiStt = async (
       },
     });
   } catch (e: any) {
-    cb.onError?.(friendlyBrowserError(e?.name || e?.message || 'permission-denied', true));
+    cb.onError?.(friendlyNativeError(e?.name || e?.message || 'permission-denied', true));
     cb.onEnd?.();
     return { stop: () => {} };
   }
@@ -614,88 +605,6 @@ const startApiStt = async (
   };
 };
 
-// No-response watchdog: domestic Android browsers (Via / Quark / UC / Baidu / WeChat X5)
-// expose `webkitSpeechRecognition` on window, but the underlying Google speech service is
-// unreachable or stripped from the WebView — `start()` silently hangs with zero events.
-const SILENT_HANG_WATCHDOG_MS = 7000;
-
-const startWeb = (lang: string, cb: SttCallbacks, hasPaidConfigured: boolean): SttSession => {
-  const Ctor = getWebCtor();
-  if (!Ctor) {
-    const hint = hasPaidConfigured
-      ? '当前浏览器不支持自带语音识别，请在「通话偏好」或「设置 → 其他 API」切换为已配置的付费语音转文字'
-      : '当前浏览器不支持自带语音识别，可在「设置 → 其他 API」配置 ElevenLabs、鱼声 Fish 或 MiniMax Key 开启高精度语音转文字';
-    cb.onError?.(hint);
-    cb.onEnd?.();
-    return { stop: () => {} };
-  }
-
-  const rec = new Ctor();
-  rec.lang = lang;
-  rec.continuous = true;
-  rec.interimResults = true;
-
-  let finalBuf = '';
-  let lastEmitted = '';
-  let gotAnyResult = false;
-  let watchdog: number | null = null;
-  const clearWatchdog = () => {
-    if (watchdog !== null) { window.clearTimeout(watchdog); watchdog = null; }
-  };
-
-  rec.onspeechstart = () => cb.onSpeechActivity?.(true);
-  rec.onspeechend = () => cb.onSpeechActivity?.(false);
-  rec.onresult = (e: any) => {
-    gotAnyResult = true;
-    clearWatchdog();
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i];
-      const t = r?.[0]?.transcript || '';
-      if (r.isFinal) finalBuf += t;
-      else interim += t;
-    }
-    const combined = (finalBuf + interim).trim();
-    if (combined) {
-      lastEmitted = combined;
-      cb.onPartial?.(combined);
-    }
-  };
-
-  rec.onerror = (e: any) => {
-    clearWatchdog();
-    if (e?.error === 'aborted') return;
-    cb.onError?.(friendlyBrowserError(e?.error || e?.message || '', hasPaidConfigured));
-  };
-
-  rec.onend = () => {
-    clearWatchdog();
-    if (lastEmitted) cb.onFinal?.(lastEmitted);
-    cb.onEnd?.();
-  };
-
-  try {
-    rec.start();
-  } catch (e: any) {
-    cb.onError?.(friendlyBrowserError(e?.message || 'start-failed', hasPaidConfigured));
-    cb.onEnd?.();
-    return { stop: () => {} };
-  }
-
-  watchdog = window.setTimeout(() => {
-    watchdog = null;
-    if (gotAnyResult) return;
-    try { rec.stop(); } catch { /* ignore */ }
-    cb.onError?.(
-      hasPaidConfigured
-        ? '浏览器自带语音识别无响应，可在「通话偏好」切换为 ElevenLabs / 鱼声 Fish / MiniMax 语音识别'
-        : '浏览器自带语音服务无响应，建议在「设置 → 其他 API」配置 ElevenLabs、鱼声 Fish 或 MiniMax Key 使用付费语音转文字'
-    );
-  }, SILENT_HANG_WATCHDOG_MS);
-
-  return { stop: () => { clearWatchdog(); try { rec.stop(); } catch { /* ignore */ } } };
-};
-
 const startNative = async (lang: string, cb: SttCallbacks, hasPaidConfigured: boolean): Promise<SttSession> => {
   const { SpeechRecognition } = await import('@capacitor-community/speech-recognition');
 
@@ -716,7 +625,7 @@ const startNative = async (lang: string, cb: SttCallbacks, hasPaidConfigured: bo
     if (ended) return;
     ended = true;
     handle.remove();
-    if (errMsg) cb.onError?.(friendlyBrowserError(errMsg, hasPaidConfigured));
+    if (errMsg) cb.onError?.(friendlyNativeError(errMsg, hasPaidConfigured));
     else if (finalText) cb.onFinal?.(finalText);
     cb.onEnd?.();
   };
@@ -729,7 +638,7 @@ const startNative = async (lang: string, cb: SttCallbacks, hasPaidConfigured: bo
 };
 
 /**
- * Start a speech-to-text session using the resolved provider (`minimax`, `fishaudio`, `elevenlabs`, or `browser`).
+ * Start a speech-to-text session using a configured API, or the existing Capacitor system bridge.
  */
 export const startStt = async (
   lang: string,
@@ -743,5 +652,7 @@ export const startStt = async (
   }
   const hasPaid = hasAnyApiSttConfigured(apiConfig);
   if (isNative()) return startNative(language, cb, hasPaid);
-  return startWeb(language, cb, hasPaid);
+  cb.onError?.('请先在设置中配置 ElevenLabs、鱼声 Fish 或 MiniMax 语音转文字；网页不再使用浏览器自带识别');
+  cb.onEnd?.();
+  return { stop: () => {} };
 };

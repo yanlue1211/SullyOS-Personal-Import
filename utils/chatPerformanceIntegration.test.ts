@@ -12,8 +12,8 @@ vi.mock('./activeMsgRuntime', () => ({prepareInboxBeforeChat: vi.fn(async () => 
 vi.mock('./safeApi', async original => ({...await original<typeof import('./safeApi')>(), safeFetchJson: vi.fn()}));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => {vi.restoreAllMocks();vi.clearAllMocks();localStorage.clear();});
-it('actual Chat request reads latest music after render; burst deltas coalesce and final preview flushes before persistence', async () => {
- const char: any = {id:'perf-actual', name:'测试', systemPrompt:'测试', emotionConfig:{enabled:false}, contextRangePolicyVersion:1, contextRangeMode:'manual', contextLimit:20};
+it.each([false,true])('actual Chat request uses latest music and preserves streamed handover (short tail=%s)', async shortTail => {
+ const char: any = {id:'perf-actual-'+shortTail, name:'测试', systemPrompt:'测试', emotionConfig:{enabled:false}, contextRangePolicyVersion:1, contextRangeMode:'manual', contextLimit:20};
  await DB.saveCharacter(char);
  await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'继续说吧'});
  const playback = (name: string) => ({current:{id:1,name,artists:'歌手'},playing:true,lyric:[],activeLyricIdx:-1,listeningTogetherWith:[char.id],cfg:{}});
@@ -21,8 +21,9 @@ it('actual Chat request reads latest music after render; burst deltas coalesce a
  let chat!:ReturnType<typeof useChatAI>;
  const changes:string[][]=[];
  const handover=vi.fn();
+ const tailRead=vi.fn(async()=>DB.getRecentMessagesByCharId(char.id,1));
  function Probe(){
-  chat=useChatAI({worldbookScene:'chat.private',char,userProfile:{name:'用户'} as any,apiConfig:{baseUrl:'https://test.invalid/v1',model:'test',stream:true},groups:[],emojis:[],categories:[],realtimeConfig:{weatherEnabled:false,newsEnabled:false} as any,addToast:vi.fn(),setMessages:vi.fn(),onStreamPreviewHandover:handover,updateCharacter:vi.fn(),updateUserProfile:vi.fn()});
+  chat=useChatAI({worldbookScene:'chat.private',char,userProfile:{name:'用户'} as any,apiConfig:{baseUrl:'https://test.invalid/v1',model:'test',stream:true},groups:[],emojis:[],categories:[],realtimeConfig:{weatherEnabled:false,newsEnabled:false} as any,addToast:vi.fn(),setMessages:vi.fn(),onStreamPreviewHandover:handover,loadRefreshMessages:shortTail?tailRead:undefined,updateCharacter:vi.fn(),updateUserProfile:vi.fn()});
   changes.push([...chat.streamingBubbles]); return null;
  }
  const root=createRoot(document.createElement('div'));
@@ -47,6 +48,7 @@ it('actual Chat request reads latest music after render; burst deltas coalesce a
   const saved=await DB.getMessagesByCharId(char.id,true);
   expect(saved.filter(m=>m.role==='assistant').map(m=>m.content).join('\n')).toContain('字'.repeat(80));
   expect(changes.filter(x=>x.length>0).length).toBeLessThan(10);
+  if(shortTail)expect(tailRead).toHaveBeenCalled();
   expect(handover).toHaveBeenCalled();
   expect([...new Set(handover.mock.calls.flatMap(call=>call[1]))]).toEqual(saved.filter(m=>m.role==="assistant").map(m=>m.id));
   expect(chat.streamingBubbles).toEqual([]);
