@@ -125,7 +125,7 @@ export const CHAT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 /** Keep small images byte-for-byte; reduce oversized still images only as far as needed. */
 export async function processChatImage(file: File): Promise<Blob> {
     if (!file.type.startsWith('image/')) throw new Error('请上传图片文件');
-    if (file.size < CHAT_IMAGE_MAX_BYTES) return file;
+    if (file.size <= CHAT_IMAGE_MAX_BYTES) return file;
     if (file.type === 'image/gif') throw new Error('动图超过5MB，请手动压缩后发送，以保留动画');
     const url = URL.createObjectURL(file);
     try {

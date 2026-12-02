@@ -864,6 +864,8 @@ export async function applyAssistantPostProcessing(
     let aiContent = replayedTagPrefix ? `${replayedTagPrefix}${rawAiContent}` : rawAiContent;
     const heart = extractInnerVoice(aiContent); pendingInnerVoice = char.innerVoiceEnabled === false ? undefined : heart.innerVoice;
     aiContent = await replyStep(() => consumeWorkroomActions(heart.text, char.id, message => addToast('造物间操作未完成：'+message,'info'), ctx.replyRun?.signal));
+    { const {consumeWishActions}=await import('../features/starwish/bridge');
+      const wish=await replyStep(()=>consumeWishActions(aiContent,char.id,ctx.replyRun?.uuid || `reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id || spokenAt}`,message=>addToast('星愿瓶操作未完成：'+message,'info'))); aiContent=wish.text; if(wish.privateAction)pendingInnerVoice=undefined; }
     const initialCallInvite = parseIncomingCallInvite(aiContent);
     aiContent = initialCallInvite.text;
     aiContent = normalizeAiContent(aiContent);

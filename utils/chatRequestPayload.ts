@@ -439,6 +439,11 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const { buildWorkroomGuide } = await import('../features/workroom/bridge');
         volatileTail += await buildWorkroomGuide(char.id);
     }
+    if (!input.appPrompt) {
+        const { wishContext } = await import('../features/starwish/bridge');
+        const wish = await wishContext(char.id);
+        systemPrompt += wish.stable; volatileTail += wish.dynamic;
+    }
     const sarModulePlan = humanStyle && input.recallEntryPoint === 'chat_app' && !input.appPrompt
         ? getSARModuleRuntimePlan(char, userProfile)
         : undefined;

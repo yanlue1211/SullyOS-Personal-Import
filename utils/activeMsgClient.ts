@@ -1742,6 +1742,7 @@ const buildCharStateEntries = async (
 ) => [
   ...(await stoppedReplyStateEntries(char.id)).map(entry => ({ ...entry, namespace: amsgStateNamespace(char.id), updatedAt })),
   buildLimitsEntry(char, updatedAt),
+  { namespace: amsgStateNamespace(char.id), key: 'starwish_snapshot_v1', owner: { type: 'character', id: char.id, label: char.name }, value: JSON.stringify((await import('../features/starwish/cloud')).cloudProjection(await (await import('../features/starwish/storage')).readState(char.id))), updatedAt },
   {
     namespace: amsgStateNamespace(char.id),
     key: AMSG_FIRE_PACK_KEY,
