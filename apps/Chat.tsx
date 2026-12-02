@@ -1,5 +1,5 @@
 import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
-import { readChatTranslationStyle, type ChatTranslationStyle } from '../utils/chatTranslationStyle';
+import { readChatTranslationStyle, readSubtitleSettings, saveSubtitleSettings, type ChatTranslationStyle } from '../utils/chatTranslationStyle';
 import { readChatRefreshTail, pickVoiceHydrationTargets } from '../utils/chatPerfHelpers';
 import ArrivalAppointmentModal from '../components/chat/ArrivalAppointmentModal';
 import { ActiveMsgStore } from '../utils/activeMsgStore';
@@ -198,6 +198,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const wardrobeCharacter = characters.find(c => c.id === osActiveCharacterId) || characters[0];
     const liveTrial = !homePhone && activeApp === AppID.Chat && !!decorationTrial
         && characters.some(c => c.id === decorationTrial.characterId) ? decorationTrial : null;
+    const { appearancePresets = [] } = useOS();
+    const osAppearanceFonts = useMemo(() => appearancePresets.flatMap(preset => preset.theme.customFont?.startsWith('data:') ? [{ name: preset.name, source: preset.theme.customFont }] : []), [appearancePresets]);
     const activeCharacterId = homePhone?.characterId ?? liveTrial?.characterId ?? osActiveCharacterId;
 
     const osTheme = useMemo(()=>homePhone?homePhoneAppearance(baseOsTheme):resolveDecorationTheme(baseOsTheme,liveTrial ? {...(characters.find(c=>c.id===activeCharacterId)||characters[0]),...liveTrial.patch} : characters.find(c=>c.id===activeCharacterId)||characters[0]),[baseOsTheme,characters,activeCharacterId,!!homePhone,liveTrial]);
@@ -397,6 +399,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         try { return JSON.parse(localStorage.getItem(`chat_translate_expanded_${activeCharacterId}`) || 'false'); } catch { return false; }
     });
     const [translationStyle, setTranslationStyle] = useState<ChatTranslationStyle>(() => readChatTranslationStyle(activeCharacterId));
+    const [subtitleSettings, setSubtitleSettings] = useState(() => readSubtitleSettings(activeCharacterId));
     // Which messages are currently showing "译" version (toggle state only, no API calls)
     const [showingTargetIds, setShowingTargetIds] = useState<Set<number>>(new Set());
 
@@ -1270,6 +1273,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 setTranslationExpanded(JSON.parse(localStorage.getItem(`chat_translate_expanded_${activeCharacterId}`) || 'false'));
             } catch { setTranslationExpanded(false); }
             setTranslationStyle(readChatTranslationStyle(activeCharacterId));
+            setSubtitleSettings(readSubtitleSettings(activeCharacterId));
             setVisibleCount(30);
             visibleCountRef.current = 30;
             lastMsgIdRef.current = null;
@@ -4141,7 +4145,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
             <StreamingVoiceBar state={streamingVoice.state} onStop={stopStreamingVoice} />
             <div ref={scrollRef} onScroll={handleChatScroll} onClick={() => setShowPanel('none')} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
-                <ChatSubtitleLayer enabled={translationEnabled && translationExpanded && translationStyle === 'subtitle'}>
+                <ChatSubtitleLayer settings={subtitleSettings} enabled={translationEnabled && translationExpanded && translationStyle === 'subtitle'}>
                 {windowedFocusMsgId !== null && (
                     <div className="sticky top-0 z-20 flex justify-center pb-2 pointer-events-none">
                         <button onClick={handleBackToCurrent} className="pointer-events-auto px-4 py-2 bg-primary text-white rounded-full text-xs font-bold shadow-lg active:scale-95 transition-transform flex items-center gap-1.5">
@@ -4701,14 +4705,19 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 translateTargetLang={translateTargetLang}
                 translationExpanded={translationExpanded}
                 translationStyle={translationStyle}
-                onSetTranslationStyle={(style) => {
-                    localStorage.setItem(`chat_translate_style_${activeCharacterId}`, style);
-                    setTranslationStyle(style);
+                subtitleSettings={subtitleSettings}
+                appearanceFonts={osAppearanceFonts}
+                onSetSubtitleSettings={(settings) => {
+                    saveSubtitleSettings(activeCharacterId!, settings);
+                    setSubtitleSettings(settings);
                 }}
-                onToggleTranslationExpanded={() => {
-                    const next = !translationExpanded;
-                    setTranslationExpanded(next);
+                onSetTranslationMode={mode => {
+                    const next = mode !== 'collapsed';
+                    const style = mode === 'subtitle' ? 'subtitle' : 'bubble';
+                    localStorage.setItem(`chat_translate_style_${activeCharacterId}`, style);
                     localStorage.setItem(`chat_translate_expanded_${activeCharacterId}`, JSON.stringify(next));
+                    setTranslationExpanded(next);
+                    setTranslationStyle(style);
                     setShowingTargetIds(new Set());
                     trackEvent('切换翻译展开模式', { enabled: next ? 'on' : 'off' });
                 }}

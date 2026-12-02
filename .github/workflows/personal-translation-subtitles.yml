@@ -5,6 +5,9 @@ on:
       - 'apps/Chat.tsx'
       - 'components/chat/**'
       - 'utils/chatTranslation*'
+      - 'utils/fontLibrary*'
+      - 'utils/activityBackup*'
+      - 'apps/Appearance.tsx'
       - 'assets/fonts/subtitle-*'
       - 'test/fixtures/chat-translation.*'
       - 'scripts/test-chat-translation.mjs'
@@ -27,7 +30,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/chatTranslationBackup.test.ts utils/personalBackupAudit.test.ts utils/personalCallMedia.test.ts utils/worldbookPersistence.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/fontLibrary.test.ts utils/activityBackup.test.ts utils/chatTranslationBackup.test.ts utils/personalBackupAudit.test.ts utils/personalCallMedia.test.ts utils/worldbookPersistence.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Verify actual subtitle rendering
         run: |

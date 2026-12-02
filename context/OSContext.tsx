@@ -1,4 +1,4 @@
-import { exportChatTranslationStyles, importChatTranslationStyles } from '../utils/chatTranslationStyle';
+import { exportChatTranslationStyles, importChatTranslationStyles, exportSubtitleSettings, importSubtitleSettings } from '../utils/chatTranslationStyle';
 import { identifyNetworkRequestSource, redactRelayTokensInText, captureCallerHint, extractCallerHint, sanitizeUrlForLog } from '../utils/networkRequestSource';
 import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
 import { VR_BOOKMARKS_UPDATED, type VRBookmarkSyncItem } from '../utils/vrWorld/libraryAnnotations';
@@ -4775,6 +4775,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   }
                   return Object.keys(map).length > 0 ? map : undefined;
               })() : undefined,
+              chatSubtitleByChar: (mode === 'text_only' || mode === 'full') ? exportSubtitleSettings() : undefined,
               chatTranslateStyleByChar: (mode === 'text_only' || mode === 'full') ? exportChatTranslationStyles() : undefined,
               chatTranslateSourceLangByChar: (mode === 'text_only' || mode === 'full') ? (() => {
                   const map: Record<string, string> = {};
@@ -5668,6 +5669,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
           }
           importChatTranslationStyles(data.chatTranslateStyleByChar);
+          importSubtitleSettings(data.chatSubtitleByChar);
           if (data.chatTranslateSourceLangByChar && typeof data.chatTranslateSourceLangByChar === 'object') {
               for (const [charId, lang] of Object.entries(data.chatTranslateSourceLangByChar)) {
                   if (typeof lang === 'string') localStorage.setItem(`chat_translate_source_lang_${charId}`, lang);
