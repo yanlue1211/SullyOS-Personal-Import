@@ -33,7 +33,7 @@ function assert(ok:unknown,message:string):asserts ok {if(!ok)throw Error(messag
 export function prepareOpenLeadIn(raw:string):string[] {
  const clean=raw.replace(/<(think|thinking|thought|心声)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').replace(/\[\[INNER_STATE:[\s\S]*?\]\]/g,'').trim();
  if(!clean||clean.length>12000)return [];
- const residue=clean.replace(/<(?:语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/(?:语音|語音|字幕|翻译|原文|译文)\s*>/g,'');
+ const residue=clean.replace(/<(语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/\1\s*>/g,'');
  if(/[<>]|\[\[|\[html\]|\[schedule_message/i.test(residue)||/\[\[|<心声|<think/i.test(clean))return [];
  // Use the existing shared bubble cleanup and protected-block splitter, not a second chat parser.
  // Only each voice/subtitle or translation block stays atomic, never the entire reply.
