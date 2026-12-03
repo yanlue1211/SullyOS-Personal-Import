@@ -6,7 +6,7 @@ export const stateKey=(charId:string)=>`starwish:v1:${charId}`;
 export async function readState(charId:string):Promise<WishState>{const raw=await DB.getAsset(stateKey(charId));if(!raw)return emptyState(charId);const state=JSON.parse(raw) as WishState;if(state.version!==1||state.charId!==charId||!Array.isArray(state.bottles))throw Error('星愿瓶存档无效，请保留备份');return state;}
 export function cardText(result:Outcome):string {
  const labels:Record<string,string>={create:'一起积攒',write:'折入星星',open:'拆开的星星',gift:'一瓶心意',archive:'封存纪念',share:'星星收藏',fulfill:'愿望实现'};
- return `【星愿瓶·${labels[result.action]||result.action}】「${result.title}」\n${result.detail}`+(result.stats?`\n累计${result.stats.total}/${result.stats.capacity}颗 · 已拆${result.stats.opened}颗 · 未拆${result.stats.unopened}颗 · 已实现${result.stats.fulfilled}个`:'')+(result.stars?'\n'+result.stars.map(s=>`「${s.text}」\n写于${new Date(s.writtenAt).toLocaleString('zh-CN')}`).join('\n\n'):'');
+ return `【星愿瓶·${labels[result.action]||result.action}】「${result.title}」\n${result.detail}`+(result.createdAt&&['create','gift','archive'].includes(result.action)?`\n开始于${new Date(result.createdAt).toLocaleString('zh-CN')}`:'')+(result.stats?`\n累计${result.stats.total}/${result.stats.capacity}颗 · 已拆${result.stats.opened}颗 · 未拆${result.stats.unopened}颗 · 已实现${result.stats.fulfilled}个`:'')+(result.stars?'\n'+result.stars.map(s=>`「${s.text}」\n写于${new Date(s.writtenAt).toLocaleString('zh-CN')}`).join('\n\n'):'');
 }
 /** State, operation receipt and public card commit together. Retries cannot duplicate side effects. */
 export async function perform(charId:string,actor:Actor,action:Action,operationId:string=crypto.randomUUID(),occurredAt=Date.now()):Promise<Outcome>{

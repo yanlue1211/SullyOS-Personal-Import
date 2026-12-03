@@ -13833,7 +13833,7 @@ function applyAction(source, charId, actor, action, operationId, now) {
   let result = { action: action.action, at: now, title: "\u661F\u613F\u74F6", detail: "", public: false };
   if ("bottleId" in action) {
     assert(bottle && bottle.charId === charId && visible(bottle, actor), "\u74F6\u5B50\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u89C1");
-    result = { ...result, bottleId: bottle.id, title: bottle.name, shape: bottle.shape, palette: bottle.palette };
+    result = { ...result, bottleId: bottle.id, title: bottle.name, shape: bottle.shape, palette: bottle.palette, createdAt: bottle.createdAt };
   }
   const b = bottle;
   switch (action.action) {
@@ -13851,7 +13851,7 @@ function applyAction(source, charId, actor, action, operationId, now) {
       const id = `b:${operationId}`;
       bottle = { id, charId, name: action.name.trim(), owner: actor, kind: action.kind, shape: action.shape, palette: action.palette, colors: [...PALETTES[action.palette].colors], capacity: action.capacity, createdAt: now, purpose: typeof action.purpose === "string" ? action.purpose.slice(0, 400) : "", summary: "", stars: [] };
       state.bottles.push(bottle);
-      result = { ...result, bottleId: id, title: bottle.name, shape: bottle.shape, palette: bottle.palette, detail: action.kind === "shared" ? "\u9080\u8BF7\u4E00\u8D77\u79EF\u6512\u4E00\u74F6\u661F\u661F\u3002" : "\u5F00\u59CB\u51C6\u5907\u4E00\u4EFD\u793C\u7269\u3002", public: action.kind === "shared" };
+      result = { ...result, bottleId: id, title: bottle.name, shape: bottle.shape, palette: bottle.palette, createdAt: bottle.createdAt, detail: action.kind === "shared" ? "\u9080\u8BF7\u4E00\u8D77\u79EF\u6512\u4E00\u74F6\u661F\u661F\u3002" : "\u5F00\u59CB\u51C6\u5907\u4E00\u4EFD\u793C\u7269\u3002", public: action.kind === "shared" };
       break;
     }
     case "write": {
@@ -13894,14 +13894,14 @@ function applyAction(source, charId, actor, action, operationId, now) {
       assert(b.kind === "gift" && b.owner === actor && !b.archivedAt && !b.giftedAt, "\u6CA1\u6709\u8D60\u9001\u6743\u9650\u6216\u5DF2\u7ECF\u9001\u51FA");
       b.giftedAt = now;
       result.public = true;
-      result.detail = `${actor === "char" ? "TA" : "User"}\u9001\u6765\u4E00\u74F6\u661F\u661F\uFF0C\u5171${b.stars.length}\u9897\u3002\u521B\u5EFA\u4E8E${new Date(b.createdAt).toLocaleDateString("zh-CN")}\u3002`;
+      result.detail = `${actor === "char" ? "TA" : "User"}\u9001\u6765\u4E00\u74F6\u661F\u661F\uFF0C\u5171${b.stars.length}\u9897\u3002`;
       break;
     case "archive":
       assert(b.kind === "shared" || b.owner === actor || !!b.giftedAt, "\u6CA1\u6709\u5C01\u5B58\u6743\u9650");
       assert(!b.archivedAt, "\u74F6\u5B50\u5DF2\u5C01\u5B58");
       b.archivedAt = now;
       result.public = b.kind === "shared" || !!b.giftedAt;
-      result.detail = `\u8FD9\u6BB5\u79EF\u6512\u5DF2\u5C01\u5B58\u3002\u5F00\u59CB\u4E8E${new Date(b.createdAt).toLocaleDateString("zh-CN")}\u3002`;
+      result.detail = "\u8FD9\u6BB5\u79EF\u6512\u5DF2\u5C01\u5B58\u3002";
       break;
     case "share":
     case "fulfill": {

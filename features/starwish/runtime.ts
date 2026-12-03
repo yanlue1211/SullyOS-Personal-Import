@@ -4,7 +4,7 @@ import {loadCharacterContextRange} from '../../utils/chatContextRange';
 import {buildChatRequestPayload,type BuildChatPayloadInput} from '../../utils/chatRequestPayload';
 import {resolveDialogueApi,dialogueMaxTokens} from '../../utils/characterApi';
 import {safeFetchJson,extractContent} from '../../utils/safeApi';
-import {consumeWishActions,wishContext} from './bridge';
+import {consumeWishActions} from './bridge';
 import {readState} from './storage';
 const locks=new Set<string>();
 export async function askCharacter(input:{charId:string;bottleId:string;kind:'write'|'open';count:number|'all';api:APIConfig;user:UserProfile;signal:AbortSignal;context?:Pick<BuildChatPayloadInput,'realtimeConfig'|'groups'>}){
@@ -12,8 +12,8 @@ export async function askCharacter(input:{charId:string;bottleId:string;kind:'wr
  try{
  const char=await DB.getCharacter(input.charId);if(!char)throw Error('角色不存在');const state=await readState(char.id);if(!state.enabled)throw Error('请先开启这个角色的星愿瓶联动');
  const bottle=state.bottles.find(b=>b.id===input.bottleId);if(!bottle||bottle.kind==='gift'&&bottle.owner==='user'&&!bottle.giftedAt)throw Error('不能让TA知道尚未送出的私密瓶');
- const api=resolveDialogueApi(input.api,char);if(!api.baseUrl||!api.model)throw Error('请先配置聊天API');const range=await loadCharacterContextRange(char);const wish=await wishContext(char.id);
- const payload=await buildChatRequestPayload({scene:'apps.starwish',...input.context,char,userProfile:input.user,groups:input.context?.groups||[],emojis:[],categories:[],historyMsgs:range.messages,contextLimit:range.messages.length,recallEntryPoint:'workroom',signal:input.signal,stripImages:true,appPrompt:{rules:wish.stable+'\n按User本次邀请操作，不要提前编造拆阅正文。仅自然台词及一条星愿瓶动作。',scene:wish.dynamic}});
+ const api=resolveDialogueApi(input.api,char);if(!api.baseUrl||!api.model)throw Error('请先配置聊天API');const range=await loadCharacterContextRange(char);
+ const payload=await buildChatRequestPayload({scene:'apps.starwish',...input.context,char,userProfile:input.user,groups:input.context?.groups||[],emojis:[],categories:[],historyMsgs:range.messages,contextLimit:range.messages.length,recallEntryPoint:'workroom',signal:input.signal,stripImages:true,appPrompt:{rules:'按User本次邀请操作，不要提前编造拆阅正文。仅自然台词及一条星愿瓶动作。'}});
  let messages=[...payload.fullMessages,{role:'user',content:`请${input.kind==='write'?'折星星':'拆星星'}：瓶子ID ${input.bottleId}。本次数量${input.count}。`}];
  const turn=crypto.randomUUID();let publicReply='';
  for(let round=0;round<2;round++){
