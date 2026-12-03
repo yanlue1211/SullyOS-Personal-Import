@@ -19,7 +19,7 @@ it('creation follows the chosen shelf, keeps preparation private and enables sha
  await until(()=>!!button('新建一只瓶子'));expect(host.querySelector('[role="switch"]')).toBeNull();expect(button('星星收藏册')).toBeUndefined();expect(button('时光珍藏')).toBeTruthy();
  await act(async()=>button('悄悄准备').click());await act(async()=>button('新建一只瓶子').click());
  expect(Array.from(host.querySelectorAll('select')).find(s=>s.value==='gift')).toBeTruthy();
- await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('把这份心意送给默认测试'));
+ await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('送给默认测试'));expect(host.querySelectorAll('.swish-fold-actions button')).toHaveLength(2);expect(host.querySelector('.swish-fold-actions')?.textContent).toContain('送出攒好的心意');expect(host.querySelector('.swish-fold-actions')?.textContent).not.toContain('翻开收藏册');expect(host.querySelector('.swish-detail-tools')?.textContent).toContain('翻开收藏册');expect(button('我的写入记录')).toBeUndefined();expect(button('请默认测试折星星')).toBeUndefined();
  let state=await readState(char.id);expect(state.enabled).toBe(false);expect(state.bottles[0].kind).toBe('gift');
  const {dynamicContext}=await import('../features/starwish/model');expect(dynamicContext(state)).toBe('');
  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!.click());await act(async()=>button('我们的瓶子').click());await act(async()=>button('新建一只瓶子').click());
