@@ -14014,8 +14014,9 @@ function dynamicContext(state, actor = "char") {
     lines.push(line);
     budget -= tokens;
   }
-  return lines.join("\n") + (lines.length < all.length ? `
-\u53E6\u6709${all.length - lines.length}\u74F6\uFF0C\u53EF\u7528list\u67E5\u770B\uFF08\u72B6\u6001\u6B63\u6587\u4E0D\u5728\u6B64\u6CE8\u5165\uFF09\u3002` : "");
+  const listed = lines.length - (kept || state.charCollectionName ? 1 : 0);
+  return lines.join("\n") + (listed < all.length ? `
+\u53E6\u6709${all.length - listed}\u74F6\uFF0C\u53EF\u7528list\u67E5\u770B\uFF08\u72B6\u6001\u6B63\u6587\u4E0D\u5728\u6B64\u6CE8\u5165\uFF09\u3002` : "");
 }
 
 // features/starwish/authority.ts
@@ -19373,7 +19374,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-03.3";
+var AMSG_BUNDLE_VERSION = "2026-12-03.4";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
