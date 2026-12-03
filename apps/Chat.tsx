@@ -1,3 +1,9 @@
+import TurnRevisionDialog from '../components/chat/TurnRevisionDialog';
+import { acceptRevision, loadRevisionTurn, type TurnPreview } from '../utils/chatTurnRevision';
+import { previewTurnRevision } from '../utils/chatTurnGeneration';
+import { acquireChatReply, isChatReplyActive } from '../utils/chatReplyLock';
+import { loadMusicPlaybackSnapshot } from '../context/MusicContext';
+import { recordRecallReceipt } from '../utils/memoryPalace/recallReceipts';
 import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
@@ -248,6 +254,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [collaborationOpen, setCollaborationOpen] = useState(false);
     const [collaborationPreviewAssetId, setCollaborationPreviewAssetId] = useState<string | null>(null);
     const [memoryRepairOpen, setMemoryRepairOpen] = useState(false);
+    const [revisionRows, setRevisionRows] = useState<Message[] | null>(null);
+    useEffect(() => setRevisionRows(null), [activeCharacterId]);
     const [favoritesOpen, setFavoritesOpen] = useState(false);
     
     // Emoji State
@@ -1944,33 +1952,33 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [pendingText, messages, activeCharacterId, isTyping, instantChatPending]);
 
     const handleReroll = async () => {
-        if (isTyping || messages.length === 0 || pendingTextRef.current.some(item => item.message.charId === char?.id)) return;
+        if (!char || isTyping || instantChatPending || isSummarizing || pendingTextRef.current.some(item => item.message.charId === char.id)) return;
         autoReply.cancel();
-
-        const lastMsg = messages[messages.length - 1];
-        if (lastMsg.role !== 'assistant') return;
-
-        const toDeleteIds: number[] = [];
-        let index = messages.length - 1;
-        while (index >= 0 && messages[index].role === 'assistant') {
-            toDeleteIds.push(messages[index].id);
-            index--;
-        }
-
-        if (toDeleteIds.length === 0) return;
-
-        await DB.deleteMessages(toDeleteIds);
-        discardVoiceForMessages(toDeleteIds);
-        // 重 roll 也删了消息：正常路径下这轮生成结束会再打脏一次，这里先打是兜住
-        // 「触发失败没走到生成收尾」的路径，云端 fire_pack 不能停在删除前。
-        markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
-        const newHistory = messages.slice(0, index + 1);
-        setMessages(newHistory);
-        addToast('回溯对话中...', 'info');
-        trackEvent('重新生成回复');
-
-        // 重 roll：不注入上一轮残留的情绪 buff 与意识流（innerState），两边独立重新生成。
-        triggerAI(newHistory, undefined, { skipEmotionInjection: true });
+        const owner = char.id;
+        try {
+            const rows = await loadRevisionTurn(owner);
+            if (activeCharIdRef.current === owner) { setRevisionRows(rows); setShowPanel('none'); }
+        } catch (error) { addToast(error instanceof Error ? error.message : '无法打开本轮回复', 'error'); }
+    };
+    const applyCalibration = async (preview: TurnPreview) => {
+        if (!char || activeCharIdRef.current !== char.id || isChatReplyActive(char.id) || instantChatPending || isSummarizing
+            || pendingTextRef.current.some(item => item.message.charId === char.id)) throw new Error('当前对话正在变化，请稍后重试。');
+        const release = acquireChatReply(char.id);
+        if (!release) throw new Error('角色正在回复，请稍后重试。');
+        try {
+            const changed = await acceptRevision(preview);
+            if (preview.recalledIds?.length) recordRecallReceipt(char.id, preview.recalledIds);
+            markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+            if (activeCharIdRef.current === char.id) {
+                setAllHistoryMessages([]);
+                if (playingMsgId != null && changed.includes(playingMsgId)) {
+                    stopStreamingVoice(); if (chatAudioRef.current) stopVoiceAudio(chatAudioRef.current);
+                }
+                for (const id of changed) { voiceStreamAborts.current.get(id)?.abort(); voiceFailedRef.current.delete(id); }
+                setReplyTarget(previous => previous && changed.includes(previous.id) ? null : previous);
+                discardVoiceForMessages(changed); await reloadMessages(visibleCountRef.current);
+            }
+        } finally { release(); }
     };
 
     const handleImageSelect = async (file: File, original = false) => {
@@ -5108,6 +5116,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     setModalType('none');
                 }}
             />}
+            {revisionRows && char && <TurnRevisionDialog key={char.id} roundRows={revisionRows}
+                canRevise={canReroll && !instantChatPending && !isSummarizing}
+                onPreview={(mode, guidance, signal, targetIds) => previewTurnRevision({
+                    char, apiConfig, scene: 'chat.private', userProfile, groups, emojis: aiVisibleEmojis, categories: visibleCategories,
+                    realtimeConfig, musicSnapshot: loadMusicPlaybackSnapshot() ?? undefined, homePhoneContext: homePhone?.getContext?.(),
+                    translationConfig: { enabled: translationEnabled, sourceLang: translateSourceLang, targetLang: translateTargetLang },
+                    htmlMode: { enabled: !!char.htmlModeEnabled, customPrompt: char.htmlModeCustomPrompt },
+                    thinkingChain: resolveThinkingChainSettings(char, userProfile), visionApiConfig: apiConfig.visionApi,
+                }, mode, guidance, signal, targetIds)} onAccept={applyCalibration} onClose={() => setRevisionRows(null)} />}
             {memoryRepairOpen && char && (
                 <MemoryRepairPortal
                     inline={!!homePhone}

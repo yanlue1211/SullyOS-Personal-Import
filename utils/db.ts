@@ -1,3 +1,4 @@
+import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { stripLeakedAttrs } from './vrWorld/prompts';
 import { announceLibraryDeletionEffects, applyLibraryCardDeletionsInTx, stripDanglingAnnotationTargets, syncAnnotationToLibraryCard, VR_ANNOTATIONS_UPDATED } from './vrWorld/libraryAnnotations';
 import { isPrivateDialogue } from './chatReadState';
@@ -805,7 +806,11 @@ export const DB = {
     if (remaining.size === 0) return found;
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const transaction = db.transaction([STORE_MESSAGES, STORE_ASSETS], 'readonly');
+      for (const id of remaining) {
+        const receipt = transaction.objectStore(STORE_ASSETS).get(calibratedDeliveryKey(charId, id));
+        receipt.onsuccess = () => { if (receipt.result?.data === true) { remaining.delete(id); found.add(id); } };
+      }
       const request = transaction.objectStore(STORE_MESSAGES).index('charId')
         .openCursor(IDBKeyRange.only(charId), 'prev');
       request.onsuccess = () => {

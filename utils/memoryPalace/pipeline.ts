@@ -1119,6 +1119,7 @@ export async function retrieveMemories(
         let injectedIds: string[] | undefined;
         const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, {
             omitDates: recallOptions?.omitDates,
+            readOnly: recallOptions?.readOnly,
             onInjectedIds: ids => { injectedIds = ids; },
         }));
 
@@ -1688,6 +1689,13 @@ export async function getMemoryPalaceOneShotPendingCount(
 
 /** 并发锁：防止多次 AI 回复同时触发 processNewMessages 产生竞态 */
 const processingLocks = new Set<string>();
+/** A revision and archive cannot consume different versions of the same reply. */
+export function lockMemoryForTurnRevision(charId: string): (() => void) | null {
+    if (processingLocks.has(charId)) return null;
+    processingLocks.add(charId);
+    return () => { processingLocks.delete(charId); };
+}
+
 
 /**
  * 缓冲区机制处理聊天消息：
