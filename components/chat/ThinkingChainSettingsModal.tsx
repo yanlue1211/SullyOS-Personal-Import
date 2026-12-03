@@ -16,10 +16,11 @@ interface Props {
     isOpen: boolean;
     onClose: () => void;
     value: ThinkingChainSettingsValue;
+    translationSettings?: React.ReactNode;
     onChange: (next: Partial<ThinkingChainSettingsValue>) => void;
 }
 
-const ThinkingChainSettingsModal: React.FC<Props> = ({ isOpen, onClose, value, onChange }) => {
+const ThinkingChainSettingsModal: React.FC<Props> = ({ isOpen, onClose, value, onChange, translationSettings }) => {
     const [draftPrompt, setDraftPrompt] = useState(value.customPrompt || '');
     useEffect(() => { if (isOpen) setDraftPrompt(value.customPrompt || ''); }, [isOpen, value.customPrompt, value.scope]);
     if (!isOpen) return null;
@@ -52,6 +53,7 @@ const ThinkingChainSettingsModal: React.FC<Props> = ({ isOpen, onClose, value, o
                 </div>
 
                 <div className="p-5 space-y-6">
+                    {translationSettings}
                     {/* 0. 这是什么 / 看不见怎么办 */}
                     <section className="rounded-2xl bg-amber-50/70 border border-amber-200/70 px-3.5 py-3 text-[11px] leading-[1.7] text-slate-600">
                         <div className="font-bold text-amber-700 mb-1 text-[11.5px]">⚠ 先看这里：「心象」到底是什么</div>

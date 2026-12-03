@@ -1,3 +1,4 @@
+import { advanceProcessedWaterline } from './highWaterMark';
 import { getCorrectionRequests } from './characterCorrection';
 import { isChatConversationEntry } from './trace';
 
@@ -1622,8 +1623,6 @@ export function getMemoryPalaceHighWaterMark(charId: string): number {
 
 // ─── 缓冲区配置 ─────────────────────────────────────
 
-/** 处理比例：取缓冲区前 85%，保留尾部 15% 作为下次总结的上下文 */
-const PROCESS_RATIO = 0.85;
 
 /**
  * 水位节奏的唯一读取入口。配置跟随 CharacterProfile 存在 IndexedDB；调用方无需
@@ -1702,8 +1701,8 @@ export function lockMemoryForTurnRevision(charId: string): (() => void) | null {
  *
  * 1. 热区 = 角色档位指定的最近 N 条消息（留在聊天上下文，不处理）
  * 2. 缓冲区 = 高水位标记之后、热区之前的消息
- * 3. 缓冲区 >= 阈值时：取前 85% → LLM 提取记忆 → Embedding → 更新高水位
- * 4. 保留尾部 15%，避免下次总结时事件没有起因
+ * 3. 缓冲区 >= 阈值时：整批 → LLM 提取记忆 → Embedding → 更新高水位
+ * 4. 下次从已处理的最后一条消息之后继续
  *
  * 相比旧方案（每轮 TopicLoom + 封盒），LLM 调用频率大幅降低：
  * 只在缓冲区满时触发，且只需 1 次 LLM 提取 + Embedding。
@@ -2085,7 +2084,7 @@ export interface ProcessNewMessagesOptions {
     manualMaintenanceStep?: boolean;
     /** 一键存入后仍保留为聊天原文的最近消息数；只在 drainBuffer=true 时生效。 */
     retainRecentMessages?: number;
-    /** 处理水位线到目标边界之间的全部内容，不套用日常档位热区与 85% 尾部保留。 */
+    /** 处理水位线到目标边界之间的全部内容，不套用日常档位热区。 */
     drainBuffer?: boolean;
     /** 任一 LLM 提取批次失败时整轮不写向量、不推进水位线。 */
     requireAllBatches?: boolean;
@@ -2162,7 +2161,7 @@ export async function processNewMessages(
 
             // 边界内只有纯媒体/系统壳时没有内容需要送 LLM，但这些原文本身也无需继续注入。
             if (buffer.length === 0) {
-                await setReliableMemoryPalaceHighWaterMark(charId, targetHighWaterMark);
+                await advanceProcessedWaterline(charId, targetHighWaterMark);
                 onProgress?.('聊天原文边界已同步');
                 return {
                     stored: 0,
@@ -2191,12 +2190,9 @@ export async function processNewMessages(
             return makeSkipResult('threshold');
         }
 
-        // 日常路径保留尾部 15% 衔接；一键存入严格处理到选定边界。
-        const processCount = drainBuffer
-            ? buffer.length
-            : Math.ceil(buffer.length * PROCESS_RATIO);
-        const toProcess = buffer.slice(0, processCount);
-        const keptTail = buffer.length - processCount;
+        // 作者正式#953：保留热区与阈值，达到阈值后处理全部待整理缓冲区。
+        const toProcess = buffer;
+        const keptTail = 0;
 
         if (toProcess.length === 0) return makeSkipResult('threshold');
 
@@ -2228,7 +2224,7 @@ export async function processNewMessages(
             const allBatchesSucceeded = core.batches.length > 0 && core.batches.every(batch => batch.ok);
             if (drainBuffer && options.requireAllBatches && allBatchesSucceeded) {
                 // LLM 成功读完但判断没有值得长期保存的记忆，仍可视为完成了本次记忆处理。
-                await setReliableMemoryPalaceHighWaterMark(charId, targetHighWaterMark);
+                await advanceProcessedWaterline(charId, targetHighWaterMark);
                 onProgress?.('记忆整理完成，本段没有新增长期记忆');
                 return {
                     stored: 0,
@@ -2255,7 +2251,7 @@ export async function processNewMessages(
         const storedNodes = (await Promise.all(core.memories.map(memory => MemoryNodeDB.getById(memory.id))))
             .filter((node): node is import('./types').MemoryNode => !!node);
         const autoArchive = buildAutoArchiveFragments(storedNodes, newHighWaterMark, true);
-        await setReliableMemoryPalaceHighWaterMark(charId, newHighWaterMark);
+        await advanceProcessedWaterline(charId, newHighWaterMark);
         console.log(`✅ [Pipeline] 缓冲区处理完成：${core.stored} 条记忆, hwm ${lastProcessedId} → ${newHighWaterMark}`);
         onProgress?.(`记忆整理完成！新增 ${core.stored} 条记忆`);
 

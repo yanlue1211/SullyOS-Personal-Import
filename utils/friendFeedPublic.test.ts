@@ -215,7 +215,7 @@ it('refreshes one post with one related character context, writes its comment ca
     response({kind:'comment',postId:id,comment:'下次试试傍晚的光线。'});
     await refreshFriendFeed(user,api,undefined,undefined,()=>0,id);
     expect(safeFetchJson).toHaveBeenCalledTimes(1);expect(syncWeibo).not.toHaveBeenCalled();
-    const sent=JSON.stringify(vi.mocked(safeFetchJson).mock.calls[0]);expect(sent).toContain('仅阿白的上下文');expect(sent).not.toContain('仅阿绿的秘密');
+    const sent=JSON.stringify(vi.mocked(safeFetchJson).mock.calls[0]);expect(sent).not.toContain('仅阿白的上下文');expect(sent).toContain('只有阿白的设定');expect(sent).not.toContain('仅阿绿的秘密');
     expect((await readFriendFeed()).posts[0].comments[0]).toMatchObject({authorId:a.id,text:'下次试试傍晚的光线。'});
     expect((await DB.getMessagesByCharId(a.id,true)).at(-1)?.content).toContain('下次试试');
     expect((await DB.getMessagesByCharId(b.id,true)).at(-1)?.content).toContain('下次试试');

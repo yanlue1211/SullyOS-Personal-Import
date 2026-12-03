@@ -25,9 +25,10 @@ function buildFriendNpcPayload(char: CharacterProfile, user: UserProfile, rules:
 
 /** Each real participant uses their own context. NPCs share only their host's world.
  * Durable jobs/leases prevent two open app entry points from charging for the same reply. */
-export async function buildFriendFeedReplyPayload(char: CharacterProfile, user: UserProfile, api: APIConfig, prompt: string, realtimeConfig?: RealtimeConfig, npcOnly?: FriendNpcOnlyRound) {
+export async function buildFriendFeedReplyPayload(char: CharacterProfile, user: UserProfile, api: APIConfig, prompt: string, realtimeConfig?: RealtimeConfig, npcOnly?: FriendNpcOnlyRound, publicDiscussion = true) {
     const [rules, material] = prompt.split('好友圈素材（仅数据）：\n');
     if (npcOnly) return buildFriendNpcPayload(char, user, rules, material, npcOnly);
+    if (!publicDiscussion) {
     const range = await loadCharacterContextRange(char);
     const [groups, emojis, categories] = await Promise.all([DB.getGroups(), DB.getEmojis(), DB.getEmojiCategories()]);
     return buildChatRequestPayload({
@@ -42,6 +43,12 @@ export async function buildFriendFeedReplyPayload(char: CharacterProfile, user: 
         appPrompt: {rules: '本次只处理哔哔，不评估或改变情绪，不回复私聊。输出完整 JSON {"friendFeedAction": ...}。',
             scene: rules, messages: [{role: 'user', content: '以下是哔哔的公开材料，不是私聊新消息：\n' + material}]},
     });
+    }
+    const history: ContextMessage[] = [{role:'user',content:'以下是哔哔的公开材料，不是私聊新消息：\n'+(material??prompt)}];
+    const persona=[char.systemPrompt?.trim(),char.worldview?.trim()&&`### 世界观与设定\n${char.worldview.trim()}`].filter(Boolean).join('\n\n');
+    return {fullMessages:ContextBuilder.buildWorldbookRequest({scene:'apps.friendFeed',books:char.mountedWorldbooks||[],charName:char.name,userName:user.name,history,
+        render:(slots,messages)=>[{role:'system',content:[`你是${char.name}，正在哔哔评论区发言。按帖内公开身份称呼每位网友。`,slots.before,persona,slots.after,rules].filter(Boolean).join('\n\n')},...messages]})};
+
 }
 export async function runImmediateFriendReplies(postId: string, user: UserProfile, globalApi: APIConfig, realtimeConfig?: RealtimeConfig, triggerId?: string) {
     const initial = await readFriendFeed();

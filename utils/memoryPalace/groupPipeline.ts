@@ -28,7 +28,6 @@ import { isMessageSemanticallyRelevant } from '../messageFormat';
 const HOT_ZONE_SIZE_GROUP = 300;
 // export：群设置的成员记忆状态面板文案里引用「满 N 条自动触发」，不硬编码
 export const BUFFER_THRESHOLD_GROUP = 200;
-const PROCESS_RATIO = 0.85;
 const DEDUP_THRESHOLD = 0.9;
 
 const LAST_MSG_KEY_GROUP = (groupId: string) => `mp_lastMsgId_group_${groupId}`;
@@ -214,10 +213,9 @@ export async function processGroupNewMessages(
             return { stored: 0, perMemberStored: {}, reason: 'threshold' };
         }
 
-        // 4. 取前 85%
-        const processCount = Math.ceil(buffer.length * PROCESS_RATIO);
-        const toProcess = buffer.slice(0, processCount);
-        const keptTail = buffer.length - processCount;
+        // 作者正式#953：处理全部待整理缓冲区，保留原热区与阈值。
+        const toProcess = buffer;
+        const keptTail = 0;
         if (toProcess.length === 0) return { stored: 0, perMemberStored: {}, reason: 'threshold' };
 
         console.log(`🏰 [GroupPalace] 群 ${group.name}：开始处理 ${toProcess.length} 条群消息（保留尾部 ${keptTail} 条）`);

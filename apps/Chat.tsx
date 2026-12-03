@@ -1,3 +1,5 @@
+import ThinkingTranslationSettings from '../components/chat/ThinkingTranslationSettings';
+import { translateThinkingMessage } from '../utils/thinkingTranslation';
 import TurnRevisionDialog from '../components/chat/TurnRevisionDialog';
 import { acceptRevision, loadRevisionTurn, type TurnPreview } from '../utils/chatTurnRevision';
 import { previewTurnRevision } from '../utils/chatTurnGeneration';
@@ -200,7 +202,7 @@ function prepareRecording(blob: Blob) { let pending = preparedRecordings.get(blo
 
 const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const playChatNotificationSound = useChatNotificationSound();
-    const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
+    const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, updateApiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
     const [profileCharacterId, setProfileCharacterId] = useState<string | null>(null);
     const [decorationTrial, setDecorationTrial] = useState<ChatDecorationTrial | null>(null);
     const wardrobeCharacter = characters.find(c => c.id === osActiveCharacterId) || characters[0];
@@ -3867,8 +3869,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 稳定的思维链配置对象：只在角色/样式变化时重建，避免每次渲染新建对象击穿 MessageItem.memo。
     const thinkingChainOptions = useMemo(() => ({
         ...resolvePsycheAppearance(osTheme, char),
+        onTranslate: (message: Message) => translateThinkingMessage(message, apiConfig.thinkingTranslationApi, char?.name, apiConfig),
         onOpenSettings: () => setShowThinkingChainModal(true),
-    }), [char?.thinkingChainStyle, char?.thinkingChainCustomColors, osTheme.chatPsyche]);
+    }), [char?.thinkingChainStyle, char?.thinkingChainCustomColors, osTheme.chatPsyche, char?.id, char?.name, apiConfig]);
 
     // 工具痕迹那行灰字要贴着气泡走，所以把气泡自带的组间距（MessageItem 里那组
     // mb-3 / mb-6 / mb-8）抵掉大半。组内的气泡本来就挨着，不用抵。
@@ -5048,6 +5051,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             {/* 思考链设置 Modal — 入口：聊天加号面板「展示思考」按钮长按 / 思考链卡片右上齿轮 */}
             {char && (
                 <ThinkingChainSettingsModal
+                    translationSettings={<ThinkingTranslationSettings value={apiConfig.thinkingTranslationApi} dialogueApi={apiConfig} presets={apiPresets} onChange={value => updateApiConfig({thinkingTranslationApi:value})}/>}
                     isOpen={showThinkingChainModal}
                     onClose={() => setShowThinkingChainModal(false)}
                     value={{
@@ -5116,7 +5120,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     setModalType('none');
                 }}
             />}
-            {revisionRows && char && <TurnRevisionDialog key={char.id} roundRows={revisionRows}
+            {revisionRows && char && <TurnRevisionDialog key={char.id} charId={char.id} charName={char.name} roundRows={revisionRows}
                 canRevise={canReroll && !instantChatPending && !isSummarizing}
                 onPreview={(mode, guidance, signal, targetIds) => previewTurnRevision({
                     char, apiConfig, scene: 'chat.private', userProfile, groups, emojis: aiVisibleEmojis, categories: visibleCategories,

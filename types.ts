@@ -358,6 +358,7 @@ export interface AudioApiConfig {
 }
 
 export interface APIConfig {
+  thinkingTranslationApi?: DialogueApiConfig;
   apiType?: 'openai' | 'anthropic' | 'gemini';
   /** Per-channel Anthropic cache policy; old configurations use the optimized default. */
   anthropicCacheMode?: 'optimized' | 'full-write';
