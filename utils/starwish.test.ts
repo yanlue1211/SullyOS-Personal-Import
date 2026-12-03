@@ -10,6 +10,8 @@ import {cloudProjection,cloudWishGuide,runCloudWish,WISH_SNAPSHOT,WISH_JOURNAL} 
 import {DB,openDB} from './db';
 import {perform,readState,stateKey,commitAuthorityState} from '../features/starwish/storage';
 import {wishMessageText} from '../features/starwish/message';
+import {normalizeMessageContent} from './messageFormat';
+import {ChatPrompts} from './chatPrompts';
 import {consumeWishActions,wishContext,resolveWishTurn} from '../features/starwish/bridge';
 import {isActivityTextAsset,exportActivityTextAsset} from './activityBackup';
 import {classifyLLMOutput} from '../worker/amsg/src/classifier';
@@ -127,3 +129,34 @@ it('album metadata does not consume an omitted-bottle count',()=>{
   expect(ms[1].content).toContain('真实原文');
   expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.metadata?.starwishLeadIn)).toHaveLength(1);
  });
+
+describe('starwish character-facing opened paper history',()=>{
+ it.each(['shared','gift'] as const)('projects real %s read receipts into chat and memory without rewriting old cards',async(kind)=>{
+  const id='read-perspective-'+kind;await DB.saveCharacter({id,name:'C'} as any);
+  await perform(id,'user',{action:'settings',enabled:true});
+  const made=await perform(id,'user',{action:'create',name:'给狐狸的星星',kind,shape:'star',palette:'grape',capacity:24});
+  const bottleId=made.bottleId!;
+  await perform(id,'user',{action:'write',bottleId,texts:['这是第一颗，你会第几颗看到它呢？','TA和User都是原文','未拆秘密']});
+  if(kind==='gift')await perform(id,'user',{action:'gift',bottleId});
+  const state=await readState(id);
+  await perform(id,'char',{action:'open',bottleId,starIds:state.bottles[0].stars.slice(0,2).map(s=>s.id)});
+  const messages=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id);
+  const card=messages.find(m=>m.metadata?.wishEvent?.action==='open')!;
+  const original=structuredClone(card);
+  const projected=wishMessageText(card);
+  expect(projected).toContain('你拆开并读完了User写下的2颗纸星星');
+  expect(projected).toContain('这是第一颗，你会第几颗看到它呢？');
+  expect(projected).toContain('TA和User都是原文');
+  expect(projected).not.toContain('未拆秘密');
+  expect(projected).toContain('瓶内共3颗，已拆2颗，未拆1颗');
+  expect(projected).toContain('写于');
+  expect(normalizeMessageContent(card,'C','用户')).toBe(projected);
+  const history=ChatPrompts.buildMessageHistory(messages,100,{id,name:'C',contextLimit:100} as any,{name:'用户'} as any,[]).apiMessages;
+  expect(history.filter(m=>typeof m.content==='string'&&m.content.includes('你拆开并读完了User写下的2颗纸星星'))).toHaveLength(1);
+  expect(JSON.stringify(history)).not.toContain('未拆秘密');
+  expect(card).toEqual(original);
+  expect((await DB.getRawStoreData('messages')).find(m=>m.id===card.id)).toEqual(original);
+  const ambiguous={...card,metadata:{...card.metadata,wishEvent:{...card.metadata.wishEvent,actor:undefined}}};
+  expect(wishMessageText(ambiguous)).toBe(card.content);
+ });
+});
