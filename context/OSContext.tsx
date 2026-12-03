@@ -4200,6 +4200,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       else await DB.deleteAsset(`icon_${appId}`);
   };
   const addToast = (message: string, type: Toast['type'] = 'info') => { const id = Date.now().toString(); setToasts(prev => [...prev, { id, message, type }]); setTimeout(() => { setToasts(prev => prev.filter(t => t.id !== id)); }, 3000); };
+  useEffect(() => {
+      let warned=false;
+      const receive=()=>{if(!warned){warned=true;addToast('角色安全副本暂时未能保存，请检查本机存储；正常聊天仍可继续。','info');}};
+      window.addEventListener('character-safety-warning',receive);
+      return ()=>window.removeEventListener('character-safety-warning',receive);
+  },[]);
+
   const showError = (title: string, details: string, endpoint?: { baseUrl: string; model: string }) => {
       const status = Number(details.match(/(?:API Error|HTTP)\s+(\d{3})/i)?.[1]) || 0;
       const route = endpoint && requestErrorAdvice(errorRoutes.current, endpoint.baseUrl, '', status, details, endpoint.model);

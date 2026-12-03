@@ -1,3 +1,4 @@
+import DatabaseRescueActions from './DatabaseRescueActions';
 import React, { useEffect, useState } from 'react';
 import { openDB } from '../utils/db';
 import { checkDatabaseReadable, databaseFailure, subscribeDatabaseFailure, type DatabaseFailure } from '../utils/databaseHealth';
@@ -40,6 +41,7 @@ export default function DatabaseGuard({ children, readiness }: { children: React
         <button type="button" onClick={() => location.reload()}>重新读取</button>
         <a href={`${import.meta.env.BASE_URL}recover.html`}>检查网页更新</a>
       </div>
+      <DatabaseRescueActions />
       <DatabaseDiagnosticDetails failure={failure} initiallyOpen />
     </section>
   </main>;

@@ -1,3 +1,4 @@
+import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { stripLeakedAttrs } from './vrWorld/prompts';
 import { announceLibraryDeletionEffects, applyLibraryCardDeletionsInTx, stripDanglingAnnotationTargets, syncAnnotationToLibraryCard, VR_ANNOTATIONS_UPDATED } from './vrWorld/libraryAnnotations';
@@ -638,15 +639,17 @@ export const DB = {
       const transaction = db.transaction(STORE_CHARACTERS, 'readonly');
       const store = transaction.objectStore(STORE_CHARACTERS);
       const request = store.getAll();
-      request.onsuccess = () => resolve(request.result || []);
-      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {const rows=request.result||[];void seedMissingCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,rows);resolve(rows);};
+      request.onerror = () => {if(isUnreadableRecordError(request.error))reportDatabaseFailure(request.error);reject(request.error);};
     });
   },
 
   saveCharacter: async (character: CharacterProfile): Promise<void> => {
     const db = await openDB();
     const library = await DB.getAllWorldbooks();
-    return persistCharacterWithHomeMessages(db, reconcileWorldbookMounts(character, library), clearStaleMemoryMirror);
+    const reconciled=reconcileWorldbookMounts(character,library);
+    await persistCharacterWithHomeMessages(db,reconciled,clearStaleMemoryMirror);
+    scheduleCharacterSafetySnapshot(PERSONAL_SAFETY_SCOPE,reconciled);
   },
 
   saveCharacterLifeStatus: async (charId: string, status: CharacterLifeStatus, fromCloud = false): Promise<void> => {
@@ -714,6 +717,7 @@ export const DB = {
       request.onsuccess = () => { const cursor = request.result; if (cursor) { cursor.delete(); cursor.continue(); } };
     }
     await done;
+    await deleteCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,id);
   },
 
   // ---- 角色分组（神经链接"文件夹"，与群聊 groups 无关）----
