@@ -4,6 +4,7 @@ import Home3DEntry from './Home3DEntry';
 import HomeFigureStudio from '../../components/character/HomeFigureStudio';
 import {isHomeDefinition} from './homeDefinition';
 import {isScheduleFeatureOn, generateDailyScheduleForChar} from '../../utils/scheduleGenerator';
+import {CloudGenerationPending} from '../../utils/cloudGen/types';
 import {getDailyScheduleForChar} from '../../utils/dailySchedule';
 import {hasHomeSchedulePositions} from '../../utils/homeSchedule';
 import {createStarterHome} from './starterHome.js';
@@ -13,7 +14,7 @@ import TokenImg from '../../components/os/TokenImg';
 import {UserCircle,CheckCircle} from '@phosphor-icons/react';
 
 export default function Home3DSetupEntry(props: React.ComponentProps<typeof Home3DEntry>) {
-    const {userProfile, apiConfig, groups, realtimeConfig} = useOS();
+    const {userProfile, apiConfig, groups, realtimeConfig, addToast} = useOS();
     const char = props.character;
     const homely = props.presentation === 'homely';
     const [figureOwner, setFigureOwner] = useState<'user' | 'char' | 'choose' | null>(null);
@@ -45,6 +46,16 @@ export default function Home3DSetupEntry(props: React.ComponentProps<typeof Home
             .catch(() => {if (!cancelled) {setError('日程读取失败，请重试。'); setNeedsSchedule(null);}});
         return () => {cancelled = true;};
     }, [char?.id, char?.scheduleFeatureEnabled, char?.scheduleStyle, defined, roomKey, retry]);
+    useEffect(() => {
+        const landed = (event: Event) => {
+            const detail = (event as CustomEvent).detail;
+            if (!char || detail?.charId !== char.id) return;
+            setNeedsSchedule(!hasHomeSchedulePositions(detail.schedule, char));
+            setError('');
+        };
+        window.addEventListener('cloud-schedule-landed', landed);
+        return () => window.removeEventListener('cloud-schedule-landed', landed);
+    }, [char]);
     const regenerate = async () => {
         if (!char || busy) return;
         if (!apiConfig.apiKey || !apiConfig.baseUrl || !apiConfig.model) {setError('请先在设置中配置聊天 API，再补全日程。'); return;}
@@ -54,7 +65,10 @@ export default function Home3DSetupEntry(props: React.ComponentProps<typeof Home
             if (!result) throw Error('生成未完成或部分日程缺少房间，原日程已保留。请重试。');
             markAmsgStateDirty({char, userProfile, groups, realtimeConfig});
             if (alive.current) setNeedsSchedule(false);
-        } catch (e) {if (alive.current) setError(e instanceof Error ? e.message : String(e));}
+        } catch (e) {
+            if (e instanceof CloudGenerationPending) {addToast(e.message, 'info'); return;}
+            if (alive.current) setError(e instanceof Error ? e.message : String(e));
+        }
         finally {if (alive.current) setBusy(false);}
     };
     if (!char) return <Home3DEntry {...props} />;

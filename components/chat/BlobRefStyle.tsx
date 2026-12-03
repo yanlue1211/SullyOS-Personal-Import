@@ -1,8 +1,10 @@
+import {resolveAcidOrbitCss} from '../../utils/acidOrbitCompatibility';
 import React, {useEffect, useRef} from 'react';
 import {applyCssImageUrls, resolveCssImageUrls} from '../../utils/cssImageAssets';
 
 /** Keep saved CSS and font rules stable while local images finish loading. */
 export default function BlobRefStyle({css}: {css: string}) {
+    css=resolveAcidOrbitCss(css);
     const styleRef = useRef<HTMLStyleElement>(null);
     useEffect(() => {
         if (!css.includes('blobref:')) return;

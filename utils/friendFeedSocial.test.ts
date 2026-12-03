@@ -165,7 +165,7 @@ it('immediate replies use per-character history, worldbooks and dialogue credent
     await Promise.all([runImmediateFriendReplies(id, user, api), runImmediateFriendReplies(id, user, api)]);
     expect(calls).toHaveLength(1);
     const white = calls.find(c => c.model === 'dialogue-a');
-    expect(JSON.stringify(white)).toContain('白的独有历史');
+    expect(JSON.stringify(white)).not.toContain('白的独有历史');expect(JSON.stringify(white)).toContain('白的私人设定');
     expect(JSON.stringify(white)).not.toContain('绿的独有历史');
     expect(JSON.stringify(white).split('NPC阿禾是面包师')).toHaveLength(2);
     await saveFriendFeedSettings({...defaultFriendFeedSettings(),replyMode:'immediate',characterWeights:{a:0,b:10}});
@@ -173,7 +173,7 @@ it('immediate replies use per-character history, worldbooks and dialogue credent
     await runImmediateFriendReplies(id,user,api);
     expect(calls).toHaveLength(2);
     const green=calls.find(c=>c.model==='test');
-    expect(JSON.stringify(green)).toContain('绿的独有历史');
+    expect(JSON.stringify(green)).not.toContain('绿的独有历史');
     expect(JSON.stringify(green)).not.toContain('白的独有历史');
     expect((await readFriendFeed()).posts[0].comments).toHaveLength(4);
     expect((await readFriendFeed()).replyJobs!.every(j => j.done)).toBe(true);
@@ -218,7 +218,7 @@ it('lets the original NPC reply to the user without giving any real character a 
     expect(await DB.getMessagesByCharId(b.id, true)).toHaveLength(0);
 });
 
-it('immediate public replies share ChatApp recall, live context, personal history and single worldbook loading', async () => {
+it('public discussion keeps persona and worldbooks while excluding private recall and live context', async () => {
     const current = {...a, memoryPalaceEnabled: true, mountedWorldbooks: [
         {id: 'constant', title: '生活', content: '常驻世界书标记', constant: true, position: 1},
         {id: 'npc', title: '面包师', content: '关键词世界书标记', constant: false, key: ['咖啡'], position: 4, depth: 1},
@@ -239,13 +239,10 @@ it('immediate public replies share ChatApp recall, live context, personal histor
     const task = (await prepareFriendFeedEmotionTask(a.id, () => 0))!;
     const prompt = task.prompt.split('好友圈素材（仅数据）：\n')[0] + '好友圈素材（仅数据）：\n' + JSON.stringify({text: '咖啡'});
     const feed = await buildFriendFeedReplyPayload(current, user, api, prompt, realtime);
-    expect(recall.mock.calls[1][1]).toEqual(recall.mock.calls[0][1]);
-    expect(recall.mock.calls[1][2]).toContain('咖啡');
+    expect(recall).toHaveBeenCalledTimes(1); // only the independent private-chat baseline recalls memory
     const text = JSON.stringify(feed.fullMessages);
-    for (const marker of ['白的私人设定', '个人历史标记', '常驻世界书标记', '统一召回标记', '房间门牌标记', '实时世界标记']) {
-        expect(text, marker).toContain(marker);
-        expect(JSON.stringify(chat.fullMessages), marker).toContain(marker);
-    }
+    for (const marker of ['白的私人设定','常驻世界书标记']) {expect(text,marker).toContain(marker);expect(JSON.stringify(chat.fullMessages),marker).toContain(marker);}
+    for (const marker of ['个人历史标记','统一召回标记','房间门牌标记','实时世界标记']) {expect(text,marker).not.toContain(marker);expect(JSON.stringify(chat.fullMessages),marker).toContain(marker);}
     expect(text.split('关键词世界书标记')).toHaveLength(2);
     expect(text).not.toContain('其他角色秘密');
     expect(text).toContain('不是私聊新消息');

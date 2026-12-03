@@ -1,3 +1,4 @@
+import AmsgCloudGenSettings, {mergeCloudGenSwitch} from './AmsgCloudGenSettings';
 import { ApiSecretInput, ApiInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
 import Modal from '../os/Modal';
@@ -1104,6 +1105,14 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
     addToast(next ? '已开启即时对话，之后的聊天在你的 Worker 上生成。' : '已关闭即时对话，聊天回到本地生成。', 'success');
   };
 
+  const handleCloudGenSwitch = async (purpose: import('../../utils/cloudGen/types').CloudGenPurpose, patch: Partial<import('../../utils/cloudGen/settings').CloudGenFeatureSwitches>) => {
+    try {
+      const latest=await ActiveMsgClient.getGlobalConfig();
+      const cloudGen=mergeCloudGenSwitch(latest.cloudGen,purpose,patch);
+      await ActiveMsgStore.saveGlobalConfig({cloudGen});
+      patchConfig({cloudGen});
+    }catch(error){addToast(error instanceof Error?error.message:'云端生成设置保存失败','error');}
+  };
   const handleGenerateServerToken = () => {
     const token = generateClientToken();
     patchConfig({ serverToken: token });
@@ -2178,6 +2187,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
           )}
         </div>
 
+        <AmsgCloudGenSettings prefix="global-cloud" instantOn={!!config.instantChatEnabled} instantDisabled={loading || globallyPaused} onToggleInstant={()=>void handleToggleInstantChat()} cloudGen={config.cloudGen} disabled={loading || globallyPaused} onChangeCloudGen={(purpose,patch)=>void handleCloudGenSwitch(purpose,patch)} />
         {/* 即时对话：聊天本身也交给云端跑。四道门缺一不可，缺哪道就把哪道写出来——
             置灰而不说原因的话，用户只会反复点它。 */}
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">

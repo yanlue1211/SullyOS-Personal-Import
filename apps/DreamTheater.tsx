@@ -1,3 +1,6 @@
+import {getCloudGenJobById} from '../utils/cloudGen/registry';
+import {trySubmitCloudGeneration} from '../utils/cloudGen/submit';
+import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useOS } from '../context/OSContext';
@@ -158,6 +161,9 @@ export async function generateDreamScript(opts: {
     }).join('\n');
 
     const prompt = buildDreamPrompt('', recent, char.name, userProfile.name, forcedArchetype);
+    const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.dream' }, [{ role: 'user', content: prompt }]));
+    const cloud=await trySubmitCloudGeneration({purpose:'dream',char,api:apiConfig,messages,params:{temperature:1.0,max_tokens:8192},context:{},apiMeta:{appId:'dreamtheater',appName:'潜意识剧场',charId:char.id,charName:char.name,purpose:'梦境剧本生成'}});
+    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
     const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
@@ -165,18 +171,12 @@ export async function generateDreamScript(opts: {
         // 中转的合法区间是 0~1，>1 会直接报错（OpenAI 虽允许到 2，但 1.0 已足够发散）。
         // max_tokens 用 8192：梦是一堆短碎片，足够用；16000 在 claude-3.5 等输出上限 8192 的
         // 模型上会 400。仍有「finish_reason==='length' → 截断」兜底。
-        body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.dream' }, [{ role: 'user', content: prompt }])), temperature: 1.0, max_tokens: 8192 }),
+        body: JSON.stringify({ model: apiConfig.model, messages, temperature: 1.0, max_tokens: 8192 }),
         __sullyMeta: { appId: 'dreamtheater', appName: '潜意识剧场', charId: char.id, charName: char.name, purpose: '梦境剧本生成' },
     } as RequestInit);
     if (!res.ok) throw new Error('API');
     const data = await safeResponseJson(res);
-    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('梦境生成被截断');
-    const parsed = parseDream(data.choices[0].message.content);
-    if (!parsed || !parsed.archetype) throw new Error('parse');
-    // 深眠（隐藏）允许无碎片——沉默即演出；其它梦必须有碎片
-    if (parsed.archetype !== 'deepsleep' && !(parsed.fragments?.length)) throw new Error('梦境为空');
-    if (!parsed.fragments) parsed.fragments = [];
-    return parsed;
+    return validateDreamResponse(data);
 }
 
 function buildDreamPrompt(context: string, recent: string, name: string, userName: string, forcedArchetype?: DreamArchetype): string {
@@ -637,6 +637,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             dreamSimStore.set({ status: 'ready', charId: cid, charName: cname, script: s });
             addToast('梦已成形', 'success');
         } catch (e) {
+            if(e instanceof CloudGenerationPending){addToast(e.message,'info');return;}
             console.error('dream gen failed', e);
             dreamSimStore.set({ status: 'error', charId: cid, charName: cname });
             addToast('梦没能成形，请重试', 'error');
@@ -662,7 +663,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         savedRef.current = true;
 
         const log: DreamLog = {
-            id: `dream-${Date.now()}`,
+            id: s.cloudGenJobId ? `dream-cloud-${s.cloudGenJobId}` : `dream-${Date.now()}`,
             archetype: s.archetype,
             title: s.title,
             afterglow: s.afterglow,
@@ -1177,3 +1178,13 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
 };
 
 export default DreamTheater;
+
+export function validateDreamResponse(data:any):DreamScript{
+    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('梦境生成被截断');
+    const parsed = parseDream(data.choices[0].message.content);
+    if (!parsed || !parsed.archetype) throw new Error('parse');
+    // 深眠（隐藏）允许无碎片——沉默即演出；其它梦必须有碎片
+    if (parsed.archetype !== 'deepsleep' && !(parsed.fragments?.length)) throw new Error('梦境为空');
+    if (!parsed.fragments) parsed.fragments = [];
+    return parsed;
+}

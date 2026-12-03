@@ -1,3 +1,6 @@
+import {getCloudGenJobById} from './cloudGen/registry';
+import { trySubmitCloudGeneration } from './cloudGen/submit';
+import { CloudGenerationPending } from './cloudGen/types';
 import { LIFE_DIVERSITY_PROMPT } from './chatPromptPreferences';
 import { buildIdolScheduleVariationPrompt } from './scheduleIdolPrompt';
 import { buildScheduleContinuityPrompt, loadRecentSchedulePlans } from './scheduleContinuity';
@@ -305,12 +308,17 @@ ${style === 'mindful' ? '' : LIFE_DIVERSITY_PROMPT + '\n' + buildIdolScheduleVar
 ${chatHistoryBlock}` + homePrompt + visitPrompt;
 
     try {
+        const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }]));
+        const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens:8000},
+            context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime(),coverImage},snapshotAt:baseNow.getTime(),
+            apiMeta:{appName:'日程系统',charId:char.id,charName:char.name,purpose:'生成当日日程'}});
+        if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
             body: JSON.stringify({
                 model: apiConfig.model,
-                messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }])),
+                messages,
                 temperature: 0.85,
                 max_tokens: 8000
             }),
@@ -325,6 +333,23 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         }
 
         const data = await safeResponseJson(response);
+        return landDailyScheduleResponse(data,char,{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime(),coverImage});
+    } catch (e) {
+        if(e instanceof CloudGenerationPending)throw e;
+        console.error('[Schedule] Generation failed:', e);
+        return null;
+    }
+}
+
+export interface ScheduleCloudContext {date:string;force:boolean;homePrompt:boolean;requestedAt:number;coverImage?:string}
+/** Same parser and persistence for browser and returned cloud output. No prompt changes. */
+export async function landDailyScheduleResponse(data:any,char:CharacterProfile,context:ScheduleCloudContext):Promise<DailySchedule|null>{
+    if(!isScheduleFeatureOn(char)||getScheduleDateKey(char)!==context.date)return null;
+    if(['length','content_filter','safety'].includes(data?.choices?.[0]?.finish_reason))return null;
+    const today=context.date,existing=await getDailyScheduleForChar(char),isReplanning=context.force&&!!existing;
+    if(existing&&existing.generatedAt>context.requestedAt)return null;
+    const now=getScheduleWallClock(char),homePrompt=context.homePrompt,coverImage=context.coverImage??await DB.getScheduleCoverImage(char.id);
+    const {submitScheduleHomeVisits}=await import('./homeVisits');
         // 与主链路对齐：extractContent 会剥掉思维链模型(<think>...)并回落 reasoning_content，
         // extractJson 负责去围栏 / 从 prose 里抽 {...} / 修截断 + 尾逗号等多重兜底。
         // 之前这里手搓 JSON.parse，碰到推理模型的 <think> 前缀会在 "line 1 column 1" 直接炸。
@@ -368,8 +393,8 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
             charId: char.id,
             date: today,
             slots,
-            generatedAt: Date.now(),
-            coverImage,
+            generatedAt: context.requestedAt,
+            coverImage: coverImage ?? undefined,
             flowNarrative,
         };
 
@@ -381,10 +406,6 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         // 既有 submitScheduleHomeVisits 事务同时保存日程/串门状态；不要额外重复写库。
         await submitScheduleHomeVisits(char, nextSchedule.date, parsed.homeVisits, nextSchedule);
         return nextSchedule;
-    } catch (e) {
-        console.error('[Schedule] Generation failed:', e);
-        return null;
-    }
 }
 
 /**

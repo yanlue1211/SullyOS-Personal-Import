@@ -1,3 +1,12 @@
+import {CloudGenerationPending} from '../utils/cloudGen/types';
+import ThinkingTranslationSettings from '../components/chat/ThinkingTranslationSettings';
+import { translateThinkingMessage } from '../utils/thinkingTranslation';
+import TurnRevisionDialog from '../components/chat/TurnRevisionDialog';
+import { acceptRevision, loadRevisionTurn, type TurnPreview } from '../utils/chatTurnRevision';
+import { previewTurnRevision } from '../utils/chatTurnGeneration';
+import { acquireChatReply, isChatReplyActive } from '../utils/chatReplyLock';
+import { loadMusicPlaybackSnapshot } from '../context/MusicContext';
+import { recordRecallReceipt } from '../utils/memoryPalace/recallReceipts';
 import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
@@ -194,7 +203,7 @@ function prepareRecording(blob: Blob) { let pending = preparedRecordings.get(blo
 
 const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const playChatNotificationSound = useChatNotificationSound();
-    const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
+    const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, updateApiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
     const [profileCharacterId, setProfileCharacterId] = useState<string | null>(null);
     const [decorationTrial, setDecorationTrial] = useState<ChatDecorationTrial | null>(null);
     const wardrobeCharacter = characters.find(c => c.id === osActiveCharacterId) || characters[0];
@@ -248,6 +257,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [collaborationOpen, setCollaborationOpen] = useState(false);
     const [collaborationPreviewAssetId, setCollaborationPreviewAssetId] = useState<string | null>(null);
     const [memoryRepairOpen, setMemoryRepairOpen] = useState(false);
+    const [revisionRows, setRevisionRows] = useState<Message[] | null>(null);
+    useEffect(() => setRevisionRows(null), [activeCharacterId]);
     const [favoritesOpen, setFavoritesOpen] = useState(false);
     
     // Emoji State
@@ -1319,8 +1330,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setScheduleData(detail.schedule);
             setScheduleChangeNotice(detail);
         };
+        const cloud=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.charId===activeCharIdRef.current)setScheduleData(detail.schedule);};
+        window.addEventListener('cloud-schedule-landed',cloud);
         window.addEventListener(SCHEDULE_CHANGE_EVENT, onScheduleChange);
-        return () => window.removeEventListener(SCHEDULE_CHANGE_EVENT, onScheduleChange);
+        return () => {window.removeEventListener(SCHEDULE_CHANGE_EVENT,onScheduleChange);window.removeEventListener('cloud-schedule-landed',cloud);};
     }, []);
 
     useEffect(() => setScheduleChangeNotice(null), [activeCharacterId]);
@@ -1944,33 +1957,33 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [pendingText, messages, activeCharacterId, isTyping, instantChatPending]);
 
     const handleReroll = async () => {
-        if (isTyping || messages.length === 0 || pendingTextRef.current.some(item => item.message.charId === char?.id)) return;
+        if (!char || isTyping || instantChatPending || isSummarizing || pendingTextRef.current.some(item => item.message.charId === char.id)) return;
         autoReply.cancel();
-
-        const lastMsg = messages[messages.length - 1];
-        if (lastMsg.role !== 'assistant') return;
-
-        const toDeleteIds: number[] = [];
-        let index = messages.length - 1;
-        while (index >= 0 && messages[index].role === 'assistant') {
-            toDeleteIds.push(messages[index].id);
-            index--;
-        }
-
-        if (toDeleteIds.length === 0) return;
-
-        await DB.deleteMessages(toDeleteIds);
-        discardVoiceForMessages(toDeleteIds);
-        // 重 roll 也删了消息：正常路径下这轮生成结束会再打脏一次，这里先打是兜住
-        // 「触发失败没走到生成收尾」的路径，云端 fire_pack 不能停在删除前。
-        markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
-        const newHistory = messages.slice(0, index + 1);
-        setMessages(newHistory);
-        addToast('回溯对话中...', 'info');
-        trackEvent('重新生成回复');
-
-        // 重 roll：不注入上一轮残留的情绪 buff 与意识流（innerState），两边独立重新生成。
-        triggerAI(newHistory, undefined, { skipEmotionInjection: true });
+        const owner = char.id;
+        try {
+            const rows = await loadRevisionTurn(owner);
+            if (activeCharIdRef.current === owner) { setRevisionRows(rows); setShowPanel('none'); }
+        } catch (error) { addToast(error instanceof Error ? error.message : '无法打开本轮回复', 'error'); }
+    };
+    const applyCalibration = async (preview: TurnPreview) => {
+        if (!char || activeCharIdRef.current !== char.id || isChatReplyActive(char.id) || instantChatPending || isSummarizing
+            || pendingTextRef.current.some(item => item.message.charId === char.id)) throw new Error('当前对话正在变化，请稍后重试。');
+        const release = acquireChatReply(char.id);
+        if (!release) throw new Error('角色正在回复，请稍后重试。');
+        try {
+            const changed = await acceptRevision(preview);
+            if (preview.recalledIds?.length) recordRecallReceipt(char.id, preview.recalledIds);
+            markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+            if (activeCharIdRef.current === char.id) {
+                setAllHistoryMessages([]);
+                if (playingMsgId != null && changed.includes(playingMsgId)) {
+                    stopStreamingVoice(); if (chatAudioRef.current) stopVoiceAudio(chatAudioRef.current);
+                }
+                for (const id of changed) { voiceStreamAborts.current.get(id)?.abort(); voiceFailedRef.current.delete(id); }
+                setReplyTarget(previous => previous && changed.includes(previous.id) ? null : previous);
+                discardVoiceForMessages(changed); await reloadMessages(visibleCountRef.current);
+            }
+        } finally { release(); }
     };
 
     const handleImageSelect = async (file: File, original = false) => {
@@ -2480,6 +2493,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 addToast('重新生成未成功，原日程已保留', 'error');
             }
         } catch (e) {
+            if(e instanceof CloudGenerationPending){if(forceRegenerate)addToast(e.message + '；原日程保留', 'info');return;}
             console.error('[Schedule] Generation error:', e);
             if (forceRegenerate) addToast('重新生成失败，原日程已保留', 'error');
         } finally {
@@ -3859,8 +3873,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 稳定的思维链配置对象：只在角色/样式变化时重建，避免每次渲染新建对象击穿 MessageItem.memo。
     const thinkingChainOptions = useMemo(() => ({
         ...resolvePsycheAppearance(osTheme, char),
+        onTranslate: (message: Message) => translateThinkingMessage(message, apiConfig.thinkingTranslationApi, char?.name, apiConfig),
         onOpenSettings: () => setShowThinkingChainModal(true),
-    }), [char?.thinkingChainStyle, char?.thinkingChainCustomColors, osTheme.chatPsyche]);
+    }), [char?.thinkingChainStyle, char?.thinkingChainCustomColors, osTheme.chatPsyche, char?.id, char?.name, apiConfig]);
 
     // 工具痕迹那行灰字要贴着气泡走，所以把气泡自带的组间距（MessageItem 里那组
     // mb-3 / mb-6 / mb-8）抵掉大半。组内的气泡本来就挨着，不用抵。
@@ -5040,6 +5055,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             {/* 思考链设置 Modal — 入口：聊天加号面板「展示思考」按钮长按 / 思考链卡片右上齿轮 */}
             {char && (
                 <ThinkingChainSettingsModal
+                    translationSettings={<ThinkingTranslationSettings value={apiConfig.thinkingTranslationApi} dialogueApi={apiConfig} presets={apiPresets} onChange={value => updateApiConfig({thinkingTranslationApi:value})}/>}
                     isOpen={showThinkingChainModal}
                     onClose={() => setShowThinkingChainModal(false)}
                     value={{
@@ -5108,6 +5124,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     setModalType('none');
                 }}
             />}
+            {revisionRows && char && <TurnRevisionDialog key={char.id} charId={char.id} charName={char.name} roundRows={revisionRows}
+                canRevise={canReroll && !instantChatPending && !isSummarizing}
+                onPreview={(mode, guidance, signal, targetIds) => previewTurnRevision({
+                    char, apiConfig, scene: 'chat.private', userProfile, groups, emojis: aiVisibleEmojis, categories: visibleCategories,
+                    realtimeConfig, musicSnapshot: loadMusicPlaybackSnapshot() ?? undefined, homePhoneContext: homePhone?.getContext?.(),
+                    translationConfig: { enabled: translationEnabled, sourceLang: translateSourceLang, targetLang: translateTargetLang },
+                    htmlMode: { enabled: !!char.htmlModeEnabled, customPrompt: char.htmlModeCustomPrompt },
+                    thinkingChain: resolveThinkingChainSettings(char, userProfile), visionApiConfig: apiConfig.visionApi,
+                }, mode, guidance, signal, targetIds)} onAccept={applyCalibration} onClose={() => setRevisionRows(null)} />}
             {memoryRepairOpen && char && (
                 <MemoryRepairPortal
                     inline={!!homePhone}

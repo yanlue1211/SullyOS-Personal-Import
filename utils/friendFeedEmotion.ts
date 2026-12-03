@@ -225,12 +225,12 @@ export async function prepareFriendFeedEmotionTask(
                 : !npcOnly?[]:job?[{kind:'comment',name:'路人网名',postId:job.postId,text:'填写路人评论'}]:[{kind:'post',name:'路人网名',text:'填写路人动态正文'}]};
         return {id, npcOnly, prompt: `
 
-## 参与哔哔（${source === 'refresh' ? '用户主动刷新，角色与内容类型均已抽取，不要再次抽签' : forceJobId ? '用户选择立刻接话' : '本轮已由程序命中 20%，不要再次抽签'}）
+## 参与哔哔（${source === 'refresh' ? '用户主动刷新，角色与内容类型均已抽取，不要再次抽签' : forceJobId ? '公开评论接话' : '本轮已由程序命中 20%，不要再次抽签'}）
 ${accountRules}
 ${imageCardRules}
 ${source === 'refresh' ? `这是用户主动刷新，不评估情绪。${refreshKind === 'self' ? `本轮目标生成 ${npcCount ? refreshPostCount : 1} 条新动态：本人最多一条，自选账号；另用 npcActions 生成 ${npcCount} 位${extraNpcKind}的帖子。禁用路人或仅启用本人类型时只发本人一条。不评论。` : refreshKind === 'related' ? `本轮目标生成 ${refreshPostCount} 位与你公开生活或职业有关的路人/世界书 NPC 的新帖子，本人 kind=none。` : `本轮目标生成 ${refreshPostCount} 位完全无关的陌生网友新帖子，不认识你、不引用你的私聊或生活，不借用你认识的 NPC。本人 kind=none。`}不必强行发帖，缺少合适内容可返回空动作。` : ''}
 ${actorRules}
-${npcOnly ? `本轮只写路人：上面若有「${char.name}」的设定，${strangerOnly ? '不从中借用熟人或生活经历' : '只用来把握 TA 的公开生活圈'}；你不是 TA，不替 TA 发言。下面最多 5 条动态是路人能看到的公开内容。` : `沿用上面的角色设定、世界书和记忆。你正在以「${char.name}」的身份读最近最多 5 条动态。`}
+${npcOnly ? `本轮只写路人：上面若有「${char.name}」的设定，${strangerOnly ? '不从中借用熟人或生活经历' : '只用来把握 TA 的公开生活圈'}；你不是 TA，不替 TA 发言。下面最多 5 条动态是路人能看到的公开内容。` : `你正在以「${char.name}」的身份浏览下方公开动态。`}
 用户设置的哔哔互动风格：
 ${style}
 ${circleStyle ? `本圈补充（风格冲突时优先采用本圈偏好）：\n${circleStyle}\n` : ''}

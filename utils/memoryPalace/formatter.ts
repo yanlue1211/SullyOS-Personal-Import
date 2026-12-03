@@ -58,7 +58,7 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { omitDates?: boolean; onInjectedIds?: (ids: string[]) => void },
+    options?: { readOnly?: boolean; omitDates?: boolean; onInjectedIds?: (ids: string[]) => void },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
@@ -133,7 +133,7 @@ export async function expandAndFormat(
     const injectedIds = [...new Set([...finalItems.flatMap(item => item.sourceIds), ...pinnedIds])];
     options?.onInjectedIds?.(injectedIds);
     try {
-        recordRecallReceipt(charId, injectedIds);
+        if (!options?.readOnly) recordRecallReceipt(charId, injectedIds);
     } catch (e) {
         console.warn('🏰 [MemoryPalace] recordRecallReceipt failed:', e);
     }

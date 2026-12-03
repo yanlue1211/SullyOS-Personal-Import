@@ -76,3 +76,13 @@ describe('ActiveMsgStore 作废回执台账', () => {
     expect(list.length).toBeLessThanOrEqual(10);
   });
 });
+
+it('仅修改云端生成设置保留即时对话、Worker和其他功能开关', async () => {
+  const previous = await ActiveMsgStore.getGlobalConfig();
+  try {
+    await ActiveMsgStore.saveGlobalConfig({instantChatEnabled:true,workerUrl:'https://keep-worker.test',cloudGen:{dream:{enabled:true,notify:true}}});
+    await ActiveMsgStore.saveGlobalConfig({cloudGen:{dream:{enabled:false,notify:true}}});
+    const current=await ActiveMsgStore.getGlobalConfig();
+    expect(current).toMatchObject({instantChatEnabled:true,workerUrl:'https://keep-worker.test',cloudGen:{dream:{enabled:false,notify:true}}});
+  } finally {await ActiveMsgStore.saveGlobalConfig(previous);}
+});

@@ -109,6 +109,7 @@ const dispatchOne = async (payload: unknown, context?: AmsgResultContext): Promi
 
   try {
     switch (resultKind) {
+      case 'cloud-gen': return (await import('./cloudGen/results')).applyCloudGenResult(payload,context);
       case 'starwish-action-v1': { const {applyCloudWishResult}=await import('../features/starwish/cloudClient'); return applyCloudWishResult(payload); }
       case 'arrival-appointment': {
         const { applyArrivalAppointment } = await import('./arrivalAppointmentClient');

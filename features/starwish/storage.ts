@@ -48,3 +48,27 @@ export async function commitAuthorityState(incoming:WishState):Promise<void>{
  }catch(e){fail(e);}};};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(error||tx.error);tx.onabort=()=>reject(error||tx.error);});
  if(changed&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent(WISH_UPDATED,{detail:{charId}}));window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));}
 }
+
+/** A continued invitation can be retried across tabs without saving its reply twice. */
+export async function saveInvitationReply(charId:string,turn:string,content:string):Promise<void>{
+ const db=await openDB();
+ await new Promise<void>((resolve,reject)=>{
+  const tx=db.transaction(['characters','messages'],'readwrite');let failure:unknown;
+  const owner=tx.objectStore('characters').get(charId);
+  owner.onsuccess=()=>{if(!owner.result){failure=Error('角色已不存在');tx.abort();return;}
+   const messages=tx.objectStore('messages'),cursor=messages.index('charId').openCursor(charId);
+   cursor.onsuccess=()=>{const row=cursor.result;if(row){if(row.value.metadata?.starwishReplyTurn===turn)return;row.continue();return;}
+    messages.add({charId,role:'assistant',type:'text',content,timestamp:Date.now(),metadata:{source:'starwish-reply',starwishReplyTurn:turn}});
+   };
+  };
+  tx.oncomplete=()=>resolve();tx.onerror=()=>reject(failure||tx.error);tx.onabort=()=>reject(failure||tx.error);
+ });
+ if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));
+}
+
+export async function findInvitationReply(charId:string,turn:string):Promise<string|undefined>{
+ const db=await openDB();
+ return new Promise((resolve,reject)=>{const request=db.transaction('messages','readonly').objectStore('messages').index('charId').openCursor(charId);
+  request.onsuccess=()=>{const row=request.result;if(!row){resolve(undefined);return;}if(row.value.metadata?.starwishReplyTurn===turn){resolve(row.value.content);return;}row.continue();};request.onerror=()=>reject(request.error);
+ });
+}

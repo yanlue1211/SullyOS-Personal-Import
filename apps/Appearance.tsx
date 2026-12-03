@@ -789,8 +789,8 @@ const Appearance: React.FC = () => {
           try {
               const dataUrl = ev.target?.result as string;
               const { rememberFontDataUrl } = await import('../utils/fontLibrary');
-              await rememberFontDataUrl(dataUrl, file.name.replace(/\.[^.]+$/, ''));
-              updateTheme({ customFont: dataUrl });
+              const saved = await rememberFontDataUrl(dataUrl, file.name.replace(/\.[^.]+$/, ''));
+              updateTheme({ customFont: saved.id });
               addToast('系统字体已更新', 'success');
           } catch(err) {
               addToast('字体加载失败', 'error');
@@ -1214,7 +1214,7 @@ const Appearance: React.FC = () => {
                                 className="w-full h-24 bg-slate-100 rounded-2xl overflow-hidden relative shadow-inner mb-2 group cursor-pointer border-2 border-dashed border-slate-200 hover:border-primary/50 flex items-center justify-center flex-col gap-2" 
                                 onClick={() => fontInputRef.current?.click()}
                             >
-                                {theme.customFont && theme.customFont.startsWith('data:') ? (
+                                {theme.customFont && (theme.customFont.startsWith('data:') || theme.customFont.startsWith('font_library_')) ? (
                                     <>
                                         <span className="text-lg font-bold text-slate-700">Abc 字体预览</span>
                                         <span className="text-[10px] text-slate-400">已应用本地字体</span>

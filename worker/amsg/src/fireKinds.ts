@@ -1,3 +1,5 @@
+import { CLOUD_GEN_KIND } from '../../../utils/amsgCloudGenJob';
+import { cloudGenHandler } from './cloudGenFire';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
 import { arrivalAppointmentHandler } from './arrivalFire';
 /**
@@ -49,6 +51,7 @@ export interface KindFireCtx {
 
 /** handler 用得上的那部分每轮 session ctx。 */
 export interface KindSessionCtx {
+  storeAttachment?: (value:string,options?:{owner?:{type:string;id:string};kind?:string})=>Promise<{version:1;namespace:string;key:string;taskUuid:string;occurrenceMs:number;expiresAt:number}>;
   llmOutputText: string;
   readState?: KindFireCtx['readState'];
   /** 以下三项只给跳过诊断用（见 ./skipDiagnostics），上游每轮都会给。 */
@@ -115,7 +118,7 @@ export interface FireKindHandler {
  */
 export const FIRE_KIND_HANDLERS: Record<string, FireKindHandler> = Object.assign(
   Object.create(null) as Record<string, FireKindHandler>,
-  { [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
+  { [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
 );
 
 /** 挂在 scratch 上跨 hook 传递的键。 */

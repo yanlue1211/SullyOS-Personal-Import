@@ -1,3 +1,6 @@
+import {getCloudGenJobById} from '../utils/cloudGen/registry';
+import {trySubmitCloudGeneration} from '../utils/cloudGen/submit';
+import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useOS } from '../context/OSContext';
@@ -104,29 +107,18 @@ export async function generatePersonaScript(opts: {
     const firstTs = msgs.find(m => typeof m.timestamp === 'number')?.timestamp;
     const acquaintance = describeAcquaintance(firstTs, userProfile.name, char.name);
     const prompt = buildDirectorPrompt('', recent, mode, theme, char.name, acquaintance, userProfile.name, userPresence, tone);
+    const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.personaSim' }, [{ role: 'user', content: prompt }]));
+    const cloud=await trySubmitCloudGeneration({purpose:'persona-sim',char,api:apiConfig,messages,params:{temperature:0.98,max_tokens:24000},context:{mode,theme},apiMeta:{appId:'personasim',appName:'人格模拟',charId:char.id,charName:char.name,purpose:'生成人格模拟剧本'}});
+    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
     const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-        body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.personaSim' }, [{ role: 'user', content: prompt }])), temperature: 0.98, max_tokens: 24000 }),
+        body: JSON.stringify({ model: apiConfig.model, messages, temperature: 0.98, max_tokens: 24000 }),
         __sullyMeta: { appId: 'personasim', appName: '人格模拟', charId: char.id, charName: char.name, purpose: '生成人格模拟剧本' },
     } as RequestInit);
     if (!res.ok) throw new Error('API');
     const data = await safeResponseJson(res);
-    // 截断直接报错，不兜底：模型输出被 token 上限截断时 finish_reason 为 'length'
-    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('演出生成被截断');
-    const finishReason = data?.choices?.[0]?.finish_reason;
-    if (finishReason === 'content_filter' || finishReason === 'safety') {
-        throw new Error('演出生成被模型安全策略中止');
-    }
-    const { content, script: parsed } = parsePersonaScriptApiResponse(data);
-    if (!content) throw new Error('模型没有返回演出正文');
-    if (!parsed) {
-        console.warn('[persona] script parse failed', { finishReason, contentLength: content.length });
-        throw new Error(`演出格式无法解析（模型返回 ${content.length} 字）`);
-    }
-    // 不兜底：结尾必须是模型自己收束好的 end，否则视为不完整/被截断，报错让用户重试
-    if (parsed.beats[parsed.beats.length - 1].kind !== 'end') throw new Error('演出结尾不完整');
-    return parsed;
+    return validatePersonaScriptResponse(data);
 }
 
 // ============================================================
@@ -1310,3 +1302,21 @@ kind 取值与字段：
 }
 
 export default PersonaSim;
+
+export function validatePersonaScriptResponse(data:any):SimScript{
+    // 截断直接报错，不兜底：模型输出被 token 上限截断时 finish_reason 为 'length'
+    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('演出生成被截断');
+    const finishReason = data?.choices?.[0]?.finish_reason;
+    if (finishReason === 'content_filter' || finishReason === 'safety') {
+        throw new Error('演出生成被模型安全策略中止');
+    }
+    const { content, script: parsed } = parsePersonaScriptApiResponse(data);
+    if (!content) throw new Error('模型没有返回演出正文');
+    if (!parsed) {
+        console.warn('[persona] script parse failed', { finishReason, contentLength: content.length });
+        throw new Error(`演出格式无法解析（模型返回 ${content.length} 字）`);
+    }
+    // 不兜底：结尾必须是模型自己收束好的 end，否则视为不完整/被截断，报错让用户重试
+    if (parsed.beats[parsed.beats.length - 1].kind !== 'end') throw new Error('演出结尾不完整');
+    return parsed;
+}

@@ -1,3 +1,4 @@
+import { CHAT_BUBBLE_FORMAT_RULES } from './chatBubbleFormatRules';
 import { groupTopicSummaryText } from './groupChat/topicBoxes';
 import { buildEmojiNameReminder } from './emojiNameResolver';
 import {readRealMedia,realMediaContent} from '../features/experience/format';
@@ -714,11 +715,7 @@ ${IM_FRAGMENTED_CHAT_RULES}
 ` : '每行作为一个聊天气泡。按对话自然回应，无需扮演角色或模仿人类生活。\n'}
 收到用户图片时，自行决定是否值得留念；只有想保存时，在正常回复中附加 \`[[SAVE_PHOTO: 图片消息ID]]\`，可以多条；不保存则省略。只能使用图片旁标明的消息ID，不保存表情包，不声称保存未执行的图片。
 3. **格式要求**:
-   - 每行渲染为一个气泡；空格和标点不会拆泡。
-   - 【严禁】在输出中包含时间戳、名字前缀或"[角色名]:"。
-   - **历史中的 \`[聊天]\`、\`[通话]\`、\`[约会]\` 只是消息来源标记，只用于理解上下文；严禁输出、翻译或仿写这些标签（包括 \`[聊chat]\` 等中英混写形式）。**
-   - **【严禁】模仿历史记录中的系统日志格式（如"[你 发送了...]"）。**
-   - **发送表情包**: 必须且只能使用命令: \`[[SEND_EMOJI: 表情名称]]\`。命令内必须从下方表情库的方括号中逐字照抄**完整表情名称**（含人名、前缀、冒号等标点），不可缩写、省略或改写，即使名称开头是你自己的名字也不能删。比如库中是「张真源表情包：无语」，只能输出 \`[[SEND_EMOJI: 张真源表情包：无语]]\`，不能输出 \`[[SEND_EMOJI: 无语]]\`。方括号外的分类名不属于表情名称，不要带上；「普通聊天气泡不要带角色名」不适用于表情包的固有名称。
+${CHAT_BUBBLE_FORMAT_RULES}
    - **可用表情库 (按分类)**:
      ${emojiContextStr}
    - **理解对方发的表情包**: 你看到的 \`[发送了表情包: xx]\` 只是图的名字。表情包是从有限图库里挑的，名字描述的是**图上画了什么**，不是**ta在做什么**，也不是"ta有这层意思"。按这个顺序读：

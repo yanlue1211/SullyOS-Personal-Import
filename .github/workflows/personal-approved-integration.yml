@@ -1,0 +1,52 @@
+name: Personal approved integration
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'utils/cloudGen/**'
+      - 'utils/*Revision*'
+      - 'utils/thinkingTranslation*'
+      - 'utils/emotionEditing*'
+      - 'utils/databaseRescue*'
+      - 'utils/characterSafety*'
+      - 'utils/memoryPalace/highWaterMark*'
+      - 'components/settings/AmsgCloudGenSettings*'
+      - 'test/fixtures/approved-integration*'
+      - 'scripts/test-approved-integration.mjs'
+      - '.github/workflows/personal-approved-integration.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Approved changes and durable cloud generation regression
+        run: pnpm vitest run utils/cloudGen utils/chatTurnRevision.test.ts utils/chatRevisionRequest.test.ts utils/emotionEditing.test.ts utils/thinkingTranslation.test.ts utils/thinkingCardTranslation.test.tsx utils/memoryPalace/highWaterMark.test.ts utils/databaseRescuePersonal.test.ts utils/friendFeedPublic.test.ts utils/friendFeedEmotion.test.ts utils/scheduleGenerator.context.test.ts utils/scheduleReroll.test.ts utils/scheduleIdolPrompt.test.ts utils/amsgLlmCredentials.test.ts worker/amsg/src/cloudGenFire.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+      - name: Committed backend must match source
+        run: git diff --exit-code -- worker/amsg/worker.bundle.js
+      - name: Mobile cloud controls and revision preview
+        run: |
+          mkdir -p "$RUNNER_TEMP/approved-browser"
+          pnpm --dir "$RUNNER_TEMP/approved-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/approved-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5199 > "$RUNNER_TEMP/approved-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5199/test/fixtures/approved-integration.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/approved-browser/node_modules/playwright" node scripts/test-approved-integration.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: approved-mobile
+          path: test-results/approved

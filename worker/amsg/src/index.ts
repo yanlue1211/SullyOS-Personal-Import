@@ -1,3 +1,5 @@
+import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_TTL_DAYS, CLOUD_GEN_PURPOSE_META_KEY } from '../../../utils/amsgCloudGenJob';
+import { settleCloudGenFire } from './cloudGenFire';
 import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
 import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
 import {prepareOpenLeadIn} from '../../../features/starwish/model';
@@ -1211,6 +1213,7 @@ export const amsgFireSettled = async (
     writeState: WriteState;
   },
 ): Promise<void> => {
+  if (await settleCloudGenFire(info)) return;
   if (await settlePetCloud(info)) return;
   if (await settleReproduction(info)) return;
   const stash = getFireStash(info.scratch);
@@ -3687,7 +3690,7 @@ export const buildWorkerConfig = (env: Env) => {
     // 命名空间下超过天数没更新的条目清掉。角色状态那个命名空间（amsg:char:<id>，
     // 装 fire_pack / tool_pack）不配 TTL——那些是要长期留着的，配了就等于定时把
     // 角色的云端状态抹掉。判据是行本来就有的 updated_at 列，不加列、不动表结构。
-    clientStateTtl: { [INSTANT_INPUT_NAMESPACE]: INSTANT_INPUT_TTL_DAYS, [AMSG_JOB_NAMESPACE]: AMSG_JOB_TTL_DAYS, [ARRIVAL_APPOINTMENT_NAMESPACE]: ARRIVAL_APPOINTMENT_TTL_DAYS, [DIAGNOSTIC_NAMESPACE]: DIAGNOSTIC_RETENTION_DAYS },
+    clientStateTtl: { [CLOUD_GEN_NAMESPACE]:CLOUD_GEN_TTL_DAYS, [INSTANT_INPUT_NAMESPACE]: INSTANT_INPUT_TTL_DAYS, [AMSG_JOB_NAMESPACE]: AMSG_JOB_TTL_DAYS, [ARRIVAL_APPOINTMENT_NAMESPACE]: ARRIVAL_APPOINTMENT_TTL_DAYS, [DIAGNOSTIC_NAMESPACE]: DIAGNOSTIC_RETENTION_DAYS },
     cloudData: { resolveOwner: resolveSullyCloudOwnership },
     // 满血 fire-time hooks（onBeforeFire 现场填槽 + onLLMOutput 分类 +
     // executeToolCalls 服务端工具循环）；总超时用库默认 240s，轮数由 onBeforeFire 按
@@ -3697,7 +3700,7 @@ export const buildWorkerConfig = (env: Env) => {
     // 用户主动触发的即时对话：生成失败本轮就结束，由用户决定是否重发。
     // 策略由上游在 onBeforeFire 前解析，读取上下文失败也覆盖；整批入箱后仍可补推原文。
     maxGenerationRetries: (task: { metadata?: Record<string, unknown> | null }) =>
-      isInstantChatTask(task.metadata) || readTaskKind(task.metadata) === PET_CLOUD_KIND || readTaskKind(task.metadata) === 'diagnostic' || (task.metadata?.[AMSG_AWAY_MESSAGE_META] === true || task.metadata?.[AMSG_DATE_LEAVE_META] === true) ? 0 : undefined,
+      isInstantChatTask(task.metadata) || readTaskKind(task.metadata) === CLOUD_GEN_KIND || readTaskKind(task.metadata) === PET_CLOUD_KIND || readTaskKind(task.metadata) === 'diagnostic' || (task.metadata?.[AMSG_AWAY_MESSAGE_META] === true || task.metadata?.[AMSG_DATE_LEAVE_META] === true) ? 0 : undefined,
     // 取消通过租约心跳通知执行中的 Worker；1 秒检测一次，TTL 仍由上游管理。
     // 收尾回执 + 过期跳过回执（config 级 hook）。
     // onFireSettled: 无论这次 fire 是发出去了、跳过了还是抛错了都会调一次，self_log
@@ -3728,6 +3731,7 @@ export const amsgSerializeKey = (task: { metadata?: Record<string, unknown> | nu
   const charId = typeof task.metadata?.charId === 'string' ? task.metadata.charId : null;
   if (!charId) return null;
   const kind = readTaskKind(task.metadata);
+  if(kind===CLOUD_GEN_KIND)return `${charId}#${kind}#${String(task.metadata?.[CLOUD_GEN_PURPOSE_META_KEY]??'')}`;
   return kind && kind !== PET_CLOUD_KIND && kind !== ARRIVAL_APPOINTMENT_KIND ? `${charId}#${kind}` : charId;
 };
 
@@ -4306,6 +4310,7 @@ export default {
           // 正常，而门牌永远不更新。报的是**这份代码有没有**，不是版本号：自更新永远由
           // 旧代码执行，版本号对上了不代表新逻辑真的在跑。
           backgroundJobs: true,
+          cloudGeneration:true,
           arrivalAppointments: true,
           arrivalAppointmentRetention: true,
           arrivalAppointmentCloudSchedule: true,

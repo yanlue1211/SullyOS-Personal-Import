@@ -1,3 +1,5 @@
+import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
+import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { stripLeakedAttrs } from './vrWorld/prompts';
 import { announceLibraryDeletionEffects, applyLibraryCardDeletionsInTx, stripDanglingAnnotationTargets, syncAnnotationToLibraryCard, VR_ANNOTATIONS_UPDATED } from './vrWorld/libraryAnnotations';
 import { isPrivateDialogue } from './chatReadState';
@@ -13,7 +15,7 @@ import { createWorkroomStores, WORKROOM_STORES } from '../features/workroom/sche
 import { exportWorkroomBackup, restoreWorkroomBackup, validateWorkroomBackup } from '../features/workroom/backup';
 import { putMessageVoice, readMessageVoice, deleteMessageVoice, type TtsAudioSource, type StoredMessageVoice } from './messageVoiceStorage';
 import { readLocalCursor } from './localRead';
-import { applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isPersonalTextAsset } from './activityBackup';
+import { applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isTextOnlyActivityAsset, isPersonalTextAsset } from './activityBackup';
 import { compactMemoryLink } from './memoryPalace/linkPrecision';
 import { reportDatabaseFailure } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
@@ -637,15 +639,20 @@ export const DB = {
       const transaction = db.transaction(STORE_CHARACTERS, 'readonly');
       const store = transaction.objectStore(STORE_CHARACTERS);
       const request = store.getAll();
-      request.onsuccess = () => resolve(request.result || []);
-      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {const rows=request.result||[];void seedMissingCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,rows);resolve(rows);};
+      request.onerror = () => {if(isUnreadableRecordError(request.error))reportDatabaseFailure(request.error);reject(request.error);};
     });
   },
 
   saveCharacter: async (character: CharacterProfile): Promise<void> => {
     const db = await openDB();
     const library = await DB.getAllWorldbooks();
-    return persistCharacterWithHomeMessages(db, reconcileWorldbookMounts(character, library), clearStaleMemoryMirror);
+    const reconciled=reconcileWorldbookMounts(character,library);
+    await persistCharacterWithHomeMessages(db,reconciled,clearStaleMemoryMirror);
+    scheduleCharacterSafetySnapshot(PERSONAL_SAFETY_SCOPE,reconciled);
+    const {readCloudGenPending,clearCloudGenPending}=await import('./cloudGen/pending');
+    const pending=readCloudGenPending<{jobId:string}>('dream',reconciled.id);
+    if(pending&&reconciled.dreamLogs?.some(log=>log.id===`dream-cloud-${pending.jobId}`))clearCloudGenPending('dream',reconciled.id);
   },
 
   saveCharacterLifeStatus: async (charId: string, status: CharacterLifeStatus, fromCloud = false): Promise<void> => {
@@ -713,6 +720,8 @@ export const DB = {
       request.onsuccess = () => { const cursor = request.result; if (cursor) { cursor.delete(); cursor.continue(); } };
     }
     await done;
+    await deleteCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,id);
+    void import('./cloudGen/registry').then(m=>m.purgeCloudGenJobsForChar(id)).catch(error=>console.warn('后台生成清理未完成',error));
   },
 
   // ---- 角色分组（神经链接"文件夹"，与群聊 groups 无关）----
@@ -805,7 +814,11 @@ export const DB = {
     if (remaining.size === 0) return found;
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const transaction = db.transaction([STORE_MESSAGES, STORE_ASSETS], 'readonly');
+      for (const id of remaining) {
+        const receipt = transaction.objectStore(STORE_ASSETS).get(calibratedDeliveryKey(charId, id));
+        receipt.onsuccess = () => { if (receipt.result?.data === true) { remaining.delete(id); found.add(id); } };
+      }
       const request = transaction.objectStore(STORE_MESSAGES).index('charId')
         .openCursor(IDBKeyRange.only(charId), 'prev');
       request.onsuccess = () => {
@@ -2047,6 +2060,18 @@ export const DB = {
     });
   },
 
+  /** Read only font keys; avoid loading every large font into memory for an index check. */
+  listAssetKeys: async (prefix: string): Promise<string[]> => {
+      if (!prefix) throw new Error('资源前缀不能为空');
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_ASSETS, 'readonly').objectStore(STORE_ASSETS)
+              .getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+          request.onsuccess = () => resolve(request.result.filter((key): key is string => typeof key === 'string' && key.startsWith(prefix)));
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   // ─── Blob 资源（图片二进制，见 utils/blobRef.ts）───────────────
   // IndexedDB 原生支持存 Blob（结构化克隆），比 base64 省 ~33% 空间、不占 JS 堆，
   // 读出后用 URL.createObjectURL 渲染即可。旧库（<v65）可能还没有此 store，读操作做空兜底。
@@ -3166,6 +3191,31 @@ export const DB = {
           tx.oncomplete = () => resolve({ books, characters: changedCharacters });
           tx.onerror = () => reject(tx.error || new Error('世界书保存失败'));
           tx.onabort = () => reject(tx.error || new Error('世界书保存已撤销'));
+      });
+  },
+
+  /** Repair matching library switches under the same transaction, retaining personal/global exclusions. */
+  repairMountedWorldbookSwitches: async (chars: CharacterProfile[], books: Worldbook[]): Promise<Map<string, CharacterProfile>> => {
+      const ids = new Set(books.map(book => book.id));
+      const candidates = new Set(chars.filter(char => char.mountedWorldbooks?.some(entry => ids.has(entry.id)) && reconcileWorldbookMounts(char, books) !== char).map(char => char.id));
+      if (!candidates.size) return new Map();
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_WORLDBOOKS, STORE_CHARACTERS], 'readwrite');
+          const current = new Map<string, CharacterProfile>();
+          const library = tx.objectStore(STORE_WORLDBOOKS).getAll();
+          library.onsuccess = () => {
+              const store = tx.objectStore(STORE_CHARACTERS), rows = store.getAll();
+              rows.onsuccess = () => { for (const char of rows.result as CharacterProfile[]) {
+                  if (!candidates.has(char.id)) continue;
+                  const next = reconcileWorldbookMounts(char, library.result);
+                  if (next !== char) store.put(next);
+                  current.set(char.id, next);
+              } };
+          };
+          tx.oncomplete = () => resolve(current);
+          tx.onabort = () => reject(tx.error || new Error('世界书开关修复已撤销'));
+          tx.onerror = () => reject(tx.error || new Error('世界书开关修复失败'));
       });
   },
 
@@ -4762,7 +4812,7 @@ export const DB = {
       await runSection('系统资源', data.assets !== undefined, async () => {
           await loaded(data.assets);
           if (mediaOnly) {
-              await mergeStore(STORE_ASSETS, (data.assets || []).filter(a => !isActivityTextAsset(a.id)), '系统资源', true);
+              await mergeStore(STORE_ASSETS, (data.assets || []).filter(a => !isTextOnlyActivityAsset(a.id)), '系统资源', true);
           } else await clearAndAdd(STORE_ASSETS, data.assets || [], '系统资源', true);
           data.assets = undefined as any;
       }, data.assets?.length || 0);

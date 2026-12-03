@@ -72,9 +72,9 @@ export const normalizeChatApiUrl = (baseUrl: string, apiType?: LlmApiType): stri
  *            （memoryPalaceConfig.lightLLM），跟上面三份都不是同一个——它现在是全局
  *            一份配置，但照旧按角色存一行：删角色时跟着一起清，将来真做成分角色也不用动。
  */
-export type LlmCredentialPurpose = 'chat' | 'instant' | 'emotion' | 'memory';
+export type LlmCredentialPurpose = 'chat' | 'instant' | 'emotion' | 'memory' | 'gen:schedule' | 'gen:persona-sim' | 'gen:dream';
 
-export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = ['chat', 'instant', 'emotion', 'memory'];
+export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = ['chat', 'instant', 'emotion', 'memory', 'gen:schedule', 'gen:persona-sim', 'gen:dream'];
 
 /** 角色名下某个用途的 credId。上游只当它是不透明字符串（1–128 字符、不含控制字符）。 */
 export const charCredId = (charId: string, purpose: LlmCredentialPurpose): string =>
@@ -88,7 +88,7 @@ export const charCredIds = (charId: string): string[] =>
 export const parseCharCredId = (
   credId: string,
 ): { charId: string; purpose: LlmCredentialPurpose } | null => {
-  const m = /^char:(.+)\/(chat|instant|emotion|memory)$/.exec(credId || '');
+  const m = /^char:(.+)\/(chat|instant|emotion|memory|gen:schedule|gen:persona-sim|gen:dream)$/.exec(credId || '');
   return m ? { charId: m[1], purpose: m[2] as LlmCredentialPurpose } : null;
 };
 
@@ -254,4 +254,9 @@ export const chunkCredRows = (rows: LlmCredentialRow[], size = CRED_PUT_BATCH_MA
   const out: LlmCredentialRow[][] = [];
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
   return out;
+};
+
+/** Preserve the exact feature API in a purpose-specific credential row. */
+export const buildCharGenCredRow=(charId:string,purpose:import('./amsgCloudGenJob').CloudGenPurpose,api:Parameters<typeof toCredentialValue>[0]):LlmCredentialRow|null=>{
+ const value=toCredentialValue(api);return value?{credId:charCredId(charId,`gen:${purpose}`),value}:null;
 };

@@ -358,6 +358,7 @@ export interface AudioApiConfig {
 }
 
 export interface APIConfig {
+  thinkingTranslationApi?: DialogueApiConfig;
   apiType?: 'openai' | 'anthropic' | 'gemini';
   /** Per-channel Anthropic cache policy; old configurations use the optimized default. */
   anthropicCacheMode?: 'optimized' | 'full-write';
@@ -422,6 +423,7 @@ export type ActiveMsg2Mode = 'fixed' | 'auto' | 'prompted';
 export type ActiveMsg2Recurrence = 'none' | 'daily' | 'weekly';
 
 export interface ActiveMsg2GlobalConfig {
+  cloudGen?: Partial<Record<'schedule' | 'persona-sim' | 'dream', {enabled?: boolean; notify?: boolean}>>;
   /**
    * 全局总开关：false 时保留 Worker 地址、密钥与各角色配置，暂停本机一切向云端的请求与轮询；
    * undefined / true 均为开启（兼容存量配置）。
@@ -1222,6 +1224,7 @@ export interface DreamFragment {
 }
 
 export interface DreamScript {
+  cloudGenJobId?: string;
     archetype: DreamArchetype;
     title?: string;         // 梦的标题（可以晦涩、诗意）
     fragments: DreamFragment[];

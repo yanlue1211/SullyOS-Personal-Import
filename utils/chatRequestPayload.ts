@@ -69,6 +69,8 @@ export interface UserListeningContext {
 }
 
 export interface BuildChatPayloadInput {
+    /** Preview reads recall without updating access counts or receipts. */
+    readOnlyRecall?: boolean;
     signal?: AbortSignal;
     /** 生产调用显式声明场景；旧接口调用兼容默认私聊。 */
     scene?: WorldbookSceneId;
@@ -361,7 +363,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         recentMsgsHint,
         input.recallQueryHint,
         userProfile?.name,
-        { entryPoint: input.recallEntryPoint ?? 'chat_payload' },
+        { entryPoint: input.recallEntryPoint ?? 'chat_payload', readOnly: input.readOnlyRecall },
     ));
 
     input.signal?.throwIfAborted();
