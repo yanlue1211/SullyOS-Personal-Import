@@ -13793,6 +13793,517 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
   return { fetch: fetch2, scheduled, runTask: runTask2, getSchemaVersion: getSchemaVersion2, ensureSchema: ensureSchema2 };
 }
 
+// features/personal/responseStatus/protocol.ts
+var clean = (value, max2) => typeof value === "string" ? value.trim().slice(0, max2) : "";
+function normalizeResponseStatus(value) {
+  if (!value || typeof value !== "object") return;
+  const v = value;
+  if (v.kind !== "read" && v.kind !== "busy" && v.kind !== "unread") return;
+  const reason = clean(v.reason, 2e3);
+  if (!reason) return;
+  return {
+    type: "response_status",
+    kind: v.kind,
+    reason,
+    footer: clean(v.footer, 100) || (v.kind === "read" ? "\u6682\u65F6\u7559\u767D" : v.kind === "unread" ? "\u672A\u8BFB" : "\u5FD9\u788C\u4E2D"),
+    eta: v.kind === "busy" ? clean(v.eta, 100) || "\u6682\u4E0D\u786E\u5B9A" : ""
+  };
+}
+var withoutReasoning = (raw) => raw.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/\1>|$)/gi, "");
+var parseStatusPayload = (raw) => {
+  try {
+    return normalizeResponseStatus(JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")));
+  } catch {
+    return void 0;
+  }
+};
+function extractResponseStatus(raw) {
+  const text3 = withoutReasoning(raw);
+  for (const match of text3.matchAll(/<回应状态\s*>([\s\S]*?)(?:<\/回应状态\s*>|$)/g)) {
+    const card = parseStatusPayload(match[1]);
+    if (card) return card;
+  }
+  return parseStatusPayload(text3);
+}
+function stripResponseStatus(raw) {
+  const text3 = raw.replace(/<回应状态\s*>[\s\S]*?(?:<\/回应状态\s*>|$)/g, "").trim();
+  try {
+    const value = JSON.parse(text3);
+    if (value?.type === "response_status" && normalizeResponseStatus(value)) return "";
+  } catch {
+  }
+  return text3;
+}
+
+// utils/voiceTextDedup.ts
+function deduplicateVoiceText(text3) {
+  if (/\[html\]|<翻[译譯]>|```/i.test(text3)) return text3;
+  const normalize2 = (s) => s.replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
+  const blocks = [];
+  const spoken = [];
+  const protectedText = text3.replace(/(?:<字幕>([\s\S]*?)<\/字幕>\s*)?<[语語]音[^>]*>([\s\S]*?)<\/[语語]音>(?:\s*<字幕>([\s\S]*?)<\/字幕>)?/g, (block, leadingSubtitle, voice, subtitle) => {
+    spoken.push(normalize2(voice), ...[leadingSubtitle, subtitle].filter(Boolean).map(normalize2));
+    return "\nVOICE" + (blocks.push(block) - 1) + "\n";
+  });
+  if (!blocks.length) return text3;
+  return protectedText.split(/\r?\n/).filter((line) => {
+    if (/[<>\[\]\u0002]/.test(line)) return true;
+    const plain = normalize2(line);
+    return plain.length < 12 || !spoken.some((voice) => voice.includes(plain));
+  }).join("\n").replace(/\u0002VOICE(\d+)\u0002/g, (_, i) => blocks[Number(i)]).trim();
+}
+
+// utils/friendFeedReplyFormat.ts
+var FRIEND_FEED_MAIN_PROMPT_PREFIX = "\u3010\u987A\u4FBF\u56DE\u597D\u53CB\u5708\u3011";
+function extractFriendFeedReplyTags(raw, namespace = "FRIEND_FEED_REPLY") {
+  const marker = new RegExp("\\[\\[" + namespace + "\\s*:", "gi");
+  const actions = [];
+  let text3 = "", cursor = 0, match;
+  while (match = marker.exec(raw)) {
+    text3 += raw.slice(cursor, match.index);
+    let start = marker.lastIndex;
+    while (start < raw.length && /\s/.test(raw[start])) start++;
+    let depth = 0, quoted = false, escaped = false, end = -1;
+    if (raw[start] === "{") for (let i = start; i < raw.length; i++) {
+      const c = raw[i];
+      if (quoted) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) {
+        end = i + 1;
+        break;
+      }
+    }
+    const close = end >= 0 ? /^\s*\]\]/.exec(raw.slice(end)) : null;
+    if (close) {
+      try {
+        actions.push(JSON.parse(raw.slice(start, end)));
+      } catch {
+      }
+      cursor = end + close[0].length;
+    } else {
+      const fallback = raw[start] === "{" && end < 0 ? -1 : raw.indexOf("]]", end >= 0 ? end : start);
+      cursor = fallback < 0 ? raw.length : fallback + 2;
+    }
+    marker.lastIndex = cursor;
+  }
+  return { text: text3 + raw.slice(cursor), actions };
+}
+
+// node_modules/.pnpm/@rei-standard+amsg-instant@0.12.0-next.0/node_modules/@rei-standard/amsg-instant/dist/index.mjs
+var MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
+var WEB_PUSH_MAX_BODY_BYTES2 = 4096;
+var WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES2 = 16 + 4 + 1 + 65 + 1 + 16;
+var MAX_PUSH_PAYLOAD_BYTES2 = WEB_PUSH_MAX_BODY_BYTES2 - WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES2;
+var PROBE_BYTE_ENCODER = new TextEncoder();
+var LONGEST_MESSAGE_KIND = Object.values(MESSAGE_KIND).reduce((longest, kind) => kind.length > longest.length ? kind : longest, "");
+var PUSH_PAYLOAD_BYTE_ENCODER = new TextEncoder();
+function segmentTextWithProtectedBlocks(text3, options) {
+  if (!text3) return [];
+  const splitAndSanitize = (plainText) => {
+    const chunks = options.splitText(plainText).filter((c) => c !== "");
+    return chunks.map((chunk) => ({
+      raw: chunk,
+      sanitized: options.sanitizeText ? options.sanitizeText(chunk) : chunk,
+      protect: false
+    }));
+  };
+  if (!options.protectedPatterns || options.protectedPatterns.length === 0) {
+    return splitAndSanitize(text3);
+  }
+  const matches = [];
+  for (const p of options.protectedPatterns) {
+    const flags = p.pattern.flags.includes("g") ? p.pattern.flags : p.pattern.flags + "g";
+    const regex = new RegExp(p.pattern.source, flags);
+    let match;
+    while ((match = regex.exec(text3)) !== null) {
+      if (match[0].length === 0) {
+        regex.lastIndex++;
+        continue;
+      }
+      matches.push({
+        index: match.index,
+        length: match[0].length,
+        raw: match[0],
+        matchObj: match,
+        patternDef: p
+      });
+    }
+  }
+  matches.sort((a, b) => {
+    if (a.index !== b.index) return a.index - b.index;
+    return b.length - a.length;
+  });
+  const validMatches = [];
+  let lastEnd = 0;
+  for (const m of matches) {
+    if (m.index >= lastEnd) {
+      validMatches.push(m);
+      lastEnd = m.index + m.length;
+    }
+  }
+  const segments = [];
+  let cursor = 0;
+  const resolveField = (field, raw, match) => typeof field === "function" ? field(raw, match) : field;
+  for (const m of validMatches) {
+    if (m.index > cursor) {
+      const plainText = text3.substring(cursor, m.index);
+      segments.push(...splitAndSanitize(plainText));
+    }
+    const previewStr = resolveField(m.patternDef.preview, m.raw, m.matchObj);
+    const metaData = resolveField(m.patternDef.meta, m.raw, m.matchObj);
+    let sanitized = previewStr;
+    if (sanitized == null) {
+      sanitized = options.sanitizeText ? options.sanitizeText(m.raw) : m.raw;
+    }
+    const pushSeg = {
+      raw: m.raw,
+      sanitized,
+      protect: true
+    };
+    if (metaData !== void 0) {
+      pushSeg.meta = metaData;
+    }
+    segments.push(pushSeg);
+    cursor = m.index + m.length;
+  }
+  if (cursor < text3.length) {
+    const plainText = text3.substring(cursor);
+    segments.push(...splitAndSanitize(plainText));
+  }
+  return segments;
+}
+var SSE_ENCODER = new TextEncoder();
+var SSE_KEEPALIVE_BYTES = SSE_ENCODER.encode(": keepalive\n\n");
+var SSE_DONE_BYTES = SSE_ENCODER.encode("event: done\ndata: {}\n\n");
+
+// utils/sanitize.ts
+var stripLiteralBackslashN = (t) => t.replace(/\\n/g, "\n");
+var stripLeakedSourceTags = (t) => t.replace(
+  /\s*\[\s*(?:聊\s*(?:天|chat)|chat|通\s*(?:话|call)|call|约\s*(?:会|date)|date)\s*\]\s*/giu,
+  "\n"
+);
+var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
+var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
+var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
+var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, "").replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, "").replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
+var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
+var stripQuotes = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
+var stripSystemLogLeak = (t) => t.replace(/[\[【]\s*(?:系统|系統|System)\s*(?:提示)?\s*[:：][^\[\]【】]*[\]】]\s*/gi, "").replace(/\[\s*(?:系统|系統)\s*\]\s*/g, "");
+var stripMarkdownHeaders = (t) => t.replace(/^#{1,6}\s+/gm, "");
+var stripMarkdownBold = (t) => t.replace(/\*{2,}/g, "");
+var stripMarkdownDividers = (t) => t.replace(/^\s*---\s*$/gm, "").replace(/^\s*[-*+]\s*$/gm, "");
+var stripBackticks = (t) => t.replace(/`(\[\[[\s\S]*?\]\])`/g, "$1").replace(/``+/g, "").replace(/(^|\s)`(\s|$)/gm, "$1$2");
+var stripLegacyTrans = (t) => t.replace(/%%TRANS%%[\s\S]*/gi, "");
+var collapseWhitespace = (t) => t.replace(/\n{3,}/g, "\n\n").trim();
+var stripThinkBlocks = (t) => t.replace(/<(think|thinking|thought)>[\s\S]*?<\/\1>/gi, "").replace(/<(?:think|thinking|thought)>[\s\S]*$/gi, "");
+var stripInnerState = (t) => t.replace(/\[\[INNER_STATE:\s*[\s\S]*?\]\]/g, "");
+var replaceMarkdownLinks = (t) => t.replace(/\[([^\]]+)\]\([^)]+\)/g, "[\u94FE\u63A5\uFF1A$1]");
+var replaceSendEmoji = (t) => t.replace(/\[\[SEND_EMOJI[:：]\s*(.+?)\]\]/g, "[\u8868\u60C5\uFF1A$1]");
+var replaceEmojiReverseTag = (t) => t.replace(/\[(?:你|User|用户|System|[\w一-龥]+)\s*发送了表情包[:：]\s*(.*?)\]/g, "[\u8868\u60C5\uFF1A$1]");
+var replaceHtmlBlocks = (t) => t.replace(/\[html\][\s\S]*?\[\/html\]/gi, "[HTML \u5361\u7247]");
+var replaceTranslationForBanner = (t) => t.replace(/<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/g, "$1").replace(/<译文>[\s\S]*?<\/译文>/g, "").replace(/<\/?(?:翻译|原文)>/g, "");
+var replaceVoiceForBanner = (t) => t.replace(
+  /(?:<字幕>([\s\S]*?)<\/字幕>\s*)?<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>(?:\s*<字幕>([\s\S]*?)<\/字幕>)?/g,
+  (_m, pre, inner, post) => (post || pre || inner || "").trim()
+).replace(/<字幕>([\s\S]*?)<\/字幕>/g, "$1").replace(/<\/?字幕>/g, "");
+function repairPairedTag(text3, tokenRe, closeFormOf, closeBeforeTrailingSubtitle) {
+  const kept = [];
+  let cursor = 0;
+  let openForm = null;
+  let tok;
+  while ((tok = tokenRe.exec(text3)) !== null) {
+    const isClose = tok[0].startsWith("</");
+    if (!isClose && /\/\s*>$/.test(tok[0])) {
+      kept.push(text3.slice(cursor, tok.index));
+      cursor = tok.index + tok[0].length;
+      continue;
+    }
+    if (isClose) {
+      if (openForm === null) {
+        kept.push(text3.slice(cursor, tok.index));
+        cursor = tok.index + tok[0].length;
+      } else {
+        openForm = null;
+      }
+    } else if (openForm !== null) {
+      kept.push(text3.slice(cursor, tok.index));
+      cursor = tok.index + tok[0].length;
+    } else {
+      openForm = closeFormOf(tok[0]);
+    }
+  }
+  kept.push(text3.slice(cursor));
+  let result = kept.join("");
+  if (openForm !== null) {
+    const closeTag = `</${openForm}>`;
+    if (closeBeforeTrailingSubtitle) {
+      const trail = result.match(/(\s*<字幕>[\s\S]*?<\/字幕>\s*)$/);
+      if (trail) {
+        const at = result.length - trail[0].length;
+        return result.slice(0, at).replace(/\s+$/, "") + closeTag + trail[0].replace(/\s+$/, "");
+      }
+    }
+    result = result.replace(/\s+$/, "") + closeTag;
+  }
+  return result;
+}
+function normalizeVoiceTags(t) {
+  if (!/[语語]音|字幕/.test(t)) return t;
+  let result = t;
+  result = result.replace(/＜\s*[/／]\s*([语語]音|字幕)\s*＞/g, "</$1>");
+  result = result.replace(/＜\s*((?:[语語]音|字幕)[^<>＜＞]*?)\s*＞/g, "<$1>");
+  result = result.replace(/<\s*[/／]\s*([语語]音|字幕)\s*>/g, "</$1>");
+  result = result.replace(/<([语語]音|字幕)\s*([^<>]*?)\s*>/g, (_m, tag2, attrs) => {
+    if (!attrs) return `<${tag2}>`;
+    const fixed = attrs.replace(/[“”＂]/g, '"').replace(/[‘’]/g, "'").replace(/＝/g, "=").trim();
+    return `<${tag2} ${fixed}>`;
+  });
+  result = repairPairedTag(result, /<\/?[语語]音[^>]*>/g, (tok) => /語/.test(tok) ? "\u8A9E\u97F3" : "\u8BED\u97F3", true);
+  result = repairPairedTag(result, /<\/?字幕[^>]*>/g, () => "\u5B57\u5E55", false);
+  result = result.replace(/(<[语語]音[^>]*>)([\s\S]*?)(<\/[语語]音>)/g, (block, open, inner, close) => {
+    const subtitles = [];
+    const speech = inner.replace(/<字幕>([\s\S]*?)<\/字幕>/g, (_m, sub) => {
+      if (sub.trim()) subtitles.push(sub.trim());
+      return "";
+    });
+    if (!subtitles.length) return block;
+    return `${open}${speech.trim()}${close}
+<\u5B57\u5E55>${subtitles.join("\n")}</\u5B57\u5E55>`;
+  });
+  return result;
+}
+var simpTransTag = (tag2) => tag2.replace(/譯/g, "\u8BD1");
+function normalizeTranslationTags(t) {
+  if (!/[<＜]\s*[/／]?\s*(?:翻[译譯]|原文|[译譯]文)/.test(t)) return t;
+  let result = t;
+  result = result.replace(/[<＜]\s*[/／]\s*(翻[译譯]|原文|[译譯]文)\s*[>＞]/g, (_m, tag2) => `</${simpTransTag(tag2)}>`);
+  result = result.replace(/[<＜]\s*(翻[译譯]|原文|[译譯]文)\s*[>＞]/g, (_m, tag2) => `<${simpTransTag(tag2)}>`);
+  result = result.replace(
+    /[<＜]\s*([/／]?)\s*(翻[译譯]|原文|[译譯]文)\s*(?=$|\n|[<＜])/g,
+    (_m, slash, tag2) => `<${slash ? "/" : ""}${simpTransTag(tag2)}>`
+  );
+  result = repairPairedTag(result, /<\/?原文[^>]*>/g, () => "\u539F\u6587", false);
+  result = repairPairedTag(result, /<\/?译文[^>]*>/g, () => "\u8BD1\u6587", false);
+  result = repairPairedTag(result, /<\/?翻译[^>]*>/g, () => "\u7FFB\u8BD1", false);
+  const HOLD = String.fromCharCode(3);
+  const blocks = [];
+  const hold = (m) => {
+    blocks.push(m);
+    return `${HOLD}${blocks.length - 1}${HOLD}`;
+  };
+  result = result.replace(/<翻译>\s*<原文>[\s\S]*?<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/g, hold);
+  result = result.replace(
+    /(?:<翻译>\s*)?<原文>([\s\S]*?)<\/原文>\s*<译文>([\s\S]*?)<\/译文>\s*(?:<\/翻译>)?/g,
+    (_m, a, b) => hold(`<\u7FFB\u8BD1><\u539F\u6587>${a.trim()}</\u539F\u6587><\u8BD1\u6587>${b.trim()}</\u8BD1\u6587></\u7FFB\u8BD1>`)
+  );
+  result = result.replace(
+    /<翻译>\s*(?!<原文>)((?:(?!<\/?翻译>)[\s\S])*?)<\/翻译>\s*<译文>([\s\S]*?)<\/译文>/g,
+    (_m, a, b) => hold(`<\u7FFB\u8BD1><\u539F\u6587>${a.trim()}</\u539F\u6587><\u8BD1\u6587>${b.trim()}</\u8BD1\u6587></\u7FFB\u8BD1>`)
+  );
+  result = result.replace(/<译文>[\s\S]*?<\/译文>/g, "");
+  result = result.replace(/[<＜]\s*[/／]?\s*(?:翻[译譯]|原文|[译譯]文)\s*[>＞]?/g, "");
+  result = result.replace(new RegExp(`${HOLD}(\\d+)${HOLD}`, "g"), (_m, n) => blocks[Number(n)] || "");
+  return result;
+}
+var extractTranslationOriginal = (t) => {
+  let result = t.replace(
+    /<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/g,
+    "$1"
+  );
+  result = result.replace(/<译文>[\s\S]*?<\/译文>/g, "");
+  result = result.replace(/<\/?(?:翻译|原文)>/g, "");
+  return result;
+};
+function sanitizeForNotification(text3) {
+  const status2 = extractResponseStatus(text3);
+  if (status2) return status2.kind === "read" ? "\u6D88\u606F\u5DF2\u8BFB\uFF0C\u6682\u65F6\u4E0D\u56DE\u590D" : `\u6682\u65F6\u4E0D\u65B9\u4FBF\u770B\u624B\u673A \xB7 \u9884\u8BA1\u6709\u7A7A\uFF1A${status2.eta}`;
+  let result = text3.replace(/<购物>[\s\S]*?(?:<\/购物>|$)/g, "");
+  result = stripLiteralBackslashN(result);
+  result = stripThinkBlocks(result);
+  result = replaceHtmlBlocks(result);
+  result = replaceEmojiReverseTag(result);
+  result = replaceSendEmoji(result);
+  result = normalizeTranslationTags(result);
+  result = extractTranslationOriginal(result);
+  result = stripTimestamps(result);
+  result = stripChineseDate(result);
+  result = stripRoleNamePrefix(result);
+  result = stripSystemLogLeak(result);
+  result = stripLeakedSourceTags(result);
+  result = stripInnerState(result);
+  result = stripBusinessTagsForNotification(result);
+  result = stripQuotes(result);
+  result = replaceMarkdownLinks(result);
+  result = stripMarkdownHeaders(result);
+  result = stripMarkdownBold(result);
+  result = stripMarkdownDividers(result);
+  result = stripBackticks(result);
+  result = stripLegacyTrans(result);
+  result = collapseWhitespace(result);
+  return result;
+}
+function sanitizeForBubble(text3, options) {
+  let result = text3;
+  result = stripLiteralBackslashN(result);
+  result = normalizeVoiceTags(result);
+  result = normalizeTranslationTags(result);
+  result = stripLeakedSourceTags(result);
+  result = stripTimestamps(result);
+  result = stripSystemLogLeak(result);
+  result = stripMarkdownHeaders(result);
+  result = stripBusinessTagsForBubble(result);
+  if (!options?.keepCitations) {
+    result = stripQuotes(result);
+  }
+  result = stripBackticks(result);
+  result = result.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  result = stripMarkdownBold(result);
+  result = stripMarkdownDividers(result);
+  result = stripLegacyTrans(result);
+  result = deduplicateVoiceText(result);
+  result = collapseWhitespace(result);
+  return result;
+}
+function sanitizeIntoSegments(text3) {
+  let cleaned = stripLiteralBackslashN(text3);
+  cleaned = stripThinkBlocks(cleaned);
+  cleaned = deduplicateVoiceText(normalizeVoiceTags(cleaned));
+  cleaned = normalizeTranslationTags(cleaned);
+  const ATOM_MARKER = String.fromCharCode(2);
+  const atomBlocks = [];
+  const atomSegments = segmentTextWithProtectedBlocks(cleaned, {
+    splitText: (plainText) => [plainText],
+    protectedPatterns: [
+      {
+        pattern: /\[\[虚拟(图片|视频|语音)[:：]\s*([^\s\]][\s\S]*?)\]\]/,
+        preview: (_raw, match) => `[${match[1]}]`
+      },
+      {
+        pattern: /<逛商城>[\s\S]*?<\/逛商城>/,
+        preview: "[\u6B63\u5728\u901B\u5546\u57CE]"
+      },
+      {
+        pattern: /\[html\][\s\S]*?\[\/html\]/i,
+        preview: "[HTML \u5361\u7247]"
+      },
+      {
+        pattern: /<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/,
+        preview: (_raw, match) => (match[1] || "").trim() || "[\u7FFB\u8BD1]"
+      },
+      {
+        // 语音块 + 紧邻的 <字幕> 块是一个原子单元 (字幕是这条语音的中文对照, 拆开
+        // 就配不上了)。字幕前置/后置都容忍; banner 预览优先用字幕 (用户读得懂中文)。
+        // 闭合容许空格 + 简繁互换 (normalizeVoiceTags 已修, 这里不再依赖 \1 回引)。
+        pattern: /(?:<字幕>([\s\S]*?)<\/字幕>\s*)?<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>(?:\s*<字幕>([\s\S]*?)<\/字幕>)?/,
+        preview: (_raw, match) => (match[3] || match[1] || match[2] || "").trim() || "[\u8BED\u97F3]"
+      }
+    ]
+  });
+  cleaned = atomSegments.map((seg) => {
+    if (!seg.protect) return seg.raw;
+    const idx = atomBlocks.length;
+    atomBlocks.push({
+      raw: seg.raw,
+      sanitized: typeof seg.sanitized === "string" ? seg.sanitized : sanitizeTextForBanner(seg.raw)
+    });
+    return `
+${ATOM_MARKER}B${idx}${ATOM_MARKER}
+`;
+  }).join("");
+  cleaned = extractTranslationOriginal(cleaned);
+  cleaned = stripInnerState(cleaned);
+  cleaned = stripBusinessTagsForNotification(cleaned);
+  cleaned = stripTimestamps(cleaned);
+  cleaned = stripChineseDate(cleaned);
+  cleaned = stripRoleNamePrefix(cleaned);
+  cleaned = stripLeakedSourceTags(cleaned);
+  cleaned = stripLegacyTrans(cleaned);
+  cleaned = stripMarkdownDividers(cleaned);
+  const rawChunks = chunkText(cleaned);
+  const SOLO_RE = new RegExp(`^${ATOM_MARKER}B(\\d+)${ATOM_MARKER}$`);
+  const GLOBAL_RE = new RegExp(`${ATOM_MARKER}B(\\d+)${ATOM_MARKER}`, "g");
+  const segments = [];
+  let pendingQuoteRaw = "";
+  for (const rawChunk of rawChunks) {
+    const soloMatch = rawChunk.trim().match(SOLO_RE);
+    if (soloMatch) {
+      const blk = atomBlocks[Number(soloMatch[1])];
+      if (blk) segments.push({ raw: blk.raw, sanitized: blk.sanitized });
+      continue;
+    }
+    const parts = splitOnSendEmoji(rawChunk);
+    for (const part of parts) {
+      if (part.kind === "emoji") {
+        segments.push({
+          raw: `[[SEND_EMOJI: ${part.name}]]`,
+          sanitized: `[\u8868\u60C5\uFF1A${part.name}]`
+        });
+        continue;
+      }
+      let rawText = part.text.replace(
+        GLOBAL_RE,
+        (_m, n) => atomBlocks[Number(n)]?.raw || ""
+      );
+      rawText = rawText.trim();
+      if (!rawText) continue;
+      const sanitized = sanitizeTextForBanner(rawText).trim();
+      if (!sanitized) {
+        if (!stripQuotes(rawText).trim()) pendingQuoteRaw += `${rawText}
+`;
+        continue;
+      }
+      if (!stripAllDoubleBracketTags(sanitized).trim()) continue;
+      segments.push({
+        raw: pendingQuoteRaw ? `${pendingQuoteRaw}${rawText}` : rawText,
+        sanitized
+      });
+      pendingQuoteRaw = "";
+    }
+  }
+  return segments;
+}
+function sanitizeTextForBanner(text3) {
+  let result = text3;
+  result = replaceHtmlBlocks(result);
+  result = replaceTranslationForBanner(result);
+  result = replaceVoiceForBanner(result);
+  result = stripQuotes(result);
+  result = stripSystemLogLeak(result);
+  result = replaceEmojiReverseTag(result);
+  result = replaceMarkdownLinks(result);
+  result = stripMarkdownHeaders(result);
+  result = stripMarkdownBold(result);
+  result = stripBackticks(result);
+  result = collapseWhitespace(result);
+  return result;
+}
+function chunkText(text3) {
+  return text3.split(/(?:\r\n|\r|\n|\u2028|\u2029)+/).map((c) => c.trim()).filter((c) => c.length > 0);
+}
+function splitOnSendEmoji(chunk) {
+  const re = /\[\[SEND_EMOJI[:：]\s*(.*?)\]\]/g;
+  const parts = [];
+  let lastIndex = 0;
+  let m;
+  while ((m = re.exec(chunk)) !== null) {
+    if (m.index > lastIndex) {
+      parts.push({ kind: "text", text: chunk.slice(lastIndex, m.index) });
+    }
+    parts.push({ kind: "emoji", name: m[1].trim() });
+    lastIndex = m.index + m[0].length;
+  }
+  if (lastIndex < chunk.length) {
+    parts.push({ kind: "text", text: chunk.slice(lastIndex) });
+  }
+  if (parts.length === 0 && chunk) parts.push({ kind: "text", text: chunk });
+  return parts;
+}
+
 // features/starwish/model.ts
 var SHAPES = { classic: "\u8F6F\u6728\u585E\u74F6", shell: "\u6D77\u87BA\u74F6", lollipop: "\u68D2\u68D2\u7CD6\u74F6", star: "\u4E94\u89D2\u661F\u74F6", bear: "\u5C0F\u718A\u5934\u74F6", moon: "\u6708\u4EAE\u74F6", heart: "\u7231\u5FC3\u74F6" };
 var PALETTES = {
@@ -13827,8 +14338,7 @@ function prepareOpenLeadIn(raw) {
   if (!clean2 || clean2.length > 12e3) return [];
   const residue = clean2.replace(/<(?:语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/(?:语音|語音|字幕|翻译|原文|译文)\s*>/g, "");
   if (/[<>]|\[\[|\[html\]|\[schedule_message/i.test(residue) || /\[\[|<心声|<think/i.test(clean2)) return [];
-  if (/<(?:语音|語音|字幕|翻译|原文|译文)/.test(clean2)) return [clean2];
-  return clean2.split(/\r?\n+/).map((s) => s.trim()).filter((s) => s && s !== "---");
+  return sanitizeIntoSegments(sanitizeForBubble(clean2)).map((segment) => sanitizeForBubble(segment.raw)).filter(Boolean);
 }
 function applyAction(source, charId, actor, action, operationId, now, random = Math.random) {
   assert(source.version === 1 && source.charId === charId, "\u661F\u613F\u74F6\u89D2\u8272\u5F52\u5C5E\u4E0D\u7B26");
@@ -15122,48 +15632,6 @@ var AMSG_RECALL_FENCE_KEY = "private_recall_fence";
 function isRecallFenceCurrent(required, actual) {
   const floor = typeof required === "string" && /^\d+$/.test(required) ? Number(required) : 0;
   return floor === 0 || typeof actual === "number" && Number.isSafeInteger(actual) && actual >= floor;
-}
-
-// features/personal/responseStatus/protocol.ts
-var clean = (value, max2) => typeof value === "string" ? value.trim().slice(0, max2) : "";
-function normalizeResponseStatus(value) {
-  if (!value || typeof value !== "object") return;
-  const v = value;
-  if (v.kind !== "read" && v.kind !== "busy" && v.kind !== "unread") return;
-  const reason = clean(v.reason, 2e3);
-  if (!reason) return;
-  return {
-    type: "response_status",
-    kind: v.kind,
-    reason,
-    footer: clean(v.footer, 100) || (v.kind === "read" ? "\u6682\u65F6\u7559\u767D" : v.kind === "unread" ? "\u672A\u8BFB" : "\u5FD9\u788C\u4E2D"),
-    eta: v.kind === "busy" ? clean(v.eta, 100) || "\u6682\u4E0D\u786E\u5B9A" : ""
-  };
-}
-var withoutReasoning = (raw) => raw.replace(/<(think|thinking|thought)>[\s\S]*?(?:<\/\1>|$)/gi, "");
-var parseStatusPayload = (raw) => {
-  try {
-    return normalizeResponseStatus(JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")));
-  } catch {
-    return void 0;
-  }
-};
-function extractResponseStatus(raw) {
-  const text3 = withoutReasoning(raw);
-  for (const match of text3.matchAll(/<回应状态\s*>([\s\S]*?)(?:<\/回应状态\s*>|$)/g)) {
-    const card = parseStatusPayload(match[1]);
-    if (card) return card;
-  }
-  return parseStatusPayload(text3);
-}
-function stripResponseStatus(raw) {
-  const text3 = raw.replace(/<回应状态\s*>[\s\S]*?(?:<\/回应状态\s*>|$)/g, "").trim();
-  try {
-    const value = JSON.parse(text3);
-    if (value?.type === "response_status" && normalizeResponseStatus(value)) return "";
-  } catch {
-  }
-  return text3;
 }
 
 // utils/characterLifeStatus.ts
@@ -17407,453 +17875,6 @@ function pickStaleStoppedReplyKeys(rows, nowMs = Date.now(), protectKey) {
 // worker/amsg/src/index.ts
 import { DurableObject } from "cloudflare:workers";
 
-// utils/voiceTextDedup.ts
-function deduplicateVoiceText(text3) {
-  if (/\[html\]|<翻[译譯]>|```/i.test(text3)) return text3;
-  const normalize2 = (s) => s.replace(/[\s\p{P}\p{S}]/gu, "").toLowerCase();
-  const blocks = [];
-  const spoken = [];
-  const protectedText = text3.replace(/(?:<字幕>([\s\S]*?)<\/字幕>\s*)?<[语語]音[^>]*>([\s\S]*?)<\/[语語]音>(?:\s*<字幕>([\s\S]*?)<\/字幕>)?/g, (block, leadingSubtitle, voice, subtitle) => {
-    spoken.push(normalize2(voice), ...[leadingSubtitle, subtitle].filter(Boolean).map(normalize2));
-    return "\nVOICE" + (blocks.push(block) - 1) + "\n";
-  });
-  if (!blocks.length) return text3;
-  return protectedText.split(/\r?\n/).filter((line) => {
-    if (/[<>\[\]\u0002]/.test(line)) return true;
-    const plain = normalize2(line);
-    return plain.length < 12 || !spoken.some((voice) => voice.includes(plain));
-  }).join("\n").replace(/\u0002VOICE(\d+)\u0002/g, (_, i) => blocks[Number(i)]).trim();
-}
-
-// utils/friendFeedReplyFormat.ts
-var FRIEND_FEED_MAIN_PROMPT_PREFIX = "\u3010\u987A\u4FBF\u56DE\u597D\u53CB\u5708\u3011";
-function extractFriendFeedReplyTags(raw, namespace = "FRIEND_FEED_REPLY") {
-  const marker = new RegExp("\\[\\[" + namespace + "\\s*:", "gi");
-  const actions = [];
-  let text3 = "", cursor = 0, match;
-  while (match = marker.exec(raw)) {
-    text3 += raw.slice(cursor, match.index);
-    let start = marker.lastIndex;
-    while (start < raw.length && /\s/.test(raw[start])) start++;
-    let depth = 0, quoted = false, escaped = false, end = -1;
-    if (raw[start] === "{") for (let i = start; i < raw.length; i++) {
-      const c = raw[i];
-      if (quoted) {
-        if (escaped) escaped = false;
-        else if (c === "\\") escaped = true;
-        else if (c === '"') quoted = false;
-      } else if (c === '"') quoted = true;
-      else if (c === "{") depth++;
-      else if (c === "}" && --depth === 0) {
-        end = i + 1;
-        break;
-      }
-    }
-    const close = end >= 0 ? /^\s*\]\]/.exec(raw.slice(end)) : null;
-    if (close) {
-      try {
-        actions.push(JSON.parse(raw.slice(start, end)));
-      } catch {
-      }
-      cursor = end + close[0].length;
-    } else {
-      const fallback = raw[start] === "{" && end < 0 ? -1 : raw.indexOf("]]", end >= 0 ? end : start);
-      cursor = fallback < 0 ? raw.length : fallback + 2;
-    }
-    marker.lastIndex = cursor;
-  }
-  return { text: text3 + raw.slice(cursor), actions };
-}
-
-// node_modules/.pnpm/@rei-standard+amsg-instant@0.12.0-next.0/node_modules/@rei-standard/amsg-instant/dist/index.mjs
-var MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024;
-var WEB_PUSH_MAX_BODY_BYTES2 = 4096;
-var WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES2 = 16 + 4 + 1 + 65 + 1 + 16;
-var MAX_PUSH_PAYLOAD_BYTES2 = WEB_PUSH_MAX_BODY_BYTES2 - WEB_PUSH_ENCRYPTION_OVERHEAD_BYTES2;
-var PROBE_BYTE_ENCODER = new TextEncoder();
-var LONGEST_MESSAGE_KIND = Object.values(MESSAGE_KIND).reduce((longest, kind) => kind.length > longest.length ? kind : longest, "");
-var PUSH_PAYLOAD_BYTE_ENCODER = new TextEncoder();
-function segmentTextWithProtectedBlocks(text3, options) {
-  if (!text3) return [];
-  const splitAndSanitize = (plainText) => {
-    const chunks = options.splitText(plainText).filter((c) => c !== "");
-    return chunks.map((chunk) => ({
-      raw: chunk,
-      sanitized: options.sanitizeText ? options.sanitizeText(chunk) : chunk,
-      protect: false
-    }));
-  };
-  if (!options.protectedPatterns || options.protectedPatterns.length === 0) {
-    return splitAndSanitize(text3);
-  }
-  const matches = [];
-  for (const p of options.protectedPatterns) {
-    const flags = p.pattern.flags.includes("g") ? p.pattern.flags : p.pattern.flags + "g";
-    const regex = new RegExp(p.pattern.source, flags);
-    let match;
-    while ((match = regex.exec(text3)) !== null) {
-      if (match[0].length === 0) {
-        regex.lastIndex++;
-        continue;
-      }
-      matches.push({
-        index: match.index,
-        length: match[0].length,
-        raw: match[0],
-        matchObj: match,
-        patternDef: p
-      });
-    }
-  }
-  matches.sort((a, b) => {
-    if (a.index !== b.index) return a.index - b.index;
-    return b.length - a.length;
-  });
-  const validMatches = [];
-  let lastEnd = 0;
-  for (const m of matches) {
-    if (m.index >= lastEnd) {
-      validMatches.push(m);
-      lastEnd = m.index + m.length;
-    }
-  }
-  const segments = [];
-  let cursor = 0;
-  const resolveField = (field, raw, match) => typeof field === "function" ? field(raw, match) : field;
-  for (const m of validMatches) {
-    if (m.index > cursor) {
-      const plainText = text3.substring(cursor, m.index);
-      segments.push(...splitAndSanitize(plainText));
-    }
-    const previewStr = resolveField(m.patternDef.preview, m.raw, m.matchObj);
-    const metaData = resolveField(m.patternDef.meta, m.raw, m.matchObj);
-    let sanitized = previewStr;
-    if (sanitized == null) {
-      sanitized = options.sanitizeText ? options.sanitizeText(m.raw) : m.raw;
-    }
-    const pushSeg = {
-      raw: m.raw,
-      sanitized,
-      protect: true
-    };
-    if (metaData !== void 0) {
-      pushSeg.meta = metaData;
-    }
-    segments.push(pushSeg);
-    cursor = m.index + m.length;
-  }
-  if (cursor < text3.length) {
-    const plainText = text3.substring(cursor);
-    segments.push(...splitAndSanitize(plainText));
-  }
-  return segments;
-}
-var SSE_ENCODER = new TextEncoder();
-var SSE_KEEPALIVE_BYTES = SSE_ENCODER.encode(": keepalive\n\n");
-var SSE_DONE_BYTES = SSE_ENCODER.encode("event: done\ndata: {}\n\n");
-
-// utils/sanitize.ts
-var stripLiteralBackslashN = (t) => t.replace(/\\n/g, "\n");
-var stripLeakedSourceTags = (t) => t.replace(
-  /\s*\[\s*(?:聊\s*(?:天|chat)|chat|通\s*(?:话|call)|call|约\s*(?:会|date)|date)\s*\]\s*/giu,
-  "\n"
-);
-var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
-var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
-var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, "").replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, "").replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
-var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
-var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
-var stripQuotes = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
-var stripSystemLogLeak = (t) => t.replace(/[\[【]\s*(?:系统|系統|System)\s*(?:提示)?\s*[:：][^\[\]【】]*[\]】]\s*/gi, "").replace(/\[\s*(?:系统|系統)\s*\]\s*/g, "");
-var stripMarkdownHeaders = (t) => t.replace(/^#{1,6}\s+/gm, "");
-var stripMarkdownBold = (t) => t.replace(/\*{2,}/g, "");
-var stripMarkdownDividers = (t) => t.replace(/^\s*---\s*$/gm, "").replace(/^\s*[-*+]\s*$/gm, "");
-var stripBackticks = (t) => t.replace(/`(\[\[[\s\S]*?\]\])`/g, "$1").replace(/``+/g, "").replace(/(^|\s)`(\s|$)/gm, "$1$2");
-var stripLegacyTrans = (t) => t.replace(/%%TRANS%%[\s\S]*/gi, "");
-var collapseWhitespace = (t) => t.replace(/\n{3,}/g, "\n\n").trim();
-var stripThinkBlocks = (t) => t.replace(/<(think|thinking|thought)>[\s\S]*?<\/\1>/gi, "").replace(/<(?:think|thinking|thought)>[\s\S]*$/gi, "");
-var stripInnerState = (t) => t.replace(/\[\[INNER_STATE:\s*[\s\S]*?\]\]/g, "");
-var replaceMarkdownLinks = (t) => t.replace(/\[([^\]]+)\]\([^)]+\)/g, "[\u94FE\u63A5\uFF1A$1]");
-var replaceSendEmoji = (t) => t.replace(/\[\[SEND_EMOJI[:：]\s*(.+?)\]\]/g, "[\u8868\u60C5\uFF1A$1]");
-var replaceEmojiReverseTag = (t) => t.replace(/\[(?:你|User|用户|System|[\w一-龥]+)\s*发送了表情包[:：]\s*(.*?)\]/g, "[\u8868\u60C5\uFF1A$1]");
-var replaceHtmlBlocks = (t) => t.replace(/\[html\][\s\S]*?\[\/html\]/gi, "[HTML \u5361\u7247]");
-var replaceTranslationForBanner = (t) => t.replace(/<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/g, "$1").replace(/<译文>[\s\S]*?<\/译文>/g, "").replace(/<\/?(?:翻译|原文)>/g, "");
-var replaceVoiceForBanner = (t) => t.replace(
-  /(?:<字幕>([\s\S]*?)<\/字幕>\s*)?<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>(?:\s*<字幕>([\s\S]*?)<\/字幕>)?/g,
-  (_m, pre, inner, post) => (post || pre || inner || "").trim()
-).replace(/<字幕>([\s\S]*?)<\/字幕>/g, "$1").replace(/<\/?字幕>/g, "");
-function repairPairedTag(text3, tokenRe, closeFormOf, closeBeforeTrailingSubtitle) {
-  const kept = [];
-  let cursor = 0;
-  let openForm = null;
-  let tok;
-  while ((tok = tokenRe.exec(text3)) !== null) {
-    const isClose = tok[0].startsWith("</");
-    if (!isClose && /\/\s*>$/.test(tok[0])) {
-      kept.push(text3.slice(cursor, tok.index));
-      cursor = tok.index + tok[0].length;
-      continue;
-    }
-    if (isClose) {
-      if (openForm === null) {
-        kept.push(text3.slice(cursor, tok.index));
-        cursor = tok.index + tok[0].length;
-      } else {
-        openForm = null;
-      }
-    } else if (openForm !== null) {
-      kept.push(text3.slice(cursor, tok.index));
-      cursor = tok.index + tok[0].length;
-    } else {
-      openForm = closeFormOf(tok[0]);
-    }
-  }
-  kept.push(text3.slice(cursor));
-  let result = kept.join("");
-  if (openForm !== null) {
-    const closeTag = `</${openForm}>`;
-    if (closeBeforeTrailingSubtitle) {
-      const trail = result.match(/(\s*<字幕>[\s\S]*?<\/字幕>\s*)$/);
-      if (trail) {
-        const at = result.length - trail[0].length;
-        return result.slice(0, at).replace(/\s+$/, "") + closeTag + trail[0].replace(/\s+$/, "");
-      }
-    }
-    result = result.replace(/\s+$/, "") + closeTag;
-  }
-  return result;
-}
-function normalizeVoiceTags(t) {
-  if (!/[语語]音|字幕/.test(t)) return t;
-  let result = t;
-  result = result.replace(/＜\s*[/／]\s*([语語]音|字幕)\s*＞/g, "</$1>");
-  result = result.replace(/＜\s*((?:[语語]音|字幕)[^<>＜＞]*?)\s*＞/g, "<$1>");
-  result = result.replace(/<\s*[/／]\s*([语語]音|字幕)\s*>/g, "</$1>");
-  result = result.replace(/<([语語]音|字幕)\s*([^<>]*?)\s*>/g, (_m, tag2, attrs) => {
-    if (!attrs) return `<${tag2}>`;
-    const fixed = attrs.replace(/[“”＂]/g, '"').replace(/[‘’]/g, "'").replace(/＝/g, "=").trim();
-    return `<${tag2} ${fixed}>`;
-  });
-  result = repairPairedTag(result, /<\/?[语語]音[^>]*>/g, (tok) => /語/.test(tok) ? "\u8A9E\u97F3" : "\u8BED\u97F3", true);
-  result = repairPairedTag(result, /<\/?字幕[^>]*>/g, () => "\u5B57\u5E55", false);
-  result = result.replace(/(<[语語]音[^>]*>)([\s\S]*?)(<\/[语語]音>)/g, (block, open, inner, close) => {
-    const subtitles = [];
-    const speech = inner.replace(/<字幕>([\s\S]*?)<\/字幕>/g, (_m, sub) => {
-      if (sub.trim()) subtitles.push(sub.trim());
-      return "";
-    });
-    if (!subtitles.length) return block;
-    return `${open}${speech.trim()}${close}
-<\u5B57\u5E55>${subtitles.join("\n")}</\u5B57\u5E55>`;
-  });
-  return result;
-}
-var simpTransTag = (tag2) => tag2.replace(/譯/g, "\u8BD1");
-function normalizeTranslationTags(t) {
-  if (!/[<＜]\s*[/／]?\s*(?:翻[译譯]|原文|[译譯]文)/.test(t)) return t;
-  let result = t;
-  result = result.replace(/[<＜]\s*[/／]\s*(翻[译譯]|原文|[译譯]文)\s*[>＞]/g, (_m, tag2) => `</${simpTransTag(tag2)}>`);
-  result = result.replace(/[<＜]\s*(翻[译譯]|原文|[译譯]文)\s*[>＞]/g, (_m, tag2) => `<${simpTransTag(tag2)}>`);
-  result = result.replace(
-    /[<＜]\s*([/／]?)\s*(翻[译譯]|原文|[译譯]文)\s*(?=$|\n|[<＜])/g,
-    (_m, slash, tag2) => `<${slash ? "/" : ""}${simpTransTag(tag2)}>`
-  );
-  result = repairPairedTag(result, /<\/?原文[^>]*>/g, () => "\u539F\u6587", false);
-  result = repairPairedTag(result, /<\/?译文[^>]*>/g, () => "\u8BD1\u6587", false);
-  result = repairPairedTag(result, /<\/?翻译[^>]*>/g, () => "\u7FFB\u8BD1", false);
-  const HOLD = String.fromCharCode(3);
-  const blocks = [];
-  const hold = (m) => {
-    blocks.push(m);
-    return `${HOLD}${blocks.length - 1}${HOLD}`;
-  };
-  result = result.replace(/<翻译>\s*<原文>[\s\S]*?<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/g, hold);
-  result = result.replace(
-    /(?:<翻译>\s*)?<原文>([\s\S]*?)<\/原文>\s*<译文>([\s\S]*?)<\/译文>\s*(?:<\/翻译>)?/g,
-    (_m, a, b) => hold(`<\u7FFB\u8BD1><\u539F\u6587>${a.trim()}</\u539F\u6587><\u8BD1\u6587>${b.trim()}</\u8BD1\u6587></\u7FFB\u8BD1>`)
-  );
-  result = result.replace(
-    /<翻译>\s*(?!<原文>)((?:(?!<\/?翻译>)[\s\S])*?)<\/翻译>\s*<译文>([\s\S]*?)<\/译文>/g,
-    (_m, a, b) => hold(`<\u7FFB\u8BD1><\u539F\u6587>${a.trim()}</\u539F\u6587><\u8BD1\u6587>${b.trim()}</\u8BD1\u6587></\u7FFB\u8BD1>`)
-  );
-  result = result.replace(/<译文>[\s\S]*?<\/译文>/g, "");
-  result = result.replace(/[<＜]\s*[/／]?\s*(?:翻[译譯]|原文|[译譯]文)\s*[>＞]?/g, "");
-  result = result.replace(new RegExp(`${HOLD}(\\d+)${HOLD}`, "g"), (_m, n) => blocks[Number(n)] || "");
-  return result;
-}
-var extractTranslationOriginal = (t) => {
-  let result = t.replace(
-    /<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/g,
-    "$1"
-  );
-  result = result.replace(/<译文>[\s\S]*?<\/译文>/g, "");
-  result = result.replace(/<\/?(?:翻译|原文)>/g, "");
-  return result;
-};
-function sanitizeForNotification(text3) {
-  const status2 = extractResponseStatus(text3);
-  if (status2) return status2.kind === "read" ? "\u6D88\u606F\u5DF2\u8BFB\uFF0C\u6682\u65F6\u4E0D\u56DE\u590D" : `\u6682\u65F6\u4E0D\u65B9\u4FBF\u770B\u624B\u673A \xB7 \u9884\u8BA1\u6709\u7A7A\uFF1A${status2.eta}`;
-  let result = text3.replace(/<购物>[\s\S]*?(?:<\/购物>|$)/g, "");
-  result = stripLiteralBackslashN(result);
-  result = stripThinkBlocks(result);
-  result = replaceHtmlBlocks(result);
-  result = replaceEmojiReverseTag(result);
-  result = replaceSendEmoji(result);
-  result = normalizeTranslationTags(result);
-  result = extractTranslationOriginal(result);
-  result = stripTimestamps(result);
-  result = stripChineseDate(result);
-  result = stripRoleNamePrefix(result);
-  result = stripSystemLogLeak(result);
-  result = stripLeakedSourceTags(result);
-  result = stripInnerState(result);
-  result = stripBusinessTagsForNotification(result);
-  result = stripQuotes(result);
-  result = replaceMarkdownLinks(result);
-  result = stripMarkdownHeaders(result);
-  result = stripMarkdownBold(result);
-  result = stripMarkdownDividers(result);
-  result = stripBackticks(result);
-  result = stripLegacyTrans(result);
-  result = collapseWhitespace(result);
-  return result;
-}
-function sanitizeIntoSegments(text3) {
-  let cleaned = stripLiteralBackslashN(text3);
-  cleaned = stripThinkBlocks(cleaned);
-  cleaned = deduplicateVoiceText(normalizeVoiceTags(cleaned));
-  cleaned = normalizeTranslationTags(cleaned);
-  const ATOM_MARKER = String.fromCharCode(2);
-  const atomBlocks = [];
-  const atomSegments = segmentTextWithProtectedBlocks(cleaned, {
-    splitText: (plainText) => [plainText],
-    protectedPatterns: [
-      {
-        pattern: /\[\[虚拟(图片|视频|语音)[:：]\s*([^\s\]][\s\S]*?)\]\]/,
-        preview: (_raw, match) => `[${match[1]}]`
-      },
-      {
-        pattern: /<逛商城>[\s\S]*?<\/逛商城>/,
-        preview: "[\u6B63\u5728\u901B\u5546\u57CE]"
-      },
-      {
-        pattern: /\[html\][\s\S]*?\[\/html\]/i,
-        preview: "[HTML \u5361\u7247]"
-      },
-      {
-        pattern: /<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>/,
-        preview: (_raw, match) => (match[1] || "").trim() || "[\u7FFB\u8BD1]"
-      },
-      {
-        // 语音块 + 紧邻的 <字幕> 块是一个原子单元 (字幕是这条语音的中文对照, 拆开
-        // 就配不上了)。字幕前置/后置都容忍; banner 预览优先用字幕 (用户读得懂中文)。
-        // 闭合容许空格 + 简繁互换 (normalizeVoiceTags 已修, 这里不再依赖 \1 回引)。
-        pattern: /(?:<字幕>([\s\S]*?)<\/字幕>\s*)?<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>(?:\s*<字幕>([\s\S]*?)<\/字幕>)?/,
-        preview: (_raw, match) => (match[3] || match[1] || match[2] || "").trim() || "[\u8BED\u97F3]"
-      }
-    ]
-  });
-  cleaned = atomSegments.map((seg) => {
-    if (!seg.protect) return seg.raw;
-    const idx = atomBlocks.length;
-    atomBlocks.push({
-      raw: seg.raw,
-      sanitized: typeof seg.sanitized === "string" ? seg.sanitized : sanitizeTextForBanner(seg.raw)
-    });
-    return `
-${ATOM_MARKER}B${idx}${ATOM_MARKER}
-`;
-  }).join("");
-  cleaned = extractTranslationOriginal(cleaned);
-  cleaned = stripInnerState(cleaned);
-  cleaned = stripBusinessTagsForNotification(cleaned);
-  cleaned = stripTimestamps(cleaned);
-  cleaned = stripChineseDate(cleaned);
-  cleaned = stripRoleNamePrefix(cleaned);
-  cleaned = stripLeakedSourceTags(cleaned);
-  cleaned = stripLegacyTrans(cleaned);
-  cleaned = stripMarkdownDividers(cleaned);
-  const rawChunks = chunkText(cleaned);
-  const SOLO_RE = new RegExp(`^${ATOM_MARKER}B(\\d+)${ATOM_MARKER}$`);
-  const GLOBAL_RE = new RegExp(`${ATOM_MARKER}B(\\d+)${ATOM_MARKER}`, "g");
-  const segments = [];
-  let pendingQuoteRaw = "";
-  for (const rawChunk of rawChunks) {
-    const soloMatch = rawChunk.trim().match(SOLO_RE);
-    if (soloMatch) {
-      const blk = atomBlocks[Number(soloMatch[1])];
-      if (blk) segments.push({ raw: blk.raw, sanitized: blk.sanitized });
-      continue;
-    }
-    const parts = splitOnSendEmoji(rawChunk);
-    for (const part of parts) {
-      if (part.kind === "emoji") {
-        segments.push({
-          raw: `[[SEND_EMOJI: ${part.name}]]`,
-          sanitized: `[\u8868\u60C5\uFF1A${part.name}]`
-        });
-        continue;
-      }
-      let rawText = part.text.replace(
-        GLOBAL_RE,
-        (_m, n) => atomBlocks[Number(n)]?.raw || ""
-      );
-      rawText = rawText.trim();
-      if (!rawText) continue;
-      const sanitized = sanitizeTextForBanner(rawText).trim();
-      if (!sanitized) {
-        if (!stripQuotes(rawText).trim()) pendingQuoteRaw += `${rawText}
-`;
-        continue;
-      }
-      if (!stripAllDoubleBracketTags(sanitized).trim()) continue;
-      segments.push({
-        raw: pendingQuoteRaw ? `${pendingQuoteRaw}${rawText}` : rawText,
-        sanitized
-      });
-      pendingQuoteRaw = "";
-    }
-  }
-  return segments;
-}
-function sanitizeTextForBanner(text3) {
-  let result = text3;
-  result = replaceHtmlBlocks(result);
-  result = replaceTranslationForBanner(result);
-  result = replaceVoiceForBanner(result);
-  result = stripQuotes(result);
-  result = stripSystemLogLeak(result);
-  result = replaceEmojiReverseTag(result);
-  result = replaceMarkdownLinks(result);
-  result = stripMarkdownHeaders(result);
-  result = stripMarkdownBold(result);
-  result = stripBackticks(result);
-  result = collapseWhitespace(result);
-  return result;
-}
-function chunkText(text3) {
-  return text3.split(/(?:\r\n|\r|\n|\u2028|\u2029)+/).map((c) => c.trim()).filter((c) => c.length > 0);
-}
-function splitOnSendEmoji(chunk) {
-  const re = /\[\[SEND_EMOJI[:：]\s*(.*?)\]\]/g;
-  const parts = [];
-  let lastIndex = 0;
-  let m;
-  while ((m = re.exec(chunk)) !== null) {
-    if (m.index > lastIndex) {
-      parts.push({ kind: "text", text: chunk.slice(lastIndex, m.index) });
-    }
-    parts.push({ kind: "emoji", name: m[1].trim() });
-    lastIndex = m.index + m[0].length;
-  }
-  if (lastIndex < chunk.length) {
-    parts.push({ kind: "text", text: chunk.slice(lastIndex) });
-  }
-  if (parts.length === 0 && chunk) parts.push({ kind: "text", text: chunk });
-  return parts;
-}
-
 // utils/transferFormat.ts
 function parseTransferAmount(raw) {
   if (typeof raw === "number") return Number.isFinite(raw) && raw > 0 ? raw : null;
@@ -19392,7 +19413,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-03.5";
+var AMSG_BUNDLE_VERSION = "2026-12-03.6";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
