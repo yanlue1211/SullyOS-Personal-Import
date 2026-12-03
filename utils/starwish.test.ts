@@ -96,3 +96,9 @@ it('keeps legacy fulfillment data but rejects new marks',()=>{
  const state=emptyState('legacy-mark');state.enabled=true;const made=applyAction(state,state.charId,'user',{action:'create',name:'旧瓶子',kind:'shared',shape:'star',palette:'grape',capacity:10},'old',1).state;made.bottles[0].stars=[{id:'old-star',author:'user',text:'也可以只是日常',color:'#123456',writtenAt:1,openedAt:2,fulfilledAt:3}];
  expect(()=>applyAction(made,made.charId,'char',{action:'fulfill',bottleId:made.bottles[0].id,starIds:['old-star']},'new-mark',4)).toThrow('已停用');expect(made.bottles[0].stars[0].fulfilledAt).toBe(3);
 });
+
+it('album metadata does not consume an omitted-bottle count',()=>{
+ let state=emptyState('many-bottles');state.enabled=true;state.charCollectionName='🦊的收藏册';
+ for(let i=0;i<100;i++)state=applyAction(state,state.charId,'user',{action:'create',name:'较长的瓶子名称'.repeat(8)+i,kind:'shared',shape:'star',palette:'grape',capacity:99},'catalog-'+i,i+1).state;
+ const context=dynamicContext(state),listed=context.split('\n').filter(line=>line.startsWith('{"id":')).length;const omitted=Number(context.match(/另有(\d+)瓶/)?.[1]);expect(omitted).toBeGreaterThan(0);expect(listed+omitted).toBe(100);expect(estimateWishTokens(context)).toBeLessThan(3100);
+});
