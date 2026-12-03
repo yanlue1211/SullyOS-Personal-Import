@@ -10,6 +10,9 @@ on:
       - 'utils/databaseRescue*'
       - 'utils/characterSafety*'
       - 'utils/memoryPalace/highWaterMark*'
+      - 'components/settings/AmsgCloudGenSettings*'
+      - 'test/fixtures/approved-integration*'
+      - 'scripts/test-approved-integration.mjs'
       - '.github/workflows/personal-approved-integration.yml'
 permissions:
   contents: read
@@ -34,3 +37,16 @@ jobs:
       - run: pnpm build
       - name: Committed backend must match source
         run: git diff --exit-code -- worker/amsg/worker.bundle.js
+      - name: Mobile cloud controls and revision preview
+        run: |
+          mkdir -p "$RUNNER_TEMP/approved-browser"
+          pnpm --dir "$RUNNER_TEMP/approved-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/approved-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5199 > "$RUNNER_TEMP/approved-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5199/test/fixtures/approved-integration.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/approved-browser/node_modules/playwright" node scripts/test-approved-integration.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: approved-mobile
+          path: test-results/approved

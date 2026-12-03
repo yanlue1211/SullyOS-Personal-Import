@@ -1,3 +1,4 @@
+import './AmsgCloudGenSettings.css';
 import React, { useEffect, useState } from 'react';
 import type { ActiveMsg2GlobalConfig } from '../../types';
 import { CLOUD_GEN_PURPOSES, CLOUD_GEN_PURPOSE_META, type CloudGenPurpose } from '../../utils/cloudGen/types';
