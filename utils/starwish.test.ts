@@ -5,7 +5,7 @@ import {applyAuthoritativeWish} from '../features/starwish/authority';
 import {packStars,outlinePolygon,inside} from '../features/starwish/packing';
 import {outlines} from '../features/starwish/BottleArt';
 import {beforeEach,describe,expect,it,vi} from 'vitest';
-import {applyAction,emptyState,dynamicContext,estimateWishTokens,canWrite,stats,status,visible,PALETTES,type Action,type WishState} from '../features/starwish/model';
+import {prepareOpenLeadIn,applyAction,emptyState,dynamicContext,estimateWishTokens,canWrite,stats,status,visible,PALETTES,type Action,type WishState} from '../features/starwish/model';
 import {cloudProjection,cloudWishGuide,runCloudWish,WISH_SNAPSHOT,WISH_JOURNAL} from '../features/starwish/cloud';
 import {DB,openDB} from './db';
 import {perform,readState,stateKey,commitAuthorityState} from '../features/starwish/storage';
@@ -115,19 +115,21 @@ it('album metadata does not consume an omitted-bottle count',()=>{
   const bottleId=made.result!.bottleId!;
   await applyAuthoritativeWish(port,id,'user',{action:'write',bottleId,texts:['真实原文']},'write',1002);
   await commitAuthorityState(state);
-  const action:Action={action:'open',bottleId,count:1,leadIn:['先闭眼抽一颗','<语音>看运气啦</语音>','<心声>不要泄漏</心声>']};
+  const action:Action={action:'open',bottleId,count:1,leadIn:['[2026-12-03 11:34]','先闭眼抽一颗','[2026-12-03 11:34]','<语音>看运气啦</语音>','<心声>不要泄漏</心声>']};
   const opened=await applyAuthoritativeWish(port,id,'char',action,'open',1003);
-  expect(opened.state.operations['char:open'].result.leadIn).toEqual(['先闭眼抽一颗\n<语音>看运气啦</语音>']);
+  expect(opened.state.operations['char:open'].result.leadIn).toEqual(['先闭眼抽一颗','<语音>看运气啦</语音>']);
   await commitAuthorityState(opened.state);
   const retry=await applyAuthoritativeWish(port,id,'char',action,'open',1004);
   expect(retry.result).toEqual(opened.result);
   await commitAuthorityState(retry.state);
-  const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-2);
-  expect(ms.map(m=>m.type)).toEqual(['text','starwish_card']);
-  expect(ms[0].content).toContain('<语音>看运气啦</语音>');
-  expect(ms[0].content).not.toContain('不要泄漏');
-  expect(ms[1].content).toContain('真实原文');
-  expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.metadata?.starwishLeadIn)).toHaveLength(1);
+  const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-3);
+  expect(ms.map(m=>m.type)).toEqual(['text','text','starwish_card']);
+  expect(ms[0].content).toBe('先闭眼抽一颗');
+  expect(ms[1].content).toBe('<语音>看运气啦</语音>');
+  expect(ms[2].content).toContain('真实原文');
+  expect(JSON.stringify(ms)).not.toContain('不要泄漏');
+  expect(JSON.stringify(ms)).not.toContain('[2026-12-03 11:34]');
+  expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.metadata?.starwishLeadIn)).toHaveLength(2);
  });
 
 describe('starwish character-facing opened paper history',()=>{
@@ -160,3 +162,31 @@ describe('starwish character-facing opened paper history',()=>{
   expect(wishMessageText(ambiguous)).toBe(card.content);
  });
 });
+
+ describe('starwish lead-in uses shared chat segmentation',()=>{
+  it('strips copied timestamps and splits ordinary text around intact voice/subtitle and translation blocks',()=>{
+   const stamp='[2026-12-03 11:34]';
+   const voice='<语音>第一行\n第二行</语音><字幕>第一行\n第二行</字幕>';
+   const translated='<翻译><原文>Hello</原文><译文>你好</译文></翻译>';
+   const raw=[stamp,'刚说好一天一颗的',stamp,'这才过了九分钟',stamp,stamp,'最后一颗啊',stamp,'明天的不许提前预支',voice,translated,'<心声>私密</心声>'].join('\n');
+   const parts=prepareOpenLeadIn(raw);
+   expect(parts).toEqual(['刚说好一天一颗的','这才过了九分钟','最后一颗啊','明天的不许提前预支',voice,translated]);
+   expect(prepareOpenLeadIn(parts.join('\n'))).toEqual(parts);
+   expect(prepareOpenLeadIn('等我\n[[RECALL:2026-12]]')).toEqual([]);
+  });
+  it('saves separate local text and voice bubbles before the real read card without another action',async()=>{
+   const id='lead-in-bubbles';await DB.saveCharacter({id,name:'C'} as any);
+   await perform(id,'user',{action:'settings',enabled:true});
+   const b=await perform(id,'user',{action:'create',name:'瓶子',kind:'shared',shape:'star',palette:'grape',capacity:10});
+   await perform(id,'user',{action:'write',bottleId:b.bottleId!,texts:['原文']});
+   const raw='[2026-12-03 11:34]\n等我\n[2026-12-03 11:34]\n最后一颗\n<语音>我来拆啦</语音><星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';
+   const complete=vi.fn(async()=> '看见啦');
+   const result=await resolveWishTurn(raw,id,'bubble-order',complete);
+   expect(complete).toHaveBeenCalledTimes(1);
+   expect(result.text).toBe('看见啦');
+   const rows=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-4);
+   expect(rows.map(m=>m.type)).toEqual(['text','text','text','starwish_card']);
+   expect(rows.slice(0,3).map(m=>m.content)).toEqual(['等我','最后一颗','<语音>我来拆啦</语音>']);
+   expect(rows[3].content).toContain('原文');
+  });
+ });
