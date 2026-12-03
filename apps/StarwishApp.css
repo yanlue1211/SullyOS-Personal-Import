@@ -18,3 +18,6 @@
 /* Keep ink readable even when the paper colour is deep blue. */
 .sw-paper{background:repeating-linear-gradient(transparent,transparent 34px,#b7a5bb12 34px,#b7a5bb12 35px),linear-gradient(120deg,#fffdf5,#ffffffb8),var(--sw-light)}
 .sw-button-primary{background:linear-gradient(115deg,#fff8,#fff5),linear-gradient(115deg,var(--sw-light),var(--sw-accent))!important}
+
+/* Hide native scroll tracks on Android WebView as well as Firefox. */
+.sw-content{overflow-x:hidden;scrollbar-width:none}.sw-content::-webkit-scrollbar,.sw-tabs::-webkit-scrollbar{display:none;width:0;height:0}.sw-tabs{-ms-overflow-style:none}
