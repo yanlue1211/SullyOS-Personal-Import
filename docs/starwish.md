@@ -28,16 +28,16 @@ User未送出的私密瓶不进入角色动态状态、云端投影或角色动�
 
 存储分片针对[Cloudflare条目大小限制](https://developers.cloudflare.com/durable-objects/platform/limits/)保守留余量；不向模型注入分片正文。
 
-候选Worker版本为2026-12-03.1，复用已有DO类/绑定，不增加任务、D1迁移或模型调用。需要有效共享密钥。新路由`POST /starwish-authority`和原推送结果都只处理当前用户/角色；私密数据用SDK派生用户密钥加密后存DO。未作真实Cloudflare发布/运行验收。
+候选Worker版本为2026-12-03.1，复用已有DO类/绑定，不增加任务、D1迁移或模型调用。需要有效共享密钥。新路由`POST /starwish-authority`和原推送结果都只处理当前用户/角色；私密数据用SDK派生用户密钥加密后存DO。独立线上Worker仍为2026-11-30（网页发布后再次核实），需要既有自更新或手机设置更新后端；未作新端点真实运行验收。
 
-**当前发布阻断：** 手机整页视觉/动画截图及远端CI仍未验收，新权威端点真实在线行为、异常重连/移动端仍需验证。本地已覆盖加密存储、同时抢最后一格、重复请求、旧快照/响应、网络失败保留原文、实际App角色切换和拆阅实现；不将本地模拟存储等同真实线上验证。
+**发布核验：** PR #251最终e8d09cd已通过远端功能CI，320/390px完整App流程与八主题18张截图已检查；正式合并0fbba359，Pages 47001330521已success，线上HTML已核build mx6sxoq7-0fbba35。新权威端点真实在线行为、异常重连及用户手机实际版本仍需验证。本地已覆盖加密存储、同时抢最后一格、重复请求、旧快照/响应、网络失败保留原文、实际App角色切换和拆阅实现；不将本地模拟存储等同真实线上验证。
 
 原文、操作回执和角色私密记录均为用户数据；不为修复冲突删除其中任何一方。所有测试使用隔离夹具/模拟模型，不应为验收偷偷调用用户付费模型。
 
 ## 核验入口
 
 - `utils/starwish.test.ts`：实际纯动作、IDB、保密与备份恢复；
-- `scripts/test-starwish.mjs` / `test/fixtures/starwish.*`：320/390px实际App操作与页面截图（待CI）；
+- `scripts/test-starwish.mjs` / `test/fixtures/starwish.*`：320/390px实际App操作与页面截图（CI已通过）；
 - `.github/workflows/personal-starwish.yml`：相关单测、构建、页面操作与截图产物；
 - 图片入口移除原图选项另沿 `personal-chat-photo-send.yml` 验证；普通私聊保留≤5MB原字节，超大图按原策略处理，超大GIF提示手动压缩，群聊既有600px策略未改。
 
