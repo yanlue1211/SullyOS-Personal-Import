@@ -8,7 +8,7 @@ it('actual App hides an unsent character gift, renders independent bottle contro
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);await act(async()=>root.render(<OSPreviewProvider value={{characters:chars,activeCharacterId:chars[0].id,apiConfig:{},userProfile:{name:'User'},groups:[],realtimeConfig:{},closeApp:()=>{},addToast:()=>{}} as any}><StarwishApp/></OSPreviewProvider>));
  const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(text))!;
  await until(()=>!!button('共同收藏'));expect(host.textContent).not.toContain('这个秘密瓶不能出现');expect(host.querySelectorAll('.swish-shelf-item')).toHaveLength(1);
- await act(async()=>button('共同收藏').click());expect(host.querySelector('svg[aria-label*="瓶内1颗星星"]')).not.toBeNull();expect(host.textContent).not.toContain('这是一张准确原文纸条');await act(async()=>button('拆一颗星星').click());await act(async()=>button('展开纸条').click());await until(()=>host.textContent!.includes('这是一张准确原文纸条'));expect(host.querySelector('.swish-letter-text')?.textContent).toBe('这是一张准确原文纸条');await act(async()=>button('标记为已实现').click());await until(()=>!!host.querySelector('.swish-stamp'));expect((await readState(chars[0].id)).bottles[0].stars[0].fulfilledAt).toBeTruthy();
+ await act(async()=>button('共同收藏').click());expect(host.querySelector('svg[aria-label*="瓶内1颗星星"]')).not.toBeNull();expect(host.textContent).not.toContain('这是一张准确原文纸条');await act(async()=>button('拆一颗星星').click());await act(async()=>button('展开纸条').click());await until(()=>host.textContent!.includes('这是一张准确原文纸条'));expect(host.querySelector('.swish-letter-text')?.textContent).toBe('这是一张准确原文纸条');expect(button('标记为已实现')).toBeUndefined();await act(async()=>button('折好，放回瓶子').click());expect(host.querySelector('svg[aria-label*="瓶内1颗星星"]')).not.toBeNull();
  const select=host.querySelector<HTMLSelectElement>('select[aria-label="选择角色"]')!;await act(async()=>{select.value=chars[1].id;select.dispatchEvent(new Event('change',{bubbles:true}));});await until(()=>host.querySelector('.swish-footer-note')?.textContent?.includes('伙伴B')===true);expect(host.querySelectorAll('.swish-shelf-item')).toHaveLength(0);expect(host.textContent).not.toContain('共同收藏');await act(async()=>root.unmount());host.remove();});
 
 it('creation follows the chosen shelf, keeps preparation private and enables shared participation',async()=>{
@@ -19,12 +19,23 @@ it('creation follows the chosen shelf, keeps preparation private and enables sha
  await until(()=>!!button('新建一只瓶子'));expect(host.querySelector('[role="switch"]')).toBeNull();expect(button('星星收藏册')).toBeUndefined();expect(button('时光珍藏')).toBeTruthy();
  await act(async()=>button('悄悄准备').click());await act(async()=>button('新建一只瓶子').click());
  expect(Array.from(host.querySelectorAll('select')).find(s=>s.value==='gift')).toBeTruthy();
- await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('把这份心意送给TA'));
+ await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('把这份心意送给默认测试'));
  let state=await readState(char.id);expect(state.enabled).toBe(false);expect(state.bottles[0].kind).toBe('gift');
  const {dynamicContext}=await import('../features/starwish/model');expect(dynamicContext(state)).toBe('');
  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!.click());await act(async()=>button('我们的瓶子').click());await act(async()=>button('新建一只瓶子').click());
  expect(Array.from(host.querySelectorAll('select')).find(s=>s.value==='shared')).toBeTruthy();
- await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('请TA折星星'));
+ await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('请默认测试折星星'));
  expect(button('翻开收藏册')).toBeTruthy();state=await readState(char.id);expect(state.enabled).toBe(true);expect(state.bottles.map(b=>b.kind)).toEqual(['gift','shared']);expect(dynamicContext(state)).not.toContain('悄悄攒给你的星星');
  await act(async()=>root.unmount());host.remove();
+});
+
+it('splits ordinary and character keepsakes by author and keeps names and action labels readable',async()=>{
+ const char={id:'ui-kept',name:'丁程鑫'};await DB.saveCharacter(char as any);await perform(char.id,'user',{action:'settings',enabled:true});
+ const made=await perform(char.id,'user',{action:'create',name:'一起收藏',kind:'shared',shape:'star',palette:'honey',capacity:52});
+ await perform(char.id,'user',{action:'write',bottleId:made.bottleId!,texts:['我写的珍藏原文']});await perform(char.id,'char',{action:'write',bottleId:made.bottleId!,texts:['丁程鑫写下的日常']});
+ await perform(char.id,'char',{action:'open',bottleId:made.bottleId!,count:1});await perform(char.id,'user',{action:'open',bottleId:made.bottleId!,count:1});let state=await readState(char.id);
+ await perform(char.id,'char',{action:'collect',bottleId:made.bottleId!,starIds:[state.bottles[0].stars[0].id],collectionName:'🦊的收藏册'});
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);await act(async()=>root.render(<OSPreviewProvider value={{characters:[char],activeCharacterId:char.id,apiConfig:{},userProfile:{name:'User'},groups:[],realtimeConfig:{},closeApp:()=>{},addToast:()=>{}} as any}><StarwishApp/></OSPreviewProvider>));
+ const button=(s:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(s))!;await until(()=>!!button('一起收藏'));expect(host.textContent).not.toContain('后台联动已连接');await act(async()=>button('一起收藏').click());expect(host.querySelector('svg[aria-label*="瓶内2颗星星"]')).not.toBeNull();await act(async()=>button('翻开收藏册').click());expect(host.textContent).toContain('丁程鑫写下的');expect(host.textContent).toContain('我写下的');expect(host.textContent).not.toContain('我写的珍藏原文');
+ await act(async()=>button('🦊的收藏册').click());expect(host.textContent).toContain('我写的珍藏原文');expect(host.textContent).not.toContain('丁程鑫写下的日常');expect(host.textContent).not.toContain('标记为已实现');await act(async()=>root.unmount());host.remove();
 });

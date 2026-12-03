@@ -71,3 +71,28 @@ it('foreground and background share physical bottle knowledge while the switch s
  for(const guide of [front.stable,cloud]){expect(guide).toContain('可以拿取、摆放和赠送的实物瓶子');expect(guide).toContain('来源和出现方式由你根据已有上下文自然理解和衔接');expect(guide).toContain('私密礼物送出前');}
  await perform(id,'user',{action:'settings',enabled:false});expect((await wishContext(id)).stable).toBe('');state.enabled=false;expect(await cloudWishGuide({scratch:{wishAuthority:{read:async()=>state}},readState:async()=>[]},id)).toBe('');
 });
+
+it('only the character selects read stars, names the album, preserves originals and retries without duplication',async()=>{
+ const id='keepsake-a';await DB.saveCharacter({id,name:'丁程鑫'} as any);await perform(id,'user',{action:'settings',enabled:true});
+ const made=await perform(id,'user',{action:'create',name:'我们的日常',kind:'shared',shape:'star',palette:'honey',capacity:99});
+ await perform(id,'user',{action:'write',bottleId:made.bottleId!,texts:['珍藏的这一句','尚未拆开的一句'],colors:['#123456']});
+ let state=await readState(id);const [first,unread]=state.bottles[0].stars;const original=structuredClone(first);
+ await expect(perform(id,'user',{action:'collection',name:'替角色命名'})).rejects.toThrow();
+ await expect(perform(id,'char',{action:'collect',bottleId:made.bottleId!,starIds:[unread.id]})).rejects.toThrow();
+ await perform(id,'char',{action:'open',bottleId:made.bottleId!,starIds:[first.id]});
+ await perform(id,'char',{action:'collect',bottleId:made.bottleId!,quote:'珍藏的这一句',collectionName:'🦊的收藏册'},'kept-once',1234);
+ await perform(id,'char',{action:'collect',bottleId:made.bottleId!,starIds:[first.id]},'kept-once',9999);
+ state=await readState(id);expect(state.charCollectionName).toBe('🦊的收藏册');expect(state.bottles[0].stars).toHaveLength(2);expect(state.bottles[0].stars[0]).toMatchObject({...original,charCollectedAt:1234});expect(stats(state.bottles[0]).opened).toBe(1);
+ expect(dynamicContext(state)).toContain('🦊的收藏册');expect(dynamicContext(state)).not.toContain(first.text);expect(estimateWishTokens(dynamicContext(state))).toBeLessThan(300);
+ const projected=cloudProjection(state);expect(projected.charCollectionName).toBe('🦊的收藏册');expect(projected.bottles[0].stars[0].charCollectedAt).toBe(1234);const exported=await DB.exportFullData();await DB.saveAsset(stateKey(id),JSON.stringify(emptyState(id)));await DB.importFullData(exported as any);expect(await readState(id)).toEqual(state);expect(exportActivityTextAsset({id:stateKey(id),data:JSON.stringify(state)})?.data).toBe(JSON.stringify(state));
+});
+it('hundreds of kept stars do not inject their bodies on every turn',()=>{
+ const state=emptyState('bounded-keepsakes');state.enabled=true;const created=applyAction(state,state.charId,'user',{action:'create',name:'共同日常',kind:'shared',shape:'star',palette:'grape',capacity:999},'many',1).state;
+ created.bottles[0].stars=Array.from({length:500},(_,i)=>({id:'long-'+i,author:'user' as const,text:'不可常驻全文'.repeat(500),color:'#123456',writtenAt:i,openedAt:i+1,charCollectedAt:i+2}));created.charCollectionName='🦊的收藏册';
+ const context=dynamicContext(created);expect(context).not.toContain('不可常驻全文');expect(context).toContain('500');expect(estimateWishTokens(context)).toBeLessThan(300);
+});
+
+it('keeps legacy fulfillment data but rejects new marks',()=>{
+ const state=emptyState('legacy-mark');state.enabled=true;const made=applyAction(state,state.charId,'user',{action:'create',name:'旧瓶子',kind:'shared',shape:'star',palette:'grape',capacity:10},'old',1).state;made.bottles[0].stars=[{id:'old-star',author:'user',text:'也可以只是日常',color:'#123456',writtenAt:1,openedAt:2,fulfilledAt:3}];
+ expect(()=>applyAction(made,made.charId,'char',{action:'fulfill',bottleId:made.bottles[0].id,starIds:['old-star']},'new-mark',4)).toThrow('已停用');expect(made.bottles[0].stars[0].fulfilledAt).toBe(3);
+});
