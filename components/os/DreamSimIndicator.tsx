@@ -11,8 +11,7 @@ const DreamSimIndicator: React.FC = () => {
     const sim = useDreamSim();
     const { openApp } = useOS();
 
-    const charId = 'charId' in sim ? sim.charId : undefined;
-    const cloud=useSyncExternalStore(subscribeCloudGenJobs,()=>charId?getCloudGenJob(charId,'dream')?.jobId||'':'',()=> '');
+    const cloud=useSyncExternalStore(subscribeCloudGenJobs,()=>sim.charId?getCloudGenJob(sim.charId,'dream')?.jobId||'':'',()=> '');
     if (sim.status !== 'loading' && sim.status !== 'ready') return null;
 
     const onTap = () => {
