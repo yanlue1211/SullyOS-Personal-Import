@@ -912,6 +912,14 @@ const PhoneShell: React.FC = () => {
     });
   }, [theme.wallpaper]);
 
+  // Hooks 必须在开机、数据等待、版本检查和锁屏的提前返回之前无条件声明。
+  // 保留原来进入桌面后才恢复后台生成状态的条件。
+  useEffect(() => {
+    if (isDataLoaded && (bootDone || !bootAnimationEnabled) && !deploymentNotice.blocked && !isLocked) {
+      restoreCloudGenerationState(characters);
+    }
+  }, [isDataLoaded, bootDone, bootAnimationEnabled, deploymentNotice.blocked, isLocked, characters]);
+
   // 冷启动：先放「世界入场」cinematic（数据没就绪时它持续呼吸等待，绝不出现 spinner）。
   // BootSequence 在「数据就绪 + 停留够时长」后推进退场，再交还控制权给下方的锁屏/桌面。
   if (!bootDone && bootAnimationEnabled) {
@@ -1091,7 +1099,6 @@ const PhoneShell: React.FC = () => {
   // 自理名单见 utils/safeAreaApps.ts（迁移一个 App = 把它加进名单 + 顶栏用 --chrome-top 自己让位）。
   // TODO(safe-area-A): 把剩余「未迁移」App 逐个改为自理安全区后，移除外壳这层兜底，实现全屏无色条。
   const shellPadsSafeArea = shellHandlesSafeArea(activeApp);
-  useEffect(()=>{if(isDataLoaded)restoreCloudGenerationState(characters);},[isDataLoaded,characters]);
   const activeCharacter = characters.find(c => c.id === activeCharacterId);
   const hasCustomChatChromeCss = Boolean(
     theme.chatChromeCustomCss ||
