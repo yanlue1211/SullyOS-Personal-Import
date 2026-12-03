@@ -371,6 +371,8 @@ describe('设置页那一道门', () => {
     const saves = settingsSrc.match(/ActiveMsgStore\.saveGlobalConfig\(\{[\s\S]{0,220}?\}\)/g) ?? [];
     expect(saves.length).toBeGreaterThanOrEqual(3);
     for (const save of saves) {
+      // cloudGen is an independent partial update; real storage preservation is covered in activeMsgStore.test.ts.
+      if (save === 'ActiveMsgStore.saveGlobalConfig({cloudGen})') continue;
       expect(save).toContain('instantChatEnabled');
     }
   });

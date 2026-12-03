@@ -49,7 +49,7 @@ export default function Home3DSetupEntry(props: React.ComponentProps<typeof Home
     useEffect(() => {
         const landed = (event: Event) => {
             const detail = (event as CustomEvent).detail;
-            if (detail?.charId !== char?.id) return;
+            if (!char || detail?.charId !== char.id) return;
             setNeedsSchedule(!hasHomeSchedulePositions(detail.schedule, char));
             setError('');
         };
