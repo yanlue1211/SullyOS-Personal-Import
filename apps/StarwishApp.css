@@ -14,3 +14,7 @@
 .sw-shelf{gap:22px 10px}.sw-shelf-item:after{height:4px;bottom:0;background:linear-gradient(90deg,transparent,#fff9,transparent);box-shadow:0 5px 8px #927b900b;border-radius:50%}.sw-shelf-item strong{text-shadow:0 1px 0 white}
 .sw-paper{box-shadow:inset 0 0 28px #fff9,0 12px 28px #927b901b;border:1px solid #fffef7}.sw-paper:before{content:'';position:absolute;inset:12px 10px 13px;border:1px solid #b7a5bb1f;border-radius:4px 12px 26px 4px;pointer-events:none}.sw-letter-text{position:relative;padding-top:8px}.sw-paper-star{z-index:1}.sw-paper-stack{margin-top:42px;margin-bottom:28px}
 .sw-button{transition:transform .18s,box-shadow .18s}.sw-button:active{transform:translateY(2px);box-shadow:inset 0 1px 5px #927b9020}.sw-stage{margin-top:10px}.sw-progress{border:1px solid #fff7;border-radius:18px;background:#fff3;padding:11px 7px;box-shadow:inset 0 1px 0 #fff8}
+
+/* Keep ink readable even when the paper colour is deep blue. */
+.sw-paper{background:repeating-linear-gradient(transparent,transparent 34px,#b7a5bb12 34px,#b7a5bb12 35px),linear-gradient(120deg,#fffdf5,#ffffffb8),var(--sw-light)}
+.sw-button-primary{background:linear-gradient(115deg,#fff8,#fff5),linear-gradient(115deg,var(--sw-light),var(--sw-accent))!important}
