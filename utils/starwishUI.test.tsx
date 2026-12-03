@@ -16,7 +16,7 @@ it('creation follows the chosen shelf, keeps preparation private and enables sha
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  await act(async()=>root.render(<OSPreviewProvider value={{characters:[char],activeCharacterId:char.id,apiConfig:{},userProfile:{name:'User'},groups:[],realtimeConfig:{},closeApp:()=>{},addToast:()=>{}} as any}><StarwishApp/></OSPreviewProvider>));
  const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(text))!;
- await until(()=>!!button('新建一只瓶子'));expect(host.querySelector('[role="switch"]')).toBeNull();
+ await until(()=>!!button('新建一只瓶子'));expect(host.querySelector('[role="switch"]')).toBeNull();expect(button('星星收藏册')).toBeUndefined();expect(button('时光珍藏')).toBeTruthy();
  await act(async()=>button('悄悄准备').click());await act(async()=>button('新建一只瓶子').click());
  expect(Array.from(host.querySelectorAll('select')).find(s=>s.value==='gift')).toBeTruthy();
  await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('把这份心意送给TA'));
@@ -25,6 +25,6 @@ it('creation follows the chosen shelf, keeps preparation private and enables sha
  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="返回"]')!.click());await act(async()=>button('我们的瓶子').click());await act(async()=>button('新建一只瓶子').click());
  expect(Array.from(host.querySelectorAll('select')).find(s=>s.value==='shared')).toBeTruthy();
  await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('请TA折星星'));
- state=await readState(char.id);expect(state.enabled).toBe(true);expect(state.bottles.map(b=>b.kind)).toEqual(['gift','shared']);expect(dynamicContext(state)).not.toContain('悄悄攒给你的星星');
+ expect(button('翻开收藏册')).toBeTruthy();state=await readState(char.id);expect(state.enabled).toBe(true);expect(state.bottles.map(b=>b.kind)).toEqual(['gift','shared']);expect(dynamicContext(state)).not.toContain('悄悄攒给你的星星');
  await act(async()=>root.unmount());host.remove();
 });
