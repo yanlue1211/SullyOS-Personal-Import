@@ -78,3 +78,20 @@ describe('世界书库与角色缓存事务', () => {
     expect(restoredChar?.mountedWorldbooks?.[0]).toMatchObject({ category: '奇幻设定', group: '跑团大组', bookDisabled: true });
   });
 });
+
+it('repairs legacy stale personal switches before first context, retains global exclusions and embedded content',async()=>{
+ const {openDB}=await import('./db');const {ContextBuilder}=await import('./context');
+ const disabled={...book('startup-disabled'),constant:true,bookDisabled:true,content:'CLOSED_BOOK_PAYLOAD'};
+ const global={...book('startup-global'),constant:true,scope:'global' as const,globalEnabled:true,content:'EXCLUDED_GLOBAL_PAYLOAD'};
+ const local={...book('startup-card-only'),constant:true,content:'EMBEDDED_CARD_PAYLOAD'};
+ await DB.saveWorldbook(disabled);await DB.saveWorldbook(global);
+ const profile={...char('startup-worldbook',[{...disabled,bookDisabled:false},global,local]),disabledGlobalWorldbookIds:[global.id]};
+ // Old programs could persist this stale snapshot. Bypass current saveCharacter intentionally.
+ const db=await openDB();await new Promise<void>((resolve,reject)=>{const tx=db.transaction('characters','readwrite');tx.objectStore('characters').put(profile);tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);});
+ const repaired=await DB.repairMountedWorldbookSwitches(await DB.getAllCharacters(),await DB.getAllWorldbooks());const restored=repaired.get(profile.id)!;
+ expect(restored.mountedWorldbooks?.find(b=>b.id===disabled.id)?.bookDisabled).toBe(true);
+ expect(restored.mountedWorldbooks?.find(b=>b.id===global.id)?.disable).toBe(true);
+ const result=await ContextBuilder.buildCharacterContext({scene:'chat.private',char:restored,user:{name:'U',avatar:'',bio:''},history:[]});
+ expect(JSON.stringify(result.messages)).not.toContain(disabled.content);expect(JSON.stringify(result.messages)).not.toContain(global.content);expect(JSON.stringify(result.messages)).toContain(local.content);
+ expect((await DB.repairMountedWorldbookSwitches(await DB.getAllCharacters(),await DB.getAllWorldbooks())).size).toBe(0);
+});

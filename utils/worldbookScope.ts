@@ -27,7 +27,8 @@ export function reconcileWorldbookMounts<T extends CharacterProfile>(char:T, lib
    if(worldbookScope(book)==='personal' ? !excluded.has(book.id) : old.personalMount){
     add({...toMountedWorldbook(book),...(worldbookScope(book)==='global' && excluded.has(book.id)?{disable:true}: {})});
    }
-  }else add(worldbookScope(book)==='global'?{...toMountedWorldbook(book),disable:book.disable || excluded.has(book.id)}:old);
+  }else add(worldbookScope(book)==='global'?{...toMountedWorldbook(book),disable:book.disable || excluded.has(book.id)}:
+   (!!old.bookDisabled!==!!book.bookDisabled||!!old.disable!==!!book.disable)?{...old,bookDisabled:book.bookDisabled,disable:book.disable}:old);
  }
  for(const book of library)if(worldbookScope(book)==='global' && book.globalEnabled && !seen.has(book.id)){
   add({...toMountedWorldbook(book),globalMount:true,personalMount:false,disable:book.disable || excluded.has(book.id)});

@@ -1,3 +1,4 @@
+import {isSavedFontId, savedFontDataUrl, savedFontObjectUrl} from '../utils/fontLibrary';
 import { exportChatTranslationStyles, importChatTranslationStyles, exportSubtitleSettings, importSubtitleSettings } from '../utils/chatTranslationStyle';
 import { identifyNetworkRequestSource, redactRelayTokensInText, captureCallerHint, extractCallerHint, sanitizeUrlForLog } from '../utils/networkRequestSource';
 import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
@@ -33,7 +34,7 @@ import { processHomeMemoryAfterSave } from '../utils/homeMemoryPostHook';
 import { homeSharedRecipients } from '../utils/homeSharedEvents';
 import { homeRecords } from '../utils/homeRecords';
 import { readFriendFeed } from '../utils/friendFeed';
-import { collectFriendFeedMedia, exportActivityTextAsset, isActivityTextAsset } from '../utils/activityBackup';
+import { collectFriendFeedMedia, exportActivityTextAsset, isTextOnlyActivityAsset } from '../utils/activityBackup';
 import { prepareFriendFeedMainTask, consumeFriendFeedMainReply } from '../utils/friendFeedMain';
 import { releaseFriendFeedEmotionTask } from '../utils/friendFeedEmotion';
 import { retireCloudCharacter } from '../utils/amsgCloudRetirement';
@@ -1107,7 +1108,25 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }, []);
 
   // --- Helper to inject custom font ---
-  const applyCustomFont = (fontData: string | undefined) => {
+  // 外观字体可能是字体库编号（读文件换成 objectURL，异步）、网络地址或旧的 data URL。
+  // 连续切换时只让最后一次生效，旧的 objectURL 用完即回收。
+  const customFontApplyRef = useRef<{ generation: number; objectUrl?: string }>({ generation: 0 });
+  useEffect(() => () => {
+      customFontApplyRef.current.generation++;
+      if (customFontApplyRef.current.objectUrl) URL.revokeObjectURL(customFontApplyRef.current.objectUrl);
+  }, []);
+  const applyCustomFont = (fontValue: string | undefined) => {
+      const generation = ++customFontApplyRef.current.generation;
+      if (!isSavedFontId(fontValue)) { writeCustomFontStyle(fontValue); return; }
+      void savedFontObjectUrl(fontValue).catch(() => null).then(url => {
+          if (generation !== customFontApplyRef.current.generation) { if (url) URL.revokeObjectURL(url); return; }
+          // 文件不在（比如只恢复了纯文字备份）就回到默认字体。
+          writeCustomFontStyle(url || undefined, url || undefined);
+      });
+  };
+  const writeCustomFontStyle = (fontData: string | undefined, objectUrl?: string) => {
+      const previousUrl = customFontApplyRef.current.objectUrl;
+      customFontApplyRef.current.objectUrl = objectUrl;
       let style = document.getElementById('custom-font-style');
       if (!style) {
           style = document.createElement('style');
@@ -1133,6 +1152,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
           `;
       }
+      // 新样式已经指向新地址，旧文件可以放掉了。
+      if (previousUrl && previousUrl !== objectUrl) URL.revokeObjectURL(previousUrl);
   };
 
   // --- API 调用记录的环境兜底：当前在哪个 App、当前角色是谁 ---
@@ -1756,7 +1777,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                 }
 
                 // If asset exists, it overrides LS (which is empty or old)
-                if (assetMap['custom_font_data']) {
+                if (assetMap['custom_font_data'] && !isSavedFontId(loadedTheme.customFont)) {
                     loadedTheme.customFont = assetMap['custom_font_data'];
                 }
 
@@ -1905,7 +1926,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
         // Never continue seeding, migrations or cloud sync after a failed core read.
         if (!charactersReadSucceeded) return;
-        let finalChars = dbChars;
+        const refreshedMounts = await DB.repairMountedWorldbookSwitches(dbChars, dbWorldbooks);
+        let finalChars = dbChars.map(char => refreshedMounts.get(char.id) ?? char);
 
         // A failed read is not an empty installation: never overwrite the saved Sully with defaults.
         if (charactersReadSucceeded && !finalChars.some(c => c.id === sullyV2.id)) {
@@ -2027,7 +2049,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             ? { ...defaultRealtimeConfig, ...JSON.parse(savedRealtime) }
             : defaultRealtimeConfig;
           for (const char of finalChars) {
-            if (storyTimelineRepair.repairedCharacterIds.includes(char.id)) {
+            if (refreshedMounts.has(char.id) || storyTimelineRepair.repairedCharacterIds.includes(char.id)) {
               markAmsgStateDirty({ char, userProfile: dbUser ?? defaultUserProfile, groups: dbGroups, realtimeConfig: restoredRealtime });
             }
           }
@@ -3629,7 +3651,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             // Blob: Save to DB, Apply
             await DB.saveAsset('custom_font_data', customFont);
             applyCustomFont(customFont);
-        } else if (customFont && (customFont.startsWith('http') || customFont.startsWith('https'))) {
+        } else if (isSavedFontId(customFont) || customFont?.startsWith('http')) {
             // Web URL: Clear Blob from DB, Apply, Save to LS (via cleanTheme below)
             await DB.deleteAsset('custom_font_data');
             applyCustomFont(customFont);
@@ -4271,6 +4293,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       if ('lockWallpaper' in sanitizedPresetTheme) {
           sanitizedPresetTheme.lockWallpaper = await resolveLockWallpaperStoredValue(sanitizedPresetTheme.lockWallpaper);
       }
+      if (typeof sanitizedPresetTheme.customFont === 'string' && sanitizedPresetTheme.customFont.startsWith('data:')) await DB.saveAsset('custom_font_data', sanitizedPresetTheme.customFont);
+      else await DB.deleteAsset('custom_font_data');
       // Apply theme
       setTheme(sanitizedPresetTheme);
       // 写 LS 前必须剥 data URI / blob: objectURL，否则 base64 壁纸撑爆 quota、blob: 重启即失效
@@ -4300,7 +4324,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           console.warn('[applyAppearancePreset] localStorage 写入失败，已跳过', e);
           addToast('主题没能保存到本地（存储空间可能已满），重启后可能会还原', 'error');
       }
-      applyCustomFont(preset.theme.customFont);
+      applyCustomFont(sanitizedPresetTheme.customFont);
       // Apply custom icons if present
       if (preset.customIcons) {
           const persistedIcons: Record<string, string> = {};
@@ -4440,6 +4464,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       // 先深拷贝再把令牌解析回 data:image，保证导出文件自包含可移植。
       const exportPreset = deepCloneForExport(preset);
       await resolveBlobRefsDeep(exportPreset);
+      if (isSavedFontId(exportPreset.theme.customFont)) {
+          const font = await savedFontDataUrl(exportPreset.theme.customFont);
+          if (!font) throw new Error('预设引用的字体文件缺失，请先恢复字体后导出');
+          exportPreset.theme.customFont = font;
+      }
       // 保留原始壁纸画质，把整个预设 JSON 塞进 zip 包压体积
       const {readDecorationOrigin} = await import('../utils/decorationLibrary');
       const origin = await readDecorationOrigin(id);
@@ -5088,7 +5117,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           if (storeName === 'assets') {
                               const id = item?.id;
                               if (mode === 'text_only') return exportActivityTextAsset(item);
-                              if (mode === 'media_only' && typeof id === 'string' && isActivityTextAsset(id)) return undefined;
+                              if (mode === 'media_only' && typeof id === 'string' && isTextOnlyActivityAsset(id)) return undefined;
                               if (typeof id === 'string' && (
                                   isRedundantManagedAssetId(id)
                                   || (isCompanionVoiceAssetId(id) && !companionVoiceAssetIdsForBackup.has(id))
@@ -5732,11 +5761,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               await DB.saveAsset('room_custom_assets_list', JSON.stringify(migratedAssets));
           }
 
-          const chars = await DB.getAllCharacters();
+          const restoredChars = await DB.getAllCharacters();
           const groupsList = await DB.getGroups();
           const themes = await DB.getThemes();
           const user = await DB.getUserProfile();
           const books = await DB.getAllWorldbooks();
+          const refreshedMounts = await DB.repairMountedWorldbookSwitches(restoredChars, books);
+          const chars = restoredChars.map(char => refreshedMounts.get(char.id) ?? char);
           const novelList = await DB.getAllNovels();
           const songList = await DB.getAllSongs();
           

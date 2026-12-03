@@ -11,6 +11,9 @@ export const isActivityTextAsset = (id: string): boolean =>
     ['friend_feed_v1', 'friend_feed_api', 'moments_kanata_api_v1', 'home_visits_v1', 'personal_commerce_v1', 'tapnest_config_v2', 'tapnest_models_v2'].includes(id)
     || id.startsWith('personal_schedule_once:') || id.startsWith('friend_feed_eval_v1_') || id.startsWith('home_secrets_v1_') || id.startsWith('starwish:v1:') || id.startsWith('font_library_');
 
+/** Font bytes may also arrive in older media-only packages; activity history must stay untouched. */
+export const isTextOnlyActivityAsset = (id:string):boolean => isActivityTextAsset(id) && !id.startsWith('font_library_');
+
 export type ActivityTextAsset = { id: string; data: string };
 export function exportActivityTextAsset(item: { id: string; data: unknown }): ActivityTextAsset | undefined {
     // The feed has its own typed section, including its text-only image stripping.

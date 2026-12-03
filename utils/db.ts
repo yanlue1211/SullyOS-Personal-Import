@@ -13,7 +13,7 @@ import { createWorkroomStores, WORKROOM_STORES } from '../features/workroom/sche
 import { exportWorkroomBackup, restoreWorkroomBackup, validateWorkroomBackup } from '../features/workroom/backup';
 import { putMessageVoice, readMessageVoice, deleteMessageVoice, type TtsAudioSource, type StoredMessageVoice } from './messageVoiceStorage';
 import { readLocalCursor } from './localRead';
-import { applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isPersonalTextAsset } from './activityBackup';
+import { applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isTextOnlyActivityAsset, isPersonalTextAsset } from './activityBackup';
 import { compactMemoryLink } from './memoryPalace/linkPrecision';
 import { reportDatabaseFailure } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
@@ -2047,6 +2047,18 @@ export const DB = {
     });
   },
 
+  /** Read only font keys; avoid loading every large font into memory for an index check. */
+  listAssetKeys: async (prefix: string): Promise<string[]> => {
+      if (!prefix) throw new Error('资源前缀不能为空');
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const request = db.transaction(STORE_ASSETS, 'readonly').objectStore(STORE_ASSETS)
+              .getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+          request.onsuccess = () => resolve(request.result.filter((key): key is string => typeof key === 'string' && key.startsWith(prefix)));
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   // ─── Blob 资源（图片二进制，见 utils/blobRef.ts）───────────────
   // IndexedDB 原生支持存 Blob（结构化克隆），比 base64 省 ~33% 空间、不占 JS 堆，
   // 读出后用 URL.createObjectURL 渲染即可。旧库（<v65）可能还没有此 store，读操作做空兜底。
@@ -3166,6 +3178,31 @@ export const DB = {
           tx.oncomplete = () => resolve({ books, characters: changedCharacters });
           tx.onerror = () => reject(tx.error || new Error('世界书保存失败'));
           tx.onabort = () => reject(tx.error || new Error('世界书保存已撤销'));
+      });
+  },
+
+  /** Repair matching library switches under the same transaction, retaining personal/global exclusions. */
+  repairMountedWorldbookSwitches: async (chars: CharacterProfile[], books: Worldbook[]): Promise<Map<string, CharacterProfile>> => {
+      const ids = new Set(books.map(book => book.id));
+      const candidates = new Set(chars.filter(char => char.mountedWorldbooks?.some(entry => ids.has(entry.id)) && reconcileWorldbookMounts(char, books) !== char).map(char => char.id));
+      if (!candidates.size) return new Map();
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_WORLDBOOKS, STORE_CHARACTERS], 'readwrite');
+          const current = new Map<string, CharacterProfile>();
+          const library = tx.objectStore(STORE_WORLDBOOKS).getAll();
+          library.onsuccess = () => {
+              const store = tx.objectStore(STORE_CHARACTERS), rows = store.getAll();
+              rows.onsuccess = () => { for (const char of rows.result as CharacterProfile[]) {
+                  if (!candidates.has(char.id)) continue;
+                  const next = reconcileWorldbookMounts(char, library.result);
+                  if (next !== char) store.put(next);
+                  current.set(char.id, next);
+              } };
+          };
+          tx.oncomplete = () => resolve(current);
+          tx.onabort = () => reject(tx.error || new Error('世界书开关修复已撤销'));
+          tx.onerror = () => reject(tx.error || new Error('世界书开关修复失败'));
       });
   },
 
@@ -4762,7 +4799,7 @@ export const DB = {
       await runSection('系统资源', data.assets !== undefined, async () => {
           await loaded(data.assets);
           if (mediaOnly) {
-              await mergeStore(STORE_ASSETS, (data.assets || []).filter(a => !isActivityTextAsset(a.id)), '系统资源', true);
+              await mergeStore(STORE_ASSETS, (data.assets || []).filter(a => !isTextOnlyActivityAsset(a.id)), '系统资源', true);
           } else await clearAndAdd(STORE_ASSETS, data.assets || [], '系统资源', true);
           data.assets = undefined as any;
       }, data.assets?.length || 0);
