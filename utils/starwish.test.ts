@@ -10,6 +10,8 @@ import {cloudProjection,cloudWishGuide,runCloudWish,WISH_SNAPSHOT,WISH_JOURNAL} 
 import {DB,openDB} from './db';
 import {perform,readState,stateKey,commitAuthorityState} from '../features/starwish/storage';
 import {wishMessageText} from '../features/starwish/message';
+import {normalizeMessageContent} from './messageFormat';
+import {ChatPrompts} from './chatPrompts';
 import {consumeWishActions,wishContext,resolveWishTurn} from '../features/starwish/bridge';
 import {isActivityTextAsset,exportActivityTextAsset} from './activityBackup';
 import {classifyLLMOutput} from '../worker/amsg/src/classifier';
@@ -22,7 +24,7 @@ describe('starwish deterministic permissions and lifecycle',()=>{
  it('gift can be sent early, then only recipient opens and no further writes',()=>{let {s,id}=create('gift','char');s=step(s,'char',{action:'write',bottleId:id,texts:['一颗心意']}).state;s=step(s,'char',{action:'gift',bottleId:id}).state;expect(canWrite(s.bottles[0],'char')).toBe(false);expect(()=>step(s,'char',{action:'open',bottleId:id,count:1})).toThrow();s=step(s,'user',{action:'open',bottleId:id,count:'all'}).state;expect(status(s.bottles[0])).toBe('已拆完');expect(dynamicContext(s,'char')).not.toContain(id);});
  it('archiving preserves unread text and manual historical opening does not reactivate it',()=>{let {s,id}=create();s=step(s,'char',{action:'write',bottleId:id,texts:['以后才拆']}).state;s=step(s,'user',{action:'archive',bottleId:id}).state;expect(s.bottles[0].stars[0].openedAt).toBeUndefined();expect(dynamicContext(s)).toBe('');s=step(s,'user',{action:'open',bottleId:id,count:1}).state;expect(s.bottles[0].stars[0].text).toBe('以后才拆');expect(dynamicContext(s)).toBe('');});
  it('theme changes preserve original colors, text and dates',()=>{let {s,id}=create();s=step(s,'user',{action:'write',bottleId:id,texts:['一点日常'],colors:['#123456']}).state;const star=structuredClone(s.bottles[0].stars[0]);s=step(s,'user',{action:'beautify',bottleId:id,palette:'soda',shape:'shell',colors:['#abcdef']}).state;expect(s.bottles[0].stars[0]).toEqual(star);});
- it('batch opening validates every id before applying, and retries return one stable result',()=>{let {s,id}=create();s=step(s,'user',{action:'write',bottleId:id,texts:['一','二']}).state;expect(()=>step(s,'char',{action:'open',bottleId:id,starIds:[s.bottles[0].stars[0].id,'missing']})).toThrow();expect(s.bottles[0].stars.every(s=>!s.openedAt)).toBe(true);const first=step(s,'char',{action:'open',bottleId:id,count:2},'same');const second=step(first.state,'char',{action:'open',bottleId:id,count:2},'same');expect(second.duplicate).toBe(true);expect(second.state).toEqual(first.state);expect(second.result.stars?.map(s=>s.text)).toEqual(['一','二']);});
+ it('batch opening validates every id before applying, and retries return one stable result',()=>{let {s,id}=create();s=step(s,'user',{action:'write',bottleId:id,texts:['一','二']}).state;expect(()=>step(s,'char',{action:'open',bottleId:id,starIds:[s.bottles[0].stars[0].id,'missing']})).toThrow();expect(s.bottles[0].stars.every(s=>!s.openedAt)).toBe(true);const first=step(s,'char',{action:'open',bottleId:id,count:2},'same');const second=step(first.state,'char',{action:'open',bottleId:id,count:2},'same');expect(second.duplicate).toBe(true);expect(second.state).toEqual(first.state);expect(second.result.stars?.map(s=>s.text).sort()).toEqual(['一','二']);});
  it('private preparation is continuous and bounded, without user-secret leakage',()=>{let {s,id}=create('gift','char',99);for(let i=0;i<20;i++)s=step(s,'char',{action:'write',bottleId:id,texts:['星星'+i+'，想一起去散步。'],summary:'想一起散步、去海边捡贝壳。'}).state;expect(dynamicContext(s)).toContain('星星19');expect(dynamicContext(s).length).toBeLessThan(2400);expect(dynamicContext(s)).not.toContain('星星0');const other=step(s,'user',{action:'create',kind:'gift',name:'不许TA知道',capacity:10,shape:'heart',palette:'honey'});expect(dynamicContext(other.state)).not.toContain('不许TA知道');expect(cloudProjection(other.state).bottles.some(b=>b.name==='不许TA知道')).toBe(false);});
  it('dynamic context never contains unopened user text or user-read identities',()=>{let {s,id}=create();s=step(s,'user',{action:'write',bottleId:id,texts:['不能提前偷看']}).state;expect(dynamicContext(s)).not.toContain('不能提前偷看');s=step(s,'char',{action:'write',bottleId:id,texts:['自己写的']}).state;s=step(s,'user',{action:'open',bottleId:id,count:1}).state;expect(dynamicContext(s)).not.toContain(s.bottles[0].stars[1].id);});
 });
@@ -101,4 +103,60 @@ it('album metadata does not consume an omitted-bottle count',()=>{
  let state=emptyState('many-bottles');state.enabled=true;state.charCollectionName='🦊的收藏册';
  for(let i=0;i<100;i++)state=applyAction(state,state.charId,'user',{action:'create',name:'较长的瓶子名称'.repeat(8)+i,kind:'shared',shape:'star',palette:'grape',capacity:99},'catalog-'+i,i+1).state;
  const context=dynamicContext(state),listed=context.split('\n').filter(line=>line.startsWith('{"id":')).length;const omitted=Number(context.match(/另有(\d+)瓶/)?.[1]);expect(omitted).toBeGreaterThan(0);expect(listed+omitted).toBe(100);expect(estimateWishTokens(context)).toBeLessThan(3100);
+});
+
+ it('char draws uniformly without replacement from unread partner stars, and retries never redraw',()=>{let {s,id}=create('shared','user',10);s=step(s,'user',{action:'write',bottleId:id,texts:['第一','第二','第三','第四']}).state;s=step(s,'char',{action:'write',bottleId:id,texts:['自己的']}).state;const draw=applyAction(s,s.charId,'char',{action:'open',bottleId:id,count:2},'random-draw',4000,()=>.99);expect(draw.result.stars?.map(x=>x.text)).toEqual(['第四','第一']);expect(draw.state.bottles[0].stars.map(x=>x.text)).toEqual(['第一','第二','第三','第四','自己的']);expect(draw.state.bottles[0].stars.filter(x=>x.openedAt)).toHaveLength(2);const retry=applyAction(draw.state,s.charId,'char',{action:'open',bottleId:id,count:2},'random-draw',5000,()=>{throw Error('must not redraw')});expect(retry.result).toEqual(draw.result);const next=applyAction(draw.state,s.charId,'char',{action:'open',bottleId:id,count:'all'},'remaining',5000,()=>.99);expect(next.result.stars?.map(x=>x.text).sort()).toEqual(['第三','第二'].sort());});
+ it('open lead-in is saved before the actual card and never repeated, continuation receives original speech and opened text',async()=>{const id='ordered-open';await DB.saveCharacter({id,name:'C'} as any);await perform(id,'user',{action:'settings',enabled:true});const b=await perform(id,'user',{action:'create',name:'顺序瓶',kind:'shared',shape:'star',palette:'grape',capacity:10});await perform(id,'user',{action:'write',bottleId:b.bottleId!,texts:['真实纸条']});const action='<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';const result=await resolveWishTurn('手气看命\n先拆一颗试试水\n'+action,id,'ordered',async(data,leadIn)=>{expect(leadIn).toBe('手气看命\n先拆一颗试试水');expect(data).toContain('真实纸条');const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-3);expect(ms.map(m=>m.type)).toEqual(['text','text','starwish_card']);expect(ms[0].content).toBe('手气看命');expect(ms[1].content).toBe('先拆一颗试试水');return '原来你写的是这个！';});expect(result.text).toBe('原来你写的是这个！');await consumeWishActions('手气看命\n先拆一颗试试水\n'+action,id,'ordered');expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.content==='手气看命')).toHaveLength(1);});
+ it('cloud receipt installs the first speech before the card once, including voice markup and no private heart',async()=>{
+  const id='cloud-ordered-open';await DB.saveCharacter({id,name:'C'} as any);
+  let state:WishState={...emptyState(id),enabled:true};
+  const port={read:async()=>state,write:async(next:WishState)=>{state=next;}};
+  const made=await applyAuthoritativeWish(port,id,'user',{action:'create',name:'顺序云瓶',kind:'shared',shape:'star',palette:'grape',capacity:10},'create',1001);
+  const bottleId=made.result!.bottleId!;
+  await applyAuthoritativeWish(port,id,'user',{action:'write',bottleId,texts:['真实原文']},'write',1002);
+  await commitAuthorityState(state);
+  const action:Action={action:'open',bottleId,count:1,leadIn:['先闭眼抽一颗','<语音>看运气啦</语音>','<心声>不要泄漏</心声>']};
+  const opened=await applyAuthoritativeWish(port,id,'char',action,'open',1003);
+  expect(opened.state.operations['char:open'].result.leadIn).toEqual(['先闭眼抽一颗\n<语音>看运气啦</语音>']);
+  await commitAuthorityState(opened.state);
+  const retry=await applyAuthoritativeWish(port,id,'char',action,'open',1004);
+  expect(retry.result).toEqual(opened.result);
+  await commitAuthorityState(retry.state);
+  const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-2);
+  expect(ms.map(m=>m.type)).toEqual(['text','starwish_card']);
+  expect(ms[0].content).toContain('<语音>看运气啦</语音>');
+  expect(ms[0].content).not.toContain('不要泄漏');
+  expect(ms[1].content).toContain('真实原文');
+  expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.metadata?.starwishLeadIn)).toHaveLength(1);
+ });
+
+describe('starwish character-facing opened paper history',()=>{
+ it.each(['shared','gift'] as const)('projects real %s read receipts into chat and memory without rewriting old cards',async(kind)=>{
+  const id='read-perspective-'+kind;await DB.saveCharacter({id,name:'C'} as any);
+  await perform(id,'user',{action:'settings',enabled:true});
+  const made=await perform(id,'user',{action:'create',name:'给狐狸的星星',kind,shape:'star',palette:'grape',capacity:24});
+  const bottleId=made.bottleId!;
+  await perform(id,'user',{action:'write',bottleId,texts:['这是第一颗，你会第几颗看到它呢？','TA和User都是原文','未拆秘密']});
+  if(kind==='gift')await perform(id,'user',{action:'gift',bottleId});
+  const state=await readState(id);
+  await perform(id,'char',{action:'open',bottleId,starIds:state.bottles[0].stars.slice(0,2).map(s=>s.id)});
+  const messages=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id);
+  const card=messages.find(m=>m.metadata?.wishEvent?.action==='open')!;
+  const original=structuredClone(card);
+  const projected=wishMessageText(card);
+  expect(projected).toContain('你拆开并读完了User写下的2颗纸星星');
+  expect(projected).toContain('这是第一颗，你会第几颗看到它呢？');
+  expect(projected).toContain('TA和User都是原文');
+  expect(projected).not.toContain('未拆秘密');
+  expect(projected).toContain('瓶内共3颗，已拆2颗，未拆1颗');
+  expect(projected).toContain('写于');
+  expect(normalizeMessageContent(card,'C','用户')).toBe(projected);
+  const history=ChatPrompts.buildMessageHistory(messages,100,{id,name:'C',contextLimit:100} as any,{name:'用户'} as any,[]).apiMessages;
+  expect(history.filter(m=>typeof m.content==='string'&&m.content.includes('你拆开并读完了User写下的2颗纸星星'))).toHaveLength(1);
+  expect(JSON.stringify(history)).not.toContain('未拆秘密');
+  expect(card).toEqual(original);
+  expect((await DB.getRawStoreData('messages')).find(m=>m.id===card.id)).toEqual(original);
+  const ambiguous={...card,metadata:{...card.metadata,wishEvent:{...card.metadata.wishEvent,actor:undefined}}};
+  expect(wishMessageText(ambiguous)).toBe(card.content);
+ });
 });

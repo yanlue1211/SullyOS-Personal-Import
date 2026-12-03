@@ -614,9 +614,10 @@ export async function applyAssistantPostProcessing(
     if(rawAiContent.includes('<星愿瓶')){
         const {resolveWishTurn}=await import('../features/starwish/bridge');
         const wish=await replyStep(()=>resolveWishTurn(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,
-            skipSecondPassLLM?undefined:async(result)=>{
+            skipSecondPassLLM?undefined:async(result,leadIn)=>{
+                 hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
                 const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
-                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,{role:'system',content:'星愿瓶本轮实际执行结果：'+result+'\n现在结合准确原文自然回应User。不再输出任何动作指令。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})},0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'星愿瓶拆阅与回顾'}));
+                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,...(leadIn?[{role:'assistant',content:leadIn}]:[]),{role:'system',content:'星愿瓶本轮实际执行结果：'+result+'\n已执行完毕，只接着回应真实结果，不重复前面说过的话，不再输出任何动作指令。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})},0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'星愿瓶拆阅与回顾'}));
                 commerceResponseData=continued;hooks.updateTokenUsage?.(continued,historyMsgCount,'starwish-read');return extractContent(continued);
             },message=>hooks.addToast('星愿瓶：'+message,'info')));
         if(wish.privateAction){hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));return;}

@@ -24,7 +24,7 @@ export async function askCharacter(input:{charId:string;bottleId:string;kind:'wr
  const body=raw.match(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/)?.[1];
  if(body){const requested=JSON.parse(body);if(requested.action!==input.kind||requested.bottleId!==input.bottleId)throw Error(`${char.name}返回了与本次邀请不符的动作，未执行`);}
  input.signal.throwIfAborted();const parsed=await consumeWishActions(raw,char.id,turn);if(!parsed.result)throw Error(`${char.name}没有返回可执行的星愿瓶动作，未改变瓶子`);const result=JSON.parse(parsed.result);if(result.error)throw Error(result.error);
- if(input.kind==='open'&&result.action==='open'){messages=[...messages,{role:'assistant',content:parsed.text||'我拆开看看。'},{role:'system',content:'本次星愿瓶操作真实结果：'+parsed.result+'\n依据实际读到的原文自然回应User，不再输出任何动作或心声。'}];continue;}
+ if(input.kind==='open'&&result.action==='open'){messages=[...messages,...(result.leadIn?.length||parsed.text?[{role:'assistant',content:result.leadIn?.join('\n')||parsed.text}]:[]),{role:'system',content:'本次星愿瓶操作真实结果：'+parsed.result+'\n已经拆完，前面的话已经说过。只接着回应实际读到的原文，不重复拆前台词，不再输出任何动作或心声。'}];continue;}
  publicReply=parsed.text;break;
  }
  if(publicReply)await DB.saveMessage({charId:char.id,role:'assistant',type:'text',content:publicReply,timestamp:Date.now(),metadata:{source:'starwish-reply'}} as any);
