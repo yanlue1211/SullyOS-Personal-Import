@@ -14336,7 +14336,7 @@ function assert(ok, message) {
 function prepareOpenLeadIn(raw) {
   const clean2 = raw.replace(/<(think|thinking|thought|心声)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi, "").replace(/\[\[INNER_STATE:[\s\S]*?\]\]/g, "").trim();
   if (!clean2 || clean2.length > 12e3) return [];
-  const residue = clean2.replace(/<(?:语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/(?:语音|語音|字幕|翻译|原文|译文)\s*>/g, "");
+  const residue = clean2.replace(/<(语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/\1\s*>/g, "");
   if (/[<>]|\[\[|\[html\]|\[schedule_message/i.test(residue) || /\[\[|<心声|<think/i.test(clean2)) return [];
   return sanitizeIntoSegments(sanitizeForBubble(clean2)).map((segment) => sanitizeForBubble(segment.raw)).filter(Boolean);
 }
