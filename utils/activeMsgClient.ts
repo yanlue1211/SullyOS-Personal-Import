@@ -1,3 +1,4 @@
+import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE } from './amsgCloudGenJob';
 import { collectDeferredWorldbookRolls, deferWorldbookRolls, filterWorldbooksForProactive, hasWorldbookRollMarker } from './worldbook';
 import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_APPOINTMENT_NAMESPACE } from './arrivalAppointment';
 import { registerScheduledMcpCheck, resolveScheduledSampling } from './amsgScheduledThinking';
@@ -542,7 +543,7 @@ const ensureWorkerReady = async (options?: { allowWhenDisabled?: boolean }) => {
  * 只在内存里存，换 workerUrl 自然作废——用户中途换后端时不该拿旧结论当数。
  */
 let arrivalAppointmentProbe: { workerUrl: string; supported: boolean; expiresAt: number } | undefined;
-let backgroundJobProbe: { workerUrl: string; supported: boolean; at: number } | null = null;
+let backgroundJobProbe: { workerUrl: string; supported: boolean; cloudGen?: boolean; at: number } | null = null;
 
 /**
  * 存量答案是「不支持」时，最多隔这么久就再问一遍。
@@ -3200,7 +3201,7 @@ export const ActiveMsgClient = {
         return 'unknown';
       }
       const supported = body?.data?.backgroundJobs === true;
-      backgroundJobProbe = { workerUrl: config.workerUrl, supported, at: Date.now() };
+      backgroundJobProbe = { workerUrl: config.workerUrl, supported, cloudGen:body?.data?.cloudGeneration===true, at: Date.now() };
       return supported ? 'supported' : 'unsupported';
     } catch (error) {
       console.warn(`${ACTIVE_MSG_RUNTIME_HEADER} 后台任务能力探测没发出去，不记缓存`, error);
@@ -3209,6 +3210,12 @@ export const ActiveMsgClient = {
   },
 
   /** 只问「能不能交」的那一版：问不到当不能交。要区分「问不到」用上面那个。 */
+  async probeCloudGenSupportDetailed(): Promise<BackgroundJobProbeOutcome> {
+    if(backgroundJobProbe&&!backgroundJobProbe.cloudGen&&Date.now()-backgroundJobProbe.at>=BACKGROUND_JOB_UNSUPPORTED_RECHECK_MS)forgetBackgroundJobProbe();
+    const outcome=await this.probeBackgroundJobSupportDetailed();
+    return outcome==='supported'?(backgroundJobProbe?.cloudGen?'supported':'unsupported'):outcome;
+  },
+
   async probeBackgroundJobSupport(): Promise<boolean> {
     return (await this.probeBackgroundJobSupportDetailed()) === 'supported';
   },
@@ -3244,6 +3251,10 @@ export const ActiveMsgClient = {
   async scheduleBackgroundJob(params: {
     /** 业务种类，worker 按它分派 handler（见 utils/amsgTaskKinds.ts） */
     kind: string;
+    namespace?: string;
+    uuid?: string;
+    metadata?: Record<string,unknown>;
+    forceCredUpload?: boolean;
     dueAt?: string;
     /** 任务归属的角色。worker 的 charId 是必填的，调度器也按它分组串行 */
     charId: string;
@@ -3278,16 +3289,17 @@ export const ActiveMsgClient = {
 
     const now = stampStateUpdatedAt();
     await putClientStateOrThrow(client, [{
-      namespace: params.kind === ARRIVAL_APPOINTMENT_KIND ? ARRIVAL_APPOINTMENT_NAMESPACE : AMSG_JOB_NAMESPACE,
+      namespace: params.namespace ?? (params.kind === ARRIVAL_APPOINTMENT_KIND ? ARRIVAL_APPOINTMENT_NAMESPACE : AMSG_JOB_NAMESPACE),
       key: params.jobKey,
       owner: { type: 'character', id: params.charId, label: params.charName },
       value: await packStateValue(JSON.stringify(params.jobInput)),
       updatedAt: now,
     }], '上传后台任务输入');
 
-    await putLlmCredentialRows([params.credRow], { client });
+    await putLlmCredentialRows([params.credRow], { client, force:params.forceCredUpload===true });
 
     const payload: Record<string, any> = {
+      ...(params.uuid ? {uuid:params.uuid}:{}),
       contactName: params.charName,
       messageType: 'auto',
       // 任务清单跟远端对账时靠它把这些行挡在外面（见 amsg2Tasks 的 reconcileTasksWithRemote）。
@@ -3299,6 +3311,7 @@ export const ActiveMsgClient = {
       ...(params.dueAt ? { firstSendTime: ensureFutureTime(params.dueAt, 'UTC') } : { immediate: true }),
       recurrenceType: 'none',
       metadata: {
+        ...params.metadata,
         charId: params.charId,
         charName: params.charName,
         source: 'active_msg_2',

@@ -51,7 +51,8 @@ export type ApiCallRoute =
     | 'cloud-emotion-eval'
     | 'cloud-proactive'
     | 'cloud-plate-consolidate'
-    | 'cloud-diagnostic';
+    | 'cloud-diagnostic'
+    | 'cloud-generation';
 
 /** 落库的一条记录。 */
 export interface ApiCallLogEntry extends ApiCallMeta {

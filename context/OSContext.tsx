@@ -1001,6 +1001,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const [characters, setCharacters] = useState<CharacterProfile[]>([]);
   const [activeCharacterId, setActiveCharacterId] = useState<string>('');
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const {charId,log}=(event as CustomEvent).detail||{};
+      if(!charId||!log?.id)return;
+      setCharacters(prev=>prev.map(char=>{
+        if(char.id!==charId)return char;
+        const logs=char.phoneState?.simLogs||[];
+        return logs.some(row=>row.id===log.id)?char:{...char,phoneState:{...char.phoneState,simLogs:[...logs,log]}} as CharacterProfile;
+      }));
+    };
+    window.addEventListener('cloud-persona-log-landed',receive);
+    return ()=>window.removeEventListener('cloud-persona-log-landed',receive);
+  },[]);
+
 
   // 刷新后能恢复"上一次聊的角色"：所有调用方（聊天切换/通知 onclick/记忆宫殿 handleSwitchChar）
   // 都走裸 setActiveCharacterId，集中在这里同步到 localStorage，避免每个调用点各写一遍

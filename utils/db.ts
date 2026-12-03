@@ -650,6 +650,9 @@ export const DB = {
     const reconciled=reconcileWorldbookMounts(character,library);
     await persistCharacterWithHomeMessages(db,reconciled,clearStaleMemoryMirror);
     scheduleCharacterSafetySnapshot(PERSONAL_SAFETY_SCOPE,reconciled);
+    const {readCloudGenPending,clearCloudGenPending}=await import('./cloudGen/pending');
+    const pending=readCloudGenPending<{jobId:string}>('dream',reconciled.id);
+    if(pending&&reconciled.dreamLogs?.some(log=>log.id===`dream-cloud-${pending.jobId}`))clearCloudGenPending('dream',reconciled.id);
   },
 
   saveCharacterLifeStatus: async (charId: string, status: CharacterLifeStatus, fromCloud = false): Promise<void> => {
@@ -718,6 +721,7 @@ export const DB = {
     }
     await done;
     await deleteCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,id);
+    void import('./cloudGen/registry').then(m=>m.purgeCloudGenJobsForChar(id)).catch(error=>console.warn('后台生成清理未完成',error));
   },
 
   // ---- 角色分组（神经链接"文件夹"，与群聊 groups 无关）----

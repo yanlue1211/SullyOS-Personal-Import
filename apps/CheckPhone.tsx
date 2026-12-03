@@ -1,3 +1,4 @@
+import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -2188,6 +2189,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
             personaSimStore.set({ status: 'ready', mode: m, theme: t, script: generated, logId: log.id, charId: cid, charName: cname });
             addToast('演出已就绪', 'success');
         } catch (e) {
+            if(e instanceof CloudGenerationPending){addToast('已交给后台生成，确认受理后可切出应用','info');return;}
             console.error(e);
             personaSimStore.set({ status: 'error', mode: m, theme: t, charId: cid, charName: cname });
             addToast('演出生成失败，请重试', 'error');

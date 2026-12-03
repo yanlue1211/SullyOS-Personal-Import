@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   buildCharChatCredRow,
+  buildCharGenCredRow,
   buildCharEmotionCredRow,
   buildCharInstantCredRow,
   charCredId,
@@ -55,6 +56,7 @@ describe('credId 起名', () => {
     expect(charCredId('c1', 'memory')).toBe('char:c1/memory');
     expect(charCredIds('c1')).toEqual([
       'char:c1/chat', 'char:c1/instant', 'char:c1/emotion', 'char:c1/memory',
+      'char:c1/gen:schedule', 'char:c1/gen:persona-sim', 'char:c1/gen:dream',
     ]);
     expect(parseCharCredId('char:c1/emotion')).toEqual({ charId: 'c1', purpose: 'emotion' });
     expect(parseCharCredId('char:c1/memory')).toEqual({ charId: 'c1', purpose: 'memory' });
@@ -253,4 +255,18 @@ describe('批量切片', () => {
     }));
     expect(chunkCredRows(rows).map((batch) => batch.length)).toEqual([100, 100, 5]);
   });
+});
+
+describe('后台生成专用凭据',()=>{
+ it('缺少专用配置时不借主聊天凭据',()=>{
+  expect(buildCharGenCredRow('c1','dream',{baseUrl:'',apiKey:'',model:''})).toBeNull();
+ });
+ it('三种用途互相隔离并保留所选协议',()=>{
+  for(const purpose of ['schedule','persona-sim','dream'] as const){
+   const row=buildCharGenCredRow('c1',purpose,{baseUrl:'https://dedicated.example/v1',apiKey:'dedicated',model:'selected'});
+   expect(JSON.stringify(row)).toContain(`char:c1/gen:${purpose}`);
+   expect(JSON.stringify(row)).toContain('selected');
+   expect(parseCharCredId(`char:c1/gen:${purpose}`)).toEqual({charId:'c1',purpose:`gen:${purpose}`});
+  }
+ });
 });

@@ -1,3 +1,4 @@
+import {CloudGenerationPending} from '../utils/cloudGen/types';
 import ThinkingTranslationSettings from '../components/chat/ThinkingTranslationSettings';
 import { translateThinkingMessage } from '../utils/thinkingTranslation';
 import TurnRevisionDialog from '../components/chat/TurnRevisionDialog';
@@ -1329,8 +1330,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setScheduleData(detail.schedule);
             setScheduleChangeNotice(detail);
         };
+        const cloud=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail?.charId===activeCharIdRef.current)setScheduleData(detail.schedule);};
+        window.addEventListener('cloud-schedule-landed',cloud);
         window.addEventListener(SCHEDULE_CHANGE_EVENT, onScheduleChange);
-        return () => window.removeEventListener(SCHEDULE_CHANGE_EVENT, onScheduleChange);
+        return () => {window.removeEventListener(SCHEDULE_CHANGE_EVENT,onScheduleChange);window.removeEventListener('cloud-schedule-landed',cloud);};
     }, []);
 
     useEffect(() => setScheduleChangeNotice(null), [activeCharacterId]);
@@ -2490,6 +2493,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 addToast('重新生成未成功，原日程已保留', 'error');
             }
         } catch (e) {
+            if(e instanceof CloudGenerationPending){if(forceRegenerate)addToast('已交给后台生成，原日程保留至新日程完成','info');return;}
             console.error('[Schedule] Generation error:', e);
             if (forceRegenerate) addToast('重新生成失败，原日程已保留', 'error');
         } finally {

@@ -138,6 +138,9 @@ import GlobalMiniPlayer from './os/GlobalMiniPlayer';
 import NavigationBall from './os/NavigationBall';
 import PersonaSimIndicator from './os/PersonaSimIndicator';
 import DreamSimIndicator from './os/DreamSimIndicator';
+import CloudGenIndicator from './os/CloudGenIndicator';
+import CloudGenSheet from './os/CloudGenSheet';
+import { restoreCloudGenerationState } from '../utils/cloudGen/restore';
 import ErrorDialog from './os/ErrorDialog';
 import BootSequence from './os/BootSequence';
 import { setAppPayloadWarmer, shouldUseIdleAppPreload } from './os/appPreload';
@@ -1088,6 +1091,7 @@ const PhoneShell: React.FC = () => {
   // 自理名单见 utils/safeAreaApps.ts（迁移一个 App = 把它加进名单 + 顶栏用 --chrome-top 自己让位）。
   // TODO(safe-area-A): 把剩余「未迁移」App 逐个改为自理安全区后，移除外壳这层兜底，实现全屏无色条。
   const shellPadsSafeArea = shellHandlesSafeArea(activeApp);
+  useEffect(()=>{if(isDataLoaded)restoreCloudGenerationState(characters);},[isDataLoaded,characters]);
   const activeCharacter = characters.find(c => c.id === activeCharacterId);
   const hasCustomChatChromeCss = Boolean(
     theme.chatChromeCustomCss ||
@@ -1216,6 +1220,8 @@ const PhoneShell: React.FC = () => {
 
           {/* Overlays: 梦境生成全局指示条 */}
           <DreamSimIndicator />
+          <CloudGenIndicator />
+          <CloudGenSheet />
 
           {/* Overlays: Toasts (Top) */}
           <div className="absolute top-12 left-0 w-full flex flex-col items-center gap-2 pointer-events-none z-[60]">

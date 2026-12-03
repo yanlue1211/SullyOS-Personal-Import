@@ -1,4 +1,6 @@
-import React from 'react';
+import React, {useSyncExternalStore} from 'react';
+import {getCloudGenJob,subscribeCloudGenJobs} from '../../utils/cloudGen/registry';
+import {openCloudGenSheet} from '../../utils/cloudGen/hint';
 import { useOS } from '../../context/OSContext';
 import { AppID } from '../../types';
 import { useDreamSim, dreamSimStore } from '../../utils/dreamSimStore';
@@ -9,9 +11,12 @@ const DreamSimIndicator: React.FC = () => {
     const sim = useDreamSim();
     const { openApp } = useOS();
 
+    const cloud=useSyncExternalStore(subscribeCloudGenJobs,()=>sim.charId?getCloudGenJob(sim.charId,'dream')?.jobId||'':'',()=> '');
     if (sim.status !== 'loading' && sim.status !== 'ready') return null;
 
     const onTap = () => {
+        const job=cloud&&sim.charId?getCloudGenJob(sim.charId,'dream'):null;
+        if(sim.status==='loading'&&job){openCloudGenSheet({purpose:'dream',notify:job.notify});return;}
         dreamSimStore.requestOpen();
         openApp(AppID.Room);
     };
