@@ -1,3 +1,4 @@
+import {getCloudGenJobById} from './cloudGen/registry';
 import { trySubmitCloudGeneration } from './cloudGen/submit';
 import { CloudGenerationPending } from './cloudGen/types';
 import { LIFE_DIVERSITY_PROMPT } from './chatPromptPreferences';
@@ -311,7 +312,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens:8000},
             context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime(),coverImage},snapshotAt:baseNow.getTime(),
             apiMeta:{appName:'日程系统',charId:char.id,charName:char.name,purpose:'生成当日日程'}});
-        if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId);
+        if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },

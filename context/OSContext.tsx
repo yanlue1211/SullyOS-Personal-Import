@@ -2539,6 +2539,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener(PROACTIVE_ACTIVITY_EVENT, committedUserTurnHandler);
       window.addEventListener(HOME_SECRETS_UPDATED, secretSyncHandler);
       window.addEventListener('friend-feed-history-updated', secretSyncHandler);
+      window.addEventListener('cloud-schedule-landed', secretSyncHandler);
       window.addEventListener('emotion-updated', buffSyncHandler);
       window.addEventListener(CHAT_GEN_EVENTS.replyArrived, chatReplyArrivedHandler);
       window.addEventListener(CHAT_GEN_EVENTS.replyEnd, chatReplyEndHandler);
@@ -2557,6 +2558,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           window.removeEventListener(PROACTIVE_ACTIVITY_EVENT, committedUserTurnHandler);
           window.removeEventListener(HOME_SECRETS_UPDATED, secretSyncHandler);
           window.removeEventListener('friend-feed-history-updated', secretSyncHandler);
+          window.removeEventListener('cloud-schedule-landed', secretSyncHandler);
           window.removeEventListener('emotion-updated', buffSyncHandler);
           window.removeEventListener(CHAT_GEN_EVENTS.replyArrived, chatReplyArrivedHandler);
           window.removeEventListener(CHAT_GEN_EVENTS.replyEnd, chatReplyEndHandler);

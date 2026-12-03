@@ -1,3 +1,4 @@
+import {getCloudGenJobById} from '../utils/cloudGen/registry';
 import {trySubmitCloudGeneration} from '../utils/cloudGen/submit';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -162,7 +163,7 @@ export async function generateDreamScript(opts: {
     const prompt = buildDreamPrompt('', recent, char.name, userProfile.name, forcedArchetype);
     const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.dream' }, [{ role: 'user', content: prompt }]));
     const cloud=await trySubmitCloudGeneration({purpose:'dream',char,api:apiConfig,messages,params:{temperature:1.0,max_tokens:8192},context:{},apiMeta:{appId:'dreamtheater',appName:'潜意识剧场',charId:char.id,charName:char.name,purpose:'梦境剧本生成'}});
-    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId);
+    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
     const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
@@ -636,7 +637,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             dreamSimStore.set({ status: 'ready', charId: cid, charName: cname, script: s });
             addToast('梦已成形', 'success');
         } catch (e) {
-            if(e instanceof CloudGenerationPending){addToast('已交给后台生成，确认受理后可切出应用','info');return;}
+            if(e instanceof CloudGenerationPending){addToast(e.message,'info');return;}
             console.error('dream gen failed', e);
             dreamSimStore.set({ status: 'error', charId: cid, charName: cname });
             addToast('梦没能成形，请重试', 'error');

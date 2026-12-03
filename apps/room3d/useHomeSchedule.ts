@@ -34,7 +34,9 @@ export function useHomeSchedule(editor:HomeEditor|undefined,character:CharacterP
   };
   void refresh();const timer=setInterval(()=>{if(!document.hidden)void refresh();},60000);
   const focus=()=>{if(!document.hidden)void refresh();};document.addEventListener('visibilitychange',focus);window.addEventListener(HOME_VISITS_EVENT,focus);
-  return()=>{cancelled=true;clearInterval(timer);document.removeEventListener('visibilitychange',focus);window.removeEventListener(HOME_VISITS_EVENT,focus);};
+  const scheduleLanded=(event:Event)=>{if((event as CustomEvent).detail?.charId===latest.current?.id)focus();};
+  window.addEventListener('cloud-schedule-landed',scheduleLanded);
+  return()=>{cancelled=true;clearInterval(timer);document.removeEventListener('visibilitychange',focus);window.removeEventListener(HOME_VISITS_EVENT,focus);window.removeEventListener('cloud-schedule-landed',scheduleLanded);};
  },[editor,suspended,character?.id,character?.scheduleFeatureEnabled,character?.scheduleStyle,character?.customTimezone,character?.customTimezoneEnabled]);
  useEffect(()=>{
   if(!editor||!ready||suspended||!plan)return;

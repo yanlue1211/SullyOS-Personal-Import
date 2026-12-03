@@ -2493,7 +2493,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 addToast('重新生成未成功，原日程已保留', 'error');
             }
         } catch (e) {
-            if(e instanceof CloudGenerationPending){if(forceRegenerate)addToast('已交给后台生成，原日程保留至新日程完成','info');return;}
+            if(e instanceof CloudGenerationPending){if(forceRegenerate)addToast(e.message + '；原日程保留', 'info');return;}
             console.error('[Schedule] Generation error:', e);
             if (forceRegenerate) addToast('重新生成失败，原日程已保留', 'error');
         } finally {

@@ -53,7 +53,7 @@ export interface CloudGenJobRecord {
   /** 入口读数据快照的时刻（epoch 毫秒），落地时判「这期间数据被改过没有」用。 */
   snapshotAt: number;
   /**
-   * Worker 确认收下、起跳器已开跑的时刻。「可以切出去了」的提示只认它：登记在发请求之前就写下，
+   * Worker 确认持久受理的时刻。「可以切出去了」的提示只认它：登记在发请求之前就写下，
    * 上传那几秒里切走照样会断；答复丢了、不知道交没交上的那种也不写，免得叫用户放心离开。
    */
   acceptedAt?: number;
@@ -160,5 +160,5 @@ export type CloudGenSubmitOutcome =
 
 /** A queued result is delivered through outbox; callers must keep their waiting UI. */
 export class CloudGenerationPending extends Error {
- constructor(readonly jobId:string){super('已交给后台生成');this.name='CloudGenerationPending';}
+ constructor(readonly jobId:string, readonly accepted = true){super(accepted ? '后台已受理，完成后会更新' : '后台受理尚未确认，已保留任务记录，请勿重复生成');this.name='CloudGenerationPending';}
 }

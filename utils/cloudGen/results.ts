@@ -117,6 +117,8 @@ export const applyCloudGenResult = async (payload: unknown, context?: AmsgResult
       return failJob(error);
     }
 
+    // Cancellation may arrive while the attachment is being downloaded.
+    if (isCloudGenJobDone(jobId)) return true;
     const outcome = await lander.land(toCloudGenResponse(output, result.usage), record, info);
     if (typeof outcome === 'object') {
       // 结果到了但不合格（截断、格式不对）：按失败收尾，界面走原来的报错，埋点记失败而不是丢弃。

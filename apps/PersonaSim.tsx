@@ -1,3 +1,4 @@
+import {getCloudGenJobById} from '../utils/cloudGen/registry';
 import {trySubmitCloudGeneration} from '../utils/cloudGen/submit';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -108,7 +109,7 @@ export async function generatePersonaScript(opts: {
     const prompt = buildDirectorPrompt('', recent, mode, theme, char.name, acquaintance, userProfile.name, userPresence, tone);
     const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.personaSim' }, [{ role: 'user', content: prompt }]));
     const cloud=await trySubmitCloudGeneration({purpose:'persona-sim',char,api:apiConfig,messages,params:{temperature:0.98,max_tokens:24000},context:{mode,theme},apiMeta:{appId:'personasim',appName:'人格模拟',charId:char.id,charName:char.name,purpose:'生成人格模拟剧本'}});
-    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId);
+    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
     const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
