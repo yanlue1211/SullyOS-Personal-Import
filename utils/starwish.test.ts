@@ -56,3 +56,18 @@ it('keeps 99-star private preparation within its estimated context budget and st
 it('chunks large encrypted state and keeps the old committed pointer after an interrupted write',async()=>{const values=new Map<string,any>();let failure=false;const storage={get:async(k:string)=>values.get(k),put:async(k:string,v:any)=>{if(failure&&k.endsWith(':1'))throw Error('simulated quota');expect(new TextEncoder().encode(JSON.stringify(v)).length).toBeLessThan(128*1024);values.set(k,v);},delete:async(keys:string|string[])=>{for(const k of Array.isArray(keys)?keys:[keys])values.delete(k);}};const first='a'.repeat(400000);await writeWishCipher(storage,first);expect(await readWishCipher(storage)).toBe(first);failure=true;await expect(writeWishCipher(storage,'b'.repeat(450000))).rejects.toThrow('quota');expect(await readWishCipher(storage)).toBe(first);failure=false;await writeWishCipher(storage,'c'.repeat(500000));expect(await readWishCipher(storage)).toBe('c'.repeat(500000));expect([...values.keys()].filter(k=>k.startsWith('starwish-data-'))).toHaveLength(Math.ceil(500000/(64*1024)));});
 
 it('rejects a cross-role mirror before touching either role state',async()=>{const charId='mirror-guard';await DB.saveCharacter({id:charId,name:'隔离'} as any);const before=emptyState(charId);await DB.saveAsset(stateKey(charId),JSON.stringify(before));const wrong={...before,bottles:create().s.bottles.map(b=>({...b,charId:'other-role'}))};await expect(commitAuthorityState(wrong)).rejects.toThrow('归属');expect(await readState(charId)).toEqual(before);});
+
+// Starwish and songwriting are loaded together in the full OS.
+it('keeps starwish CSS classes disjoint from songwriting styles',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const names=(path:string)=>new Set(Array.from(readFileSync(path,'utf8').matchAll(/\.([a-zA-Z_][\w-]*)/g),m=>m[1]));
+ const own=names('apps/StarwishApp.css'),song=names('components/song/SongwritingStudio.css');
+ expect([...own].filter(n=>song.has(n))).toEqual([]);
+});
+
+it('foreground and background share physical bottle knowledge while the switch still gates both',async()=>{
+ const id='physical-bottle';await DB.saveCharacter({id,name:'伙伴'} as any);await perform(id,'user',{action:'settings',enabled:true});
+ const state=await readState(id);const front=await wishContext(id);const cloud=await cloudWishGuide({scratch:{wishAuthority:{read:async()=>state}},readState:async()=>[]},id);
+ for(const guide of [front.stable,cloud]){expect(guide).toContain('可以拿取、摆放和赠送的实物瓶子');expect(guide).toContain('来源和出现方式由你根据已有上下文自然理解和衔接');expect(guide).toContain('私密礼物送出前');}
+ await perform(id,'user',{action:'settings',enabled:false});expect((await wishContext(id)).stable).toBe('');state.enabled=false;expect(await cloudWishGuide({scratch:{wishAuthority:{read:async()=>state}},readState:async()=>[]},id)).toBe('');
+});
