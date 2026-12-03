@@ -68,7 +68,7 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  if(bottle)result.stats=stats(bottle,actor);
  state.revision++;state.operations[operationId]={at:now,result};return {state,result,duplicate:false};
 }
-export const KNOWLEDGE='【星愿瓶】你和User可以拥有装着折纸星星的小瓶子，写愿望、想说的话或生活碎片。想起来时可以写、拆、赠送或封存，自主决定时机和数量，无需每日任务。私密礼物送出前，不能在台词、心声、活动记录或推送透露其存在与内容。只能拆对方的星星；未拆的User正文不可见。User私下拆阅不等于你已知情。自己写入但User尚未拆开的正文，不在台词、心声或公开活动中提前展示。动作执行成功才算完成，不虚构正文或结果。';
+export const KNOWLEDGE='【星愿瓶】星愿瓶是你和User生活中可以拿取、摆放和赠送的实物瓶子，里面装着亲手折好的纸星星，纸条写着愿望、想说的话或生活碎片。瓶子的来源和出现方式由你根据已有上下文自然理解和衔接。界面记录的写入、拆阅和赠送，对应你们对这些实物的行为。想起来时可以写、拆、赠送或封存，自主决定时机和数量，无需每日任务。私密礼物送出前，不能在台词、心声、活动记录或推送透露其存在与内容。只能拆对方的星星；未拆的User正文不可见。User私下拆阅不等于你已知情。自己写入但User尚未拆开的正文，不在台词、心声或公开活动中提前展示。动作执行成功才算完成，不虚构正文或结果。';
 export const ACTION_GUIDE='自然有想法时可附一条<星愿瓶>JSON</星愿瓶>，每轮最多一个动作。action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts字符串数组,summary更新后的早期内容简短摘要); open(bottleId,count正整数或all，或starIds数组); list; review(bottleId,可选starIds); gift/archive(bottleId); share/fulfill(bottleId,starIds)。查看、拆阅、回顾的实际结果返回前不要编造内容。write时summary合并较早内容，最近5颗无需重复进摘要。自己的未赠送私密瓶禁止公开提及。';
 export function estimateWishTokens(text:string){const cjk=(text.match(/[\u3400-\u9fff]/g)||[]).length;return Math.ceil(cjk+(text.length-cjk)/4);}
 /** No user-private existence, recipient read identities or unopened user text. Global budget never grows with archive count. */
