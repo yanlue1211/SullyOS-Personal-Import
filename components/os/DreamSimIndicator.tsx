@@ -17,7 +17,7 @@ const DreamSimIndicator: React.FC = () => {
 
     const onTap = () => {
         const job=cloud&&sim.charId?getCloudGenJob(sim.charId,'dream'):null;
-        if(sim.status==='loading'&&job?.acceptedAt){openCloudGenSheet({purpose:'dream',notify:job.notify});return;}
+        if(sim.status==='loading'&&job){openCloudGenSheet({purpose:'dream',notify:job.notify});return;}
         dreamSimStore.requestOpen();
         openApp(AppID.Room);
     };

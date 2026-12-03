@@ -49,7 +49,7 @@ export async function trySubmitCloudGeneration(input:CloudGenSubmitInput):Promis
             updateCloudGenJob(jobId,{uuid:result.uuid,acceptedAt:Date.now()});
             return{route:'cloud',jobId};
         }catch(error){
-            if(mayHaveCreatedBackgroundJob(error))return{route:'cloud',jobId}; // never generate a second paid copy
+            if(mayHaveCreatedBackgroundJob(error)){updateCloudGenJob(jobId,{submissionUnconfirmed:true});return{route:'cloud',jobId};} // never generate a second paid copy
             removeCloudGenJob(jobId);markCloudGenJobDone(jobId);settleCloudApiCall({id:logId,ok:false});
             throw error; // explicit cloud failure never switches API or silently retries locally
         }

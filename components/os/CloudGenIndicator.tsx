@@ -17,7 +17,7 @@ const COLLAPSE_MS = 300;
 const SWIPE_UP_PX = 16;
 
 export type CloudGenPill =
-    | { kind: 'running'; purpose: CloudGenPurpose; label: string; notify: boolean; jobIds: string[] }
+    | { kind: 'running'; purpose: CloudGenPurpose; label: string; notify: boolean; jobIds: string[]; uncertain?: boolean }
     | { kind: 'landed'; label: string; record: CloudGenJobRecord };
 
 /** 登记表 → 这一刻该显示的那颗胶囊。已落地的优先（能点进去）；在飞的只认 Worker 确认收下的。 */
@@ -30,6 +30,8 @@ export const pickCloudGenPill = (
         .filter((r) => r.status === 'landed' && !OWN_READY_PILL_PURPOSES.has(r.purpose) && !hintOff(r.purpose))
         .sort((a, b) => (b.settledAt ?? 0) - (a.settledAt ?? 0))[0];
     if (landed) return { kind: 'landed', label: `${CLOUD_GEN_PURPOSE_META[landed.purpose].label}好了 · 进入`, record: landed };
+    const uncertain = records.find(r => r.status === 'running' && r.submissionUnconfirmed);
+    if (uncertain) return {kind:'running', purpose:uncertain.purpose, label:`后台受理未确认 · ${CLOUD_GEN_PURPOSE_META[uncertain.purpose].label}`, notify:false, jobIds:[uncertain.jobId], uncertain:true};
     // 上传那几秒里切走照样会断，所以没有 acceptedAt 的不提示「可以切出去」。
     const running = records.filter((r) => r.status === 'running' && r.acceptedAt && !hintOff(r.purpose));
     if (running.length === 0) return null;
@@ -68,8 +70,8 @@ const CloudGenIndicator: React.FC = () => {
 
     const picked = pickCloudGenPill(records, isCloudGenHintOff);
     // 在飞的里只要有一份还没收起过，就（再）弹一次，提示里带上全部在飞的。
-    const pill = picked?.kind === 'running' && picked.jobIds.every((id) => collapsedJobIds.has(id)) ? null : picked;
-    const runningKey = pill?.kind === 'running' ? pill.jobIds.join(',') : '';
+    const pill = picked?.kind === 'running' && !picked.uncertain && picked.jobIds.every((id) => collapsedJobIds.has(id)) ? null : picked;
+    const runningKey = pill?.kind === 'running' && !pill.uncertain ? pill.jobIds.join(',') : '';
 
     const collapse = () => {
         if (!pill || leaving) return;

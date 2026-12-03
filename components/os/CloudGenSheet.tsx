@@ -21,8 +21,8 @@ export const isPushDeliverable = (status: Pick<ActiveMsg2PushStatus, 'hasSubscri
     status.hasSubscription && status.permission === 'granted';
 
 /** 说明页正文。只有这次会发通知、且这台设备收得到时，才说「会弹出消息通知」。 */
-export const cloudGenSheetCopy = (willNotify: boolean): string =>
-    `这次请求交给了你的主动消息 2.0 后台，已进入后台队列，将随后台调度开始生成。确认受理后可以暂时退出应用。${willNotify ? '生成完毕会弹出消息通知。' : '生成完毕后，回到应用就能看到。'}`;
+export const cloudGenSheetCopy = (willNotify: boolean, confirmed = true): string =>
+    !confirmed ? '后台受理尚未确认，已保留任务记录。请勿重复生成；可以在下方取消或重试取消。' : `这次请求交给了你的主动消息 2.0 后台，已进入后台队列，将随后台调度开始生成。确认受理后可以暂时退出应用。${willNotify ? '生成完毕会弹出消息通知。' : '生成完毕后，回到应用就能看到。'}`;
 
 // 「云端生成」小条点开后的说明页。PhoneShell 上只挂这一份，日程小条和人格模拟、梦境的胶囊都打开它。
 const CloudGenSheet: React.FC = () => {
@@ -79,7 +79,7 @@ const CloudGenSheet: React.FC = () => {
                 </button>
             </>}
         >
-            <p className="text-sm leading-relaxed text-slate-700">{cloudGenSheetCopy(req.notify && pushOk === true)}</p>
+            <p className="text-sm leading-relaxed text-slate-700">{cloudGenSheetCopy(req.notify && pushOk === true, !jobs.some(job=>job.purpose===req.purpose&&job.status==='running'&&!job.acceptedAt))}</p>
             {jobs.filter(job=>job.purpose===req.purpose && (job.status==='running'||job.error?.code==='cancel-unconfirmed')).map(job=>(
               <div key={job.jobId} className="mt-3 rounded-xl border border-slate-200 p-3 text-sm">
                 <p>{job.charName} · {job.acceptedAt?'后台已受理，等待生成':'正在确认后台受理状态'}</p>

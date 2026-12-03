@@ -16,7 +16,7 @@ const PersonaSimIndicator: React.FC = () => {
 
     const onTap = () => {
         const job=cloud&&sim.charId?getCloudGenJob(sim.charId,'persona-sim'):null;
-        if(sim.status==='loading'&&job?.acceptedAt){openCloudGenSheet({purpose:'persona-sim',notify:job.notify});return;}
+        if(sim.status==='loading'&&job){openCloudGenSheet({purpose:'persona-sim',notify:job.notify});return;}
         personaSimStore.requestOpen();
         openApp(AppID.CheckPhone);
     };
