@@ -105,4 +105,25 @@ it('album metadata does not consume an omitted-bottle count',()=>{
 
  it('char draws uniformly without replacement from unread partner stars, and retries never redraw',()=>{let {s,id}=create('shared','user',10);s=step(s,'user',{action:'write',bottleId:id,texts:['第一','第二','第三','第四']}).state;s=step(s,'char',{action:'write',bottleId:id,texts:['自己的']}).state;const draw=applyAction(s,s.charId,'char',{action:'open',bottleId:id,count:2},'random-draw',4000,()=>.99);expect(draw.result.stars?.map(x=>x.text)).toEqual(['第四','第一']);expect(draw.state.bottles[0].stars.map(x=>x.text)).toEqual(['第一','第二','第三','第四','自己的']);expect(draw.state.bottles[0].stars.filter(x=>x.openedAt)).toHaveLength(2);const retry=applyAction(draw.state,s.charId,'char',{action:'open',bottleId:id,count:2},'random-draw',5000,()=>{throw Error('must not redraw')});expect(retry.result).toEqual(draw.result);const next=applyAction(draw.state,s.charId,'char',{action:'open',bottleId:id,count:'all'},'remaining',5000,()=>.99);expect(next.result.stars?.map(x=>x.text).sort()).toEqual(['第三','第二'].sort());});
  it('open lead-in is saved before the actual card and never repeated, continuation receives original speech and opened text',async()=>{const id='ordered-open';await DB.saveCharacter({id,name:'C'} as any);await perform(id,'user',{action:'settings',enabled:true});const b=await perform(id,'user',{action:'create',name:'顺序瓶',kind:'shared',shape:'star',palette:'grape',capacity:10});await perform(id,'user',{action:'write',bottleId:b.bottleId!,texts:['真实纸条']});const action='<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';const result=await resolveWishTurn('手气看命\n先拆一颗试试水\n'+action,id,'ordered',async(data,leadIn)=>{expect(leadIn).toBe('手气看命\n先拆一颗试试水');expect(data).toContain('真实纸条');const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-3);expect(ms.map(m=>m.type)).toEqual(['text','text','starwish_card']);expect(ms[0].content).toBe('手气看命');expect(ms[1].content).toBe('先拆一颗试试水');return '原来你写的是这个！';});expect(result.text).toBe('原来你写的是这个！');await consumeWishActions('手气看命\n先拆一颗试试水\n'+action,id,'ordered');expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.content==='手气看命')).toHaveLength(1);});
- it('cloud receipt installs the first speech before the card once, including voice markup and no private heart',async()=>{const id='cloud-ordered-open';await DB.saveCharacter({id,name:'C'} as any);let state={...emptyState(id),enabled:true};const made=step(state,'user',{action:'create',name:'顺序云瓶',kind:'shared',shape:'star',palette:'grape',capacity:10});state=step(made.state,'user',{action:'write',bottleId:made.result.bottleId!,texts:['真实原文']}).state;await commitAuthorityState(state);const opened=step(state,'char',{action:'open',bottleId:made.result.bottleId!,count:1,leadIn:['先闭眼抽一颗','<语音>看运气啦</语音>','<心声>不要泄漏</心声>']});await commitAuthorityState(opened.state);await commitAuthorityState(opened.state);const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-2);expect(ms[0].content).toContain('<语音>看运气啦</语音>');expect(ms[0].content).not.toContain('不要泄漏');expect(ms[1].type).toBe('starwish_card');expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.metadata?.starwishLeadIn)).toHaveLength(1);});
+ it('cloud receipt installs the first speech before the card once, including voice markup and no private heart',async()=>{
+  const id='cloud-ordered-open';await DB.saveCharacter({id,name:'C'} as any);
+  let state:WishState={...emptyState(id),enabled:true};
+  const port={read:async()=>state,write:async(next:WishState)=>{state=next;}};
+  const made=await applyAuthoritativeWish(port,id,'user',{action:'create',name:'顺序云瓶',kind:'shared',shape:'star',palette:'grape',capacity:10},'create',1001);
+  const bottleId=made.result!.bottleId!;
+  await applyAuthoritativeWish(port,id,'user',{action:'write',bottleId,texts:['真实原文']},'write',1002);
+  await commitAuthorityState(state);
+  const action:Action={action:'open',bottleId,count:1,leadIn:['先闭眼抽一颗','<语音>看运气啦</语音>','<心声>不要泄漏</心声>']};
+  const opened=await applyAuthoritativeWish(port,id,'char',action,'open',1003);
+  expect(opened.state.operations['char:open'].result.leadIn).toEqual(['先闭眼抽一颗\n<语音>看运气啦</语音>']);
+  await commitAuthorityState(opened.state);
+  const retry=await applyAuthoritativeWish(port,id,'char',action,'open',1004);
+  expect(retry.result).toEqual(opened.result);
+  await commitAuthorityState(retry.state);
+  const ms=(await DB.getRawStoreData('messages')).filter(m=>m.charId===id).slice(-2);
+  expect(ms.map(m=>m.type)).toEqual(['text','starwish_card']);
+  expect(ms[0].content).toContain('<语音>看运气啦</语音>');
+  expect(ms[0].content).not.toContain('不要泄漏');
+  expect(ms[1].content).toContain('真实原文');
+  expect((await DB.getRawStoreData('messages')).filter(m=>m.charId===id&&m.metadata?.starwishLeadIn)).toHaveLength(1);
+ });
