@@ -1,4 +1,5 @@
 /** Shared by browser and Worker. No DOM, DB or model dependencies. */
+import {sanitizeForBubble,sanitizeIntoSegments} from '../../utils/sanitize';
 export type Actor = 'user' | 'char';
 export const SHAPES = { classic:'软木塞瓶', shell:'海螺瓶', lollipop:'棒棒糖瓶', star:'五角星瓶', bear:'小熊头瓶', moon:'月亮瓶', heart:'爱心瓶' } as const;
 export type Shape = keyof typeof SHAPES;
@@ -34,9 +35,9 @@ export function prepareOpenLeadIn(raw:string):string[] {
  if(!clean||clean.length>12000)return [];
  const residue=clean.replace(/<(?:语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/(?:语音|語音|字幕|翻译|原文|译文)\s*>/g,'');
  if(/[<>]|\[\[|\[html\]|\[schedule_message/i.test(residue)||/\[\[|<心声|<think/i.test(clean))return [];
- // Do not split multiline voice/translation tags: the normal message renderer owns them.
- if(/<(?:语音|語音|字幕|翻译|原文|译文)/.test(clean))return [clean];
- return clean.split(/\r?\n+/).map(s=>s.trim()).filter(s=>s&&s!=='---');
+ // Use the existing shared bubble cleanup and protected-block splitter, not a second chat parser.
+ // Only each voice/subtitle or translation block stays atomic, never the entire reply.
+ return sanitizeIntoSegments(sanitizeForBubble(clean)).map(segment=>sanitizeForBubble(segment.raw)).filter(Boolean);
 }
 /** Atomic reducer; randomness is injectable for tests, committed receipts are replayed without drawing again. */
 export function applyAction(source:WishState,charId:string,actor:Actor,action:Action,operationId:string,now:number,random:()=>number=Math.random):{state:WishState;result:Outcome;duplicate:boolean} {

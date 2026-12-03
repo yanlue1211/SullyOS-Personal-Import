@@ -5,6 +5,7 @@ on:
     branches:
       - personal/amsg-put-cpu-do-20261117
       - personal/starwish-random-open-20261203
+      - personal/starwish-leadin-format-20261203
   pull_request:
     branches:
       - personal/audio-listening
@@ -40,7 +41,7 @@ jobs:
       - name: Build official Worker bundle
         run: pnpm run build:workers
       - name: Commit the generated Worker bundle on this isolated development branch only
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/personal/amsg-put-cpu-do-20261117' || github.ref == 'refs/heads/personal/starwish-random-open-20261203')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/personal/amsg-put-cpu-do-20261117' || github.ref == 'refs/heads/personal/starwish-random-open-20261203' || github.ref == 'refs/heads/personal/starwish-leadin-format-20261203')
         run: |
           git add -- worker/amsg/worker.bundle.js
           if ! git diff --cached --quiet; then

@@ -1,6 +1,6 @@
 import { DB, openDB } from '../../utils/db';
 import type { Message } from '../../types';
-import { applyAction, emptyState, type Action, type Actor, type Outcome, type WishState } from './model';
+import { applyAction, emptyState, prepareOpenLeadIn, type Action, type Actor, type Outcome, type WishState } from './model';
 export const WISH_UPDATED='starwish-updated';
 export const stateKey=(charId:string)=>`starwish:v1:${charId}`;
 export async function readState(charId:string):Promise<WishState>{const raw=await DB.getAsset(stateKey(charId));if(!raw)return emptyState(charId);const state=JSON.parse(raw) as WishState;if(state.version!==1||state.charId!==charId||!Array.isArray(state.bottles))throw Error('星愿瓶存档无效，请保留备份');return state;}
@@ -10,7 +10,7 @@ export function cardText(result:Outcome):string {
 }
 function addReadLeadIn(messages:IDBObjectStore,charId:string,result:Outcome,key:string,actor:Actor){
  if(actor!=='char'||result.action!=='open')return;
- for(const content of result.leadIn||[])messages.add({charId,role:'assistant',type:'text',timestamp:result.at,content,metadata:{source:'starwish-reply',starwishLeadIn:key}});
+ for(const content of prepareOpenLeadIn((result.leadIn||[]).join('\n')))messages.add({charId,role:'assistant',type:'text',timestamp:result.at,content,metadata:{source:'starwish-reply',starwishLeadIn:key}});
 }
 /** State, operation receipt and public card commit together. Retries cannot duplicate side effects. */
 export async function perform(charId:string,actor:Actor,action:Action,operationId:string=crypto.randomUUID(),occurredAt=Date.now()):Promise<Outcome>{
