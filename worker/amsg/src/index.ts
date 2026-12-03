@@ -1,3 +1,5 @@
+import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
+import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
 import { renderWorldbookRolls } from '../../../utils/worldbook';
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
@@ -456,6 +458,8 @@ function readSeenScheduledNotices(value?: string): string[] {
 }
 
 interface FireStash {
+  wishPrivate?:boolean;
+  wishActionCount?:number;
   cloudArrival?: CloudArrivalSource;
   scheduledNoticeIds?: string[];
   seenScheduledNoticeIds?: string[];
@@ -2784,6 +2788,7 @@ export const amsgHooks = {
     ctx.scratch.fire = stash;
     // SDK children inherit the parent's credentials. Only a real scheduled API
     // reference is safe: never inherit an instant-chat or legacy primary credential.
+    const wishGuide = await cloudWishGuide(ctx,charId);
     let arrivalGuide = '';
     if (!instant && !dateLeave && selfScheduleAllowed && limitsRecord?.selfScheduleEnabled === true
         && !(limitsRecord.awaySceneLock !== undefined ? limitsRecord.awaySceneLock : pack.awaySceneLock)
@@ -2920,7 +2925,7 @@ export const amsgHooks = {
           realtimeWorldBlock,
           renderSelfLogBlock(selfLog, ctx.now.getTime(), tz, maxUnansweredSends, pack.receivedCloudOccurrences),
           petNewContext,
-          taskListBlock, mcpBlock, scheduleBlock, replyScopeBlock,
+          taskListBlock, mcpBlock, scheduleBlock, replyScopeBlock, wishGuide,
         ],
       });
       // content 原样透传：图片仍然是结构化分段，绝不能 String() 变成 [object Object]。
@@ -3023,7 +3028,7 @@ export const amsgHooks = {
       // B方案每一节拍只是一次发言机会，沿用作者原生【开口之前】自主静默判断。
       // 到点的自动续排、禁发零LLM均已在 onBeforeFire 完成；这里绝不额外调用模型。
       mustSpeak: dateLeave,
-    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + arrivalGuide
+    }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + arrivalGuide + wishGuide
       + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : '')
       // 放在动态尾段，同时适用于旧版 fire_pack；不更改稳定前缀、不多调一次模型。
       + (!away && !dateLeave && policy === 'expire' ? '\n\n' + buildAmsgInPersonContext(
@@ -3060,7 +3065,7 @@ export const amsgHooks = {
     }
 
     const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ''));
-    const content = lifeStatus.body.trim();
+    let content = lifeStatus.body.trim();
 
     // 任务身份直接从 ctx 上读（sessionId 是给日志和去重用的不透明串，不拿它切）。
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
@@ -3078,6 +3083,16 @@ export const amsgHooks = {
     const stash = getFireStash(ctx.scratch);
     if (!stash) {
       throw new Error('AMSG2_FIRE_STASH_MISSING: onLLMOutput 读不到 ctx.scratch.fire，检查 amsg-server 是否仍共享 scratch');
+    }
+    // Pure mutations finish inside the existing generation; only actual reads request a continuation.
+    const wishBodies=Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));
+    if(wishBodies.length===1){
+      let action: any;try{action=JSON.parse(wishBodies[0][1]);}catch{}
+      if(action && !['list','review','open'].includes(action.action)){
+        const result=await runCloudWish(ctx,stash.charId,action,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish`,Date.now());
+        stash.wishActionCount=1;content=content.replace(wishBodies[0][0],'').trim();
+        if(!result.public){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;return {decision:'skip-push' as const};}
+      }
     }
     const session = stash.session;
 
@@ -3127,6 +3142,7 @@ export const amsgHooks = {
       });
     }
 
+    if(stash.wishPrivate) return { decision:'skip-push' as const };
     let decision = processLLMRound(session, content, {
       // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
       // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的
@@ -3562,7 +3578,10 @@ export const amsgHooks = {
 
         // 三条去处，失败语义一致（都回 ok:false，不抛），回喂 / 记账 / 日志共用下面这段：
         //   排程 → 在 D1 里建下一条任务；MCP → 直连用户配的服务器；其余 → 内置数据工具。
-        const result = (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival
+        if(name===WISH_TOOL && (stash.wishActionCount||0)>=1)throw Error('本轮星愿瓶动作已经完成，不重复执行');
+        const result = name === WISH_TOOL
+          ? await runCloudWish(ctx,stash.charId,args,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish`,Date.now())
+          : (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival
           ? await runCloudArrivalTool(stash.cloudArrival, ctx, name, args)
           : name === AMSG_FIRE_SCHEDULE_TOOL
           ? await runFireScheduleTool(stash, ctx.scheduleTask, args, Date.now())
@@ -3575,6 +3594,7 @@ export const amsgHooks = {
                 : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
         // duplicateToolCalls 语义是「连续打转」；任何一个新调用跑过都说明任务仍在推进，
         // 立刻清零。否则两次不相邻的合法重复也会累计到阈值，提前误杀游戏流程。
+        if(name===WISH_TOOL){stash.wishActionCount=(stash.wishActionCount||0)+1;if(result && typeof result==='object' && 'public' in result && result.public===false && !['review','list'].includes(args.action)){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;}}
         stash.session.duplicateToolCalls = 0;
         // ran 记的是「这次值不值得写进工具痕迹」：查东西的看有没有真去查，改排程的看有没有
         // 真改成（见 toolDidSomething）。回喂给模型的措辞另有一套口径（buildToolResultMessage
@@ -3662,7 +3682,7 @@ export const buildWorkerConfig = (env: Env) => {
     // 满血 fire-time hooks（onBeforeFire 现场填槽 + onLLMOutput 分类 +
     // executeToolCalls 服务端工具循环）；总超时用库默认 240s，轮数由 onBeforeFire 按
     // 是否接入 MCP 返回 5 / 12；即时对话再把总超时抬到 INSTANT_TOTAL_TIMEOUT_MS。
-    hooks: amsgHooks,
+    hooks: {...amsgHooks,onBeforeFire:async(ctx:FireCtx)=>{const charId=ctx.task.metadata?.charId;if(typeof charId==='string')ctx.scratch.wishAuthority=wishAuthority(env,ctx.userId,charId);return amsgHooks.onBeforeFire(ctx);}},
     leaseHeartbeatMs: 1000,
     // 用户主动触发的即时对话：生成失败本轮就结束，由用户决定是否重发。
     // 策略由上游在 onBeforeFire 前解析，读取上下文失败也覆盖；整批入箱后仍可补推原文。
@@ -4131,6 +4151,8 @@ const inspectSchema = async (env: Env): Promise<{ schema: SchemaProbe; error: Am
  * cron 仍然留着：它是所有定时任务的正常投递通道，同时也是这一跳万一没跑成时的兜底。
  */
 export class InstantTickDO extends DurableObject<Env> {
+  async wish(args:import('./starwishAuthority').WishAuthorityArgs){return withWishStorage(this.ctx,this.env,args);}
+
   /**
    * Cloudflare Free 普通 Worker 每次 HTTP 只有 10ms CPU，
    * 大 fire_pack 的加密/切块/D1 写入偶发需要 ~21ms，导致 exceededCpu。
@@ -4228,6 +4250,8 @@ export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
     const method = request.method.toUpperCase();
+
+    if(pathname.endsWith('/starwish-authority')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleWishAuthority(request,env, jsonWithCors);}
 
     if (pathname.includes('/tapnest-cloud/')) {
       if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});

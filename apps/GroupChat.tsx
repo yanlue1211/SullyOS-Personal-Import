@@ -1,5 +1,4 @@
 import { prepareChatPhoto } from '../utils/chatPhotoUpload';
-import PhotoSendDialog from '../components/chat/PhotoSendDialog';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import GroupTopicDate from '../components/chat/GroupTopicDate';
 import { ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
@@ -649,8 +648,6 @@ const GroupChat: React.FC = () => {
     
     // Refs
     const scrollRef = useRef<HTMLDivElement>(null);
-    const [pendingPhoto, setPendingPhoto] = useState<{ file: File; owner: string } | null>(null);
-    useEffect(() => setPendingPhoto(null), [activeGroup?.id]);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const groupAvatarInputRef = useRef<HTMLInputElement>(null);
     // 生成中的取消句柄：非空 = 正在生成，再点触发按钮 = 停止
@@ -1050,7 +1047,7 @@ const GroupChat: React.FC = () => {
         const file = e.target.files?.[0];
         if (e.target) e.target.value = '';
         if (!file) return;
-        if (activeGroup) setPendingPhoto({ file, owner: activeGroup.id });
+        if (activeGroup) void handleImageFile(file);
     };
 
     // --- Logic: 红包 2.0 ---
@@ -2689,7 +2686,6 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 </div>
             </Modal>
 
-            {pendingPhoto && pendingPhoto.owner === activeGroup?.id && <PhotoSendDialog key={activeGroup.id} file={pendingPhoto.file} onClose={() => setPendingPhoto(null)} onSend={original => { const file = pendingPhoto.file; setPendingPhoto(null); void handleImageFile(file, original); }} />}
             {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>

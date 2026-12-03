@@ -643,6 +643,8 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         const content = choice?.message?.content;
         // Only a final answer can authorize a transaction. Never use hidden reasoning here.
         let aiContent = typeof content === 'string' ? content : extractContent({choices:[{message:{content}}]});
+        const {consumeWishActions}=await import('../../features/starwish/bridge');
+        aiContent=(await consumeWishActions(aiContent,char.id,`kanata:${char.id}:${callStart}`)).text;
         aiContent = aiContent.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
         let privateReply: unknown;
         aiContent = aiContent.replace(/<私聊回复>([\s\S]*?)<\/私聊回复>/g, (_match, body: string) => {

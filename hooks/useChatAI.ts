@@ -1101,6 +1101,8 @@ export const useChatAI = ({
             // 一台 enabled 的 MCP 服务器，即时对话就永远静默走回本地——设置页亮着
             // 「已开启」、界面毫无异样，用户查无可查。
             if (instantChatRoute) {
+                const wishState=await replyStep(()=>import('../features/starwish/storage').then(m=>m.readState(char.id)));
+                if(wishState.enabled){const global=await ActiveMsgStore.getGlobalConfig();if(!global.workerBundleVersion||global.workerBundleVersion<'2026-12-03.1')throw Error('星愿瓶后台能力需要更新主动消息2.0 Worker至2026-12-03.1或更新版本；本轮未切换API或执行动作。');}
                 // 回执跟着 chat 段上云：台账（collectAmsg2TaskContext）在上面已经读过了。
                 // 本地路径靠 withAmsg2TaskContext 注入的排程清单和能力简介，
                 // worker 的 instant timely block 现算清单、复用 buildAmsg2ChatScheduleBrief；唯独回执云端没有——
@@ -1191,7 +1193,9 @@ export const useChatAI = ({
             // 每60ms基于最新累计全文重算，收尾同步补算（重试流仍以新累计全文覆盖）；
             // 正文尾句和思考内容只在累计文本确实变化时触发重渲染。
             // SAR 的正文包在结构化容器里，流式阶段不能把 TRUE/SURFACE 控制标签闪给用户。
-            const streamUiEligible = !!userStream && !toolModeActive && !bilingualActive && !sarModulePlan.requiresEnvelope;
+            const wishPrivateGuard=(await (await import('../features/starwish/storage')).readState(char.id)).enabled;
+            // An optional private gift may be created in any turn: withhold UI preview until actions are classified. Network streaming remains unchanged.
+            const streamUiEligible = !wishPrivateGuard && !!userStream && !toolModeActive && !bilingualActive && !sarModulePlan.requiresEnvelope;
             const streamPreviewEligible = streamUiEligible;
             const streamThinkingEligible = streamUiEligible && payload.flags.thinkingActive;
             // 预览真的上过屏才置 true → 后处理落库时跳过拟人打字延迟（instantRender），

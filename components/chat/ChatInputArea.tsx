@@ -1,4 +1,3 @@
-import PhotoSendDialog from './PhotoSendDialog';
 import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
 import EmojiExportDialog from './EmojiExportDialog';
 import ChatCamera from './ChatCamera';
@@ -132,8 +131,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     acnh = false,
 }) => {
     const chatImageInputRef = useRef<HTMLInputElement>(null);
-    const [pendingPhoto, setPendingPhoto] = useState<{ file: File; owner: string } | null>(null);
-    useEffect(() => setPendingPhoto(null), [activeCharacterId]);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
     useEffect(() => setCameraOpen(false), [activeCharacterId]);
@@ -272,7 +269,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         if (e.target) e.target.value = '';
         if (!file) return;
         if (file.type.startsWith('video/')) onVideoSelect?.(file);
-        else setPendingPhoto({ file, owner: activeCharacterId });
+        else onImageSelect(file);
     };
 
     // --- Unified Touch/Long-Press Logic ---
@@ -780,7 +777,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         {exportEmojis && <EmojiExportDialog emojis={exportEmojis} onClose={() => setExportEmojis(null)} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
         <input type="file" ref={chatImageInputRef} className="hidden" accept={onVideoSelect ? "image/*,video/*" : "image/*"} onChange={handleMediaChange} />
-        {pendingPhoto && pendingPhoto.owner === activeCharacterId && <PhotoSendDialog key={activeCharacterId} file={pendingPhoto.file} normalHint={photoProcessingHint} onClose={() => setPendingPhoto(null)} onSend={original => { const file = pendingPhoto.file; setPendingPhoto(null); onImageSelect(file, original); }} />}
         {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (

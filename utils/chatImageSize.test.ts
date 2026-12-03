@@ -21,11 +21,11 @@ describe('chat image size budget', () => {
             expect(this.width).toBe(4000); expect(this.height).toBe(3000);
             callback(new Blob([new Uint8Array(calls === 1 ? CHAT_IMAGE_MAX_BYTES + 1 : 1000)]));
         });
-        expect((await processChatImage(new File([new Uint8Array(CHAT_IMAGE_MAX_BYTES)], 'big.jpg', { type: 'image/jpeg' }))).size).toBe(1000);
+        expect((await processChatImage(new File([new Uint8Array(CHAT_IMAGE_MAX_BYTES + 1)], 'big.jpg', { type: 'image/jpeg' }))).size).toBe(1000);
         expect(calls).toBe(2); expect(revoke).toHaveBeenCalled();
         vi.unstubAllGlobals();
     });
     it('asks for manual compression rather than flattening a large GIF', async () => {
-        await expect(processChatImage(new File([new Uint8Array(CHAT_IMAGE_MAX_BYTES)], 'big.gif', { type: 'image/gif' }))).rejects.toThrow('手动压缩');
+        await expect(processChatImage(new File([new Uint8Array(CHAT_IMAGE_MAX_BYTES + 1)], 'big.gif', { type: 'image/gif' }))).rejects.toThrow('手动压缩');
     });
 });

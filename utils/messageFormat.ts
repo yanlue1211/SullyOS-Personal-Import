@@ -1,3 +1,4 @@
+import { wishMessageText } from '../features/starwish/message';
 import { chatRecallNote, isUnreadRecall } from './chatReadState';
 import { isLegacyChatReplyDiagnostic } from './chatReplyDiagnostics';
 import { parseChatLocation } from './chatLocation';
@@ -129,6 +130,7 @@ export function normalizeMessageContent(
     const place = msg.type === 'text' ? parseChatLocation(msg.content) : null;
     if (place) return `[分享位置] ${place}`;
     const type = msg.type as string;
+    if (type === 'starwish_card') return wishMessageText(msg);
     if (type === 'workroom_card') return workroomMessageText(msg);
     if (type === 'secret_note') return secretNoteContext(msg.content);
     if (type === 'friend_feed_share_card') return msg.metadata?.friendFeedShare

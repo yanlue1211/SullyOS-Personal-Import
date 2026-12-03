@@ -2609,6 +2609,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener('workroom-open-requested', openWorkroom);
       const songRecallChanged = () => setLastMsgTimestamp(Date.now());
       window.addEventListener(SONG_RECALL_UPDATED, songRecallChanged);
+      const wishChanged = (event:Event) => { const id=(event as CustomEvent).detail?.charId; const char=charactersRef.current.find(c=>c.id===id); if(char)markAmsgStateDirty({char,userProfile:userProfileRef.current,groups:groupsRef.current,realtimeConfig:realtimeConfigRef.current}); };
+      window.addEventListener('starwish-updated',wishChanged);
+      const openWish = (event:Event) => { const id=(event as CustomEvent).detail?.charId; if(charactersRef.current.some(c=>c.id===id)){setActiveCharacterId(id);setActiveApp(AppID.Starwish);} };
+      window.addEventListener('starwish-open',openWish);
       window.addEventListener(WORKROOM_HISTORY_UPDATED, historyChanged);
       window.addEventListener('moments-history-updated', historyChanged);
       window.addEventListener(SONGWRITING_UPDATED, historyChanged);
@@ -2616,7 +2620,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener(SONGWRITING_UPDATED, reloadSongs);
       document.addEventListener('visibilitychange', drain);
       drain();
-      return () => { window.removeEventListener(SONG_RECALL_UPDATED, songRecallChanged); window.removeEventListener('workroom-chat-requested', askWorkroom); window.removeEventListener('workroom-open-requested', openWorkroom); window.removeEventListener(WORKROOM_HISTORY_UPDATED, historyChanged); window.removeEventListener('moments-history-updated', historyChanged); window.removeEventListener(SONGWRITING_UPDATED, historyChanged); window.removeEventListener(SONGWRITING_UPDATED, reloadSongs); document.removeEventListener('visibilitychange', drain); };
+      return () => { window.removeEventListener('starwish-open',openWish); window.removeEventListener('starwish-updated',wishChanged); window.removeEventListener(SONG_RECALL_UPDATED, songRecallChanged); window.removeEventListener('workroom-chat-requested', askWorkroom); window.removeEventListener('workroom-open-requested', openWorkroom); window.removeEventListener(WORKROOM_HISTORY_UPDATED, historyChanged); window.removeEventListener('moments-history-updated', historyChanged); window.removeEventListener(SONGWRITING_UPDATED, historyChanged); window.removeEventListener(SONGWRITING_UPDATED, reloadSongs); document.removeEventListener('visibilitychange', drain); };
   }, [isDataLoaded]);
 
 

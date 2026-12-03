@@ -119,6 +119,7 @@ interface DataTagSpec {
 }
 
 const DATA_TAGS: DataTagSpec[] = [
+  {re: /<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g, toolName: 'starwish_action', toArgs: m => { try { return JSON.parse(m[1]); } catch { return {action:'invalid'}; } }},
   // [[RECALL: 2024-05]] / [[RECALL: 2024年5]]
   {
     re: /\[\[RECALL:\s*(\d{4})[-/年](\d{1,2})\]\]/g,
