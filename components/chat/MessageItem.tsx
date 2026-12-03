@@ -1453,7 +1453,7 @@ const MessageItem = React.memo(({
 
     if (m.type === 'starwish_card') return <div className={`w-full px-4 py-2 flex justify-center relative ${selectionMode ? 'pl-12' : ''}`} {...interactionProps}>
         {selectionMode && <button type="button" aria-label="选择星愿瓶卡片" aria-pressed={isSelected} onClick={e=>{e.stopPropagation();onToggleSelect(m.id);}}>{isSelected?'☑':'□'}</button>}
-        <div className={selectionMode?'pointer-events-none':''}><ChatCardSurface message={m}><StarwishCard message={m}/></ChatCardSurface></div>
+        <div className={selectionMode?'pointer-events-none':''}><ChatCardSurface message={m}><StarwishCard message={m} characterName={charName}/></ChatCardSurface></div>
     </div>;
     if (m.type === 'workroom_card') return <div className={`w-full px-4 py-2 flex justify-center relative ${selectionMode ? 'pl-12' : ''}`} {...interactionProps}>
         {selectionMode && <button type="button" className="absolute left-2 top-4" aria-label="选择造物间卡片" aria-pressed={isSelected} onClick={event => {event.stopPropagation(); onToggleSelect(m.id);}}>{isSelected ? '☑' : '□'}</button>}

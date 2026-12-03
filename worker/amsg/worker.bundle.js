@@ -13903,15 +13903,44 @@ function applyAction(source, charId, actor, action, operationId, now) {
       result.public = b.kind === "shared" || !!b.giftedAt;
       result.detail = "\u8FD9\u6BB5\u79EF\u6512\u5DF2\u5C01\u5B58\u3002";
       break;
-    case "share":
-    case "fulfill": {
+    case "collection":
+      assert(actor === "char", "\u6536\u85CF\u518C\u7531\u89D2\u8272\u81EA\u5DF1\u547D\u540D");
+      assert(text(action.name, 80), "\u6536\u85CF\u518C\u540D\u79F0\u8BF7\u63A7\u5236\u572880\u5B57\u4EE5\u5185");
+      state.charCollectionName = action.name.trim();
+      result.public = true;
+      result.title = state.charCollectionName;
+      result.detail = "\u4E3A\u73CD\u85CF\u7684\u661F\u661F\u53D6\u597D\u4E86\u6536\u85CF\u518C\u540D\u5B57\u3002";
+      break;
+    case "collect": {
+      assert(actor === "char", "\u7531\u89D2\u8272\u9009\u62E9\u81EA\u5DF1\u73CD\u85CF\u7684\u661F\u661F");
+      let selected;
+      if (action.starIds) {
+        assert(Array.isArray(action.starIds) && action.starIds.length > 0 && new Set(action.starIds).size === action.starIds.length, "\u8BF7\u9009\u62E9\u661F\u661F");
+        selected = action.starIds.map((id) => b.stars.find((s) => s.id === id));
+        assert(selected.every((s) => s?.openedAt), "\u53EA\u80FD\u73CD\u85CF\u5DF2\u7ECF\u62C6\u5F00\u7684\u661F\u661F");
+      } else {
+        assert(text(action.quote, 1e3), "\u8BF7\u7ED9\u51FA\u53EF\u552F\u4E00\u5B9A\u4F4D\u7684\u539F\u6587\u7247\u6BB5");
+        selected = b.stars.filter((s) => s.openedAt && s.text.includes(action.quote));
+        assert(selected.length === 1, "\u539F\u6587\u7247\u6BB5\u672A\u5339\u914D\u6216\u5339\u914D\u591A\u9897\uFF0C\u8BF7\u5148\u56DE\u987E\u518D\u6307\u5B9A\u661F\u661F\u7F16\u53F7");
+      }
+      if (action.collectionName !== void 0) {
+        assert(text(action.collectionName, 80), "\u6536\u85CF\u518C\u540D\u79F0\u8BF7\u63A7\u5236\u572880\u5B57\u4EE5\u5185");
+        state.charCollectionName = action.collectionName.trim();
+      }
+      selected.forEach((s) => s.charCollectedAt ??= now);
+      result.public = true;
+      result.detail = `\u5C06${selected.length}\u9897\u661F\u661F\u73CD\u85CF\u8FDB\u4E86\u81EA\u5DF1\u7684\u6536\u85CF\u518C\u3002`;
+      break;
+    }
+    case "fulfill":
+      throw Error("\u5B9E\u73B0\u6807\u8BB0\u5DF2\u505C\u7528\uFF0C\u539F\u6587\u548C\u65E7\u6807\u8BB0\u4ECD\u4FDD\u7559");
+    case "share": {
       assert(Array.isArray(action.starIds) && action.starIds.length > 0, "\u8BF7\u9009\u62E9\u5DF2\u62C6\u661F\u661F");
       const selected = action.starIds.map((id) => b.stars.find((s) => s.id === id));
-      assert(selected.every((s) => s?.openedAt), "\u53EA\u80FD\u5206\u4EAB\u6216\u6807\u8BB0\u5DF2\u62C6\u9605\u7684\u661F\u661F");
-      if (action.action === "fulfill") selected.forEach((s) => s.fulfilledAt ??= now);
+      assert(selected.every((s) => s?.openedAt), "\u53EA\u80FD\u5206\u4EAB\u5DF2\u62C6\u9605\u7684\u661F\u661F");
       result.stars = structuredClone(selected);
       result.public = true;
-      result.detail = action.action === "share" ? "\u53C8\u7FFB\u5230\u4E86\u8FD9\u4E9B\u661F\u661F\u3002" : "\u8FD9\u4E9B\u613F\u671B\u5DF2\u7ECF\u5B9E\u73B0\u3002";
+      result.detail = "\u53C8\u7FFB\u5230\u4E86\u8FD9\u4E9B\u661F\u661F\u3002";
       break;
     }
     case "review": {
@@ -13921,7 +13950,7 @@ function applyAction(source, charId, actor, action, operationId, now) {
       break;
     }
     case "list":
-      result.detail = JSON.stringify(state.bottles.filter((b3) => visible(b3, actor)).map((b3) => ({ id: b3.id, name: b3.name, type: b3.kind, status: status(b3), ...stats(b3, actor) })));
+      result.detail = JSON.stringify(state.bottles.filter((b3) => visible(b3, actor)).map((b3) => ({ id: b3.id, name: b3.name, type: b3.kind, status: status(b3), collected: b3.stars.filter((s) => s.charCollectedAt).length, ...stats(b3, actor) })));
       break;
     case "beautify":
       assert(actor === "user", "\u7F8E\u5316\u8BF7\u5728\u5E94\u7528\u5185\u8BBE\u7F6E");
@@ -13950,8 +13979,8 @@ function applyAction(source, charId, actor, action, operationId, now) {
   state.operations[operationId] = { at: now, result };
   return { state, result, duplicate: false };
 }
-var KNOWLEDGE = "\u3010\u661F\u613F\u74F6\u3011\u661F\u613F\u74F6\u662F\u4F60\u548CUser\u751F\u6D3B\u4E2D\u53EF\u4EE5\u62FF\u53D6\u3001\u6446\u653E\u548C\u8D60\u9001\u7684\u5B9E\u7269\u74F6\u5B50\uFF0C\u91CC\u9762\u88C5\u7740\u4EB2\u624B\u6298\u597D\u7684\u7EB8\u661F\u661F\uFF0C\u7EB8\u6761\u5199\u7740\u613F\u671B\u3001\u60F3\u8BF4\u7684\u8BDD\u6216\u751F\u6D3B\u788E\u7247\u3002\u74F6\u5B50\u7684\u6765\u6E90\u548C\u51FA\u73B0\u65B9\u5F0F\u7531\u4F60\u6839\u636E\u5DF2\u6709\u4E0A\u4E0B\u6587\u81EA\u7136\u7406\u89E3\u548C\u8854\u63A5\u3002\u754C\u9762\u8BB0\u5F55\u7684\u5199\u5165\u3001\u62C6\u9605\u548C\u8D60\u9001\uFF0C\u5BF9\u5E94\u4F60\u4EEC\u5BF9\u8FD9\u4E9B\u5B9E\u7269\u7684\u884C\u4E3A\u3002\u60F3\u8D77\u6765\u65F6\u53EF\u4EE5\u5199\u3001\u62C6\u3001\u8D60\u9001\u6216\u5C01\u5B58\uFF0C\u81EA\u4E3B\u51B3\u5B9A\u65F6\u673A\u548C\u6570\u91CF\uFF0C\u65E0\u9700\u6BCF\u65E5\u4EFB\u52A1\u3002\u79C1\u5BC6\u793C\u7269\u9001\u51FA\u524D\uFF0C\u4E0D\u80FD\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u3001\u6D3B\u52A8\u8BB0\u5F55\u6216\u63A8\u9001\u900F\u9732\u5176\u5B58\u5728\u4E0E\u5185\u5BB9\u3002\u53EA\u80FD\u62C6\u5BF9\u65B9\u7684\u661F\u661F\uFF1B\u672A\u62C6\u7684User\u6B63\u6587\u4E0D\u53EF\u89C1\u3002User\u79C1\u4E0B\u62C6\u9605\u4E0D\u7B49\u4E8E\u4F60\u5DF2\u77E5\u60C5\u3002\u81EA\u5DF1\u5199\u5165\u4F46User\u5C1A\u672A\u62C6\u5F00\u7684\u6B63\u6587\uFF0C\u4E0D\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u6216\u516C\u5F00\u6D3B\u52A8\u4E2D\u63D0\u524D\u5C55\u793A\u3002\u52A8\u4F5C\u6267\u884C\u6210\u529F\u624D\u7B97\u5B8C\u6210\uFF0C\u4E0D\u865A\u6784\u6B63\u6587\u6216\u7ED3\u679C\u3002";
-var ACTION_GUIDE = "\u81EA\u7136\u6709\u60F3\u6CD5\u65F6\u53EF\u9644\u4E00\u6761<\u661F\u613F\u74F6>JSON</\u661F\u613F\u74F6>\uFF0C\u6BCF\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\u3002action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts\u5B57\u7B26\u4E32\u6570\u7EC4,summary\u66F4\u65B0\u540E\u7684\u65E9\u671F\u5185\u5BB9\u7B80\u77ED\u6458\u8981); open(bottleId,count\u6B63\u6574\u6570\u6216all\uFF0C\u6216starIds\u6570\u7EC4); list; review(bottleId,\u53EF\u9009starIds); gift/archive(bottleId); share/fulfill(bottleId,starIds)\u3002\u67E5\u770B\u3001\u62C6\u9605\u3001\u56DE\u987E\u7684\u5B9E\u9645\u7ED3\u679C\u8FD4\u56DE\u524D\u4E0D\u8981\u7F16\u9020\u5185\u5BB9\u3002write\u65F6summary\u5408\u5E76\u8F83\u65E9\u5185\u5BB9\uFF0C\u6700\u8FD15\u9897\u65E0\u9700\u91CD\u590D\u8FDB\u6458\u8981\u3002\u81EA\u5DF1\u7684\u672A\u8D60\u9001\u79C1\u5BC6\u74F6\u7981\u6B62\u516C\u5F00\u63D0\u53CA\u3002";
+var KNOWLEDGE = "\u3010\u661F\u613F\u74F6\u3011\u661F\u613F\u74F6\u662F\u4F60\u548CUser\u751F\u6D3B\u4E2D\u53EF\u4EE5\u62FF\u53D6\u3001\u6446\u653E\u548C\u8D60\u9001\u7684\u5B9E\u7269\u74F6\u5B50\uFF0C\u91CC\u9762\u88C5\u7740\u4EB2\u624B\u6298\u597D\u7684\u7EB8\u661F\u661F\uFF0C\u7EB8\u6761\u5199\u7740\u613F\u671B\u3001\u60F3\u8BF4\u7684\u8BDD\u6216\u751F\u6D3B\u788E\u7247\u3002\u74F6\u5B50\u7684\u6765\u6E90\u548C\u51FA\u73B0\u65B9\u5F0F\u7531\u4F60\u6839\u636E\u5DF2\u6709\u4E0A\u4E0B\u6587\u81EA\u7136\u7406\u89E3\u548C\u8854\u63A5\u3002\u754C\u9762\u8BB0\u5F55\u7684\u5199\u5165\u3001\u62C6\u9605\u548C\u8D60\u9001\uFF0C\u5BF9\u5E94\u4F60\u4EEC\u5BF9\u8FD9\u4E9B\u5B9E\u7269\u7684\u884C\u4E3A\u3002\u8BFB\u8FC7\u540E\u628A\u7EB8\u6761\u91CD\u65B0\u6298\u597D\uFF0C\u653E\u56DE\u539F\u74F6\uFF1B\u5DF2\u62C6\u4E0D\u51CF\u5C11\u74F6\u5185\u661F\u661F\u3002\u5185\u5BB9\u53EF\u4EE5\u662F\u5FC3\u613F\uFF0C\u4E5F\u53EF\u4EE5\u662F\u666E\u901A\u5FC3\u610F\u548C\u751F\u6D3B\u788E\u7247\u3002\u9047\u5230\u60F3\u7279\u522B\u7559\u4F4F\u7684\u5DF2\u62C6\u661F\u661F\uFF0C\u53EF\u4EE5\u81EA\u4E3B\u73CD\u85CF\u5E76\u7ED9\u81EA\u5DF1\u7684\u6536\u85CF\u518C\u547D\u540D\u3002\u73CD\u85CF\u4EE5\u539F\u661F\u661F\u4E3A\u7D22\u5F15\uFF0C\u4ECD\u4FDD\u7559\u5728\u539F\u74F6\u4E2D\u3002\u60F3\u8D77\u6765\u65F6\u53EF\u4EE5\u5199\u3001\u62C6\u3001\u8D60\u9001\u6216\u5C01\u5B58\uFF0C\u81EA\u4E3B\u51B3\u5B9A\u65F6\u673A\u548C\u6570\u91CF\uFF0C\u65E0\u9700\u6BCF\u65E5\u4EFB\u52A1\u3002\u79C1\u5BC6\u793C\u7269\u9001\u51FA\u524D\uFF0C\u4E0D\u80FD\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u3001\u6D3B\u52A8\u8BB0\u5F55\u6216\u63A8\u9001\u900F\u9732\u5176\u5B58\u5728\u4E0E\u5185\u5BB9\u3002\u53EA\u80FD\u62C6\u5BF9\u65B9\u7684\u661F\u661F\uFF1B\u672A\u62C6\u7684User\u6B63\u6587\u4E0D\u53EF\u89C1\u3002User\u79C1\u4E0B\u62C6\u9605\u4E0D\u7B49\u4E8E\u4F60\u5DF2\u77E5\u60C5\u3002\u81EA\u5DF1\u5199\u5165\u4F46User\u5C1A\u672A\u62C6\u5F00\u7684\u6B63\u6587\uFF0C\u4E0D\u5728\u53F0\u8BCD\u3001\u5FC3\u58F0\u6216\u516C\u5F00\u6D3B\u52A8\u4E2D\u63D0\u524D\u5C55\u793A\u3002\u52A8\u4F5C\u6267\u884C\u6210\u529F\u624D\u7B97\u5B8C\u6210\uFF0C\u4E0D\u865A\u6784\u6B63\u6587\u6216\u7ED3\u679C\u3002";
+var ACTION_GUIDE = "\u81EA\u7136\u6709\u60F3\u6CD5\u65F6\u53EF\u9644\u4E00\u6761<\u661F\u613F\u74F6>JSON</\u661F\u613F\u74F6>\uFF0C\u6BCF\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\u3002action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts\u5B57\u7B26\u4E32\u6570\u7EC4,summary\u66F4\u65B0\u540E\u7684\u65E9\u671F\u5185\u5BB9\u7B80\u77ED\u6458\u8981); open(bottleId,count\u6B63\u6574\u6570\u6216all\uFF0C\u6216starIds\u6570\u7EC4); list; review(bottleId,\u53EF\u9009starIds); gift/archive(bottleId); share(bottleId,starIds); collect(bottleId,starIds\u6216quote\u552F\u4E00\u539F\u6587\u7247\u6BB5,\u53EF\u9009collectionName); collection(name\u4E3A\u81EA\u5DF1\u7684\u6536\u85CF\u518C\u547D\u540D)\u3002\u67E5\u770B\u3001\u62C6\u9605\u3001\u56DE\u987E\u7684\u5B9E\u9645\u7ED3\u679C\u8FD4\u56DE\u524D\u4E0D\u8981\u7F16\u9020\u5185\u5BB9\u3002write\u65F6summary\u5408\u5E76\u8F83\u65E9\u5185\u5BB9\uFF0C\u6700\u8FD15\u9897\u65E0\u9700\u91CD\u590D\u8FDB\u6458\u8981\u3002\u81EA\u5DF1\u7684\u672A\u8D60\u9001\u79C1\u5BC6\u74F6\u7981\u6B62\u516C\u5F00\u63D0\u53CA\u3002";
 function estimateWishTokens(text3) {
   const cjk = (text3.match(/[\u3400-\u9fff]/g) || []).length;
   return Math.ceil(cjk + (text3.length - cjk) / 4);
@@ -13959,8 +13988,9 @@ function estimateWishTokens(text3) {
 function dynamicContext(state, actor = "char") {
   if (actor === "char" && !state.enabled) return "";
   const all = state.bottles.filter((b) => isActive(b, actor));
-  const lines = [];
-  let budget = 3e3;
+  const kept = state.bottles.filter((b) => visible(b, actor)).reduce((n, b) => n + b.stars.filter((s) => s.charCollectedAt).length, 0);
+  const lines = kept || state.charCollectionName ? [JSON.stringify({ collectionName: state.charCollectionName || "", collected: kept })] : [];
+  let budget = 3e3 - (lines[0] ? estimateWishTokens(lines[0]) : 0);
   for (const b of all) {
     const s = stats(b, actor);
     let line = JSON.stringify({ id: b.id, name: b.name.slice(0, 80), type: b.kind, status: status(b), capacity: b.capacity, total: s.total, mine: s.mine, canOpen: s.available, canWrite: canWrite(b, actor) ? s.remaining : 0, createdAt: b.createdAt });
@@ -19343,7 +19373,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-03.2";
+var AMSG_BUNDLE_VERSION = "2026-12-03.3";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
