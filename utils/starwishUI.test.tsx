@@ -16,7 +16,7 @@ it('creation follows the chosen shelf, keeps preparation private and enables sha
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  await act(async()=>root.render(<OSPreviewProvider value={{characters:[char],activeCharacterId:char.id,apiConfig:{},userProfile:{name:'User'},groups:[],realtimeConfig:{},closeApp:()=>{},addToast:()=>{}} as any}><StarwishApp/></OSPreviewProvider>));
  const button=(text:string)=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes(text))!;
- await until(()=>!!button('新建一只瓶子'));expect(host.querySelector('[role="switch"]')).toBeNull();expect(button('星星收藏册')).toBeUndefined();expect(button('历史收藏')).toBeTruthy();
+ await until(()=>!!button('新建一只瓶子'));expect(host.querySelector('[role="switch"]')).toBeNull();expect(button('星星收藏册')).toBeUndefined();expect(button('时光珍藏')).toBeTruthy();
  await act(async()=>button('悄悄准备').click());await act(async()=>button('新建一只瓶子').click());
  expect(Array.from(host.querySelectorAll('select')).find(s=>s.value==='gift')).toBeTruthy();
  await act(async()=>button('把空瓶放上收藏架').click());await until(()=>!!button('把这份心意送给TA'));
