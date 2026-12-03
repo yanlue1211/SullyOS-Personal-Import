@@ -18,13 +18,13 @@ export function BottleArt({bottle,small=false,motion=''}:{bottle:Pick<Bottle,'sh
  <ellipse cx="120" cy="252" rx="84" ry="12" fill={palette.ink} opacity=".1"/><circle cx="120" cy="158" r="111" fill={`url(#${id}halo)`}/>
  <path d="M107 62 L107 105 Q120 113 133 105 L133 62" fill={`url(#${id}glass)`} stroke="white" strokeOpacity=".6" strokeWidth="2"/>
  <path d={path} fill={`url(#${id}glass)`} stroke={palette.colors[1]} strokeOpacity=".7" strokeWidth="5"/>
- <g clipPath={`url(#${id}clip)`}><path d={path} fill="none" stroke="white" strokeWidth="14" opacity=".42"/>
+ <g clipPath={`url(#${id}clip)`}><path d={path} fill="none" stroke="white" strokeWidth="14" opacity=".42"/><path d={path} fill="none" stroke={palette.colors[0]} strokeWidth="9" opacity=".22"/><ellipse cx="120" cy="227" rx="77" ry="13" fill="white" opacity=".13"/>
  {positions.map((position,i)=>{const star=stars[i];return <g key={star.id} transform={`translate(${position.x} ${position.y}) rotate(${position.rotation} ${position.size/2} ${position.size/2})`} className={`sw-piled-star ${motion==='sw-falling'&&i===count-1?'sw-arriving':''}`}><PaperStar color={star.color} style={{width:position.size,height:position.size,overflow:'visible'}}/></g>;})}
  <path d="M55 116 Q38 146 49 177 M66 196 Q77 221 96 223 M157 97 Q187 123 189 153" fill="none" stroke="white" strokeLinecap="round" strokeWidth="7" opacity=".65"/>
  {bottle.shape==='shell'&&<path d="M120 217 49 121 M120 217 80 88 M120 217 120 75 M120 217 160 88 M120 217 191 122" fill="none" stroke="white" strokeWidth="4" opacity=".46"/>}
  {bottle.shape==='lollipop'&&<path d="M121 147 C75 146 71 96 106 84 C149 68 176 114 148 135 C126 154 95 128 109 111 C120 100 140 111 130 121" fill="none" stroke="white" strokeOpacity=".4" strokeWidth="8"/>}</g>
  {landing&&newest&&<g className="sw-dropping-star" style={{'--sw-start-x':'104px','--sw-end-x':`${landing.x}px`,'--sw-end-y':`${landing.y}px`} as React.CSSProperties}><PaperStar color={newest.color} style={{width:landing.size,height:landing.size}}/></g>}
- <path d={path} fill="none" stroke="white" strokeWidth="2" opacity=".8"/>
+ <path d={path} fill="none" stroke="white" strokeWidth="2" opacity=".8"/><path d={path} fill="none" stroke="white" strokeWidth="1" opacity=".55" transform="translate(3 5) scale(.975)"/>
  <g transform={`translate(0 ${bottle.shape==='classic'?0:17})`}><path d="M92 36 89 14 Q119 4 151 14 L148 36Z" fill={`url(#${id}cork)`} stroke="#f8e6d1" strokeWidth="2"/><ellipse cx="120" cy="14" rx="30" ry="6" fill="#f5dfc3"/><path d="M98 20 99 29 M110 17 112 25 M139 20 140 29" stroke="#a97957" strokeOpacity=".3" strokeWidth="2"/>
  <path d="M85 39 Q120 31 155 39 L154 52 Q120 45 86 52Z" fill={`url(#${id}glass)`} stroke="white" strokeOpacity=".8" strokeWidth="2"/>
  <path d="M120 52 Q77 23 70 44 Q62 73 117 59 M120 52 Q163 23 170 44 Q178 73 123 59 M119 55 Q109 93 96 104 L93 84 81 85 Q103 67 114 54 M123 55 Q128 78 149 94 L145 75 160 76 Q139 61 127 52" fill={`url(#${id}ribbon)`} stroke="white" strokeOpacity=".7" strokeWidth="1.5"/>
