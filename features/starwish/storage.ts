@@ -8,6 +8,10 @@ export function cardText(result:Outcome):string {
  const labels:Record<string,string>={create:'一起积攒',write:'折入星星',open:'拆开的星星',gift:'一瓶心意',archive:'封存纪念',share:'星星收藏',collect:'珍藏星星',collection:'星星收藏册',fulfill:'旧标记'};
  return `【星愿瓶·${labels[result.action]||result.action}】「${result.title}」\n${result.detail}`+(result.createdAt&&['create','gift','archive'].includes(result.action)?`\n开始于${new Date(result.createdAt).toLocaleString('zh-CN')}`:'')+(result.stats?`\n累计${result.stats.total}/${result.stats.capacity}颗 · 已拆${result.stats.opened}颗 · 未拆${result.stats.unopened}颗`:'')+(result.stars?'\n'+result.stars.map(s=>`「${s.text}」\n写于${new Date(s.writtenAt).toLocaleString('zh-CN')}`).join('\n\n'):'');
 }
+function addReadLeadIn(messages:IDBObjectStore,charId:string,result:Outcome,key:string,actor:Actor){
+ if(actor!=='char'||result.action!=='open')return;
+ for(const content of result.leadIn||[])messages.add({charId,role:'assistant',type:'text',timestamp:result.at,content,metadata:{source:'starwish-reply',starwishLeadIn:key}});
+}
 /** State, operation receipt and public card commit together. Retries cannot duplicate side effects. */
 export async function perform(charId:string,actor:Actor,action:Action,operationId:string=crypto.randomUUID(),occurredAt=Date.now()):Promise<Outcome>{
  const local=await readState(charId);const {authoritativeMutation}=await import('./cloudTransport');const remote=await authoritativeMutation(local,actor,action,operationId);if(remote){await commitAuthorityState(remote.state);if(!remote.result)throw Error('星愿瓶云端结果缺失');return remote.result;}
@@ -22,7 +26,7 @@ export async function perform(charId:string,actor:Actor,action:Action,operationI
  const state=request.result?.data?JSON.parse(request.result.data):emptyState(charId);
  const applied=applyAction(state,charId,actor,action,`${actor}:${operationId}`,occurredAt);result=applied.result;if(applied.duplicate)return;changed=true;
  assets.put({id:stateKey(charId),data:JSON.stringify(applied.state)});
- if(result.public){const content=cardText(result);const msg:Omit<Message,'id'>={charId,role:'system',type:'starwish_card',timestamp:result.at,content,metadata:{source:'starwish',wishEvent:{...result,id:`${actor}:${operationId}`,actor},deliveryId:`starwish:${actor}:${operationId}`}};
+ if(result.public){addReadLeadIn(tx.objectStore('messages'),charId,result,`${actor}:${operationId}`,actor);const content=cardText(result);const msg:Omit<Message,'id'>={charId,role:'system',type:'starwish_card',timestamp:result.at,content,metadata:{source:'starwish',wishEvent:{...result,id:`${actor}:${operationId}`,actor},deliveryId:`starwish:${actor}:${operationId}`}};
  tx.objectStore('messages').add(msg);}
  }catch(e){fail(e);}};};
  tx.oncomplete=()=>resolve();tx.onerror=()=>reject(failure||tx.error);tx.onabort=()=>reject(failure||tx.error||Error('星愿瓶未能保存'));
@@ -39,7 +43,7 @@ export async function commitAuthorityState(incoming:WishState):Promise<void>{
  const owner=tx.objectStore('characters').get(charId);owner.onsuccess=()=>{if(!owner.result){fail(Error('角色已不存在'));return;}const assets=tx.objectStore('assets'),req=assets.get(stateKey(charId));req.onsuccess=()=>{try{const current:WishState=req.result?.data?JSON.parse(req.result.data):emptyState(charId);
  if(current.cloudLinked&&incoming.revision<current.revision)return;
  if(Object.keys(current.operations).some(key=>!incoming.operations[key]))throw Error('本机有未合并的星愿瓶记录，原文已保留，未覆盖');
- for(const [key,receipt] of Object.entries(incoming.operations)){if(current.operations[key]||!receipt.result.public)continue;const result=receipt.result,actor=key.startsWith('char:')?'char':'user';tx.objectStore('messages').add({charId,role:'system',type:'starwish_card',timestamp:result.at,content:cardText(result),metadata:{source:'starwish',wishEvent:{...result,id:key,actor},deliveryId:'starwish:'+key}});}
+ for(const [key,receipt] of Object.entries(incoming.operations)){if(current.operations[key]||!receipt.result.public)continue;const result=receipt.result,actor=key.startsWith('char:')?'char':'user';addReadLeadIn(tx.objectStore('messages'),charId,result,key,actor);tx.objectStore('messages').add({charId,role:'system',type:'starwish_card',timestamp:result.at,content:cardText(result),metadata:{source:'starwish',wishEvent:{...result,id:key,actor},deliveryId:'starwish:'+key}});}
  assets.put({id:stateKey(charId),data:JSON.stringify({...incoming,cloudLinked:true})});changed=true;
  }catch(e){fail(e);}};};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(error||tx.error);tx.onabort=()=>reject(error||tx.error);});
  if(changed&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent(WISH_UPDATED,{detail:{charId}}));window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));}

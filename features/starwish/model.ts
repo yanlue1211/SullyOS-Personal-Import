@@ -16,8 +16,8 @@ export type Palette = keyof typeof PALETTES;
 export interface Star { id:string; author:Actor; text:string; color:string; writtenAt:number; openedAt?:number; charCollectedAt?:number; fulfilledAt?:number }
 export interface Bottle { id:string; charId:string; name:string; kind:'shared'|'gift'; owner:Actor; shape:Shape; palette:Palette; colors:string[]; userColors?:string[]; charColors?:string[]; capacity:number; createdAt:number; firstWrittenAt?:number; giftedAt?:number; archivedAt?:number; purpose:string; summary:string; stars:Star[] }
 export interface WishState { cloudLinked?:boolean; cloudScope?:string; charCollectionName?:string; version:1; charId:string; revision:number; enabled:boolean; theme:Palette; bottles:Bottle[]; operations:Record<string,{at:number;result:Outcome}> }
-export type Action = { action:'create'; name:string; kind:'shared'|'gift'; capacity:number; shape:Shape; palette:Palette; purpose?:string } | {action:'write'; bottleId:string; texts:string[]; colors?:string[]; summary?:string} | {action:'open';bottleId:string; count?:number|'all';starIds?:string[]} | {action:'gift'|'archive';bottleId:string} | {action:'share'|'fulfill';bottleId:string;starIds:string[]} | {action:'review';bottleId:string;starIds?:string[]} | {action:'collect';bottleId:string;starIds?:string[];quote?:string;collectionName?:string} | {action:'collection';name:string} | {action:'list'} | {action:'settings';enabled?:boolean;theme?:Palette} | {action:'beautify';bottleId:string;name?:string;shape?:Shape;palette?:Palette;colors?:string[];userColors?:string[];charColors?:string[]};
-export interface Outcome { action:Action['action']; bottleId?:string; title:string; detail:string; stars?:Star[]; public:boolean; privateRead?:boolean; shape?:Shape; palette?:Palette; createdAt?:number; at:number; stats?:ReturnType<typeof stats> }
+export type Action = { action:'create'; name:string; kind:'shared'|'gift'; capacity:number; shape:Shape; palette:Palette; purpose?:string } | {action:'write'; bottleId:string; texts:string[]; colors?:string[]; summary?:string} | {action:'open';bottleId:string; count?:number|'all';starIds?:string[];leadIn?:string[]} | {action:'gift'|'archive';bottleId:string} | {action:'share'|'fulfill';bottleId:string;starIds:string[]} | {action:'review';bottleId:string;starIds?:string[]} | {action:'collect';bottleId:string;starIds?:string[];quote?:string;collectionName?:string} | {action:'collection';name:string} | {action:'list'} | {action:'settings';enabled?:boolean;theme?:Palette} | {action:'beautify';bottleId:string;name?:string;shape?:Shape;palette?:Palette;colors?:string[];userColors?:string[];charColors?:string[]};
+export interface Outcome { action:Action['action']; bottleId?:string; title:string; detail:string; stars?:Star[]; leadIn?:string[]; public:boolean; privateRead?:boolean; shape?:Shape; palette?:Palette; createdAt?:number; at:number; stats?:ReturnType<typeof stats> }
 export const emptyState = (charId:string):WishState => ({version:1,charId,revision:0,enabled:false,theme:'grape',bottles:[],operations:{}});
 export const stats = (b:Bottle,actor:Actor='user') => ({total:b.stars.length,capacity:b.capacity,remaining:Math.max(0,b.capacity-b.stars.length),unopened:b.stars.filter(s=>!s.openedAt).length,opened:b.stars.filter(s=>s.openedAt).length,available:b.stars.filter(s=>!s.openedAt&&s.author!==actor).length,mine:b.stars.filter(s=>s.author===actor).length,fulfilled:b.stars.filter(s=>s.fulfilledAt).length});
 export const visible = (b:Bottle,actor:Actor) => b.kind==='shared'||b.owner===actor||!!b.giftedAt;
@@ -27,8 +27,19 @@ export const isActive = (b:Bottle,actor:Actor) => !b.archivedAt&&visible(b,actor
 const text = (v:unknown,max=300) => typeof v==='string'&&v.trim().length>0&&v.length<=max;
 const validColors=(colors:unknown):colors is string[]=>Array.isArray(colors)&&colors.length>0&&colors.length<=12&&colors.every(c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c));
 function assert(ok:unknown,message:string):asserts ok {if(!ok)throw Error(message);}
-/** Atomic pure reducer; caller supplies stable operation ID and real timestamp. */
-export function applyAction(source:WishState,charId:string,actor:Actor,action:Action,operationId:string,now:number):{state:WishState;result:Outcome;duplicate:boolean} {
+/** Only ordinary dialogue (including existing speech/subtitle/translation markup) may precede a read card.
+ * Other controls stay in their original post-processing path. Never publish private thought blocks. */
+export function prepareOpenLeadIn(raw:string):string[] {
+ const clean=raw.replace(/<(think|thinking|thought|心声)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'').replace(/\[\[INNER_STATE:[\s\S]*?\]\]/g,'').trim();
+ if(!clean||clean.length>12000)return [];
+ const residue=clean.replace(/<(?:语音|語音|字幕|翻译|原文|译文)(?:\s[^<>]*)?>[\s\S]*?<\/(?:语音|語音|字幕|翻译|原文|译文)\s*>/g,'');
+ if(/[<>]|\[\[|\[html\]|\[schedule_message/i.test(residue)||/\[\[|<心声|<think/i.test(clean))return [];
+ // Do not split multiline voice/translation tags: the normal message renderer owns them.
+ if(/<(?:语音|語音|字幕|翻译|原文|译文)/.test(clean))return [clean];
+ return clean.split(/\r?\n+/).map(s=>s.trim()).filter(s=>s&&s!=='---');
+}
+/** Atomic reducer; randomness is injectable for tests, committed receipts are replayed without drawing again. */
+export function applyAction(source:WishState,charId:string,actor:Actor,action:Action,operationId:string,now:number,random:()=>number=Math.random):{state:WishState;result:Outcome;duplicate:boolean} {
  assert(source.version===1&&source.charId===charId,'星愿瓶角色归属不符');assert(text(operationId,240),'操作编号无效');
  const known=source.operations[operationId];if(known)return {state:source,result:known.result,duplicate:true};
  assert(actor==='user'||source.enabled,'星愿瓶联动已关闭');
@@ -52,8 +63,8 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  const available=b.stars.filter(s=>!s.openedAt&&s.author!==actor);
  let selected:Star[];
  if(action.starIds){assert(Array.isArray(action.starIds)&&new Set(action.starIds).size===action.starIds.length&&action.starIds.every(id=>available.some(s=>s.id===id)),'选择中包含不可拆阅的星星');selected=action.starIds.map(id=>available.find(s=>s.id===id)!);}
- else {const count=action.count==='all'?available.length:action.count??1;assert(Number.isSafeInteger(count)&&count>0&&count<=available.length,'没有足够的可拆星星');selected=available.slice(0,count);}
- assert(selected.length>0,'请选择星星');selected.forEach(s=>s.openedAt=now);result.stars=structuredClone(selected);result.public=true;result.privateRead=actor==='user';result.detail=`${actor==='char'?'TA':'User'}拆开了${selected.length}颗星星。`;break;}
+ else {const count=action.count==='all'?available.length:action.count??1;assert(Number.isSafeInteger(count)&&count>0&&count<=available.length,'没有足够的可拆星星');if(actor==='char'){for(let i=0;i<count;i++){const j=i+Math.floor(random()*(available.length-i));[available[i],available[j]]=[available[j],available[i]];}}selected=available.slice(0,count);}
+ assert(selected.length>0,'请选择星星');selected.forEach(s=>s.openedAt=now);result.stars=structuredClone(selected);result.public=true;result.privateRead=actor==='user';if(actor==='char'&&Array.isArray(action.leadIn)&&action.leadIn.every(s=>typeof s==='string')){const leadIn=prepareOpenLeadIn(action.leadIn.join('\n'));if(leadIn.length)result.leadIn=leadIn;}result.detail=`${actor==='char'?'TA':'User'}拆开了${selected.length}颗星星。`;break;}
  case 'gift':assert(b.kind==='gift'&&b.owner===actor&&!b.archivedAt&&!b.giftedAt,'没有赠送权限或已经送出');b.giftedAt=now;result.public=true;result.detail=`${actor==='char'?'TA':'User'}送来一瓶星星，共${b.stars.length}颗。`;break;
  case 'archive':assert(b.kind==='shared'||b.owner===actor||!!b.giftedAt,'没有封存权限');assert(!b.archivedAt,'瓶子已封存');b.archivedAt=now;result.public=b.kind==='shared'||!!b.giftedAt;result.detail='这段积攒已封存。';break;
  case 'collection':assert(actor==='char','收藏册由角色自己命名');assert(text(action.name,80),'收藏册名称请控制在80字以内');state.charCollectionName=action.name.trim();result.public=true;result.title=state.charCollectionName;result.detail='为珍藏的星星取好了收藏册名字。';break;
@@ -76,7 +87,7 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  state.revision++;state.operations[operationId]={at:now,result};return {state,result,duplicate:false};
 }
 export const KNOWLEDGE='【星愿瓶】星愿瓶是你和User生活中可以拿取、摆放和赠送的实物瓶子，里面装着亲手折好的纸星星，纸条写着愿望、想说的话或生活碎片。瓶子的来源和出现方式由你根据已有上下文自然理解和衔接。界面记录的写入、拆阅和赠送，对应你们对这些实物的行为。读过后把纸条重新折好，放回原瓶；已拆不减少瓶内星星。内容可以是心愿，也可以是普通心意和生活碎片。遇到想特别留住的已拆星星，可以自主珍藏并给自己的收藏册命名。珍藏以原星星为索引，仍保留在原瓶中。想起来时可以写、拆、赠送或封存，自主决定时机和数量，无需每日任务。私密礼物送出前，不能在台词、心声、活动记录或推送透露其存在与内容。只能拆对方的星星；未拆的User正文不可见。User私下拆阅不等于你已知情。自己写入但User尚未拆开的正文，不在台词、心声或公开活动中提前展示。动作执行成功才算完成，不虚构正文或结果。';
-export const ACTION_GUIDE='自然有想法时可附一条<星愿瓶>JSON</星愿瓶>，每轮最多一个动作。action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts字符串数组,summary更新后的早期内容简短摘要); open(bottleId,count正整数或all，或starIds数组); list; review(bottleId,可选starIds); gift/archive(bottleId); share(bottleId,starIds); collect(bottleId,starIds或quote唯一原文片段,可选collectionName); collection(name为自己的收藏册命名)。查看、拆阅、回顾的实际结果返回前不要编造内容。write时summary合并较早内容，最近5颗无需重复进摘要。自己的未赠送私密瓶禁止公开提及。';
+export const ACTION_GUIDE='自然有想法时可附一条<星愿瓶>JSON</星愿瓶>，每轮最多一个动作。action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts字符串数组,summary更新后的早期内容简短摘要); open(bottleId,count正整数或all，随机抽取尚未拆开的对方星星；明确指定时可用starIds数组); list; review(bottleId,可选starIds); gift/archive(bottleId); share(bottleId,starIds); collect(bottleId,starIds或quote唯一原文片段,可选collectionName); collection(name为自己的收藏册命名)。拆阅时先自然说要拆几颗，把动作放在本轮最后；看到真实纸条后只接着回应读到的内容，不重复拆前台词，不再次拆阅。查看、拆阅、回顾的实际结果返回前不要编造内容。write时summary合并较早内容，最近5颗无需重复进摘要。自己的未赠送私密瓶禁止公开提及。';
 export function estimateWishTokens(text:string){const cjk=(text.match(/[\u3400-\u9fff]/g)||[]).length;return Math.ceil(cjk+(text.length-cjk)/4);}
 /** No user-private existence, recipient read identities or unopened user text. Global budget never grows with archive count. */
 export function dynamicContext(state:WishState,actor:Actor='char'):string {

@@ -1,5 +1,6 @@
 import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
 import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
+import {prepareOpenLeadIn} from '../../../features/starwish/model';
 import { renderWorldbookRolls } from '../../../utils/worldbook';
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
@@ -460,6 +461,7 @@ function readSeenScheduledNotices(value?: string): string[] {
 interface FireStash {
   wishPrivate?:boolean;
   wishActionCount?:number;
+  wishOpenNarrationIndex?:number;
   cloudArrival?: CloudArrivalSource;
   scheduledNoticeIds?: string[];
   seenScheduledNoticeIds?: string[];
@@ -3085,6 +3087,7 @@ export const amsgHooks = {
       throw new Error('AMSG2_FIRE_STASH_MISSING: onLLMOutput 读不到 ctx.scratch.fire，检查 amsg-server 是否仍共享 scratch');
     }
     // Pure mutations finish inside the existing generation; only actual reads request a continuation.
+    if(stash.wishActionCount)content=content.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g,'').trim();
     const wishBodies=Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));
     if(wishBodies.length===1){
       let action: any;try{action=JSON.parse(wishBodies[0][1]);}catch{}
@@ -3143,6 +3146,7 @@ export const amsgHooks = {
     }
 
     if(stash.wishPrivate) return { decision:'skip-push' as const };
+    const narrationCountBeforeWish=session.narrations.length;
     let decision = processLLMRound(session, content, {
       // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
       // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的
@@ -3185,6 +3189,10 @@ export const amsgHooks = {
         text: lifeStatus.text, occurredAt, updatedAt: occurredAt,
         source: stash.instant ? 'chat' : stash.away ? 'away' : 'scheduled',
       };
+    }
+    stash.wishOpenNarrationIndex=undefined;
+    if(decision.decision==='tool-request'&&decision.toolCalls.length===1&&decision.toolCalls[0].function.name===WISH_TOOL&&session.narrations.length===narrationCountBeforeWish+1){
+      try{if(JSON.parse(decision.toolCalls[0].function.arguments).action==='open')stash.wishOpenNarrationIndex=narrationCountBeforeWish;}catch{}
     }
     if (decision.decision === 'tool-request') {
       console.log('[amsg:agentic]', {
@@ -3579,6 +3587,8 @@ export const amsgHooks = {
         // 三条去处，失败语义一致（都回 ok:false，不抛），回喂 / 记账 / 日志共用下面这段：
         //   排程 → 在 D1 里建下一条任务；MCP → 直连用户配的服务器；其余 → 内置数据工具。
         if(name===WISH_TOOL && (stash.wishActionCount||0)>=1)throw Error('本轮星愿瓶动作已经完成，不重复执行');
+        const wishLeadInIndex=name===WISH_TOOL&&args.action==='open'?stash.wishOpenNarrationIndex:undefined;
+        if(name===WISH_TOOL&&args.action==='open')args.leadIn=wishLeadInIndex===undefined?[]:prepareOpenLeadIn(stash.session.narrations[wishLeadInIndex]||'');
         const result = name === WISH_TOOL
           ? await runCloudWish(ctx,stash.charId,args,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish`,Date.now())
           : (name === CLOUD_ARRIVAL_CREATE || name === CLOUD_ARRIVAL_MOVE) && stash.cloudArrival
@@ -3594,7 +3604,7 @@ export const amsgHooks = {
                 : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
         // duplicateToolCalls 语义是「连续打转」；任何一个新调用跑过都说明任务仍在推进，
         // 立刻清零。否则两次不相邻的合法重复也会累计到阈值，提前误杀游戏流程。
-        if(name===WISH_TOOL){stash.wishActionCount=(stash.wishActionCount||0)+1;if(result && typeof result==='object' && 'public' in result && result.public===false && !['review','list'].includes(args.action)){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;}}
+        if(name===WISH_TOOL){if(wishLeadInIndex!==undefined&&result&&typeof result==='object'&&'leadIn' in result&&Array.isArray(result.leadIn)&&result.leadIn.length)stash.session.narrations.splice(wishLeadInIndex,1);stash.wishActionCount=(stash.wishActionCount||0)+1;if(result && typeof result==='object' && 'public' in result && result.public===false && !['review','list'].includes(args.action)){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;}}
         stash.session.duplicateToolCalls = 0;
         // ran 记的是「这次值不值得写进工具痕迹」：查东西的看有没有真去查，改排程的看有没有
         // 真改成（见 toolDidSomething）。回喂给模型的措辞另有一套口径（buildToolResultMessage
