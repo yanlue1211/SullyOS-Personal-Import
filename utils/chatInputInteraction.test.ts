@@ -52,6 +52,13 @@ afterEach(() => {
 });
 
 describe('private chat input controls', () => {
+    it('shows the starwish switch only when the private chat supplies its character id', () => {
+        renderInput({showPanel:'actions'});
+        expect(container.querySelector('button[aria-label="星愿瓶联动"]')).toBeNull();
+        renderInput({showPanel:'actions',starwishCharId:'toolbar-wish'});
+        expect(container.querySelector('button[aria-label="星愿瓶联动"]')).not.toBeNull();
+    });
+
     it('keeps desktop pet management out of the chat toolbar', () => {
         renderInput({showPanel:'actions',personalMediaEnabled:true});
         expect([...container.querySelectorAll('button')].some(b=>b.textContent?.trim()==='桌宠')).toBe(false);

@@ -4509,6 +4509,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     innerVoiceEnabled={char.innerVoiceEnabled !== false}
                     realSongListeningEnabled={!!(char as any).realSongListeningEnabled}
                     workroomLinkEnabled={char.workroomLinkEnabled === true}
+                    starwishCharId={char.id}
                     showThinkingChain={!!(char as any).showThinkingChain}
                     inputStyle={osTheme.chatInputStyle}
                     sendButtonStyle={osTheme.chatSendButtonStyle}
