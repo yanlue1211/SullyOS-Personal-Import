@@ -31,3 +31,14 @@ it('retains completed continuation in memory on local save failure so retry does
  const save=vi.spyOn(storage,'saveInvitationReply').mockRejectedValueOnce(Error('disk failure')).mockImplementation(original);
  try{await expect(invite(id,b)).rejects.toThrow('disk failure');await invite(id,b);expect(fetch).toHaveBeenCalledTimes(2);expect((await readState(id)).bottles[0].stars.filter(s=>s.openedAt)).toHaveLength(1);}finally{fetch.mockRestore();save.mockRestore();}
 });
+
+it('manual note invitation sends exact opened paper and notes once, rejects mismatched actions and retries completed draft without paying again',async()=>{
+ const {askStarNote}=await import('../features/starwish/runtime');const storage=await import('../features/starwish/storage');const id='runtime-note',b=await seedInvitation(id);await perform(id,'char',{action:'open',bottleId:b,count:1});const star=(await readState(id)).bottles[0].stars.find(s=>s.openedAt)!;await perform(id,'user',{action:'annotate',bottleId:b,starId:star.id,text:'先写一条批注'});
+ const args={charId:id,bottleId:b,starId:star.id,operationId:'note-invite',api:{baseUrl:'https://example.invalid/v1',model:'test'} as any,user:{name:'U'} as any,signal:new AbortController().signal};
+ const fetch=vi.spyOn(safe,'safeFetchJson').mockResolvedValue(response('<星愿瓶>'+JSON.stringify({action:'annotate',bottleId:b,starId:star.id,text:'贴在星旁的回复'})+'</星愿瓶>'));
+ const original=storage.perform,save=vi.spyOn(storage,'perform').mockRejectedValueOnce(Error('disk full')).mockImplementation(original);
+ try{await expect(askStarNote(args)).rejects.toThrow('disk full');await askStarNote(args);await askStarNote(args);expect(fetch).toHaveBeenCalledTimes(1);const sent=JSON.stringify(JSON.parse(String(fetch.mock.calls[0][1].body)).messages);expect(sent).toContain(star.text);expect(sent).toContain('先写一条批注');expect((await readState(id)).bottles[0].stars.find(s=>s.id===star.id)?.notes).toHaveLength(2);
+ for(const raw of ['<星愿瓶>{"action":"annotate"}', '<星愿瓶>'+JSON.stringify({action:'annotate',bottleId:b,starId:'wrong',text:'bad'})+'</星愿瓶>','<星愿瓶>'+JSON.stringify({action:'rename',bottleId:b,name:'wrong'})+'</星愿瓶>']){fetch.mockResolvedValueOnce(response(raw));await expect(askStarNote({...args,operationId:crypto.randomUUID()})).rejects.toThrow();}expect((await readState(id)).bottles[0].stars.find(s=>s.id===star.id)?.notes).toHaveLength(2);
+ }finally{fetch.mockRestore();save.mockRestore();}
+});
+it('does not request a paid note for unopened paper',async()=>{const {askStarNote}=await import('../features/starwish/runtime');const id='runtime-note-unopened',b=await seedInvitation(id),star=(await readState(id)).bottles[0].stars[0];const fetch=vi.spyOn(safe,'safeFetchJson');try{await expect(askStarNote({charId:id,bottleId:b,starId:star.id,operationId:'closed',api:{} as any,user:{} as any,signal:new AbortController().signal})).rejects.toThrow('已拆');expect(fetch).not.toHaveBeenCalled();}finally{fetch.mockRestore();}});
