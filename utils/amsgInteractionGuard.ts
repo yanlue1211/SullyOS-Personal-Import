@@ -1,3 +1,4 @@
+import {isCompanionPresent} from './companion/presence';
 /**
  * 2.0 的跨端交互锁：见面/剧情模式是两人在一起，不等于用户离线。
  * 本模块只判断状态，不改变聊天、通话、见面原有的记忆和消息结构。
@@ -122,7 +123,7 @@ export function setAmsgActiveCall(charId: string, active: boolean, endedAt = Dat
   } catch { /* 隐私浏览器回退为消息来源推断 */ }
 }
 export function isAmsgActiveCall(charId: string): boolean {
-  return activeCallsInThisRuntime.has(charId);
+  return activeCallsInThisRuntime.has(charId)||isCompanionPresent(charId);
 }
 
 /**
@@ -151,4 +152,10 @@ export function resolveAmsgInteractionLock(
     return null;
   }
   return dateStillActive ? 'date' : null;
+}
+
+/** Closing the independent Companion surface does not clear a real phone owner. */
+export function noteAmsgCompanionSceneEnded(charId:string,at=Date.now()):void{
+ if(!charId)return;
+ try{const ended=JSON.parse(localStorage.getItem(ACTIVE_CALL_ENDED_AT_KEY)||'{}');ended[charId]=Math.max(Number(ended[charId])||0,at);localStorage.setItem(ACTIVE_CALL_ENDED_AT_KEY,JSON.stringify(ended));}catch{/* best effort scene anchor */}
 }

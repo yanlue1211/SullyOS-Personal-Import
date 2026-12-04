@@ -1,3 +1,6 @@
+import {DoubaoSpeechSettings,useDoubaoSpeechDraft} from '../components/settings/DoubaoSpeechSettings';
+import {CompanionVideoSettings} from '../components/companion/CompanionVideoSettings';
+import {videoProfilePatch} from '../utils/companion/videoProviders';
 import WeatherSourceSettings from '../components/settings/WeatherSourceSettings';
 import { normalizeFreeWeatherSource } from '../utils/weatherSources';
 import SystemErrorDiagnosticDetails from '../components/SystemErrorDiagnosticDetails';
@@ -13,7 +16,7 @@ import { readBackupPreferences, updateBackupPreferences } from '../utils/backupP
 import {CharacterWeatherCities} from '../components/settings/CharacterAwarenessSettings';
 import {cleanCharacterWeatherCities} from '../utils/characterWeather';
 import NavigationBallSettings from '../components/settings/NavigationBallSettings';
-import { FloatingSettingsContext, useSettingsFocus } from '../utils/settingsNavigation';
+import { FloatingSettingsContext, useSettingsFocus, requestSettingsFocus } from '../utils/settingsNavigation';
 import ApiPresetPicker from '../components/settings/ApiPresetPicker';
 import DialogueApiFields from '../components/settings/DialogueApiFields';
 import { llmApiType, normalizeLlmBaseUrl, type LlmApiType } from '../utils/llmEndpoint';
@@ -178,6 +181,8 @@ const SettingsSection: React.FC<{
     useSettingsFocus(title === 'API 配置' ? 'api' : undefined, () => {
         setOpen(true); setFocusRequest(value => value + 1);
     });
+    useSettingsFocus(title==='其他 API'?'voice':undefined,()=>{setOpen(true);setFocusRequest(value=>value+1);});
+    useSettingsFocus(title==='其他 API'?'stt':undefined,()=>{setOpen(true);setFocusRequest(value=>value+1);});
     useEffect(() => {
         if (focusRequest) sectionRef.current?.scrollIntoView({ block: 'start' });
     }, [focusRequest]);
@@ -218,7 +223,9 @@ function SettingsTabGroup({ label, tabs }: {
 }) {
     const groupId = React.useId();
     const floating = React.useContext(FloatingSettingsContext);
-    const [active, setActive] = useState(floating?.entry === 'vision' && label === 'API 配置' ? 'secondary' : tabs[0].id);
+    const [active, setActive] = useState(floating?.entry === 'vision' && label === 'API 配置' ? 'secondary' : label === 'API 配置' ? 'primary' : tabs[0].id);
+    useSettingsFocus(label==='API 配置'?'vision':undefined,()=>{setActive('secondary');requestSettingsFocus('api');});
+    useSettingsFocus(label==='API 配置'?'video':undefined,()=>{setActive('video');requestSettingsFocus('api');});
     const selected = tabs.find(tab => tab.id === active) ?? tabs[0];
     return <>
         <div role="tablist" aria-label={label} className="mb-3 flex gap-1 rounded-xl bg-slate-100 p-1">
@@ -619,6 +626,7 @@ const Settings: React.FC = () => {
       ? apiConfig.ttsProvider
       : 'minimax'
   );
+  const doubaoSpeechForm=useDoubaoSpeechDraft(apiConfig.companionStt);
   const [localSttProvider, setLocalSttProvider] = useState<SttProvider | undefined>(apiConfig.sttProvider);
   const [localFishKey, setLocalFishKey] = useState(apiConfig.fishAudioApiKey || '');
   const [localFishModel, setLocalFishModel] = useState(apiConfig.fishAudioModel || 's2.1-pro');
@@ -2856,6 +2864,7 @@ const Settings: React.FC = () => {
                 )}
             </div>
                 </> },
+                { id: 'video', label: '视频理解', content: <CompanionVideoSettings api={apiConfig} saveVideoApi={config => updateApiConfig({...videoProfilePatch(apiConfig,config),companionVideoProvider:config.provider??'custom'})}/> },
                 { id: 'secondary', label: apiConfig.visionApi?.enabled ? '识图 · 已接入' : '识图 · 未接入', content: <>
             <div className="space-y-4">
                 <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3.5">
@@ -3034,6 +3043,7 @@ const Settings: React.FC = () => {
             </svg>
         </button>
 
+        <SettingsSection title="同行 · 连续语音" icon={<span>🎙</span>}><DoubaoSpeechSettings form={doubaoSpeechForm} save={companionStt=>updateApiConfig({companionStt,companionSttProvider:companionStt.apiKey?'doubao':'settings'})}/></SettingsSection>
         {/* 其他 API 区域 — 非 LLM 类（语音、写歌等），不会跟随预设切换 */}
         <SettingsSection
             title="其他 API"

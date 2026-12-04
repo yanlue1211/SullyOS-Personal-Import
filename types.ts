@@ -1,6 +1,7 @@
 import type { WorkroomBackup } from './features/workroom/schema';
 
 export enum AppID {
+  Companion = 'companion',
   Launcher = 'launcher',
   Settings = 'settings',
   Character = 'character',
@@ -379,7 +380,40 @@ export interface AudioApiConfig {
   songQuality?: AudioApiSongQuality;
 }
 
+export interface CompanionVideoApiConfig {
+  /** Use the shared domestic MiniMax route while keeping these previous video settings available. */
+  preferSharedMiniMax?: true;
+  /** Omitted on older configurations: retain the generic Base64 video protocol. */
+  provider?: 'doubao' | 'minimax' | 'minimax-overseas' | 'zhipu' | 'custom';
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** Confirmed capability of this exact endpoint/model; video support alone is insufficient. */
+  audioTrack?: 'auto' | 'supported' | 'unsupported';
+}
+
+
+export interface CompanionSttConfig {
+  provider: 'browser' | 'doubao';
+  /** Speech console API Key; not the Ark chat/video credential. */
+  apiKey: string;
+  resourceId: 'volc.seedasr.sauc.duration' | 'volc.seedasr.sauc.concurrent';
+}
+
 export interface APIConfig {
+  companionDialogueApi?: DialogueApiConfig;
+  companionTtsProvider?: TtsProvider;
+  companionSttProvider?: SttProvider | 'doubao' | 'settings';
+  companionStt?: CompanionSttConfig;
+  companionQuickReply?: boolean;
+  companionKeepAwake?: boolean;
+  companionContinueAway?: boolean;
+  companionQuickApi?: DialogueApiConfig;
+  companionBargeIn?: boolean;
+
+  companionVideoApi?: CompanionVideoApiConfig;
+  companionVideoProfiles?: Partial<Record<NonNullable<CompanionVideoApiConfig['provider']>, CompanionVideoApiConfig>>;
+  companionVideoProvider?: CompanionVideoApiConfig['provider'];
   thinkingTranslationApi?: DialogueApiConfig;
   apiType?: 'openai' | 'anthropic' | 'gemini';
   /** Per-channel Anthropic cache policy; old configurations use the optimized default. */
@@ -811,7 +845,10 @@ export interface SkinSet {
   sprites: Record<string, string>; // emotion -> image URL or base64
 }
 
+export interface CallRolePlacement {x:number;y:number;scale:number;angle:number}
 export interface CompanionAvatarConfig {
+  videoCallCameraChoice?: 'date'|'chibi'|'model';
+  callPlacements?: Partial<Record<'companion'|'video',CallRolePlacement>>;
   version: 1;
   /** Shared desktop/video visual source: model uses VRM/Live2D; upload/date use a flat portrait. */
   source: 'model' | 'upload' | 'date';

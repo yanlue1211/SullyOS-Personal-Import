@@ -46,7 +46,7 @@ export function getLastRealUserMessageAt(messages: RealUserMessageLike[]): numbe
 }
 
 const CHAT_REPLY_TYPES = new Set(['text', 'audio', 'voice', 'emoji', 'image']);
-const NON_CHAT_SOURCES = new Set(['date', 'meeting', 'story', 'companionship', 'call', 'call-end-popup', 'home', 'story_theater_memory',
+const NON_CHAT_SOURCES = new Set(['companion','date', 'meeting', 'story', 'companionship', 'call', 'call-end-popup', 'home', 'story_theater_memory',
   'personal-commerce', 'song-archive-recall']);
 
 export function isRealCharReply(message: RealUserMessageLike): boolean {

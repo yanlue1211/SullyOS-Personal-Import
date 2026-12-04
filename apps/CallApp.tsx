@@ -1,3 +1,4 @@
+import {selectedVideoApi} from '../utils/videoUnderstanding';
 import { afterReplyPaint } from '../features/personal/calls/incoming';
 import EditableInnerVoice from '../features/personal/messageEditing/EditableInnerVoice';
 import { INNER_VOICE_SYSTEM, type InnerVoice } from '../features/personal/innerVoice/protocol';
@@ -693,7 +694,7 @@ const CallApp: React.FC = () => {
     catch { return ''; }
   });
   const fakeUserCameraUrl = useBlobRefUrl(fakeUserCameraRef);
-  const userCameraEnabled = userCameraMode === 'emotion' || userCameraMode === 'snapshot';
+  const userCameraEnabled = userCameraMode === 'emotion' || userCameraMode === 'snapshot' || userCameraMode === 'video';
   const [detectedUserEmotion, setDetectedUserEmotion] = useState<(UserCameraEmotionResult & { nonce: number }) | null>(null);
   const [showBgPicker, setShowBgPicker] = useState(false);
   const [bgUrlInput, setBgUrlInput] = useState('');
@@ -753,7 +754,7 @@ const CallApp: React.FC = () => {
     clearDetectedUserEmotion();
     releaseUserCameraEmotionDetector();
   };
-  const startUserCamera = async (nextMode: Extract<UserCameraMode, 'emotion' | 'snapshot'>, facing = userCameraFacing) => {
+  const startUserCamera = async (nextMode: Extract<UserCameraMode, 'emotion' | 'snapshot' | 'video'>, facing = userCameraFacing) => {
     if (userCameraLoading) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       addToast('当前浏览器不支持摄像头，或页面不是安全连接', 'error');
@@ -2148,6 +2149,14 @@ ${sentencePlan}`;
         && userCameraMode === 'emotion'
         ? await captureUserCameraEmotionContext()
         : '';
+      let userVideoContext='';
+      if(includeUserCameraContext&&callMode==='video'&&userCameraMode==='video'){
+        const videoApi=selectedVideoApi(apiConfig),stream=userCameraStreamRef.current;
+        if(!videoApi)throw Error('请先在设置 → API 配置 → 视频理解中保存视频 API');
+        if(!stream?.active)throw Error('摄像头未准备好，完整视频尚未发送');
+        const {understandLiveVideo}=await import('../utils/liveVideoUnderstanding');
+        userVideoContext=await understandLiveVideo(stream,videoApi,textAbort.signal,selectedChar??undefined);
+      }
       const userCameraSnapshot = includeUserCameraContext
         && callMode === 'video'
         && userCameraMode === 'snapshot'
@@ -2170,6 +2179,7 @@ ${sentencePlan}`;
         allowHangup ? '你可以自行结束这通电话。先自然说完最后一句，再另起一行输出 [[CALL_HANGUP]]。仅在决定现在挂断时使用。' : '',
         callMode === 'video' && !highQualityPerformance ? buildAvatarPerformancePrompt(allowedModelActions) : '',
         userCameraEmotionContext,
+        userVideoContext,
         thinkingPrompt,
       ].filter(Boolean).join('\n\n');
       const systemPrompt = [baseSystemPrompt, userCameraSnapshot ? USER_CAMERA_SNAPSHOT_SYSTEM_NOTE : '']
@@ -4061,7 +4071,7 @@ ${sentencePlan}`;
                     ? <img src={fakeUserCameraUrl} alt="用户静态画面" className="h-full w-full object-cover" />
                     : <div className="flex h-full w-full items-center justify-center text-[8px] text-white/35">NO IMAGE</div>
                   : <video ref={userCameraVideoRef} muted playsInline autoPlay className="h-full w-full object-cover" style={{ transform: userCameraFacing === 'user' ? 'scaleX(-1)' : undefined }} />}
-                {(userCameraMode === 'emotion' || userCameraMode === 'snapshot') && <button
+                {(userCameraMode === 'emotion' || userCameraMode === 'snapshot' || userCameraMode === 'video') && <button
                   type="button" aria-label="切换前后摄像头" title="切换前后摄像头"
                   disabled={userCameraLoading}
                   onClick={() => void startUserCamera(userCameraMode, userCameraFacing === 'user' ? 'environment' : 'user')}
@@ -4360,7 +4370,7 @@ ${sentencePlan}`;
                   ? <VideoCamera size={21} weight="fill" className="text-white/90" />
                   : <VideoCameraSlash size={21} weight="fill" className={userCameraLoading ? 'animate-pulse text-white/70' : 'text-white/48'} />}
               </span>
-              <span className="text-[10px] text-white/70">{userCameraLoading ? '准备中' : userCameraMode === 'fake' ? '假机位' : userCameraMode === 'emotion' ? '情绪' : userCameraMode === 'snapshot' ? '快照' : '用户画面'}</span>
+              <span className="text-[10px] text-white/70">{userCameraLoading ? '准备中' : userCameraMode === 'fake' ? '假机位' : userCameraMode === 'emotion' ? '情绪' : userCameraMode === 'snapshot' ? '快照' : userCameraMode === 'video' ? '完整视频' : '用户画面'}</span>
             </button>
           )}
           {/* end call */}

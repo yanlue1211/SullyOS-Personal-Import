@@ -2011,6 +2011,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         try {
             const { prepareRealMedia } = await import('../features/experience/media');
             const message = await prepareRealMedia(file, false, {
+                apiConfig,charId:ownerId,charName:char.name,
                 signal: run.signal,
                 onProgress: (done, total) => {
                     if (!run.signal.aborted) setVideoProgress({ done, total });

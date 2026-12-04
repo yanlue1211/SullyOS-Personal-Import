@@ -47,3 +47,19 @@ export class CameraStickerGesture {
         this.rebase(); return true;
     }
 }
+
+export function transformAroundFingers(before: CameraPoint[], after: CameraPoint[], pivot: CameraPoint, size: number, angle: number, minSize: number, maxSize: number) {
+    const dx = before[1].x - before[0].x, dy = before[1].y - before[0].y;
+    const nextDx = after[1].x - after[0].x, nextDy = after[1].y - after[0].y;
+    const distance = Math.hypot(dx, dy), nextDistance = Math.hypot(nextDx, nextDy);
+    if (distance < 2 || nextDistance < 2) return null;
+    const nextSize = clamp(size * nextDistance / distance, minSize, maxSize);
+    const ratio = nextSize / size;
+    const turn = Math.atan2(nextDy, nextDx) - Math.atan2(dy, dx);
+    const px = pivot.x - (before[0].x + before[1].x) / 2, py = pivot.y - (before[0].y + before[1].y) / 2;
+    return {
+        x: (after[0].x + after[1].x) / 2 + ratio * (px * Math.cos(turn) - py * Math.sin(turn)),
+        y: (after[0].y + after[1].y) / 2 + ratio * (px * Math.sin(turn) + py * Math.cos(turn)),
+        size: nextSize, angle: stickerAngle(angle + turn * 180 / Math.PI),
+    };
+}

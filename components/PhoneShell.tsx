@@ -1,3 +1,4 @@
+import {CompanionSessionSlot} from './companion/CompanionSessionSlot';
 import RecalledSoundNotice from './os/RecalledSoundNotice';
 import FirstUseGuide from './FirstUseGuide';
 import DeploymentNotice from './os/DeploymentNotice';
@@ -68,6 +69,7 @@ const TapNestApp = lazyApp(() => import('../apps/TapNestApp'));
 const YueqiApp = lazyApp(() => import('../apps/YueqiApp'));
 const StarwishApp = lazyApp(() => import('../apps/StarwishApp'));
 const WorkroomApp = lazyApp(() => import('../apps/WorkroomApp'));
+const CompanionApp=lazyApp(()=>import('../apps/CompanionApp'));
 const CallApp = lazyApp(() => import('../apps/CallApp'));
 const VoiceDesignerApp = lazyApp(() => import('../apps/VoiceDesignerApp'));
 const GuidebookApp = lazyApp(() => import('../apps/GuidebookApp'));
@@ -1077,6 +1079,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Yueqi: return <YueqiApp />;
       case AppID.Starwish: return <StarwishApp />;
       case AppID.Workroom: return <WorkroomApp />;
+      case AppID.Companion:return null;
       case AppID.Call: return <CallApp />;
       case AppID.VoiceDesigner: return <VoiceDesignerApp />;
       case AppID.Guidebook: return <GuidebookApp />;
@@ -1170,6 +1173,7 @@ const PhoneShell: React.FC = () => {
                 </AppEnterStage>
               </Suspense>
             </AppErrorBoundary>
+            <CompanionSessionSlot foreground={activeApp===AppID.Companion} otherCallBars={suspendedCall?1:0} resume={()=>openApp(AppID.Companion)}>{retain=><AppErrorBoundary resetKey="companion" onCloseApp={closeApp}><Suspense fallback={<AppLoadingFallback onReturn={closeApp}/>}><CompanionApp foreground={activeApp===AppID.Companion} onRetentionChange={retain}/></Suspense></AppErrorBoundary>}</CompanionSessionSlot>
             {/* Stable Chat owner. Paired deskpet remains the same Char when
                 visiting Launcher, Moments or other internal apps. Do not
                 remount it on activeApp changes or the local socket drops. */}

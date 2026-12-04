@@ -1,0 +1,42 @@
+name: Personal Companion Video
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths: ['apps/CompanionApp.tsx','apps/companion.css','utils/companion/**','components/companion/**','utils/video*.ts','utils/liveVideo*.ts','features/experience/**','test/fixtures/companion-personal*','scripts/test-companion-personal.mjs','.github/workflows/personal-companion-video.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NODE_OPTIONS: '--max-old-space-size=6144'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/companion utils/videoUnderstanding.test.ts utils/videoHistorySafety.test.ts utils/realVideoView.test.tsx utils/liveVideoUnderstanding.test.ts utils/experience.test.ts utils/amsgInteractionGuard.test.ts utils/amsgCallPresence.test.ts utils/awayMessagePrompt.test.ts utils/speechToText.test.ts utils/stabilityHookOrder.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/starwish.test.ts utils/starwishNotes.test.ts utils/starwishUI.test.tsx utils/starwishChatToggle.test.tsx utils/starwishRuntime.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/applyAssistantPostProcessing.test.ts -t 'starwish chat postprocessing' --maxWorkers=2 --minWorkers=1
+      - run: node --test scripts/phone-shell-hook-order.test.mjs
+      - run: pnpm build
+      - name: Actual Companion UI, MP4 and startup in Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/companion-browser"
+          pnpm --dir "$RUNNER_TEMP/companion-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/companion-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/companion-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5183/test/fixtures/companion-personal.html > /dev/null && break; sleep 1; done
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/companion-browser/node_modules/playwright" node scripts/test-companion-personal.mjs
+          DIAG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/companion-browser/node_modules/playwright/index.mjs" node scripts/stability-browser-check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: companion-video-mobile
+          path: test-results

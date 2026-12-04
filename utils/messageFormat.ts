@@ -125,6 +125,7 @@ export function normalizeMessageContent(
     charName: string,
     userName: string,
 ): string {
+    if(msg.metadata?.source==='companion'&&msg.metadata?.companionKind==='video')return '[同行历史画面观测，非用户发言] '+msg.content;
     if (isUnreadRecall(msg)) return chatRecallNote(msg);
     const media=readRealMedia(msg.metadata?.realMedia);if(media)return (msg.content||mediaText(media))+(typeof msg.metadata?.visionDescription==='string'?'\n画面描述：'+msg.metadata.visionDescription:'');
     const place = msg.type === 'text' ? parseChatLocation(msg.content) : null;

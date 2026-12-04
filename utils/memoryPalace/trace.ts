@@ -21,6 +21,7 @@ export const DEFAULT_MEMORY_PALACE_FEATURE_FLAGS: MemoryPalaceFeatureFlags = Obj
 });
 
 export type RecallEntryPoint =
+    | 'companion'
     | 'chat_app'
     | 'home_3d'
     | 'workroom'
@@ -35,7 +36,7 @@ export type RecallEntryPoint =
 
 /** Direct conversation surfaces share recall and conversational guidance. */
 export const isChatConversationEntry = (entry?: RecallEntryPoint): boolean =>
-    entry === 'chat_app' || entry === 'home_3d' || entry === 'workroom' || entry === 'yueqi';
+    entry === 'companion' || entry === 'chat_app' || entry === 'home_3d' || entry === 'workroom' || entry === 'yueqi';
 
 export type RecallOutcome =
     | 'success'

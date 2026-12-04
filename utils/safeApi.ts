@@ -237,6 +237,7 @@ class SseAssembler {
 
 /** safeFetchJson 的可选流式钩子（只在响应确实是 SSE 流时触发） */
 export interface StreamHooks {
+    onResponseHeaders?:(info:{status:number;streaming:boolean})=>void;
     /**
      * 每收到一段正文增量时回调。fullText 是**本次尝试**累计的完整正文——
      * safeFetchJson 内部重试会重新开一条流，fullText 从空串重新累计，
@@ -471,6 +472,7 @@ export async function safeFetchJson(
         const attemptStartedAt = Date.now();
         try {
             const response = await fetchLlm(url, attemptOptions);
+            try{streamHooks?.onResponseHeaders?.({status:response.status,streaming:/text\/event-stream/i.test(response.headers.get('content-type')||'')});}catch{/* Diagnostics do not change the request or response. */}
             if (timeoutHandle) clearTimeout(timeoutHandle);
             lastStatus = response.status;
             const headersMs = Date.now() - attemptStartedAt;
