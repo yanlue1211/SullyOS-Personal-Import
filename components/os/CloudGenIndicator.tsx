@@ -56,6 +56,7 @@ const CloudGenIndicator: React.FC = () => {
     const [records, setRecords] = useState<CloudGenJobRecord[]>(listCloudGenJobs);
     const [, setVersion] = useState(0);
     const [leaving, setLeaving] = useState(false);
+    const collapseTimer = useRef<number | null>(null);
     const swipe = useRef<{ y: number; swiped: boolean } | null>(null);
 
     useEffect(() => {
@@ -65,7 +66,7 @@ const CloudGenIndicator: React.FC = () => {
         const offHint = subscribeCloudGenSheet(() => setVersion((v) => v + 1));
         refresh();
         void sweepStaleCloudGenJobs().catch(() => {});
-        return () => { offJobs(); offHint(); };
+        return () => { offJobs(); offHint(); if (collapseTimer.current !== null) window.clearTimeout(collapseTimer.current); };
     }, []);
 
     const picked = pickCloudGenPill(records, isCloudGenHintOff);
@@ -76,7 +77,8 @@ const CloudGenIndicator: React.FC = () => {
     const collapse = () => {
         if (!pill || leaving) return;
         setLeaving(true);
-        window.setTimeout(() => {
+        collapseTimer.current = window.setTimeout(() => {
+            collapseTimer.current = null;
             if (pill.kind === 'running') pill.jobIds.forEach((id) => collapsedJobIds.add(id));
             else dismissCloudGenJob(pill.record.jobId);
             setLeaving(false);

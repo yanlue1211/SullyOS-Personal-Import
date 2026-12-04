@@ -1,3 +1,4 @@
+import { aggregateRuntimeError, buildRuntimeErrorLog } from '../utils/runtimeErrors';
 import {isSavedFontId, savedFontDataUrl, savedFontObjectUrl} from '../utils/fontLibrary';
 import { exportChatTranslationStyles, importChatTranslationStyles, exportSubtitleSettings, importSubtitleSettings } from '../utils/chatTranslationStyle';
 import { identifyNetworkRequestSource, redactRelayTokensInText, captureCallerHint, extractCallerHint, sanitizeUrlForLog } from '../utils/networkRequestSource';
@@ -1551,14 +1552,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   advice: textErrorAdvice(msg, stacks),
                   silent: /^Failed to fetch weather:|^\[hot_news\] 所有新闻源均未返回内容/.test(msg) || undefined,
               });
-              const dedupeCore = errLog.message.replace(/^App Crash:\s*/i, '').trim().slice(0, 60);
-              setSystemLogs(prev => {
-                  const top = prev[0];
-                  if (top && Date.now() - top.timestamp < 300 && dedupeCore.length >= 8 && top.message.includes(dedupeCore)) {
-                      return [errLog, ...prev.slice(1, 50)];
-                  }
-                  return [errLog, ...prev.slice(0, 49)];
-              });
+              setSystemLogs(prev => aggregateRuntimeError(prev, errLog));
           } catch {
               originalConsoleError(...args);
           } finally {
@@ -1574,35 +1568,15 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               if ((target as HTMLElement).tagName !== 'SCRIPT') return;
               const scriptSrc = (target as HTMLScriptElement).src || '';
               if (!scriptSrc || isAnalyticsRequestUrl(scriptSrc)) return;
-              const ambient = getApiCallAmbientContext();
-              const safeScriptUrl = sanitizeUrlForLog(scriptSrc).split('?')[0];
-              const scriptLog = buildConsoleErrorSystemLog({
-                  message: `[ScriptLoad] 脚本资源加载失败: ${safeScriptUrl}`,
-                  ambientMeta: ambient,
-              });
-              setSystemLogs(prev => [scriptLog, ...prev.slice(0, 49)]);
+              const scriptLog = buildRuntimeErrorLog(event, 'script-load', getApiCallAmbientContext());
+              setSystemLogs(prev => aggregateRuntimeError(prev, scriptLog));
               return;
           }
           const errEvent = event as ErrorEvent;
           const rawMsg = formatUnknownError(errEvent.error ?? errEvent.message, '');
           if (!rawMsg || /ResizeObserver loop/i.test(rawMsg)) return;
-          const safeRawMsg = redactRelayTokensInText(rawMsg);
-          const safeFilename = errEvent.filename ? sanitizeUrlForLog(errEvent.filename) : '';
-          const stacks = typeof (errEvent.error as Error | undefined)?.stack === 'string'
-              ? (errEvent.error as Error).stack
-              : (safeFilename ? `${safeFilename}:${errEvent.lineno || 0}:${errEvent.colno || 0}` : undefined);
-          const ambient = getApiCallAmbientContext();
-          const winErrLog = buildConsoleErrorSystemLog({
-              message: `[UncaughtError] ${safeRawMsg}`,
-              stacks,
-              caller: extractCallerHint(stacks, { skipTopFrames: 0 }),
-              ambientMeta: ambient,
-          });
-          setSystemLogs(prev => {
-              const needle = safeRawMsg.slice(0, 60);
-              if (prev[0] && Date.now() - prev[0].timestamp < 600 && needle && prev[0].message.includes(needle)) return prev;
-              return [winErrLog, ...prev.slice(0, 49)];
-          });
+          const winErrLog = buildRuntimeErrorLog(event, 'error', getApiCallAmbientContext());
+          setSystemLogs(prev => aggregateRuntimeError(prev, winErrLog));
       };
 
       const onUnhandledRejection = (event: PromiseRejectionEvent) => {
@@ -1612,20 +1586,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (reasonName === 'AbortError' || isHomeAssetDisposal(reason, undefined, '') || isPetControlCancellation(reason, undefined, '')) return;
           const rawMsg = formatUnknownError(reason, '');
           if (!rawMsg || /^aborted$/i.test(rawMsg)) return;
-          const safeRawMsg = redactRelayTokensInText(rawMsg);
-          const stacks = typeof (reason as Error | undefined)?.stack === 'string' ? (reason as Error).stack : undefined;
-          const ambient = getApiCallAmbientContext();
-          const rejLog = buildConsoleErrorSystemLog({
-              message: `[UnhandledRejection] ${safeRawMsg}`,
-              stacks,
-              caller: extractCallerHint(stacks, { skipTopFrames: 0 }),
-              ambientMeta: ambient,
-          });
-          setSystemLogs(prev => {
-              const needle = safeRawMsg.slice(0, 60);
-              if (prev[0] && Date.now() - prev[0].timestamp < 600 && needle && prev[0].message.includes(needle)) return prev;
-              return [rejLog, ...prev.slice(0, 49)];
-          });
+          const rejLog = buildRuntimeErrorLog(event, 'rejection', getApiCallAmbientContext());
+          setSystemLogs(prev => aggregateRuntimeError(prev, rejLog));
       };
 
       console.error = patchedConsoleError;

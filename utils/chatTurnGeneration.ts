@@ -1,3 +1,4 @@
+import { extractInnerVoice } from '../features/personal/innerVoice/protocol';
 import { appendRevisionInstruction } from './chatRevisionRequest';
 import { buildChatRerollPrompt, describeRevisionBubble } from './chatRerollPrompt';
 import type { APIConfig, Message } from '../types';
@@ -26,7 +27,7 @@ function renderDraft(raw: string, settings: Settings, users: Message[]): DraftBu
         bubbles.push(replyTo ? { ...bubble, replyTo } : bubble);
         replyTo = undefined;
     };
-    const clean = normalizeAssistantActionFormatting(splitInlineThinking(raw).content);
+    const clean = normalizeAssistantActionFormatting(extractInnerVoice(splitInlineThinking(raw).content).text);
     const segments = clean.split(/(\[html\][\s\S]*?\[\/html\]|<翻译>\s*<原文>[\s\S]*?<\/原文>\s*<译文>[\s\S]*?<\/译文>\s*<\/翻译>|\[\[QUOTE:\s*[^\]]+\]\])/gi);
     for (const segment of segments) {
         if (!segment.trim()) continue;
@@ -123,14 +124,16 @@ ${prompt}
             if (edit === undefined || edit === describeRevisionBubble(row)) return [row];
             const parts = renderDraft(edit, settings, []);
             if (edit.trim() && !parts.length) throw new Error('修复后的气泡没有可显示内容。');
+            if (parts.length && row.metadata?.innerVoice) parts[parts.length - 1].metadata = { ...parts[parts.length - 1].metadata, innerVoice: row.metadata.innerVoice };
             if (parts.length) parts[0] = { ...parts[0], replyTo: row.replyTo, metadata: {
                 ...parts[0].metadata, ...(row.metadata?.thinkingChain ? { thinkingChain: row.metadata.thinkingChain } : {}),
             } };
             return parts;
         });
     } else {
+        const heart = extractInnerVoice(content);
         const plan = getSARModuleRuntimePlan(char, settings.userProfile);
-        const reply = parseSARModuleReply(content, plan);
+        const reply = parseSARModuleReply(heart.text, plan);
         bubbles = renderDraft(reply.canonical, settings, history);
         if (reply.assistantSurface && plan.character) {
             const surfaces = renderDraft(reply.assistantSurface, settings, history).filter(bubble => bubble.type === 'text');
@@ -139,6 +142,11 @@ ${prompt}
             spoken.forEach((bubble, i) => {
                 bubble.metadata = { ...bubble.metadata, sarModuleSurface: createSARModuleSurfaceMeta(plan.character!, surfaces[i].content) };
             });
+        }
+        // Same personal protocol as ordinary replies. Never treat model reasoning as character inner voice.
+        const replacesTail = !targetIds || targetIds.includes(originals[originals.length - 1].id);
+        if (char.innerVoiceEnabled !== false && heart.innerVoice && bubbles.length && replacesTail) {
+            bubbles[bubbles.length - 1].metadata = { ...bubbles[bubbles.length - 1].metadata, innerVoice: heart.innerVoice };
         }
         const thinking = readAssistantThinking(response.choices?.[0]?.message);
         if ((settings.thinkingChain?.enabled ?? !!char.showThinkingChain) && thinking && bubbles.length) bubbles[0].metadata = { ...bubbles[0].metadata, thinkingChain: thinking };

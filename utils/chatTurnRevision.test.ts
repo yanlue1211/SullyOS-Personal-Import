@@ -192,3 +192,41 @@ describe('校准重写遵守心象开关', () => {
         expect((await loadRevisionTurn(char.id))[0].metadata?.thinkingChain).toBeUndefined();
     });
 });
+
+describe('个人心声在重回中的完整链路', () => {
+    const voice = {state:'把杯子放回桌面', thoughts:'还想多聊一句', undercurrent:'先不说出口'};
+    it('整轮预览与采用保存新心声，标签不泄漏正文，旧心声不复用', async () => {
+        await save('assistant', '旧稿', {innerVoice:{state:'旧',thoughts:'旧',undercurrent:''}});
+        model(`新版正文<心声>${JSON.stringify(voice)}</心声>`);
+        const preview = await run('reroll');
+        expect(preview.bubbles.at(-1)?.metadata?.innerVoice).toEqual(voice);
+        expect(preview.bubbles.map(row=>row.content).join('')).not.toMatch(/心声|thoughts|还想/);
+        expect((await loadRevisionTurn(char.id)).at(-1)?.metadata?.innerVoice?.state).toBe('旧');
+        await acceptRevision(preview);
+        expect((await loadRevisionTurn(char.id)).at(-1)?.metadata?.innerVoice).toEqual(voice);
+    });
+    it('格式修复拆分气泡后保留原心声，不拿模型思维链代替心声', async () => {
+        await save('assistant','旧格式',{innerVoice:voice});
+        model(JSON.stringify({edits:[{index:0,replacement:'第一句\n第二句'}]}));
+        const preview=await run('format');
+        expect(preview.bubbles.at(-1)?.metadata?.innerVoice).toEqual(voice);
+        await acceptRevision(preview);
+        expect((await loadRevisionTurn(char.id)).at(-1)?.metadata?.innerVoice).toEqual(voice);
+    });
+    it('只选前面气泡重写不会覆盖或重复后面保留的心声', async () => {
+        const first=await save('assistant','前句'); await save('assistant','尾句',{innerVoice:voice});
+        model(`新版前句<心声>${JSON.stringify({...voice,thoughts:'不应覆盖尾句'})}</心声>`);
+        const preview=await previewTurnRevision(settings,'reroll','',new AbortController().signal,[first]);
+        expect(preview.bubbles[0].metadata?.innerVoice).toBeUndefined();
+        expect(preview.bubbles[1].metadata?.innerVoice).toEqual(voice);
+        await acceptRevision(preview);
+        expect((await loadRevisionTurn(char.id)).at(-1)?.metadata?.innerVoice).toEqual(voice);
+    });
+    it('预览后关闭心声时采用尊重最新开关，关闭时不保存返回的心声', async () => {
+        await save('assistant','旧稿'); model(`新版正文<心声>${JSON.stringify(voice)}</心声>`);
+        const preview=await run('reroll'); await DB.saveCharacter({...char,innerVoiceEnabled:false}); await acceptRevision(preview);
+        expect((await loadRevisionTurn(char.id)).at(-1)?.metadata?.innerVoice).toBeUndefined();
+        const disabled=await previewTurnRevision({...settings,char:{...char,innerVoiceEnabled:false}},'reroll','',new AbortController().signal);
+        expect(disabled.bubbles.at(-1)?.metadata?.innerVoice).toBeUndefined();
+    });
+});

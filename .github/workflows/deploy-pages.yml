@@ -68,6 +68,18 @@ jobs:
       - name: Verify PhoneShell startup Hook order
         run: node --test scripts/phone-shell-hook-order.test.mjs
 
+      - name: Verify runtime stability and revision regression
+        run: pnpm vitest run utils/runtimeErrors.test.ts utils/statusBarStability.test.tsx utils/turnRevisionSurface.test.tsx utils/stabilityHookOrder.test.ts utils/chatTurnRevision.test.ts utils/cloudGen --maxWorkers=2 --minWorkers=1
+
+      - name: Verify runtime diagnostics and real startup in Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/stability-browser"
+          pnpm --dir "$RUNNER_TEMP/stability-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/stability-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/stability-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5183/test/fixtures/personal-diagnostics.html > /dev/null && break; sleep 1; done
+          DIAG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/stability-browser/node_modules/playwright/index.mjs" node scripts/stability-browser-check.mjs
+
       - name: Build
         run: pnpm run build
 

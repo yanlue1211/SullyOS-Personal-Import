@@ -1,11 +1,12 @@
+import { useSystemLogCopy } from '../../hooks/useSystemLogCopy';
 import { selfCheck } from '../../utils/errorSelfCheck';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useOS } from '../../context/OSContext';
 import Modal from './Modal';
 import { resolveStatusBarMode } from '../../utils/iosStandalone';
 import { NETWORK_SELF_CHECK_STEPS, shouldShowNetworkSelfCheck } from '../../utils/networkFailureDiagnosis';
-import { readCompactBuildString, serializeSystemLogsExport } from '../../utils/networkRequestSource';
+import { readCompactBuildString } from '../../utils/networkRequestSource';
 
 // TypeScript definition for Web Battery API
 interface BatteryManager extends EventTarget {
@@ -25,43 +26,13 @@ const StatusBar: React.FC = () => {
   const [isCharging, setIsCharging] = useState<boolean>(false);
   const [showLogModal, setShowLogModal] = useState(false);
   const [lastViewedId, setLastViewedId] = useState<string>();
-  const [copyState, setCopyState] = useState<'idle' | 'pending' | 'copied' | 'manual'>('idle');
-  // silent 日志仅静默收入日志池供点开查看与复制，不主动闪顶部红条打扰当前操作
-  const latestAlertableId = systemLogs.find(log => !log.silent)?.id;
-  const exportJsonText = (showLogModal || copyState !== 'idle') && systemLogs.length
-    ? serializeSystemLogsExport(systemLogs)
-    : '[]';
-  const copyAttempt = useRef(0);
+  const alertable = systemLogs.find(log => !log.silent);
+  const latestAlertableId = alertable ? `${alertable.id}:${alertable.alertRevision || 0}` : undefined;
+  const { state: copyState, text: exportJsonText, copy: copyAll, manual: manualCopy } = useSystemLogCopy(showLogModal, systemLogs);
   useEffect(() => {
     if (showLogModal) setLastViewedId(latestAlertableId);
-    setCopyState('idle');
-    return () => { copyAttempt.current++; };
   }, [showLogModal, latestAlertableId]);
 
-  const copyAll = async () => {
-    const attempt = ++copyAttempt.current;
-    const text = systemLogs.length ? serializeSystemLogsExport(systemLogs) : '[]';
-    setCopyState('pending');
-    try {
-      await navigator.clipboard.writeText(text);
-      if (attempt === copyAttempt.current) setCopyState('copied');
-    } catch {
-      if (attempt !== copyAttempt.current) return;
-      const field = document.createElement('textarea');
-      field.value = text;
-      field.style.cssText = 'position:fixed;left:0;top:0;opacity:0';
-      document.body.appendChild(field);
-      try {
-        field.select();
-        setCopyState(document.execCommand('copy') ? 'copied' : 'manual');
-      } catch {
-        setCopyState('manual');
-      } finally {
-        field.remove();
-      }
-    }
-  };
-  
   // Format numbers to have leading zeros
   const format = (n: number) => n.toString().padStart(2, '0');
 
@@ -70,33 +41,29 @@ const StatusBar: React.FC = () => {
   const acnh = theme.skin === 'animalcrossing'; // 动森彩蛋：电量条用叶绿色
 
   useEffect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | undefined;
     const initBattery = async () => {
       const nav = navigator as NavigatorWithBattery;
-      if (nav.getBattery) {
-        try {
-          const battery = await nav.getBattery();
-          
-          const updateBattery = () => {
-            setBatteryLevel(Math.round(battery.level * 100));
-            setIsCharging(battery.charging);
-          };
-
-          updateBattery();
-          
-          battery.addEventListener('levelchange', updateBattery);
-          battery.addEventListener('chargingchange', updateBattery);
-
-          return () => {
-            battery.removeEventListener('levelchange', updateBattery);
-            battery.removeEventListener('chargingchange', updateBattery);
-          };
-        } catch (e) {
-          console.error("Battery API failed", e);
-        }
-      }
+      if (!nav.getBattery) return;
+      try {
+        const battery = await nav.getBattery();
+        if (disposed) return;
+        const updateBattery = () => {
+          setBatteryLevel(Math.round(battery.level * 100));
+          setIsCharging(battery.charging);
+        };
+        updateBattery();
+        battery.addEventListener('levelchange', updateBattery);
+        battery.addEventListener('chargingchange', updateBattery);
+        cleanup = () => {
+          battery.removeEventListener('levelchange', updateBattery);
+          battery.removeEventListener('chargingchange', updateBattery);
+        };
+      } catch (error) { if (!disposed) console.error('Battery API failed', error); }
     };
-
-    initBattery();
+    void initBattery();
+    return () => { disposed = true; cleanup?.(); };
   }, []);
 
   const hasError = !!latestAlertableId && latestAlertableId !== lastViewedId && !showLogModal;
@@ -183,9 +150,10 @@ const StatusBar: React.FC = () => {
                   {copyState === 'copied' && '已复制全部日志，可以粘贴了。'}
                   {copyState === 'manual' && '自动复制失败，请选中下方文本手动复制。'}
                 </div>
-                {copyState === 'manual' && <textarea aria-label="手动复制全部日志" readOnly value={exportJsonText} onFocus={event => event.target.select()} className="w-full rounded-lg border p-2 text-xs" />}
-                <div className="flex gap-2">
-                  <button onClick={copyAll} disabled={!systemLogs.length || copyState === 'pending'} className="flex-1 py-3 bg-slate-100 font-bold rounded-xl text-slate-600">{copyState === 'pending' ? '复制中…' : copyState === 'copied' ? '✓ 已复制' : '复制全部'}</button>
+                {copyState === 'manual' && <textarea aria-label="手动复制全部日志" readOnly value={exportJsonText} onFocus={event => event.target.select()} className="h-32 w-full rounded-lg border p-2 text-xs text-slate-800 select-text" />}
+                <div className="grid grid-cols-2 gap-2">
+                  <button onClick={event => void copyAll(event.currentTarget.closest<HTMLElement>('[role=dialog]'))} disabled={!systemLogs.length || copyState === 'pending'} className="flex-1 py-3 bg-slate-100 font-bold rounded-xl text-slate-600">{copyState === 'pending' ? '复制中…' : copyState === 'copied' ? '✓ 已复制' : '复制全部'}</button>
+                  <button onClick={manualCopy} className="flex-1 py-3 bg-slate-100 font-bold rounded-xl text-slate-600">手动复制</button>
                   <button onClick={clearLogs} disabled={!systemLogs.length} className="flex-1 py-3 bg-slate-100 font-bold rounded-xl text-slate-600">清空日志</button>
                   <button onClick={() => setShowLogModal(false)} className="flex-1 py-3 bg-slate-800 text-white font-bold rounded-xl">关闭</button>
                 </div>
@@ -198,8 +166,8 @@ const StatusBar: React.FC = () => {
                   const result = selfCheck(log);
                   const key = result.title + '\0' + result.action;
                   const existing = acc.get(key);
-                  if (existing) existing.count += 1;
-                  else acc.set(key, { ...result, count: 1 });
+                  if (existing) existing.count += log.occurrences || 1;
+                  else acc.set(key, { ...result, count: log.occurrences || 1 });
                   return acc;
               }, new Map<string, { title: string; action: string; count: number }>()).values()].map(result => <div key={result.title + result.action}>
                   <strong className="text-sm">{result.title}{result.count > 1 ? `（×${result.count}）` : ''}</strong>
@@ -238,6 +206,7 @@ const StatusBar: React.FC = () => {
                               </span>
                           </div>
                           <div className="text-white font-bold mb-1 break-words">{log.message}</div>
+                          {!!log.occurrences && <div className="text-slate-300">累计 {log.occurrences} 次 · 首次 {new Date(log.firstOccurredAt ?? log.timestamp).toLocaleString()} · 最近 {new Date(log.lastOccurredAt ?? log.timestamp).toLocaleString()}</div>}
                           {log.detail && (
                               <pre className="text-slate-400 whitespace-pre-wrap break-all bg-black/30 p-2 rounded">{log.detail}</pre>
                           )}
