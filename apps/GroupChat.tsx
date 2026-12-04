@@ -1,3 +1,4 @@
+import {VideoCamera} from '@phosphor-icons/react';
 import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import GroupTopicDate from '../components/chat/GroupTopicDate';
@@ -2087,7 +2088,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 acnh={acnh}
                 actionsContent={
                     <div role="group" aria-label="群聊功能面板" className="p-6 grid grid-cols-4 gap-8">
-                        <button disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><span aria-hidden="true">▷</span></div><span className="text-xs font-bold">视频</span></button>
+                        <button disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><VideoCamera className="w-6 h-6" weight="bold"/></div><span className="text-xs font-bold">视频</span></button>
                         <button onClick={() => fileInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-400 border-pink-100">
                                 <ImageIcon className="w-6 h-6" weight="bold" />

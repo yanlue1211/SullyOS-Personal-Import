@@ -2736,7 +2736,6 @@ const Settings: React.FC = () => {
             }
         >
             <SettingsTabGroup label="API 配置" tabs={[
-                { id: 'video', label: '视频理解', content: <CompanionVideoSettings api={apiConfig} saveVideoApi={config => updateApiConfig({...videoProfilePatch(apiConfig,config),companionVideoProvider:config.provider??'custom'})}/> },
                 { id: 'primary', label: '对话', content: <>
             {/* Presets List */}
             {apiPresets.length > 0 && (
@@ -2865,6 +2864,7 @@ const Settings: React.FC = () => {
                 )}
             </div>
                 </> },
+                { id: 'video', label: '视频理解', content: <CompanionVideoSettings api={apiConfig} saveVideoApi={config => updateApiConfig({...videoProfilePatch(apiConfig,config),companionVideoProvider:config.provider??'custom'})}/> },
                 { id: 'secondary', label: apiConfig.visionApi?.enabled ? '识图 · 已接入' : '识图 · 未接入', content: <>
             <div className="space-y-4">
                 <div className="rounded-2xl border border-violet-100 bg-violet-50/60 p-3.5">

@@ -15294,6 +15294,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
     label: "\u7EBF\u4E0B\u5728\u573A",
     subs: [
       { id: "offline.date", label: "\u89C1\u9762" },
+      { id: "offline.outing", label: "\u540C\u884C" },
       { id: "offline.call", label: "\u901A\u8BDD" },
       { id: "offline.home3d", label: "3D \u5C0F\u5C4B" },
       { id: "offline.companion", label: "\u684C\u9762\u966A\u4F34" },
@@ -22177,7 +22178,7 @@ var feishuGetDiaryByDate = async (appId, appSecret, baseId, tableId, characterNa
 };
 
 // utils/appVersion.ts
-var APP_VERSION = "v3.16-personal.1 (Starwish)";
+var APP_VERSION = "v3.16-personal.2 (Companion Video)";
 var APP_VERSION_TAG = APP_VERSION.split(" ")[0];
 
 // utils/errorSelfCheck.ts

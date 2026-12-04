@@ -11,7 +11,7 @@ export interface AwayPresenceMessage {
   metadata?: Record<string, unknown> | null;
 }
 
-const IN_PERSON_SOURCES = new Set(['date', 'call', 'call-end-popup']);
+const IN_PERSON_SOURCES = new Set(['companion','date', 'call', 'call-end-popup']);
 
 /** 真实见面、通话、挂断记录；不把普通系统通知或后台主动消息误当在线互动。 */
 export const isAwayInPersonActivity = (message: AwayPresenceMessage): boolean => {

@@ -24,7 +24,7 @@ export const buildNativeLocalAwayHint = (
   const isRecentScene = sceneIsLatest && now >= lastScene!.timestamp
     && now - lastScene!.timestamp < DATE_AFTERGLOW_MS;
   const justMetOffline = isRecentScene && lastScene?.metadata?.source === 'date';
-  const justCalled = isRecentScene && (lastScene?.metadata?.source === 'call'
+  const justCalled = isRecentScene && (lastScene?.metadata?.source === 'companion' || lastScene?.metadata?.source === 'call'
     || lastScene?.metadata?.source === 'call-end-popup');
   const anchorDescription = sceneIsLatest
     ? (lastScene?.metadata?.source === 'date' ? '与你最近一次线下相处'

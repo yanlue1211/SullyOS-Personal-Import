@@ -12,3 +12,13 @@ it('holds only the selected character and releases once after the last owner lea
     expect(changed).toHaveBeenCalledTimes(2);
   } finally { first(); second(); unsubscribe(); }
 });
+
+it('keeps real phone and Companion ownership independent and records exit without a persisted live lock',async()=>{
+ const guard=await import('../amsgInteractionGuard');
+ const id='companion-real-phone';localStorage.clear();
+ guard.setAmsgActiveCall(id,true);const first=holdCompanionPresence(id);
+ first();guard.noteAmsgCompanionSceneEnded(id,2000);expect(guard.isAmsgActiveCall(id)).toBe(true);
+ const second=holdCompanionPresence(id);guard.setAmsgActiveCall(id,false,3000);expect(guard.isAmsgActiveCall(id)).toBe(true);
+ second();guard.noteAmsgCompanionSceneEnded(id,4000);expect(guard.isAmsgActiveCall(id)).toBe(false);expect(guard.getAmsgLastSceneEndedAt(id)).toBe(4000);
+ localStorage.clear();
+});
