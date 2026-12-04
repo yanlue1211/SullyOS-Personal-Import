@@ -38,5 +38,5 @@ it('background and foreground share the exact reducer, with one signed note on d
 it('blocks new cloud mutations on old Worker before issuing a write',async()=>{
  const {vi}=await import('vitest'),{ActiveMsgStore}=await import('./activeMsgStore'),{ActiveMsgClient}=await import('./activeMsgClient'),{ensureWishActionSupported}=await import('../features/starwish/cloudTransport');
  const config=vi.spyOn(ActiveMsgStore,'getGlobalConfig').mockResolvedValue({workerUrl:'https://old.invalid',userId:'u',workerBundleVersion:'2026-12-03.7'} as any),write=vi.spyOn(ActiveMsgClient,'starwishAuthority');
- try{await expect(ensureWishActionSupported({...emptyState('x'),cloudLinked:true},{action:'annotate',bottleId:'b',starId:'s',text:'note'})).rejects.toThrow('更新Worker');expect(write).not.toHaveBeenCalled();}finally{config.mockRestore();write.mockRestore();}
+ try{await expect(ensureWishActionSupported({...emptyState('x'),cloudLinked:true},{action:'annotate',bottleId:'b',starId:'s',text:'note'})).rejects.toThrow('更新Worker');expect(write).not.toHaveBeenCalled();await expect(ensureWishActionSupported({...emptyState('x'),cloudLinked:true},{action:'beautify',bottleId:'b',palette:'matcha'})).resolves.toBeUndefined();}finally{config.mockRestore();write.mockRestore();}
 });
