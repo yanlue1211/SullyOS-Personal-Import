@@ -69,6 +69,7 @@ describe('October release: Settings backup categories', () => {
             {id:'friend_feed_eval_v1_char',data:JSON.stringify({requests:[{id:'request',done:true}]})},
             {id:'home_visits_v1',data:JSON.stringify({version:1,visits:[{id:'visit',purpose:'来过万圣节'}]})},
             {id:'home_secrets_v1_char',data:JSON.stringify({requests:[],secrets:[{id:'secret',text:'一起做南瓜灯'}]})},
+            {id:'starwish:user-kept:v1:char',data:JSON.stringify([JSON.stringify(['bottle','star'])])},
         ];
         for (const row of records) await DB.saveAsset(row.id,row.data);
         await DB.saveAsset('wallpaper','blobref:excluded-image');
