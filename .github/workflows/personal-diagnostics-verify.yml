@@ -8,6 +8,7 @@ on:
       - 'utils/diagnosticPersonal.test.ts'
       - 'utils/runtimeErrors*'
       - 'utils/statusBarStability*'
+      - 'utils/turnRevisionSurface*'
       - 'utils/stabilityHookOrder*'
       - 'hooks/useSystemLogCopy.ts'
       - 'components/chat/TurnRevision*'
@@ -38,7 +39,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/runtimeErrors.test.ts utils/statusBarStability.test.tsx utils/stabilityHookOrder.test.ts utils/cloudGen utils/chatTurnRevision.test.ts utils/chatRevisionRequest.test.ts utils/personalInnerVoice.test.ts utils/personalInnerVoiceUI.test.ts utils/diagnosticPersonal.test.ts utils/errorSelfCheck.test.ts utils/networkFailureDiagnosis.test.ts utils/networkFailureDiagnosis.upstreamNovember.test.ts utils/networkRequestSource.test.ts utils/networkRequestSource.upstreamNovember.test.ts worker/amsg/src/index.test.ts utils/voiceReference.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/turnRevisionSurface.test.tsx utils/runtimeErrors.test.ts utils/statusBarStability.test.tsx utils/stabilityHookOrder.test.ts utils/cloudGen utils/chatTurnRevision.test.ts utils/chatRevisionRequest.test.ts utils/personalInnerVoice.test.ts utils/personalInnerVoiceUI.test.ts utils/diagnosticPersonal.test.ts utils/errorSelfCheck.test.ts utils/networkFailureDiagnosis.test.ts utils/networkFailureDiagnosis.upstreamNovember.test.ts utils/networkRequestSource.test.ts utils/networkRequestSource.upstreamNovember.test.ts worker/amsg/src/index.test.ts utils/voiceReference.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - run: git diff --exit-code -- worker/amsg/worker.bundle.js
       - run: node scripts/amsg2-e2e-harness.mjs

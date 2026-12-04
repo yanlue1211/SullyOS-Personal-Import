@@ -5,7 +5,7 @@ import {mkdirSync} from 'node:fs';
 const {chromium} = await import(pathToFileURL(process.env.DIAG_PLAYWRIGHT_MODULE).href);
 const server=createServer((req,res)=>{if(req.url.startsWith('/visible'))res.setHeader('Access-Control-Allow-Origin','*');res.setHeader('Content-Type','application/javascript');res.end(`setTimeout(()=>{throw new Error('intentional-browser-diagnostic')},50)`);});
 await new Promise(resolve=>server.listen(5184,'127.0.0.1',resolve));
-const browser=await chromium.launch({args:['--no-sandbox']});
+const browser=await chromium.launch({executablePath:process.env.DIAG_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
 mkdirSync('test-results/stability',{recursive:true});
 try{
  for(const width of [320,390]){

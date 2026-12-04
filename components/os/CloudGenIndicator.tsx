@@ -56,7 +56,7 @@ const CloudGenIndicator: React.FC = () => {
     const [records, setRecords] = useState<CloudGenJobRecord[]>(listCloudGenJobs);
     const [, setVersion] = useState(0);
     const [leaving, setLeaving] = useState(false);
-    const collapseTimer = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+    const collapseTimer = useRef<number | null>(null);
     const swipe = useRef<{ y: number; swiped: boolean } | null>(null);
 
     useEffect(() => {
