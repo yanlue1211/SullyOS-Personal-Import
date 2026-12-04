@@ -190,3 +190,15 @@ describe('starwish character-facing opened paper history',()=>{
    expect(rows[3].content).toContain('原文');
   });
  });
+
+
+it('starwish open with life status saves normal lead-in before card and returns status only for standard postprocessing',async()=>{
+ const id='wish-status-ordered';await DB.saveCharacter({id,name:'C'} as any);await perform(id,'user',{action:'settings',enabled:true});const b=await perform(id,'user',{action:'create',name:'顺序瓶',kind:'shared',shape:'star',palette:'grape',capacity:10});await perform(id,'user',{action:'write',bottleId:b.bottleId!,texts:['真实原文','第二颗']});
+ const tag='<生活状态>{"text":"拆星星中"}</生活状态>';const action='<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';
+ const raw='我来抽啦\n先拆一颗\n'+action+'\n'+tag;
+ const continuation=vi.fn(async(data:string,leadIn:string)=>{expect(leadIn).toBe('我来抽啦\n先拆一颗');expect(data).toContain('leadIn');const rows=(await DB.getRecentMessagesByCharId(id,50)).slice(-3);expect(rows.map(m=>m.type)).toEqual(['text','text','starwish_card']);expect(rows.slice(0,2).map(m=>m.content)).toEqual(['我来抽啦','先拆一颗']);return '看完啦';});
+ const result=await resolveWishTurn(raw,id,'ordered-status',continuation);expect(continuation).toHaveBeenCalledTimes(1);expect(result.text).toBe(tag+'\n看完啦');expect((await readState(id)).bottles[0].stars.filter(s=>s.openedAt)).toHaveLength(1);
+ const rows=await DB.getRecentMessagesByCharId(id,50);expect(rows.filter(m=>m.metadata?.starwishLeadIn==='char:ordered-status')).toHaveLength(2);expect(rows.some(m=>m.content.includes('生活状态'))).toBe(false);
+ await consumeWishActions(raw,id,'ordered-status');expect((await DB.getRecentMessagesByCharId(id,50)).filter(m=>m.metadata?.starwishLeadIn==='char:ordered-status')).toHaveLength(2);
+ const fail=await consumeWishActions('不要显示\n'+tag+'<星愿瓶>'+JSON.stringify({action:'open',bottleId:'missing',count:1})+'</星愿瓶>',id,'invalid-status');expect(fail.privateAction).toBe(true);expect(fail.text).toBe('');
+});
