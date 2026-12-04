@@ -31,12 +31,7 @@ import type { CharacterProfile, UserProfile, GroupProfile, Emoji, EmojiCategory,
 import { ChatPrompts, detectChatModeTransition } from './chatPrompts';
 import { ContextBuilder } from './context';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
-import { renderLocalContextGuidance } from './memoryPalace/recallRouter';
-import { renderInteractionAdaptationGuidance } from './memoryPalace/interactionAdaptation';
-import { renderDeepEngagementGuidance } from './memoryPalace/deepEngagement';
-import { renderConversationEngagementGuidance } from './memoryPalace/conversationEngagement';
-import type { ConversationEngagementAnalysis } from './memoryPalace/conversationEngagement';
-import type { DeepEngagementAnalysis } from './memoryPalace/deepEngagement';
+import { palaceRecallInputKey, renderSmartContextGuidance } from './memoryPalace/smartContext';
 import { usesHumanStyle, usesInnerVoice, INNER_VOICE_FORMAT_REMINDER } from './chatPromptPreferences';
 import { buildChatOutputStylePrompt } from './chatOutputStylePrompt';
 import { buildMcdMiniAppContextBlock } from './mcdToolBridge';
@@ -559,17 +554,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     // 不指定具体记忆答案、不改变角色人格，也不进入其他 App 的专属写作提示。
     if (isChatConversationEntry(input.recallEntryPoint)) {
         if (humanStyle) {
-        volatileTail += renderLocalContextGuidance(recallTrace.contextAnalyzer);
-        volatileTail += renderInteractionAdaptationGuidance(recallTrace.interactionAdaptation?.analysis);
-        const engagementTrace = recallTrace.deepEngagement;
-        if (engagementTrace?.engine === 'legacy_depth') {
-            volatileTail += renderDeepEngagementGuidance(engagementTrace.analysis as DeepEngagementAnalysis | undefined);
-        } else if (engagementTrace?.engine === 'conversation_v2') {
-            // M3 核心原则常驻；分析结果只决定是否在后面追加当轮状态策略。
-            volatileTail += renderConversationEngagementGuidance(
-                engagementTrace.analysis as ConversationEngagementAnalysis | undefined,
-            );
-        }
+        volatileTail += renderSmartContextGuidance(recallTrace, false, char.name);
         }
         if (char.chatCollaborationEnabled) {
             volatileTail += await prepare('collaboration',()=>loadCollaborationFileCabinetBlock(
@@ -685,11 +670,13 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         volatileTailIndex: finalMessages === fullMessages ? volatileTailIndex : -1,
         amsg2ExpiredNoticeIds,
         recallTrace,
-        ...(input.recallEntryPoint === 'chat_app' && char.memoryPalaceEnabled && !input.recallQueryHint && recallTrace.outcome === 'success' ? {
+        ...(input.recallEntryPoint === 'chat_app' && !input.recallQueryHint && recallTrace.outcome !== 'error' ? {
             amsgPreparedRecall: {
                 inputKey: amsgRecallInputKey(char, recentMsgsHint, userProfile.name),
                 memory: char.memoryPalaceInjection ?? '',
                 roomPlates: char.roomPlatesInjection ?? '',
+                trace: recallTrace,
+                smartInputKey: palaceRecallInputKey(char, recentMsgsHint, userProfile.name),
             },
         } : {}),
         flags: { bilingualActive, mcdActive, luckinActive, luckinChatActive, mcpChatActive, htmlActive, thinkingActive, sarModuleActive: !!sarModuleBlock, promptBuildSkipped: false },

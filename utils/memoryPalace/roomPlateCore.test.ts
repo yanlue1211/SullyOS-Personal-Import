@@ -244,13 +244,14 @@ describe('叶子纪律', () => {
     // 跑到那一步才发现。靠源码扫描当场拦住：白名单里的三个自己也是零依赖叶子。
     const ALLOWED = new Set([
         './types', './jsonUtils', './roomPlateCore',
-        './memoryPalace/types', './memoryPalace/roomPlateCore',
+        './memoryPalace/types', './memoryPalace/roomPlateCore', './arrivalAppointment',
     ]);
 
     it.each([
         ['门牌提示词与合并', './roomPlateCore.ts'],
         ['门牌上云契约', '../amsgPlateJob.ts'],
         ['后台任务通用约定', '../amsgTaskKinds.ts'],
+        ['主动抵达环境无关契约', '../arrivalAppointment.ts'],
     ])('%s 保持环境无关', (_label, rel) => {
         const src = readFileSync(new URL(rel, import.meta.url), 'utf8');
         const specifiers = [...src.matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
