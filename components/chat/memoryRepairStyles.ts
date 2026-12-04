@@ -20,7 +20,7 @@ export const memoryRepairStyles = `
                     mask-image: linear-gradient(to bottom, black, transparent 75%);
                 }
                 .memory-repair-scroll { position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; }
-                .memory-repair-shell { width: min(760px, 100%); min-height: 100%; margin: 0 auto; padding: 76px 22px 140px; }
+                .memory-repair-shell { width: min(760px, 100%); min-height: 100%; margin: 0 auto; padding: calc(76px + var(--safe-top, 0px)) 22px 140px; }
                 .memory-guide-orbit {
                     width: 156px; height: 156px; margin: 8px auto 22px; position: relative;
                     display: grid; place-items: center;
