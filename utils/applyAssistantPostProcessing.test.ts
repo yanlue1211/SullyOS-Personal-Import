@@ -1069,3 +1069,14 @@ it('开头的来电动作等正文落库并进入聊天可见列表后才响铃'
         localStorage.clear();
     }
 });
+
+
+it('starwish chat postprocessing displays speech before read card with life status and only one real continuation',async()=>{
+ const id='wish-real-chat-status-'+Date.now();await DB.saveCharacter({id,name:'测试角色'} as any);
+ const {perform,readState}=await import('../features/starwish/storage');const safe=await import('./safeApi');
+ await perform(id,'user',{action:'settings',enabled:true});const b=await perform(id,'user',{action:'create',name:'顺序瓶',kind:'shared',shape:'star',palette:'grape',capacity:10});await perform(id,'user',{action:'write',bottleId:b.bottleId!,texts:['真实纸条']});
+ const ctx=makeCtx(id,[]);ctx.instantRender=true;
+ const spy=vi.spyOn(safe,'safeFetchJson').mockImplementation(async(_url,options)=>{const body=JSON.parse(String(options?.body));expect(body.messages.some((m:any)=>m.role==='assistant'&&m.content==='我要抽了')).toBe(true);expect(JSON.stringify(body.messages)).toContain('真实纸条');const rows=(await DB.getRecentMessagesByCharId(id,50)).slice(-2);expect(rows.map(m=>m.type)).toEqual(['text','starwish_card']);expect(rows[0].content).toBe('我要抽了');return {choices:[{message:{content:'原来是这句话！'},finish_reason:'stop'}]};});
+ try{await applyAssistantPostProcessing('我要抽了\n<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>\n<生活状态>{"text":"正在拆星星"}</生活状态>',ctx);expect(spy).toHaveBeenCalledTimes(1);const rows=(await DB.getRecentMessagesByCharId(id,50)).slice(-3);expect(rows.map(m=>m.type)).toEqual(['text','starwish_card','text']);expect(rows[0].content).toBe('我要抽了');expect(rows[1].content).toContain('真实纸条');expect(rows[2].content).toBe('原来是这句话！');expect((await DB.getCharacter(id))?.lifeStatus?.text).toBe('正在拆星星');expect((await readState(id)).bottles[0].stars.filter(s=>s.openedAt)).toHaveLength(1);const visible=(ctx.hooks.setMessages as any).mock.calls.flatMap((call:any[])=>Array.isArray(call[0])?[call[0]]:[]);expect(visible.some((msgs:any[])=>msgs.slice(-2).map(m=>m.type).join(',')==='text,starwish_card')).toBe(true);
+ }finally{spy.mockRestore();}
+},20000);
