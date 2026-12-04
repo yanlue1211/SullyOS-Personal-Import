@@ -379,7 +379,23 @@ export interface AudioApiConfig {
   songQuality?: AudioApiSongQuality;
 }
 
+export interface CompanionVideoApiConfig {
+  /** Use the shared domestic MiniMax route while keeping these previous video settings available. */
+  preferSharedMiniMax?: true;
+  /** Omitted on older configurations: retain the generic Base64 video protocol. */
+  provider?: 'doubao' | 'minimax' | 'minimax-overseas' | 'zhipu' | 'custom';
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  /** Confirmed capability of this exact endpoint/model; video support alone is insufficient. */
+  audioTrack?: 'auto' | 'supported' | 'unsupported';
+}
+
+
 export interface APIConfig {
+  companionVideoApi?: CompanionVideoApiConfig;
+  companionVideoProfiles?: Partial<Record<NonNullable<CompanionVideoApiConfig['provider']>, CompanionVideoApiConfig>>;
+  companionVideoProvider?: CompanionVideoApiConfig['provider'];
   thinkingTranslationApi?: DialogueApiConfig;
   apiType?: 'openai' | 'anthropic' | 'gemini';
   /** Per-channel Anthropic cache policy; old configurations use the optimized default. */

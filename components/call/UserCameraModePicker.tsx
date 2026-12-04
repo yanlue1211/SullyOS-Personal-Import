@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 
-export type UserCameraMode = 'off' | 'fake' | 'emotion' | 'snapshot';
+export type UserCameraMode = 'off' | 'fake' | 'emotion' | 'snapshot' | 'video';
 
 interface UserCameraModePickerProps {
   mode: UserCameraMode;
@@ -24,6 +24,7 @@ const MODES: Array<{
   { id: 'off', index: '0', title: '关闭', tag: 'DEFAULT', description: '不打开摄像头，也不添加任何视觉上下文' },
   { id: 'fake', index: '1', title: '假摄像头', tag: 'STILL', description: '放一张自己的图片，只让通话截图更好看' },
   { id: 'emotion', index: '2', title: '本地情绪', tag: 'LOCAL', description: '本机识别表情，只提交一小段情绪文字' },
+  { id: 'video', index:'4', title:'完整视频', tag:'VIDEO', description:'每轮录制约 8 秒无音轨视频，使用设置中的视频理解 API；不影响正常说话和听声' },
   { id: 'snapshot', index: '3', title: '每轮快照', tag: 'VISION', description: '发送时取一帧；记录只保留最近 3 轮，旧图显示 [图片]' },
 ];
 
@@ -71,7 +72,7 @@ const UserCameraModePicker: React.FC<UserCameraModePickerProps> = ({
             </div>
             <button type="button" onClick={onClose} disabled={busy} className="rounded-full border border-current/10 px-3 py-1.5 text-[11px] opacity-55 transition active:scale-95">完成</button>
           </div>
-          <p className="mt-2 text-[11px] leading-5 opacity-48">模式默认关闭；假摄像头静态图绝不会发送。只有你主动选择的情绪文字或单帧快照会进入当前请求；快照会在本机记录中保留最近 3 轮。</p>
+          <p className="mt-2 text-[11px] leading-5 opacity-48">模式默认关闭；假摄像头静态图绝不会发送。主动选择完整视频后，每轮发送约 8 秒无音轨片段到所配置的视频 API，可能产生费用；原通话声音独立处理。单帧快照仍只保留最近 3 轮。</p>
         </div>
 
         <div className="border-y border-current/10">

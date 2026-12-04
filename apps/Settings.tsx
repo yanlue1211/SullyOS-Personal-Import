@@ -1,3 +1,5 @@
+import {CompanionVideoSettings} from '../components/companion/CompanionVideoSettings';
+import {videoProfilePatch} from '../utils/companion/videoProviders';
 import WeatherSourceSettings from '../components/settings/WeatherSourceSettings';
 import { normalizeFreeWeatherSource } from '../utils/weatherSources';
 import SystemErrorDiagnosticDetails from '../components/SystemErrorDiagnosticDetails';
@@ -218,7 +220,7 @@ function SettingsTabGroup({ label, tabs }: {
 }) {
     const groupId = React.useId();
     const floating = React.useContext(FloatingSettingsContext);
-    const [active, setActive] = useState(floating?.entry === 'vision' && label === 'API 配置' ? 'secondary' : tabs[0].id);
+    const [active, setActive] = useState(floating?.entry === 'vision' && label === 'API 配置' ? 'secondary' : label === 'API 配置' ? 'primary' : tabs[0].id);
     const selected = tabs.find(tab => tab.id === active) ?? tabs[0];
     return <>
         <div role="tablist" aria-label={label} className="mb-3 flex gap-1 rounded-xl bg-slate-100 p-1">
@@ -2728,6 +2730,7 @@ const Settings: React.FC = () => {
             }
         >
             <SettingsTabGroup label="API 配置" tabs={[
+                { id: 'video', label: '视频理解', content: <CompanionVideoSettings api={apiConfig} saveVideoApi={config => updateApiConfig({...videoProfilePatch(apiConfig,config),companionVideoProvider:config.provider??'custom'})}/> },
                 { id: 'primary', label: '对话', content: <>
             {/* Presets List */}
             {apiPresets.length > 0 && (

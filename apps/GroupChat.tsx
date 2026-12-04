@@ -531,6 +531,12 @@ const GroupChat: React.FC = () => {
     const reducedBlur = useReducedBlur();
     const [view, setView] = useState<'list' | 'chat'>('list');
     const [activeGroup, setActiveGroup] = useState<GroupProfile | null>(null);
+    const videoInputRef=useRef<HTMLInputElement>(null);
+    const videoRunRef=useRef<AbortController|null>(null);
+    const videoOwnerRef=useRef(activeGroup?.id);videoOwnerRef.current=activeGroup?.id;
+    const [videoProgress,setVideoProgress]=useState<{done:number;total:number}|null>(null);
+    useEffect(()=>{videoRunRef.current?.abort();videoRunRef.current=null;setVideoProgress(null);return()=>{videoRunRef.current?.abort();};},[activeGroup?.id,view]);
+
     useAppShortcut(ShortcutAppID.GroupChat, intent => {
         const target = groups.find(group => group.id === intent.resourceId);
         setActiveGroup(target || null); setView(target ? 'chat' : 'list');
@@ -979,6 +985,16 @@ const GroupChat: React.FC = () => {
     };
 
     // --- Logic: Group Summary & Distribution ---
+
+    const handleVideoSelect=async(file:File)=>{
+        if(!activeGroup||videoRunRef.current||isTyping)return;
+        const owner=activeGroup.id,run=new AbortController();videoRunRef.current=run;
+        const finish=autoReply.beginSend(owner);setShowPanel('none');setVideoProgress({done:0,total:2});
+        try{const {prepareRealMedia}=await import('../features/experience/media');const message=await prepareRealMedia(file,false,{apiConfig,signal:run.signal,onProgress:(done,total)=>{if(!run.signal.aborted)setVideoProgress({done,total});}});
+            if(!run.signal.aborted&&videoOwnerRef.current===owner)await handleSendMessage(message.content,'text',message.metadata);
+        }catch(error){if(!run.signal.aborted)addToast(error instanceof Error?error.message:'视频处理失败','error');}
+        finally{if(videoRunRef.current===run){videoRunRef.current=null;setVideoProgress(null);}finish(false);}
+    };
 
     // --- Logic: Messaging ---
 
@@ -2035,6 +2051,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             {/* 输入区 — 复用私聊 ChatInputArea（输入/表情面板/多选删除随 OS 外观设置），
                 actions 面板整体替换为群聊自己的 4 格 */}
             <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} />
+            <input type="file" ref={videoInputRef} className="hidden" accept="video/*" onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void handleVideoSelect(file);}}/>
+            {videoProgress&&<div role="status" className="px-4 py-2 text-xs text-slate-500">视频处理中 {videoProgress.done}/{videoProgress.total}<button onClick={()=>{videoRunRef.current?.abort();setVideoProgress(null);}} className="ml-4">取消</button></div>}
             <ChatInputArea
                 input={input}
                 setInput={setInput}
@@ -2069,6 +2087,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 acnh={acnh}
                 actionsContent={
                     <div role="group" aria-label="群聊功能面板" className="p-6 grid grid-cols-4 gap-8">
+                        <button disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><span aria-hidden="true">▷</span></div><span className="text-xs font-bold">视频</span></button>
                         <button onClick={() => fileInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-400 border-pink-100">
                                 <ImageIcon className="w-6 h-6" weight="bold" />
