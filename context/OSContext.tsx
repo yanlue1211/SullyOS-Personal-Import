@@ -72,7 +72,7 @@ import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
 import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation';
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { exportStoryTheaterAppearanceSetting, restoreStoryTheaterAppearanceSetting } from '../utils/storyTheaterBackup';
-import { writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
+import { isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
 import { ensureCompanionVoiceAssetIdsForBackup, isCompanionVoiceAssetId } from '../utils/companionVoiceAssets';
 import { collectCharacterCompanionVoiceAssetIds } from '../utils/companionPresets';
@@ -5386,10 +5386,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 备份一旦命中特征就整包拒绝，不能出现“导入了一半才报错”的状态。
           assertSupportedSullyBackup(data);
 
-          // 在 importFullData 为释放内存逐项清空 data 字段前冻结“这是否是主历史替换”。
-          // 新版 media_only 明确不动 SAR；旧备份没有 mode 时，只要带 characters/messages
-          // 就按整档恢复处理，避免导入后继续沿用另一份历史的公告/卡池/推演记录。
-          const replacesPrimaryHistory = data.collaborationBackupMode !== 'media_only'
+          // importFullData 会释放字段，先冻结旧补媒体包与主历史替换的区别。
+          // 旧包缺 mode 时，用 mediaAssets/characters 形状识别；补图不重置 SAR。
+          const mediaOnly = isMediaOnlyBackup(data);
+          const replacesPrimaryHistory = !mediaOnly
               && (Object.prototype.hasOwnProperty.call(data, 'characters')
                   || Object.prototype.hasOwnProperty.call(data, 'messages'));
 
@@ -5594,8 +5594,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
           
           showImportProgress('settings', '正在恢复系统设置...', 92, { current: '系统设置', currentFile: '' });
-          if (data.sarLocalState) await restoreAssetsInPlace(data.sarLocalState, 'SAR 存档');
-          restoreSARLocalBackup(data.sarLocalState, { replaceMissing: replacesPrimaryHistory });
+          if (!mediaOnly) {
+              if (data.sarLocalState) await restoreAssetsInPlace(data.sarLocalState, 'SAR 存档');
+              restoreSARLocalBackup(data.sarLocalState, { replaceMissing: replacesPrimaryHistory });
+          }
           if (data.chatInputPreferences !== undefined) saveChatInputPreferences(data.chatInputPreferences);
           if (data.theme) {
               await restoreAssetsInPlace(data.theme, '系统主题');
@@ -5652,7 +5654,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
 
           // Restore Memory Palace 水位线（同时落盘 localStorage 与 IndexedDB 镜像）
-          if (data.memoryPalaceHighWaterMarks) {
+          if (!mediaOnly && data.memoryPalaceHighWaterMarks) {
               for (const [charId, hwm] of Object.entries(data.memoryPalaceHighWaterMarks)) {
                   if (typeof hwm === 'number' && hwm > 0) {
                       await setReliableMemoryPalaceHighWaterMark(charId, hwm);
@@ -5881,7 +5883,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               assetTotal: totalAssetFiles || undefined,
               error: msg,
           });
-          throw new Error(`恢复失败: ${msg}`);
+          const recoveryHint = importMarker.writingStarted
+              ? '\n已进入写入阶段，部分数据可能已替换。请保留原备份，排除故障后用同一文件重新导入。'
+              : '';
+          throw new Error(`恢复失败: ${msg}${recoveryHint}`);
       } finally {
           await zip?.close().catch(() => {});
       }

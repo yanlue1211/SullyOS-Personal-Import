@@ -66,6 +66,9 @@ jobs:
       - name: Verify songwriting and sound archive keyword cards
         run: pnpm vitest run utils/songwriting.test.ts utils/songwritingMelody.test.ts utils/songwritingProductionUI.test.tsx utils/songwritingMusicLibrary.test.ts utils/songwritingDownload.test.ts utils/vocalMelody.test.ts utils/melodyListening.test.ts utils/songArchiveKeywords.test.ts utils/playlistSongButton.test.tsx utils/personalMusicLibrary.test.ts utils/songPrompts.test.ts
 
+      - name: Verify backup restore safety
+        run: pnpm vitest run utils/backupSafetyPersonal.test.ts utils/backupMediaImport.test.ts utils/backupFormat.test.ts utils/backupRoundtrip.test.ts utils/backupImportPolicy.test.ts utils/activityBackup.test.ts utils/db.backupChunked.test.ts utils/databaseRescuePersonal.test.ts --maxWorkers=2 --minWorkers=1
+
       - name: Verify PhoneShell startup Hook order
         run: node --test scripts/phone-shell-hook-order.test.mjs
 

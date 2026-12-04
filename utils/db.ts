@@ -1,10 +1,11 @@
+import { restoreMessageMedia } from './backupMessageMedia';
 import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { stripLeakedAttrs } from './vrWorld/prompts';
 import { announceLibraryDeletionEffects, applyLibraryCardDeletionsInTx, stripDanglingAnnotationTargets, syncAnnotationToLibraryCard, VR_ANNOTATIONS_UPDATED } from './vrWorld/libraryAnnotations';
 import { isPrivateDialogue } from './chatReadState';
 import { LIFE_STATUS_EVENT, newestLifeStatus, type CharacterLifeStatus } from './characterLifeStatus';
-import { pendingBackupField, readBackupField } from './backupFormat';
+import { isMediaOnlyBackup, pendingBackupField, readBackupField } from './backupFormat';
 import {amsgDeliveryKey} from './amsgDeliveryKey';
 import { recordProactiveUserActivity } from './proactiveActivity';
 import { reconcileWorldbookMounts } from './worldbookScope';
@@ -4456,8 +4457,9 @@ export const DB = {
       } = {}
   ): Promise<void> => {
       const db = await openDB();
-      const momentsBackup = data.collaborationBackupMode === 'media_only' ? undefined : data.momentsRecords !== undefined ? validateMomentsBackup(await readBackupField(data.momentsRecords)) : Array.isArray(data.characters) ? [] : undefined;
-      const workroomFields = data.collaborationBackupMode === 'media_only' ? {} : Object.fromEntries(
+      const mediaOnly = isMediaOnlyBackup(data);
+      const momentsBackup = mediaOnly ? undefined : data.momentsRecords !== undefined ? validateMomentsBackup(await readBackupField(data.momentsRecords)) : Array.isArray(data.characters) ? [] : undefined;
+      const workroomFields = mediaOnly ? {} : Object.fromEntries(
           await Promise.all(Object.keys(data).filter(field => field.startsWith('workroom')).map(async field =>
               [field, await readBackupField((data as any)[field])] as const)),
       );
@@ -4526,7 +4528,6 @@ export const DB = {
           });
       };
 
-      const mediaOnly = data.collaborationBackupMode === 'media_only';
       // Older media archives included entire text records from assets. Recover
       // their pictures only; never roll a user's current history back with them.
       if (mediaOnly && !data.friendFeedMedia) {
@@ -4666,13 +4667,15 @@ export const DB = {
           storeName: string,
           items: any[] | undefined | null,
           label: string,
-          restoreAssets = true
+          restoreAssets = true,
+          replace = false,
       ) => {
-          if (!hasStore(storeName) || !items || items.length === 0) return;
+          if (!hasStore(storeName) || !items) return;
           items = await loaded(items);
 
           const CHUNK_SIZE = 50;
           const total = items.length;
+          let clearOnCommit = replace;
           for (let i = 0; i < total; i += CHUNK_SIZE) {
               const end = Math.min(i + CHUNK_SIZE, total);
               const chunk = items.slice(i, end).filter(Boolean);
@@ -4681,14 +4684,19 @@ export const DB = {
                   continue;
               }
               await beforeWrite(chunk, label, restoreAssets);
-              await withStore(storeName, store => {
+              if (mediaOnly && storeName === STORE_MESSAGES) {
+                  await restoreMessageMedia(db, chunk);
+              } else await withStore(storeName, store => {
+                  if (clearOnCommit) store.clear();
                   chunk.forEach(item => store.put(storeName === 'memory_links' ? compactMemoryLink(item) : item));
               });
+              clearOnCommit = false;
               for (let j = i; j < end; j++) {
                   (items as any[])[j] = undefined;
               }
               report(label, 'items', end, total);
           }
+          if (clearOnCommit) await clearStore(storeName);
       };
 
       const clearAndAdd = async (
@@ -4699,8 +4707,7 @@ export const DB = {
       ) => {
           if (!hasStore(storeName) || items === undefined || items === null) return;
           items = await loaded(items); // 先读到手再清表，读失败时旧数据还在
-          await clearStore(storeName);
-          await putItems(storeName, items, label, restoreAssets);
+          await putItems(storeName, items, label, restoreAssets, true);
       };
 
       const mergeStore = async (
@@ -4786,10 +4793,7 @@ export const DB = {
           try {
               const isPatchMode = !hasCharacterBackup;
               await loaded(data.messages);
-              if (!isPatchMode) {
-                  await clearStore(STORE_MESSAGES);
-              }
-              await putItems(STORE_MESSAGES, data.messages || [], '聊天记录', true);
+              await putItems(STORE_MESSAGES, data.messages || [], '聊天记录', true, !isPatchMode);
               data.messages = undefined as any;
           } finally {
               // 分批导入中途失败也可能已覆盖旧记录；中途读取建立的缓存必须作废。
