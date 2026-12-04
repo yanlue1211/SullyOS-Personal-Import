@@ -41,7 +41,7 @@ try{
   assert.equal(await dialog.locator('.memory-action-primary').evaluate(el=>getComputedStyle(el).minHeight),'46px');
   await dialog.getByRole('textbox').fill('回应新的问题');await dialog.getByRole('button',{name:'生成候选回复'}).click();
   await dialog.getByText('候选回复：回应新的问题').waitFor();
-  await dialog.getByText('此刻心声',{exact:true}).click();await dialog.getByText('不说出口的新想法',{exact:true}).waitFor();
+  await dialog.locator('summary').filter({hasText:'此刻心声'}).click();await dialog.getByText('不说出口的新想法',{exact:true}).waitFor();
   await revision.screenshot({path:`test-results/stability/revision-${width}.png`});
   const rect=await dialog.boundingBox();assert.ok(rect.x>=0&&rect.width<=width);
   assert.equal(await revision.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
