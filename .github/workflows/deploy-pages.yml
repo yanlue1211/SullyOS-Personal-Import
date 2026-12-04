@@ -20,7 +20,8 @@ jobs:
   deploy:
     # main/master can both exist, but one production site must have one history.
     if: github.ref == 'refs/heads/personal/audio-listening'
-    runs-on: ubuntu-latest
+    # Match the successful browser-verification runner; Playwright 1.56 does not support Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
