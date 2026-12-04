@@ -1,3 +1,5 @@
+import { canReusePalaceRecall, renderSmartContextGuidance } from './memoryPalace/smartContext';
+import { readRecallRuntimeSnapshot, type RecallTrace } from './memoryPalace/trace';
 import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE } from './amsgCloudGenJob';
 import { collectDeferredWorldbookRolls, deferWorldbookRolls, filterWorldbooksForProactive, hasWorldbookRollMarker } from './worldbook';
 import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_APPOINTMENT_NAMESPACE } from './arrivalAppointment';
@@ -861,14 +863,25 @@ export const buildFirePack = async (
       : Promise.resolve(null),
   ]);
   let recalledHistory = '';
-  if (!templateStub && char.memoryPalaceEnabled) {
+  let recallTrace: RecallTrace | undefined;
+  const smartFlags = readRecallRuntimeSnapshot().featureFlagsSnapshot;
+  const smartEnabled = usesHumanStyle(char) && (smartFlags.recallRouter || smartFlags.interactionAdaptation || smartFlags.deepEngagement);
+  if (!templateStub && (char.memoryPalaceEnabled || smartEnabled)) {
     const prepared = opts?.preparedRecall;
-    if (prepared && prepared.inputKey === amsgRecallInputKey(char, recentMessages, userProfile.name)) {
-      char.roomPlatesInjection = prepared.roomPlates;
-      recalledHistory = formatAmsgRecalledHistory(prepared.memory);
+    const preparedSmart = prepared && {
+      memoryPalaceInjection: prepared.memory, roomPlatesInjection: prepared.roomPlates,
+      trace: prepared.trace, inputKey: prepared.smartInputKey,
+    };
+    if (prepared && prepared.inputKey === amsgRecallInputKey(char, recentMessages, userProfile.name)
+      && canReusePalaceRecall(preparedSmart, char, recentMessages, userProfile.name)) {
+      if (char.memoryPalaceEnabled) {
+        char.roomPlatesInjection = prepared.roomPlates;
+        recalledHistory = formatAmsgRecalledHistory(prepared.memory);
+      }
+      recallTrace = prepared.trace;
     } else {
       const { injectMemoryPalace } = await import('./memoryPalace/pipeline');
-      await injectMemoryPalace(char, recentMessages, undefined, userProfile.name, {
+      recallTrace = await injectMemoryPalace(char, recentMessages, undefined, userProfile.name, {
         entryPoint: 'proactive_chat', readOnly: true, formatterMaxOutputItems: 5,
       });
       recalledHistory = formatAmsgRecalledHistory(char.memoryPalaceInjection ?? '');
@@ -1000,6 +1013,7 @@ export const buildFirePack = async (
     // 输出跟没这个槽位一模一样；有内容时那段自带前导空行，见 renderSelfLogBlock。
     `${recentTranscript || '（暂时没有最近聊天记录）'}${AMSG_SLOT_SELF_LOG}`,
     '',
+    renderSmartContextGuidance(recallTrace, true, char.name),
     // 「此刻在做什么」紧跟当前时间：日程时段本来就要对着钟读，挨在一起才对得上。
     // 没日程的角色 worker 填空串，这一行连带消失（那段自带前导空行，见 renderFireSceneBlock）。
     // 时区那两行也挨着钟：静态说明打包时就烤好，「对方那边现在几点」由 worker 到点现算——

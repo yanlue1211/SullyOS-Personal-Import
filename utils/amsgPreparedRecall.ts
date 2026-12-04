@@ -1,9 +1,12 @@
+import type { RecallTrace } from './memoryPalace/trace';
 import type { CharacterProfile, Message } from '../types';
 
 export interface AmsgPreparedRecall {
   inputKey: string;
   memory: string;
   roomPlates: string;
+  trace?: RecallTrace;
+  smartInputKey?: string;
 }
 
 export function amsgRecallInputKey(char: CharacterProfile, messages: Message[], userName: string): string {

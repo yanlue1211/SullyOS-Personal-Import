@@ -76,6 +76,9 @@ jobs:
           utils/personalRecordingCleanup.test.ts
           utils/amsgLlmCredentials.test.ts
           utils/amsgInstantChat.test.ts
+          utils/amsgSmartContext.test.ts
+          utils/memoryPalace/conversationEngagement.test.ts
+          utils/memoryPalace/interactionAdaptation.test.ts
           utils/activeMsgClient.test.ts
       - name: Verify retired art has no runtime path references
         run: |
