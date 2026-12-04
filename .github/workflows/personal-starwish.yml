@@ -23,7 +23,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/starwish.test.ts utils/starwishUI.test.tsx utils/starwishChatToggle.test.tsx utils/starwishRuntime.test.ts utils/contextEntryParity.test.ts utils/activityBackup.test.ts utils/chatInputInteraction.test.ts utils/chatImageSize.test.ts utils/chatPhotoUpload.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/starwish.test.ts utils/starwishNotes.test.ts utils/starwishUI.test.tsx utils/starwishChatToggle.test.tsx utils/starwishRuntime.test.ts utils/contextEntryParity.test.ts utils/activityBackup.test.ts utils/chatInputInteraction.test.ts utils/chatImageSize.test.ts utils/chatPhotoUpload.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Mobile collection and letter flow
         run: |

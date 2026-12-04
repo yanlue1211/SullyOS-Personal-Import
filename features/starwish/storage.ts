@@ -5,8 +5,8 @@ export const WISH_UPDATED='starwish-updated';
 export const stateKey=(charId:string)=>`starwish:v1:${charId}`;
 export async function readState(charId:string):Promise<WishState>{const raw=await DB.getAsset(stateKey(charId));if(!raw)return emptyState(charId);const state=JSON.parse(raw) as WishState;if(state.version!==1||state.charId!==charId||!Array.isArray(state.bottles))throw Error('星愿瓶存档无效，请保留备份');return state;}
 export function cardText(result:Outcome):string {
- const labels:Record<string,string>={create:'一起积攒',write:'折入星星',open:'拆开的星星',gift:'一瓶心意',archive:'封存纪念',share:'星星收藏',collect:'珍藏星星',collection:'星星收藏册',fulfill:'旧标记'};
- return `【星愿瓶·${labels[result.action]||result.action}】「${result.title}」\n${result.detail}`+(result.createdAt&&['create','gift','archive'].includes(result.action)?`\n开始于${new Date(result.createdAt).toLocaleString('zh-CN')}`:'')+(result.stats?`\n累计${result.stats.total}/${result.stats.capacity}颗 · 已拆${result.stats.opened}颗 · 未拆${result.stats.unopened}颗`:'')+(result.stars?'\n'+result.stars.map(s=>`「${s.text}」\n写于${new Date(s.writtenAt).toLocaleString('zh-CN')}`).join('\n\n'):'');
+ const labels:Record<string,string>={create:'一起积攒',write:'折入星星',open:'拆开的星星',gift:'一瓶心意',archive:'封存纪念',share:'星星收藏',collect:'珍藏星星',collection:'星星收藏册',fulfill:'旧标记',rename:'心意新名',annotate:'星旁小笺'};
+ return `【星愿瓶·${labels[result.action]||result.action}】「${result.title}」\n${result.detail}`+(result.createdAt&&['create','gift','archive'].includes(result.action)?`\n开始于${new Date(result.createdAt).toLocaleString('zh-CN')}`:'')+(result.stats?`\n累计${result.stats.total}/${result.stats.capacity}颗 · 已拆${result.stats.opened}颗 · 未拆${result.stats.unopened}颗`:'')+(result.stars?'\n'+result.stars.map(s=>`「${s.text}」\n写于${new Date(s.writtenAt).toLocaleString('zh-CN')}`+(s.notes?.length?'\n星旁小笺：\n'+s.notes.map(n=>`${n.author==='char'?'TA':'User'} · ${new Date(n.at).toLocaleString('zh-CN')}\n${n.text}`).join('\n\n'):'')).join('\n\n'):'');
 }
 function addReadLeadIn(messages:IDBObjectStore,charId:string,result:Outcome,key:string,actor:Actor){
  if(actor!=='char'||result.action!=='open')return;
