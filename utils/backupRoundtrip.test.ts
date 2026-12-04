@@ -342,9 +342,9 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         expect(c1.companionTouchSettings.activeTouchPresetId).toBe('touch-preset-1');
         expect(c1.companionTouchSettings.touchPresets[0].reactions.head[0].voiceAssetId)
             .toBe('companion-touch-voice:c1:pack:head:0');
-        // 老文字消息 id1 没被清，新 image id2 加上（patch/merge，不 clear）
+        // 补媒体不创建历史中不存在的消息，也不把旧包文字写回当前聊天。
         const msgIds = (await DB.getRawStoreData('messages')).map((m: any) => m.id).sort();
-        expect(msgIds).toEqual([1, 2, 3]);
+        expect(msgIds).toEqual([1]);
     });
 
     it('空数组按 shape 还原：clear-and-add 清、merge 不动、单例省略不动（test 9）', async () => {

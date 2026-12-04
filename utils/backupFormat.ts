@@ -17,7 +17,15 @@
 // 为什么单根 data.json 会崩：对单个超大数组或整包做 JSON.stringify，文本长度逼近 JS
 // 单字符串 ~512M（2^29）上限会确定性抛 RangeError。分片后每片字符串长度有界，永不触上限。
 
+import type { FullBackupData } from '../types';
+
 export const BACKUP_FORMAT_VERSION = 3;
+
+/** Older media patches used mediaAssets instead of characters, without a mode. */
+export function isMediaOnlyBackup(data: Pick<FullBackupData, 'collaborationBackupMode' | 'characters' | 'mediaAssets'>): boolean {
+    return data.collaborationBackupMode === 'media_only' || (data.collaborationBackupMode == null
+        && data.characters === undefined && Array.isArray(data.mediaAssets));
+}
 
 /**
  * 备份包里的内容本身坏了：目录读不出、条目 CRC 不符、解压失败。读取适配层（backupZipReader）抛它。
@@ -121,20 +129,16 @@ export async function assertBackupStillReadable(zip: ZipFileReader): Promise<voi
 
 /**
  * 「单张图片损坏按缺图处理」的共用判断：read 抛 BackupCorruptError 时返回 null，其余错误原样抛出。
- * 一次恢复里第一次遇到时先确认备份文件本身还读得到——有的环境在文件失效后不报错而是给出错的数据，
+ * 每次遇到时都确认备份文件本身还读得到——有的环境在文件失效后不报错而是给出错的数据，
  * 那样每张图看起来都「损坏」，恢复会带着几千张空图照常完成。
  */
 export function createDamagedPictureGuard(zip: ZipFileReader) {
-    let confirmed = false;
     return async <T,>(read: () => Promise<T>): Promise<T | null> => {
         try {
             return await read();
         } catch (error) {
             if (!(error instanceof BackupCorruptError)) throw error;
-            if (!confirmed) {
-                await assertBackupStillReadable(zip);
-                confirmed = true;
-            }
+            await assertBackupStillReadable(zip);
             return null;
         }
     };
@@ -415,12 +419,18 @@ async function openV2Backup(
         throw new Error('损坏的备份包：metadata.json 解析失败，已中止导入（数据未改动）。');
     }
 
+    if (manifest.mode === 'media_only') data.collaborationBackupMode = 'media_only';
     const stores = manifest.stores || {};
     const fields = Object.keys(stores);
 
     // 先一遍校验所有声明的分片文件都在（缺则 abort，此时还没拼任何数据、DB 未动）
     for (const field of fields) {
-        const { parts } = stores[field];
+        const info = stores[field];
+        if (!info || !Number.isSafeInteger(info.parts) || info.parts < 0 ||
+            !Number.isSafeInteger(info.count) || info.count < 0 || (!info.parts && info.count)) {
+            throw new Error(`损坏的备份包：${field} 的分片数或记录数无效，已中止导入（数据未改动）。`);
+        }
+        const { parts } = info;
         for (let p = 0; p < parts; p++) {
             const name = shardFileName(field, p);
             if (!zip.file(name)) {
