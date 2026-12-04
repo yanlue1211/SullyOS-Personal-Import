@@ -4,7 +4,7 @@ on:
     branches: [personal/starwish-20261203]
   pull_request:
     branches: [personal/audio-listening]
-    paths: ['features/starwish/**','apps/StarwishApp*','components/chat/StarwishCard.tsx','components/chat/StarwishLinkButton.tsx','utils/starwishChatToggle.test.tsx','utils/starwishRuntime.test.ts','utils/starwish.test.ts','test/fixtures/starwish*','scripts/test-starwish.mjs','scripts/test-starwish-invitation.mjs','.github/workflows/personal-starwish.yml']
+    paths: ['features/starwish/**','apps/StarwishApp*','components/chat/StarwishCard.tsx','components/chat/StarwishLinkButton.tsx','utils/starwishChatToggle.test.tsx','utils/starwishRuntime.test.ts','utils/starwish.test.ts','utils/applyAssistantPostProcessing.test.ts','test/fixtures/starwish*','scripts/test-starwish.mjs','scripts/test-starwish-invitation.mjs','.github/workflows/personal-starwish.yml']
 permissions:
   contents: read
 jobs:
@@ -24,6 +24,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm vitest run utils/starwish.test.ts utils/starwishNotes.test.ts utils/starwishUI.test.tsx utils/starwishChatToggle.test.tsx utils/starwishRuntime.test.ts utils/contextEntryParity.test.ts utils/activityBackup.test.ts utils/chatInputInteraction.test.ts utils/chatImageSize.test.ts utils/chatPhotoUpload.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/applyAssistantPostProcessing.test.ts -t 'starwish chat postprocessing' --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Mobile collection and letter flow
         run: |
