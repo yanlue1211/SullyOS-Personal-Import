@@ -1,3 +1,4 @@
+import {takeLifeStatus} from '../../utils/characterLifeStatus';
 import { ACTION_GUIDE, KNOWLEDGE, dynamicContext, prepareOpenLeadIn, type Action } from './model';
 import { perform, readState } from './storage';
 export async function wishContext(charId:string){const state=await readState(charId);return state.enabled?{stable:'\n'+KNOWLEDGE+'\n'+ACTION_GUIDE+'\n',dynamic:'\n【星愿瓶当前状态】\n'+dynamicContext(state)}:{stable:'',dynamic:''};}
@@ -5,8 +6,15 @@ export async function consumeWishActions(raw:string,charId:string,turnId:string,
  const bodies:string[]=[];const text=raw.replace(/<星愿瓶\s*>([\s\S]*?)(?:<\/星愿瓶\s*>|$)/g,(_,body)=>{bodies.push(body);return '';}).trim();if(!bodies.length)return {text};
  try{if(bodies.length!==1)throw Error('一轮只执行一个星愿瓶动作');const state=await readState(charId);if(!state.enabled)return {text};const action=JSON.parse(bodies[0]) as Action;
  if(['settings','beautify'].includes(action.action))throw Error('此设置仅能由User调整');
- if(action.action==='open')action.leadIn=prepareOpenLeadIn(text);
- const result=await perform(charId,'char',action,turnId);const privateAction=!result.public&&!['list','review'].includes(result.action);return {text:privateAction||result.leadIn?.length?'':text,result:JSON.stringify(result),privateAction};
+ // Life status is out-of-band metadata, not a competing action or spoken sentence.
+ // Strip it for the existing strict lead-in validator, but hand it back to the
+ // normal chat postprocessor after a confirmed public action. Do not save it
+ // before the action or expose any metadata belonging to a private/failed turn.
+ const lifeStatus=action.action==='open'?takeLifeStatus(text):undefined;
+ if(action.action==='open')action.leadIn=prepareOpenLeadIn(lifeStatus!.body);
+ const result=await perform(charId,'char',action,turnId);const privateAction=!result.public&&!['list','review'].includes(result.action);
+ const remainder=lifeStatus?.text?'<生活状态>'+JSON.stringify({text:lifeStatus.text})+'</生活状态>':'';
+ return {text:privateAction?'':result.leadIn?.length?remainder:text,result:JSON.stringify(result),privateAction};
  }catch(e){const error=e instanceof Error?e.message:String(e);onFailure?.(error);return {text:'',result:JSON.stringify({error,executed:false}),privateAction:true};}
 }
 
