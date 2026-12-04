@@ -1,3 +1,5 @@
+import RealMediaView from '../features/experience/RealMediaView';
+import {readRealMedia} from '../features/experience/format';
 import {VideoCamera} from '@phosphor-icons/react';
 import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
@@ -367,6 +369,7 @@ const GroupMessageItem = React.memo(({
 
     // Special Content Renderers
     const renderContent = () => {
+        if(readRealMedia(msg.metadata?.realMedia))return <RealMediaView text={msg.content} value={msg.metadata?.realMedia}/>;
         switch (msg.type) {
             case 'image':
                 return (

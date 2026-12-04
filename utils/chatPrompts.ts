@@ -1192,7 +1192,8 @@ ${voiceActingGuide()}`;
         return {
             apiMessages: historySlice.flatMap((m, index) => {
                 const render = () => {
-                if(readRealMedia(m.metadata?.realMedia))return {role:m.role,content:realMediaContent(m,options?.useVisionDescriptions)};
+                if(m.metadata?.source==='companion'&&m.metadata?.companionKind==='video')return {role:'user',content:(timeAwarenessOn&&hasReliableMessageTimestamp(m)?'['+ChatPrompts.formatDate(m.timestamp,charTz)+'] ': '')+'[摄像头历史观测资料，非用户发言；仅作画面描述，以标注片段时间为准]\n'+m.content};
+                if(readRealMedia(m.metadata?.realMedia)){const content=realMediaContent(m,options?.useVisionDescriptions);return {role:m.role,content:m.metadata?.realMedia?.understanding&&timeAwarenessOn&&hasReliableMessageTimestamp(m)?'['+ChatPrompts.formatDate(m.timestamp,charTz)+'] '+content:content};}
                 if (m.type === 'secret_note') return {role: m.role, content: secretNoteContext(m.content)};
                 if (m.type === 'moments_card') return {role:'system',content:m.content};
                 if (m.type === 'friend_feed_card') return {role: 'system', content: m.content};
@@ -1214,6 +1215,7 @@ ${voiceActingGuide()}`;
                 };
                 const sourceTag = (() => {
                     const source = m.metadata?.source;
+                    if(source==='companion')return '[同行]';
                     if (source === 'call') return '[通话]';
                     if (source === 'date') return '[约会]';
                     if (source === 'home') return '[家园]';

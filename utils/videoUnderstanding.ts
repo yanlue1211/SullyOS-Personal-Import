@@ -8,7 +8,8 @@ export const MAX_UPLOADED_VIDEO_BYTES=24*1024*1024;
 export function selectedVideoApi(api:APIConfig):CompanionVideoApiConfig|undefined {
  if(!api.companionVideoApi&&!api.companionVideoProvider)return;
  const config=resolveCompanionVideoApi(videoProfile(api,selectedVideoProvider(api)),domesticMiniMaxVideoKey(api),api.minimaxRegion==='overseas'?api.minimaxApiKey:'');
- return config?.baseUrl?.trim()&&config.model?.trim()?config:undefined;
+ if(!config?.baseUrl?.trim()||!config.model?.trim())throw Error('所选视频 API 配置不完整，请补齐接口、模型及所需 Key；不会改走主模型识图');
+ return config;
 }
 export function videoUnderstandsAudio(api:CompanionVideoApiConfig){
  // Official MiniMax video contracts do not include soundtrack understanding.

@@ -771,7 +771,7 @@ export const DB = {
    */
   getCompanionMessages:async(charId:string,sessionId?:string):Promise<Message[]>=>{
     const messages:Message[]=[];let before:number|undefined;
-    while(true){const rows=await DB.getRecentMessagesByCharIdAndSource(charId,'companion',200,before);messages.unshift(...rows.filter(row=>!sessionId||row.metadata?.companionSessionId===sessionId));if(rows.length<200)break;const next=Math.min(...rows.map(row=>row.id!));if(before!==undefined&&next>=before)break;before=next;}
+    while(true){const rows=await DB.getRecentMessagesByCharIdAndSource(charId,'companion',200,before);messages.unshift(...rows.filter(row=>typeof row.metadata?.companionSessionId==='string'&&(!sessionId||row.metadata.companionSessionId===sessionId)).map(row=>sessionId?row:{...row,content:row.content.slice(0,64)}));if(rows.length<200)break;const next=Math.min(...rows.map(row=>row.id!));if(before!==undefined&&next>=before)break;before=next;}
     return messages;
   },
   getMessagesByCharId: async (charId: string, includeProcessed: boolean = false, sealHomeActions: boolean = false): Promise<Message[]> => {

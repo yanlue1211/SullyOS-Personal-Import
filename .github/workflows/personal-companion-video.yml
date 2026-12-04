@@ -21,7 +21,7 @@ jobs:
           node-version: '22'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/companion utils/videoUnderstanding.test.ts utils/liveVideoUnderstanding.test.ts utils/experience.test.ts utils/amsgInteractionGuard.test.ts utils/amsgCallPresence.test.ts utils/awayMessagePrompt.test.ts utils/speechToText.test.ts utils/stabilityHookOrder.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/companion utils/videoUnderstanding.test.ts utils/videoHistorySafety.test.ts utils/realVideoView.test.tsx utils/liveVideoUnderstanding.test.ts utils/experience.test.ts utils/amsgInteractionGuard.test.ts utils/amsgCallPresence.test.ts utils/awayMessagePrompt.test.ts utils/speechToText.test.ts utils/stabilityHookOrder.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm vitest run utils/starwish.test.ts utils/starwishNotes.test.ts utils/starwishUI.test.tsx utils/starwishChatToggle.test.tsx utils/starwishRuntime.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm vitest run utils/applyAssistantPostProcessing.test.ts -t 'starwish chat postprocessing' --maxWorkers=2 --minWorkers=1
       - run: node --test scripts/phone-shell-hook-order.test.mjs
