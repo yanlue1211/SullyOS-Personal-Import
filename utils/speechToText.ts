@@ -39,6 +39,7 @@ export interface SttCallbacks {
 export interface SttSession {
   /** Stop listening (and trigger transcription for API providers). Safe to call multiple times. */
   stop: () => void;
+  cancel?:()=>void;
 }
 
 export interface SttProviderOption {
@@ -550,6 +551,7 @@ const startApiStt = async (
   source.connect(processor);
   processor.connect(audioCtx.destination);
 
+  let cancelled=false;
   const stopRecordingAndTranscribe = async () => {
     if (stopped) return;
     stopped = true;
@@ -563,6 +565,7 @@ const startApiStt = async (
     const sampleRate = audioCtx.sampleRate || 48000;
     audioCtx.close().catch(() => {});
 
+    if(cancelled){recordedChunks.length=0;return;}
     const merged = new Float32Array(totalSamples);
     let offset = 0;
     for (const chunk of recordedChunks) {
@@ -581,6 +584,7 @@ const startApiStt = async (
     try {
       const wavBlob = encodeWavFromFloat32(merged, sampleRate, 16000);
       const transcript = await transcribeAudioWithProvider(wavBlob, provider, lang, apiConfig);
+      if(cancelled)return;
       if (transcript) {
         cb.onFinal?.(transcript);
       } else {
@@ -599,6 +603,7 @@ const startApiStt = async (
   }, MAX_RECORDING_MS);
 
   return {
+    cancel:()=>{cancelled=true;void stopRecordingAndTranscribe();},
     stop: () => {
       void stopRecordingAndTranscribe();
     },

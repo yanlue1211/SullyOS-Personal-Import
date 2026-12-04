@@ -990,7 +990,7 @@ const GroupChat: React.FC = () => {
         if(!activeGroup||videoRunRef.current||isTyping)return;
         const owner=activeGroup.id,run=new AbortController();videoRunRef.current=run;
         const finish=autoReply.beginSend(owner);setShowPanel('none');setVideoProgress({done:0,total:2});
-        try{const {prepareRealMedia}=await import('../features/experience/media');const message=await prepareRealMedia(file,false,{apiConfig,signal:run.signal,onProgress:(done,total)=>{if(!run.signal.aborted)setVideoProgress({done,total});}});
+        try{const {selectedVideoApi}=await import('../utils/videoUnderstanding');if(!selectedVideoApi(apiConfig))throw Error('请先在设置 → API 配置 → 视频理解中保存视频 API');const {prepareRealMedia}=await import('../features/experience/media');const message=await prepareRealMedia(file,false,{apiConfig,signal:run.signal,onProgress:(done,total)=>{if(!run.signal.aborted)setVideoProgress({done,total});}});
             if(!run.signal.aborted&&videoOwnerRef.current===owner)await handleSendMessage(message.content,'text',message.metadata);
         }catch(error){if(!run.signal.aborted)addToast(error instanceof Error?error.message:'视频处理失败','error');}
         finally{if(videoRunRef.current===run){videoRunRef.current=null;setVideoProgress(null);}finish(false);}

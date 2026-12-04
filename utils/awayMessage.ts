@@ -1,3 +1,4 @@
+import {isCompanionPresent} from './companion/presence';
 import { takeLifeStatus } from './characterLifeStatus';
 /**
  * 离开后消息 B 方案：用户没有重新开口时，每经过 X 分钟给 Char 一次机会。
@@ -393,7 +394,7 @@ export const runLocalAwayMessages = async (deps: LocalAwayDeps): Promise<void> =
         }
         // 云端仍须在见面或通话中完成补建，以免前台关闭后完全没有循环任务；
         // 本地生成必须尊重当前场景，绝不能趁见面/通话偷偷发送。
-        if (deps.isBusyWith(char.id)) continue;
+        if ((deps.isBusyWith(char.id)||isCompanionPresent(char.id))) continue;
         // 作者原版：2.0 没开启的角色仍可使用「离开后消息」，
         // 打开页面时一次最多补三段、这次离开只补一次。
         // B 方案循环节拍只属于明确开启 2.0 的角色（Worker 不可用时走本地 B 兜底）。
@@ -480,7 +481,7 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
   if (getLastRealUserMessageAt(refreshed) !== lastUserAt
       || getLastRealCharMessageAt(refreshed) !== lastCharAt
       || resolvePersonalAwayAnchor(getLastRealCharMessageAt(refreshed), refreshed, getAmsgLastSceneEndedAt(char.id)) !== awayAnchor
-      || deps.isBusyWith(char.id)
+      || (deps.isBusyWith(char.id)||isCompanionPresent(char.id))
       || resolveAmsgInteractionLock(refreshed, isAmsgActiveCall(char.id), isAmsgActiveDate(char.id))
       || [...refreshed].reverse().some(m => m.metadata?.awayMessage && m.timestamp >= tick)) return;
 

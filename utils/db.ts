@@ -769,6 +769,11 @@ export const DB = {
    * @param includeProcessed 是否包含已被记忆宫殿处理的消息（默认 false，即自动过滤）。
    *                         记忆归档、批量总结等需要完整历史的场景应传 true。
    */
+  getCompanionMessages:async(charId:string,sessionId?:string):Promise<Message[]>=>{
+    const messages:Message[]=[];let before:number|undefined;
+    while(true){const rows=await DB.getRecentMessagesByCharIdAndSource(charId,'companion',200,before);messages.unshift(...rows.filter(row=>!sessionId||row.metadata?.companionSessionId===sessionId));if(rows.length<200)break;const next=Math.min(...rows.map(row=>row.id!));if(before!==undefined&&next>=before)break;before=next;}
+    return messages;
+  },
   getMessagesByCharId: async (charId: string, includeProcessed: boolean = false, sealHomeActions: boolean = false): Promise<Message[]> => {
     const db = await openDB();
     await ensureStoryTimelineRepair(db);

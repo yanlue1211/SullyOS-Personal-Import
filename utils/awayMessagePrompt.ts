@@ -10,7 +10,7 @@ const formatCharClock = (ms: number, tz: string | undefined): string =>
   });
 
 export const describeRecentAwayScene = (input: {
-  source: 'date' | 'call' | 'call-end-popup';
+  source: 'companion' | 'date' | 'call' | 'call-end-popup';
   timestamp: number;
   userName: string;
   now: number;
@@ -36,7 +36,7 @@ export const buildLocalAwayHint = (
   const lastScene = getLatestAwayInPersonActivity(recent);
   const sceneSource = lastScene?.metadata?.source;
   const sceneNote = lastScene && (lastOnlineUser?.timestamp ?? 0) <= lastScene.timestamp
-    && (sceneSource === 'date' || sceneSource === 'call' || sceneSource === 'call-end-popup')
+    && (sceneSource === 'companion' || sceneSource === 'date' || sceneSource === 'call' || sceneSource === 'call-end-popup')
     ? describeRecentAwayScene({ source: sceneSource, timestamp: lastScene.timestamp, userName, now })
     : '';
   const when = showClock

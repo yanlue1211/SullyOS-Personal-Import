@@ -72,7 +72,7 @@ export interface BuildChatPayloadInput {
     /** Local phase timings only; no request content or telemetry. */
     onPreparationStage?: (event:ChatPreparationEvent)=>void;
     /** Replace ChatApp output/tool rules, retaining the same context pipeline and ordering. */
-    appPrompt?: { rules: string; scene: string; messages?: Array<{role: 'user' | 'assistant'; content: string}> };
+    appPrompt?: { prepareMessages?:()=>Promise<Array<{role:'user'|'assistant';content:string}>>; rules: string; scene: string; messages?: Array<{role: 'user' | 'assistant'; content: string}> };
     /** Present only while ChatApp is embedded in the home phone; never persisted. */
     homePhoneContext?: string;
     char: CharacterProfile;
@@ -400,6 +400,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     // ── 8. 剥离历史里旧的双语标签（stripImages 时先压平 image_url → 纯文本占位） ──
     const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : apiMessages);
     // Scene materials participate in keyword/depth handling, without fake private-message IDs.
+    if(input.appPrompt?.prepareMessages)cleanedApiMessages.push(...await input.appPrompt.prepareMessages());
     if (input.appPrompt?.messages) cleanedApiMessages.push(...input.appPrompt.messages);
 
     const parts = await prepare('prompt',()=>ChatPrompts.buildSystemPromptParts(

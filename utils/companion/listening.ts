@@ -20,3 +20,5 @@ export interface ListeningCallbacks {
   diagnostics?(data: ListeningDiagnostics): void;
 }
 export const canListenContinuously = () => false;
+
+export function startCompanionListening(_callbacks:ListeningCallbacks):never {throw Error('未启用浏览器语音识别，请选择 API 转写或文字输入');}
