@@ -94,9 +94,31 @@ export interface SystemLogContext {
     backgroundedDuringRequest?: boolean;
     /** 精简后的调用栈入口线索 */
     caller?: string;
+    /** Runtime evidence only; foreground attribution is never proof of the failing module. */
+    runtime?: {
+        kind: 'error' | 'rejection' | 'script-load';
+        opaque: boolean;
+        filename?: string;
+        line?: number;
+        column?: number;
+        errorName?: string;
+        errorObject: boolean;
+        trusted: boolean;
+        online?: boolean;
+        visibility?: string;
+        uptimeMs?: number;
+        scripts?: Array<{ url: string; type: string; cors: string }>;
+    };
 }
 
 export interface SystemLog {
+    /** Identical runtime signatures occupy one slot; opaque errors may have multiple unknown causes. */
+    occurrences?: number;
+    firstOccurredAt?: number;
+    lastOccurredAt?: number;
+    lastAlertAt?: number;
+    alertRevision?: number;
+    signature?: string;
     /** Passive diagnostic history: retained without repeatedly showing the status alert. */
     silent?: boolean;
     time?: string;

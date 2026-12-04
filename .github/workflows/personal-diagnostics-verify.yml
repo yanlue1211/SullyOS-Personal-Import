@@ -6,6 +6,14 @@ on:
       - 'utils/networkFailureDiagnosis*'
       - 'utils/networkRequestSource*'
       - 'utils/diagnosticPersonal.test.ts'
+      - 'utils/runtimeErrors*'
+      - 'utils/statusBarStability*'
+      - 'utils/stabilityHookOrder*'
+      - 'hooks/useSystemLogCopy.ts'
+      - 'components/chat/TurnRevision*'
+      - 'components/chat/memoryRepairStyles.ts'
+      - 'components/chat/turnRevision.css'
+      - 'scripts/stability-browser-check.mjs'
       - 'components/os/StatusBar.tsx'
       - 'components/os/ErrorDialog.tsx'
       - 'components/SystemErrorDiagnosticDetails.tsx'
@@ -30,7 +38,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/diagnosticPersonal.test.ts utils/errorSelfCheck.test.ts utils/networkFailureDiagnosis.test.ts utils/networkFailureDiagnosis.upstreamNovember.test.ts utils/networkRequestSource.test.ts utils/networkRequestSource.upstreamNovember.test.ts worker/amsg/src/index.test.ts utils/voiceReference.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/runtimeErrors.test.ts utils/statusBarStability.test.tsx utils/stabilityHookOrder.test.ts utils/cloudGen utils/chatTurnRevision.test.ts utils/chatRevisionRequest.test.ts utils/personalInnerVoice.test.ts utils/personalInnerVoiceUI.test.ts utils/diagnosticPersonal.test.ts utils/errorSelfCheck.test.ts utils/networkFailureDiagnosis.test.ts utils/networkFailureDiagnosis.upstreamNovember.test.ts utils/networkRequestSource.test.ts utils/networkRequestSource.upstreamNovember.test.ts worker/amsg/src/index.test.ts utils/voiceReference.test.ts utils/personalBackupAudit.test.ts --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - run: git diff --exit-code -- worker/amsg/worker.bundle.js
       - run: node scripts/amsg2-e2e-harness.mjs
@@ -42,3 +50,10 @@ jobs:
           pnpm exec vite --host 127.0.0.1 --port 5183 > "$RUNNER_TEMP/diagnostic-vite.log" 2>&1 &
           for i in $(seq 1 30); do curl --fail --silent http://127.0.0.1:5183/test/fixtures/personal-diagnostics.html > /dev/null && break; sleep 1; done
           DIAG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/diagnostic-browser/node_modules/playwright/index.mjs" node scripts/personal-diagnostics-browser-check.mjs
+          DIAG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/diagnostic-browser/node_modules/playwright/index.mjs" node scripts/stability-browser-check.mjs
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stability-mobile
+          path: test-results/stability

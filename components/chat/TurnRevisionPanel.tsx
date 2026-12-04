@@ -1,3 +1,6 @@
+import { renderContent } from './renderChatText';
+import { InnerVoiceCard } from '../../features/personal/innerVoice/InnerVoiceChip';
+import './turnRevision.css';
 import HtmlCard from './HtmlCard';
 import type { Message } from '../../types';
 import React, { useEffect, useRef, useState } from 'react';
@@ -5,7 +8,7 @@ import type { DraftBubble, RevisionMode, TurnPreview } from '../../utils/chatTur
 import { trackEvent } from '../../utils/analytics';
 import { useBlobRefUrl } from '../../utils/blobRef';
 
-const renderContent = (text: string) => text;
+
 
 export interface TurnRevisionControls {
     roundRows?: Message[];
@@ -27,7 +30,7 @@ function BubbleContent({ row }: { row: DraftBubble }) {
 }
 
 export function Bubble({ row }: { row: DraftBubble }) {
-    return <li><BubbleContent row={row}/></li>;
+    return <li><BubbleContent row={row}/>{row.metadata?.innerVoice && <details className="revision-heart mt-2"><summary>此刻心声</summary><InnerVoiceCard value={row.metadata.innerVoice}/></details>}</li>;
 }
 
 export default function TurnRevisionPanel({ mode, roundRows = [], canRevise, onPreview, onAccept, onDone, setSaving }: TurnRevisionControls & {
@@ -72,7 +75,7 @@ export default function TurnRevisionPanel({ mode, roundRows = [], canRevise, onP
         catch (error) { setNotice(error instanceof Error ? error.message : '未能采用新版，请重试。'); trackEvent('对话校准采用失败'); }
         finally { saving.current = false; setSaving(false); setBusy(false); }
     };
-    return <section className="mt-6 space-y-4 text-sm text-white/90">
+    return <section className="turn-revision-panel mt-6 space-y-4 text-sm text-white/90">
         {preview ? <>
             <details className="rounded-xl border border-white/15 p-3"><summary>查看原版 · {preview.originals.length} 个气泡</summary>
                 <ul className="mt-2 space-y-2">{preview.originals.map(row => <Bubble key={row.id} row={row}/>)}</ul>

@@ -131,6 +131,7 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                             delete meta.thinkingChain;
                             delete meta.thinkingChainTranslation;
                         }
+                        if (preview.mode === 'reroll' && profile.result?.innerVoiceEnabled === false) delete meta.innerVoice;
                         if (!slot || changed.includes(slot.id)) delete meta.secretNoteIds;
                         if (last.metadata?.chatTurnId) meta.chatTurnId = last.metadata.chatTurnId;
                         if (last.metadata?.source) meta.source = last.metadata.source;

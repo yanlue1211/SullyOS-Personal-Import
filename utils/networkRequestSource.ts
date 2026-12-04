@@ -1448,6 +1448,7 @@ export const buildSystemLogsExportPayload = (logs: SystemLog[]) => {
             userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
         },
         count: logs.length,
+        occurrenceCount: logs.reduce((total, log) => total + (log.occurrences || 1), 0),
         logs,
     };
 };
