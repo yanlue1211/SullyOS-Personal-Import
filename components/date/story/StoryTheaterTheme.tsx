@@ -155,6 +155,14 @@ const STORY_THEME_CSS = `
   .story-theme .story-page-scroll:focus-within::-webkit-scrollbar-thumb { background: var(--story-faint); }
   .story-theme .story-page-scroll::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 }
+/* On touch screens a custom WebView scrollbar can switch between overlay
+   and layout-consuming modes on focus/blur, rewrapping the entire story.
+   The mobile reader remains scrollable; only its visual scrollbar is hidden.
+   Keep the existing desktop scrollbar and native vertical keyboard flow. */
+@media (pointer: coarse), (hover: none) {
+  .story-theme .story-session-reading { scrollbar-width: none; -ms-overflow-style: none; }
+  .story-theme .story-session-reading::-webkit-scrollbar { display: none; width: 0; height: 0; }
+}
 .story-theme.story-decor-plain .shadow-sm { box-shadow: none !important; }
 .story-theme.story-decor-cinema .story-cinema-rule { position: relative; }
 .story-theme.story-decor-cinema .story-cinema-rule::after {
