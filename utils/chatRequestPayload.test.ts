@@ -132,10 +132,12 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
     it('ChatApp 格式以简短 TOP 1 规则置于行为规范最前', async () => {
         const payload = await buildChatRequestPayload({ ...baseInput() });
         const systemPrompt = String(payload.fullMessages[0]?.content || '');
-        const topRule = '**TOP 1｜ChatApp 格式（本节最高优先级）**';
+        const topRule = '【TOP 1｜手机聊天模式（最高优先级）】';
         expect(systemPrompt).toContain(topRule);
-        expect(systemPrompt.indexOf(topRule)).toBeLessThan(systemPrompt.indexOf('1. **沉浸感**'));
-        expect(systemPrompt).toContain('你是发消息的真实存在，以自然短句、短气泡为主；一个气泡一行，气泡间直接另起一行（使用真实换行，不要用反斜杠和字母 n 代替换行）。');
+        expect(systemPrompt.indexOf(topRule)).toBeLessThan(systemPrompt.indexOf('【IM 碎片化聊天｜仅线上打字】'));
+        expect(systemPrompt).toContain('每行一个气泡，每条尽量 5—15 个汉字');
+        expect(systemPrompt).toContain('严禁输出动作描写、神态描写或旁白');
+        expect(systemPrompt).toContain('人设转译锁');
         expect(systemPrompt).toContain('每行渲染为一个气泡；空格和标点不会拆泡');
     });
 

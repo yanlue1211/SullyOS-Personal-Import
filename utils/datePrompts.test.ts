@@ -190,7 +190,7 @@ describe('DatePrompts.buildSessionPayload', () => {
 });
 
 describe('跨场景角色原则', () => {
-    it('ChatApp 与见面发送、重生成、开场共用完整的表达原则，且只注入一次', async () => {
+    it('ChatApp 与见面各自使用作者表达原则，且只注入一次', async () => {
         const char = makeChar();
         const allMsgs = [makeMsg({ content: '今天不想出门，就坐会儿吧。' })];
         const shared = buildCharacterResponsePrinciples(char.name, user.name);
@@ -205,10 +205,14 @@ describe('跨场景角色原则', () => {
             char, userProfile: user, allMsgs, emojis: [], userText: allMsgs[0].content, variant: 'reroll',
         });
         const peek = (await DatePrompts.buildPeekPayload({ char, userProfile: user, allMsgs, emojis: [] }));
-        for (const messages of [chat.fullMessages, send.messages, reroll.messages, peek.messages]) {
+        expect(chat.fullMessages.map(m => m.content).join('\n').split(shared)).toHaveLength(2);
+        expect(chat.fullMessages.slice(-1)[0].content).toContain(shared);
+        for (const [messages, isPeek] of [[send.messages, false], [reroll.messages, false], [peek.messages, true]] as const) {
+            const expected = buildDateInteractionPrinciples(char.name, user.name, isPeek);
             const text = messages.map(m => m.content).join('\n');
-            expect(text.split(shared)).toHaveLength(2);
-            expect(messages.slice(-1)[0].content).toContain(shared);
+            expect(text.split(expected)).toHaveLength(2);
+            expect(messages.slice(-1)[0].content).toContain(expected);
+            expect(text).not.toContain(shared);
         }
         expect(lastUserOf(send.messages).content).toContain(allMsgs[0].content);
         expect(lastUserOf(reroll.messages).content).toContain('不必加强情绪或推进关系');
@@ -226,10 +230,10 @@ describe('跨场景角色原则', () => {
         expect(sysOf(messages)).toContain('不为了凑标签种类制造情绪');
         const tail = messages.slice(-1)[0].content;
         expect(tail).toContain('文风只决定怎样描写');
-        expect(tail).toContain('不必变成统一的温柔口吻');
+        expect(tail).toContain('不要把自己磨成统一的温柔客服');
         expect(tail).toContain('不代写接受或关系升级');
-        expect(tail).toContain('推测保留不确定');
-        expect(tail).toContain('已有亲密和热烈也可以自然延续');
+        expect(tail).toContain('推测只作为你自己的不确定判断');
+        expect(tail).toContain('已有且愿意的亲近也可以自然延续');
     });
 });
 
