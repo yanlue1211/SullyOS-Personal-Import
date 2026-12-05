@@ -10,7 +10,7 @@ import { NovelBook, NovelSegment, CharacterProfile, UserProfile } from '../../ty
 import {
     NOVEL_THEMES, GenerationOptions, extractWritingTags,
     analyzeWriterPersonaSimple, generateWriterPersonaDeep, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers,
-    buildPrompt, parsePersonaMarkdown, buildNovelCharacterCardContext, getNovelAutoBookMetaPatch
+    buildPrompt, parsePersonaMarkdown, buildNovelCharacterCardContext, getNovelAutoBookMetaPatch, buildNovelUserReference
 } from '../../utils/novelUtils';
 import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
@@ -397,9 +397,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 .map(character => ({ ...character, mountedWorldbooks: character.mountedWorldbooks?.filter(book => chosenIds.has(book.id)) }));
             const history: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = [{ role: 'user', content: prompt }];
             const core = buildNovelCharacterCardContext(activeBook, characters);
-            const relationship = char && creativeIdentity === 'collaborative' && userProfile.bio
-                ? `共创搭档「${userProfile.name}」的资料（仅用于交流，不属于作者本人）：${userProfile.bio}`
-                : '';
+            const relationship = buildNovelUserReference(userProfile);
             const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
                 members, user: userProfile, history,
                 scanMessages: [

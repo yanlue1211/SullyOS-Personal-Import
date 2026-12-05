@@ -17,8 +17,8 @@ describe('novel narration', () => {
         }, user.name, characters, [{ id: 'cast', name: '剧中人', role: '', description: '', narrativePerson: 'first' }]);
         expect(rules).toContain('主视角跟随「视角角色」');
         expect(rules).not.toContain('正文默认用第三人称');
-        expect(rules).toContain('「读者」的人称偏好为第二人称');
-        expect(rules).toContain('「剧中人」的人称偏好为第一人称');
+        expect(rules).toContain('「读者」的正文人称为第二人称');
+        expect(rules).toContain('「剧中人」的正文人称为第一人称');
         expect(rules).not.toContain(author.name);
     });
 

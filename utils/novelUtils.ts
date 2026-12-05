@@ -288,15 +288,69 @@ export function importedNovelProtagonist(character: Pick<CharacterProfile, 'id' 
     return { sourceCharacterId: character.id, name: character.name, role: '客串', description: '' };
 }
 
+export interface NovelFocusPerson { id: string; name: string; protagonistId?: string; sourceId?: string }
+
+/** Explicit cast identities stay separate; only one exact-name linked role shares an author. */
+export function getNovelFocusPeople(book: Pick<NovelBook, 'collaboratorIds' | 'protagonists'>, characters: Pick<CharacterProfile, 'id' | 'name'>[]): NovelFocusPerson[] {
+    const cast = book.protagonists || [];
+    const people: NovelFocusPerson[] = (book.collaboratorIds || []).flatMap(id => {
+        const author = characters.find(c => c.id === id);
+        if (!author) return [];
+        const linked = cast.filter(p => resolveNovelProtagonistSource(p, characters as CharacterProfile[])?.id === id);
+        const shared = linked.length === 1 && linked[0].name.trim() === author.name.trim() ? linked[0] : undefined;
+        return [{ id, name: author.name, sourceId: id, protagonistId: shared?.id }];
+    });
+    for (const person of cast) {
+        if (people.some(p => p.protagonistId === person.id)) continue;
+        people.push({ id: `novel-cast:${person.id}`, name: person.name,
+            protagonistId: person.id, sourceId: resolveNovelProtagonistSource(person, characters as CharacterProfile[])?.id });
+    }
+    return people;
+}
+
+export function normalizeNovelNarration(narration: NovelBook['narration'], people: NovelFocusPerson[]): NonNullable<NovelBook['narration']> {
+    const result = { ...narration };
+    const viewpoint = result.viewpoint;
+    const focus = viewpoint?.kind === 'omniscient' ? viewpoint.bias : viewpoint;
+    if (focus?.kind === 'character' && !people.some(p => p.id === focus.characterId)) {
+        // Legacy source IDs resolve only if exactly one novel identity still exists.
+        const matches = people.filter(p => p.sourceId === focus.characterId);
+        const resolved = matches.length === 1 ? { kind: 'character' as const, characterId: matches[0].id } : undefined;
+        result.viewpoint = viewpoint?.kind === 'omniscient' ? { kind: 'omniscient', bias: resolved } : resolved;
+    }
+    return result;
+}
+
+export function getNovelPerson(narration: NovelBook['narration'], person: NovelFocusPerson | undefined, cast: NovelProtagonist[]): NovelNarrativePerson {
+    if (!person) return 'auto';
+    const focus = narration?.viewpoint?.kind === 'omniscient' ? narration.viewpoint.bias : narration?.viewpoint;
+    return (person.protagonistId ? cast.find(p => p.id === person.protagonistId)?.narrativePerson : narration?.people?.[person.id])
+        || (focus?.kind === 'character' && focus.characterId === person.id ? narration?.characterPerson || narration?.person : undefined) || 'auto';
+}
+
+export function novelNarrationPreview(narration: NovelBook['narration'], people: NovelFocusPerson[], cast: NovelProtagonist[], userName: string): string {
+    const viewpoint = narration?.viewpoint;
+    const focus = viewpoint?.kind === 'omniscient' ? viewpoint.bias : viewpoint;
+    const actor = people.find(p => p.id === (focus?.kind === 'character' ? focus.characterId : undefined)) || people[0];
+    const actorPerson = getNovelPerson(narration, actor, cast);
+    const userPerson = narration?.userPerson || (focus?.kind === 'user' ? narration?.person : undefined) || 'auto';
+    const pronoun = (name: string, person: NovelNarrativePerson, primary: boolean) => person === 'first' && primary ? '我' : person === 'second' ? '你' : name;
+    const userFocus = focus?.kind === 'user';
+    const subject = userFocus ? pronoun(userName, userPerson, true) : pronoun(actor?.name || '故事里的人', actorPerson, true);
+    const object = userFocus ? pronoun(actor?.name || '另一人', actorPerson, false) : pronoun(userName, userPerson, false);
+    return `${subject}推开门，看见${object}坐在窗边。`;
+}
+
+export function buildNovelUserReference(user: UserProfile): string {
+    return `User 基础人物参考：${user.name}${user.bio?.trim() ? `\n${user.bio.trim()}` : ''}\n仅供小说人物参考，不要求 User 出场，也不代表正在参与创作交流。小说专属设定、世界观和已确定剧情优先于冲突的基础人设；允许 AU 与不同人物关系。`;
+}
+
 /** Use the same roster for the worldbook picker and the request. */
 export function getNovelWorldbookMembers(
     book: Pick<NovelBook, 'collaboratorIds' | 'protagonists' | 'narration'>,
     characters: CharacterProfile[],
 ): CharacterProfile[] {
     const ids = new Set(book.collaboratorIds);
-    const viewpoint = book.narration?.viewpoint;
-    const focus = viewpoint?.kind === 'omniscient' ? viewpoint.bias : viewpoint;
-    if (focus?.kind === 'character') ids.add(focus.characterId);
     for (const person of book.protagonists || []) {
         const source = resolveNovelProtagonistSource(person, characters);
         if (source) ids.add(source.id);
@@ -329,10 +383,12 @@ export function buildNovelNarrationRules(
     userName: string,
     characters: Pick<CharacterProfile, 'id' | 'name'>[],
     protagonists: NovelBook['protagonists'] = [],
+    people = getNovelFocusPeople({ collaboratorIds: characters.map(c => c.id), protagonists }, characters),
 ): string {
+    narration = normalizeNovelNarration(narration, people);
     const { viewpoint, userPerson } = narration || {};
     const resolveFocus = (focus: NovelNarrativeFocus | undefined) =>
-        focus?.kind === 'user' ? userName : characters.find(character => character.id === focus?.characterId)?.name;
+        focus?.kind === 'user' ? userName : people.find(character => character.id === focus?.characterId)?.name;
     const focus = viewpoint?.kind === 'omniscient' ? resolveFocus(viewpoint.bias) : resolveFocus(viewpoint);
     const rules: string[] = [];
 
@@ -346,17 +402,16 @@ export function buildNovelNarrationRules(
 
     const addPerson = (name: string, person?: NovelNarrativePerson) => {
         if (!person || person === 'auto') return;
-        const usage = person === 'first' ? '由此人叙述的段落中，此人自称「我」'
-            : person === 'second' ? '叙述者直接对这位人物叙述时，用「你」指代此人'
-            : '可用姓名、称呼或代词指代此人';
-        rules.push(`「${name}」的人称偏好为${narrativePersonLabels[person]}：${usage}。`);
+        const usage = person === 'first' ? '正文使用「我」叙述此人的经历与感知'
+            : person === 'second' ? '正文用「你」指代此人' : '正文用姓名、称呼或他／她指代此人';
+        rules.push(`「${name}」的正文人称为${narrativePersonLabels[person]}：${usage}。`);
     };
-    addPerson(userName, userPerson);
-    for (const protagonist of protagonists) addPerson(protagonist.name, protagonist.narrativePerson);
+    addPerson(userName, userPerson || (viewpoint?.kind === 'user' ? narration?.person : undefined));
+    for (const person of people) addPerson(person.name, getNovelPerson(narration, person, protagonists));
     if (!rules.length) return '';
 
     return [
-        '以下设置只作用于小说正文。故事主视角决定可知信息，人物人称只约束对应对象及适用段落。对话照人物口吻写，避免连续重复代词，保持当前段落的称谓与视角清楚。',
+        '以下设置只作用于小说正文，不限制人物对话、作者吐槽和分析。故事主视角决定可知信息，正文人称决定叙述方式；明确人称优先于历史正文风格。多位人物设为第一人称时，当前主视角人物使用「我」，其他人物以姓名区分；切换叙述者时明确标记。',
         ...rules,
         '未指定的设置沿用已有正文及本次要求。第三人称可自然混用姓名、称呼和代词，保持指代清晰。',
         '用户可为本章或本段指定临时视角。切换时明确视角人物，避免同段无缘由跳转。',
@@ -537,7 +592,7 @@ ${userText || '[本轮无附加指令，请根据现有内容完成所选任务]
     }
 
     if (options.write) {
-        const narrationRules = buildNovelNarrationRules(activeBook?.narration, userProfile.name, characters, activeBook?.protagonists);
+        const narrationRules = buildNovelNarrationRules(normalizeNovelNarration(activeBook?.narration, getNovelFocusPeople(activeBook || { collaboratorIds: [], protagonists: [] }, characters)), userProfile.name, characters, activeBook?.protagonists, getNovelFocusPeople(activeBook || { collaboratorIds: [], protagonists: [] }, characters));
         const target = activeBook?.targetWords;
         const writtenWords = contextSegments.slice(contextSegments.map(segment => segment.focus).lastIndexOf('chapter_summary') + 1)
             .filter(segment => segment.type === 'story').reduce((total, segment) => total + segment.content.replace(/\s/g, '').length, 0);

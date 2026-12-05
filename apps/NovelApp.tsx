@@ -5,7 +5,7 @@ import { NovelBook, NovelCreativeIdentity, NovelCreativeSettings, NovelNarration
 import Modal from '../components/os/Modal';
 import ConfirmDialog from '../components/os/ConfirmDialog';
 import { processImage } from '../utils/file';
-import { NOVEL_THEMES, NOVEL_WRITING_STYLES, analyzeWriterPersonaSimple, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers, importedNovelProtagonist } from '../utils/novelUtils';
+import { NOVEL_THEMES, NOVEL_WRITING_STYLES, analyzeWriterPersonaSimple, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers, importedNovelProtagonist, getNovelFocusPeople, normalizeNovelNarration } from '../utils/novelUtils';
 import NovelNarrationSettings, { NarrativePersonSelect } from '../components/novel/NovelNarrationSettings';
 import NovelWriter from '../components/novel/NovelWriter';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -136,6 +136,15 @@ const NovelApp: React.FC = () => {
 
     // --- CRUD ---
 
+    const focusPeople = useMemo(() => getNovelFocusPeople({ collaboratorIds: [...selectedCollaborators], protagonists: tempProtagonists }, characters), [selectedCollaborators, tempProtagonists, characters]);
+    useEffect(() => {
+        if (view !== 'settings' && view !== 'create') return;
+        const next = normalizeNovelNarration(narration, focusPeople);
+        if (JSON.stringify(next.viewpoint) !== JSON.stringify(narration.viewpoint)) {
+            setNarration(next);
+            addToast('原视角人物已不可用，已恢复自动或有效视角，请核对叙述设置', 'info');
+        }
+    }, [focusPeople, view, narration]);
     const availableBooks = new Map<string, { title: string; owners: string[] }>();
     const sourceMembers = getNovelWorldbookMembers({
         collaboratorIds: [...selectedCollaborators], protagonists: tempProtagonists, narration,
@@ -437,7 +446,10 @@ const NovelApp: React.FC = () => {
                     {settingsTab === '叙述' && <>
                         <section className="space-y-3 border-b border-slate-200 pb-5">
                             <h2 className="text-xs font-bold text-slate-500">视角与人称</h2>
-                            <NovelNarrationSettings value={narration} onChange={setNarration} characters={characters} />
+                            <NovelNarrationSettings value={narration} onChange={setNarration} characters={focusPeople} protagonists={tempProtagonists} userName={userProfile.name}
+                                onPersonChange={(person, narrativePerson) => person.protagonistId
+                                    ? setTempProtagonists(prev => prev.map(p => p.id === person.protagonistId ? { ...p, narrativePerson } : p))
+                                    : setNarration({ ...narration, people: { ...narration.people, [person.id]: narrativePerson } })} />
                         </section>
                     <section className="space-y-3 border-b border-slate-200 pb-5">
                         <h2 className="text-xs font-bold text-slate-500">文风与剧情构想</h2>
@@ -543,7 +555,15 @@ const NovelApp: React.FC = () => {
                                     {label}
                                 </label>
                             ))}
-                            <div className="pt-1 font-bold">本作品的世界书</div>
+                            <p className="text-xs opacity-70">三种创作身份均读取 User 与关联角色的基础人设作为人物参考；小说设定优先，不要求人物出场。记忆、聊天和世界书仍独立选择。</p>
+                            <div className="flex items-center justify-between gap-2 pt-2"><span className="font-bold">本作品的世界书 · 已选 {[...availableBooks.keys()].filter(id => sourceSettings.worldbookIds?.includes(id)).length}/{availableBooks.size}</span>
+                            {!!availableBooks.size && <button type="button" onClick={() => {
+                                const all = [...availableBooks.keys()];
+                                const ids = new Set(sourceSettings.worldbookIds || []);
+                                if (all.every(id => ids.has(id))) all.forEach(id => ids.delete(id)); else all.forEach(id => ids.add(id));
+                                setSourceSettings({ ...sourceSettings, worldbookIds: [...ids] });
+                            }}>{[...availableBooks.keys()].every(id => sourceSettings.worldbookIds?.includes(id)) ? '取消全选' : '一键全选'}</button>}</div>
+                            {worldbookQuery && <p className="text-xs opacity-60">全选作用于全部可选世界书，含搜索未显示项。</p>}
                             {!availableBooks.size && <p className="text-xs text-slate-500">可勾选共创者、剧中人和视角角色已挂载的世界书。</p>}
                             {availableBooks.size > 0 && <input type="search" aria-label="搜索世界书" placeholder="搜索书名或人物"
                                 value={worldbookQuery} onChange={event => setWorldbookQuery(event.target.value)}

@@ -1394,6 +1394,8 @@ export interface NovelNarration {
     person?: NovelNarrativePerson;
     userPerson?: NovelNarrativePerson;
     characterPerson?: NovelNarrativePerson;
+    /** Author-only people; cast people use their own narrativePerson. */
+    people?: Record<string, NovelNarrativePerson>;
 }
 
 export type NovelCreativeIdentity = 'ai' | 'independent' | 'collaborative';
