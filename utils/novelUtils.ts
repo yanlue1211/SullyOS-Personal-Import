@@ -6,6 +6,9 @@ import { safeResponseJson } from './safeApi';
 
 // --- Visual Themes ---
 export const NOVEL_THEMES = [
+    { id: 'sage', name: '青笺', bg: 'bg-[#f4f5ee]', paper: 'bg-[#fcfcf6]', text: 'text-[#354139]', accent: 'text-[#637b60]', button: 'bg-[#637b60]', activeTab: 'bg-[#637b60] text-white' },
+    { id: 'mist', name: '雾蓝', bg: 'bg-[#edf2f5]', paper: 'bg-[#f7fafc]', text: 'text-[#354652]', accent: 'text-[#57768b]', button: 'bg-[#57768b]', activeTab: 'bg-[#57768b] text-white' },
+    { id: 'lilac', name: '暮紫', bg: 'bg-[#f0edf5]', paper: 'bg-[#faf7fc]', text: 'text-[#4c4258]', accent: 'text-[#7e6995]', button: 'bg-[#7e6995]', activeTab: 'bg-[#7e6995] text-white' },
     { id: 'sakura', name: '樱花 (Sakura)', bg: 'bg-pink-50', paper: 'bg-[#fff5f7]', text: 'text-slate-700', accent: 'text-pink-500', button: 'bg-pink-400', activeTab: 'bg-pink-500 text-white' },
     { id: 'parchment', name: '羊皮纸 (Vintage)', bg: 'bg-[#f5e6d3]', paper: 'bg-[#fdf6e3]', text: 'text-[#433422]', accent: 'text-[#8c6b48]', button: 'bg-[#b58900]', activeTab: 'bg-[#b58900] text-white' },
     { id: 'kraft', name: '牛皮纸 (Kraft)', bg: 'bg-[#d7ccc8]', paper: 'bg-[#e7e0d8]', text: 'text-[#3e2723]', accent: 'text-[#5d4037]', button: 'bg-[#5d4037]', activeTab: 'bg-[#5d4037] text-white' },
@@ -715,3 +718,14 @@ export const parsePersonaMarkdown = (rawPersona: string) => {
     
     return sections;
 };
+
+const novelPalette: Record<string, string[]> = {
+    sage: ['#f4f5ee','#fcfcf6','#354139','#637b60'], mist: ['#edf2f5','#f7fafc','#354652','#57768b'],
+    lilac: ['#f0edf5','#faf7fc','#4c4258','#7e6995'], sakura: ['#fff1f4','#fff5f7','#51434b','#956678'],
+    parchment: ['#f5e6d3','#fdf6e3','#433422','#856a43'], kraft: ['#d7ccc8','#e7e0d8','#3e2723','#70564c'],
+    midnight: ['#0f172a','#1e293b','#d2d9e3','#7899bb'], matcha: ['#ecfccb','#f7fee7','#285844','#4b7960'],
+};
+export function novelThemeStyle(id: string): Record<string, string> {
+    const [bg, paper, ink, accent] = novelPalette[id] || novelPalette.sage;
+    return { '--novel-bg': bg, '--novel-paper': paper, '--novel-ink': ink, '--novel-accent': accent };
+}
