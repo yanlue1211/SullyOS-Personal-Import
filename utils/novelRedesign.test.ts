@@ -3,7 +3,7 @@ import type { CharacterProfile, NovelBook } from '../types';
 import { buildPrompt, getNovelFocusPeople, getNovelPerson, normalizeNovelNarration, novelNarrationPreview, buildNovelUserReference } from './novelUtils';
 const chars = [{id:'a',name:'执笔甲'},{id:'b',name:'旁人'}] as CharacterProfile[];
 const user = {name:'User',bio:'USER_BIO'} as any;
-const base = {collaboratorIds:['a'],protagonists:[],title:'旧书',summary:'旧简介',narration:{viewpoint:{kind:'character',characterId:'a'},people:{a:'first'},userPerson:'second'}} as NovelBook;
+const base = {id:'book',coverStyle:'sage',worldSetting:'',segments:[],createdAt:1,lastActiveAt:1,collaboratorIds:['a'],protagonists:[],title:'旧书',summary:'旧简介',narration:{viewpoint:{kind:'character',characterId:'a'},people:{a:'first'},userPerson:'second'}} as NovelBook;
 describe('work-scoped novel narration',()=>{
  it('offers an author without cast, excludes unrelated neural characters and enforces person in final prompt',()=>{
   const people=getNovelFocusPeople(base,chars);expect(people.map(p=>p.id)).toEqual(['a']);
