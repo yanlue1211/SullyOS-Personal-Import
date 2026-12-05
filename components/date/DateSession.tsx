@@ -1,3 +1,4 @@
+import AutoSceneStars from '../../features/starwish/AutoSceneStars';
 import { getDateActionChoices, type DateActionChoice } from '../../utils/dateActionChoices';
 import DateActionOverlay from './DateActionOverlay';
 import { isOracleControl } from '../../features/experience/oracle';
@@ -1370,6 +1371,8 @@ const DateSession: React.FC<DateSessionProps> = ({
                     )}
                 </>
             )}
+
+            {encounterId&&<AutoSceneStars key={encounterId} messages={messages} ready={!isTyping&&(isNovelMode||(!isTextAnimating&&displayedText===displayTextForLine(currentText)&&dialogueQueue.length===0))} scene={{scopeId:char.id,source:'date',dateEncounterId:encounterId}} characters={[char]} onSaved={onSceneWishSaved||(async()=>{})}/>}
 
             {/* Input Layer */}
             <div className={`absolute inset-x-0 bottom-0 z-40 flex justify-center pointer-events-none transition-all duration-300 ${isTyping || showInputBox ? 'opacity-100' : 'opacity-0'}`}>
