@@ -17,7 +17,7 @@ try{
     await page.waitForFunction(()=>{const n=document.querySelector('main.story-session-reading');return n.scrollHeight>n.clientHeight;});
     // Compare actual character-to-line layout, independent of vertical scrolling.
     const snapshot=()=>reading.evaluate(n=>{
-      const p=n.querySelector('article:last-of-type p');
+      const p=Array.from(n.querySelectorAll('article p')).sort((a,b)=>(b.textContent?.length||0)-(a.textContent?.length||0))[0];
       if(!p)throw Error('missing rendered story paragraph');
       const walker=document.createTreeWalker(p,NodeFilter.SHOW_TEXT);
       let textNode;const lines=[];
@@ -43,9 +43,9 @@ try{
     await composer.evaluate(n=>n.blur());await unchanged('blur');
     await reading.evaluate(n=>{n.scrollTop=n.scrollHeight/3;});
     assert(await reading.evaluate(n=>n.scrollTop>0),'reader must remain scrollable');
-    const paragraph=reading.locator('article:last-of-type p').first();
+    const paragraph=reading.locator('article p').first();
     await paragraph.scrollIntoViewIfNeeded();
-    await paragraph.tap({position:{x:15,y:15}});await unchanged('tap story text');
+    await paragraph.tap();await unchanged('tap story text');
     await composer.tap();await page.setViewportSize({width,height:500});
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     await unchanged('second keyboard open');
