@@ -417,19 +417,19 @@ const NovelApp: React.FC = () => {
                 </nav>
                 <div key={settingsTab} className="flex-1 overflow-y-auto px-4 py-4 pb-12"><div className="mx-auto max-w-xl space-y-5">
                     {settingsTab === '书稿' && <>
-                    <section className="space-y-4">
+                    <section className="novel-book-info space-y-4">
                         <input value={tempTitle} onChange={e => setTempTitle(e.target.value)} placeholder="书名（可留空，首段正文时自拟）" className="w-full text-2xl font-bold bg-transparent border-b border-slate-200 py-2 outline-none focus:border-slate-800 font-serif" />
                         <input value={tempSubtitle} onChange={e => setTempSubtitle(e.target.value)} placeholder="卷名/副标题" className="w-full text-sm font-bold bg-transparent border-b border-slate-200 py-2 outline-none focus:border-slate-800 text-slate-600" />
                         <textarea value={tempSummary} onChange={e => setTempSummary(e.target.value)} placeholder="一句话简介（可留空，首段正文时生成）..." className="w-full h-20 bg-slate-100 rounded-xl p-3 text-sm resize-none outline-none" />
                         <p className="text-xs text-slate-400">书名和简介留空，会在首次生成正文时一起拟定；已填写的内容不会被覆盖。副标题可不填。</p>
                         <div>
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">内页风格</label>
-                            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{NOVEL_THEMES.map(t => (<button key={t.id} title={t.name} aria-label={`主题：${t.name}`} aria-pressed={activeTheme.id === t.id} onClick={() => setActiveTheme(t)} className={`w-12 h-16 rounded-md shadow-sm border-2 shrink-0 ${t.bg} ${activeTheme.id === t.id ? 'border-slate-800 scale-105' : 'border-transparent'}`}></button>))}</div>
+                            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{NOVEL_THEMES.map(t => (<button key={t.id} style={{ background: novelThemeStyle(t.id)["--novel-bg"], color: novelThemeStyle(t.id)["--novel-ink"] }} title={t.name} aria-label={`主题：${t.name}`} aria-pressed={activeTheme.id === t.id} onClick={() => setActiveTheme(t)} className={`w-12 h-16 rounded-md shadow-sm border-2 shrink-0 ${t.bg} ${activeTheme.id === t.id ? 'border-slate-800 scale-105' : 'border-transparent'}`}></button>))}</div>
                         </div>
                         <div>
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">自定义封面</label>
                             <div className="flex gap-3 items-center">
-                                <div onClick={() => fileInputRef.current?.click()} className="w-16 h-24 bg-slate-100 rounded-md border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer hover:border-slate-500 relative overflow-hidden">{tempCoverImage ? <img src={tempCoverImage} className="w-full h-full object-cover" /> : <span className="text-xs text-slate-400">+</span>}<input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} /></div>
+                                <div role="button" aria-label="上传封面" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click(); }} onClick={() => fileInputRef.current?.click()} className="w-16 h-24 bg-slate-100 rounded-md border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer hover:border-slate-500 relative overflow-hidden">{tempCoverImage ? <img src={tempCoverImage} className="w-full h-full object-cover" /> : <span className="text-xs text-slate-400">+</span>}<input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} /></div>
                                 <div className="flex-1 space-y-2"><input value={coverInputUrl} onChange={e => setCoverInputUrl(e.target.value)} onBlur={handleCoverUrlBlur} placeholder="粘贴图片链接..." className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-slate-400" />{tempCoverImage && <button onClick={() => { setTempCoverImage(''); setCoverInputUrl(''); }} className="text-xs text-red-400 underline">清除封面</button>}</div>
                             </div>
                         </div>

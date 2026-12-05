@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+const {chromium}=await import(pathToFileURL(process.env.NOVEL_PLAYWRIGHT_MODULE).href);
+const browser=await chromium.launch({executablePath:process.env.NOVEL_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
+const origin=process.env.NOVEL_TEST_ORIGIN||'http://127.0.0.1:5183';
+await mkdir('test-results/novel',{recursive:true});
+try{
+ for(const width of [320,360,390]){
+  const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(20000);
+  const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/novel-test-*/v1/chat/completions',route=>{requests.push(route.request().postDataJSON());return route.fulfill({json:{choices:[{message:{content:'{"writer":{"content":"请求正文。"},"commenter":{"content":"独立感想。"},"analyst":{"content":"独立分析。"}}'}}]}});});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const tool=async name=>{await button('更多创作操作').click();await button(name).click();};
+  const close=()=>button('关闭').click();
+  const tap=async()=>{const scroll=page.getByTestId('novel-scroll');await scroll.dispatchEvent('pointerdown',{clientX:100,clientY:200});await scroll.dispatchEvent('pointerup',{clientX:100,clientY:200});};
+  const noOverflow=async()=>assert.ok(await page.locator('.novel-studio').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  await page.goto(origin+'/test/fixtures/novel-redesign.html');
+  await page.getByText('春山回信',{exact:true}).waitFor();await noOverflow();await page.screenshot({path:`test-results/novel/shelf-${width}.png`});
+  await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');
+  await button('叙述').click();await button('角色').click();
+  const focus=page.getByText('视角角色',{exact:true}).locator('select');
+  assert.equal(await focus.locator('option').count(),1);assert.match(await focus.innerText(),/执笔甲/);assert.doesNotMatch(await focus.innerText(),/未参与角色/);
+  const person=page.getByText('视角角色在正文中的人称',{exact:true}).locator('select');
+  await person.selectOption('first');await page.getByText('User 在正文中的人称',{exact:true}).locator('select').selectOption('second');
+  assert.match(await page.getByLabel('叙述预览').innerText(),/我推开门，看见你坐在窗边。/);
+  await page.screenshot({path:`test-results/novel/narration-${width}.png`});
+  await button('人物').click();await button('独立执笔').click();await button('＋ 添加执笔者').click();
+  await button('执笔乙 选择').click();await close();
+  await button('资料').click();await button('一键全选').click();
+  await page.getByLabel('搜索世界书').fill('世界设定');assert.match(await page.locator('body').innerText(),/含搜索未显示项/);
+  await button('取消全选').click();await button('一键全选').click();await page.getByLabel('搜索世界书').fill('');
+  await noOverflow();await page.screenshot({path:`test-results/novel/sources-${width}.png`});
+  await button('保存').click();await page.getByRole('button',{name:/执笔甲 ⌄/}).click();await button('执笔乙').click();
+  await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').fill('开始写');await button('发送创作任务').click();
+  await page.getByText('请求正文。',{exact:true}).waitFor();
+  let prompt=JSON.stringify(requests.at(-1).messages);
+  for(const term of ['USER_BASE_BIO_画家','正文人称为第一人称','幕后编辑指令','WB_ENABLED','SECOND_CORE','AU_TEST_海底世界'])assert.ok(prompt.includes(term),term);
+  assert.ok(!prompt.includes('WB_DISABLED'));assert.ok(!prompt.includes('OUTSIDE_CORE'));assert.equal((prompt.match(/USER_BASE_BIO_画家/g)||[]).length,1);
+  await tool('书稿设置');await button('人物').click();await button('共同创作').click();await button('保存').click();await button('发送创作任务').click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-novel-block]').length>=3);
+  assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/合作撰写小说/);
+  await tool('书稿设置');await button('人物').click();await button('普通 AI').click();await button('保存').click();await button('发送创作任务').click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-novel-block]').length>=4);
+  assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/普通小说作者/);
+  await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').fill('未发送草稿');
+  const scroll=page.getByTestId('novel-scroll');await scroll.evaluate(n=>{n.scrollTop=450;n.dispatchEvent(new Event('scroll'));});
+  const top=await scroll.evaluate(n=>n.scrollTop);
+  await button('纯正文阅读').click();assert.equal(await page.locator('.novel-writer-header').count(),0);assert.equal(await page.locator('.novel-composer').count(),0);assert.equal(await page.locator('.novel-reading-bar').count(),0);
+  const textBlock=page.locator('[data-novel-block="body"]');const before=await textBlock.evaluate(n=>({width:n.clientWidth,scroll:n.closest('.novel-manuscript').scrollTop}));
+  await tap();await button('返回创作').waitFor();const after=await textBlock.evaluate(n=>({width:n.clientWidth,scroll:n.closest('.novel-manuscript').scrollTop}));assert.deepEqual(after,before);
+  await button('排版').click();await page.getByLabel('正文字号').selectOption('2');await page.getByLabel('阅读字体').selectOption('sans-serif');await page.getByText('首行缩进',{exact:true}).locator('input').check();await close();
+  await button('隐藏').click();await scroll.dispatchEvent('pointerdown',{clientX:100,clientY:200});await page.waitForTimeout(420);await scroll.dispatchEvent('pointerup',{clientX:100,clientY:200});assert.equal(await page.locator('.novel-reading-bar').count(),0);
+  await page.screenshot({path:`test-results/novel/reading-${width}.png`});
+  await tap();await button('目录').click();await button('第 1 章').click();await page.getByText('上一章正文。',{exact:true}).waitFor();assert.equal(await page.locator('.novel-byline').count(),0);
+  await tap();await button('主题').click();await button('深夜 (Midnight)').click();await close();await noOverflow();await page.screenshot({path:`test-results/novel/night-${width}.png`});
+  await button('返回创作').click();assert.equal(await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').inputValue(),'未发送草稿');assert.ok(Math.abs(await scroll.evaluate(n=>n.scrollTop)-top)<40);
+  // Keyboard height changes preserve each character's wrapping.
+  const wrapping=()=>textBlock.locator('p').first().evaluate(n=>{const out=[];const text=n.firstChild;for(let i=0;i<text.length;i++){const r=document.createRange();r.setStart(text,i);r.setEnd(text,i+1);out.push([r.getBoundingClientRect().x,r.getBoundingClientRect().width]);}return out;});
+  const lines=await wrapping();await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').focus();await page.setViewportSize({width,height:540});assert.deepEqual(await wrapping(),lines);await page.setViewportSize({width,height:844});assert.deepEqual(await wrapping(),lines);
+  await page.reload();await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');await button('叙述').click();assert.equal(await person.inputValue(),'first');
+  await button('人物').click();await page.getByLabel('移除执笔者执笔甲').click();await button('叙述').click();assert.equal(await button('自动').getAttribute('aria-pressed'),'true');
+  assert.deepEqual(errors,[]);console.log(`PASS ${width}: actual App settings, 3 actual intercepted generation requests, selection persistence, user card/person/AU/worldbook boundary, author switching, immersive tools, history, draft, position and keyboard wrapping`);
+  await page.close();
+ }
+}finally{await browser.close();}

@@ -12,6 +12,7 @@ const origin = process.env.NOVEL_TEST_ORIGIN || 'http://127.0.0.1:5183';
 try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     page.setDefaultTimeout(20_000);
+    const tool = async name => { if (!await page.getByRole('button', { name, exact:true }).isVisible()) await page.getByRole('button', {name:'更多创作操作'}).click(); await page.getByRole('button', {name,exact:true}).click(); };
     const requests = [];
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
@@ -40,8 +41,8 @@ try {
     assert.deepEqual(requests.map(request => request.model), ['mock-main']);
     assert.match(JSON.stringify(requests[0].messages), /bookMeta/);
     assert.equal(requests[0].stream, true);
-    assert.match(JSON.stringify(requests[0].messages), /描述偏向.*视角人物/);
-    assert.match(JSON.stringify(requests[0].messages), /测试用户.*人称偏好为第三人称/);
+    assert.match(JSON.stringify(requests[0].messages), /描述偏向.*客串人物别名/);
+    assert.match(JSON.stringify(requests[0].messages), /测试用户.*正文人称为第三人称/);
     assert.match(JSON.stringify(requests[0].messages), /20000 字/);
 
     await page.getByRole('button', { name: '续写正文' }).click();
@@ -51,12 +52,14 @@ try {
     await page.getByText('亲手写的句子', { exact: true }).waitFor();
     assert.equal(requests.length, 1);
 
-    await page.getByRole('button', { name: '完结作品', exact: true }).click();
+    await tool('完结作品');
     await page.getByRole('alert').filter({ hasText: '503' }).waitFor();
     assert.deepEqual(requests.map(request => request.model), ['mock-main', 'mock-summary']);
     await page.getByRole('dialog').locator('textarea').fill('手动总结。');
     await page.getByRole('button', { name: '确认完结' }).click();
+    await page.getByRole('button', {name:'更多创作操作'}).click();
     await page.getByRole('button', { name: '重新开启作品' }).waitFor();
+    await page.getByRole('button', {name:'关闭',exact:true}).click();
     await page.getByRole('button', { name: '纯正文阅读' }).click();
     await page.getByText('亲手写的句子', { exact: true }).waitFor();
 
@@ -98,7 +101,6 @@ try {
             }), { headers: { 'Content-Type': 'text/event-stream' } }));
         };
     });
-    await page.addStyleTag({ content: 'div.overflow-y-auto:has(> [data-novel-block]) { height: 420px; overflow-y: auto; } [data-novel-block] { position: relative; } [data-novel-block] > .absolute { position: absolute; }' });
     await send.click();
     const firstParagraph = page.getByText('流式正文第 1 段。', { exact: true });
     await firstParagraph.waitFor();
@@ -117,10 +119,14 @@ try {
     await page.getByText('流式补充末段。', { exact: true }).waitFor();
     const finalPosition = await novelScroll.evaluate(node => node.scrollTop);
     assert.ok(Math.abs(finalPosition - readingPosition) < 15, `Reading position moved from ${readingPosition} to ${finalPosition}`);
+    await tool('排版设置');
     await page.getByLabel('正文字号').selectOption('3');
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
     assert.equal(await firstParagraph.evaluate(node => getComputedStyle(node).fontSize), '23px');
     await page.getByRole('button', { name: '纯正文阅读' }).click();
     assert.equal(await firstParagraph.evaluate(node => getComputedStyle(node).fontSize), '23px');
+    await page.getByTestId('novel-scroll').dispatchEvent('pointerdown',{clientX:100,clientY:120});
+    await page.getByTestId('novel-scroll').dispatchEvent('pointerup',{clientX:100,clientY:120});
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: '导出 TXT' }).click();
     const download = await downloadPromise;
@@ -132,7 +138,7 @@ try {
     await page.getByText('非流中间。', { exact: true }).waitFor();
     await page.getByText('非流末尾。', { exact: true }).waitFor();
     const nonstreamDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: '导出 TXT' }).click();
+    await tool('导出 TXT');
     assert.match(await readFile(await (await nonstreamDownload).path(), 'utf8'), /非流开头。[\s\S]*非流中间。[\s\S]*非流末尾。/);
     assert.deepEqual(pageErrors, []);
     console.log('PASS: mobile writer, one main call, truncated stream recovery, local input, single-work completion, summary failure without fallback, and worldbook selection');

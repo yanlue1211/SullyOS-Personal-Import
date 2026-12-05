@@ -4,7 +4,7 @@ import NovelWriter from '../../components/novel/NovelWriter';
 import { OSPreviewProvider } from '../../context/OSContext';
 import type { CharacterProfile, NovelBook, UserProfile } from '../../types';
 
-const user = { name: '测试用户' } as UserProfile;
+const user = { name: '测试用户', bio: 'USER_BASE_BIO_画家' } as UserProfile;
 const author = {
     id: 'author', name: '测试作者', avatar: '', description: '', systemPrompt: '作者核心人物卡',
     mountedWorldbooks: [
@@ -22,7 +22,7 @@ const initial: NovelBook = {
     id: 'novel-test', title: characterMode ? '测试手稿' : '', summary: '', coverStyle: 'parchment', worldSetting: '',
     protagonists: [{ id: 'guest-cast', name: '客串人物别名', role: '配角', description: '', sourceCharacterId: guest.id }], collaboratorIds: characterMode ? [author.id, reader.id] : [], segments: [],
     writingMode: characterMode ? 'chapters' : 'single', creativeIdentity: characterMode ? 'independent' : 'ai',
-    narration: { viewpoint: { kind: 'omniscient', bias: { kind: 'character', characterId: reader.id } }, userPerson: 'third' },
+    narration: { viewpoint: { kind: 'omniscient', bias: { kind: 'character', characterId: characterMode ? reader.id : 'novel-cast:guest-cast' } }, userPerson: 'third' },
     sourceSettings: { corePersona: false, worldbookIds: ['enabled', 'guest-book'] }, targetWords: 20000,
     createdAt: 1, lastActiveAt: 1,
 };
