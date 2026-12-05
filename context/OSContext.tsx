@@ -2030,9 +2030,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             }
           }
           // Refresh existing scheduled packs once so old read/busy instructions do not linger in cloud state.
-          if(localStorage.getItem('os_proactive_status_policy_v1')!=='done'){
+          if(localStorage.getItem('os_proactive_status_policy_v1')!=='done' || localStorage.getItem('os_expression_worldbook_v1')!=='done'){
             markAmsgStateDirtyForAll({characters:finalChars,userProfile:dbUser??defaultUserProfile,groups:dbGroups,realtimeConfig:restoredRealtime});
             localStorage.setItem('os_proactive_status_policy_v1','done');
+            localStorage.setItem('os_expression_worldbook_v1','done');
           }
           resumePendingAmsgStateSync({
             characters: finalChars,

@@ -150,25 +150,28 @@ describe('score_card 兜底：没被认领的卡片', () => {
 });
 
 
-describe('anti-cliche interactions: preserve character and consented roleplay', () => {
-    it('only adds one soft reminder to normal human-style chat, not Lite or custom app rules', async () => {
+describe('optional anti-cliche interactions: disabled by default; preserves independent character and feature rules', () => {
+    it('only adds the old reminder through an explicitly enabled worldbook', async () => {
         const base = { id: 'cliche-check', name: '小角色', innerVoiceEnabled: false } as any;
         const args = [userProfile, [], [], [], [], undefined, undefined, undefined, undefined, undefined, undefined] as const;
         const human = await ChatPrompts.buildSystemPromptParts({ ...base, humanStyleEnabled: true }, ...args, {});
-        expect(human.stable).toContain('【亲密互动去套路】');
-        expect(human.stable).toContain('BDSM、D/s');
-        expect(human.stable).toContain('不是禁词');
-        expect(human.stable.split('【亲密互动去套路】')).toHaveLength(2);
+        expect(human.stable).not.toContain('【亲密互动去套路】');
+        const book = { id: 'optional-cliche', title: '个人表达', content: '【亲密互动去套路】可按人物与情境选择表达。', constant: true, position: 1, disable: false };
+        const enabled = await ChatPrompts.buildSystemPromptParts({ ...base, humanStyleEnabled: true, mountedWorldbooks: [book] }, ...args, {});
+        expect(enabled.stable.split('【亲密互动去套路】')).toHaveLength(2);
+        const disabled = await ChatPrompts.buildSystemPromptParts({ ...base, humanStyleEnabled: true, mountedWorldbooks: [{...book, disable: true}] }, ...args, {});
+        expect(disabled.stable).not.toContain('【亲密互动去套路】');
         const lite = await ChatPrompts.buildSystemPromptParts({ ...base, humanStyleEnabled: false }, ...args, {});
         expect(lite.stable).not.toContain('【亲密互动去套路】');
         const custom = await ChatPrompts.buildSystemPromptParts({ ...base, humanStyleEnabled: true }, ...args, { appRules: '独立场景协议' });
         expect(custom.stable).not.toContain('【亲密互动去套路】');
     });
 
-    it('shares the same lightweight rule with in-person play, without a blanket ban', () => {
+    it('uses upstream in-person principles without hard-wired old calibration', () => {
         const regular = buildDateInteractionPrinciples('小角色', '我', false, true);
-        expect(regular).toContain('【亲密互动去套路】');
-        expect(regular).toContain('保留既定的支配、服从、命令、管教与奖惩');
+        expect(regular).not.toContain('【亲密互动去套路】');
+        expect(regular).toContain('可以主动、不同意、迟疑、打趣或坚持');
+        expect(regular).toContain('不代写接受或关系升级');
         expect(buildDateInteractionPrinciples('小角色', '我')).not.toContain('【亲密互动去套路】');
     });
 });

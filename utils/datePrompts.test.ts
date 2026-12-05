@@ -190,7 +190,7 @@ describe('DatePrompts.buildSessionPayload', () => {
 });
 
 describe('跨场景角色原则', () => {
-    it('ChatApp 与见面发送、重生成、开场共用完整的表达原则，且只注入一次', async () => {
+    it('ChatApp 与见面各自使用作者表达原则，且只注入一次', async () => {
         const char = makeChar();
         const allMsgs = [makeMsg({ content: '今天不想出门，就坐会儿吧。' })];
         const shared = buildCharacterResponsePrinciples(char.name, user.name);
@@ -205,10 +205,14 @@ describe('跨场景角色原则', () => {
             char, userProfile: user, allMsgs, emojis: [], userText: allMsgs[0].content, variant: 'reroll',
         });
         const peek = (await DatePrompts.buildPeekPayload({ char, userProfile: user, allMsgs, emojis: [] }));
-        for (const messages of [chat.fullMessages, send.messages, reroll.messages, peek.messages]) {
+        expect(chat.fullMessages.map(m => m.content).join('\n').split(shared)).toHaveLength(2);
+        expect(chat.fullMessages.slice(-1)[0].content).toContain(shared);
+        for (const [messages, isPeek] of [[send.messages, false], [reroll.messages, false], [peek.messages, true]] as const) {
+            const expected = buildDateInteractionPrinciples(char.name, user.name, isPeek);
             const text = messages.map(m => m.content).join('\n');
-            expect(text.split(shared)).toHaveLength(2);
-            expect(messages.slice(-1)[0].content).toContain(shared);
+            expect(text.split(expected)).toHaveLength(2);
+            expect(messages.slice(-1)[0].content).toContain(expected);
+            expect(text).not.toContain(shared);
         }
         expect(lastUserOf(send.messages).content).toContain(allMsgs[0].content);
         expect(lastUserOf(reroll.messages).content).toContain('不必加强情绪或推进关系');
@@ -226,10 +230,10 @@ describe('跨场景角色原则', () => {
         expect(sysOf(messages)).toContain('不为了凑标签种类制造情绪');
         const tail = messages.slice(-1)[0].content;
         expect(tail).toContain('文风只决定怎样描写');
-        expect(tail).toContain('不必变成统一的温柔口吻');
-        expect(tail).toContain('不替对方写下接受、回应或关系升级');
-        expect(tail).toContain('推测保留不确定');
-        expect(tail).toContain('已有亲密和热烈也可以自然延续');
+        expect(tail).toContain('不要把自己磨成统一的温柔客服');
+        expect(tail).toContain('不代写接受或关系升级');
+        expect(tail).toContain('推测只作为你自己的不确定判断');
+        expect(tail).toContain('已有且愿意的亲近也可以自然延续');
     });
 });
 
@@ -707,7 +711,7 @@ describe('DatePrompts.buildPeekPayload', async () => {
 
 
 describe('线下自然表达规范的注入范围', () => {
-    it('send / reroll / 感知开场均注入场景表达规范，不混入线上气泡格式', async () => {
+    it('send / reroll / 感知开场使用作者原则，无旧场景校准或线上气泡格式', async () => {
         const char = makeChar({ humanStyleEnabled: true });
         for (const variant of ['send', 'reroll'] as const) {
             const built = await DatePrompts.buildSessionPayload({
@@ -716,19 +720,21 @@ describe('线下自然表达规范的注入范围', () => {
                 userText: '我来了', variant,
             });
             const tail = built.messages.filter(message => message.role === 'system').at(-1)?.content || '';
-            expect(tail).toContain('面对面与剧情共用 · 自然表达校准');
-            expect(tail).toContain('不要对比式升华');
+            expect(tail).not.toContain('面对面与剧情共用 · 自然表达校准');
+            expect(tail).not.toContain('不要对比式升华');
+            expect(tail).toContain('可以主动、不同意、迟疑、打趣或坚持');
             expect(tail).not.toContain('IM 碎片化聊天');
             expect(sysOf(built.messages)).toContain('Visual Novel Mode');
         }
         const peek = await DatePrompts.buildPeekPayload({ char, userProfile: user, emojis: [], allMsgs: [] });
         expect(peek.messages.filter(message => message.role === 'system').at(-1)?.content)
-            .toContain('面对面与剧情共用 · 自然表达校准');
+            .not.toContain('面对面与剧情共用 · 自然表达校准');
     });
     it('关闭角色的人味表达开关时不注入共用风格，不影响角色已有回应原则', () => {
         const output = buildDateInteractionPrinciples('小白', '阿明', false, false);
         expect(output).not.toContain('面对面与剧情共用 · 自然表达校准');
-        expect(output).toContain('最后，回到你自己');
+        expect(output).toContain('面对面的角色与回应');
+        expect(output).toContain('不代写接受或关系升级');
     });
     it('电影感仍保留风格与VN示例，但不要求每一行铺感官与肢体反应', () => {
         const block = DATE_STYLE_PRESETS.find(item => item.id === 'cinematic')!.block;

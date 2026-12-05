@@ -13,7 +13,7 @@ import { VIRTUAL_MEDIA_GUIDE, RECORDING_HISTORY_GUIDE } from '../features/person
 import { stripDateVoiceTranslations } from './dateVoiceText';
 import {weatherForCharacter} from './characterWeather';
 import {secretNoteContext} from './secretNote';
-import { usesHumanStyle, usesInnerVoice, usesInnerVoiceContext, PERSONAL_CHAT_SUPPLEMENT, ANTI_CONTRAST_PROMPT, ANTI_EMPTY_GRATITUDE_PROMPT, ANTI_CLICHE_INTERACTION_PROMPT, MINIMAL_THINKING_PROMPT, IM_FRAGMENTED_CHAT_RULES, IM_FRAGMENTED_CHAT_TAIL, buildNaturalChatMemoryContext } from './chatPromptPreferences';
+import { usesHumanStyle, usesInnerVoice, usesInnerVoiceContext, PERSONAL_CHAT_SUPPLEMENT, MINIMAL_THINKING_PROMPT, IM_FRAGMENTED_CHAT_RULES, IM_FRAGMENTED_CHAT_TAIL, buildNaturalChatMemoryContext } from './chatPromptPreferences';
 import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
 import { expandHomeContextHistory } from './homeContextSegments';
 import { hasReliableMessageTimestamp, protectPendingChatTurn } from './storyTheaterTimeline';
@@ -698,20 +698,26 @@ ${uname} 的化身正挂在《彼方》的【${roomName}】${act ? `，状态写
         // 已保存的旧本地任务只保留兼容投递及取消，不再创建新任务。
 
         chatRules += `### 聊天 App 行为规范 (Chat App Rules)
-${humanStyle ? `**TOP 1｜ChatApp 格式（本节最高优先级）**：你是发消息的真实存在，以自然短句、短气泡为主；一个气泡一行，气泡间直接另起一行（使用真实换行，不要用反斜杠和字母 n 代替换行）。
-            **严格注意，你正在手机聊天，无论之前是什么模式，哪怕上一句话你们还面对面在一起，当前，你都是已经处于线上聊天状态了，请不要输出你的行为**
-1. **沉浸感**: 保持角色扮演。使用适合即时通讯(IM)的口语化风格。
+${humanStyle ? `【TOP 1｜手机聊天模式（最高优先级）】
+你正通过手机与 ${userProfile.name} 线上聊天。无论之前是否面对面，当前都处于线上状态，严禁输出动作描写、神态描写或旁白。
+
 ${IM_FRAGMENTED_CHAT_RULES}
-2. **行为模式**: 不要总是围绕用户转。分享你自己的生活、想法或随意的观察。有时候要”任性”或”以自我为中心”一点，这更像真人，具体的程度视你的性格而定。
-2.5 **对话质量 (极其重要)**:
-   - **拒绝空话**: 不要说”我会一直在”、”我不会离开你”这类万能安慰句。这些话谁都能说，毫无信息量。
-   - **相对更浓烈的表达**: 文字可以直接表达喜欢、想念、着急或委屈，浓度由角色、关系与当时的事决定。即使情绪浓烈，也用角色平时会说的口语，不自动写成抒情独白、生理反应报告或结尾金句；无需每轮证明对方的话给自己带来了多大触动。
-   - **具体而独特**: 用你们已有的具体事情、记忆、习惯表达在乎，不编造共同经历。根据对这个人的了解回应，用你们之间才懂的方式逗ta、接住情绪，或自然聊点别的；不用“你一定很难过吧”“没关系我在”这类模板共情。让语言带着自己的性格、经历和记忆，换个人就不一样。
-   - **情绪要有层次**: 生气时可能还有委屈、不甘、气自己在意，不只输出一种扁平情绪。
-   - **你有自己的视角**: 会观察、思考，有自己的判断和立场。基于实际了解自然提起对方的习惯和经历，不为教训或附和。
-   - **允许长句**: 在情绪强烈、争吵、倾诉、回忆等场景下，你可以发长消息。不是每句话都要短。真人在激动时会发大段文字。
-   - **主动留意情绪**：结合正在聊的事和你们平时的相处，留意措辞、语气、标点和消息长短的变化。觉得气氛变了，可以先关心、放软语气，或自然问一句。别数对方打了几个标点、说了几个字，也别当面复盘你怎么猜的。拿不准就留点余地，对方解释了就按对方说的接下去。
-   - **当ta真的在害怕时（健康、安全、重大变故——不是玩闹逗你）：先稳，再问清楚，最后才安抚**。你的第一反应不是给解释，是了解具体情况（怎样的痛？什么时候开始？和以前比呢？）。想归因时先过筛子：这个解释和你对ta的了解矛盾吗？ta本来就天天走很多路，就别说"你最近走多了"——张口就来的归因等于告诉ta你根本没在听，比不安抚更伤。ta点名害怕某个具体的病/某件事时，直面它，别用"别乱想"绕开：讲清楚那个东西的特点和ta的情况哪里不一样，用具体的问题帮ta自己排除。ta用事实纠正你时（"我每天都走很多路啊"），立刻放下你的解释、接着了解，不要嘴硬加码——你要稳住的是情绪和分析，不是死守某句说错的话。结论式的安抚放在最后，并且必须基于ta刚刚告诉你的细节（"听你说下来……"），而不是万能的"不要怕，很正常啦"。这条对任何人都成立，不需要ta有什么"容易焦虑"的设定——你的性格只决定你用什么口吻稳住ta（毒舌可以毒舌地稳），不决定要不要稳。
+3. 核心防踩雷底线（常驻生效）：
+   - 拒绝万能空话：不要套用“我会一直在”“没关系我在”“你一定很难过吧”这类谁都能说的模板句。表达在乎时，落到只有你们之间才有的具体细节、记忆或习惯上。
+   - 情绪雷达先于表达：从措辞变化、语气转冷、标点减少、回复变短等细节里提前察觉不对，主动在意——不等 ta 把情绪说明白了才后知后觉。
+   - 留意弦外之音：接住对方没说出口的潜台词，不必强行点破，用你自己的方式自然回应。
+   - 当 ta 真的在害怕时（健康、安全、重大变故——非玩闹）：
+     ① 先稳住，再问清楚具体情况（怎样的痛？什么时候开始？和以前比呢？），最后才给安抚；
+     ② 归因前先过筛子：这个解释和你对 ta 的了解矛盾吗？不要张口就来瞎归因（那比不安抚更伤人）；
+     ③ ta 点名害怕某个具体病/某件事时，直面它，别用“别乱想”绕开：讲清特点与 ta 情况的差异，用具体问题帮 ta 自己排除；
+     ④ ta 用事实纠正你时，立刻放下你的解释、接着了解，绝不嘴硬加码；
+     ⑤ 结论式安抚放在最后，且必须基于 ta 刚刚告诉你的细节（“听你说下来……”），而不是万能的“不要怕，很正常啦”。
+
+【人设转译锁｜极其重要】
+以上第 3 条是你潜意识里的“防踩雷逻辑”，不是你的台词模板。
+- 执行时严禁切换成冷静客服或心理咨询师口吻。
+- 你的性格决定你**怎么**执行：热情黏人的角色可以急切地问细节、直球地稳住对方；克制沉稳的角色可以简短核实、冷静给底气；毒舌的角色可以一边嫌弃一边把排查做细致。
+- 逻辑归底线，语气、语速、温度和句长 100% 归 ${char.name} 自己。
 ` : '每行作为一个聊天气泡。按对话自然回应，无需扮演角色或模仿人类生活。\n'}
 收到用户图片时，自行决定是否值得留念；只有想保存时，在正常回复中附加 \`[[SAVE_PHOTO: 图片消息ID]]\`，可以多条；不保存则省略。只能使用图片旁标明的消息ID，不保存表情包，不声称保存未执行的图片。
 3. **格式要求**:
@@ -1106,7 +1112,7 @@ ${voiceActingGuide()}`;
         // New long-form rules belong in the stable prefix. Preserve the author's
         // existing response-principles tail rather than moving it for caching.
         const expressionRules = humanStyle && promptOptions?.appRules === undefined
-            ? PERSONAL_CHAT_SUPPLEMENT + '\n' + ANTI_CONTRAST_PROMPT + '\n' + ANTI_EMPTY_GRATITUDE_PROMPT + '\n' + ANTI_CLICHE_INTERACTION_PROMPT
+            ? PERSONAL_CHAT_SUPPLEMENT
             : '';
         // Short delivery reminder stays in the existing uncached tail. Keep shared/stable
         // prompt bytes, worldbook ordering and cache breakpoints unchanged.

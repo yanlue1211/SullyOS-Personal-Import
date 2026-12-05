@@ -18,7 +18,7 @@ import { amsgRecallInputKey, formatAmsgRecalledHistory, type AmsgPreparedRecall 
 import { gzipAmsgUpload } from './amsgUploadGzip';
 import {orderPetCloudBackfill,petCoveredIds,petCloudNamespace} from './tapnestCloud';
 import {receivedCloudOccurrences} from './amsgFirePack';
-import { usesHumanStyle, usesInnerVoice, INNER_VOICE_FORMAT_REMINDER, CHAT_EXPRESSION_TAIL_REMINDER, IM_FRAGMENTED_CHAT_TAIL } from './chatPromptPreferences';
+import { usesHumanStyle, usesInnerVoice, INNER_VOICE_FORMAT_REMINDER, IM_FRAGMENTED_CHAT_TAIL } from './chatPromptPreferences';
 import { buildChatOutputStylePrompt, readChatTranslationConfig } from './chatOutputStylePrompt';
 import { buildReproductionTask, DIAGNOSTIC_NAMESPACE, diagnosticRunId, type DiagnosticEvent } from './amsgReproduction';
 import { resolveScheduledMessageApi } from './characterApi';
@@ -1001,7 +1001,6 @@ export const buildFirePack = async (
     ...(recallHint ? [recallHint] : []),
     '',
     '【角色系统设定】',
-    CHAT_EXPRESSION_TAIL_REMINDER,
     usesInnerVoice(char) ? INNER_VOICE_FORMAT_REMINDER : '',
     systemPrompt + outputStyle.prompt,
     `（注意：上面角色设定里的情绪、印象等状态是最近一次聊天时的快照。${timeAware ? '此刻的时间、你正在做什么' : '你此刻正在做什么'}，以下方「当前时刻补充」为准。）`,
@@ -1042,7 +1041,6 @@ export const buildFirePack = async (
     '',
     // Preserve the author's short final character-voice anchor.
     `（开口前回到你自己：这条得是 ${char.name} 会发的那一条——语气、用词、节奏都只属于你。哪怕只是随口一句，也要是你。）`,
-    CHAT_EXPRESSION_TAIL_REMINDER,
     IM_FRAGMENTED_CHAT_TAIL,
     '参考最近对话中你自己发出的消息，延续平时的用词、分泡和标点习惯；平时少用或不用标点，主动联系时也照常，不突然补齐逗号句号或改成书面长句。参考的是表达习惯，不是照抄旧消息或模仿用户的语气；语音、心声及功能标签仍遵守各自格式。',
     '主动联系也是接着你们平时的聊天，不切成报备稿、近况总结或独白。没有必要把活动来龙去脉一次交代完；需要认真解释、用户明确要求长内容时可以展开。上述短气泡要求仅约束线上文字正文，语音和心声各守原协议。',

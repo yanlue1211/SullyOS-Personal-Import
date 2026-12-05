@@ -1116,11 +1116,11 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
     expect(out.template).toContain(AMSG_SLOT_CURRENT_TIME);
   });
 
-  it('keeps cloud expression and heart format reminders before changing task and history', async () => {
+  it('removes legacy expression reminders while preserving cloud IM cadence and heart format', async () => {
     const out=await pack(baseChar());
-    expect(out.template.indexOf('【表达提醒】')).toBeLessThan(out.template.indexOf('【本次任务】'));
+    expect(out.template).not.toContain('【表达提醒】');
+    expect(out.template).not.toContain('禁止无意义道谢');
     expect(out.template.indexOf('【本轮心声格式】')).toBeLessThan(out.template.indexOf('【最近对话上下文】'));
-    expect(out.template.indexOf('【表达提醒】')).toBeLessThan(out.template.indexOf('【本轮心声格式】'));
     expect(out.template.indexOf('【本次任务】')).toBeLessThan(out.template.indexOf('开口前回到你自己'));
     expect(out.template.lastIndexOf('【本轮线上聊天节奏】')).toBeGreaterThan(out.template.indexOf('【本次任务】'));
     expect(out.template.lastIndexOf('【本轮心声格式】')).toBeGreaterThan(out.template.indexOf('【本次任务】'));

@@ -1,4 +1,5 @@
 import slangWorldbook from '../test/fixtures/chat-slang-worldbook.json';
+import expressionWorldbook from '../personal-maintenance/表达校准世界书-20261205.json';
 import { parseStandardWorldbook } from './worldbook';
 import { describe, it, expect } from 'vitest';
 import { buildChatRequestPayload } from './chatRequestPayload';
@@ -31,7 +32,7 @@ describe('independent per-character chat prompt preferences', () => {
   const full = JSON.stringify(payload.fullMessages);
   expect(full).toContain('HISTORY_SENTINEL'); expect(full).toContain('MEMORY_SENTINEL'); expect(full).toContain('ACTION:TRANSFER');
   expect(full).not.toContain('角色心声固定协议');
-  if(humanStyleEnabled){expect(full).toContain('PERSONA_SENTINEL');expect(full).toContain('WORLDBOOK_SENTINEL');expect(full).toContain('相对更浓烈的表达');expect(full).toContain('生活多样性');expect(full).toContain('禁止无意义道谢');expect(full).toContain('日常陪伴不升华');expect(full).toContain('不是普通的笑，是……');}
+  if(humanStyleEnabled){expect(full).toContain('PERSONA_SENTINEL');expect(full).toContain('WORLDBOOK_SENTINEL');expect(full).toContain('人设转译锁');expect(full).toContain('生活多样性');expect(full).not.toContain('禁止无意义道谢');expect(full).not.toContain('日常陪伴不升华');expect(full).not.toContain('不是普通的笑，是……');}
   else {expect(full).not.toContain('PERSONA_SENTINEL');expect(full).not.toContain('WORLDBOOK_SENTINEL');expect(full).not.toContain('最后，回到你自己');expect(full).not.toContain('日程 ·');expect(full).toContain('第一人称、现在时');}
  });
  it.each([true,false])('builds cloud template parts with heart independently %s', async innerVoiceEnabled => {
@@ -85,8 +86,9 @@ it('preserves authored worldbook slots and places expression rules after the cha
  const at=(marker:string)=>messages.findIndex(message=>String(message.content).includes(marker));
  expect(at('DEPTH_ONE')).toBeLessThan(at('LATEST_USER'));
  expect(at('LATEST_USER')).toBeLessThan(at('DEPTH_ZERO'));
- expect(at('【表达硬性要求')).toBeLessThan(at('LATEST_USER'));
- expect(stable.indexOf('ORDER_PERSONA')).toBeLessThan(stable.indexOf('【表达硬性要求'));
+ expect(at('生活多样性')).toBeLessThan(at('LATEST_USER'));
+ expect(stable.indexOf('ORDER_PERSONA')).toBeLessThan(stable.indexOf('生活多样性'));
+ expect(stable).not.toContain('【表达硬性要求');
  expect(stable).toContain('【本轮心声格式】');
  const tail=String(messages[messages.length-1].content);
  expect(tail).toContain('最后，回到你自己');expect(tail).not.toContain('【表达硬性要求');expect(tail).not.toContain('【反煽情');expect(tail).not.toContain('【本轮心声格式】');
@@ -103,12 +105,20 @@ it.each([true,false])('history and per-turn recall changes preserve the fixed pr
 });
 
 
-it('shared scene expression avoids IM format and model-specific constraints', () => {
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).toContain('不要对比式升华');
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).toContain('日常无需感恩');
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).toContain('不要求缩短剧情正文');
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).toContain('VN 行首情绪标签');
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).not.toContain('1—8 条独立短消息');
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).not.toContain('Gemini');
-    expect(SCENE_NATURAL_EXPRESSION_PROMPT).not.toContain('Claude');
+it('old scene calibration is not a built-in prompt', () => {
+    expect(SCENE_NATURAL_EXPRESSION_PROMPT).toBe('');
+});
+
+it('imports the optional calibrations disabled and activates exactly the chosen entry in the actual chat request', async () => {
+ const books = parseStandardWorldbook(JSON.stringify(expressionWorldbook), '表达校准');
+ expect(books).toHaveLength(12);
+ expect(books.every(book => book.constant && book.disable && book.position===1 && !book.useProbability)).toBe(true);
+ const target = books.find(book=>book.title.includes('日常感恩'))!;
+ const build = async (enabled:boolean) => buildChatRequestPayload({char:{id:'expr-worldbook', name:'角色',systemPrompt:'PERSONA_SENTINEL',mountedWorldbooks:books.map(book=>({...book,disable:!(enabled&&book.id===target.id)})),innerVoiceEnabled:true} as any,userProfile:{name:'用户'} as any,groups:[],emojis:[],categories:[],historyMsgs:[{id:1,charId:'expr-worldbook',role:'user',type:'text',content:'你好',timestamp:Date.now()}] as any,contextLimit:20});
+ const off=JSON.stringify((await build(false)).fullMessages), on=JSON.stringify((await build(true)).fullMessages);
+ const marker = '日常陪伴、问候和分享不必习惯性地解释成救赎';
+ expect(off).not.toContain(marker);expect(on.split(marker)).toHaveLength(2);
+ expect(off).not.toContain('禁止无意义道谢');
+ for(const result of [off,on]){expect(result).toContain('生活多样性');expect(result).toContain('IM 碎片化聊天');expect(result).toContain('角色心声固定协议');expect(result).toContain('ACTION:TRANSFER');}
+ expect(on).not.toContain('少用幼儿化哄劝和反复叮嘱');
 });
