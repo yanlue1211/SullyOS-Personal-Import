@@ -731,5 +731,5 @@ const novelPalette: Record<string, string[]> = {
 };
 export function novelThemeStyle(id: string): Record<string, string> {
     const [bg, paper, ink, accent] = novelPalette[id] || novelPalette.sage;
-    return { '--novel-bg': bg, '--novel-paper': paper, '--novel-ink': ink, '--novel-accent': accent };
+    return { '--novel-bg': bg, '--novel-paper': paper, '--novel-ink': ink, '--novel-accent': accent, '--novel-on-accent': id === 'midnight' ? '#0f172a' : '#ffffff' };
 }
