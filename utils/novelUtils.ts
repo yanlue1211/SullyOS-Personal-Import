@@ -340,7 +340,8 @@ export function novelNarrationPreview(narration: NovelBook['narration'], people:
     const pronoun = (name: string, person: NovelNarrativePerson, primary: boolean) => person === 'first' && primary ? '我' : person === 'second' ? '你' : name;
     const userFocus = focus?.kind === 'user';
     const subject = userFocus ? pronoun(userName, userPerson, true) : pronoun(actor?.name || '故事里的人', actorPerson, true);
-    const object = userFocus ? pronoun(actor?.name || '另一人', actorPerson, false) : pronoun(userName, userPerson, false);
+    let object = userFocus ? pronoun(actor?.name || '另一人', actorPerson, false) : pronoun(userName, userPerson, false);
+    if (object === subject && ['我', '你'].includes(subject)) object = userFocus ? actor?.name || '另一人' : userName;
     return `${subject}推开门，看见${object}坐在窗边。`;
 }
 
@@ -417,7 +418,7 @@ export function buildNovelNarrationRules(
     if (!rules.length) return '';
 
     return [
-        '以下设置只作用于小说正文，不限制人物对话、作者吐槽和分析。故事主视角决定可知信息，正文人称决定叙述方式；明确人称优先于历史正文风格。第一人称由当前叙述主体使用；其他设为第一人称的人在非本人叙述段落以姓名区分，切换叙述者时明确标记。',
+        '以下设置只作用于小说正文，不限制人物对话、作者吐槽和分析。故事主视角决定可知信息，正文人称决定叙述方式；明确人称优先于历史正文风格。第一人称由当前叙述主体使用；其他设为第一人称的人在非本人叙述段落以姓名区分，切换叙述者时明确标记。同段第二人称有歧义时用姓名区分。',
         ...rules,
         '未指定的设置沿用已有正文及本次要求。第三人称可自然混用姓名、称呼和代词，保持指代清晰。',
         '用户可为本章或本段指定临时视角。切换时明确视角人物，避免同段无缘由跳转。',

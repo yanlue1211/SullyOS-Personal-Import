@@ -42,3 +42,6 @@
 .novel-studio [class*="from-slate-"]{background-image:none;background-color:var(--novel-paper)}
 .novel-studio .novel-book-info{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 .novel-studio .novel-book-info>*{margin-top:0}
+
+.novel-avatar-placeholder{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:color-mix(in srgb,var(--novel-accent) 12%,var(--novel-paper));color:var(--novel-accent);overflow:hidden}
+.novel-avatar-placeholder svg{width:70%;height:70%}

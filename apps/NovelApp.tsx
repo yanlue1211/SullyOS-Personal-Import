@@ -12,7 +12,7 @@ import NovelWriter from '../components/novel/NovelWriter';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { Robot, MaskHappy, PenNib, Books, FolderOpen } from '@phosphor-icons/react';
 import { trackEvent } from '../utils/analytics';
-import TokenImg from '../components/os/TokenImg';
+import TokenImg from '../components/novel/NovelAvatar';
 
 const NovelApp: React.FC = () => {
     const { closeApp, novels, addNovel, updateNovel, deleteNovel, characters, updateCharacter, apiConfig, addToast, userProfile, worldbooks, characterGroups } = useOS();

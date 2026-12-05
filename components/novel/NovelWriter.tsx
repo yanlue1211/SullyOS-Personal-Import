@@ -22,7 +22,7 @@ import { keepNovelPreview, readNovelStreamPreview, type NovelStreamPreview } fro
 import { DB } from '../../utils/db';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../character/CharacterGroupFilter';
 import { buildNovelCard, type NovelCardData } from '../../utils/novelCards';
-import TokenImg from '../os/TokenImg';
+import TokenImg from './NovelAvatar';
 
 interface NovelWriterProps {
     activeBook: NovelBook;
