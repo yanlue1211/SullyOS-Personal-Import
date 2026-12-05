@@ -21,7 +21,7 @@ function Preview(){
         }
         setEntry(draft);
     })();},[chars]);
-    const os={theme:{storyAppearance:{preset:new URLSearchParams(location.search).has('plain')?'none':'novel'}},characters:chars,userProfile:{name:'我'},apiConfig:{baseUrl:'https://example.invalid/v1',model:'demo',apiKey:''},groups:[],addToast:()=>{},registerBackHandler:()=>()=>{},updateCharacter:async()=>{}} as any;
+    const os={theme:{storyAppearance:{preset:new URLSearchParams(location.search).has('plain')?'none':'novel'}},characters:chars,userProfile:{name:'我'},apiConfig:{baseUrl:'https://example.invalid/v1',model:'demo',apiKey:''},groups:[],memoryPalaceConfig:{embedding:{baseUrl:'',apiKey:'',model:''},lightLLM:{baseUrl:'',apiKey:'',model:''}},remoteVectorConfig:{enabled:false},addToast:()=>{},registerBackHandler:()=>()=>{},updateCharacter:async()=>{}} as any;
     return <OSPreviewProvider value={os}><StoryTheaterThemeProvider>{entry&&<StoryTheaterSession entry={entry} preset={BUILTIN_NIGHT_SCREENING_PRESET} masks={[]} onBack={()=>{}} onEdit={()=>{}} onEntryChange={setEntry}/>}</StoryTheaterThemeProvider></OSPreviewProvider>;
 }
 createRoot(document.getElementById('root')!).render(<Preview/>);
