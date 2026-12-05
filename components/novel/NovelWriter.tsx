@@ -186,7 +186,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
     const [readingSettings, setReadingSettings] = useState<{fontSize?: number; lineHeight?: number; gap?: number; margin?: number; fontFamily?: string; indent?: boolean; progress?: boolean}>(() => {
         try { return JSON.parse(localStorage.getItem(`${layoutKey}.details`) || '{}'); } catch { return {}; }
     });
-    const layout = { ...layouts[layoutIndex], ...readingSettings };
+    const layout = useMemo(() => ({ ...layouts[layoutIndex], ...readingSettings }), [layoutIndex, readingSettings]);
     const [showMenu, setShowMenu] = useState(false);
     const [showAuthors, setShowAuthors] = useState(false);
     const [readingControls, setReadingControls] = useState(false);
