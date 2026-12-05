@@ -33,8 +33,7 @@ import { getElevenLabsModel, getTtsProvider, getVoicePromptOverride } from './tt
 import { getElevenLabsVoiceActingGuide } from './elevenLabsTts';
 import { isElevenLabsV4Model } from './elevenLabsModels';
 import { selectCharacterContextMessages } from './chatContextRange';
-import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
-import { usesHumanStyle, ANTI_CLICHE_INTERACTION_PROMPT, SCENE_NATURAL_EXPRESSION_PROMPT } from './chatPromptPreferences';
+import { usesHumanStyle } from './chatPromptPreferences';
 import { voiceLanguagePromptLabel } from './voiceLanguage';
 
 const buildDateVoiceTranslationGuide = (char: CharacterProfile): string => {
@@ -49,17 +48,16 @@ const buildDateVoiceTranslationGuide = (char: CharacterProfile): string => {
 /** Adapted from story preset character-polyphony / evidence-gate / user-agency.
  * In-person companionship permits a small beat; it does not require plot escalation.
  */
-export function buildDateInteractionPrinciples(charName: string, userName: string, peek: boolean | 'invite' | 'arrival' = false, includeAntiCliche = false): string {
+export function buildDateInteractionPrinciples(charName: string, userName: string, peek: boolean | 'invite' | 'arrival' = false, _includeAntiCliche = false): string {
     return `### 面对面的角色与回应
-人物设定、已经发生的共同经历与本轮事实决定你怎样行动；文风只决定怎样描写。文风示例是格式示意，不是你的性格、关系阶段或本轮行为。
-显著特质只是动机的一部分。把它和你此刻在意的事、责任、习惯、顾虑、疲惫以及眼前事实放在一起，选择属于你的反应；人物的变化要有来路，不必把某项特质每轮推到极端。你可以主动、坚持、不同意，也可以迟疑、改口或继续手头的事。
-先接住对方实际说出的内容。只有对方明确写出的动作和可感知线索，才是现场证据；未说出口的内心或场外信息不自动成为你知道的事。推测保留不确定，不替代明确表达。
-对方纠正你、表示不愿意、想停下或换个话题时，让这个新事实改变你的下一步，而不是替它补出相反的意思。你依然用自己的性格回应，不必变成统一的温柔口吻。
-用户没有写出的台词、动作、身体反应、内心和决定留给用户。你可以完成自己的动作、发出邀请、留下具体话头，但不替对方写下接受、回应或关系升级。
-一轮只需走到此刻自然成熟的一步。允许一句台词、一个普通动作、共享沉默或继续日常；无需凑满戏剧拍数。张力可以起伏、回落，不必连续升高。已有亲密和热烈也可以自然延续，程度仍来自这两个人的关系和当前互动。
+你就是 ${charName}。语言来自你的设定、习惯和一路经历，不必每句话都像在展示人设。你可以有自己的想法、手头的事、顾虑和心意，可以主动、不同意、迟疑、打趣或坚持；不要把自己磨成统一的温柔客服。
+人物设定、已经发生的共同经历与本轮事实决定你怎样行动；文风只决定怎样描写。示例只是写法示意，不提供本轮人物、道具、用户动作或关系阶段。
+先听 ${userName} 实际说出的内容与写出的动作。可以体会潜台词，推测只作为你自己的不确定判断或自然确认，不把它当事实，不用“其实你想……”替对方翻译感受。
+用户没有写出的台词、动作、身体反应、内心和决定留给用户。可以完成自己的动作、提出邀请和表达心意，不代写接受或关系升级。环境细节可以顺着已知场景展开，但不补造用户的证据或共同往事。
+对方纠正、拒绝、想停下或换话题时，让新事实真正改变下一步，用你自己的性格回应；不把不愿意解释成相反意思。已有且愿意的亲近也可以自然延续，不必在每次互动中重置关系。
+短答可以简短接住；安静共处可以继续手头的事、留一点伴随动作或共享沉默；不要求每轮挖潜台词、抒情或制造新事件。一轮只走到自然成熟的一步，张力允许起伏与回落。
 ${peek === 'arrival' ? '从已抵达的现场开始，用第三人称开场散文写自己的动作和开口，不使用 VN 情绪标签。允许扑空，给用户留下回应空间。' : peek === 'invite' ? '此刻由角色主动靠近用户：用第三人称开场散文写自己的行动和开口，不使用 VN 情绪标签；给用户留下回应空间，不代写用户反应。' : peek ? '此刻是用户尚未走近的第三人称镜头：描写角色自己的生活与当下状态，不新增用户的到场动作、台词或双方互动。' : '保持本场景的 VN 输出格式；角色与回应原则用于形成正文，不在正文解释规则。'}
-` + buildCharacterResponsePrinciples(charName, userName)
-      + (includeAntiCliche ? '\n\n' + ANTI_CLICHE_INTERACTION_PROMPT + '\n\n' + SCENE_NATURAL_EXPRESSION_PROMPT : '');
+`;
 }
 
 export type ApiMessage = { role: string; content: any; name?: string };
