@@ -1,3 +1,5 @@
+import './novel.css';
+import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import { ContextBuilder } from '../../utils/context';
 import { selectCharacterContextMessages } from '../../utils/chatContextRange';
 import { getReliableMemoryPalaceHighWaterMark } from '../../utils/memoryPalace/highWaterMark';
@@ -10,7 +12,7 @@ import { NovelBook, NovelSegment, CharacterProfile, UserProfile } from '../../ty
 import {
     NOVEL_THEMES, GenerationOptions, extractWritingTags,
     analyzeWriterPersonaSimple, generateWriterPersonaDeep, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers,
-    buildPrompt, parsePersonaMarkdown, buildNovelCharacterCardContext, getNovelAutoBookMetaPatch
+    buildPrompt, parsePersonaMarkdown, buildNovelCharacterCardContext, getNovelAutoBookMetaPatch, buildNovelUserReference, novelThemeStyle
 } from '../../utils/novelUtils';
 import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
@@ -20,7 +22,7 @@ import { keepNovelPreview, readNovelStreamPreview, type NovelStreamPreview } fro
 import { DB } from '../../utils/db';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../character/CharacterGroupFilter';
 import { buildNovelCard, type NovelCardData } from '../../utils/novelCards';
-import TokenImg from '../os/TokenImg';
+import TokenImg from './NovelAvatar';
 
 interface NovelWriterProps {
     activeBook: NovelBook;
@@ -58,10 +60,10 @@ const layouts = [
 ];
 const layoutKey = 'sullyos.novel.layout';
 
-const NovelBody = React.memo(function NovelBody({ text, layout }: { text: string; layout: typeof layouts[number] }) {
-    return <div className="whitespace-pre-wrap break-words" style={{ fontSize: layout.fontSize, lineHeight: layout.lineHeight }}>
+const NovelBody = React.memo(function NovelBody({ text, layout }: { text: string; layout: typeof layouts[number] & { fontFamily?: string; indent?: boolean } }) {
+    return <div className="whitespace-pre-wrap break-words" style={{ fontSize: layout.fontSize, lineHeight: layout.lineHeight, fontFamily: layout.fontFamily }}>
         {text.split(/\r?\n(?:[^\S\r\n]*\r?\n)+/).map((paragraph, index) => (
-            <p key={index} style={{ marginTop: index ? layout.gap : 0 }}>{paragraph}</p>
+            <p key={index} style={{ marginTop: index ? layout.gap : 0, textIndent: layout.indent ? "2em" : undefined }}>{paragraph}</p>
         ))}
     </div>;
 });
@@ -181,7 +183,18 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             return layouts[saved] ? saved : 1;
         } catch { return 1; }
     });
-    const layout = layouts[layoutIndex];
+    const [readingSettings, setReadingSettings] = useState<{fontSize?: number; lineHeight?: number; gap?: number; margin?: number; fontFamily?: string; indent?: boolean; progress?: boolean}>(() => {
+        try { return JSON.parse(localStorage.getItem(`${layoutKey}.details`) || '{}'); } catch { return {}; }
+    });
+    const layout = { ...layouts[layoutIndex], ...readingSettings };
+    const [showMenu, setShowMenu] = useState(false);
+    const [showAuthors, setShowAuthors] = useState(false);
+    const [readingControls, setReadingControls] = useState(false);
+    const [readingPanel, setReadingPanel] = useState<'layout' | 'theme' | 'contents' | null>(null);
+    const [readingProgress, setReadingProgress] = useState(0);
+    const tapStart = useRef<{x:number;y:number;time:number;scroll:number} | null>(null);
+    const modeAnchor = useRef<{id?:string;offset:number;scroll:number} | null>(null);
+    const writingPosition = useRef<{id?:string;offset:number;scroll:number} | null>(null);
     const streamSavePosition = useRef<{ id: string; scrollTop: number; blockTop?: number } | null>(null);
     const layoutAnchor = useRef<{ id: string; offset: number; height: number } | null>(null);
     const [lastTokenUsage, setLastTokenUsage] = useState<number | null>(null);
@@ -206,7 +219,6 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
     const [summaryContent, setSummaryContent] = useState('');
     const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
     const [showHistoryModal, setShowHistoryModal] = useState(false);
-    const [readingChapterIndex, setReadingChapterIndex] = useState<number | null>(null);
 
     // 历史章节多选转发（选中的是章节总结段落的 id）
     const [selectedChapterIds, setSelectedChapterIds] = useState<Set<string>>(new Set());
@@ -226,7 +238,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
 
     useLayoutEffect(() => {
         const node = scrollRef.current;
-        if (!node || isEditModalOpen) return;
+        if (!node || isEditModalOpen || isReading) return;
         const saved = streamSavePosition.current;
         if (saved && segments.some(segment => segment.id === saved.id)) {
             streamSavePosition.current = null;
@@ -252,7 +264,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
         const bounds = block.getBoundingClientRect();
         const offset = anchor.offset < 0 ? anchor.offset : anchor.offset * bounds.height / anchor.height;
         node.scrollTop += bounds.top - node.getBoundingClientRect().top + offset;
-    }, [layoutIndex]);
+    }, [layoutIndex, readingSettings]);
 
     const changeLayout = (index: number) => {
         if (index === layoutIndex) return;
@@ -267,6 +279,51 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
         }
         setLayoutIndex(index);
         try { localStorage.setItem(layoutKey, String(index)); } catch { /* Applies for this session. */ }
+    };
+
+    const capturePosition = () => {
+        const node = scrollRef.current;
+        if (!node) return null;
+        const top = node.getBoundingClientRect().top;
+        const block = Array.from(node.querySelectorAll<HTMLElement>('[data-novel-block]')).find(el => el.getBoundingClientRect().bottom > top);
+        return { id: block?.dataset.novelBlock, offset: (block?.getBoundingClientRect().top || top) - top, scroll: node.scrollTop };
+    };
+    const toggleReading = (next: boolean) => {
+        const position = capturePosition();
+        if (next) writingPosition.current = position;
+        modeAnchor.current = next ? position : writingPosition.current;
+        followTail.current = false;
+        setIsReading(next); setReadingControls(false); setShowMenu(false); setReadingPanel(null);
+    };
+    useLayoutEffect(() => {
+        const node = scrollRef.current, anchor = modeAnchor.current;
+        modeAnchor.current = null;
+        if (!node || !anchor) return;
+        const block = Array.from(node.querySelectorAll<HTMLElement>('[data-novel-block]')).find(el => el.dataset.novelBlock === anchor.id);
+        node.scrollTop = block ? node.scrollTop + block.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.offset : anchor.scroll;
+    }, [isReading]);
+    useLocalBackHandler(() => {
+        if (readingPanel) setReadingPanel(null);
+        else if (showMenu) setShowMenu(false);
+        else if (showAuthors) setShowAuthors(false);
+        else if (isStyleExpanded) setIsStyleExpanded(false);
+        else toggleReading(false);
+        return true;
+    }, 25, isReading || !!readingPanel || showMenu || showAuthors || isStyleExpanded);
+    const updateReadingSettings = (patch: Partial<typeof readingSettings>) => {
+        // Reuse the paragraph anchor when typography changes.
+        const node = scrollRef.current;
+        if (node) {
+            const top = node.getBoundingClientRect().top;
+            const block = Array.from(node.querySelectorAll<HTMLElement>('[data-novel-block]')).find(el => el.getBoundingClientRect().bottom > top);
+            if (block?.dataset.novelBlock && block.offsetHeight) layoutAnchor.current = { id: block.dataset.novelBlock, offset: top - block.getBoundingClientRect().top, height: block.offsetHeight };
+        }
+        setReadingSettings(prev => { const next = Object.fromEntries(Object.entries({ ...prev, ...patch }).filter(([,value]) => value !== undefined)); try { localStorage.setItem(`${layoutKey}.details`, JSON.stringify(next)); } catch {} return next; });
+    };
+    const goToChapter = (index: number | null) => {
+        if (!isReading) toggleReading(true);
+        setShowHistoryModal(false); setReadingPanel(null); setReadingControls(false);
+        requestAnimationFrame(() => { const node = scrollRef.current; node?.querySelector(index === null ? '#novel-current-chapter' : `[data-novel-chapter="${index}"]`)?.scrollIntoView({ block: 'start' }); });
     };
 
     const chapterCount = useMemo(() => segments.filter(s => s.focus === 'chapter_summary').length + 1, [segments]);
@@ -397,9 +454,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 .map(character => ({ ...character, mountedWorldbooks: character.mountedWorldbooks?.filter(book => chosenIds.has(book.id)) }));
             const history: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = [{ role: 'user', content: prompt }];
             const core = buildNovelCharacterCardContext(activeBook, characters);
-            const relationship = char && creativeIdentity === 'collaborative' && userProfile.bio
-                ? `共创搭档「${userProfile.name}」的资料（仅用于交流，不属于作者本人）：${userProfile.bio}`
-                : '';
+            const relationship = buildNovelUserReference(userProfile);
             const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
                 members, user: userProfile, history,
                 scanMessages: [
@@ -801,98 +856,33 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
     };
 
     return (
-        <div className={`h-full w-full flex flex-col font-serif ${activeTheme.bg} transition-colors duration-500 relative`}>
+        <div className="novel-studio h-full w-full flex flex-col font-serif relative" style={novelThemeStyle(activeTheme.id)}>
             <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
 
-            {/* Header */}
-            {/* Removed 'sticky top-0' to fix layout overlap. It is now a standard flex child. */}
-            <div
-                className={`flex flex-col border-b border-black/5 shrink-0 z-20 backdrop-blur-md ${activeTheme.bg}/90 transition-all`}
-                style={{ paddingTop: 'var(--chrome-top)' }}
-            >
-                <div className="h-16 flex items-center justify-between px-4 pt-2">
-                    <button onClick={onBack} disabled={isTyping || isGeneratingSummary} className="p-3 -ml-3 rounded-full hover:bg-black/5 active:scale-90 transition-transform">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className={`w-6 h-6 ${activeTheme.text}`}><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
-                    {/* Title is clickable to open settings */}
-                    <button type="button" className="flex flex-col items-center cursor-pointer active:opacity-70 transition-opacity" onClick={onOpenSettings} disabled={isTyping || isGeneratingSummary}>
-                        <span className={`font-bold text-base ${activeTheme.text} truncate max-w-[150px]`}>{activeBook.title?.trim() || '待命名书稿'}</span>
-                        <span className="flex items-center gap-2">
-                            <span className={`text-[10px] opacity-60 ${activeTheme.text}`}>{isCompleted ? '已完结' : isSingle ? '单篇正文' : `第 ${chapterCount} 章`}</span>
-                            {lastTokenUsage && <span className={`text-[9px] px-1.5 py-0.5 rounded opacity-50 font-mono border border-current ${activeTheme.text}`}>{lastTokenUsage}</span>}
-                        </span>
-                    </button>
-                    <div className="flex items-center gap-1">
-                        {!isSingle && <button onClick={() => setShowHistoryModal(true)} className={`p-2 rounded-full hover:bg-black/5 transition-colors ${activeTheme.text}`} title="历史章节"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 0 0 6 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 0 1 6 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 0 1 6-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0 0 18 18a8.967 8.967 0 0 0-6 2.292m0-14.25v14.25" /></svg></button>}
-                        {!isSingle && !isCompleted && <button onClick={() => handleGenerateSummary('chapter')} disabled={isTyping} className={`p-2 rounded-full hover:bg-black/5 transition-colors ${activeTheme.text}`} title="结束本章"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 0 0 2.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 0 0-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25ZM6.75 12h.008v.008H6.75V12Zm0 3h.008v.008H6.75V15Zm0 3h.008v.008H6.75V18Z" /></svg></button>}
-                    </div>
-                </div>
-                <div className="px-4 pb-3 flex gap-3 overflow-x-auto no-scrollbar">
-                    {!isAi && collaborators.map(c => (
-                        <button key={c.id} onClick={() => setTargetCharId(c.id)} className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all relative ${targetChar?.id === c.id ? 'bg-slate-800 text-white border-slate-800' : 'bg-white/50 border-black/5 hover:bg-white text-slate-600'}`}>
-                            <TokenImg value={c.avatar} className="w-6 h-6 rounded-full object-cover" />
-                            <span className="text-xs font-bold whitespace-nowrap">{c.name}</span>
-                            {c.writerPersona && <span className="absolute -top-1 -right-1 w-2 h-2 bg-purple-500 rounded-full border border-white"></span>}
-                        </button>
-                    ))}
-                </div>
-            </div>
-
-            {/* Style Bar (Non-sticky to prevent overlap) */}
-            <div className={`z-10 ${activeTheme.bg}/95 backdrop-blur-md border-b border-black/5 shadow-sm`}>
-                <div className="px-4 py-2 flex items-center justify-between">
-                    <div className="flex items-center gap-3 overflow-x-auto no-scrollbar flex-1 mr-4">
-                        <div className="flex items-center gap-2 shrink-0">
-                            {targetChar && <TokenImg value={targetChar.avatar} className="w-6 h-6 rounded-full object-cover" />}
-                            <span className="text-xs font-bold text-slate-700">{isAi ? '普通 AI 写作' : targetChar?.name ? `${targetChar.name}的风格` : '未选择角色'}</span>
-                        </div>
-                        <div className="flex-1 flex gap-2 overflow-x-auto no-scrollbar">
-                            {targetChar && extractWritingTags(targetChar).slice(0, 3).map((tag, idx) => {
-                                let colorClass = "bg-indigo-50 text-indigo-700 border-indigo-100";
-                                if (['快节奏','慢节奏','节奏'].some(k => tag.includes(k))) colorClass = "bg-blue-50 text-blue-700 border-blue-100";
-                                if (['冷峻','温情','治愈','燃','致郁'].some(k => tag.includes(k))) colorClass = "bg-pink-50 text-pink-700 border-pink-100";
-                                if (['对话','心理','白描','意识流'].some(k => tag.includes(k))) colorClass = "bg-amber-50 text-amber-700 border-amber-100";
-                                return <span key={idx} className={`px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap border ${colorClass}`}>{tag}</span>;
-                            })}
-                        </div>
-                    </div>
-                    <button onClick={() => setIsStyleExpanded(!isStyleExpanded)} className="shrink-0 text-[10px] bg-white border border-slate-200 px-2 py-1 rounded-full hover:bg-slate-50 text-slate-600 flex items-center gap-1 transition-colors">详情 <span className={`transform transition-transform ${isStyleExpanded ? 'rotate-180' : ''}`}>▼</span></button>
-                </div>
-                <div className={`transition-all duration-300 ease-out overflow-hidden ${isStyleExpanded ? 'max-h-[60vh] opacity-100' : 'max-h-0 opacity-0'}`}>
-                    {targetChar ? <PersonaPanel 
-                        char={targetChar} 
-                        userProfile={userProfile}
-                        targetCharId={targetCharId}
-                        isTyping={isTyping}
-                        setIsTyping={setIsTyping}
-                        setConfirmDialog={setConfirmDialog}
-                        addToast={addToast}
-                        apiConfig={apiConfig}
-                        updateCharacter={updateCharacter}
-                    /> : <div className="p-4 text-center text-xs text-slate-400">请先选择一个角色</div>}
-                </div>
-            </div>
-
-            <div className="flex flex-wrap gap-3 px-4 py-2 text-xs font-bold text-slate-600">
-                <button onClick={() => setIsReading(!isReading)}>{isReading ? '返回创作' : '纯正文阅读'}</button>
-                {isCompleted
-                    ? <button onClick={() => updateNovel(activeBook.id, { completion: { ...activeBook.completion!, completedAt: undefined } })}>重新开启作品</button>
-                    : <button disabled={isTyping || isGeneratingSummary} onClick={() => handleGenerateSummary('work')}>完结作品</button>}
-                <button onClick={() => openForwardModal('work')}>分享全文</button>
-                <button onClick={downloadTxt}>导出 TXT</button>
-                {unsavedRecovery && <button onClick={() => downloadRecovery(unsavedRecovery)}>下载未解析原文</button>}
-                <label className="inline-flex items-center gap-1">排版
-                    <select aria-label="正文字号" value={layoutIndex} onChange={event => changeLayout(Number(event.target.value))} className="bg-transparent">
-                        {layouts.map((preset, index) => <option key={preset.label} value={index}>{preset.label}</option>)}
-                    </select>
-                </label>
-                {!isSingle && <button onClick={() => openForwardModal('current')}>分享当前章</button>}
-                {activeBook.completion?.stale && <span>全文总结可能已过期</span>}
-            </div>
+            {!isReading && <header className="novel-writer-header">
+                <div><button aria-label="返回书架" onClick={onBack} disabled={isTyping || isGeneratingSummary}>〈</button>
+                    <button className="novel-title" onClick={onOpenSettings} disabled={isTyping || isGeneratingSummary}><strong>{activeBook.title?.trim() || '待命名书稿'}</strong><small>{isCompleted ? '已完结' : isSingle ? '单篇正文' : `第 ${chapterCount} 章`}</small></button>
+                    <button aria-label="更多创作操作" onClick={() => setShowMenu(true)}>•••</button></div>
+                <div><button className="flex items-center gap-2 text-xs" onClick={() => collaborators.length > 1 && !isAi ? setShowAuthors(true) : targetChar && setIsStyleExpanded(true)}>
+                    {targetChar && <TokenImg value={targetChar.avatar} className="w-6 h-6 rounded-full object-cover" />}
+                    <span>{isAi ? '普通 AI 写作' : targetChar?.name || '未选择执笔者'}{!isAi && collaborators.length > 1 ? ' ⌄' : ''}</span>
+                </button><button className="text-xs" onClick={() => toggleReading(true)}>纯正文阅读</button></div>
+            </header>}
+            {isReading && readingControls && <>
+                <div className="novel-reading-bar novel-reading-top"><button onClick={() => toggleReading(false)}>返回创作</button><span className="truncate">{activeBook.title || '待命名书稿'}</span><button onClick={() => setReadingControls(false)}>隐藏</button></div>
+                <div className="novel-reading-bar novel-reading-bottom"><button onClick={() => setReadingPanel('contents')}>目录</button><button onClick={() => setReadingPanel('layout')}>排版</button><button onClick={() => setReadingPanel('theme')}>主题</button><button onClick={downloadTxt}>导出 TXT</button></div>
+            </>}
+            {isReading && readingSettings.progress && <span className="novel-progress">{readingProgress}%</span>}
 
             {/* Content Stream */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6 no-scrollbar pb-40" ref={scrollRef}
-                style={{ touchAction: 'pan-y', overflowAnchor: 'none' }}
+            <div className="novel-manuscript overflow-y-auto no-scrollbar" ref={scrollRef} data-testid="novel-scroll"
+                style={{ paddingLeft: readingSettings.margin ?? 20, paddingRight: readingSettings.margin ?? 20 }}
+                onPointerDown={event => { tapStart.current = { x:event.clientX,y:event.clientY,time:Date.now(),scroll:event.currentTarget.scrollTop }; }}
+                onPointerUp={event => {
+                    const start = tapStart.current; tapStart.current = null;
+                    if (!isReading || !start || Date.now()-start.time > 350 || Math.hypot(event.clientX-start.x,event.clientY-start.y)>8 || Math.abs(event.currentTarget.scrollTop-start.scroll)>3 || window.getSelection()?.toString() || (event.target as HTMLElement).closest('button,a,input,select,textarea,summary')) return;
+                    setReadingControls(prev => !prev);
+                }}
                 onTouchStart={() => { touchingReader.current = true; followTail.current = false; }}
                 onTouchEnd={event => {
                     touchingReader.current = false;
@@ -903,76 +893,60 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                 onWheel={() => { followTail.current = false; }}
                 onScroll={event => {
                     const node = event.currentTarget;
-                    if (!touchingReader.current) followTail.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 6;
+                    if (isReading && readingSettings.progress) setReadingProgress(Math.round(100 * node.scrollTop / Math.max(1, node.scrollHeight - node.clientHeight)));
+                    if (!isReading && !touchingReader.current) followTail.current = node.scrollHeight - node.scrollTop - node.clientHeight <= 6;
                 }}>
-                {isReading && !isSingle && <nav className="flex flex-wrap gap-2 text-xs">
-                    {chapterContentList.map((chapter, index) => <button key={chapter.id} onClick={() => setReadingChapterIndex(index)}>{chapter.title}</button>)}
-                    <button onClick={() => scrollRef.current?.querySelector('#novel-current-chapter')?.scrollIntoView()}>当前章</button>
-                </nav>}
-                {isReading && <article className={`p-5 whitespace-pre-wrap leading-loose ${activeTheme.paper} ${activeTheme.text}`}>
-                    <h2 className="mb-4 text-xl font-bold">{activeBook.title}</h2>
-                    <p className="mb-3 text-xs opacity-60">{segments.filter(segment => segment.type === 'story').reduce((count, segment) => count + segment.content.replace(/\s/g, '').length, 0).toLocaleString()} 字</p>
+                {isReading && <article aria-label="小说正文">
+                    <h2 className="mb-5 text-center text-lg">{activeBook.title}</h2>
+                    <div id="novel-current-chapter" style={{ display: historicalSummaries.length ? 'none' : undefined }} />
                     {renderedSegments.filter(segment => segment.type === 'story' || segment.focus === 'chapter_summary').map(segment => (
                         segment.focus === 'chapter_summary'
-                            ? <hr key={segment.id} id={segment.id === historicalSummaries.at(-1)?.id ? 'novel-current-chapter' : undefined} className="my-5" />
-                            : <div key={segment.id} data-novel-block={segment.id} style={{ marginBottom: layout.gap }}><NovelBody text={segment.content} layout={layout} /></div>
+                            ? <h3 key={segment.id} data-novel-chapter={historicalSummaries.findIndex(item => item.id === segment.id) + 1} id={segment.id === historicalSummaries.at(-1)?.id ? 'novel-current-chapter' : undefined} className="my-6 text-center text-sm opacity-60">第 {historicalSummaries.findIndex(item => item.id === segment.id) + 2} 章</h3>
+                            : <div key={segment.id} data-novel-block={segment.id} data-novel-chapter={segment.id === renderedSegments.find(s => s.type === 'story')?.id ? 0 : undefined} style={{ marginBottom: layout.gap }}><NovelBody text={segment.content} layout={layout} /></div>
                     ))}
                 </article>}
-                {!isReading && displaySegments.length === 0 && !streamPreview?.body && !streamPreview?.comment && !streamPreview?.analysis && <div className="text-center py-20 opacity-40"><p className="text-sm italic font-serif">{!isSingle && <>第 {chapterCount} 章<br/></>}提笔写下新的开始...</p></div>}
+                {!isReading && <article>                {!isReading && displaySegments.length === 0 && !streamPreview?.body && !streamPreview?.comment && !streamPreview?.analysis && <div className="text-center py-20 opacity-40"><p className="text-sm italic font-serif">{!isSingle && <>第 {chapterCount} 章<br/></>}提笔写下新的开始...</p></div>}
                 {!isReading && renderedCurrentSegments.map((seg: NovelSegment) => {
                     const isPreview = seg.timestamp === 0 && seg.id === streamStoryId.current;
                     const isUser = seg.authorId === 'user';
                     const char = !isUser ? characters.find(c => c.id === seg.authorId) : null;
                     const role = seg.role || (seg.type === 'story' ? 'writer' : (seg.type === 'analysis' ? 'analyst' : 'commenter'));
                     const hoverMenu = !isPreview && !isTyping && !isGeneratingSummary && (
-                        <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1 z-10 bg-white/80 backdrop-blur rounded-lg p-1 shadow-sm border border-slate-100">
-                            {seg.meta?.rawRecovery && <button onClick={() => downloadRecovery(seg.meta!.rawRecovery!)} className="px-1 text-xs text-slate-600">原始响应</button>}
-                            {role === 'writer' && <button onClick={() => openForwardModal('paragraph', seg)} className="px-1 text-xs text-slate-600">分享此段</button>}
-                            <button onClick={() => handleEditSegment(seg)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z" /></svg></button>
-                            <button onClick={() => handleDeleteSegment(seg.id)} className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-red-500"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M8.75 1A2.75 2.75 0 0 0 6 3.75v.443c-.795.077-1.584.176-2.365.298a.75.75 0 1 0 .23 1.482l.149-.022.841 10.518A2.75 2.75 0 0 0 7.596 19h4.807a2.75 2.75 0 0 0 2.742-2.53l.841-10.52.149.023a.75.75 0 0 0 .23-1.482A41.03 41.03 0 0 0 14 4.193V3.75A2.75 2.75 0 0 0 11.25 1h-2.5ZM10 4c.84 0 1.673.025 2.5.075V3.75c0-.69-.56-1.25-1.25-1.25h-2.5c-.69 0-1.25.56-1.25 1.25v.325C8.327 4.025 9.16 4 10 4ZM8.58 7.72a.75.75 0 0 0-1.5.06l.3 7.5a.75.75 0 1 0 1.5-.06l-.3-7.5Zm4.34.06a.75.75 0 1 0-1.5-.06l-.3 7.5a.75.75 0 1 0 1.5.06l.3-7.5Z" clipRule="evenodd" /></svg></button>
-                        </div>
+                        <details className="novel-segment-actions"><summary aria-label="段落操作">•••</summary><div>
+                            {seg.meta?.rawRecovery && <button onClick={() => downloadRecovery(seg.meta!.rawRecovery!)}>原始响应</button>}
+                            {role === 'writer' && <button onClick={() => openForwardModal('paragraph', seg)}>分享此段</button>}
+                            <button onClick={() => handleEditSegment(seg)}>编辑</button><button onClick={() => handleDeleteSegment(seg.id)}>删除</button>
+                        </div></details>
                     );
 
-                    if (role === 'writer') return (
-                        <div key={seg.id} data-novel-block={seg.id} className={`p-6 rounded-sm shadow-sm text-justify relative group ${activeTheme.paper} ${activeTheme.text} ${isUser ? 'border-l-4 border-slate-300' : ''}`}>
-                            {hoverMenu}
-                            {!isPreview && <div className="absolute -top-3 left-4 bg-white/90 border border-black/5 px-2 py-0.5 rounded text-[9px] font-sans font-bold uppercase tracking-wider text-slate-500 shadow-sm flex items-center gap-1.5">
-                                {isUser ? null : <TokenImg value={char?.avatar} className="w-3 h-3 rounded-full object-cover" />}<span>{isUser ? '我 (User)' : char?.name || 'AI'} 执笔</span>{!isUser && seg.meta?.mood && <span className="bg-slate-100 px-1.5 rounded text-[9px] text-slate-600 normal-case">{seg.meta.mood}</span>}
-                            </div>}
-                            <NovelBody text={seg.content} layout={layout} />
-                        </div>
-                    );
-                    if (role === 'commenter') return (
-                        <div key={seg.id} className={`flex gap-3 max-w-[85%] font-sans ml-auto flex-row-reverse animate-slide-up group relative`}>
-                            <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 border-2 border-white shadow-sm mt-1"><TokenImg value={isUser ? userProfile.avatar : char?.avatar} className="w-full h-full object-cover" /></div>
-                            <div className={`p-3 rounded-xl text-sm shadow-sm relative bg-[#fff9c4] text-slate-700 transform rotate-1 border border-yellow-200/50`}>{hoverMenu}{seg.content}</div>
-                        </div>
-                    );
-                    if (role === 'analyst') return (
-                        <div key={seg.id} className="mx-4 bg-gradient-to-br from-slate-50 to-blue-50/30 rounded-xl border border-slate-200 p-4 text-xs font-sans text-slate-600 shadow-sm group relative">
-                            {hoverMenu}<div className="flex items-center gap-2 mb-2 pb-2 border-b border-slate-200"><img src="https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72/1f9e0.png" alt="" className="w-5 h-5" /><span className="font-bold text-slate-800">{char?.name || 'AI'} 的分析</span>{seg.focus && <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-[10px] font-bold">{seg.focus}</span>}</div>
-                            {seg.meta?.reaction && <div className="mb-2 pb-2 border-b border-dashed border-slate-200"><span className="text-slate-400 text-[10px] uppercase">第一反应</span><p className="text-sm font-bold text-slate-700 mt-0.5">"{seg.meta.reaction}"</p></div>}<p className="leading-relaxed whitespace-pre-wrap">{seg.content}</p>
-                        </div>
-                    );
+                    if (role === 'writer') return <div key={seg.id} data-novel-block={seg.id} className="novel-prose">
+                        {!isPreview && <div className="novel-byline">{isUser ? userProfile.name : char?.name || 'AI'} · 执笔</div>}
+                        <NovelBody text={seg.content} layout={layout} />{hoverMenu}
+                    </div>;
+                    if (role === 'commenter' || role === 'analyst') return <aside key={seg.id} className="novel-aside">
+                        <div className="flex items-center gap-2 mb-2 text-xs"><TokenImg value={isUser ? userProfile.avatar : char?.avatar} className="w-5 h-5 rounded-full object-cover" /><span>{isUser ? userProfile.name : char?.name || 'AI'} · {role === 'analyst' ? '分析' : '感想'}</span></div>
+                        {seg.meta?.reaction && <p className="mb-2 opacity-60">{seg.meta.reaction}</p>}<p className="whitespace-pre-wrap leading-relaxed">{seg.content}</p>{hoverMenu}
+                    </aside>;
                     return null;
                 })}
-                {!isReading && genOptions.comment && streamPreview?.comment && <div className="rounded-xl bg-amber-50 p-3 text-sm text-slate-700">{streamPreview.comment}</div>}
-                {!isReading && genOptions.analyze && streamPreview?.analysis && <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{streamPreview.analysis}</div>}
-                {isTyping && !streamPreview && <div className="flex justify-center py-4"><div className="flex gap-2"><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce`}></div><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce delay-75`}></div><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce delay-150`}></div></div></div>}
+                {!isReading && genOptions.comment && streamPreview?.comment && <div className="novel-aside">{streamPreview.comment}</div>}
+                {!isReading && genOptions.analyze && streamPreview?.analysis && <div className="novel-aside">{streamPreview.analysis}</div>}
+                </article>}
+                {!isReading && isTyping && !streamPreview && <div className="flex justify-center py-4"><div className="flex gap-2"><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce`}></div><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce delay-75`}></div><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce delay-150`}></div></div></div>}
             </div>
 
             {/* Input */}
-            {!isReading && !isCompleted && <div className={`absolute bottom-0 w-full bg-white/95 backdrop-blur-xl border-t border-slate-200 z-30 transition-transform duration-300 font-sans shadow-[0_-5px_20px_rgba(0,0,0,0.05)] pb-safe`}>
-                <div className="flex gap-2 px-4 py-2 text-xs border-b border-slate-100 overflow-x-auto no-scrollbar">
-                    <button onClick={() => setGenOptions({...genOptions, write: !genOptions.write})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${genOptions.write ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>续写正文</button>
-                    <button onClick={() => setGenOptions({...genOptions, comment: !genOptions.comment})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${genOptions.comment ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>角色吐槽</button>
-                    <button onClick={() => setGenOptions({...genOptions, analyze: !genOptions.analyze})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center gap-1.5 ${genOptions.analyze ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>深度分析</button>
+            {!isReading && !isCompleted && <div className="novel-composer w-full z-30 font-sans pb-safe">
+                <div className="flex gap-1 px-3 py-1 text-xs border-b border-slate-100 overflow-x-auto no-scrollbar">
+                    <button onClick={() => setGenOptions({...genOptions, write: !genOptions.write})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center whitespace-nowrap gap-1.5 ${genOptions.write ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>续写正文</button>
+                    <button onClick={() => setGenOptions({...genOptions, comment: !genOptions.comment})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center whitespace-nowrap gap-1.5 ${genOptions.comment ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>角色吐槽</button>
+                    <button onClick={() => setGenOptions({...genOptions, analyze: !genOptions.analyze})} className={`px-3 py-1.5 rounded-full text-xs font-bold border flex items-center whitespace-nowrap gap-1.5 ${genOptions.analyze ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>深度分析</button>
                     <button onClick={() => setWriteInput(!writeInput)} aria-pressed={writeInput}
                         className={`px-3 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap ${writeInput ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-500 border-slate-200'}`}>写入正文</button>
                 </div>
-                <div className="p-3 flex gap-2 items-end">
+                <div className="p-2 flex gap-2 items-end">
                     <textarea value={inputText} onChange={e => setInputText(e.target.value)} placeholder={writeInput ? "输入要写入小说的正文…" : "输入创作指令，或留空使用所选任务…"} className="flex-1 bg-slate-100 rounded-2xl px-4 py-3 text-sm text-slate-700 outline-none resize-none max-h-32 placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-slate-200 transition-all" rows={1} style={{ minHeight: '44px' }} />
-                    {canReroll && !isTyping && !inputText.trim() && <button onClick={handleReroll} className={`w-11 h-11 rounded-full flex items-center justify-center text-slate-500 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all shrink-0`}><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg></button>}
+                    {canReroll && !isTyping && !inputText.trim() && <button aria-label="重新生成" onClick={handleReroll} className={`w-11 h-11 rounded-full flex items-center justify-center text-slate-500 bg-slate-100 hover:bg-slate-200 active:scale-95 transition-all shrink-0`}><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99" /></svg></button>}
                     <button aria-label="发送创作任务" onClick={handleSend} disabled={isTyping || (!hasGenerationTask && (!writeInput || !inputText.trim()))} className={`w-11 h-11 rounded-full flex items-center justify-center text-white shadow-md active:scale-95 transition-all shrink-0 ${hasGenerationTask || (writeInput && inputText.trim()) ? activeTheme.button : 'bg-slate-300'}`}><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5"><path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z" /></svg></button>
                 </div>
             </div>}
@@ -1009,7 +983,7 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                                         <span className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors ${selected ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-slate-300 bg-white'}`}>{selected && <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-3 h-3"><path fillRule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z" clipRule="evenodd" /></svg>}</span>
                                         <div className="font-bold text-sm text-slate-700">第 {i + 1} 章</div>
                                     </div>
-                                    <button onClick={(e) => { e.stopPropagation(); setReadingChapterIndex(i); setShowHistoryModal(false); }} className="text-[10px] bg-indigo-50 text-indigo-600 px-2.5 py-1 rounded-lg font-bold hover:bg-indigo-100 border border-indigo-100 transition-colors">阅读原文</button>
+                                    <button onClick={(e) => { e.stopPropagation(); goToChapter(i); }} className="text-[10px] bg-indigo-50 text-indigo-600 px-2.5 py-1 rounded-lg font-bold hover:bg-indigo-100 border border-indigo-100 transition-colors">阅读原文</button>
                                 </div>
                                 <div className="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap line-clamp-4">{s.content}</div>
                             </div>
@@ -1043,32 +1017,34 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                 </div>
             </Modal>
 
-            {/* Chapter Reading Mode */}
-            <Modal isOpen={readingChapterIndex !== null} title={chapterContentList[readingChapterIndex ?? 0]?.title || ''} onClose={() => setReadingChapterIndex(null)}>
-                <div className="max-h-[70vh] overflow-y-auto space-y-4 p-1">
-                    {readingChapterIndex !== null && chapterContentList[readingChapterIndex] && (
-                        <>
-                            {chapterContentList[readingChapterIndex].segments.map(seg => {
-                                const isUser = seg.authorId === 'user';
-                                const char = !isUser ? characters.find(c => c.id === seg.authorId) : null;
-                                return (
-                                    <div key={seg.id} className={`${activeTheme.paper} p-5 rounded-sm leading-loose text-justify text-[15px] ${activeTheme.text} ${isUser ? 'border-l-4 border-slate-300' : ''}`}>
-                                        <div className="text-[9px] font-sans font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-1.5">
-                                            {!isUser && char && <TokenImg value={char.avatar} className="w-3 h-3 rounded-full object-cover" />}
-                                            <span>{isUser ? '我' : char?.name} 执笔</span>
-                                        </div>
-                                        <NovelBody text={seg.content} layout={layout} />
-                                    </div>
-                                );
-                            })}
-
-                            <div className="flex justify-between pt-2">
-                                <button onClick={() => setReadingChapterIndex(Math.max(0, (readingChapterIndex ?? 0) - 1))} disabled={readingChapterIndex === 0} className="text-xs text-slate-400 disabled:opacity-30 px-3 py-1.5 rounded-lg hover:bg-slate-100">← 上一章</button>
-                                <button onClick={() => setReadingChapterIndex(Math.min(chapterContentList.length - 1, (readingChapterIndex ?? 0) + 1))} disabled={readingChapterIndex === chapterContentList.length - 1} className="text-xs text-slate-400 disabled:opacity-30 px-3 py-1.5 rounded-lg hover:bg-slate-100">下一章 →</button>
-                            </div>
-                        </>
-                    )}
-                </div>
+            <Modal isOpen={showMenu} title="创作工具" onClose={() => setShowMenu(false)}>
+                <div className="novel-menu">
+                    <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); onOpenSettings(); }}>书稿设置</button>
+                    {!isSingle && <button onClick={() => { setShowMenu(false); setShowHistoryModal(true); }}>历史章节</button>}
+                    {!isSingle && !isCompleted && <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); handleGenerateSummary('chapter'); }}>结束本章</button>}
+                    {isCompleted ? <button onClick={() => updateNovel(activeBook.id, { completion: { ...activeBook.completion!, completedAt: undefined } })}>重新开启作品</button> : <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); handleGenerateSummary('work'); }}>完结作品</button>}
+                    <button onClick={() => { setShowMenu(false); openForwardModal('work'); }}>分享全文</button>
+                    {!isSingle && <button onClick={() => { setShowMenu(false); openForwardModal('current'); }}>分享当前章</button>}
+                    <button onClick={downloadTxt}>导出 TXT</button><button onClick={() => { setShowMenu(false); setReadingPanel('layout'); }}>排版设置</button>
+                    {targetChar && <button onClick={() => { setShowMenu(false); setIsStyleExpanded(true); }}>执笔者档案</button>}
+                    {unsavedRecovery && <button onClick={() => downloadRecovery(unsavedRecovery)}>下载未解析原文</button>}
+                </div><p className="mt-4 text-xs opacity-60">上次用量：{lastTokenUsage?.toLocaleString() || '暂无'} Tokens</p>
+                {activeBook.completion?.stale && <p className="text-xs">全文总结可能已过期</p>}
+            </Modal>
+            <Modal isOpen={showAuthors} title="当前执笔者" onClose={() => setShowAuthors(false)}><div className="space-y-2">{collaborators.map(c => <button key={c.id} className="novel-person-row w-full" aria-pressed={c.id === targetChar?.id} onClick={() => { setTargetCharId(c.id); setShowAuthors(false); }}><TokenImg value={c.avatar} className="w-7 h-7 rounded-full object-cover" /><span>{c.name}</span></button>)}</div><button className="mt-3 text-xs" onClick={() => { setShowAuthors(false); setIsStyleExpanded(true); }}>当前执笔者档案</button></Modal>
+            <Modal isOpen={isStyleExpanded} title={targetChar ? `${targetChar.name} · 执笔档案` : '执笔档案'} onClose={() => setIsStyleExpanded(false)}>
+                {targetChar && <><p className="text-xs mb-3">{extractWritingTags(targetChar).join(' · ')}</p><PersonaPanel char={targetChar} userProfile={userProfile} targetCharId={targetChar?.id || null} isTyping={isTyping} setIsTyping={setIsTyping} setConfirmDialog={setConfirmDialog} addToast={addToast} apiConfig={apiConfig} updateCharacter={updateCharacter} /></>}
+            </Modal>
+            <Modal isOpen={!!readingPanel} title={readingPanel === 'contents' ? '目录' : readingPanel === 'theme' ? '内页主题' : '阅读排版'} onClose={() => setReadingPanel(null)}>
+                {readingPanel === 'contents' && <div className="grid gap-2">{chapterContentList.map((chapter,index) => <button key={chapter.id} onClick={() => goToChapter(index)}>{chapter.title}</button>)}<button onClick={() => goToChapter(null)}>返回当前章</button></div>}
+                {readingPanel === 'theme' && <div className="grid grid-cols-2 gap-2">{NOVEL_THEMES.map(t => <button key={t.id} style={{ background:novelThemeStyle(t.id)["--novel-bg"], color:novelThemeStyle(t.id)["--novel-ink"] }} className="p-3 rounded-lg border" aria-pressed={t.id === activeTheme.id} onClick={() => updateNovel(activeBook.id, { coverStyle:t.id })}>{t.name}</button>)}</div>}
+                {readingPanel === 'layout' && <div className="space-y-4 text-sm">
+                    <label className="flex items-center justify-between">字号预设<select aria-label="正文字号" value={layoutIndex} onChange={e => { changeLayout(Number(e.target.value)); updateReadingSettings({ fontSize:undefined,lineHeight:undefined,gap:undefined }); }}>{layouts.map((item,index) => <option key={item.label} value={index}>{item.label}</option>)}</select></label>
+                    {([['fontSize','字号',13,30,1,layout.fontSize],['lineHeight','行距',1.3,2.6,.1,layout.lineHeight],['gap','段间距',0,36,2,layout.gap],['margin','页边距',12,40,2,readingSettings.margin ?? 20]] as const).map(([key,label,min,max,step,value]) => <label key={key} className="block">{label} · {value}<input className="w-full" aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e => updateReadingSettings({[key]:Number(e.target.value)})} /></label>)}
+                    <label className="flex justify-between">字体<select aria-label="阅读字体" value={readingSettings.fontFamily || 'serif'} onChange={e => updateReadingSettings({fontFamily:e.target.value})}><option value="serif">系统衬线</option><option value="sans-serif">系统无衬线</option><option value="monospace">系统等宽</option></select></label>
+                    <label className="flex gap-2"><input type="checkbox" checked={!!readingSettings.indent} onChange={e => updateReadingSettings({indent:e.target.checked})} />首行缩进</label>
+                    <label className="flex gap-2"><input type="checkbox" checked={!!readingSettings.progress} onChange={e => updateReadingSettings({progress:e.target.checked})} />阅读进度</label>
+                </div>}
             </Modal>
         </div>
     );

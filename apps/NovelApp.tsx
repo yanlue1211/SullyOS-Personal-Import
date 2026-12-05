@@ -1,17 +1,18 @@
 
+import '../components/novel/novel.css';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useOS } from '../context/OSContext';
 import { NovelBook, NovelCreativeIdentity, NovelCreativeSettings, NovelNarration, NovelProtagonist, CharacterProfile } from '../types';
 import Modal from '../components/os/Modal';
 import ConfirmDialog from '../components/os/ConfirmDialog';
 import { processImage } from '../utils/file';
-import { NOVEL_THEMES, NOVEL_WRITING_STYLES, analyzeWriterPersonaSimple, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers, importedNovelProtagonist } from '../utils/novelUtils';
+import { NOVEL_THEMES, NOVEL_WRITING_STYLES, analyzeWriterPersonaSimple, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers, importedNovelProtagonist, getNovelFocusPeople, normalizeNovelNarration, novelThemeStyle } from '../utils/novelUtils';
 import NovelNarrationSettings, { NarrativePersonSelect } from '../components/novel/NovelNarrationSettings';
 import NovelWriter from '../components/novel/NovelWriter';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
 import { Robot, MaskHappy, PenNib, Books, FolderOpen } from '@phosphor-icons/react';
 import { trackEvent } from '../utils/analytics';
-import TokenImg from '../components/os/TokenImg';
+import TokenImg from '../components/novel/NovelAvatar';
 
 const NovelApp: React.FC = () => {
     const { closeApp, novels, addNovel, updateNovel, deleteNovel, characters, updateCharacter, apiConfig, addToast, userProfile, worldbooks, characterGroups } = useOS();
@@ -24,6 +25,8 @@ const NovelApp: React.FC = () => {
 
     // Create / Settings Form
     const [settingsTab, setSettingsTab] = useState<'书稿' | '人物' | '叙述' | '资料'>('书稿');
+    const [showWriterPicker, setShowWriterPicker] = useState(false);
+    const [shelfFilter, setShelfFilter] = useState('all');
     const [worldbookQuery, setWorldbookQuery] = useState('');
     const [tempTitle, setTempTitle] = useState('');
     const [tempSubtitle, setTempSubtitle] = useState('');
@@ -136,6 +139,15 @@ const NovelApp: React.FC = () => {
 
     // --- CRUD ---
 
+    const focusPeople = useMemo(() => getNovelFocusPeople({ collaboratorIds: [...selectedCollaborators], protagonists: tempProtagonists }, characters), [selectedCollaborators, tempProtagonists, characters]);
+    useEffect(() => {
+        if (view !== 'settings' && view !== 'create') return;
+        const next = normalizeNovelNarration(narration, focusPeople);
+        if (JSON.stringify(next.viewpoint) !== JSON.stringify(narration.viewpoint)) {
+            setNarration(next);
+            addToast('原视角人物已不可用，已恢复自动或有效视角，请核对叙述设置', 'info');
+        }
+    }, [focusPeople, view, narration]);
     const availableBooks = new Map<string, { title: string; owners: string[] }>();
     const sourceMembers = getNovelWorldbookMembers({
         collaboratorIds: [...selectedCollaborators], protagonists: tempProtagonists, narration,
@@ -272,8 +284,8 @@ const NovelApp: React.FC = () => {
     const ProtagonistCard = ({ p, onDelete, onClick }: { p: NovelProtagonist, onDelete?: () => void, onClick?: () => void }) => (
         <div onClick={onClick} className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm relative group cursor-pointer hover:border-slate-400 transition-colors">
             <div className="font-bold text-slate-800 text-sm flex justify-between"><span>{p.name}</span><span className="text-[10px] bg-slate-100 px-1.5 rounded text-slate-500 font-normal">{p.role}</span></div>
-            <div className="text-xs text-slate-500 mt-1 line-clamp-2">{p.description || "暂无描述"}</div>
-            {onDelete && <button onClick={(e) => { e.stopPropagation(); onDelete(); }} className="absolute top-1 right-1 text-slate-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">×</button>}
+            <div className="text-xs text-slate-500 mt-1 line-clamp-2">{p.description || "未填写小说专属设定"} · {({ first: "第一人称", second: "第二人称", third: "第三人称", auto: "自动人称" })[p.narrativePerson || "auto"]}</div>
+            {onDelete && <button onClick={(e) => { e.stopPropagation(); onDelete(); }} aria-label={`移除${p.name}`} className="absolute top-0 right-0 p-2 text-slate-400">×</button>}
         </div>
     );
 
@@ -344,7 +356,7 @@ const NovelApp: React.FC = () => {
     // 1. Shelf View
     if (view === 'shelf') {
         return (
-            <div className="h-full w-full bg-slate-50 flex flex-col font-sans relative">
+            <div className="novel-studio h-full w-full flex flex-col font-sans relative" style={novelThemeStyle(activeTheme.id)}>
                 <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
                 <div className="bg-white/80 backdrop-blur-md z-20 shrink-0 border-b border-slate-100" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="flex items-center justify-between px-6 py-3">
@@ -356,22 +368,23 @@ const NovelApp: React.FC = () => {
                     </div>
                     </div>
                 </div>
-                <div className="p-6 grid grid-cols-2 gap-5 overflow-y-auto pb-24">
-                    {novels.map(book => {
+                <div className="novel-filters" aria-label="书稿筛选">{[['all', '全部'], ['active', '创作中'], ['done', '已完结']].map(([id, label]) => <button key={id} aria-pressed={shelfFilter === id} onClick={() => setShelfFilter(id)}>{label}</button>)}</div>
+                <div className="p-4 grid grid-cols-2 gap-3 overflow-y-auto pb-12 content-start">
+                    {novels.filter(b => shelfFilter === 'all' || (shelfFilter === 'done' ? !!b.completion?.completedAt : !b.completion?.completedAt)).map(book => {
                         const style = getTheme(book.coverStyle);
                         const wordCount = book.segments.reduce((acc, seg) => acc + (seg.type === 'story' ? seg.content.length : 0), 0);
                         const bgStyle = book.coverImage ? { backgroundImage: `url(${book.coverImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {};
                         return (
-                            <div key={book.id} onClick={() => { setActiveBook(book); setView('write'); trackEvent('打开书稿写作页'); }} className="group relative aspect-auto min-h-[14rem] bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-300 overflow-hidden border border-slate-100 cursor-pointer flex flex-col">
-                                <div className={`h-28 shrink-0 ${style.bg} relative p-4 flex flex-col justify-end`} style={bgStyle}>
+                            <div key={book.id} onClick={() => { setActiveBook(book); setView('write'); trackEvent('打开书稿写作页'); }} className="novel-shelf-card group relative overflow-hidden cursor-pointer flex flex-col">
+                                <div className={`novel-cover shrink-0 ${style.bg} relative p-4 flex flex-col justify-end`} style={{ ...novelThemeStyle(style.id), ...bgStyle }}>
                                     <div className={`absolute inset-0 ${book.coverImage ? 'bg-black/30' : ''}`}></div>
                                     <div className="relative z-10"><h3 className={`font-bold text-lg leading-tight line-clamp-2 ${book.coverImage ? 'text-white drop-shadow-md' : style.text}`}>{book.title?.trim() || '待命名书稿'}</h3>{book.subtitle && <p className={`text-[10px] font-bold opacity-80 uppercase tracking-wide truncate ${book.coverImage ? 'text-white' : style.text}`}>{book.subtitle}</p>}</div>
                                 </div>
-                                <div className="p-4 flex-1 flex flex-col justify-between">
-                                    <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed mb-3">{book.summary || '暂无简介...'}</p>
+                                <div className="p-3 flex-1 flex flex-col justify-between">
+                                    <p className="text-xs opacity-60 mb-2">{book.completion?.completedAt ? "已完结" : "创作中"} · {book.segments.filter(s => s.focus === "chapter_summary").length + 1} 章</p>
                                     <div className="flex items-center justify-between pt-3 border-t border-slate-50"><div className="flex -space-x-2">{characters.filter(c => book.collaboratorIds.includes(c.id)).map(c => (<TokenImg key={c.id} value={c.avatar} className="w-6 h-6 rounded-full border-2 border-white object-cover" />))}</div><span className="text-[10px] text-slate-400 font-mono bg-slate-50 px-2 py-0.5 rounded-full">{(wordCount/1000).toFixed(1)}k 字</span></div>
                                 </div>
-                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} className="absolute top-2 right-2 text-slate-400/50 hover:text-red-500 p-2 opacity-0 group-hover:opacity-100 transition-opacity bg-white/20 backdrop-blur rounded-full">×</button>
+                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} aria-label={`删除${book.title || "书稿"}`} className="absolute top-1 right-1 p-3 text-slate-500 bg-white/80 rounded-full">×</button>
                             </div>
                         );
                     })}
@@ -384,7 +397,7 @@ const NovelApp: React.FC = () => {
     // 2. Create / Settings View
     if (view === 'create' || view === 'settings') {
         return (
-            <div className="h-full w-full bg-slate-50 flex flex-col font-sans relative">
+            <div className="novel-studio h-full w-full flex flex-col font-sans relative" style={novelThemeStyle(activeTheme.id)}>
                 <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
                 <div className="bg-white border-b border-slate-200 shrink-0 sticky top-0 z-20" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="h-16 flex items-center justify-between px-4">
@@ -402,56 +415,50 @@ const NovelApp: React.FC = () => {
                     ))}
                     </div>
                 </nav>
-                <div key={settingsTab} className="flex-1 overflow-y-auto px-6 py-6 pb-20"><div className="mx-auto max-w-xl space-y-7">
+                <div key={settingsTab} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 pb-12"><div className="mx-auto max-w-xl space-y-5">
                     {settingsTab === '书稿' && <>
-                    <section className="space-y-4">
+                    <section className="novel-book-info space-y-4">
                         <input value={tempTitle} onChange={e => setTempTitle(e.target.value)} placeholder="书名（可留空，首段正文时自拟）" className="w-full text-2xl font-bold bg-transparent border-b border-slate-200 py-2 outline-none focus:border-slate-800 font-serif" />
                         <input value={tempSubtitle} onChange={e => setTempSubtitle(e.target.value)} placeholder="卷名/副标题" className="w-full text-sm font-bold bg-transparent border-b border-slate-200 py-2 outline-none focus:border-slate-800 text-slate-600" />
                         <textarea value={tempSummary} onChange={e => setTempSummary(e.target.value)} placeholder="一句话简介（可留空，首段正文时生成）..." className="w-full h-20 bg-slate-100 rounded-xl p-3 text-sm resize-none outline-none" />
                         <p className="text-xs text-slate-400">书名和简介留空，会在首次生成正文时一起拟定；已填写的内容不会被覆盖。副标题可不填。</p>
                         <div>
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">内页风格</label>
-                            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{NOVEL_THEMES.map(t => (<button key={t.id} onClick={() => setActiveTheme(t)} className={`w-12 h-16 rounded-md shadow-sm border-2 shrink-0 ${t.bg} ${activeTheme.id === t.id ? 'border-slate-800 scale-105' : 'border-transparent'}`}></button>))}</div>
+                            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{NOVEL_THEMES.map(t => (<button key={t.id} style={{ background: novelThemeStyle(t.id)["--novel-bg"], color: novelThemeStyle(t.id)["--novel-ink"] }} title={t.name} aria-label={`主题：${t.name}`} aria-pressed={activeTheme.id === t.id} onClick={() => setActiveTheme(t)} className={`w-14 h-12 text-[10px] rounded-md border-2 shrink-0 ${t.bg} ${activeTheme.id === t.id ? 'border-slate-800 scale-105' : 'border-transparent'}`}>{t.name.split(' ')[0]}</button>))}</div>
                         </div>
                         <div>
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">自定义封面</label>
                             <div className="flex gap-3 items-center">
-                                <div onClick={() => fileInputRef.current?.click()} className="w-16 h-24 bg-slate-100 rounded-md border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer hover:border-slate-500 relative overflow-hidden">{tempCoverImage ? <img src={tempCoverImage} className="w-full h-full object-cover" /> : <span className="text-xs text-slate-400">+</span>}<input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} /></div>
+                                <div role="button" aria-label="上传封面" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click(); }} onClick={() => fileInputRef.current?.click()} className="novel-mini-cover w-16 h-24 bg-slate-100 rounded-md border border-slate-300 flex items-center justify-center cursor-pointer hover:border-slate-500 relative overflow-hidden">{tempCoverImage ? <img src={tempCoverImage} className="w-full h-full object-cover" /> : <span className="px-1 text-center text-[10px]">{tempTitle || "未命名书稿"}</span>}<input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} /></div>
                                 <div className="flex-1 space-y-2"><input value={coverInputUrl} onChange={e => setCoverInputUrl(e.target.value)} onBlur={handleCoverUrlBlur} placeholder="粘贴图片链接..." className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-slate-400" />{tempCoverImage && <button onClick={() => { setTempCoverImage(''); setCoverInputUrl(''); }} className="text-xs text-red-400 underline">清除封面</button>}</div>
                             </div>
                         </div>
                     </section>
                     </>}
                     {settingsTab === '人物' && <>
+                    <section><h2 className="mb-2 text-sm">创作身份</h2><div className="novel-segmented">{([['ai','普通 AI'],['independent','独立执笔'],['collaborative','共同创作']] as const).map(([id,label]) => <button key={id} aria-pressed={creativeIdentity === id} onClick={() => setCreativeIdentity(id)}>{label}</button>)}</div></section>
                     <section className="space-y-4">
-                        <label className="text-xs font-bold text-slate-400 uppercase block">共创者</label>
+                        <label className="text-xs font-bold text-slate-400 uppercase block">执笔者</label>
                         {/* 分组筛选（没建分组时不渲染）：只影响可选项的显示，不影响已勾选共创者 */}
-                        <CharacterGroupFilterBar characters={characters} groups={characterGroups} value={collabGroupId} onChange={setCollabGroupId} />
-                        <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{filterCharactersByGroup(characters, characterGroups, collabGroupId).map(c => (<button type="button" aria-pressed={selectedCollaborators.has(c.id)} key={c.id} onClick={() => { const s = new Set(selectedCollaborators); if(s.has(c.id)) s.delete(c.id); else s.add(c.id); setSelectedCollaborators(s); }} className={`flex w-16 shrink-0 flex-col items-center gap-2 cursor-pointer transition-opacity ${selectedCollaborators.has(c.id) ? 'opacity-100' : 'opacity-50 grayscale'}`}><TokenImg value={c.avatar} className="w-12 h-12 rounded-full object-cover shadow-sm" /><span className="text-[10px] font-bold text-slate-600 truncate w-full">{c.name}</span></button>))}</div>
+                        <div className="space-y-2">{characters.filter(c => selectedCollaborators.has(c.id)).map(c => <div key={c.id} className="novel-person-row"><TokenImg value={c.avatar} className="w-8 h-8 rounded-full object-cover" /><span className="flex-1 text-sm">{c.name} <small className="opacity-50">执笔者</small></span><button aria-label={`移除执笔者${c.name}`} onClick={() => setSelectedCollaborators(prev => new Set([...prev].filter(id => id !== c.id)))}>移除</button></div>)}</div>
+                        <button className="novel-add" onClick={() => setShowWriterPicker(true)}>＋ 添加执笔者</button>
                     </section>
                     <section className="space-y-4">
                         <div className="flex justify-between items-center"><label className="text-xs font-bold text-slate-400 uppercase">剧中人</label><div className="flex gap-2"><button onClick={() => { setIsProtoImportOpen(true); trackEvent('打开导入剧中人弹窗'); }} className="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded font-bold hover:bg-indigo-100 border border-indigo-100 flex items-center gap-1"><FolderOpen size={12} /> 导入</button><button onClick={() => openProtagonistEdit()} className="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-600 hover:bg-slate-200 transition-colors">+ 添加</button></div></div>
-                        <div className="grid grid-cols-2 gap-3">{tempProtagonists.map((p, idx) => (<ProtagonistCard key={p.id} p={p} onClick={() => openProtagonistEdit(p)} onDelete={() => setTempProtagonists(tempProtagonists.filter((_, i) => i !== idx))} />))}</div>
+                        <div className="grid grid-cols-1 gap-2">{tempProtagonists.map((p, idx) => (<ProtagonistCard key={p.id} p={p} onClick={() => openProtagonistEdit(p)} onDelete={() => setTempProtagonists(tempProtagonists.filter((_, i) => i !== idx))} />))}</div>
                     </section>
                     </>}
                     {settingsTab === '叙述' && <>
                         <section className="space-y-3 border-b border-slate-200 pb-5">
                             <h2 className="text-xs font-bold text-slate-500">视角与人称</h2>
-                            <NovelNarrationSettings value={narration} onChange={setNarration} characters={characters} />
+                            <NovelNarrationSettings value={narration} onChange={setNarration} characters={focusPeople} protagonists={tempProtagonists} userName={userProfile.name}
+                                onPersonChange={(person, narrativePerson) => person.protagonistId
+                                    ? setTempProtagonists(prev => prev.map(p => p.id === person.protagonistId ? { ...p, narrativePerson } : p))
+                                    : setNarration({ ...narration, people: { ...narration.people, [person.id]: narrativePerson } })} />
                         </section>
                     <section className="space-y-3 border-b border-slate-200 pb-5">
                         <h2 className="text-xs font-bold text-slate-500">文风与剧情构想</h2>
                         <div className="mt-3 space-y-3 text-xs text-slate-600">
-                            <label className="block">
-                                创作身份
-                                <select value={creativeIdentity}
-                                    onChange={e => setCreativeIdentity(e.target.value as NovelCreativeIdentity)}
-                                    className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                                    <option value="ai">普通 AI 写作</option>
-                                    <option value="independent">角色独立执笔</option>
-                                    <option value="collaborative">我与角色共创</option>
-                                </select>
-                            </label>
                             <label className="block">
                                 主要文风
                                 <select value={creativeSettings.style || 'free'}
@@ -543,7 +550,15 @@ const NovelApp: React.FC = () => {
                                     {label}
                                 </label>
                             ))}
-                            <div className="pt-1 font-bold">本作品的世界书</div>
+                            <p className="text-xs opacity-70">三种创作身份均读取 User 与关联角色的基础人设作为人物参考；小说设定优先，不要求人物出场。记忆、聊天和世界书仍独立选择。</p>
+                            <div className="flex items-center justify-between gap-2 pt-2"><span className="font-bold">本作品的世界书 · 已选 {[...availableBooks.keys()].filter(id => sourceSettings.worldbookIds?.includes(id)).length}/{availableBooks.size}</span>
+                            {!!availableBooks.size && <button type="button" onClick={() => {
+                                const all = [...availableBooks.keys()];
+                                const ids = new Set(sourceSettings.worldbookIds || []);
+                                if (all.every(id => ids.has(id))) all.forEach(id => ids.delete(id)); else all.forEach(id => ids.add(id));
+                                setSourceSettings({ ...sourceSettings, worldbookIds: [...ids] });
+                            }}>{[...availableBooks.keys()].every(id => sourceSettings.worldbookIds?.includes(id)) ? '取消全选' : '一键全选'}</button>}</div>
+                            {worldbookQuery && <p className="text-xs opacity-60">全选作用于全部可选世界书，含搜索未显示项。</p>}
                             {!availableBooks.size && <p className="text-xs text-slate-500">可勾选共创者、剧中人和视角角色已挂载的世界书。</p>}
                             {availableBooks.size > 0 && <input type="search" aria-label="搜索世界书" placeholder="搜索书名或人物"
                                 value={worldbookQuery} onChange={event => setWorldbookQuery(event.target.value)}
@@ -567,6 +582,10 @@ const NovelApp: React.FC = () => {
                     </>}
                 </div>
                 </div>
+                <Modal isOpen={showWriterPicker} title="选择执笔者" onClose={() => setShowWriterPicker(false)}>
+                    <CharacterGroupFilterBar characters={characters} groups={characterGroups} value={collabGroupId} onChange={setCollabGroupId} />
+                    <div className="max-h-[55vh] overflow-y-auto space-y-2">{filterCharactersByGroup(characters, characterGroups, collabGroupId).map(c => <button key={c.id} className="novel-person-row w-full text-left" aria-pressed={selectedCollaborators.has(c.id)} onClick={() => setSelectedCollaborators(prev => { const next = new Set(prev); next.has(c.id) ? next.delete(c.id) : next.add(c.id); return next; })}><TokenImg value={c.avatar} className="w-8 h-8 rounded-full object-cover" /><span className="flex-1">{c.name}</span><span>{selectedCollaborators.has(c.id) ? '已选' : '选择'}</span></button>)}</div>
+                </Modal>
                 <Modal isOpen={isProtagonistModalOpen} title="编辑角色" onClose={() => setIsProtagonistModalOpen(false)} footer={<button onClick={saveProtagonist} className="w-full py-3 bg-slate-800 text-white font-bold rounded-2xl">保存</button>}>{editingProtagonist && (<div className="space-y-4"><div><label className="text-xs font-bold text-slate-400 uppercase block mb-1">姓名</label><input value={editingProtagonist.name} onChange={e => setEditingProtagonist({...editingProtagonist, name: e.target.value})} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold" /></div><div><label className="text-xs font-bold text-slate-400 uppercase block mb-1">定位</label><input value={editingProtagonist.role} onChange={e => setEditingProtagonist({...editingProtagonist, role: e.target.value})} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm" placeholder="主角 / 反派" /></div><div><label className="text-xs font-bold text-slate-400 uppercase block mb-1">本作品设定（可留空）</label><textarea value={editingProtagonist.description} onChange={e => setEditingProtagonist({...editingProtagonist, description: e.target.value})} placeholder="例如：是一只人鱼。留空则根据世界观与剧情自然安排。" className="w-full h-32 bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm resize-none leading-relaxed" /></div><label className="block text-xs text-slate-600">正文人称
                         <NarrativePersonSelect value={editingProtagonist.narrativePerson}
                             onChange={narrativePerson => setEditingProtagonist({ ...editingProtagonist, narrativePerson })} />
