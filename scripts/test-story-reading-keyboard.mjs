@@ -8,11 +8,11 @@ try{
  for(const width of [320,390])for(const plain of [false,true]){
     const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
     const errors=[];let requests=0;
-    page.on('pageerror',e=>errors.push(e.message));
+    page.on('pageerror',e=>{errors.push(e.message);console.error('Story fixture pageerror:',e.stack||e.message);});
     page.on('request',r=>{if(/chat\/completions|instant-chat/.test(r.url()))requests++;});
     await page.goto('http://127.0.0.1:5199/test/fixtures/story-reading-keyboard.html'+(plain?'?plain':''));
     const reading=page.locator('main.story-session-reading'),composer=page.locator('footer textarea');
-    await page.getByText('换一种写法',{exact:true}).waitFor();
+    await page.getByText('换一种写法',{exact:true}).waitFor().catch(async e=>{console.error({errors,body:await page.locator('body').innerText()});await page.screenshot({path:'test-results/starwish/story-wrap-failed-'+width+'-'+plain+'.png'});throw e;});
     await page.evaluate(()=>document.fonts.ready);
     await page.waitForFunction(()=>{const n=document.querySelector('main.story-session-reading');return n.scrollHeight>n.clientHeight;});
     // Compare actual character-to-line layout, independent of vertical scrolling.
