@@ -261,3 +261,10 @@ it('本场设置读取最新长期补充，另存默认不复活旧补充', asyn
         expect(mocks.suspend.mock.calls.at(-1)?.[0].sessionOverrides.dateStyleConfig).toEqual({tone:'daily_warm'});
     } finally { (mocks.characters as any[])[0] = original; }
 });
+
+it('现场拆星星刷新记录不触发回复',async()=>{
+ await act(async()=>root.render(React.createElement(DateApp)));
+ await clickText('测试角色');await selectAndConfirm('直接见面');
+ await act(async()=>mocks.session.onSceneWishSaved());
+ expect(mocks.fetch).not.toHaveBeenCalled();
+});

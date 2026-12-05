@@ -1251,7 +1251,9 @@ const DateApp: React.FC = () => {
                     snapshotRef={snapshotRef}
                     pendingTurn={resumed?.encounterId === encounterIdRef.current ? resumed.pendingTurn : undefined}
                     encounterId={encounterIdRef.current}
+                    onSceneWishSaved={loadDateMessages}
                     onExperienceSend={async message=>{
+
                         if (isOracleControl(message)) {
                             await saveOracleControl(char.id, {...message, metadata: {...message.metadata, source: 'date', dateEncounterId: encounterIdRef.current}});
                             await loadDateMessages();

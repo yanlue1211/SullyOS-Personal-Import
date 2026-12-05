@@ -748,7 +748,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
             const historyMessages = buildStoryHistory(visibleHistory).map(message => ({
                 ...message,
-                content: '[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n' + message.content,
+                content: message.name==='sully_history_context'?message.content:'[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n' + message.content,
             }));
             const pendingTurn = { role: 'user' as const, content: modelInput };
             const scheduling = await prepareInPersonScheduling(actors, promptEntry.writesToCharacterMemory, !isReroll, meetingEncounters.current);
@@ -929,6 +929,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
                 <div className='space-y-8'>
                     {pageMessages.map(message => {
+                        if(message.metadata?.sceneWish)return <section key={message.id} className='p-4 border border-slate-200 rounded-xl text-sm text-slate-600 whitespace-pre-wrap break-words'>{message.content}</section>;
                         const archived = mirrorArchived(message, entry);
                         if (archived) {
                             const archiveLabel = entry.writesToCharacterMemory
@@ -998,7 +999,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     <ExperienceTools menuActions={entry.writesToCharacterMemory ? <>
                         <button onClick={onBack} className='p-4 rounded-2xl bg-emerald-50 text-sm text-emerald-700'>暂离 · 保留见面</button>
                         <button onClick={endMeeting} className='p-4 rounded-2xl bg-rose-50 text-sm text-rose-700'>结束见面</button>
-                    </> : undefined} floating key={threadId} scopeId={threadId} inPerson disabled={sending} onStageMedia={setMediaDraft} onMediaPreparing={setMediaPreparing} onSend={async message=>{
+                    </> : undefined} floating key={threadId} scopeId={threadId} inPerson disabled={sending} onStageMedia={setMediaDraft} onMediaPreparing={setMediaPreparing} starwish={entry.writesToCharacterMemory?{scene:{scopeId:threadId,source:'story_theater',theaterId:entry.id},characters:actors,onSaved:loadMessages}:undefined} onSend={async message=>{
                         if(isOracleControl(message)){
                             await saveOracleControl(threadId,{...message,metadata:{...message.metadata,source:'story_theater',theaterId:entry.id}});
                             await loadMessages();
