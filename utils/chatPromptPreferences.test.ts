@@ -111,12 +111,14 @@ it('old scene calibration is not a built-in prompt', () => {
 
 it('imports the optional calibrations disabled and activates exactly the chosen entry in the actual chat request', async () => {
  const books = parseStandardWorldbook(JSON.stringify(expressionWorldbook), '表达校准');
- expect(books).toHaveLength(19);
+ expect(books).toHaveLength(12);
  expect(books.every(book => book.constant && book.disable && book.position===1 && !book.useProbability)).toBe(true);
- const target = books.find(book=>book.title.includes('旧版·反煽情'))!;
+ const target = books.find(book=>book.title.includes('日常感恩'))!;
  const build = async (enabled:boolean) => buildChatRequestPayload({char:{id:'expr-worldbook', name:'角色',systemPrompt:'PERSONA_SENTINEL',mountedWorldbooks:books.map(book=>({...book,disable:!(enabled&&book.id===target.id)})),innerVoiceEnabled:true} as any,userProfile:{name:'用户'} as any,groups:[],emojis:[],categories:[],historyMsgs:[{id:1,charId:'expr-worldbook',role:'user',type:'text',content:'你好',timestamp:Date.now()}] as any,contextLimit:20});
  const off=JSON.stringify((await build(false)).fullMessages), on=JSON.stringify((await build(true)).fullMessages);
- expect(off).not.toContain('禁止无意义道谢');expect(on.split('禁止无意义道谢')).toHaveLength(2);
+ const marker = '日常陪伴、问候和分享不必习惯性地解释成救赎';
+ expect(off).not.toContain(marker);expect(on.split(marker)).toHaveLength(2);
+ expect(off).not.toContain('禁止无意义道谢');
  for(const result of [off,on]){expect(result).toContain('生活多样性');expect(result).toContain('IM 碎片化聊天');expect(result).toContain('角色心声固定协议');expect(result).toContain('ACTION:TRANSFER');}
- expect(on).not.toContain('【关心分寸】');
+ expect(on).not.toContain('少用幼儿化哄劝和反复叮嘱');
 });
