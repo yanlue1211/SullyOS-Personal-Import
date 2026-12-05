@@ -847,7 +847,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 )
                 : wish.text;
             const replyMetadata = {
-                ...(wish.action?{sceneWishAction:wish.action}:{}),
+                sceneWishAction:wish.action,
                 theaterPromptTokens: promptTokenCount,
                 theaterPromptTokensExact: promptTokenCountExact,
                 ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
