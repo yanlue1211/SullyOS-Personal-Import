@@ -10,7 +10,7 @@ export default function SceneStars({scene,characters,onSaved,onClose}:SceneStars
  const [bottles,setBottles]=useState<Awaited<ReturnType<typeof sceneBottles>>>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<Outcome>();
  const pending=useRef<{id:string;bottleId:string}|null>(restored),lock=useRef(false),alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
- useEffect(()=>{let current=true;setLoading(true);setError('');setResult(undefined);void sceneBottles(charId,actor).then(rows=>{if(current)setBottles(rows);}).catch(e=>{if(current)setError(String(e));}).finally(()=>{if(current)setLoading(false);});return()=>{current=false;};},[charId,actor]);
+ useEffect(()=>{let current=true;setLoading(true);setBottles([]);setError('');setResult(undefined);void sceneBottles(charId,actor).then(rows=>{if(current)setBottles(rows);}).catch(e=>{if(current)setError(String(e));}).finally(()=>{if(current)setLoading(false);});return()=>{current=false;};},[charId,actor]);
  const open=async(bottleId:string)=>{
   if(lock.current)return;const character=characters.find(c=>c.id===charId);if(!character)return;
   lock.current=true;setBusy(true);setError('');pending.current??={id:crypto.randomUUID(),bottleId};
@@ -27,7 +27,7 @@ export default function SceneStars({scene,characters,onSaved,onClose}:SceneStars
  {loading&&<p role="status">正在读取…</p>}{error&&<p role="alert" className="text-sm text-rose-600 whitespace-pre-wrap">{error}</p>}
  {pending.current&&!busy&&<button className="w-full p-3 border rounded-xl my-3" onClick={()=>void open(pending.current!.bottleId)}>重试本次拆阅</button>}
  {!loading&&!bottles.length&&!error&&<p className="text-sm text-stone-500">暂无可拆的对方星星。未送出的礼物不在这里展示。</p>}
- <div className="space-y-3">{bottles.map(b=><div key={b.id} className="border rounded-xl p-3 text-sm"><b>{b.name}</b><p className="text-stone-500 my-2">还有 {b.count} 颗可拆</p><button disabled={busy||!!pending.current} className="px-3 py-2 rounded-xl bg-stone-100" onClick={()=>void open(b.id)}>{busy?'正在拆阅…':'拆一颗'}</button></div>)}</div>
+ <div className="space-y-3">{bottles.map(b=><div key={b.id} className="border rounded-xl p-3 text-sm"><b>{b.name}</b><p className="text-stone-500 my-2">还有 {b.count} 颗可拆</p><button disabled={loading||busy||!!pending.current} className="px-3 py-2 rounded-xl bg-stone-100" onClick={()=>void open(b.id)}>{busy?'正在拆阅…':'拆一颗'}</button></div>)}</div>
  {result&&<section role="status" className="mt-4 p-4 border rounded-xl text-sm"><b>拆开的星星 · {result.title}</b>{result.stars?.map(s=><div key={s.id} className="mt-3 whitespace-pre-wrap break-words">{s.text}{s.notes?.map(n=><p key={n.id} className="mt-2 text-stone-500">{n.author==='char'?'TA':'User'}：{n.text}</p>)}</div>)}</section>}
  </Modal>;
 }

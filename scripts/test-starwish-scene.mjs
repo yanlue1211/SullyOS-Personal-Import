@@ -9,7 +9,7 @@ try{for(const width of [320,390])for(const story of [false,true]){
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/chat\/completions|\/messages$|instant-chat/.test(r.url()))modelRequests++;});
  await page.goto('http://127.0.0.1:5199/test/fixtures/starwish-scene.html'+(story?'?story':''));
  await page.getByRole('button',{name:'拆一颗',exact:true}).waitFor();
- if(story)await page.getByLabel('星愿瓶所属角色').selectOption('scene-preview-b');
+ if(story){await page.getByLabel('星愿瓶所属角色').selectOption('scene-preview-b');await page.getByText('乙的瓶子',{exact:true}).waitFor();}
  await page.getByRole('button',{name:'拆一颗',exact:true}).click();
  await page.getByRole('status').filter({hasText:'拆开的星星'}).waitFor();
  const expected=story?'乙':'甲';assert((await page.getByRole('status').innerText()).includes(expected+'的真实纸条'));
