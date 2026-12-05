@@ -45,3 +45,5 @@
 
 .novel-avatar-placeholder{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:color-mix(in srgb,var(--novel-accent) 12%,var(--novel-paper));color:var(--novel-accent);overflow:hidden}
 .novel-avatar-placeholder svg{width:70%;height:70%}
+
+.novel-mini-cover{flex-shrink:0;border-left:4px solid var(--novel-accent);background:linear-gradient(135deg,var(--novel-paper),var(--novel-bg));font-family:serif}

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { OSPreviewProvider } from '../../context/OSContext';
 import NovelApp from '../../apps/NovelApp';
 import type { NovelBook } from '../../types';
+import { DB } from '../../utils/db';
 import { handleLocalBack } from '../../utils/localBackHandlers';
 const books = [
     { id:'a',title:'春山回信',summary:'保留的简介',coverStyle:'sage',worldSetting:'AU_TEST_海底世界',protagonists:[],collaboratorIds:['a'],segments:[
@@ -18,7 +19,7 @@ function Fixture(){
  const [novels,setNovels]=useState(()=>{try{return JSON.parse(localStorage.getItem('novel-redesign-fixture')||'null')||books;}catch{return books;}});
  const update=(next:NovelBook[])=>{setNovels(next);localStorage.setItem('novel-redesign-fixture',JSON.stringify(next));};
  const value={novels,characters,characterGroups:[],worldbooks:[],userProfile:{name:'测试用户',avatar:'',bio:'USER_BASE_BIO_画家'},apiConfig:{baseUrl:location.origin+'/novel-test-main/v1',apiKey:'mock',model:'mock-main',stream:false},memoryPalaceConfig:{embedding:{},lightLLM:{baseUrl:location.origin+'/novel-test-summary/v1',apiKey:'mock',model:'mock-summary'}},addToast:(message:string)=>console.log(message),closeApp:()=>{},addNovel:(book:NovelBook)=>update([...novels,book]),deleteNovel:(id:string)=>update(novels.filter((b:NovelBook)=>b.id!==id)),updateNovel:async(id:string,patch:Partial<NovelBook>)=>update(novels.map((b:NovelBook)=>b.id===id?{...b,...patch}:b)),updateCharacter:()=>{}};
- (window as any).novelQA={novels,back:handleLocalBack};
+ (window as any).novelQA={novels,DB,back:handleLocalBack};
  return <OSPreviewProvider value={value as any}><NovelApp/></OSPreviewProvider>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);

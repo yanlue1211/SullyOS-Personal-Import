@@ -10,7 +10,7 @@ try{
  for(const width of [320,360,390]){
   const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(20000);activePage=page;
   const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route('**/novel-test-*/v1/chat/completions',route=>{requests.push(route.request().postDataJSON());return route.fulfill({json:{choices:[{message:{content:'{"writer":{"content":"请求正文。"},"commenter":{"content":"独立感想。"},"analyst":{"content":"独立分析。"}}'}}]}});});
+  await page.route('**/novel-test-*/v1/chat/completions',route=>{requests.push(route.request().postDataJSON());return route.fulfill({json:{choices:[{message:{content:'{"writer":{"content":"请求正文。"},"comment":{"content":"独立感想。"},"analysis":{"critique":"独立分析。"}}'}}]}});});
   const button=name=>page.getByRole('button',{name,exact:true});
   const tool=async name=>{await button('更多创作操作').click();await button(name).click();};
   const close=()=>button('关闭').click();
@@ -41,13 +41,18 @@ try{
   await tool('书稿设置');await button('人物').click();await button('共同创作').click();await button('保存').click();await button('发送创作任务').click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-novel-block]').length>=3);
   assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/合作撰写小说/);
-  await tool('书稿设置');await button('人物').click();await button('普通 AI').click();await button('保存').click();await button('发送创作任务').click();
+  await tool('书稿设置');await button('人物').click();await button('普通 AI').click();await button('保存').click();await button('角色吐槽').click();await button('深度分析').click();await button('发送创作任务').click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-novel-block]').length>=4);
   assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/普通小说作者/);
+  await page.getByText('独立感想。',{exact:true}).waitFor();await page.getByText('独立分析。',{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>window.novelQA.novels[0].segments.filter(s=>s.type==='story').every(s=>!s.content.includes('独立感想')&&!s.content.includes('独立分析'))));
+  await page.screenshot({path:`test-results/novel/writing-${width}.png`});
+  await tool('分享当前章');await button('分享给 2 位角色').click();await page.getByRole('dialog').waitFor({state:'hidden'});
+  assert.ok(await page.evaluate(async()=>{const messages=await window.novelQA.DB.getMessagesByCharId('a');return messages.some(m=>m.metadata?.novel?.kind==='share'&&JSON.stringify(m.metadata.novel).includes('请求正文。')&&!JSON.stringify(m.metadata.novel).includes('独立分析。'));}));
   await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').fill('未发送草稿');
   const scroll=page.getByTestId('novel-scroll');await scroll.evaluate(n=>{n.scrollTop=450;n.dispatchEvent(new Event('scroll'));});
   const top=await scroll.evaluate(n=>n.scrollTop);
-  await button('纯正文阅读').click();assert.equal(await page.locator('.novel-writer-header').count(),0);assert.equal(await page.locator('.novel-composer').count(),0);assert.equal(await page.locator('.novel-reading-bar').count(),0);
+  await button('纯正文阅读').click();assert.equal(await page.locator('.novel-writer-header').count(),0);assert.equal(await page.locator('.novel-composer').count(),0);assert.equal(await page.locator('.novel-aside').count(),0);assert.equal(await page.locator('.novel-reading-bar').count(),0);
   const textBlock=page.locator('[data-novel-block="body"]');const before=await textBlock.evaluate(n=>({width:n.clientWidth,scroll:n.closest('.novel-manuscript').scrollTop}));
   await tap();await button('返回创作').waitFor();const after=await textBlock.evaluate(n=>({width:n.clientWidth,scroll:n.closest('.novel-manuscript').scrollTop}));assert.deepEqual(after,before);
   await button('排版').click();await page.getByLabel('正文字号').selectOption('2');await page.getByLabel('阅读字体').selectOption('sans-serif');await page.getByText('首行缩进',{exact:true}).locator('input').check();await close();
