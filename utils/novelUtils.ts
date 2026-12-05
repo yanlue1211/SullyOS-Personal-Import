@@ -411,10 +411,13 @@ export function buildNovelNarrationRules(
     };
     addPerson(userName, userPerson || (viewpoint?.kind === 'user' ? narration?.person : undefined));
     for (const person of people) addPerson(person.name, getNovelPerson(narration, person, protagonists));
+    const focusPerson = viewpoint?.kind === 'user' ? userPerson || narration?.person
+        : viewpoint?.kind === 'character' ? getNovelPerson(narration, people.find(p => p.id === viewpoint.characterId), protagonists) : undefined;
+    if (focus && focusPerson === 'first') rules.push(`本段叙述者是「${focus}」，正文必须由其以「我」叙述。`);
     if (!rules.length) return '';
 
     return [
-        '以下设置只作用于小说正文，不限制人物对话、作者吐槽和分析。故事主视角决定可知信息，正文人称决定叙述方式；明确人称优先于历史正文风格。多位人物设为第一人称时，当前主视角人物使用「我」，其他人物以姓名区分；切换叙述者时明确标记。',
+        '以下设置只作用于小说正文，不限制人物对话、作者吐槽和分析。故事主视角决定可知信息，正文人称决定叙述方式；明确人称优先于历史正文风格。第一人称由当前叙述主体使用；其他设为第一人称的人在非本人叙述段落以姓名区分，切换叙述者时明确标记。',
         ...rules,
         '未指定的设置沿用已有正文及本次要求。第三人称可自然混用姓名、称呼和代词，保持指代清晰。',
         '用户可为本章或本段指定临时视角。切换时明确视角人物，避免同段无缘由跳转。',

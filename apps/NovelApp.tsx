@@ -415,7 +415,7 @@ const NovelApp: React.FC = () => {
                     ))}
                     </div>
                 </nav>
-                <div key={settingsTab} className="flex-1 overflow-y-auto px-4 py-4 pb-12"><div className="mx-auto max-w-xl space-y-5">
+                <div key={settingsTab} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 pb-12"><div className="mx-auto max-w-xl space-y-5">
                     {settingsTab === '书稿' && <>
                     <section className="novel-book-info space-y-4">
                         <input value={tempTitle} onChange={e => setTempTitle(e.target.value)} placeholder="书名（可留空，首段正文时自拟）" className="w-full text-2xl font-bold bg-transparent border-b border-slate-200 py-2 outline-none focus:border-slate-800 font-serif" />
@@ -424,7 +424,7 @@ const NovelApp: React.FC = () => {
                         <p className="text-xs text-slate-400">书名和简介留空，会在首次生成正文时一起拟定；已填写的内容不会被覆盖。副标题可不填。</p>
                         <div>
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">内页风格</label>
-                            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{NOVEL_THEMES.map(t => (<button key={t.id} style={{ background: novelThemeStyle(t.id)["--novel-bg"], color: novelThemeStyle(t.id)["--novel-ink"] }} title={t.name} aria-label={`主题：${t.name}`} aria-pressed={activeTheme.id === t.id} onClick={() => setActiveTheme(t)} className={`w-12 h-16 rounded-md shadow-sm border-2 shrink-0 ${t.bg} ${activeTheme.id === t.id ? 'border-slate-800 scale-105' : 'border-transparent'}`}></button>))}</div>
+                            <div className="flex gap-3 overflow-x-auto pb-2 no-scrollbar">{NOVEL_THEMES.map(t => (<button key={t.id} style={{ background: novelThemeStyle(t.id)["--novel-bg"], color: novelThemeStyle(t.id)["--novel-ink"] }} title={t.name} aria-label={`主题：${t.name}`} aria-pressed={activeTheme.id === t.id} onClick={() => setActiveTheme(t)} className={`w-14 h-12 text-[10px] rounded-md border-2 shrink-0 ${t.bg} ${activeTheme.id === t.id ? 'border-slate-800 scale-105' : 'border-transparent'}`}>{t.name.split(' ')[0]}</button>))}</div>
                         </div>
                         <div>
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">自定义封面</label>

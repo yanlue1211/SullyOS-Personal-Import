@@ -5,9 +5,10 @@ const {chromium}=await import(pathToFileURL(process.env.NOVEL_PLAYWRIGHT_MODULE)
 const browser=await chromium.launch({executablePath:process.env.NOVEL_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
 const origin=process.env.NOVEL_TEST_ORIGIN||'http://127.0.0.1:5183';
 await mkdir('test-results/novel',{recursive:true});
+let activePage;
 try{
  for(const width of [320,360,390]){
-  const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(20000);
+  const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});page.setDefaultTimeout(20000);activePage=page;
   const errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/novel-test-*/v1/chat/completions',route=>{requests.push(route.request().postDataJSON());return route.fulfill({json:{choices:[{message:{content:'{"writer":{"content":"请求正文。"},"commenter":{"content":"独立感想。"},"analyst":{"content":"独立分析。"}}'}}]}});});
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -19,10 +20,10 @@ try{
   await page.getByText('春山回信',{exact:true}).waitFor();await noOverflow();await page.screenshot({path:`test-results/novel/shelf-${width}.png`});
   await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');
   await button('叙述').click();await button('角色').click();
-  const focus=page.getByText('视角角色',{exact:true}).locator('select');
+  const focus=page.getByRole('combobox').first();
   assert.equal(await focus.locator('option').count(),1);assert.match(await focus.innerText(),/执笔甲/);assert.doesNotMatch(await focus.innerText(),/未参与角色/);
-  const person=page.getByText('视角角色在正文中的人称',{exact:true}).locator('select');
-  await person.selectOption('first');await page.getByText('User 在正文中的人称',{exact:true}).locator('select').selectOption('second');
+  const person=page.locator('label').filter({hasText:'视角角色在正文中的人称'}).locator('select');
+  await person.selectOption('first');await page.locator('label').filter({hasText:'User 在正文中的人称'}).locator('select').selectOption('second');
   assert.match(await page.getByLabel('叙述预览').innerText(),/我推开门，看见你坐在窗边。/);
   await page.screenshot({path:`test-results/novel/narration-${width}.png`});
   await button('人物').click();await button('独立执笔').click();await button('＋ 添加执笔者').click();
@@ -63,4 +64,4 @@ try{
   assert.deepEqual(errors,[]);console.log(`PASS ${width}: actual App settings, 3 actual intercepted generation requests, selection persistence, user card/person/AU/worldbook boundary, author switching, immersive tools, history, draft, position and keyboard wrapping`);
   await page.close();
  }
-}finally{await browser.close();}
+}catch(error){if(activePage){console.log('FAILED_PAGE', (await activePage.locator('body').innerText()).slice(0,4000));await activePage.screenshot({path:'test-results/novel/failed.png'});}throw error;}finally{await browser.close();}

@@ -39,3 +39,6 @@
 .novel-composer textarea{min-width:0}
 .novel-menu{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .novel-menu button{padding:12px 8px;border-radius:8px;background:var(--novel-paper);border:1px solid #8882;font-size:13px}
+.novel-studio [class*="from-slate-"]{background-image:none;background-color:var(--novel-paper)}
+.novel-studio .novel-book-info{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.novel-studio .novel-book-info>*{margin-top:0}

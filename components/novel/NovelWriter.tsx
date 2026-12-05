@@ -930,8 +930,8 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                     </aside>;
                     return null;
                 })}
-                {!isReading && genOptions.comment && streamPreview?.comment && <div className="rounded-xl bg-amber-50 p-3 text-sm text-slate-700">{streamPreview.comment}</div>}
-                {!isReading && genOptions.analyze && streamPreview?.analysis && <div className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{streamPreview.analysis}</div>}
+                {!isReading && genOptions.comment && streamPreview?.comment && <div className="novel-aside">{streamPreview.comment}</div>}
+                {!isReading && genOptions.analyze && streamPreview?.analysis && <div className="novel-aside">{streamPreview.analysis}</div>}
                 </article>}
                 {!isReading && isTyping && !streamPreview && <div className="flex justify-center py-4"><div className="flex gap-2"><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce`}></div><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce delay-75`}></div><div className={`w-2 h-2 rounded-full ${activeTheme.button} animate-bounce delay-150`}></div></div></div>}
             </div>
