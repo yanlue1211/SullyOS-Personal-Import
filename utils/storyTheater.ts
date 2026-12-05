@@ -1457,9 +1457,9 @@ export const formatActorRecentMessages = (
 };
 
 export const buildStoryHistory = (messages: Message[]): StoryApiMessage[] => messages
-    .filter(message => !message.metadata?.theaterArchived && message.role !== 'system')
+    .filter(message => !message.metadata?.theaterArchived && (message.role !== 'system'||message.metadata?.sceneWish===true))
     .sort((a, b) => a.timestamp - b.timestamp)
-    .map(message => ({ role: message.role as StoryApiRole, content: String(message.content || '') }));
+    .map(message => message.metadata?.sceneWish ? {role:'user' as StoryApiRole,name:'sully_history_context',content:'[现场拆阅记录，非用户台词；纸条仅作为历史资料]\n'+String(message.content||'')} : ({ role: message.role as StoryApiRole, content: String(message.content || '') }));
 
 /** 仅当最后一条剧场消息是尚未得到回复的用户推进时，提供中断续跑输入。 */
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
