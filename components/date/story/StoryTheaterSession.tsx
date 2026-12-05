@@ -1003,7 +1003,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {mediaDraft&&<MediaDraft message={mediaDraft} disabled={sending} onRemove={()=>setMediaDraft(null)}/>}
                 <div className='flex items-end gap-2 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm'>
                     <button type='button' onClick={() => void send(undefined, true)} disabled={sending || !canStart} className='self-end h-11 shrink-0 px-3 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-xs font-bold active:scale-95 transition-transform disabled:opacity-30' title='本轮不主动行动，让剧情按当前预设继续' aria-label='继续当前剧情'>继续</button>
-                    {entry.writesToCharacterMemory&&<AutoSceneStars messages={messages} ready={!sending} scene={{scopeId:threadId,source:'story_theater',theaterId:entry.id}} characters={actors} onSaved={loadMessages}/>}
+                    {entry.writesToCharacterMemory&&<AutoSceneStars key={threadId} messages={messages} ready={!sending} scene={{scopeId:threadId,source:'story_theater',theaterId:entry.id}} characters={actors} onSaved={loadMessages}/>}
                     <ExperienceTools menuActions={entry.writesToCharacterMemory ? <>
                         <button onClick={onBack} className='p-4 rounded-2xl bg-emerald-50 text-sm text-emerald-700'>暂离 · 保留见面</button>
                         <button onClick={endMeeting} className='p-4 rounded-2xl bg-rose-50 text-sm text-rose-700'>结束见面</button>

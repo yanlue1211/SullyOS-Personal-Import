@@ -1372,6 +1372,8 @@ const DateSession: React.FC<DateSessionProps> = ({
                 </>
             )}
 
+            {encounterId&&<AutoSceneStars key={encounterId} messages={messages} ready={!isTyping&&(isNovelMode||(!isTextAnimating&&displayedText===displayTextForLine(currentText)&&dialogueQueue.length===0))} scene={{scopeId:char.id,source:'date',dateEncounterId:encounterId}} characters={[char]} onSaved={onSceneWishSaved||(async()=>{})}/>}
+
             {/* Input Layer */}
             <div className={`absolute inset-x-0 bottom-0 z-40 flex justify-center pointer-events-none transition-all duration-300 ${isTyping || showInputBox ? 'opacity-100' : 'opacity-0'}`}>
                 {isTyping && (
@@ -1386,7 +1388,6 @@ const DateSession: React.FC<DateSessionProps> = ({
                     <div className={`w-[90%] min-w-0 max-w-lg backdrop-blur-xl rounded-2xl p-2 flex flex-wrap gap-2 shadow-2xl animate-fade-in mb-8 pointer-events-auto ${lightReading ? 'bg-stone-100 border border-stone-300' : 'bg-white/10 border border-white/20'}`} onClick={(e) => e.stopPropagation()}>
                         {choicesReady && !offerChoices && <div className="w-full date-composer__tools"><button type="button" aria-label="重新选择行动建议" onClick={() => setChoicesOpen(true)} className={lightReading ? '!text-stone-600' : ''}>重新选择</button></div>}
                         {mediaDraft&&<div className="w-full"><MediaDraft message={mediaDraft} disabled={isTyping} onRemove={()=>setMediaDraft(null)}/></div>}
-                        {encounterId&&<AutoSceneStars messages={messages} ready={!isTyping&&(isNovelMode||(!isTextAnimating&&displayedText===displayTextForLine(currentText)&&dialogueQueue.length===0))} scene={{scopeId:char.id,source:'date',dateEncounterId:encounterId}} characters={[char]} onSaved={onSceneWishSaved||(async()=>{})}/>}
                         {onExperienceSend&&<ExperienceTools key={char.id} scopeId={char.id} inPerson disabled={isTyping} onStageMedia={message=>{setMediaDraft(message);setShowInputBox(true);}} onMediaPreparing={setMediaPreparing} starwish={encounterId?{scene:{scopeId:char.id,source:'date',dateEncounterId:encounterId},characters:[char],onSaved:onSceneWishSaved||(async()=>{})}:undefined} onSend={async message=>{if(isOracleControl(message)){await onExperienceSend(message);return;}setIsTyping(true);try{const reply=await onExperienceSend(message);const {observation:obs,rest}=extractObservation(reply,{lenient:observeEnabled,custom:char.dateObserve?.custom});if(hasObservation(obs))setObservation(obs);const items=parseDialogue(rest,'normal');setDialogueBatch(items);setDialogueQueue(items);if(items.length)processNextDialogue(items[0],items.slice(1));setPendingRetryText('');setIsShowingOpening(false);}finally{setIsTyping(false);}}}/>}
                         <textarea value={input} onChange={(e) => setInput(e.target.value)} placeholder={isTyping ? "等待回应..." : "输入对话..."} disabled={isTyping} className={`min-w-0 flex-1 bg-transparent px-3 sm:px-4 py-3 outline-none font-light resize-none h-14 overflow-y-auto overscroll-contain touch-pan-y no-scrollbar leading-tight ${lightReading ? 'text-stone-800 placeholder:text-stone-400' : 'text-white placeholder:text-white/30'}`} autoFocus />
                         {(() => {
