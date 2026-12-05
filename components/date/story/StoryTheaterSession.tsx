@@ -1,3 +1,5 @@
+import AutoSceneStars from '../../../features/starwish/AutoSceneStars';
+import {sceneWishPrompt,takeSceneWishAction} from '../../../features/starwish/sceneAction';
 import {buildStoryCharacterContextParts} from '../../../utils/storyTheaterContextParts';
 import { usesHumanStyle, SCENE_NATURAL_EXPRESSION_PROMPT } from '../../../utils/chatPromptPreferences';
 import { prepareInPersonScheduling, applyInPersonSchedules } from '../../../utils/inPersonScheduling';
@@ -745,6 +747,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const affinityAwarenessReminder = affinityInputs.map(item => buildStoryAffinityAwarenessReminder(item, item.characterName || '当前角色')).filter(Boolean).join('\n\n');
             const identityGuard = buildStoryIdentityGuard(effectivePreset.document, promptIdentityName, actors.map(actor => actor.name));
             const oracleBlock=await oracleContext(threadId);
+            const wishPrompt=promptEntry.writesToCharacterMemory&&!isReroll?await sceneWishPrompt(actors):'';
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
             const historyMessages = buildStoryHistory(visibleHistory).map(message => ({
                 ...message,
@@ -779,6 +782,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     ...(multiAffinityGuide ? [{ role: 'system' as const, content: multiAffinityGuide }] : []),
                     ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
                     ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
+                    ...(wishPrompt?[{role:'system' as const,content:wishPrompt}]:[]),
                     ...(oracleBlock?[{role:'system' as const,content:oracleBlock}]:[]),
                     ...(scheduling.prompt ? [{role:'system' as const, content:scheduling.prompt}] : []),
                     ...(actors.length > 0 && actors.every(usesHumanStyle)
@@ -832,15 +836,18 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             }, ok => addToast(ok ? '已预约未来主动消息' : '线下主动消息预约失败，可在主动消息 2.0 面板检查', ok ? 'success' : 'error'));
             // 关系绝对值要承接最近一轮，即使那轮刚被折叠进事件盒，也不能回退到 50。
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
+            const wish=takeSceneWishAction(rawContent,actors,promptEntry.writesToCharacterMemory&&!isReroll);
+            if(wish.error)addToast(wish.error,'error');
             const content = affinityEnabled
                 ? reconcileStoryAffinityScores(
-                    rawContent,
+                    wish.text,
                     previousAssistantContent,
                     affinityInputs,
                     actors.map(actor => ({ id: actor.id, name: actor.name })),
                 )
-                : rawContent;
+                : wish.text;
             const replyMetadata = {
+                ...(wish.action?{sceneWishAction:wish.action}:{}),
                 theaterPromptTokens: promptTokenCount,
                 theaterPromptTokensExact: promptTokenCountExact,
                 ...(affinityInputs.length > 0 ? { theaterAffinityInputs: affinityInputs } : {}),
@@ -996,6 +1003,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {mediaDraft&&<MediaDraft message={mediaDraft} disabled={sending} onRemove={()=>setMediaDraft(null)}/>}
                 <div className='flex items-end gap-2 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm'>
                     <button type='button' onClick={() => void send(undefined, true)} disabled={sending || !canStart} className='self-end h-11 shrink-0 px-3 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-xs font-bold active:scale-95 transition-transform disabled:opacity-30' title='本轮不主动行动，让剧情按当前预设继续' aria-label='继续当前剧情'>继续</button>
+                    {entry.writesToCharacterMemory&&<AutoSceneStars messages={messages} ready={!sending} scene={{scopeId:threadId,source:'story_theater',theaterId:entry.id}} characters={actors} onSaved={loadMessages}/>}
                     <ExperienceTools menuActions={entry.writesToCharacterMemory ? <>
                         <button onClick={onBack} className='p-4 rounded-2xl bg-emerald-50 text-sm text-emerald-700'>暂离 · 保留见面</button>
                         <button onClick={endMeeting} className='p-4 rounded-2xl bg-rose-50 text-sm text-rose-700'>结束见面</button>

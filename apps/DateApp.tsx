@@ -1,3 +1,4 @@
+import {sceneWishPrompt,takeSceneWishAction} from '../features/starwish/sceneAction';
 import { dateSessionOverrides, resolveDateSessionCharacter, dateSessionDefaultPatch } from '../utils/dateSessionOverrides';
 import { extractDateActionChoices } from '../utils/dateActionChoices';
 import { isOracleControl, saveOracleControl } from '../features/experience/oracle';
@@ -550,11 +551,14 @@ const DateApp: React.FC = () => {
         // 线下会话也可让角色自行预约未来的 2.0 主动联系，和离开后自动消息分开。
         const scheduling = await prepareInPersonScheduling([char], true, true, new Map([[char.id, currentEncounterId]]));
         insertInPersonScheduleContext(messages, scheduling.prompt);
+        insertInPersonScheduleContext(messages, await sceneWishPrompt([char]));
         const rawContent = await callLLM(messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85);
         const cleanDateContent = await applyInPersonSchedules(rawContent, scheduling, {
             userProfile, groups, realtimeConfig, apiConfig, updateCharacter,
         }, (ok, reason) => addToast(ok ? '已预约未来主动消息' : `线下主动消息预约失败：${reason || '请检查主动消息 2.0 的频率与连接状态'}`, ok ? 'success' : 'error'));
-        const actionResult = extractDateActionChoices(cleanDateContent);
+        const wish = takeSceneWishAction(cleanDateContent,[char]);
+        if(wish.error)addToast(wish.error,'error');
+        const actionResult = extractDateActionChoices(wish.text);
         const parsed = parseSARModuleReply(actionResult.body, sarModulePlan);
         const sarModuleEvents = createSARModuleEventMeta(sarModulePlan);
         const userSurface = sarModulePlan.user?.phase === 'active' && parsed.userSurface
@@ -572,7 +576,7 @@ const DateApp: React.FC = () => {
             : undefined;
 
         // 3. Save AI Response
-        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
         if (sarModulePlan.character) {
             updateCharacter(char.id, previous => ({
                 vrState: { ...(previous.vrState || { enabled: false, intervalMinutes: 120 }), sarModule: advanceSARModuleAfterReply(previous.vrState?.sarModule, sarModulePlan.character) },
