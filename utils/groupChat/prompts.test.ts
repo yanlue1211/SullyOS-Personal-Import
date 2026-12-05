@@ -117,18 +117,20 @@ describe('群聊表情包名称不可省略', () => {
 });
 
 describe('群聊口语短句约束', () => {
-    it('导演与轮询复用同一条自然群聊节奏，不修改原输出协议', () => {
+    it('导演与轮询移除个人数字化节奏，保留作者短句倾向与原输出协议', () => {
         const history = { text: '用户: 在干嘛', attachedImages: [], attachedImagesNote: '' };
         const director = buildDirectorInstruction(history, '无');
         const roundRobin = buildRoundRobinInstruction('小夏', history, '无');
         for (const prompt of [director, roundRobin]) {
-            expect(prompt).toContain('【群聊线上打字：短句、口语】');
-            expect(prompt).toContain('1—3 个短气泡');
-            expect(prompt).toContain('5—15 个汉字');
-            expect(prompt).toContain('不要写成书面汇报');
-            expect(prompt).toContain('认真争论、倾诉或需要回答复杂问题时');
-            expect(prompt).toContain('不要求增加整轮的 JSON 条目');
+            expect(prompt).not.toContain('【群聊线上打字：短句、口语】');
+            expect(prompt).not.toContain('1—3 个短气泡');
+            expect(prompt).not.toContain('5—15 个汉字');
+            expect(prompt).not.toContain('不要写成书面汇报');
+            expect(prompt).not.toContain('认真争论、倾诉或需要回答复杂问题时');
+            expect(prompt).not.toContain('不要求增加整轮的 JSON 条目');
         }
+        expect(director).toContain('短句多发几条');
+        expect(roundRobin).toContain('短句多发几条');
         expect(director).toContain('### 输出格式 (JSON Array)');
         expect(director).toContain('1 到 6 条');
         expect(roundRobin).toContain('[[SKIP]]');
