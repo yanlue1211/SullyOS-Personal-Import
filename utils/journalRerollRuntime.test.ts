@@ -11,7 +11,12 @@ describe('Journal character-page rewrite feedback', () => {
 
     expect(source).toContain("const saveEntry = async (options: { silent?: boolean } = {})");
     expect(source).toContain("if (!options.silent) addToast('日记已保存', 'success')");
-    expect(exchangeSource).toContain('await saveEntry({ silent: true })');
+    expect(exchangeSource).toContain('if (!isRewrite) await saveEntry({ silent: true })');
+    expect(exchangeSource).toContain('filterDiaryGenerationHistory(await loadCharacterContextMessages(selectedChar), currentEntry)');
+    expect(exchangeSource).toContain('await injectMemoryPalace(diaryChar, recentMsgs');
+    expect(exchangeSource).toContain('await DB.replaceGeneratedDiaryCard(updatedEntry, expected');
+    expect(exchangeSource).not.toContain('syncDiaryCardToChat(updatedEntry');
+    expect(exchangeSource).not.toContain('请**务必**阅读这些记录');
     expect(exchangeSource).not.toContain('saveEntry();');
     expect(exchangeSource).toContain('正在请 ${selectedChar.name} 重新写这篇日记');
     expect(exchangeSource).toContain('角色日记已重新写好 · 已同步到聊天');
