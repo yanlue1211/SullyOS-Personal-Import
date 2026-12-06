@@ -292,6 +292,7 @@ const GameApp: React.FC = () => {
     // --- Helper: Robust API Call ---
     const fetchGameAPI = async (prompt: string, maxTokens: number = 8000, members: CharacterProfile[] = [], purpose: string = '跑团回合推进') => {
         const history = [{ role: 'user', content: '请按上述要求继续本轮游戏。' }];
+        await DB.refreshWorldbookDeletions();
         const messages = members.length ? ContextBuilder.buildGroupWorldbookRequest({ scene: 'apps.trpg', members, user: userProfile, history, scanMessages: [{ role: 'user', content: prompt }],
             render: (slots, turns) => [{ role: 'system', content: slots.before + prompt + slots.after }, ...turns],
         }) : [{ role: 'user', content: prompt }];

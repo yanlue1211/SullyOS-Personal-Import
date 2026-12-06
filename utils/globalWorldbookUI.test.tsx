@@ -18,7 +18,7 @@ beforeEach(()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;host=document.
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
 function Harness(){
  const [books,setBooks]=useState([base('Legacy')]);
- state.os={worldbooks:books,closeApp:vi.fn(),addToast:vi.fn(),addWorldbook:async(book:Worldbook)=>setBooks(prev=>[...prev,book]),updateWorldbook:async(id:string,patch:any)=>setBooks(prev=>prev.map(b=>b.id===id?{...b,...patch}:b)),updateWorldbooks:async(ids:string[],patch:any)=>setBooks(prev=>prev.map(b=>ids.includes(b.id)?{...b,...patch}:b)),deleteWorldbook:vi.fn(),deleteWorldbooks:vi.fn()};
+ state.os={characters:[],worldbooks:books,closeApp:vi.fn(),addToast:vi.fn(),addWorldbook:async(book:Worldbook)=>setBooks(prev=>[...prev,book]),updateWorldbook:async(id:string,patch:any)=>setBooks(prev=>prev.map(b=>b.id===id?{...b,...patch}:b)),updateWorldbooks:async(ids:string[],patch:any)=>setBooks(prev=>prev.map(b=>ids.includes(b.id)?{...b,...patch}:b)),deleteWorldbook:vi.fn(),deleteWorldbooks:vi.fn()};
  return <WorldbookApp/>;
 }
 it('keeps legacy personal, moves without enabling and imports external formats into global off',async()=>{

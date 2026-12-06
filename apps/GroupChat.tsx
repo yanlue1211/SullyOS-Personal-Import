@@ -559,8 +559,9 @@ const GroupChat: React.FC = () => {
     const [isTyping, setIsTyping] = useState(false);
     const [mcpStatus, setMcpStatus] = useState('');
     // 世界书只由公共管线解析一次，群历史保留独立消息边界；附图仍由原有流程处理。
-    const buildGroupRequestMessages = (members: CharacterProfile[], prompt: string, history: GroupHistoryBlock) =>
-        ContextBuilder.buildGroupWorldbookRequest<{ role: string; content: any }>({
+    const buildGroupRequestMessages = async (members: CharacterProfile[], prompt: string, history: GroupHistoryBlock) => {
+        await DB.refreshWorldbookDeletions();
+        return ContextBuilder.buildGroupWorldbookRequest<{ role: string; content: any }>({
             scene: 'group.groupChat',
             members, user: userProfile, history: history.messages || [],
             render: (slots, messages) => [
@@ -569,6 +570,7 @@ const GroupChat: React.FC = () => {
                 { role: 'user', content: buildUserMessageContent('请按以上规则继续本轮群聊。', history) },
             ],
         });
+    };
 
     /** 群公共话题盒整理状态——非空时显示顶部胶囊状态条 */
     const [groupPalaceStatus, setGroupPalaceStatus] = useState<string>('');
@@ -1521,7 +1523,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
                 body: {
                     model: apiConfig.model,
-                    messages: buildGroupRequestMessages(groupMembers, prompt, history),
+                    messages: await buildGroupRequestMessages(groupMembers, prompt, history),
                     temperature: 0.9, // High creativity for banter
                     max_tokens: 8000
                 },
@@ -1645,7 +1647,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey || 'sk-none'}` },
                         body: {
                             model: dialogueApi.model,
-                            messages: buildGroupRequestMessages([member], prompt, history),
+                            messages: await buildGroupRequestMessages([member], prompt, history),
                             temperature: dialogueApi.temperature ?? 0.9,
                             stream: dialogueApi.stream ?? false,
                             max_tokens: 2000

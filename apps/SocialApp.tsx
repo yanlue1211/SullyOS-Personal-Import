@@ -438,7 +438,8 @@ const SocialApp: React.FC = () => {
         return buildSparkGenerationContext(participants.map(char => ({ ...char, mountedWorldbooks: [] })), userProfile, socialProfile, characterHandles, Object.fromEntries(recent));
     };
 
-    const buildGenerationMessages = (members: CharacterProfile[], context: string, prompt: string) => {
+    const buildGenerationMessages = async (members: CharacterProfile[], context: string, prompt: string) => {
+        await DB.refreshWorldbookDeletions();
         const history = [{ role: 'user', content: prompt }];
         return ContextBuilder.buildGroupWorldbookRequest({ scene: 'apps.spark', members, user: userProfile, history,
             render: (slots, turns) => [{ role: 'system', content: slots.before + context + slots.after }, ...turns],
@@ -494,7 +495,7 @@ const SocialApp: React.FC = () => {
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: buildGenerationMessages(selectedChars, context, prompt), temperature: 0.8, max_tokens: 8000 }),
+                body: JSON.stringify({ model: apiConfig.model, messages: await buildGenerationMessages(selectedChars, context, prompt), temperature: 0.8, max_tokens: 8000 }),
                 signal: controller.signal,
                 __sullyMeta: { appId: 'social', appName: 'Spark', purpose: '刷新推荐流' },
             } as RequestInit);
@@ -608,7 +609,7 @@ ${post.content || '(楼主没写正文)'}
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: buildGenerationMessages(selectedChars, context, prompt), temperature: 0.8 }),
+                body: JSON.stringify({ model: apiConfig.model, messages: await buildGenerationMessages(selectedChars, context, prompt), temperature: 0.8 }),
                 signal: controller.signal,
                 __sullyMeta: { appId: 'social', appName: 'Spark', purpose: '生成帖子评论' },
             } as RequestInit);
@@ -700,7 +701,7 @@ ${buildSparkCommentHistory(post)}
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: buildGenerationMessages(selectedChars, context, prompt), temperature: 0.8 }),
+                body: JSON.stringify({ model: apiConfig.model, messages: await buildGenerationMessages(selectedChars, context, prompt), temperature: 0.8 }),
                 signal: controller.signal,
                 __sullyMeta: { appId: 'social', appName: 'Spark', purpose: '回复用户评论' },
             } as RequestInit);

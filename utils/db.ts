@@ -1,3 +1,4 @@
+import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
 import { restoreMessageMedia } from './backupMessageMedia';
 import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
@@ -628,28 +629,34 @@ export const DB = {
   getCharacter: async (id: string): Promise<CharacterProfile | undefined> => {
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const request = db.transaction(STORE_CHARACTERS, 'readonly').objectStore(STORE_CHARACTERS).get(id);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      const tx=db.transaction([STORE_CHARACTERS,STORE_ASSETS], 'readonly');
+      let deleted=new Set<string>(),character:CharacterProfile|undefined;
+      readWorldbookDeletions(tx, ids => {deleted=ids;});
+      const request=tx.objectStore(STORE_CHARACTERS).get(id);
+      request.onsuccess=()=>{character=request.result;};
+      tx.oncomplete=()=>{publishWorldbookDeletions(deleted);resolve(character?stripDeletedWorldbookMounts(character,deleted):undefined);};
+      tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
     });
   },
 
   getAllCharacters: async (): Promise<CharacterProfile[]> => {
     const db = await openDB();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_CHARACTERS, 'readonly');
-      const store = transaction.objectStore(STORE_CHARACTERS);
-      const request = store.getAll();
-      request.onsuccess = () => {const rows=request.result||[];void seedMissingCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,rows);resolve(rows);};
+      const transaction = db.transaction([STORE_CHARACTERS,STORE_ASSETS], 'readonly');
+      readWorldbookDeletions(transaction, deleted=>{
+      const request = transaction.objectStore(STORE_CHARACTERS).getAll();
+      request.onsuccess = () => {const rows=(request.result||[]).map(char=>stripDeletedWorldbookMounts(char,deleted));void seedMissingCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,rows);resolve(rows);};
       request.onerror = () => {if(isUnreadableRecordError(request.error))reportDatabaseFailure(request.error);reject(request.error);};
+      });
+      transaction.onabort=()=>reject(transaction.error);
     });
   },
 
   saveCharacter: async (character: CharacterProfile): Promise<void> => {
     const db = await openDB();
-    const library = await DB.getAllWorldbooks();
-    const reconciled=reconcileWorldbookMounts(character,library);
-    await persistCharacterWithHomeMessages(db,reconciled,clearStaleMemoryMirror);
+    await persistCharacterWithHomeMessages(db,character,clearStaleMemoryMirror);
+    const reconciled=await DB.getCharacter(character.id);
+    if(!reconciled)return;
     scheduleCharacterSafetySnapshot(PERSONAL_SAFETY_SCOPE,reconciled);
     const {readCloudGenPending,clearCloudGenPending}=await import('./cloudGen/pending');
     const pending=readCloudGenPending<{jobId:string}>('dream',reconciled.id);
@@ -3131,41 +3138,67 @@ export const DB = {
       transaction.objectStore(STORE_GAMES).delete(id);
   },
 
-  getAllWorldbooks: async (): Promise<Worldbook[]> => {
-      const db = await openDB();
-      if (!db.objectStoreNames.contains(STORE_WORLDBOOKS)) return [];
-      return new Promise((resolve, reject) => {
-          const transaction = db.transaction(STORE_WORLDBOOKS, 'readonly');
-          const store = transaction.objectStore(STORE_WORLDBOOKS);
-          const request = store.getAll();
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error);
+  refreshWorldbookDeletions: async (): Promise<Set<string>> => {
+      const db=await openDB();
+      return new Promise((resolve,reject)=>{
+          const tx=db.transaction(STORE_ASSETS,'readonly');let ids=new Set<string>();
+          readWorldbookDeletions(tx,value=>{ids=value;});
+          tx.oncomplete=()=>{publishWorldbookDeletions(ids);resolve(ids);};
+          tx.onabort=()=>reject(tx.error);
+          tx.onerror=()=>reject(tx.error);
       });
   },
-
+  getAllWorldbooks: async (): Promise<Worldbook[]> => {
+      const db=await openDB();
+      return new Promise((resolve,reject)=>{
+          const tx=db.transaction([STORE_WORLDBOOKS,STORE_ASSETS],'readonly');
+          let books:Worldbook[]=[],deleted=new Set<string>();
+          readWorldbookDeletions(tx,ids=>{deleted=ids;});
+          const request=tx.objectStore(STORE_WORLDBOOKS).getAll();
+          request.onsuccess=()=>{books=request.result||[];};
+          tx.oncomplete=()=>{publishWorldbookDeletions(deleted);resolve(books.filter(book=>!deleted.has(book.id)));};
+          tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+      });
+  },
+  // Explicit import/add is the only normal write allowed to restore a deleted ID.
   saveWorldbook: async (book: Worldbook): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_WORLDBOOKS, 'readwrite');
-      transaction.objectStore(STORE_WORLDBOOKS).put(book);
+      const db=await openDB();
+      return new Promise((resolve,reject)=>{
+          const tx=db.transaction([STORE_WORLDBOOKS,STORE_ASSETS],'readwrite');let deleted=new Set<string>();
+          readWorldbookDeletions(tx,ids=>{
+              deleted=ids;deleted.delete(book.id);
+              tx.objectStore(STORE_ASSETS).put({id:WORLDBOOK_DELETIONS_KEY,data:JSON.stringify([...deleted])});
+              tx.objectStore(STORE_WORLDBOOKS).put(book);
+          });
+          tx.oncomplete=()=>{publishWorldbookDeletions(deleted);resolve();};
+          tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+      });
   },
-
-  deleteWorldbook: async (id: string): Promise<void> => {
-      const db = await openDB();
-      const transaction = db.transaction(STORE_WORLDBOOKS, 'readwrite');
-      transaction.objectStore(STORE_WORLDBOOKS).delete(id);
-  },
+  deleteWorldbook: async (id: string): Promise<void> => { await DB.mutateWorldbooks([id],null); },
 
   // Read current records and update the library + mounted caches atomically.
   // Never loop updateWorldbook with a captured React character snapshot.
   mutateWorldbooks: async (ids: string[], updates: Partial<Worldbook> | null): Promise<{ books: Worldbook[]; characters: CharacterProfile[] }> => {
       const db = await openDB();
       return new Promise((resolve, reject) => {
-          const tx = db.transaction([STORE_WORLDBOOKS, STORE_CHARACTERS], 'readwrite');
+          const tx = db.transaction([STORE_WORLDBOOKS, STORE_CHARACTERS, STORE_ASSETS, STORE_STORY_THEATERS], 'readwrite');
           const library = tx.objectStore(STORE_WORLDBOOKS);
           const charactersStore = tx.objectStore(STORE_CHARACTERS);
           const targets = new Set(ids);
           const books: Worldbook[] = [];
           const changedCharacters: CharacterProfile[] = [];
+          let deleted=new Set<string>();
+          readWorldbookDeletions(tx,ids=>{
+          deleted=ids;
+          if(updates===null){
+              targets.forEach(id=>deleted.add(id));
+              tx.objectStore(STORE_ASSETS).put({id:WORLDBOOK_DELETIONS_KEY,data:JSON.stringify([...deleted])});
+              const stories=tx.objectStore(STORE_STORY_THEATERS),request=stories.getAll();
+              request.onsuccess=()=>{for(const entry of request.result as StoryTheaterEntry[]){
+                  const selected=entry.selectedWorldbookIds.filter(id=>!deleted.has(id));
+                  if(selected.length!==entry.selectedWorldbookIds.length)stories.put({...entry,selectedWorldbookIds:selected});
+              }};
+          }
           const request = library.getAll();
           request.onsuccess = () => {
               for (const book of request.result as Worldbook[]) {
@@ -3187,14 +3220,15 @@ export const DB = {
                       const next = { ...char, mountedWorldbooks: updates === null
                           ? mounted.filter(book => !targets.has(book.id))
                           : mounted.map(book => replacements.has(book.id) ? { ...replacements.get(book.id)!, ...(book.globalMount ? {globalMount:true, personalMount:book.personalMount} : {}) } : book) };
-                      const effective = reconcileWorldbookMounts(next, latestLibrary);
+                      const effective = reconcileWorldbookMounts(stripDeletedWorldbookMounts(next,deleted), latestLibrary.filter(book=>!deleted.has(book.id)),deleted);
                       if (!relevant && effective === next) continue;
                       changedCharacters.push(effective);
                       charactersStore.put(effective);
                   }
               };
           };
-          tx.oncomplete = () => resolve({ books, characters: changedCharacters });
+          });
+          tx.oncomplete = () => {publishWorldbookDeletions(deleted);resolve({ books, characters: changedCharacters });};
           tx.onerror = () => reject(tx.error || new Error('世界书保存失败'));
           tx.onabort = () => reject(tx.error || new Error('世界书保存已撤销'));
       });
@@ -3238,8 +3272,8 @@ export const DB = {
 
   saveStoryTheater: async (entry: StoryTheaterEntry): Promise<void> => {
       const db = await openDB();
-      const transaction = db.transaction(STORE_STORY_THEATERS, 'readwrite');
-      transaction.objectStore(STORE_STORY_THEATERS).put(entry);
+      const transaction = db.transaction([STORE_STORY_THEATERS,STORE_ASSETS], 'readwrite');
+      readWorldbookDeletions(transaction,deleted=>transaction.objectStore(STORE_STORY_THEATERS).put({...entry,selectedWorldbookIds:entry.selectedWorldbookIds.filter(id=>!deleted.has(id))}));
       return new Promise((resolve, reject) => {
           transaction.oncomplete = () => resolve();
           transaction.onerror = () => reject(transaction.error);
@@ -4920,6 +4954,8 @@ export const DB = {
       await runSection('世界书', data.worldbooks !== undefined, async () => {
           await clearAndAdd(STORE_WORLDBOOKS, data.worldbooks, '世界书', false);
           data.worldbooks = undefined as any;
+          const restoredBooks=await new Promise<Worldbook[]>((resolve,reject)=>{const tx=db.transaction(STORE_WORLDBOOKS,'readonly'),r=tx.objectStore(STORE_WORLDBOOKS).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+          await new Promise<void>((resolve,reject)=>{const tx=db.transaction(STORE_ASSETS,'readwrite');let deleted=new Set<string>();readWorldbookDeletions(tx,ids=>{deleted=ids;restoredBooks.forEach(book=>deleted.delete(book.id));tx.objectStore(STORE_ASSETS).put({id:WORLDBOOK_DELETIONS_KEY,data:JSON.stringify([...deleted])});});tx.oncomplete=()=>{publishWorldbookDeletions(deleted);resolve();};tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});
           await DB.mutateWorldbooks([], {});
       }, data.worldbooks?.length || 0);
       await runSection('剧情剧场', data.storyTheaters !== undefined, async () => {

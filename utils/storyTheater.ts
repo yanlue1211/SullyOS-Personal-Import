@@ -1,3 +1,4 @@
+import { isWorldbookDeleted } from './worldbookDeletion';
 import { normalizeMessageContent } from './messageFormat';
 import { recordingText, recordingContext } from '../features/personal/chatMedia/transcript';
 import { innerVoiceContext } from '../features/personal/innerVoice/protocol';
@@ -1164,6 +1165,7 @@ export const dedupeTheaterWorldbooks = (characters: CharacterProfile[]): Mounted
     const output: MountedWorldbook[] = [];
     for (const char of characters) {
         for (const book of (char.mountedWorldbooks || [])) {
+            if (isWorldbookDeleted(book.id)) continue;
             const keys = [
                 book.id ? `id:${book.id}` : '',
                 `body:${book.title.trim().toLocaleLowerCase()}\u0000${book.content.trim()}`,

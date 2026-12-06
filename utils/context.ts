@@ -836,6 +836,7 @@ export interface CharacterContextInput {
 }
 
 async function resolveCharacterContext(input: CharacterContextInput) {
+    await (await import('./db')).DB.refreshWorldbookDeletions();
     const { char, user, history, groupOptions, timeOptions } = input;
     const entries = resolveWorldbookEntries(
         filterWorldbooksForScene(char.mountedWorldbooks || [], input.scene).filter(book => !groupOptions?.skipWorldbookIds?.has(book.id)),
