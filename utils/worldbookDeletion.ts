@@ -6,6 +6,7 @@ export const WORLDBOOK_DELETIONS_KEY = 'worldbook_deleted_ids_v1';
 export const WORLDBOOK_DELETIONS_CHANGED = 'sully-worldbook-deletions-changed';
 let currentIds = new Set<string>();
 let mirroredValue: string | null = null;
+let mirrorUsable = true;
 export const parseWorldbookDeletions = (data: unknown): Set<string> => {
     try {
         const value = typeof data === 'string' ? JSON.parse(data) : data;
@@ -17,12 +18,15 @@ export function publishWorldbookDeletions(ids: ReadonlySet<string>) {
     const changed=JSON.stringify([...currentIds].sort())!==value;
     currentIds = new Set(ids);
     mirroredValue=value;
-    try { if (localStorage.getItem(WORLDBOOK_DELETIONS_KEY) !== value) localStorage.setItem(WORLDBOOK_DELETIONS_KEY, value); } catch { /* DB protection remains authoritative. */ }
+    try {
+        if (localStorage.getItem(WORLDBOOK_DELETIONS_KEY) !== value) localStorage.setItem(WORLDBOOK_DELETIONS_KEY, value);
+        mirrorUsable = true;
+    } catch { mirrorUsable = false; /* A readable but unwritable old mirror must not override DB state. */ }
     if (changed && typeof window !== 'undefined') window.dispatchEvent(new Event(WORLDBOOK_DELETIONS_CHANGED));
 }
 export function isWorldbookDeleted(id: string): boolean {
     try {
-        const value = localStorage.getItem(WORLDBOOK_DELETIONS_KEY);
+        const value = mirrorUsable ? localStorage.getItem(WORLDBOOK_DELETIONS_KEY) : null;
         if(value!==null && value!==mirroredValue){currentIds=parseWorldbookDeletions(value);mirroredValue=value;}
     } catch { /* Private/blocked localStorage. */ }
     return currentIds.has(id);

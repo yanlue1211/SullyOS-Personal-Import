@@ -111,3 +111,13 @@ it('localStorage unavailable does not prevent transaction-level protection',asyn
  vi.spyOn(localStorage,'getItem').mockImplementation(()=>{throw new Error('blocked');});vi.spyOn(localStorage,'setItem').mockImplementation(()=>{throw new Error('blocked');});
  await DB.mutateWorldbooks([dead.id],null);await DB.saveCharacter(stale);expect((await DB.getCharacter(stale.id))?.mountedWorldbooks).toEqual([]);
 });
+
+it('a readable stale mirror with quota-failed writes cannot undo the authoritative deletion filter',async()=>{
+ const dead=wb('quota-mirror');await DB.saveWorldbook(dead);const stale=char('quota-mirror-char',[dead]);await DB.saveCharacter(stale);
+ vi.spyOn(localStorage,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+ await DB.mutateWorldbooks([dead.id],null);
+ expect(isWorldbookDeleted(dead.id)).toBe(true);
+ const result=await ContextBuilder.buildCharacterContext({scene:'chat.private',char:stale,user,history:[]});
+ expect(JSON.stringify(result.messages)).not.toContain(dead.content);
+ await DB.saveCharacter(stale);expect((await DB.getCharacter(stale.id))?.mountedWorldbooks).toEqual([]);
+});
