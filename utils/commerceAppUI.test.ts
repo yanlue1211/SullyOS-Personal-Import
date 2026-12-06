@@ -12,7 +12,7 @@ vi.mock('./safeApi',async original=>({...await original<typeof import('./safeApi
 let host:HTMLDivElement,root:ReturnType<typeof createRoot>;
 beforeEach(async()=>{(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;await DB.deleteDB();vi.mocked(safeFetchJson).mockReset();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
-const click=async(text:string)=>{const btn=[...host.querySelectorAll('button')].find(b=>b.textContent===text);expect(btn).toBeDefined();await act(async()=>{btn!.click();await new Promise(r=>setTimeout(r,30));});};
+const click=async(text:string)=>{const btn=[...host.querySelectorAll('button')].find(b=>b.textContent?.trim()===text);expect(btn, 'Missing button: '+text+'; available: '+[...host.querySelectorAll('button')].map(b=>b.textContent?.trim()).join(' | ')).toBeDefined();await act(async()=>{btn!.click();await new Promise(r=>setTimeout(r,30));});};
 it('refreshes categorized shops without a role, opens a menu and purchases only after opt-in',async()=>{
  const catalog=Array.from({length:8},(_,i)=>({name:i===0?'杯子铺':'店铺'+i,category:['家居','文具','食品'][i%3],description:'日常好物',products:Array.from({length:8},(_,j)=>({title:i===0&&j===0?'蓝色马克杯':'商品'+i+'-'+j,detail:'350毫升',price:29,deliveryMinutes:4320}))}));
  const extra=Array.from({length:8},(_,j)=>({title:'新杯子'+j,detail:'日常杯具',price:30,deliveryMinutes:4320}));
