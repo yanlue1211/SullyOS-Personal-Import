@@ -455,6 +455,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             const history: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = [{ role: 'user', content: prompt }];
             const core = buildNovelCharacterCardContext(activeBook, characters);
             const relationship = buildNovelUserReference(userProfile);
+            await DB.refreshWorldbookDeletions();
             const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
                 members, user: userProfile, history,
                 scanMessages: [

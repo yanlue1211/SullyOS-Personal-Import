@@ -1,3 +1,4 @@
+import { collectDetachedWorldbooks } from '../utils/worldbookDeletion';
 import { newGlobalWorldbook, worldbookScope } from '../utils/worldbookScope';
 import React, { useState, useMemo, useRef } from 'react';
 import { useOS } from '../context/OSContext';
@@ -54,10 +55,12 @@ const SwitchButton: React.FC<{
 };
 
 const WorldbookApp: React.FC = () => {
-    const { closeApp, worldbooks: allWorldbooks, addWorldbook, updateWorldbook, updateWorldbooks, deleteWorldbook, deleteWorldbooks, addToast } = useOS();
+    const { closeApp, characters, worldbooks: allWorldbooks, addWorldbook, updateWorldbook, updateWorldbooks, deleteWorldbook, deleteWorldbooks, addToast } = useOS();
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
 
     const [scope, setScope] = useState<'global' | 'personal'>('personal');
+    const detachedBooks=useMemo(()=>collectDetachedWorldbooks(characters,allWorldbooks),[characters,allWorldbooks]);
+    const [cleaningDetached,setCleaningDetached]=useState(false);
     const worldbooks = useMemo(() => allWorldbooks.filter(book => worldbookScope(book) === scope), [allWorldbooks, scope]);
     const applyScopeUpdates = async (ids:string[], patch:Partial<Worldbook>) => {
         try { await updateWorldbooks(ids, patch); return true; }
@@ -1122,6 +1125,24 @@ const WorldbookApp: React.FC = () => {
 
             {/* Content List */}
             <div className="flex-1 overflow-y-auto p-5 pb-24 space-y-4 no-scrollbar relative z-0">
+                {detachedBooks.length>0 && <details className="rounded-2xl border border-emerald-100 bg-white/80 p-4 text-slate-600">
+                    <summary className="cursor-pointer text-xs font-bold text-emerald-700">角色独立世界书 · {detachedBooks.length} 本</summary>
+                    <p className="mt-2 text-[11px] leading-relaxed">这些内容仍保存在角色身上，但世界书总库中没有对应条目。它们可能是角色卡自带的设定，也可能是旧版残留；只删除你确定不再需要的内容。</p>
+                    {detachedBooks.map(group=><div key={group.category} className="mt-3 border-t border-emerald-50 pt-3">
+                        <div className="text-xs font-semibold break-words">{group.category} · {group.ids.size} 条</div>
+                        <div className="mt-1 text-[11px] break-words">{[...group.owners].join('、')}</div>
+                        <details className="mt-1 text-[11px]"><summary className="cursor-pointer">查看词条</summary><div className="mt-1 whitespace-pre-wrap">{[...group.titles].join('\n')}</div></details>
+                        <button type="button" disabled={cleaningDetached} className="mt-2 rounded-lg border border-red-100 px-3 py-1.5 text-[11px] text-red-500 disabled:opacity-40" onClick={async()=>{
+                            const ids=[...group.ids];
+                            if(!await requestConfirm({title:`删除「${group.category}」的独立挂载？`,message:`将从所有角色及剧情选书中删除列出的 ${ids.length} 条内容。角色卡自带的有效设定也可能在其中，请确认不再需要。总库中其他条目不会删除。`,confirmText:'确认删除',variant:'warning'}))return;
+                            setCleaningDetached(true);
+                            try{await deleteWorldbooks(ids);addToast('已删除所选独立挂载','success');}
+                            catch(error:any){addToast(error?.message||'删除失败，未更改数据','error');}
+                            finally{setCleaningDetached(false);}
+                        }}>删除这些挂载</button>
+                    </div>)}
+                </details>}
+
                 <div className="rounded-2xl border border-indigo-100/80 bg-white/75 backdrop-blur-md p-4 shadow-sm text-slate-600">
                     <div className="flex items-center gap-2 text-xs font-bold text-indigo-600">
                         <BookOpen size={16} weight="bold" /> 世界书是做什么的？

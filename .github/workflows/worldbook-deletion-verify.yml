@@ -1,0 +1,33 @@
+name: Worldbook deletion verification
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/worldbookDeletion.test.ts utils/worldbookPersistence.test.ts utils/worldbookScope.test.ts utils/contextWorldbook.test.ts utils/contextPipeline.test.ts utils/personalWorldbookScenes.test.ts utils/storyTheater.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/homeMessageBridge.test.ts utils/homeContextSegments.integration.test.ts utils/amsgStateSync.test.ts utils/amsgStateSync.gaps.test.ts utils/activeMsgClient.test.ts
+      - run: pnpm build
+      - name: Native Chromium and mobile UI
+        run: |
+          mkdir -p "$RUNNER_TEMP/worldbook-browser"
+          pnpm --dir "$RUNNER_TEMP/worldbook-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/worldbook-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm dev --host 127.0.0.1 --port 5183 > /tmp/worldbook-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/worldbook-cowork.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/worldbook-browser/node_modules" node scripts/test-worldbook-deletion.mjs

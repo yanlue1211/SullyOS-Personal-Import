@@ -1,3 +1,4 @@
+import { WORLDBOOK_DELETIONS_CHANGED, WORLDBOOK_DELETIONS_KEY, isWorldbookDeleted } from '../utils/worldbookDeletion';
 import { aggregateRuntimeError, buildRuntimeErrorLog } from '../utils/runtimeErrors';
 import {isSavedFontId, savedFontDataUrl, savedFontObjectUrl} from '../utils/fontLibrary';
 import { exportChatTranslationStyles, importChatTranslationStyles, exportSubtitleSettings, importSubtitleSettings } from '../utils/chatTranslationStyle';
@@ -139,7 +140,7 @@ import { ActiveMsgStore, backupHasBackendConnection, exportAmsg2GlobalConfig } f
 import { charMayHaveCloudState, purgeCharCloudState, purgeCloudCharById } from '../utils/amsg2CharCleanup';
 import { parseCharCredId } from '../utils/amsgLlmCredentials';
 import { SAR_MODULE_RUNTIME_CHANGED_EVENT, type SarModuleRuntimeChangedDetail } from '../utils/sarModuleRuntimeEvents';
-import { markAmsgStateDirty, markAmsgStateDirtyForAll, resumePendingAmsgStateSync, syncAmsgLlmCredentials, syncAmsgToolConfigAndPrompts, wipeAmsgCloudDataForReset } from '../utils/amsgStateSync';
+import { discardAmsgPendingState, markAmsgStateDirty, markAmsgStateDirtyForAll, resumePendingAmsgStateSync, syncAmsgLlmCredentials, syncAmsgToolConfigAndPrompts, wipeAmsgCloudDataForReset } from '../utils/amsgStateSync';
 import { loadMusicPlaybackSnapshot } from './MusicContext';
 import { setCharNameRegistry } from '../utils/charNameRegistry';
 import { setMinimaxRegion } from '../utils/minimaxEndpoint';
@@ -1028,6 +1029,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [groups, setGroups] = useState<GroupProfile[]>([]);
   const [characterGroups, setCharacterGroups] = useState<CharacterGroup[]>([]);
   const [worldbooks, setWorldbooks] = useState<Worldbook[]>([]); 
+  useEffect(() => {
+    const clean = () => {
+      setWorldbooks(prev=>prev.filter(book=>!isWorldbookDeleted(book.id)));
+      setCharacters(prev=>prev.map(char=>{
+        if(!char.mountedWorldbooks?.some(book=>isWorldbookDeleted(book.id)))return char;
+        return {...char,mountedWorldbooks:char.mountedWorldbooks.filter(book=>!isWorldbookDeleted(book.id))};
+      }));
+    };
+    const crossTab=(event:StorageEvent)=>{if(event.key===WORLDBOOK_DELETIONS_KEY)clean();};
+    window.addEventListener(WORLDBOOK_DELETIONS_CHANGED,clean);
+    window.addEventListener('storage',crossTab);
+    return ()=>{window.removeEventListener(WORLDBOOK_DELETIONS_CHANGED,clean);window.removeEventListener('storage',crossTab);};
+  },[]);
+
   const [novels, setNovels] = useState<NovelBook[]>([]); // New
   const [songs, setSongs] = useState<SongSheet[]>([]);
 
@@ -4099,7 +4114,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       setCharacters(prev => prev.map(char => mounted.has(char.id)
           ? { ...char, mountedWorldbooks: mounted.get(char.id) }
           : char));
-      result.characters.forEach(char => markAmsgStateDirty({ char, userProfile, groups, realtimeConfig }));
+      result.characters.forEach(char => {
+          if(updates===null)discardAmsgPendingState(char.id);
+          markAmsgStateDirty({ char, userProfile, groups, realtimeConfig },updates===null?'invalidate':'refresh');
+      });
   };
 
   const updateWorldbooks = (ids: string[], updates: Partial<Worldbook>) => mutateWorldbooks(ids, updates);

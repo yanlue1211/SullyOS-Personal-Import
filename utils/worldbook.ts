@@ -1,3 +1,4 @@
+import { isWorldbookDeleted } from './worldbookDeletion';
 import type {
     MountedWorldbook,
     Worldbook,
@@ -304,7 +305,7 @@ export const isWorldbookEntryActive = (
     messages: WorldbookScanMessage[] = [],
 ): boolean => {
     // 整本书停用（bookDisabled）与词条自身停用（disable）分开存：重开整本书时保留作者原本停用的分割线或互斥分支。
-    if (book.disable || book.bookDisabled) return false;
+    if (isWorldbookDeleted(book.id) || book.disable || book.bookDisabled) return false;
 
     const primary = book.key || [];
     const isConstant = book.constant ?? primary.length === 0;

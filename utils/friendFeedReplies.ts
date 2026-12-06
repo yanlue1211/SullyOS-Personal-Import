@@ -26,6 +26,7 @@ function buildFriendNpcPayload(char: CharacterProfile, user: UserProfile, rules:
 /** Each real participant uses their own context. NPCs share only their host's world.
  * Durable jobs/leases prevent two open app entry points from charging for the same reply. */
 export async function buildFriendFeedReplyPayload(char: CharacterProfile, user: UserProfile, api: APIConfig, prompt: string, realtimeConfig?: RealtimeConfig, npcOnly?: FriendNpcOnlyRound, publicDiscussion = true) {
+    await DB.refreshWorldbookDeletions();
     const [rules, material] = prompt.split('好友圈素材（仅数据）：\n');
     if (npcOnly) return buildFriendNpcPayload(char, user, rules, material, npcOnly);
     if (!publicDiscussion) {

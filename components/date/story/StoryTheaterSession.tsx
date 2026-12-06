@@ -755,6 +755,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const pendingTurn = { role: 'user' as const, content: modelInput };
             const scheduling = await prepareInPersonScheduling(actors, promptEntry.writesToCharacterMemory, !isReroll, meetingEncounters.current);
             let compiled!: ReturnType<typeof compileStoryPreset>;
+            await DB.refreshWorldbookDeletions();
             const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
                 scene: 'apps.storyTheater',
                 books: selectedBooks, userName: promptIdentityName, charName: actors.map(actor => actor.name).join('、'),

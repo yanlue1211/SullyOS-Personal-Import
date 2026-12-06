@@ -1,3 +1,5 @@
+import { readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
+import { reconcileWorldbookMounts } from './worldbookScope';
 import type {CharacterProfile, Message} from '../types';
 import { newestLifeStatus } from './characterLifeStatus';
 import {assignHomeTurns} from './homeTurns';
@@ -12,7 +14,7 @@ import {syncHomeSharedMessages} from './homeSharedMessageBridge';
  */
 export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterProfile|string,onInsert:(tx:IDBTransaction,charId:string,id:number)=>void):Promise<void>{
  return new Promise((resolve,reject)=>{
-  const tx=db.transaction(['characters','messages','assets'],'readwrite');
+  const tx=db.transaction(['characters','messages','assets','worldbooks'],'readwrite');
   const characters=tx.objectStore('characters'),messages=tx.objectStore('messages');
   const id=typeof input==='string'?input:input.id;
   const firstInserted=new Map<string,number>(),changedCharacters=new Set([id]),changedNotes=new Set<string>();
@@ -20,14 +22,18 @@ export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterP
    firstInserted.set(charId,Math.min(firstInserted.get(charId)??Infinity,key));onInsert(tx,charId,key);
   };
   let notesChanged=false;
+  readWorldbookDeletions(tx, deleted => {
+  const library=tx.objectStore('worldbooks').getAll();
+  library.onsuccess=()=>{
+  const safeInput=typeof input==='string'?input:reconcileWorldbookMounts(stripDeletedWorldbookMounts(input,deleted),library.result.filter(book=>!deleted.has(book.id)),deleted);
   const request=characters.get(id);
   request.onsuccess=()=>{
    const previous=request.result as CharacterProfile|undefined;
    if(typeof input==='string'&&(!previous||previous.homeContextBridgeVersion===3))return;
    const recallRevision = Math.max(previous?.privateRecallRevision ?? 0,
        typeof input === 'string' ? 0 : input.privateRecallRevision ?? 0);
-   const character = typeof input === 'string' ? previous! : {
-       ...input, lifeStatus: newestLifeStatus(previous?.lifeStatus, input.lifeStatus),
+   const character = typeof safeInput === 'string' ? stripDeletedWorldbookMounts(previous!,deleted) : {
+       ...safeInput, lifeStatus: newestLifeStatus(previous?.lifeStatus, safeInput.lifeStatus),
        ...(recallRevision ? { privateRecallRevision: recallRevision } : {}),
    };
    const oldRecords=homeRecords(previous?.home3D),inputRecords=preserveHomeSharedIdentity(oldRecords,homeRecords(character.home3D));
@@ -85,6 +91,8 @@ export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterP
     };
    };
   };
+  };
+  });
   tx.oncomplete=()=>{
    if(notesChanged)changedNotes.add(id);
    for(const charId of changedNotes)announceSecretNotesChanged(charId);
