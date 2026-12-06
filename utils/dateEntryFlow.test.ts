@@ -39,6 +39,7 @@ vi.mock('./chatContextRange', async importOriginal => ({
 vi.mock('./visionApi', () => ({ materializeVisionDescriptions: vi.fn(async messages => messages) }));
 vi.mock('./safeApi', () => ({ safeResponseJson: vi.fn(async () => ({})), extractContent: vi.fn(() => '测试开场正文') }));
 vi.mock('./db', () => ({ DB: {
+    refreshWorldbookDeletions: vi.fn(async () => new Set<string>()),
     getAsset: vi.fn(async () => undefined),
     getRecentMessagesByCharIdAndSource: vi.fn(async () => mocks.rows),
     getEmojis: vi.fn(async () => []),

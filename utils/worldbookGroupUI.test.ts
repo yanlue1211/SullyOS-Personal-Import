@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 
 const osMock = vi.hoisted(() => ({
+    characters: [],
     closeApp: vi.fn(),
     get worldbooks() { return state.worldbooks; },
     addWorldbook: vi.fn((book: Worldbook) => { state.worldbooks = [...state.worldbooks, book]; }),
