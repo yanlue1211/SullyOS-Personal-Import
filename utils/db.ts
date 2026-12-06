@@ -1,5 +1,6 @@
 import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
 import { restoreMessageMedia } from './backupMessageMedia';
+import { diaryCardBelongsToEntry } from './characterDiary';
 import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { stripLeakedAttrs } from './vrWorld/prompts';
@@ -2664,8 +2665,67 @@ export const DB = {
 
   saveDiary: async (diary: DiaryEntry): Promise<void> => {
       const db = await openDB();
-      const transaction = db.transaction(STORE_DIARIES, 'readwrite');
-      transaction.objectStore(STORE_DIARIES).put(diary);
+      return new Promise((resolve, reject) => {
+          const transaction = db.transaction(STORE_DIARIES, 'readwrite');
+          transaction.objectStore(STORE_DIARIES).put(diary);
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error || new Error('日记保存失败'));
+      });
+  },
+
+  /** Replace only the linked diary card, and publish a fresh message ID atomically with the diary. */
+  replaceGeneratedDiaryCard: async (entry: DiaryEntry, expected: DiaryEntry | undefined, card: Omit<Message, 'id' | 'timestamp'>): Promise<DiaryEntry> => {
+      if (!entry.charPage?.text.trim() || !diaryCardBelongsToEntry(card, entry)
+          || JSON.parse(card.content).diaryId !== entry.id
+          || entry.chatCardMessageId !== expected?.chatCardMessageId
+          || (expected && (expected.id !== entry.id || expected.charId !== entry.charId))) throw new Error('日记生成结果或关联无效');
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_DIARIES, STORE_MESSAGES, STORE_ASSETS], 'readwrite');
+          const diaries = tx.objectStore(STORE_DIARIES), messages = tx.objectStore(STORE_MESSAGES);
+          let result: DiaryEntry | undefined;
+          let failure: Error | undefined;
+          const abort = (message: string) => { failure = new Error(message); tx.abort(); };
+          const insert = () => {
+              const add = messages.add({ ...card, timestamp: Date.now() });
+              add.onsuccess = () => {
+                  const id = add.result as number;
+                  clearStaleMemoryMirror(tx, entry.charId, id);
+                  result = { ...entry, chatCardMessageId: id };
+                  diaries.put(result);
+              };
+          };
+          const check = diaries.get(entry.id);
+          check.onsuccess = () => {
+              if (JSON.stringify(check.result) !== JSON.stringify(expected)) {
+                  abort('日记已被修改，请重新打开后再试。'); return;
+              }
+              if (!entry.chatCardMessageId) { insert(); return; }
+              const old = messages.get(entry.chatCardMessageId);
+              old.onsuccess = () => {
+                  const previous = old.result as Message | undefined;
+                  if (previous && !diaryCardBelongsToEntry(previous, entry)) {
+                      abort('日记卡片关联异常，未删除任何消息。'); return;
+                  }
+                  if (previous) {
+                      deleteMessageVoice(tx.objectStore(STORE_ASSETS), previous.id);
+                      messages.delete(previous.id);
+                  }
+                  insert();
+              };
+          };
+          tx.oncomplete = () => {
+              if (!result) { reject(new Error('日记未保存')); return; }
+              try {
+                  const key = 'mp_lastMsgId_' + entry.charId;
+                  if (Number(localStorage.getItem(key)) >= result.chatCardMessageId!) localStorage.removeItem(key);
+              } catch {}
+              resolve(result);
+          };
+          tx.onerror = () => reject(failure || tx.error);
+          tx.onabort = () => reject(failure || tx.error || new Error('日记替换失败'));
+      });
   },
 
   deleteDiary: async (id: string): Promise<void> => {

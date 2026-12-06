@@ -2,6 +2,14 @@ name: Commerce and character diary verification
 on:
   push:
     branches: [personal/commerce-character-diary, personal/commerce-stores-access, personal/store-prompts-audio-presets]
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'apps/JournalApp.tsx'
+      - 'utils/characterDiary*'
+      - 'utils/journalRerollRuntime.test.ts'
+      - 'utils/db.ts'
+      - '.github/workflows/commerce-diary-verify.yml'
   workflow_dispatch:
 permissions:
   contents: read

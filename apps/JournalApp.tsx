@@ -1,5 +1,6 @@
 import { nowInTimeZone, resolveCharTimeZone } from '../utils/timezone';
-import { characterDiaryInstructions } from '../utils/characterDiary';
+import { characterDiaryInstructions, diaryCardBelongsToEntry, filterDiaryGenerationHistory } from '../utils/characterDiary';
+import { discardAmsgPendingState, markAmsgStateDirty } from '../utils/amsgStateSync';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -13,7 +14,7 @@ import TokenImg from '../components/os/TokenImg';
 import { isImageValue } from '../utils/blobRef';
 import { safeResponseJson, extractJson } from '../utils/safeApi';
 import { normalizeMessageContent } from '../utils/messageFormat';
-import { injectMemoryPalace, ingestDiaryToPalace, type DiaryIngestResult } from '../utils/memoryPalace/pipeline';
+import { injectMemoryPalace, ingestDiaryToPalace, lockMemoryForTurnRevision, type DiaryIngestResult } from '../utils/memoryPalace/pipeline';
 import { getRoomLabel } from '../utils/memoryPalace/types';
 import { Sparkle, Archive } from '@phosphor-icons/react';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -71,7 +72,7 @@ const getLocalDateStr = () => {
 };
 
 const JournalApp: React.FC = () => {
-    const { closeApp, characters, activeCharacterId, apiConfig, addToast, userProfile, updateCharacter, memoryPalaceConfig, characterGroups, theme } = useOS();
+    const { closeApp, characters, activeCharacterId, apiConfig, addToast, userProfile, updateCharacter, memoryPalaceConfig, characterGroups, theme, groups, realtimeConfig } = useOS();
     // 预览草稿只活在当前 JournalApp 会话里，不写 theme/localStorage。状态放在
     // App 顶层，才能在选择页、列表页与书写页之间切换时继续预览同一套 CSS。
     const [previewJournalAppearance, setPreviewJournalAppearance] = useState<JournalAppearance | undefined>();
@@ -107,6 +108,11 @@ const JournalApp: React.FC = () => {
 
     // Editor State
     const [isThinking, setIsThinking] = useState(false);
+    const generationBusy = useRef(false);
+    const visibleEntryId = useRef<string | undefined>(undefined);
+    visibleEntryId.current = currentEntry?.id;
+    const visibleCharId = useRef<string | undefined>(undefined);
+    visibleCharId.current = selectedChar?.id;
     const [archivingId, setArchivingId] = useState<string | null>(null);
     const [archiveResult, setArchiveResult] = useState<{
         date: string;
@@ -271,6 +277,7 @@ const JournalApp: React.FC = () => {
             : '';
         return {
             type: 'diary_card',
+            diaryId: entry.id,
             diaryKind: entry.kind || 'exchange',
             date: entry.date,
             charName: char.name,
@@ -455,19 +462,30 @@ const JournalApp: React.FC = () => {
             return;
         }
 
-        if (isThinking) return;
+        if (isThinking || generationBusy.current) return;
         const independent = currentEntry.kind === 'character';
         const isRewrite = Boolean(currentEntry.charPage);
+        generationBusy.current = true;
         setIsThinking(true);
+        let unlockMemory: (() => void) | null = null;
         addToast(isRewrite ? `正在请 ${selectedChar.name} 重新写这篇日记…` : `正在请 ${selectedChar.name} 写交换日记…`, 'info');
         trackEvent(isRewrite ? '重新生成角色日记' : '邀请角色交换日记');
 
         try {
-            // 生成前仍要把用户页草稿落库，但这是重写流程的内部步骤，不能冒充用户
-            // 主动点了“保存”。旧代码在这里直接 saveEntry()，于是循环按钮先弹“日记已保存”。
-            await saveEntry({ silent: true });
-            await injectMemoryPalace(selectedChar, undefined, currentEntry.userPage.text);
-            const characterContextInput = { char: selectedChar, user: userProfile };
+            // 首写保存草稿；重写不能先同步旧角色页。新结果有效后再事务替换，失败保留旧内容。
+            if (!isRewrite) await saveEntry({ silent: true });
+            if (isRewrite && selectedChar.memoryPalaceEnabled) {
+                unlockMemory = lockMemoryForTurnRevision(selectedChar.id);
+                if (!unlockMemory) throw new Error('正在整理记忆，请稍后重新写日记。');
+            }
+            const expected = (await DB.getDiariesByCharId(selectedChar.id)).find(d => d.id === currentEntry.id);
+            if (expected?.chatCardMessageId !== currentEntry.chatCardMessageId) throw new Error('日记已更新，请重新打开后再试。');
+            if (currentEntry.chatCardMessageId) {
+                const oldCard = await DB.getMessageById(currentEntry.chatCardMessageId);
+                if (oldCard && !diaryCardBelongsToEntry(oldCard, currentEntry)) throw new Error('日记卡片关联异常，请重新打开后再试。');
+            }
+            const diaryChar = isRewrite ? { ...selectedChar, memoryPalaceInjection: '', roomPlatesInjection: '' } : selectedChar;
+            const characterContextInput = { char: diaryChar, user: userProfile };
             let systemPrompt = '';
 
             const styleOptions = PAPER_STYLES.map(p => p.id).join(', ');
@@ -476,17 +494,14 @@ const JournalApp: React.FC = () => {
                 ? `Custom Stickers (Name: URL): \n${customStickers.map(s => `- ${s.name}: ${s.url}`).join('\n')}`
                 : '';
 
-            const recentMsgs = await loadCharacterContextMessages(selectedChar);
-            // 用统一的 normalizeMessageContent 把消息转成可读文本，绝不能直接塞 m.content：
-            // score_card（含上一次交换日记同步进来的卡片）的 content 是整段 JSON，里面带
-            // charAvatar 的 base64 data URL + 双方日记全文。重新生成时这张卡已在历史里，
-            // 直接 dump 原始 content 会把 base64 头像和 JSON 结构整个灌进 prompt，
-            // 造成 token 异常膨胀。normalize 后日记卡会被压成一行摘要，不再泄漏 base64/JSON。
-            const recentContext = recentMsgs.filter(m => {
+            // 先过滤旧卡，再以同一份历史召回和组装提示词。
+            const recentMsgs = filterDiaryGenerationHistory(await loadCharacterContextMessages(selectedChar), currentEntry).filter(m => {
                 const d = nowInTimeZone(resolveCharTimeZone(selectedChar), new Date(m.timestamp));
                 const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
                 return key <= currentEntry.date;
-            }).map(m => {
+            });
+            await injectMemoryPalace(diaryChar, recentMsgs, independent ? undefined : currentEntry.userPage.text);
+            const recentContext = recentMsgs.map(m => {
                 const content = normalizeMessageContent(m, selectedChar.name, userProfile.name);
                 return `[${new Date(m.timestamp).toLocaleTimeString()}] ${m.role === 'user' ? 'User' : 'You'}: ${content}`;
             }).join('\n');
@@ -494,9 +509,8 @@ const JournalApp: React.FC = () => {
             systemPrompt += `### [Exchange Diary Mode Instructions]
 ${independent ? '你正在写自己的个人日记。' : '你正在和用户进行【交换日记】互动。'}
 
-### 关键：最近发生的互动 (Recent Context)
-这是你们最近在聊天软件或见面时的对话记录。请**务必**阅读这些记录，并在日记中提及今天发生的具体事情（例如聊过的话题、去过的地方、用户发过的图片）。
-不要只写空泛的回复，还要说一些用户不知道的，你自己没有说过的想法，和你自己独立于用户经历过的今天的事情。
+### 参考素材：近期互动 (Recent Context)
+以下记录供你自由选取与这篇日记相关的素材，不是需要逐项复述的清单。
 [RECENT LOGS START]
 ${recentContext}
 [RECENT LOGS END]
@@ -548,7 +562,8 @@ Structure:
                 parsed = { text: salvageDiaryText(content), paperStyle: 'plain', stickers: [] };
             }
 
-            const charStickers: StickerData[] = (parsed.stickers || []).map((s: string) => ({
+            if (!parsed.text?.trim()) throw new Error('模型未返回有效日记正文，请重试。');
+            const charStickers: StickerData[] = (Array.isArray(parsed.stickers) ? parsed.stickers.filter((s: unknown) => typeof s === 'string') : []).map((s: string) => ({
                 id: `st-${Math.random()}`,
                 url: s,
                 x: Math.random() * 70 + 10,
@@ -564,18 +579,26 @@ Structure:
             };
 
             const updatedEntry = { ...currentEntry, charPage };
-            // 自动发送 / 同步到聊天：char 有回复 → 卡片落地到对应角色的聊天历史。
-            // 重交换（同一日记重新让 char 写回复）会复用已有 chatCardMessageId 走更新而不是再创建一条。
-            const synced = await syncDiaryCardToChat(updatedEntry, selectedChar);
-            setCurrentEntry(synced);
-            await DB.saveDiary(synced);
-            await loadDiaries(selectedChar.id);
-            setActiveTab('char');
+            const cardData = buildDiaryCardPayload(updatedEntry, selectedChar);
+            const synced = await DB.replaceGeneratedDiaryCard(updatedEntry, expected, {
+                charId: selectedChar.id, role: 'system', type: 'score_card',
+                content: JSON.stringify(cardData), metadata: { scoreCard: cardData, source: 'journal-exchange' },
+            });
+            if (currentEntry.chatCardMessageId) discardAmsgPendingState(selectedChar.id);
+            const latestChar = await DB.getCharacter(selectedChar.id).catch(() => null);
+            if (latestChar) markAmsgStateDirty({ char: latestChar, userProfile, groups, realtimeConfig }, currentEntry.chatCardMessageId ? 'invalidate' : 'refresh');
+            if (visibleEntryId.current === synced.id) {
+                setCurrentEntry(synced);
+                setActiveTab('char');
+            }
+            if (visibleCharId.current === synced.charId) await loadDiaries(synced.charId);
             addToast(isRewrite ? '角色日记已重新写好 · 已同步到聊天' : '对方已回复 · 已同步到聊天', 'success');
 
         } catch (e: any) {
             addToast(`${isRewrite ? '重新写日记' : '交换日记'}失败: ${e.message}`, 'error');
         } finally {
+            unlockMemory?.();
+            generationBusy.current = false;
             setIsThinking(false);
         }
     };
@@ -1158,7 +1181,7 @@ ${charPart}
                                 )}
                             </button>
                         )}
-                        <button onClick={() => { saveEntry(); trackEvent('保存日记'); }} className="px-4 py-1.5 bg-white/10 rounded-full text-xs font-bold hover:bg-white/20 active:scale-95 transition-transform">
+                        <button disabled={isThinking} onClick={() => { saveEntry(); trackEvent('保存日记'); }} className="px-4 py-1.5 bg-white/10 rounded-full text-xs font-bold hover:bg-white/20 active:scale-95 transition-transform">
                             保存
                         </button>
                     </div>
