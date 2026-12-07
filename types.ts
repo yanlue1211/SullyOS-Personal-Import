@@ -1412,6 +1412,8 @@ export interface NovelCreativeSettings {
 }
 
 export interface NovelBook {
+    /** Explicit per-manuscript relationship setting selection; absent means none. */
+    relationshipNetworkIds?: string[];
     id: string;
     title: string;
     subtitle?: string; 

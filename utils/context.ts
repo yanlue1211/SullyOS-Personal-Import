@@ -1,3 +1,4 @@
+import { loadRelationshipContext } from '../features/interweave/request';
 import { PERSONAL_CHAT_SUPPLEMENT } from './chatPromptPreferences';
 import { buildUserClockHint } from './amsgFirePack';
 import { isEmotionFeatureOn } from './scheduleFeature';
@@ -833,6 +834,9 @@ export interface CharacterContextInput {
      * （forFirePack）和 buildCoreContext 的位置参数转发。
      */
     scene?: WorldbookSceneId;
+    /** Explicit story selection; empty means no relationship network. */
+    relationshipNetworkIds?: string[];
+    relationshipAudience?: string[];
 }
 
 async function resolveCharacterContext(input: CharacterContextInput) {
@@ -844,25 +848,29 @@ async function resolveCharacterContext(input: CharacterContextInput) {
     );
     // Global mounting selects books; placement still follows each book's authored slot.
     const sections = splitWorldbookSections(entries);
-    const rawCoreContext = await renderCoreContext(
+    const relationshipContext = await loadRelationshipContext(char.id, {networkIds: input.relationshipNetworkIds ?? (input.scene === 'apps.novel' || input.scene?.startsWith('memory.') ? [] : undefined), audience: input.relationshipAudience, sharedOnly: !!groupOptions || /^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(input.scene || '')});
+    let rawCoreContext = await renderCoreContext(
         history === undefined ? sections : { ...sections, atDepth: [] },
         char, user, input.includeDetailedMemories, input.memoryPalaceContext,
         groupOptions, timeOptions, input.layout,
     );
+    // Insert in the stable setting layer, before the memory and volatile tail.
+    if (relationshipContext) { const marker = rawCoreContext.indexOf('### 世界观与设定'); const fallback = rawCoreContext.indexOf('### 记忆系统'); const at = marker >= 0 ? marker : fallback >= 0 ? fallback : rawCoreContext.length; rawCoreContext = rawCoreContext.slice(0, at) + relationshipContext + rawCoreContext.slice(at); }
     const coreContext = typeof input.instructions === 'function'
         ? input.instructions(rawCoreContext)
         : [rawCoreContext, input.instructions].filter(Boolean).join('\n\n');
     const globalWorldbookRemainder = formatWorldbookSection(entries.filter(entry=>'globalMount' in entry.book && entry.book.globalMount && entry.position!==4), '全局世界书 · 条件条目');
-    return { coreContext, sections, sharedWorldbookPrefix: '', globalWorldbookRemainder };
+    return { coreContext, sections, sharedWorldbookPrefix: '', globalWorldbookRemainder, relationshipContext };
 }
 
 async function buildCharacterContext(input: CharacterContextInput) {
-    const { coreContext, sections, sharedWorldbookPrefix, globalWorldbookRemainder } = await resolveCharacterContext(input);
+    const { coreContext, sections, sharedWorldbookPrefix, globalWorldbookRemainder, relationshipContext } = await resolveCharacterContext(input);
     const preparedHistory = input.history === undefined ? [] : injectWorldbookDepthEntries(input.history, sections.atDepth);
     return {
         coreContext,
         sharedWorldbookPrefix,
         globalWorldbookRemainder,
+        relationshipContext,
         history: preparedHistory,
         messages: [{ role: 'system', content: coreContext }, ...preparedHistory],
     };
@@ -884,10 +892,11 @@ function buildWorldbookRequest<T extends ContextMessage>(input: {
     userName: string;
     history: T[];
     render: (slots: { before: string; after: string }, history: T[]) => T[];
+    relationshipContext?: string;
     scene?: WorldbookSceneId;
 }): Array<T | { role: 'system' | 'user' | 'assistant'; content: string }> {
     const entries = resolveWorldbookEntries(filterWorldbooksForScene(input.books, input.scene), input.history, input.charName, input.userName);
-    return renderWorldbookRequest(entries, input.history, input.render);
+    return renderWorldbookRequest(entries, input.history, (slots, history) => input.render({...slots, after: (input.relationshipContext || '') + slots.after}, history));
 }
 
 function renderWorldbookRequest<T extends ContextMessage>(entries: ResolvedWorldbookEntry[], history: T[], render: (slots: { before: string; after: string }, history: T[]) => T[]) {
@@ -935,6 +944,7 @@ function buildGroupWorldbookRequest<T extends ContextMessage>(input: {
     /** 生成器将场景资料放在 system 时，可显式提供其原始材料用于关键词扫描。 */
     scanMessages?: WorldbookScanMessage[];
     render: (slots: { before: string; after: string }, history: T[]) => T[];
+    relationshipContext?: string;
     scene?: WorldbookSceneId;
 }) {
     const books = new Map<string, { book: MountedWorldbook; owners: CharacterProfile[] }>();
@@ -952,5 +962,5 @@ function buildGroupWorldbookRequest<T extends ContextMessage>(input: {
             ...entry, content: '[世界书归属：' + names + '；仅用于这些角色]\n' + entry.content,
         }));
     }).sort((a, b) => a.order - b.order);
-    return renderWorldbookRequest(entries, input.history, input.render);
+    return renderWorldbookRequest(entries, input.history, (slots, history) => input.render({...slots, after: (input.relationshipContext || '') + slots.after}, history));
 }

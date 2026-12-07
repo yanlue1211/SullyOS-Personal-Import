@@ -2627,6 +2627,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener(SONG_RECALL_UPDATED, songRecallChanged);
       const wishChanged = (event:Event) => { const id=(event as CustomEvent).detail?.charId; const char=charactersRef.current.find(c=>c.id===id); if(char)markAmsgStateDirty({char,userProfile:userProfileRef.current,groups:groupsRef.current,realtimeConfig:realtimeConfigRef.current}); };
       window.addEventListener('starwish-updated',wishChanged);
+      const relationshipChanged = (detail?: {charIds?:string[]}) => { for (const id of detail?.charIds || []) {const char=charactersRef.current.find(c=>c.id===id);if(char){discardAmsgPendingState(id);markAmsgStateDirty({char,userProfile:userProfileRef.current,groups:groupsRef.current,realtimeConfig:realtimeConfigRef.current},'invalidate');}} };
+      const onRelationships = (event:Event) => relationshipChanged((event as CustomEvent).detail);
+      window.addEventListener('interweave-updated',onRelationships);
+      const relationshipChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('interweave-updated') : null;
+      if(relationshipChannel)relationshipChannel.onmessage=event=>relationshipChanged(event.data);
+
       const openWish = (event:Event) => { const id=(event as CustomEvent).detail?.charId; if(charactersRef.current.some(c=>c.id===id)){setActiveCharacterId(id);setActiveApp(AppID.Starwish);} };
       window.addEventListener('starwish-open',openWish);
       window.addEventListener(WORKROOM_HISTORY_UPDATED, historyChanged);
@@ -2636,7 +2642,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       window.addEventListener(SONGWRITING_UPDATED, reloadSongs);
       document.addEventListener('visibilitychange', drain);
       drain();
-      return () => { window.removeEventListener('starwish-open',openWish); window.removeEventListener('starwish-updated',wishChanged); window.removeEventListener(SONG_RECALL_UPDATED, songRecallChanged); window.removeEventListener('workroom-chat-requested', askWorkroom); window.removeEventListener('workroom-open-requested', openWorkroom); window.removeEventListener(WORKROOM_HISTORY_UPDATED, historyChanged); window.removeEventListener('moments-history-updated', historyChanged); window.removeEventListener(SONGWRITING_UPDATED, historyChanged); window.removeEventListener(SONGWRITING_UPDATED, reloadSongs); document.removeEventListener('visibilitychange', drain); };
+      return () => { relationshipChannel?.close();window.removeEventListener('interweave-updated',onRelationships); window.removeEventListener('starwish-open',openWish); window.removeEventListener('starwish-updated',wishChanged); window.removeEventListener(SONG_RECALL_UPDATED, songRecallChanged); window.removeEventListener('workroom-chat-requested', askWorkroom); window.removeEventListener('workroom-open-requested', openWorkroom); window.removeEventListener(WORKROOM_HISTORY_UPDATED, historyChanged); window.removeEventListener('moments-history-updated', historyChanged); window.removeEventListener(SONGWRITING_UPDATED, historyChanged); window.removeEventListener(SONGWRITING_UPDATED, reloadSongs); document.removeEventListener('visibilitychange', drain); };
   }, [isDataLoaded]);
 
 

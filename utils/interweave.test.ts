@@ -2,7 +2,7 @@ import {describe,it,expect,beforeEach} from 'vitest';
 import 'fake-indexeddb/auto';
 import {emptyState,newNetwork,newPerson,newPair,parseState,removePerson,type State} from '../features/interweave/model';
 import {buildRelationshipContext} from '../features/interweave/context';
-import {exportPackage,parsePackage,importAsNew} from '../features/interweave/transfer';
+import {exportPackage,parsePackage,importAsNew,mergePackage} from '../features/interweave/transfer';
 import {saveState,readState,STATE_KEY} from '../features/interweave/storage';
 import {DB} from './db';
 import {exportActivityTextAsset,isPersonalTextAsset,isTextOnlyActivityAsset} from './activityBackup';
@@ -26,4 +26,10 @@ describe('交织事务与备份',()=>{
  it('保存落盘、刷新无损，旧快照不能恢复已删除的关系网',async()=>{const initial=await saveState(fixture()),stale=structuredClone(initial);const removed=structuredClone(initial);removed.networks=[];await saveState(removed);await expect(saveState(stale)).rejects.toThrow('其他页面');expect((await readState()).networks).toHaveLength(0);});
  it('同时保存只有一个成功，失败不覆盖',async()=>{const a=fixture(),b=fixture();const r=await Promise.allSettled([saveState(a),saveState(b)]);expect(r.filter(x=>x.status==='fulfilled')).toHaveLength(1);expect((await readState()).revision).toBe(1);});
  it('关系网进入文字备份，媒体补包不覆盖',()=>{const s=fixture(),data=JSON.stringify(s);expect(isPersonalTextAsset(STATE_KEY)).toBe(true);expect(isTextOnlyActivityAsset(STATE_KEY)).toBe(true);expect(JSON.parse(exportActivityTextAsset({id:STATE_KEY,data})!.data)).toEqual(s);});
+});
+
+describe('交织字段冲突及部分导出',()=>{
+ it('合并只按显式人物映射，保留已有值并支持反向字段覆盖',()=>{const s=fixture(),n=s.networks[0],pkg=exportPackage(s,[n.id],'personal');pkg.data.networks[0].pairs[0].fields.aToB='导入态度';const people=Object.fromEntries(s.people.map(p=>[p.id,p.id]));const kept=mergePackage(s,pkg,{targetNetworkId:n.id,people,overwrite:{}});expect(kept.networks[0].pairs[0].fields.aToB).not.toBe('导入态度');const updated=mergePackage(s,pkg,{targetNetworkId:n.id,people,overwrite:{[n.pairs[0].id+':aToB']:true}});expect(updated.networks[0].pairs[0].fields.aToB).toBe('导入态度');expect(s.networks[0].pairs[0].fields.aToB).not.toBe('导入态度');});
+ it('合并私密字段不扩大知情权限，无映射整体拒绝',()=>{const s=fixture(),n=s.networks[0],pkg=exportPackage(s,[n.id],'personal');pkg.data.networks[0].pairs[0].fields.notes='导入秘密';pkg.data.networks[0].pairs[0].fieldAccess.notes={scope:'selected',charIds:['char0']};const people=Object.fromEntries(s.people.map(p=>[p.id,p.id]));const result=mergePackage(s,pkg,{targetNetworkId:n.id,people,overwrite:{}});expect(buildRelationshipContext(result,'char0')).not.toContain('导入秘密');expect(()=>mergePackage(s,pkg,{targetNetworkId:n.id,people:{},overwrite:{}})).toThrow();});
+ it('导出部分关系只保留所选关系及其两个人物',()=>{const s=fixture(),n=s.networks[0];const pkg=exportPackage(s,[n.id],'portable',[n.pairs[0].id]);expect(pkg.data.networks[0].pairs).toHaveLength(1);expect(pkg.data.people).toHaveLength(2);expect(parsePackage(pkg)).toEqual(pkg);});
 });
