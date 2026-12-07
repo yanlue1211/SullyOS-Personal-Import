@@ -12,6 +12,7 @@ export enum AppID {
   SongArchive = 'song_archive',
   Workroom = 'workroom',
   Starwish = 'starwish',
+  Interweave = 'interweave',
   Yueqi = 'yueqi',
   TapNest = 'tapnest',
   Browser = 'browser',
@@ -1411,6 +1412,8 @@ export interface NovelCreativeSettings {
 }
 
 export interface NovelBook {
+    /** Explicit per-manuscript relationship setting selection; absent means none. */
+    relationshipNetworkIds?: string[];
     id: string;
     title: string;
     subtitle?: string; 

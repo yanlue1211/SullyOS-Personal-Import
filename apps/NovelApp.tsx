@@ -1,3 +1,4 @@
+import {readState as readRelationships} from '../features/interweave/storage';
 
 import '../components/novel/novel.css';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -36,6 +37,9 @@ const NovelApp: React.FC = () => {
     const [writingMode, setWritingMode] = useState<NovelBook['writingMode']>('chapters');
     const [tokenLimits, setTokenLimits] = useState<NonNullable<NovelBook['tokenLimits']>>({});
     const [targetWords, setTargetWords] = useState('');
+    const [relationshipNetworkIds,setRelationshipNetworkIds]=useState<string[]>([]);
+    const [relationshipNetworks,setRelationshipNetworks]=useState<Array<{id:string;name:string}>>([]);
+    useEffect(()=>{void readRelationships().then(s=>setRelationshipNetworks(s.networks)).catch(()=>{});},[]);
     const [sourceSettings, setSourceSettings] = useState<NonNullable<NovelBook['sourceSettings']>>({});
     const [chapterContext, setChapterContext] = useState<NonNullable<NovelBook['chapterContext']>>({});
     const [narration, setNarration] = useState<NovelNarration>({});
@@ -165,7 +169,7 @@ const NovelApp: React.FC = () => {
             id: `novel-${Date.now()}`,
             title: tempTitle.trim(), subtitle: tempSubtitle, summary: tempSummary.trim(),
             coverStyle: activeTheme.id, coverImage: tempCoverImage, worldSetting: tempWorld,
-            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration, creativeSettings, creativeIdentity, writingMode, sourceSettings, tokenLimits, targetWords: Number(targetWords) || undefined,
+            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration, creativeSettings, creativeIdentity, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
             segments: [], createdAt: Date.now(), lastActiveAt: Date.now()
         };
         addNovel(newBook);
@@ -185,7 +189,7 @@ const NovelApp: React.FC = () => {
         setTempWorld(activeBook.worldSetting);
         setNarration(activeBook.narration || {});
         setChapterContext(activeBook.chapterContext || {});
-        setSourceSettings(activeBook.sourceSettings || {});
+        setSourceSettings(activeBook.sourceSettings || {});setRelationshipNetworkIds(activeBook.relationshipNetworkIds || []);
         setCreativeIdentity(activeBook.creativeIdentity || 'collaborative');
         setWritingMode(activeBook.writingMode || 'chapters');
         setTargetWords(String(activeBook.targetWords || ''));
@@ -204,7 +208,7 @@ const NovelApp: React.FC = () => {
         const updated = {
             title: tempTitle.trim(), subtitle: tempSubtitle, summary: tempSummary.trim(),
             worldSetting: tempWorld, coverStyle: activeTheme.id, coverImage: tempCoverImage,
-            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration, creativeSettings, creativeIdentity, writingMode, sourceSettings, tokenLimits, targetWords: Number(targetWords) || undefined,
+            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration, creativeSettings, creativeIdentity, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
             chapterContext, lastActiveAt: Date.now()
         };
         await updateNovel(activeBook.id, updated);
@@ -218,7 +222,7 @@ const NovelApp: React.FC = () => {
         setWorldbookQuery('');
         setNarration({});
         setChapterContext({});
-        setSourceSettings({});
+        setSourceSettings({});setRelationshipNetworkIds([]);
         setCreativeIdentity('collaborative');
         setWritingMode('chapters');
         setTargetWords('');
@@ -536,6 +540,8 @@ const NovelApp: React.FC = () => {
                     )}
                     </>}
                     {settingsTab === '资料' && <>
+                    <section className="space-y-3"><h2 className="text-xs font-bold text-slate-500">关联人物关系网</h2><p className="text-xs text-slate-400">仅勾选本作品需要的关系网，默认不读取现实关系。</p>{relationshipNetworks.map(n=><label className="flex items-center gap-2 text-sm" key={n.id}><input type="checkbox" checked={relationshipNetworkIds.includes(n.id)} onChange={e=>setRelationshipNetworkIds(e.target.checked?[...relationshipNetworkIds,n.id]:relationshipNetworkIds.filter(id=>id!==n.id))}/>{n.name}</label>)}</section>
+
                     <section className="space-y-4">
                         <div className="flex justify-between items-center"><label className="text-xs font-bold text-slate-400 uppercase block">世界观设定</label><button onClick={() => { setIsWorldbookModalOpen(true); trackEvent('打开导入世界书弹窗'); }} className="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded font-bold hover:bg-indigo-100 flex items-center gap-1"><Books size={12} /> 导入世界书</button></div>
                         <textarea value={tempWorld} onChange={e => setTempWorld(e.target.value)} placeholder="世界观设定..." className="w-full h-32 bg-white border border-slate-200 rounded-xl p-3 text-sm resize-none outline-none focus:border-slate-400" />

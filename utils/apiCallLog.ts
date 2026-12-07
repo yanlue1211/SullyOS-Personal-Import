@@ -127,6 +127,7 @@ export type ApiRequestCaptureSectionKind =
     | 'system'
     | 'memory'
     | 'worldbook'
+    | 'relationship'
     | 'group'
     | 'history'
     | 'context'
@@ -455,12 +456,15 @@ function findBlockHeaders(lines: string[]): Map<number, string> {
     const headers = new Map<number, string>();
     let inFence = false;
     let worldbookEndLine = -1;
+    let relationshipEndLine = -1;
     for (let i = 0; i < lines.length; i++) {
+        if(i<=relationshipEndLine)continue;
         if (fenceAt.has(i)) inFence = !inFence;
         if (inFence || i <= worldbookEndLine) continue;
         const header = matchBlockHeader(lines[i]);
         if (!header) continue;
         headers.set(i, header);
+        if (/人物关系网/.test(header)) { const end=lines.indexOf('[人物关系网分区结束]',i+1);if(end>=0)relationshipEndLine=end; }
         if (WORLDBOOK_LABEL_RE.test(header)) {
             for (let j = i + 1; j < lines.length; j++) {
                 if (isWorldbookSectionEnd(lines, j)) { worldbookEndLine = j; break; }
@@ -717,6 +721,7 @@ function splitCaptureTextBlocks(text: string): CaptureTextBlock[] {
 }
 
 function captureKindForLabel(label: string): ApiRequestCaptureSectionKind {
+    if (/人物关系网/.test(label)) return 'relationship';
     if (/记忆|回忆|召回|话题盒|memory|event\s*box|topic\s*box|事件盒/i.test(label)) return 'memory';
     if (WORLDBOOK_LABEL_RE.test(label)) return 'worldbook';
     if (/群聊|群组聊天|group\s*(?:chat|scene|conversation)/i.test(label)) return 'group';
@@ -731,6 +736,7 @@ const CAPTURE_SOURCE_DESCRIPTIONS: Record<ApiRequestCaptureSectionKind, string> 
     system: '当前功能的预设、规则或系统提示词',
     memory: '记忆系统召回后注入本次请求的内容',
     worldbook: '世界书命中后注入本次请求的设定',
+    relationship: '人物关系网中按角色身份和知情权限读取的长期设定',
     group: '近期群聊、群聊场景或公共聊天背景注入的内容',
     history: '随请求发送给模型的既往用户与角色对话内容',
     context: '角色资料、关系状态或实时环境上下文',

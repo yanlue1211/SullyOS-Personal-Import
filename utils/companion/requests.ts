@@ -1,3 +1,4 @@
+import {loadRelationshipContext} from '../../features/interweave/request';
 import {PERSONAL_CHAT_SUPPLEMENT,ANTI_CONTRAST_PROMPT,ANTI_EMPTY_GRATITUDE_PROMPT,ANTI_CLICHE_INTERACTION_PROMPT} from '../chatPromptPreferences';
 import type { APIConfig, CharacterProfile, UserProfile } from '../../types';
 import { callVoiceTranslationPrompt } from '../callVoiceTranslation';
@@ -84,8 +85,8 @@ export function createCompanionRequests(context: CompanionRequestContext) {
       context.onArchived?.(line.role, line.phase);
       return id;
     },
-    quick: (history: CompanionLine[], signal: AbortSignal, language?: string, tones?: SpeechTone[]) => complete(ContextBuilder.buildCompanionQuickRequest({
-      char: context.char, user: context.user, style: context.style,
+    quick: async (history: CompanionLine[], signal: AbortSignal, language?: string, tones?: SpeechTone[]) => complete(ContextBuilder.buildCompanionQuickRequest({
+      char: context.char, user: context.user, style: context.style + '\n' + await loadRelationshipContext(context.char.id),
       scene: sceneAt(context.observation(), history.at(-1)?.cameraTimes), replyFormat: [formatFor(language, true), speechToneHint(tones)].filter(Boolean).join('\n'),
       history: history.slice(-COMPANION_QUICK_MESSAGE_LIMIT).map(line => ({ role: line.role, content: line.text })),
     }), 'quick', signal),

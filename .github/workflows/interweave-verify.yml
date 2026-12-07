@@ -1,0 +1,38 @@
+name: Interweave relationship verification
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/interweave.test.ts utils/interweaveRequest.test.ts utils/interweaveStats.test.ts utils/contextPipeline.test.ts utils/contextWorldbook.test.ts utils/chatRequestPayload.test.ts utils/apiCallLog.test.ts utils/worldbookDeletion.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/amsgStateSync.test.ts utils/amsgStateSync.gaps.test.ts utils/novelNarration.test.ts
+      - run: pnpm build
+      - name: Mobile Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/interweave-browser"
+          pnpm --dir "$RUNNER_TEMP/interweave-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/interweave-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm dev --host 127.0.0.1 --port 5183 > /tmp/interweave-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/interweave.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/interweave-browser/node_modules" node scripts/test-interweave.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: interweave-mobile
+          path: /tmp/interweave-*.png

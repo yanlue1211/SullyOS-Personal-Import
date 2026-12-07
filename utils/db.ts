@@ -1,3 +1,4 @@
+import {parseState as parseRelationshipState, deleteCharReferences as deleteRelationshipChar, readerCharIds as relationshipReaders} from '../features/interweave/model';
 import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
 import { restoreMessageMedia } from './backupMessageMedia';
 import { diaryCardBelongsToEntry } from './characterDiary';
@@ -716,7 +717,10 @@ export const DB = {
 
   deleteCharacter: async (id: string): Promise<void> => {
     const db = await openDB();
-    const transaction = db.transaction([STORE_CHARACTERS, ...WORKROOM_STORES], 'readwrite');
+    const transaction = db.transaction([STORE_CHARACTERS, STORE_ASSETS, ...WORKROOM_STORES], 'readwrite');
+    let relationshipCharIds:string[]=[];
+    const relationships=transaction.objectStore(STORE_ASSETS).get('interweave:v1');
+    relationships.onsuccess=()=>{if(!relationships.result)return;try{const state=parseRelationshipState(JSON.parse(relationships.result.data));relationshipCharIds=relationshipReaders(state);deleteRelationshipChar(state,id);state.revision++;transaction.objectStore(STORE_ASSETS).put({id:'interweave:v1',data:JSON.stringify(state)});}catch{transaction.abort();}};
     const done = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
@@ -729,6 +733,7 @@ export const DB = {
       request.onsuccess = () => { const cursor = request.result; if (cursor) { cursor.delete(); cursor.continue(); } };
     }
     await done;
+    if(relationshipCharIds.length&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent('interweave-updated',{detail:{charIds:relationshipCharIds}}));if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel('interweave-updated');channel.postMessage({charIds:relationshipCharIds});channel.close();}}
     await deleteCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,id);
     void import('./cloudGen/registry').then(m=>m.purgeCloudGenJobsForChar(id)).catch(error=>console.warn('后台生成清理未完成',error));
   },

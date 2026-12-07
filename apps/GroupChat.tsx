@@ -1,3 +1,4 @@
+import {loadGroupRelationshipContext} from '../features/interweave/request';
 import RealMediaView from '../features/experience/RealMediaView';
 import {readRealMedia} from '../features/experience/format';
 import {VideoCamera} from '@phosphor-icons/react';
@@ -564,6 +565,7 @@ const GroupChat: React.FC = () => {
         return ContextBuilder.buildGroupWorldbookRequest<{ role: string; content: any }>({
             scene: 'group.groupChat',
             members, user: userProfile, history: history.messages || [],
+            relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id)),
             render: (slots, messages) => [
                 { role: 'system', content: slots.before + prompt + slots.after },
                 ...messages,
@@ -1288,6 +1290,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         const humanStyle = usesGroupHumanStyle(activeGroup);
         const coreContext = (await ContextBuilder.buildCoreContext({ ...member, mountedWorldbooks: [], ...(!humanStyle && !member.systemPrompt ? { systemPrompt: '遵循自身身份、性格与已有设定。' } : {}) }, userProfile, true, undefined, {
             skipUserProfile: true,
+            skipRelationships: true,
             skipWorldview: sharedScene.worldviewIsShared,
             skipWorldbookIds: sharedScene.sharedWorldbookIds,
             headerOverride: `[Group Member Profile: ${member.name}]`,

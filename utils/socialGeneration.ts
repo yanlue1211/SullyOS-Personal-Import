@@ -18,6 +18,7 @@ export async function buildSparkGenerationContext(participants: CharacterProfile
         const recent = (recentMessages[char.id] || []).slice(-6);
         const core = (await ContextBuilder.buildCoreContext(char, user, false, undefined, {
             skipUserProfile: true,
+            skipRelationships: true,
             headerOverride: `[角色资料，仅属于 charId=${JSON.stringify(char.id)}]`,
         }, { worldbookScene: 'apps.spark', worldbookMessages: recent }));
         return `<<< 角色档案 charId=${JSON.stringify(char.id)} >>>

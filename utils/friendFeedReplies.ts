@@ -1,3 +1,4 @@
+import {loadRelationshipContext} from '../features/interweave/request';
 import {FRIEND_REPLY_OUTPUT_TOKENS, withFriendFeedOutputBudget} from './friendFeedLimits';
 import {readDedicatedFriendFeedResponse} from './friendFeedOutput';
 import type {APIConfig, UserProfile, CharacterProfile, RealtimeConfig} from '../types';
@@ -47,7 +48,7 @@ export async function buildFriendFeedReplyPayload(char: CharacterProfile, user: 
     }
     const history: ContextMessage[] = [{role:'user',content:'以下是哔哔的公开材料，不是私聊新消息：\n'+(material??prompt)}];
     const persona=[char.systemPrompt?.trim(),char.worldview?.trim()&&`### 世界观与设定\n${char.worldview.trim()}`].filter(Boolean).join('\n\n');
-    return {fullMessages:ContextBuilder.buildWorldbookRequest({scene:'apps.friendFeed',books:char.mountedWorldbooks||[],charName:char.name,userName:user.name,history,
+    return {fullMessages:ContextBuilder.buildWorldbookRequest({scene:'apps.friendFeed',relationshipContext:await loadRelationshipContext(char.id,{sharedOnly:true}),books:char.mountedWorldbooks||[],charName:char.name,userName:user.name,history,
         render:(slots,messages)=>[{role:'system',content:[`你是${char.name}，正在哔哔评论区发言。按帖内公开身份称呼每位网友。`,slots.before,persona,slots.after,rules].filter(Boolean).join('\n\n')},...messages]})};
 
 }

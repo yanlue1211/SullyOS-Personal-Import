@@ -1,3 +1,4 @@
+import {loadRelationshipContext} from '../features/interweave/request';
 import { CHAT_BUBBLE_FORMAT_RULES } from './chatBubbleFormatRules';
 import { groupTopicSummaryText } from './groupChat/topicBoxes';
 import { buildEmojiNameReminder } from './emojiNameResolver';
@@ -385,7 +386,7 @@ export const ChatPrompts = {
             timeOptions: { worldbookMessages: currentMsgs, userHolidays: config.userHolidays, skipUserHoliday: forFirePack || timelyByWorker },
             layout: { deferVolatile: true },
         }) : { coreContext: '', sharedWorldbookPrefix:'', globalWorldbookRemainder:'', history: promptOptions?.history || [] };
-        let baseSystemPrompt = humanStyle ? context.coreContext : (context.sharedWorldbookPrefix || '') + MINIMAL_THINKING_PROMPT + buildNaturalChatMemoryContext(char) + (context.globalWorldbookRemainder || '');
+        let baseSystemPrompt = humanStyle ? context.coreContext : (context.sharedWorldbookPrefix || '') + MINIMAL_THINKING_PROMPT + buildNaturalChatMemoryContext(char) + await loadRelationshipContext(char.id,{sharedOnly:/^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(promptOptions?.scene || '')}) + (context.globalWorldbookRemainder || '');
         timings.buildCoreContext = Math.round(performance.now() - coreT0);
 
         // ── 易变状态段（volatileState）──

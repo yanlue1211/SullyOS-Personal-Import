@@ -1,3 +1,4 @@
+import {loadGroupRelationshipContext} from '../../features/interweave/request';
 import './novel.css';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import { ContextBuilder } from '../../utils/context';
@@ -458,6 +459,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             await DB.refreshWorldbookDeletions();
             const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
                 members, user: userProfile, history,
+                relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id), {networkIds:activeBook.relationshipNetworkIds || []}),
                 scanMessages: [
                     { role: 'user', content: storyContext },
                     ...recent,
