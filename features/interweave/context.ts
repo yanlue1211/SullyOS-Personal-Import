@@ -2,13 +2,13 @@ import {fields, RELATION_FIELDS, fieldCategory, type Access, type State, type Te
 const sorted = <T extends {id:string}>(a:T[]) => [...a].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 const nonempty = (v?:string) => !!v?.trim();
 /** Intersection for a multi-actor request: nobody receives facts unknown to another participant. */
-export function buildRelationshipBlocks(state:State,charId:string,options:{networkIds?:string[];audience?:string[];sharedOnly?:boolean}={}):Array<{kind:'shared'|'personal'|'entity';text:string}> {
+export function buildRelationshipBlocks(state:State,charId:string,options:{networkIds?:string[];audience?:string[];sharedOnly?:boolean;omitOwnSummary?:boolean}={}):Array<{kind:'shared'|'personal'|'entity';text:string}> {
  const audience=options.audience?.length?[...new Set([charId,...options.audience])]:[charId];
  const people=new Map(state.people.map(p=>[p.id,p]));let shared:string[]=[],personal:string[]=[],entity:string[]=[];
  for(const n of sorted(state.networks)){
   if(!n.enabled||(options.networkIds&&!options.networkIds.includes(n.id)))continue;
   const members=[...n.personIds.flatMap(id=>people.get(id)?.charIds||[]),...(n.access.scope==='selected'?n.access.charIds||[]:[])];const own=n.personIds.find(id=>people.get(id)?.charIds.includes(charId));if(!own&&!(n.access.scope==='selected'&&n.access.charIds?.includes(charId)))continue;
-  const allowed=(a:Access,participants:string[])=>!(options.sharedOnly&&a.scope!=='network')&&audience.every(cid=>a.scope==='network'?members.includes(cid):a.scope==='participants'?participants.includes(cid):a.scope==='selected'?(a.charIds||[]).includes(cid):false);
+  const allowed=(a:Access,participants:string[])=>!(options.sharedOnly&&!options.audience&&a.scope!=='network')&&audience.every(cid=>a.scope==='network'?members.includes(cid):a.scope==='participants'?participants.includes(cid):a.scope==='selected'?(a.charIds||[]).includes(cid):false);
   if(!allowed(n.access,members))continue;
   const name=(id:string)=>people.get(id)?.name||'';
   const lines=(values:TextFields,access:Partial<Record<keyof TextFields,Access>>,base:Access,participants:string[],predicate:(f:keyof TextFields)=>boolean)=>fields.filter(f=>predicate(f)&&nonempty(values[f])&&allowed(access[f]||base,participants)).map(f=>`${RELATION_FIELDS[f]}：${values[f]}`);
@@ -26,7 +26,7 @@ export function buildRelationshipBlocks(state:State,charId:string,options:{netwo
     for(const f of fields)if(Object.hasOwn(e.fields,f)){const target=flip(f);values[target]=e.fields[f];permissions[target]=e.fieldAccess[f]||e.access;}
    }
    const common=lines(values,permissions,p.access,participants,f=>fieldCategory(f)>0);
-   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct?f!=='summary':(['relation','tags','habits','summary'].includes(f)||!!p.fieldAccess[f])));
+   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct?(f!=='summary'||(!options.omitOwnSummary&&!fields.some(k=>k!=='summary'&&fieldCategory(k)===0&&values[k]?.trim()===values.summary?.trim()))):(['relation','tags','habits','summary'].includes(f)||!!p.fieldAccess[f])));
    const label=`【${n.name} · ${name(p.a)} ↔ ${name(p.b)}】（A=${name(p.a)}，B=${name(p.b)}）`;
    if(common.length)shared.push(`${label}\n外界 CP 文化与粉圈资料；不代表当事人真实态度。\n${common.join('\n')}`);
    if(details.length)(direct?personal:shared).push(`${label}\n${details.join('\n')}`);
