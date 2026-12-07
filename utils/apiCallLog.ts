@@ -456,13 +456,15 @@ function findBlockHeaders(lines: string[]): Map<number, string> {
     const headers = new Map<number, string>();
     let inFence = false;
     let worldbookEndLine = -1;
+    let relationshipEndLine = -1;
     for (let i = 0; i < lines.length; i++) {
+        if(i<=relationshipEndLine)continue;
         if (fenceAt.has(i)) inFence = !inFence;
         if (inFence || i <= worldbookEndLine) continue;
         const header = matchBlockHeader(lines[i]);
         if (!header) continue;
         headers.set(i, header);
-        if (/人物关系网/.test(header)) { const end=lines.indexOf('[人物关系网分区结束]',i+1);if(end>=0)worldbookEndLine=end; }
+        if (/人物关系网/.test(header)) { const end=lines.indexOf('[人物关系网分区结束]',i+1);if(end>=0)relationshipEndLine=end; }
         if (WORLDBOOK_LABEL_RE.test(header)) {
             for (let j = i + 1; j < lines.length; j++) {
                 if (isWorldbookSectionEnd(lines, j)) { worldbookEndLine = j; break; }

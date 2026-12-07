@@ -4,6 +4,7 @@ export const RELATION_FIELDS = {
   relation: '基础关系', tags: '关系标签', aToB: 'A 对 B 的态度', bToA: 'B 对 A 的态度',
   habits: '日常相处方式', aCallsB: 'A 对 B 的称呼', bCallsA: 'B 对 A 的称呼',
   publicInteraction: '公开互动', privateInteraction: '私下互动', experiences: '共同经历',
+  meeting: '认识经过', sameIdentity: '如何理解相同身份', othersKnowledge: '其他成员知情情况',
   anecdotes: '相关趣事', summary: '其他成员可知的关系概要', notes: '补充设定',
   cpNames: 'CP 名称与别名', cpFans: 'CP 粉名称', cpColor: 'CP 应援色', cpBackground: 'CP 背景',
   cpHighlights: '常见嗑点', cpScenes: '经典梗与名场面', cpCommunity: 'CP 粉群体特点', cpOpinion: '相关舆论', cpNotes: 'CP 补充',

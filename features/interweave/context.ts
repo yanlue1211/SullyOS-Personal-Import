@@ -7,7 +7,7 @@ export function buildRelationshipContext(state:State,charId:string,options:{netw
  const people=new Map(state.people.map(p=>[p.id,p]));let shared:string[]=[],personal:string[]=[],entity:string[]=[];
  for(const n of sorted(state.networks)){
   if(!n.enabled||(options.networkIds&&!options.networkIds.includes(n.id)))continue;
-  const members=n.personIds.flatMap(id=>people.get(id)?.charIds||[]);const own=n.personIds.find(id=>people.get(id)?.charIds.includes(charId));if(!own)continue;
+  const members=[...n.personIds.flatMap(id=>people.get(id)?.charIds||[]),...(n.access.scope==='selected'?n.access.charIds||[]:[])];const own=n.personIds.find(id=>people.get(id)?.charIds.includes(charId));if(!own&&!(n.access.scope==='selected'&&n.access.charIds?.includes(charId)))continue;
   const allowed=(a:Access,participants:string[])=>!(options.sharedOnly&&a.scope!=='network')&&audience.every(cid=>a.scope==='network'?members.includes(cid):a.scope==='participants'?participants.includes(cid):a.scope==='selected'?(a.charIds||[]).includes(cid):false);
   if(!allowed(n.access,members))continue;
   const name=(id:string)=>people.get(id)?.name||'';

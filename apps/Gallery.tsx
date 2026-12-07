@@ -1,3 +1,4 @@
+import {loadRelationshipContext} from '../features/interweave/request';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useOS } from '../context/OSContext';
@@ -195,7 +196,7 @@ const Gallery: React.FC = () => {
                 ? `\nThis photo is from ${selectedImage.savedDate}.`
                 : '';
 
-            const systemContent = `You are ${char.name}. ${char.systemPrompt || 'You are a helpful assistant.'}
+            const systemContent = await loadRelationshipContext(char.id) + `You are ${char.name}. ${char.systemPrompt || 'You are a helpful assistant.'}
 Task: The user sent you a photo. Comment on it briefly (1-3 sentences) based on your personality.${dateStr}${chatContextStr}
 Style: Casual, conversational, strictly NO AI-assistant tone. React as if you received this on a chat app.
 CRITICAL: Stay in character. If there's conversation context, your comment should naturally fit that context. Don't say anything that would be bizarre given what you two were just talking about.`;

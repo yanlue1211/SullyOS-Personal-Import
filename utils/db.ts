@@ -733,7 +733,7 @@ export const DB = {
       request.onsuccess = () => { const cursor = request.result; if (cursor) { cursor.delete(); cursor.continue(); } };
     }
     await done;
-    if(relationshipCharIds.length&&typeof window!=='undefined')window.dispatchEvent(new CustomEvent('interweave-updated',{detail:{charIds:relationshipCharIds}}));
+    if(relationshipCharIds.length&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent('interweave-updated',{detail:{charIds:relationshipCharIds}}));if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel('interweave-updated');channel.postMessage({charIds:relationshipCharIds});channel.close();}}
     await deleteCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,id);
     void import('./cloudGen/registry').then(m=>m.purgeCloudGenJobsForChar(id)).catch(error=>console.warn('后台生成清理未完成',error));
   },
