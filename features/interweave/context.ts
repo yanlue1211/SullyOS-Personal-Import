@@ -1,5 +1,6 @@
 import {fields, RELATION_FIELDS, fieldCategory, type Access, type State, type TextFields, type Network, type Endpoint} from './model';
 const sorted = <T extends {id:string}>(a:T[]) => [...a].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+export const defaultSharedField = (f:keyof TextFields) => fieldCategory(f)>0 || ['relation','tags','habits','summary','publicInteraction'].includes(f);
 const nonempty = (v?:string) => !!v?.trim();
 /** Intersection for a multi-actor request: nobody receives facts unknown to another participant. */
 export function buildRelationshipBlocks(state:State,charId:string,options:{networkIds?:string[];audience?:string[];sharedOnly?:boolean;omitOwnSummary?:boolean}={}):Array<{kind:'shared'|'personal'|'entity';text:string}> {
@@ -21,12 +22,12 @@ export function buildRelationshipBlocks(state:State,charId:string,options:{netwo
    const values={...p.fields},permissions={...p.fieldAccess};
    // A shared override cannot reveal the existence of a parallel instance.
    for(const e of sorted(n.entities).filter(e=>e.override&&((e.a.personId===p.a&&e.b.personId===p.b)||(e.a.personId===p.b&&e.b.personId===p.a)))){
-    const eps=[e.a,e.b];if(!eps.some(ep=>ep.charId===charId)||!allowed(e.access,eps.flatMap(ep=>ep.charId?[ep.charId]:people.get(ep.personId)?.charIds||[])))continue;
+    const eps=[e.a,e.b];if(!audience.every(cid=>eps.some(ep=>ep.charId?ep.charId===cid:people.get(ep.personId)?.charIds.includes(cid)))||!eps.some(ep=>ep.charId===charId)||!allowed(e.access,eps.flatMap(ep=>ep.charId?[ep.charId]:people.get(ep.personId)?.charIds||[])))continue;
     const reverse=e.a.personId!==p.a;const flip=(f:keyof TextFields)=>reverse?({aToB:'bToA',bToA:'aToB',aCallsB:'bCallsA',bCallsA:'aCallsB'} as Record<string,keyof TextFields>)[f]||f:f;
     for(const f of fields)if(Object.hasOwn(e.fields,f)){const target=flip(f);values[target]=e.fields[f];permissions[target]=e.fieldAccess[f]||e.access;}
    }
    const common=lines(values,permissions,p.access,participants,f=>fieldCategory(f)>0);
-   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct?(f!=='summary'||(!options.omitOwnSummary&&!fields.some(k=>k!=='summary'&&fieldCategory(k)===0&&values[k]?.trim()===values.summary?.trim()))):(['relation','tags','habits','summary'].includes(f)||!!p.fieldAccess[f])));
+   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct?(f!=='summary'||(!options.omitOwnSummary&&!fields.some(k=>k!=='summary'&&fieldCategory(k)===0&&values[k]?.trim()===values.summary?.trim()))):(defaultSharedField(f)||!!p.fieldAccess[f])));
    const label=`【${n.name} · ${name(p.a)} ↔ ${name(p.b)}】（A=${name(p.a)}，B=${name(p.b)}）`;
    if(common.length)shared.push(`${label}\n外界 CP 文化与粉圈资料；不代表当事人真实态度。\n${common.join('\n')}`);
    if(details.length)(direct?personal:shared).push(`${label}\n${details.join('\n')}`);
