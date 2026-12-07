@@ -12,6 +12,7 @@ export enum AppID {
   SongArchive = 'song_archive',
   Workroom = 'workroom',
   Starwish = 'starwish',
+  Interweave = 'interweave',
   Yueqi = 'yueqi',
   TapNest = 'tapnest',
   Browser = 'browser',

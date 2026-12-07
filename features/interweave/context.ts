@@ -1,0 +1,43 @@
+import {fields, RELATION_FIELDS, fieldCategory, type Access, type State, type TextFields, type Network, type Endpoint} from './model';
+const sorted = <T extends {id:string}>(a:T[]) => [...a].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+const nonempty = (v?:string) => !!v?.trim();
+/** Intersection for a multi-actor request: nobody receives facts unknown to another participant. */
+export function buildRelationshipContext(state:State,charId:string,options:{networkIds?:string[];audience?:string[]}={}):string {
+ const audience=options.audience?.length?[...new Set([charId,...options.audience])]:[charId];
+ const people=new Map(state.people.map(p=>[p.id,p]));let shared:string[]=[],personal:string[]=[],entity:string[]=[];
+ for(const n of sorted(state.networks)){
+  if(!n.enabled||(options.networkIds&&!options.networkIds.includes(n.id)))continue;
+  const members=n.personIds.flatMap(id=>people.get(id)?.charIds||[]);const own=n.personIds.find(id=>people.get(id)?.charIds.includes(charId));if(!own)continue;
+  const allowed=(a:Access,participants:string[])=>audience.every(cid=>a.scope==='network'?members.includes(cid):a.scope==='participants'?participants.includes(cid):a.scope==='selected'?(a.charIds||[]).includes(cid):false);
+  if(!allowed(n.access,members))continue;
+  const name=(id:string)=>people.get(id)?.name||'';
+  const lines=(values:TextFields,access:Partial<Record<keyof TextFields,Access>>,base:Access,participants:string[],predicate:(f:keyof TextFields)=>boolean)=>fields.filter(f=>predicate(f)&&nonempty(values[f])&&allowed(access[f]||base,participants)).map(f=>`${RELATION_FIELDS[f]}：${values[f]}`);
+  const bg=[['简介',n.description],['共同背景',n.background],['整体相处氛围',n.atmosphere],['共同熟知的资料',n.knowledge]].filter(([,v])=>nonempty(v)).map(([k,v])=>`${k}：${v}`);
+  if(bg.length)shared.push(`【${n.name}】\n${bg.join('\n')}`);
+  for(const id of [...n.personIds].sort()){const p=people.get(id)!;const info=[['别名',p.aliases],['身份',p.bio],['粉丝名称',p.fans],['应援色',p.color],['补充资料',p.notes]].filter(([,v])=>nonempty(v));if(info.length)shared.push(`${p.name}\n${info.map(([k,v])=>`${k}：${v}`).join('\n')}`);}
+  for(const p of sorted(n.pairs)){
+   const direct=p.a===own||p.b===own;const participants=[...(people.get(p.a)?.charIds||[]),...(people.get(p.b)?.charIds||[])];
+   if(!allowed(p.access,participants))continue;
+   const values={...p.fields},permissions={...p.fieldAccess};
+   // A shared override cannot reveal the existence of a parallel instance.
+   for(const e of sorted(n.entities).filter(e=>e.override&&((e.a.personId===p.a&&e.b.personId===p.b)||(e.a.personId===p.b&&e.b.personId===p.a)))){
+    const eps=[e.a,e.b];if(!eps.some(ep=>ep.charId===charId)||!allowed(e.access,eps.flatMap(ep=>ep.charId?[ep.charId]:people.get(ep.personId)?.charIds||[])))continue;
+    const reverse=e.a.personId!==p.a;const flip=(f:keyof TextFields)=>reverse?({aToB:'bToA',bToA:'aToB',aCallsB:'bCallsA',bCallsA:'aCallsB'} as Record<string,keyof TextFields>)[f]||f:f;
+    for(const f of fields)if(Object.hasOwn(e.fields,f)){const target=flip(f);values[target]=e.fields[f];permissions[target]=e.fieldAccess[f]||e.access;}
+   }
+   const common=lines(values,permissions,p.access,participants,f=>fieldCategory(f)>0);
+   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct?f!=='summary':(['relation','tags','habits','summary'].includes(f)||!!p.fieldAccess[f])));
+   const label=`【${n.name} · ${name(p.a)} ↔ ${name(p.b)}】（A=${name(p.a)}，B=${name(p.b)}）`;
+   if(common.length)shared.push(`${label}\n外界 CP 文化与粉圈资料；不代表当事人真实态度。\n${common.join('\n')}`);
+   if(details.length)(direct?personal:shared).push(`${label}\n${details.join('\n')}`);
+  }
+  for(const e of sorted(n.entities).filter(e=>!e.override)){
+   const participants=[e.a,e.b].flatMap(ep=>ep.charId?[ep.charId]:people.get(ep.personId)?.charIds||[]);if(!allowed(e.access,participants))continue;
+   const labelEndpoint=(ep:Endpoint)=>name(ep.personId)+(e.a.personId===e.b.personId?(ep.charId===charId?'（你）':'（已认识的另一位）'):'');
+   const body=lines(e.fields,e.fieldAccess,e.access,participants,()=>true);if(body.length)entity.push(`【${n.name} · ${labelEndpoint(e.a)} ↔ ${labelEndpoint(e.b)}】\n${body.join('\n')}`);
+  }
+ }
+ if(!shared.length&&!personal.length&&!entity.length)return '';
+ const intro='以下是用户维护的长期基础设定。结合本轮实际经历理解，不替代性格或近期记忆；CP 与粉圈资料是外界文化。';
+ return [['人物关系网 · 团体共享资料',shared.length?[intro,...shared]:[]],['人物关系网 · 个人关系资料',personal],['人物关系网 · 实体专属关系',entity]].filter(([,v])=>(v as string[]).length).map(([title,v])=>`### ${title}\n${(v as string[]).join('\n\n')}\n\n`).join('');
+}
