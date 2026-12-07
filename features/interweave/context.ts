@@ -2,7 +2,7 @@ import {fields, RELATION_FIELDS, fieldCategory, type Access, type State, type Te
 const sorted = <T extends {id:string}>(a:T[]) => [...a].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
 const nonempty = (v?:string) => !!v?.trim();
 /** Intersection for a multi-actor request: nobody receives facts unknown to another participant. */
-export function buildRelationshipContext(state:State,charId:string,options:{networkIds?:string[];audience?:string[];sharedOnly?:boolean}={}):string {
+export function buildRelationshipBlocks(state:State,charId:string,options:{networkIds?:string[];audience?:string[];sharedOnly?:boolean}={}):Array<{kind:'shared'|'personal'|'entity';text:string}> {
  const audience=options.audience?.length?[...new Set([charId,...options.audience])]:[charId];
  const people=new Map(state.people.map(p=>[p.id,p]));let shared:string[]=[],personal:string[]=[],entity:string[]=[];
  for(const n of sorted(state.networks)){
@@ -26,7 +26,7 @@ export function buildRelationshipContext(state:State,charId:string,options:{netw
     for(const f of fields)if(Object.hasOwn(e.fields,f)){const target=flip(f);values[target]=e.fields[f];permissions[target]=e.fieldAccess[f]||e.access;}
    }
    const common=lines(values,permissions,p.access,participants,f=>fieldCategory(f)>0);
-   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct&&audience.every(id=>participants.includes(id))?f!=='summary':(['relation','tags','habits','summary'].includes(f)||!!p.fieldAccess[f])));
+   const details=lines(values,permissions,p.access,participants,f=>fieldCategory(f)===0&&(direct?f!=='summary':(['relation','tags','habits','summary'].includes(f)||!!p.fieldAccess[f])));
    const label=`【${n.name} · ${name(p.a)} ↔ ${name(p.b)}】（A=${name(p.a)}，B=${name(p.b)}）`;
    if(common.length)shared.push(`${label}\n外界 CP 文化与粉圈资料；不代表当事人真实态度。\n${common.join('\n')}`);
    if(details.length)(direct?personal:shared).push(`${label}\n${details.join('\n')}`);
@@ -37,7 +37,10 @@ export function buildRelationshipContext(state:State,charId:string,options:{netw
    const body=lines(e.fields,e.fieldAccess,e.access,participants,()=>true);if(body.length)entity.push(`【${n.name} · ${labelEndpoint(e.a)} ↔ ${labelEndpoint(e.b)}】\n${body.join('\n')}`);
   }
  }
- if(!shared.length&&!personal.length&&!entity.length)return '';
+ if(!shared.length&&!personal.length&&!entity.length)return [];
  const intro='以下是用户维护的长期基础设定。结合本轮实际经历理解，不替代性格或近期记忆；CP 与粉圈资料是外界文化。';
- return [['人物关系网 · 团体共享资料',shared.length?[intro,...shared]:[]],['人物关系网 · 个人关系资料',personal],['人物关系网 · 实体专属关系',entity]].filter(([,v])=>(v as string[]).length).map(([title,v])=>`### ${title}\n${(v as string[]).join('\n\n')}\n[人物关系网分区结束]\n\n`).join('');
+ const result:Array<{kind:'shared'|'personal'|'entity';text:string}>=[];
+ const add=(kind:'shared'|'personal'|'entity',title:string,values:string[])=>{if(values.length)result.push({kind,text:`### ${title}\n${(result.length?values:[intro,...values]).join('\n\n')}\n[人物关系网分区结束]\n\n`});};
+ add('shared','人物关系网 · 团体共享资料',shared);add('personal','人物关系网 · 个人关系资料',personal);add('entity','人物关系网 · 实体专属关系',entity);return result;
 }
+export function buildRelationshipContext(state:State,charId:string,options:Parameters<typeof buildRelationshipBlocks>[2]={}):string{return buildRelationshipBlocks(state,charId,options).map(block=>block.text).join('');}

@@ -614,6 +614,8 @@ const renderCoreContext = async (
         memoryPalaceContext?: string,
         groupOptions?: {
             skipUserProfile?: boolean;
+            /** Custom multi-actor layouts attach one deduplicated relationship block. */
+            skipRelationships?: boolean;
             skipWorldview?: boolean;
             skipWorldbookIds?: Set<string>;
             headerOverride?: string;
@@ -848,7 +850,7 @@ async function resolveCharacterContext(input: CharacterContextInput) {
     );
     // Global mounting selects books; placement still follows each book's authored slot.
     const sections = splitWorldbookSections(entries);
-    const relationshipContext = await loadRelationshipContext(char.id, {networkIds: input.relationshipNetworkIds ?? (input.scene === 'apps.novel' || input.scene?.startsWith('memory.') ? [] : undefined), audience: input.relationshipAudience, sharedOnly: !!groupOptions || /^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(input.scene || '')});
+    const relationshipContext = await loadRelationshipContext(char.id, {networkIds: groupOptions?.skipRelationships ? [] : input.relationshipNetworkIds ?? (input.scene === 'apps.novel' || input.scene?.startsWith('memory.') ? [] : undefined), audience: input.relationshipAudience, sharedOnly: !!groupOptions || /^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(input.scene || '')});
     let rawCoreContext = await renderCoreContext(
         history === undefined ? sections : { ...sections, atDepth: [] },
         char, user, input.includeDetailedMemories, input.memoryPalaceContext,

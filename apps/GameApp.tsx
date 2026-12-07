@@ -365,6 +365,7 @@ const GameApp: React.FC = () => {
             await injectMemoryPalace(p);
             const core = (await ContextBuilder.buildCoreContext({ ...p, mountedWorldbooks: [] }, userProfile, false, undefined, {
                 skipUserProfile: true,
+                skipRelationships: true,
                 skipWorldview: sharedScene.worldviewIsShared,
                 skipWorldbookIds: sharedScene.sharedWorldbookIds,
             }, { worldbookScene: 'apps.trpg' }));

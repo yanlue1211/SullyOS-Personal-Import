@@ -1290,6 +1290,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         const humanStyle = usesGroupHumanStyle(activeGroup);
         const coreContext = (await ContextBuilder.buildCoreContext({ ...member, mountedWorldbooks: [], ...(!humanStyle && !member.systemPrompt ? { systemPrompt: '遵循自身身份、性格与已有设定。' } : {}) }, userProfile, true, undefined, {
             skipUserProfile: true,
+            skipRelationships: true,
             skipWorldview: sharedScene.worldviewIsShared,
             skipWorldbookIds: sharedScene.sharedWorldbookIds,
             headerOverride: `[Group Member Profile: ${member.name}]`,
