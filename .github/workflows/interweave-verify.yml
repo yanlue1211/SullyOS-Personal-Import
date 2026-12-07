@@ -21,7 +21,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/interweave.test.ts utils/interweaveRequest.test.ts utils/interweaveStats.test.ts utils/contextPipeline.test.ts utils/contextWorldbook.test.ts utils/chatRequestPayload.test.ts utils/apiCallLog.test.ts utils/worldbookDeletion.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/amsgStateSync.test.ts utils/amsgStateSync.gaps.test.ts utils/novelNarration.test.ts
+      - run: pnpm vitest run utils/interweaveDraft.test.tsx utils/interweavePresentation.test.ts utils/interweave.test.ts utils/interweaveRequest.test.ts utils/interweaveStats.test.ts utils/contextPipeline.test.ts utils/contextWorldbook.test.ts utils/chatRequestPayload.test.ts utils/apiCallLog.test.ts utils/worldbookDeletion.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/amsgStateSync.test.ts utils/amsgStateSync.gaps.test.ts utils/novelNarration.test.ts
       - run: pnpm build
       - name: Mobile Chromium
         run: |
