@@ -1,4 +1,4 @@
-import {parseState as parseRelationshipState, unbind as unbindRelationshipChar} from '../features/interweave/model';
+import {parseState as parseRelationshipState, deleteCharReferences as deleteRelationshipChar, readerCharIds as relationshipReaders} from '../features/interweave/model';
 import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
 import { restoreMessageMedia } from './backupMessageMedia';
 import { diaryCardBelongsToEntry } from './characterDiary';
@@ -720,7 +720,7 @@ export const DB = {
     const transaction = db.transaction([STORE_CHARACTERS, STORE_ASSETS, ...WORKROOM_STORES], 'readwrite');
     let relationshipCharIds:string[]=[];
     const relationships=transaction.objectStore(STORE_ASSETS).get('interweave:v1');
-    relationships.onsuccess=()=>{if(!relationships.result)return;try{const state=parseRelationshipState(JSON.parse(relationships.result.data));relationshipCharIds=[...new Set(state.people.flatMap(p=>p.charIds))];for(const person of state.people)if(person.charIds.includes(id))unbindRelationshipChar(state,person.id,id);state.revision++;transaction.objectStore(STORE_ASSETS).put({id:'interweave:v1',data:JSON.stringify(state)});}catch{transaction.abort();}};
+    relationships.onsuccess=()=>{if(!relationships.result)return;try{const state=parseRelationshipState(JSON.parse(relationships.result.data));relationshipCharIds=relationshipReaders(state);deleteRelationshipChar(state,id);state.revision++;transaction.objectStore(STORE_ASSETS).put({id:'interweave:v1',data:JSON.stringify(state)});}catch{transaction.abort();}};
     const done = new Promise<void>((resolve, reject) => {
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);

@@ -67,4 +67,13 @@ export function removePerson(state:State,networkId:string,personId:string):void 
  const n=state.networks.find(n=>n.id===networkId)!;n.personIds=n.personIds.filter(id=>id!==personId);n.pairs=n.pairs.filter(p=>p.a!==personId&&p.b!==personId);n.entities=n.entities.filter(e=>e.a.personId!==personId&&e.b.personId!==personId);delete n.layout[personId];
  if(!state.networks.some(n=>n.personIds.includes(personId)))state.people=state.people.filter(p=>p.id!==personId);
 }
-export function unbind(state:State,personId:string,charId:string):void {const p=state.people.find(p=>p.id===personId);if(p)p.charIds=p.charIds.filter(id=>id!==charId);for(const n of state.networks){n.entities=n.entities.filter(e=>e.a.charId!==charId&&e.b.charId!==charId);}}
+export function unbind(state:State,personId:string,charId:string):void {const p=state.people.find(p=>p.id===personId);if(p)p.charIds=p.charIds.filter(id=>id!==charId);for(const n of state.networks){n.entities=n.entities.filter(e=>!(e.a.personId===personId&&e.a.charId===charId)&&!(e.b.personId===personId&&e.b.charId===charId));}}
+
+/** Deleting an actual Char revokes its access references without deleting any shared identity. */
+export function deleteCharReferences(state:State,charId:string):void {
+ for(const p of state.people)p.charIds=p.charIds.filter(id=>id!==charId);
+ const revoke=(access:Access)=>{if(access.charIds)access.charIds=access.charIds.filter(id=>id!==charId);};
+ for(const n of state.networks){revoke(n.access);n.entities=n.entities.filter(e=>e.a.charId!==charId&&e.b.charId!==charId);for(const r of [...n.pairs,...n.entities]){revoke(r.access);for(const access of Object.values(r.fieldAccess))if(access)revoke(access);}}
+}
+/** All possible actual readers, including explicitly invited observers without a node binding. */
+export function readerCharIds(state:State):string[]{const result=new Set(state.people.flatMap(p=>p.charIds));const add=(a:Access)=>{for(const id of a.charIds||[])result.add(id);};for(const n of state.networks){add(n.access);for(const r of [...n.pairs,...n.entities]){add(r.access);for(const a of Object.values(r.fieldAccess))if(a)add(a);}}return [...result];}
