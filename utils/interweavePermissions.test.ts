@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {emptyState,newNetwork,newPerson,newPair} from '../features/interweave/model';
+import {emptyState,newNetwork,newPerson,newPair,editableFields,fieldCategory} from '../features/interweave/model';
 import {buildRelationshipContext} from '../features/interweave/context';
 import {fieldReaders,permissionLabel} from '../features/interweave/permissions';
 function fixture(){const s=emptyState(),n=newNetwork('网');s.networks=[n];for(let i=0;i<3;i++){const p=newPerson('人'+i);p.id='p'+i;p.charIds=['c'+i];s.people.push(p);n.personIds.push(p.id);}s.people[0].charIds.push('parallel');const p=newPair('p0','p1');p.id='pair';p.fields={publicInteraction:'公开活动',othersKnowledge:'知情内容',aToB:'甲态度',bToA:'乙态度',privateInteraction:'私下'};n.pairs=[p];return s;}
@@ -8,4 +8,9 @@ describe('effective knowledge scope',()=>{
  it('keeps explicit field permissions, parent restrictions and multi-actor intersection',()=>{const s=fixture(),n=s.networks[0],p=n.pairs[0];p.fieldAccess.publicInteraction={scope:'user'};p.fieldAccess.othersKnowledge={scope:'selected',charIds:['c0','c2']};expect(fieldReaders(s,n.id,p.id,'publicInteraction')).toEqual([]);expect(fieldReaders(s,n.id,p.id,'othersKnowledge')).toEqual(['c0','c2']);expect(buildRelationshipContext(s,'c0',{audience:['c2']})).toContain('知情内容');expect(buildRelationshipContext(s,'c0',{audience:['c1']})).not.toContain('知情内容');p.access={scope:'participants'};expect(buildRelationshipContext(s,'c2')).not.toContain('知情内容');expect(permissionLabel(['c0','c1'],['c0','c1','c2'],['c0','c1'])).toBe('双方可知');});
  it('does not let a multi-actor audience receive a different instances override',()=>{const s=fixture(),n=s.networks[0];n.entities.push({id:'e',a:{personId:'p0',charId:'c0'},b:{personId:'p1',charId:'c1'},override:true,fields:{aToB:'实体秘密'},access:{scope:'network'},fieldAccess:{aToB:{scope:'network'}}});expect(buildRelationshipContext(s,'c0')).toContain('实体秘密');expect(buildRelationshipContext(s,'parallel')).not.toContain('实体秘密');expect(buildRelationshipContext(s,'c0',{audience:['parallel']})).not.toContain('实体秘密');expect(buildRelationshipContext(s,'c0',{audience:['c1']})).toContain('实体秘密');});
  it('labels are read-only and do not change the original permissions or fields',()=>{const s=fixture(),before=JSON.stringify(s);for(const f of ['publicInteraction','aToB','othersKnowledge'] as const)fieldReaders(s,s.networks[0].id,'pair',f);expect(JSON.stringify(s)).toBe(before);});
+});
+
+
+describe('two current fan fields',()=>{
+ it('only two regular edit fields; both default to every member, including group audience',()=>{const s=fixture(),n=s.networks[0],p=n.pairs[0];expect(editableFields.filter(f=>fieldCategory(f)===2)).toEqual(['fanRelation','fanInteraction']);p.fields.fanRelation='关系差';p.fields.fanInteraction='具体争议';for(const f of ['fanRelation','fanInteraction'] as const)expect(fieldReaders(s,n.id,p.id,f)).toEqual(['c0','parallel','c1','c2']);const t=buildRelationshipContext(s,'c2',{audience:['c0','c1']});expect(t).toContain('粉圈关系：关系差');expect(t).toContain('粉圈具体描述：具体争议');expect(buildRelationshipContext(s,'stranger')).toBe('');p.access={scope:'participants'};expect(buildRelationshipContext(s,'c2')).not.toContain('具体争议');});
 });
