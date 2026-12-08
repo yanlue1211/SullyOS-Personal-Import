@@ -182,4 +182,27 @@ describe('same-ID memory overwrite', () => {
         expect((await RoomPlateDB.get(charId, 'bedroom'))!.entries[0].text).toBe('旧门牌');
     });
 
+    it('does not replace a vector row whose owner disagrees with the selected memory', async () => {
+        const { charId, nodeId, node, patch } = await fixture('vector-owner');
+        await MemoryVectorDB.save({ memoryId: nodeId, charId: 'different-role', vector: new Float32Array([1, 0]), dimensions: 2, model: 'test' });
+        await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow('记忆向量');
+        expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
+        expect((await MemoryVectorDB.getByMemoryId(nodeId))!.charId).toBe('different-role');
+    });
+    it('recovery excludes already-calibrated records that this import did not change', async () => {
+        const { charId, patch, profile } = await fixture('partial-recovery');
+        patch.nodeEdits = [];
+        patch.anticipationEdits = [];
+        patch.roomPlateEdits = [];
+        patch.legacyEdits = [];
+        const saved = { ...profile, refinedMemories: { '2026-11': '已校准的总结' } };
+        await DB.saveCharacter(saved);
+        patch.monthlyEdits = [{ id: '2026-11', before: '旧总结', after: '已校准的总结' }];
+        let recovery: any;
+        await applyMemoryOverwrite(patch, charId, config, undefined, async file => { recovery = file; return true; });
+        expect(recovery.monthlyEdits).toEqual([]);
+        await applyMemoryOverwrite(recovery, charId, config);
+        expect((await DB.getCharacter(charId))!.refinedMemories!['2026-11']).toBe('已校准的总结');
+    });
+
 });

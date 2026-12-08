@@ -148,11 +148,12 @@ async function transact(
         const get = (store: string, id: string) => tx.objectStore(store).get(id);
         const characterReq = get('characters', charId);
         const nodes = patch.nodeEdits.map(e => get('memory_nodes', e.id));
+        const nodeVectors = patch.nodeEdits.map(e => get('memory_vectors', e.id));
         const boxes = patch.eventBoxEdits.map(e => get('event_boxes', e.id));
         const ants = patch.anticipationEdits.map(e => get('anticipations', e.id));
         const rooms = [...new Set(patch.roomPlateEdits.map(e => e.room))];
         const plates = rooms.map(room => get('room_plates', plateId(charId, room)));
-        const reads = [characterReq, ...nodes, ...boxes, ...ants, ...plates];
+        const reads = [characterReq, ...nodes, ...nodeVectors, ...boxes, ...ants, ...plates];
         let remaining = reads.length;
         tx.oncomplete = () => plan ? resolve(plan) : reject(new Error('未完成校准预览'));
         tx.onabort = () => reject(failure || tx.error || new Error('校准未保存，整笔已回滚'));
@@ -166,6 +167,7 @@ async function transact(
                 const changedTexts: MemoryNode[] = [];
                 patch.nodeEdits.forEach((edit, i) => {
                     const current = requireOwned<MemoryNode>(nodes[i].result, charId, '记忆', edit.id);
+                    if (nodeVectors[i].result) requireOwned<MemoryVector>(nodeVectors[i].result, charId, '记忆向量', edit.id);
                     if (current.content === edit.after && same(current.tags, edit.afterTags)) return;
                     if (current.content !== edit.before || !same(current.tags, edit.beforeTags)) throw conflict('记忆', edit.id);
                     const textChanged = current.content !== edit.after;
