@@ -44,13 +44,12 @@ import {
   fieldReaders,
   permissionLabel,
 } from "../features/interweave/permissions";
-import { Mascot } from "../features/interweave/Mascot";
 import "./InterweaveApp.css";
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const THEMES = {
-  mist: "青草绵羊",
-  paper: "蜜糖狐狸",
-  violet: "晴空小狗",
+  mist: "青草绿",
+  paper: "蜜糖金",
+  violet: "晴空蓝",
   night: "星夜（旧主题）",
 } as const;
 function Text({
@@ -775,7 +774,6 @@ export default function InterweaveApp() {
       )}
       <div className="iw-banner">
         <span>INTERWEAVE · 把相处的细节好好收藏</span>
-        <Mascot theme={network?.theme || "mist"} />
       </div>
       <main
         ref={mainRef}
@@ -975,7 +973,7 @@ export default function InterweaveApp() {
                           )}
                           characters={characters}
                         />
-                        <span>
+                        <span className="iw-summary-copy">
                           <strong>
                             {name(p.a)} ↔ {name(p.b)}
                           </strong>
@@ -1143,6 +1141,11 @@ export default function InterweaveApp() {
                 }
               />
             ))}
+            <details className="iw-card iw-char-binding" key={person.id}>
+              <summary>绑定实际 Char · {person.charIds.length ? `已绑定 ${person.charIds.length} 个` : "未绑定"}</summary>
+              <p>
+                绑定只继承基础资料，不让不同 Char 互相认识。留空即可作为 NPC。
+              </p>
             {person.charIds.length > 1 && (
               <label className="iw-field">
                 <span>默认头像来源（自设头像留空时生效）</span>
@@ -1166,11 +1169,6 @@ export default function InterweaveApp() {
                 </select>
               </label>
             )}
-            <div className="iw-card">
-              <h3>绑定实际 Char</h3>
-              <p>
-                绑定只继承基础资料，不让不同 Char 互相认识。留空即可作为 NPC。
-              </p>
               <div className="iw-checks">
                 {characters.map((c) => (
                   <label key={c.id}>
@@ -1201,7 +1199,7 @@ export default function InterweaveApp() {
                   </label>
                 ))}
               </div>
-            </div>
+            </details>
             <div className="iw-card">
               <h3>相关关系</h3>
               <nav className="iw-tabs">
