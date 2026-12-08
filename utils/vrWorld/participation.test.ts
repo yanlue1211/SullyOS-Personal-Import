@@ -39,6 +39,29 @@ it('new participation needs no automatic schedule; existing automatic users keep
     expect(allowsAutomaticVR({enabled:false,intervalMinutes:60,activityMode:'scheduled'})).toBe(false);
 });
 
+it.each([24, 72])('waits the full %i hours between automatic activities after restoring the schedule', hours => {
+    browser();
+    vi.useFakeTimers();
+    const trigger = vi.fn();
+    const start = Date.now();
+    const intervalMinutes = hours * 60;
+    const due = start + intervalMinutes * 60_000;
+    VRScheduler.reconcile([{ charId: 'long', intervalMinutes }]);
+    expect(VRScheduler.getIntervalMinutes('long')).toBe(intervalMinutes);
+    vi.setSystemTime(due - 1);
+    VRScheduler.onTrigger(trigger);
+    expect(trigger).not.toHaveBeenCalled();
+    vi.setSystemTime(due);
+    VRScheduler.onTrigger(trigger);
+    expect(trigger.mock.calls).toEqual([['long']]);
+    vi.setSystemTime(due + intervalMinutes * 60_000 - 1);
+    VRScheduler.onTrigger(trigger);
+    expect(trigger).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(due + intervalMinutes * 60_000);
+    VRScheduler.onTrigger(trigger);
+    expect(trigger).toHaveBeenCalledTimes(2);
+});
+
 it('restoring manual participation removes stale schedules; inviting once does not restart them', () => {
     browser();vi.useFakeTimers();
     localStorage.clear();

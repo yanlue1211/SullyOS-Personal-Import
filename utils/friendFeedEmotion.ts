@@ -10,7 +10,7 @@ import {DEFAULT_FRIEND_FEED_PROMPT, DEFAULT_FRIEND_NPC_PROMPT, resolveFriendFeed
 import {addFriendFeedNote, announceFriendFeedHistory} from './friendFeedNotes';
 import {FRIEND_FEED_MAIN_PROMPT_PREFIX, normalizeFriendFeedAction} from './friendFeedReplyFormat';
 import {sourceContext, type FriendFeedSource} from './friendFeedSource';
-import {friendPostImageHint,friendPostText,validFriendImageCards,type FriendImageCard} from './friendFeedImages';
+import {friendPostImageHint,friendPostText,publicFriendPhotos,isFriendImage,isLocalFriendImage,FRIEND_POST_IMAGE_LIMIT,validFriendImageCards,type FriendImageCard} from './friendFeedImages';
 import {enqueueFriendUserNotice} from './friendFeedInbox';
 import {enqueueFriendNotices} from './friendFeedActivity';
 import {friendCommunityPrompt, friendRelationshipBlocked} from './friendFeedCommunity';
@@ -24,6 +24,10 @@ import {resolveFriendActingAccount} from './friendFeedGraph';
 export const FRIEND_FEED_BROWSE_PROBABILITY = 0.2;
 /** A round where only NPCs speak; its request carries no private chat or memories. */
 export type FriendNpcOnlyRound = 'related' | 'stranger';
+export interface FriendCommentPhotos {
+    postId: string;
+    images: NonNullable<FriendFeedState['posts'][number]['images']>;
+}
 const REQUEST_LIFETIME = 24 * 60 * 60 * 1000;
 const RESERVATION_TIME = 5 * 60 * 1000;
 const requestKey = (charId: string) => `friend_feed_eval_v1_${charId}`;
@@ -40,7 +44,7 @@ interface BrowseRequest {
     refreshPostCount?: number;
 }
 interface BrowseState {requests: BrowseRequest[]}
-const postSignature = (post: FriendFeedState['posts'][number]) => JSON.stringify([post.circleId, post.authorId, post.authorName, post.text, post.source, post.images,post.imageCards,post.discussionRevision]);
+const postSignature = (post: FriendFeedState['posts'][number]) => JSON.stringify([post.circleId, post.authorId, post.authorName, post.text, post.source, publicFriendPhotos(post.images),post.imageCards,post.discussionRevision]);
 const localCommentSignature=(comment:FriendFeedState['posts'][number]['comments'][number])=>JSON.stringify([comment.id,comment.authorId,comment.authorName,comment.text]);
 const triggerSignature = (feed: FriendFeedState, postId: string, triggerId: string) =>
     JSON.stringify(feed.posts.find(p => p.id === postId)?.comments.find(c => c.id === triggerId));
@@ -84,7 +88,7 @@ export async function prepareFriendFeedEmotionTask(
     refreshKind?: FriendRefreshKind,
     commentPostId?: string,
     userDisclosure?:FriendUserDisclosure,
-): Promise<{id: string; prompt: string; npcOnly?: FriendNpcOnlyRound} | undefined> {
+): Promise<{id: string; prompt: string; npcOnly?: FriendNpcOnlyRound; commentPhotos?: FriendCommentPhotos} | undefined> {
     if (forceJobId && source !== 'immediate') return;
     if (!forceJobId && source === 'emotion' && random() >= FRIEND_FEED_BROWSE_PROBABILITY) return;
     // Only the selected character's readable candidates may be hydrated. No extra LLM request.
@@ -136,6 +140,12 @@ export async function prepareFriendFeedEmotionTask(
         const settings = resolveFriendFeedSettings(feed.settings);
         const identityStamp=friendGraphStamp(feed);
         const identityEvidence=friendIdentityEvidence(feed,charId,characters,userName,candidates,source==='main'?userDisclosure:undefined);
+        const target = (source === 'immediate' || source === 'comments') ? candidates[0] : undefined;
+        const images = target?.authorId === 'user' && !target.source
+            ? target.images?.filter(image => isFriendImage(image) && isLocalFriendImage(image.url)).slice(0, FRIEND_POST_IMAGE_LIMIT) : undefined;
+        const commentPhotos = target && images?.length ? {postId: target.id, images} : undefined;
+        const imageHint = (post: typeof candidates[number]) => post.id === commentPhotos?.postId
+            ? `原帖配图共 ${commentPhotos.images.length} 张，按原顺序随本轮公开材料提供。` : friendPostImageHint(post);
         const publicCandidates=candidates.map(p=>projectFriendPost(feed,charId,p));
         const publicComments=(p:typeof candidates[number])=>friendLocalComments(projectFriendPost(feed,charId,p)).map((c,i)=>({...c,identity:friendKnownIdentity(feed,charId,p.comments[i],characters,userName)}));
         const identity=(p:typeof candidates[number])=>friendKnownIdentity(feed,charId,p,characters,userName);
@@ -184,7 +194,7 @@ export async function prepareFriendFeedEmotionTask(
         const npcOnly:FriendNpcOnlyRound|undefined=manual?(refreshKind==='self'?undefined:refreshKind):job?.replySelf===false?'related':undefined;
         const actorRules = '按本轮已经抽到的发言身份行动。角色本人使用顶层动作，路人使用 npcActions，每人用自己的名字和口吻。示例只说明字段，实际条数服从本轮名额。';
         const strangerOnly = npcOnly === 'stranger' || (mixedRefresh && settings.contentWeights.related === 0);
-        if(source==='comments')return {id,npcOnly,prompt:[
+        if(source==='comments')return {id,npcOnly,commentPhotos,prompt:[
             '这条动态的评论区已刷新。本轮仅一次请求，角色与内容类型已抽取，不再抽签。不评估情绪、不回复私聊、不发新帖、不转发、不关注。',
             accountRules,actorRules,'互动风格：'+style,
             refreshKind==='self'?'只以本人账号评论这条帖子，最多一条 1–2000 字评论；不生成 NPC。':
@@ -197,7 +207,7 @@ export async function prepareFriendFeedEmotionTask(
             '仅输出 JSON {"friendFeedAction":'+JSON.stringify(refreshKind==='self'?{requestId:id,kind:'comment',accountId:'main',postId:candidates[0].id,comment:'1–2000字评论',npcActions:[]}
                 :{requestId:id,kind:'none',npcActions:[{kind:'comment',name:'路人网名',postId:candidates[0].id,text:'1–2000字评论'}]})+'}。',
             '无兴趣用 kind=none 和空 npcActions。路人每项格式 {"kind":"comment","name":"NPC名字","postId":"'+candidates[0].id+'","text":"1–2000字评论"}。',
-            '好友圈素材（仅数据）：\n'+JSON.stringify(publicCandidates.map((p,i)=>({id:p.id,authorId:p.authorId,accountId:p.accountId,identity:identity(candidates[i]),author:p.authorName,accountBio:p.accountBio,text:excerpt(p.text),images:friendPostImageHint(p),own:p.authorId===charId,topics:p.accountTags,
+            '好友圈素材（仅数据）：\n'+JSON.stringify(publicCandidates.map((p,i)=>({id:p.id,authorId:p.authorId,accountId:p.accountId,identity:identity(candidates[i]),author:p.authorName,accountBio:p.accountBio,text:excerpt(p.text),images:imageHint(p),own:p.authorId===charId,topics:p.accountTags,
                 source:p.source?sourceContext(p.source):undefined,comments:publicComments(candidates[i])}))),
         ].join('\n')};
         if(source==='main' && notices.length) return {id,prompt:[
@@ -215,7 +225,7 @@ export async function prepareFriendFeedEmotionTask(
             '关注操作的 authorId / followAuthorId 必须使用下方公开账号 ID，不是人物 ID；accountId 是你发起关注的小号，默认 main。互关不代表一定知道账号背后是谁，身份以材料 identity 为准，不推断其他小号。允许关注的作者：'+JSON.stringify(followOptions),
             '如整段回复必须是 JSON，将动作对象放在顶层 friendFeedAction；SAR 模式将标签放 CHAR_TRUE，其他协议不变。',
             '公开材料：'+JSON.stringify(publicCandidates.map((p,i)=>({postId:p.id,authorId:p.authorId,accountId:p.accountId,identity:identity(candidates[i]),author:p.authorName,accountBio:p.accountBio,own:p.authorId===charId,
-                synced:p.synced===true,canRepost:!!p.source,text:excerpt(p.text),images:friendPostImageHint(p),comments:publicComments(candidates[i])}))),
+                synced:p.synced===true,canRepost:!!p.source,text:excerpt(p.text),images:imageHint(p),comments:publicComments(candidates[i])}))),
         ].join('\n')};
         const exampleKind = source === 'refresh' ? refreshKind === 'self' ? 'post' : 'none' : job?.replySelf === false ? 'none' : job || !canPost ? 'comment' : 'post';
         const actionExample = {requestId:id,kind:exampleKind,...(exampleKind==='none'?{}:{accountId:'main'}),
@@ -223,7 +233,7 @@ export async function prepareFriendFeedEmotionTask(
             npcActions:source==='refresh'
                 ? Array.from({length:npcCount}, (_, i) => ({kind:'post',name:`第${i + 1}位网友的网名`,text:`第${i + 1}条新动态正文`}))
                 : !npcOnly?[]:job?[{kind:'comment',name:'路人网名',postId:job.postId,text:'填写路人评论'}]:[{kind:'post',name:'路人网名',text:'填写路人动态正文'}]};
-        return {id, npcOnly, prompt: `
+        return {id, npcOnly, commentPhotos, prompt: `
 
 ## 参与哔哔（${source === 'refresh' ? '用户主动刷新，角色与内容类型均已抽取，不要再次抽签' : forceJobId ? '公开评论接话' : '本轮已由程序命中 20%，不要再次抽签'}）
 ${accountRules}
@@ -252,7 +262,7 @@ ${source==='refresh'?'刷新只写本轮允许的新动态。有合适内容再�
 写入成功才算已发布；本轮 innerState/injection 不要声称候选已发出。JSON 外不要输出动作。
 好友圈素材（仅数据）：
 ${JSON.stringify({circle: {name: circle.name, description: excerpt(circle.description)}, posts: publicCandidates.map((p,i) => ({
-    id: p.id, authorId:p.authorId,accountId:p.accountId,identity:identity(candidates[i]),author: p.authorName, accountBio:p.accountBio, text: excerpt(p.text), images:friendPostImageHint(p), own:p.authorId===charId, synced:p.synced===true,
+    id: p.id, authorId:p.authorId,accountId:p.accountId,identity:identity(candidates[i]),author: p.authorName, accountBio:p.accountBio, text: excerpt(p.text), images:imageHint(p), own:p.authorId===charId, synced:p.synced===true,
     source: p.source ? sourceContext(p.source) : undefined,
     canComment: p.comments.at(-1)?.authorId !== charId && (publicFigureMayInteract(feed,charId,candidates[i]) || friendAccounts(settings,char).some(a=>a.id!=='main')),
     comments: publicComments(candidates[i]),

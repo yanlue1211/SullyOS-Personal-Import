@@ -1,0 +1,33 @@
+name: Personal upstream December batch one
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/friendFeedSocial.test.ts utils/friendFeedPublic.test.ts utils/friendFeedImages.test.ts utils/friendFeedGraph.test.ts utils/friendFeedShare.test.ts utils/friendFeedApp.test.ts utils/activityBackup.test.ts utils/backupArchive.test.ts utils/backupRoundtrip.test.ts utils/vrWorld/participation.test.ts utils/vrWorld/postOfficeOutbox.test.ts utils/personalChatMedia.test.ts utils/personalCallMedia.test.ts utils/chatRequestPayload.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+      - run: pnpm build
+      - name: Mobile Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/batch1-browser"
+          pnpm --dir "$RUNNER_TEMP/batch1-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/batch1-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm dev --host 127.0.0.1 --port 5177 > /tmp/batch1-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5177/test/fixtures/upstream-batch1.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/batch1-browser/node_modules" node scripts/test-upstream-batch1.mjs
