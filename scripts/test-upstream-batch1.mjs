@@ -14,6 +14,7 @@ try {
     await sends.nth(1).waitFor();
     await sends.nth(1).click();
     await page.waitForFunction(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).find(l=>l.id==='qa-letter-1')?.status==='sent';});
+    await sends.nth(1).waitFor({state:'detached'});
     assert.equal(await sends.count(),1);
     assert.deepEqual(await page.evaluate(()=>window.batch1QA.calls),[[{pen:'测试邮差',content:'只寄这一封'}]]);
     assert.equal(await page.evaluate(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).find(l=>l.id==='qa-letter-0')?.status;}),'queued');
