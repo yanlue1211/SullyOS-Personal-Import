@@ -1,3 +1,4 @@
+import { preserveMemoryOverwrite } from '../utils/memoryPalace/overwriteSnapshot';
 import { WORLDBOOK_DELETIONS_CHANGED, WORLDBOOK_DELETIONS_KEY, isWorldbookDeleted } from '../utils/worldbookDeletion';
 import { aggregateRuntimeError, buildRuntimeErrorLog } from '../utils/runtimeErrors';
 import {isSavedFontId, savedFontDataUrl, savedFontObjectUrl} from '../utils/fontLibrary';
@@ -3886,7 +3887,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updateCharacter = async (id: string, updates: Partial<CharacterProfile> | ((prev: CharacterProfile) => Partial<CharacterProfile>)) => {
     if (typeof updates !== 'function' && Object.keys(updates).some(key => ['chatAppearance','chatFineTune','bubbleStyle','chatBackground','chromeCustomCss','chatSound','chatSoundBound','chatDecorationCssIsolated'].includes(key))) stopBeautyUsage('chat:' + id);
     setCharacters(prev => {
-      const updated = prev.map(c => c.id === id ? reconcileWorldbookMounts(normalizeCharacterImpression({ ...c, ...decorationSelection(c, typeof updates === 'function' ? updates(c) : updates, 'character') }), worldbooks) : c);
+      const updated = prev.map(c => c.id === id ? preserveMemoryOverwrite(c, reconcileWorldbookMounts(normalizeCharacterImpression({ ...c, ...decorationSelection(c, typeof updates === 'function' ? updates(c) : updates, 'character') }), worldbooks)) : c);
       const target = updated.find(c => c.id === id);
       if (target) {
         const before = prev.find(c => c.id === id);
@@ -3898,7 +3899,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             console.error('[Home3D MemoryPalace] 后台处理失败', error);
             addToast('家园记忆整理失败', 'error');
           });
-          markAmsgStateDirty({ char: target, userProfile, groups, realtimeConfig });
+          // Persistence may have protected calibrated archives from an older snapshot.
+          // Publish the reconciled stored character, never that stale input object.
+          void DB.getCharacter(id).then(persisted => {
+            if (persisted) markAmsgStateDirty({ char: persisted, userProfile, groups, realtimeConfig });
+          }).catch(error => console.warn('[Memory calibration] 角色快照刷新失败', error));
           const oldHomeEvents=new Map(homeRecords(before?.home3D).map(record=>[record.id,record]));
           const nextHomeEvents=homeRecords(target.home3D);
           const nextHomeIds=new Set(nextHomeEvents.map(record=>record.id));
