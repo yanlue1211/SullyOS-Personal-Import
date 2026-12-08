@@ -95,4 +95,21 @@ describe('same-ID memory overwrite', () => {
         await expect(applyMemoryOverwrite(patch,charId,config,{enabled:true,initialized:true,supabaseUrl:'',supabaseAnonKey:''})).rejects.toThrow('云端');
         expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
     });
+    it('preserves independently edited linked archives and rejects the whole patch', async () => {
+        const { charId, nodeId, node, patch, profile } = await fixture('linked-conflict');
+        await DB.saveCharacter({ ...profile, memories: profile.memories!.map((m, i) =>
+            i === 0 ? { ...m, summary: '新编辑的独立正文' } : m) });
+        await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow('关联档案');
+        expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
+        expect((await DB.getCharacter(charId))!.memories![0].summary).toBe('新编辑的独立正文');
+    });
+    it('fails closed when persisted remote configuration is unreadable', async () => {
+        const { charId, nodeId, node, patch } = await fixture('remote-malformed');
+        localStorage.setItem('os_remote_vector_config', '{broken');
+        try {
+            await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow('配置无法读取');
+            expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
+        } finally { localStorage.removeItem('os_remote_vector_config'); }
+    });
+
 });
