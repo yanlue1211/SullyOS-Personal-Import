@@ -1,0 +1,33 @@
+name: Personal upstream sticker library
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/chatInputInteraction.test.ts utils/emojiLibrary.personal.test.ts utils/emojiHealth.test.ts utils/emojiExport.test.ts utils/chatPrompts.emojiVisibility.test.ts utils/groupChat/dispatch.test.ts utils/stickerVisionImage.test.ts utils/backupRoundtrip.test.ts utils/personalChatMedia.test.ts utils/personalCallMedia.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+      - run: pnpm build
+      - name: Sticker library mobile Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/sticker-browser"
+          pnpm --dir "$RUNNER_TEMP/sticker-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/sticker-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5186 > /tmp/sticker-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5186/test/fixtures/sticker-library.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/sticker-browser/node_modules" node scripts/test-sticker-library.mjs

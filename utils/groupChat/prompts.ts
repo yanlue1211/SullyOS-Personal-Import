@@ -47,6 +47,7 @@ export function buildEmojiContextStr(
 
     // Filter categories: include if no restriction, or if at least one group member is allowed
     const visibleCats = categories.filter(c => {
+        if (c.personalOnly) return false;
         if (!c.allowedCharacterIds || c.allowedCharacterIds.length === 0) return true;
         return c.allowedCharacterIds.some(id => memberIds.includes(id));
     });

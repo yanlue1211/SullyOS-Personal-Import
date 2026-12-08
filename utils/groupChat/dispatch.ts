@@ -117,6 +117,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
         // Filter emojis by character visibility to prevent using hidden emoji packs
         const charVisibleEmojis = (() => {
             const visibleCats = categories.filter(c => {
+                if (c.personalOnly) return false;
                 if (!c.allowedCharacterIds || c.allowedCharacterIds.length === 0) return true;
                 return c.allowedCharacterIds.includes(targetId);
             });
