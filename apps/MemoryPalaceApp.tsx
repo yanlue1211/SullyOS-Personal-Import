@@ -2465,7 +2465,7 @@ export default function MemoryPalaceApp() {
         try {
             const data = JSON.parse(await file.text());
             const preview = await reviewMemoryOverwrite(data, char.id, remoteVectorConfig);
-            const description = `当前角色【${char.name}】\\n${preview.nodes} 条节点（其中 ${preview.vectors} 条重建向量）、${preview.boxes} 个事件盒、${preview.anticipations} 条期盼、${preview.plates} 块门牌、${preview.archives} 条关联/明确指定的档案。\\n\\n仅覆盖原ID对应的内容，不删除或新增记忆；导出后新增的记忆、聊天记录、水位线及其他角色不变。正文改变才调用 Embedding API。原始备份请另行保存。\\n\\n确认继续？`;
+            const description = `当前角色【${char.name}】\n${preview.nodes} 条节点（其中 ${preview.vectors} 条重建向量）、${preview.boxes} 个事件盒、${preview.anticipations} 条期盼、${preview.plates} 块门牌、${preview.archives} 条关联/明确指定的档案。\n\n仅覆盖原ID对应的内容，不删除或新增记忆；导出后新增的记忆、聊天记录、水位线及其他角色不变。正文改变才调用 Embedding API。原始备份请另行保存。\n\n确认继续？`;
             if (!window.confirm(description)) return;
             if (!window.confirm('请确认已经保存原始记忆宫殿备份及传统档案备份。覆盖操作不会清空库，但会替换上述正文，冲突或失败将整批回滚。确定覆盖？')) return;
             const result = await applyMemoryOverwrite(data, char.id, memoryPalaceConfig.embedding, remoteVectorConfig);

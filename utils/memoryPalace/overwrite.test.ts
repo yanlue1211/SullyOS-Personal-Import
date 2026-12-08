@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
 import type { CharacterProfile } from '../../types';
 import type { MemoryNode } from './types';
@@ -44,7 +43,7 @@ const fixture = async (suffix: string) => {
 };
 describe('same-ID memory overwrite', () => {
     it('keeps IDs, waterline mirrors, context range, new records, unchanged vectors and relationships', async () => {
-        const {charId,nodeId,otherId,node,newNode,patch,profile} = await fixture('ok');
+        const {charId,nodeId,otherId,node,newNode,patch} = await fixture('ok');
         const before = await DB.getCharacter(charId);
         const mirror = await DB.getAssetRaw('mp_hwm_v1_' + charId);
         const other = await fixture('other');

@@ -3,7 +3,7 @@
  * No deletions, no new nodes, no extraction, no waterline reads or writes.
  * The normal JSON append importer remains unchanged.
  */
-import type { CharacterProfile, MemoryFragment } from '../../types';
+import type { CharacterProfile } from '../../types';
 import { openDB } from '../db';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
