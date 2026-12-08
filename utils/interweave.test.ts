@@ -36,3 +36,8 @@ describe('交织字段冲突及部分导出',()=>{
 it('explicit network permission can invite a Char without silently binding an identity',()=>{const s=fixture();s.networks[0].access={scope:'selected',charIds:['invited']};expect(buildRelationshipContext(s,'invited')).toContain('名字01');expect(buildRelationshipContext(s,'invited')).not.toContain('态度0到1');expect(buildRelationshipContext(s,'uninvited')).toBe('');expect(s.people.every(p=>!p.charIds.includes('invited'))).toBe(true);});
 
 it('own relationship summary is retained unless it exactly duplicates a detailed field',()=>{const s=fixture(),p=s.networks[0].pairs[0];p.fields={summary:'仅在概要中填写的重要关系'};expect(buildRelationshipContext(s,'char0')).toContain('仅在概要中填写的重要关系');p.fields={aToB:'同一段文字',summary:'同一段文字'};expect(buildRelationshipContext(s,'char0').match(/同一段文字/g)).toHaveLength(1);});
+
+
+describe('fan relationship deduplication',()=>{
+ it('deduplicates only exact visible fan facts and preserves stored values and distinct text',()=>{const s=fixture(),p=s.networks[0].pairs[0];s.people[0].fans='甲粉丝名称';p.fields.fanGroups='甲粉丝名称';p.fields.fanRelation='共同活动';p.fields.fanInteraction='共同活动';p.fields.fanBackground='曾有合作';p.fields.fanNotes='私下不同资料';p.fieldAccess.fanRelation={scope:'user'};p.fieldAccess.fanNotes={scope:'user'};const before=JSON.stringify(s),t=buildRelationshipContext(s,'char0');expect(t.match(/甲粉丝名称/g)).toHaveLength(1);expect(t.match(/共同活动/g)).toHaveLength(1);expect(t).toContain('曾有合作');expect(t).not.toContain('私下不同资料');expect(JSON.stringify(s)).toBe(before);p.fieldAccess.fanRelation={scope:'network'};expect(buildRelationshipContext(s,'char0').match(/共同活动/g)).toHaveLength(1);});
+});
