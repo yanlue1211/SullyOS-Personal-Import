@@ -1147,29 +1147,29 @@ export default function InterweaveApp() {
               <p>
                 绑定只继承基础资料，不让不同 Char 互相认识。留空即可作为 NPC。
               </p>
-            {person.charIds.length > 1 && (
-              <label className="iw-field">
-                <span>默认头像来源（自设头像留空时生效）</span>
-                <select
-                  aria-label="默认头像来源"
-                  value={person.charIds[0]}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    edit((s) => {
-                      const p = s.people.find((p) => p.id === person.id)!;
-                      p.charIds = [id, ...p.charIds.filter((x) => x !== id)];
-                    });
-                  }}
-                >
-                  {person.charIds.map((id) => (
-                    <option key={id} value={id}>
-                      {characters.find((c) => c.id === id)?.name ||
-                        "已删除的角色"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+              {person.charIds.length > 1 && (
+                <label className="iw-field">
+                  <span>默认头像来源（自设头像留空时生效）</span>
+                  <select
+                    aria-label="默认头像来源"
+                    value={person.charIds[0]}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      edit((s) => {
+                        const p = s.people.find((p) => p.id === person.id)!;
+                        p.charIds = [id, ...p.charIds.filter((x) => x !== id)];
+                      });
+                    }}
+                  >
+                    {person.charIds.map((id) => (
+                      <option key={id} value={id}>
+                        {characters.find((c) => c.id === id)?.name ||
+                          "已删除的角色"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="iw-checks">
                 {characters.map((c) => (
                   <label key={c.id}>
@@ -1218,15 +1218,14 @@ export default function InterweaveApp() {
                 .filter((p) => p.a === person.id || p.b === person.id)
                 .map((p) => (
                   <button
-                    className="iw-row"
+                    className="iw-row iw-relation-row"
                     key={p.id}
                     onClick={() => openPair(p.id)}
                   >
-                    {name(p.a)} × {name(p.b)}{" "}
+                    <strong>{name(p.a)} × {name(p.b)} <span aria-hidden="true">›</span></strong>
                     <small>
                       {(category === 2 ? fanSummary(p.fields) : p.fields[category === 1 ? "cpNames" : "relation"]) || "未填写"}
-                    </small>{" "}
-                    ›
+                    </small>
                   </button>
                 ))}
             </div>
@@ -1477,14 +1476,13 @@ export default function InterweaveApp() {
                           />
                         )}
                         <button
-                          className="iw-row"
+                          className="iw-row iw-relation-row"
                           onClick={() => openPair(p.id)}
                         >
-                          {name(p.a)} ↔ {name(p.b)}
+                          <strong>{name(p.a)} ↔ {name(p.b)} <span aria-hidden="true">›</span></strong>
                           <small>
                             {(category === 2 ? fanSummary(p.fields) : p.fields[category === 1 ? "cpNames" : "relation"]) || "未填写"}
-                          </small>{" "}
-                          ›
+                          </small>
                         </button>
                       </div>
                     ))}
