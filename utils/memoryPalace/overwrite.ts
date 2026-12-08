@@ -93,7 +93,7 @@ function assertLocalOnly(remote?: RemoteVectorConfig): void {
     try {
         const r = JSON.parse(localStorage.getItem('os_remote_vector_config') || '{}');
         configured = Boolean(r.enabled || r.initialized);
-    } catch { /* React configuration also checked below */ }
+    } catch { throw new Error('云端向量配置无法读取，请先检查配置；未修改任何数据'); }
     if (configured || remote?.enabled || remote?.initialized) {
         throw new Error('当前版本的原ID覆盖仅支持本地向量库；检测到云端向量配置，未修改任何数据');
     }
@@ -191,6 +191,15 @@ async function transact(
                     const fragment = character.memories?.find(m => m.id === edit.id);
                     if (!fragment || fragment.palaceMemoryId) throw conflict('独立档案', edit.id);
                     textState(fragment.summary, edit, '独立档案');
+                }
+                // Linked archives can have been edited independently since the palace export.
+                // Never replace a newer archive merely because its link ID still matches.
+                for (const fragment of character.memories ?? []) {
+                    const edit = fragment.palaceMemoryId
+                        ? patch.nodeEdits.find(e => e.id === fragment.palaceMemoryId) : undefined;
+                    if (edit && fragment.summary !== edit.before && fragment.summary !== edit.after) {
+                        throw conflict('关联档案', fragment.id);
+                    }
                 }
                 const detail = { charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [] };
                 const nextChar = applyArchiveOverwrite(character, detail);
