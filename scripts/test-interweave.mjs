@@ -45,11 +45,22 @@ try {
     await graph();
     await page.locator(".iw-node").first().tap();
     assert.equal(await page.locator(".iw-overview .iw-summary-row").count(), 6);
+    assert.equal(await page.locator(".iw-mascot").count(), 0);
+    const summaryRow = page.locator(".iw-overview .iw-summary-row").first();
+    const avatarBox = await summaryRow.locator(".iw-avatar").boundingBox();
+    const textBox = await summaryRow.locator(".iw-summary-copy").boundingBox();
+    assert.equal(avatarBox.width, 30);
+    assert.equal(avatarBox.height, 30);
+    assert(textBox.width > avatarBox.width * 4);
+    assert.equal(await summaryRow.locator("small").evaluate(e => getComputedStyle(e).display), "block");
     assert.equal(await page.locator("textarea").count(), 0);
     await edit();
     await page.getByLabel("姓名", { exact: true }).waitFor();
     assert.equal(await page.locator("textarea").count(), 7);
     assert.equal(await page.locator(".iw-row").count(), 6);
+    assert.equal(await page.locator(".iw-char-binding").getAttribute("open"), null);
+    assert.equal(await page.locator(".iw-char-binding input:visible").count(), 0);
+    await page.locator(".iw-char-binding > summary").click();
     assert.equal(await page.locator("input[type=checkbox]:checked").count(), 2);
     await page.getByLabel("默认头像来源").selectOption("weave-ui-7");
     await page.locator(".iw-row").first().click();
@@ -120,6 +131,12 @@ try {
       beforeCP = await page.evaluate(
         async () => (await window.weaveQA.readState()).revision,
       );
+    await page.getByRole("button", { name: "粉圈关系", exact: true }).click();
+    await page.getByLabel("粉圈关系与互动", { exact: true }).waitFor();
+    assert.equal(await page.locator("textarea:visible").count(), 1);
+    await page.locator(".iw-legacy-fans > summary").click();
+    assert.equal(await page.locator("textarea:visible").count(), 5);
+    await page.getByRole("button", { name: "CP 文化", exact: true }).click();
     await cp.fill("自动保存CP");
     await waitForPersisted(
       page,
@@ -192,9 +209,9 @@ try {
     assert(!(await page.locator("pre").innerText()).includes("手机连续编辑"));
     await back();
     for (const [title, id] of [
-      ["青草绵羊", "mist"],
-      ["蜜糖狐狸", "paper"],
-      ["晴空小狗", "violet"],
+      ["青草绿", "mist"],
+      ["蜜糖金", "paper"],
+      ["晴空蓝", "violet"],
       ["星夜（旧主题）", "night"],
     ]) {
       await page.getByLabel("关系网菜单").click();
