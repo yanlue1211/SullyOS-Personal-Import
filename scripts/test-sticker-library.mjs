@@ -1,9 +1,14 @@
+import{readFile,mkdtemp,rm}from'node:fs/promises';import{tmpdir}from'node:os';import{join}from'node:path';
 import{createRequire}from'node:module';import assert from'node:assert/strict';
-const require=createRequire(import.meta.url);const{chromium}=require('playwright');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
+const require=createRequire(import.meta.url);const{chromium}=require('playwright');const JSZip=require('jszip');const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{})});
 try{for(const width of[320,390]){
  const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:5186/test/fixtures/sticker-library.html');await page.getByRole('button',{name:'猫猫探头完整名称',exact:true}).click();
  const input=page.getByText('表情名称',{exact:true}).locator('input');await input.fill('改名后完整表情名称');await page.getByRole('button',{name:'保存名称',exact:true}).click();await page.getByRole('button',{name:'改名后完整表情名称',exact:true}).waitFor();
+ await page.getByRole('button',{name:'选择',exact:true}).click();await page.getByRole('button',{name:'保留的另一张',exact:true}).click();await page.getByRole('button',{name:'改名后完整表情名称',exact:true}).click();await page.getByRole('button',{name:'导出',exact:true}).click();
+ assert.equal(await page.getByRole('radio',{name:'原图下载',exact:true}).isChecked(),true);await page.getByRole('radio',{name:'分组包 ZIP',exact:true}).check();await page.getByText('2 张表情的分组包已准备好。',{exact:true}).waitFor();
+ const downloading=page.waitForEvent('download');await page.getByRole('button',{name:'分享 / 保存文件',exact:true}).click();const download=await downloading;const directory=await mkdtemp(join(tmpdir(),'sticker-export-'));try{const path=join(directory,'pack.zip');await download.saveAs(path);const zip=await JSZip.loadAsync(await readFile(path));const manifest=JSON.parse(await zip.file('sully-stickers.json').async('string'));assert.deepEqual(manifest.items.map(e=>e.name).sort(),['保留的另一张','改名后完整表情名称']);assert(manifest.items.every(e=>e.group==='通用'));}finally{await rm(directory,{recursive:true,force:true});}
+ await page.getByRole('button',{name:'取消选择',exact:true}).click();
  await page.getByRole('button',{name:'新建分组',exact:true}).click();await page.getByText('分组名称',{exact:true}).locator('input').fill('仅自己收藏');await page.getByRole('button',{name:'保存分组',exact:true}).click();
  await page.getByRole('button',{name:'角色分配',exact:true}).click();const own=page.locator('label.st-check').filter({hasText:'仅自己收藏'});await own.waitFor();assert.equal(await own.getByRole('checkbox').getAttribute('aria-checked'),'false');
  await own.getByRole('checkbox').click();await page.waitForFunction(()=>document.querySelector('[role="checkbox"][aria-checked="true"]'));await page.getByRole('button',{name:'表情库',exact:true}).click();
@@ -17,4 +22,4 @@ try{for(const width of[320,390]){
  await page.getByRole('button',{name:'删除',exact:true}).click();await page.getByRole('button',{name:'确认删除',exact:true}).click();await page.getByText('已删除 1 张',{exact:true}).waitFor();
  await page.getByRole('button',{name:'本机空间',exact:true}).click();assert.equal(await page.getByText(/一键清理/).count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  assert.deepEqual(errors,[]);await context.close();
-}console.log('PASS 320/390 sticker library: full names, manual rename, personal folder assignment, original GIF import, cancel/confirm selected deletion, no broken-image bulk deletion and no horizontal overflow.');}finally{await browser.close();}
+}console.log('PASS 320/390 sticker library: full names, original download default, group-pack download manifest, manual rename, personal folder assignment, original GIF import, cancel/confirm selected deletion, no broken-image bulk deletion and no horizontal overflow.');}finally{await browser.close();}

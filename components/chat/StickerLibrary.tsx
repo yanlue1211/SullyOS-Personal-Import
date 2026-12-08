@@ -709,6 +709,7 @@ export default function StickerLibrary({
             {exportItems && (
                 <EmojiExportDialog
                     emojis={exportItems}
+                    groups={groups}
                     onClose={() => setExportItems(undefined)}
                 />
             )}

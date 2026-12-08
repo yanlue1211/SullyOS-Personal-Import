@@ -1,3 +1,4 @@
+import { prepareStickerPackExport } from './emojiExport';
 import { beforeEach, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { DB } from './db';
@@ -44,4 +45,14 @@ it('a failed item leaves successful imports and old library unchanged', async ()
  await importSticker({name:'已成功',group:g.name,url:'https://example.com/good.gif'},g,true,new Map());
  await expect(importSticker({name:'失败',group:g.name,read:async()=>{throw new Error('read failed');}},g,false,new Map())).rejects.toThrow('read failed');
  expect((await DB.getEmojis()).map(e=>e.name)).toEqual(['已成功']);
+});
+
+it('reads an exported mixed group pack back with exact names, groups and original image bytes', async () => {
+    const g=newPersonalGroup('收藏分组');await importSticker({name:'完整名称',group:g.name,read:async()=>gif},g,true,new Map());
+    const row=(await DB.getEmojis())[0];
+    const pack=await prepareStickerPackExport([row,{name:'外链名称',url:'https://example.test/remote.gif',categoryId:'remote'}],'分组包',[g,{id:'remote',name:'图床分组'}]);
+    const opened=await openStickerFiles([new File([pack.blob],pack.fileName,{type:'application/zip'})]);
+    expect(opened.items.map(e=>[e.name,e.group]).sort()).toEqual([['外链名称','图床分组'],['完整名称','收藏分组']]);
+    expect(await (await opened.items.find(e=>e.name==='完整名称')!.read!()).text()).toBe(await gif.text());
+    expect(opened.items.find(e=>e.name==='外链名称')!.url).toBe('https://example.test/remote.gif');await opened.close();
 });

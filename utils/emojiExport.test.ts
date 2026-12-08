@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
-import { emojiExtension, prepareEmojiExport } from './emojiExport';
+import { emojiExtension, prepareEmojiExport, prepareStickerPackExport } from './emojiExport';
 import { getBlobForRef } from './blobRef';
 import { fetchBlobForShare } from './shareExport';
 vi.mock('./blobRef', () => ({ isBlobRef: (s: string) => s.startsWith('blobref:'), getBlobForRef: vi.fn() }));
@@ -30,4 +30,24 @@ it('rejects missing assets instead of silently delivering a partial archive', as
     vi.mocked(getBlobForRef).mockResolvedValue(null);
     await expect(prepareEmojiExport([{ name: '丢失', url: 'blobref:missing' }])).rejects.toThrow('已丢失');
     await expect(prepareEmojiExport([])).rejects.toThrow('没有');
+});
+
+it('group ZIP preserves full names and grouping without fetching remote links or leaking assignments', async () => {
+    const original=new Blob(['GIF89a-original-animation'],{type:'image/gif'});
+    vi.mocked(getBlobForRef).mockResolvedValue(original);
+    const full='超长完整表情包名称'.repeat(20);
+    const rows=[{name:full,url:'blobref:a',categoryId:'mine'},{name:'外链完整名称',url:'https://example.test/cat.gif',categoryId:'private'}];
+    const result=await prepareStickerPackExport(rows,'分组',[{id:'mine',name:'我的收藏',personalOnly:true},{id:'private',name:'其他组',allowedCharacterIds:['secret-character']}]);
+    const zip=await JSZip.loadAsync(await result.blob.arrayBuffer());
+    const manifest=JSON.parse(await zip.file('sully-stickers.json')!.async('string'));
+    expect(manifest).toMatchObject({format:'sully-stickers',version:2,items:[{name:full,group:'我的收藏'},{name:'外链完整名称',group:'其他组',url:rows[1].url}]});
+    expect(await zip.file(manifest.items[0].path)!.async('string')).toBe(await original.text());
+    expect(JSON.stringify(manifest)).not.toContain('secret-character');expect(fetchBlobForShare).not.toHaveBeenCalled();
+});
+it('an explicit single-image group pack stays ZIP and missing local originals do not yield a partial pack', async () => {
+    vi.mocked(getBlobForRef).mockResolvedValueOnce(new Blob(['GIF89a-original']));
+    const one=await prepareStickerPackExport([{name:'名称',url:'blobref:a'}]);
+    expect(one.fileName).toBe('表情包.zip');const zip=await JSZip.loadAsync(await one.blob.arrayBuffer());expect(JSON.parse(await zip.file('sully-stickers.json')!.async('string')).items).toHaveLength(1);
+    vi.mocked(getBlobForRef).mockResolvedValue(null);
+    await expect(prepareStickerPackExport([{name:'缺失',url:'blobref:gone'},{name:'网址',url:'https://example.test/a.gif'}])).rejects.toThrow('已丢失');
 });

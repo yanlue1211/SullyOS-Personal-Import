@@ -4674,7 +4674,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                  characterGroups={characterGroups} characterId={char.id} api={apiConfig}
                  onClose={() => setStickerLibrary(false)} onChange={async () => { await loadEmojiData(); markEmojiLibraryChanged(); }}
                  onVision={async (id, enabled) => { await updateCharacter(id, { stickerVisionEnabled: enabled }); }} />}
-             {emojiExport && <EmojiExportDialog {...emojiExport} onClose={() => setEmojiExport(null)} />}
+             {emojiExport && <EmojiExportDialog {...emojiExport} groups={categories} onClose={() => setEmojiExport(null)} />}
             <ConfirmDialog isOpen={linkCardQuestion !== null}
                 title={linkCardQuestion === 'xhsCards' ? '小红书链接解析' : '分享链接解析'}
                 message="检测到分享链接，要关闭自动转卡片吗？关闭后，本条及之后的链接会按原文发送，方便角色用你配置的 MCP 读取。保留卡片也会带上原链接。两类解析可在加号 → 设置中分别调整。"
