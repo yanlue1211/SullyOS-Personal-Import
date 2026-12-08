@@ -1,0 +1,35 @@
+name: Personal upstream December batch two
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node --test scripts/phone-shell-hook-order.test.mjs
+      - run: pnpm vitest run utils/appPreload.test.ts utils/meetingAppearance.test.ts utils/dateBackgroundBlobRef.test.ts utils/dateSettingsLayout.test.ts utils/dateEntryFlow.test.ts utils/galleryBatchDelete.test.ts utils/stabilityHookOrder.test.ts scripts/startup-recovery.test.ts utils/backupRoundtrip.test.ts utils/personalCallMedia.test.ts utils/personalChatMedia.test.ts utils/dateSprites.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+      - run: pnpm build
+      - name: Mobile and real startup Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/batch2-browser"
+          pnpm --dir "$RUNNER_TEMP/batch2-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/batch2-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm dev --host 127.0.0.1 --port 5183 > /tmp/batch2-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/upstream-batch2.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/batch2-browser/node_modules" node scripts/test-upstream-batch2.mjs
+          DIAG_PLAYWRIGHT_MODULE="$RUNNER_TEMP/batch2-browser/node_modules/playwright/index.mjs" node scripts/stability-browser-check.mjs

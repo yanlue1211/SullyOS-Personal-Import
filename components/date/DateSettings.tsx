@@ -5,6 +5,7 @@ import MeetingAppearanceControl from './MeetingAppearanceControl';
 import { getDateSuspendBannerVisible, setDateSuspendBannerVisible, subscribeDateSuspendBannerVisibility } from '../../utils/dateSuspendBannerPreference';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { useOS } from '../../context/OSContext';
 import { CharacterProfile, SpriteConfig, SkinSet, DateStyleConfig } from '../../types';
 import { processImageToBlob } from '../../utils/file';
@@ -133,6 +134,7 @@ const LeaveReminderSection: React.FC<{ char: CharacterProfile }> = ({ char }) =>
 const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChange, onSaveDefault, onResetDefault }) => {
     const { updateCharacter: saveCharacter, addToast, userProfile } = useOS();
     const updateCharacter = saveCharacter;
+    const {requestConfirm, confirmDialog} = useConfirmDialog();
     const [actionSettingsOpen, setActionSettingsOpen] = useState(false);
     const [confirmDefault, setConfirmDefault] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -232,7 +234,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
     const currentSpriteImg = pickDateFallbackSprite(
         previewSprites,
         [...REQUIRED_EMOTIONS, ...(char.customDateSprites || [])],
-        char.avatar,
+        char.dateBackground ? undefined : char.avatar,
     );
 
     const triggerUpload = (target: 'bg' | 'entry-bg' | 'sprite', emotionKey?: string) => {
@@ -377,6 +379,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
 
     return (
         <div ref={pageRef} className="h-full min-h-0 w-full bg-slate-50 text-slate-800 flex flex-col overflow-hidden">
+            {confirmDialog}
             <div className="h-16 flex items-center justify-between px-4 border-b border-slate-200 bg-white shrink-0 z-20">
                 <button onClick={onBack} className="p-2 -ml-2 text-slate-600 active:scale-95 transition-transform">
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
@@ -397,13 +400,13 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                 {readingAppearance.id!=='none'&&<div className="absolute inset-0 z-10 px-8 py-6 font-serif leading-8" style={{background:readingAppearance.background,color:readingAppearance.ink}}><small className="text-xs opacity-50">{readingAppearance.name} · 阅读预览</small><p className="mt-4">窗边的灯亮了，书页上留下了一小片暖色。</p><p>“今天读到哪里了？”</p><p>他把书签夹好，慢慢合上书。</p></div>}
                     <div className="absolute inset-0 bg-cover bg-center opacity-60" style={{ backgroundImage: dateBackgroundUrl ? `url("${dateBackgroundUrl}")` : 'none' }}></div>
                     <div className="absolute inset-0 flex items-end justify-center pointer-events-none">
-                        <TokenImg
+                        {currentSpriteImg && <TokenImg
                         value={currentSpriteImg}
                         className="max-h-[90%] object-contain transition-transform"
                         style={{ 
                             transform: `translate(${tempSpriteConfig.x}%, ${tempSpriteConfig.y}%) scale(${tempSpriteConfig.scale})`
                         }}
-                        />
+                        />}
                     </div>
                     <div className="absolute top-2 left-2 bg-black/50 text-white text-[10px] px-2 py-1 rounded backdrop-blur-sm">预览 (Preview)</div>
             </div>}
@@ -549,6 +552,9 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                             </>
                         ) : <span className="text-slate-400 text-xs">+ 上传背景图</span>}
                     </div>
+                    {char.dateBackground && <button type="button" onClick={async () => {
+                        if (await requestConfirm({title:'恢复默认背景？',message:'将移除当前角色的见面场景背景。',confirmText:'恢复默认'})) updateCharacter(char.id, {dateBackground:''});
+                    }} className="mt-2 text-xs text-primary">恢复默认背景</button>}
                 </Section>
                 
                 <Section title="入口背景">
