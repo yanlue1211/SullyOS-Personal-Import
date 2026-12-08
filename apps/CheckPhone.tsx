@@ -8,7 +8,6 @@ import { CharacterProfile, PhoneEvidence, PhoneCustomApp, PhoneContact, PhoneSim
 import { ContextBuilder } from '../utils/context';
 import Modal from '../components/os/Modal';
 import TokenImg from '../components/os/TokenImg';
-import { useBlobRefUrl } from '../utils/blobRef';
 import { safeResponseJson, extractContent, extractJson } from '../utils/safeApi';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import {
@@ -370,9 +369,7 @@ const CheckPhone: React.FC = () => {
     const touchStartX = useRef<number | null>(null);
     const touchStartY = useRef<number | null>(null);
 
-    // 桌面底图用的是角色的见面背景，字段里存的是 blobref 令牌（二进制在 IndexedDB）。
-    // 令牌塞不进 CSS url()，先在组件顶层解析成能用的地址；非令牌值原样透传。
-    const dateBackgroundUrl = useBlobRefUrl(targetChar?.dateBackground);
+
 
     // Derived state for evidence records
     const records = (targetChar?.phoneState?.records || []).map(normalizePhoneEvidence);
@@ -3741,7 +3738,6 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
     );
 
     const renderDesktop = () => {
-        const hasBg = !!dateBackgroundUrl;
         const totalPages = customApps.length > 0 ? 2 : 1;
 
         const onTouchStart = (e: React.TouchEvent) => {
@@ -3765,10 +3761,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                 {/* Cinematic background */}
                 <div className="absolute inset-0 pointer-events-none"
                     style={{ background: 'radial-gradient(120% 80% at 50% 0%, #1a1d2b 0%, #0a0c12 55%, #060709 100%)' }} />
-                {hasBg && (
-                    <div className="absolute inset-0 opacity-25 pointer-events-none"
-                        style={{ backgroundImage: `url("${dateBackgroundUrl}")`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-                )}
+
                 <div className="absolute inset-0 pointer-events-none"
                     style={{ background: 'linear-gradient(to bottom, rgba(7,8,9,0.35) 0%, rgba(7,8,9,0.1) 30%, rgba(7,8,9,0.85) 100%)' }} />
                 <div className="absolute top-0 left-0 w-full h-px bg-gradient-to-r from-transparent via-white/15 to-transparent pointer-events-none z-20" />

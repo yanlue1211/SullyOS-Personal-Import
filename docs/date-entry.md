@@ -15,3 +15,8 @@
 记录按次优先使用场次 ID，同场跨日不拆分，无开场或开场被删也不串场。旧数据继续按 `isOpening`，更早无锚点数据按日期兼容；按日期查看仍按设备当地日期归组。
 
 测试：`utils/dateEntryFlow.test.ts`、`utils/dateMessagePagination.test.ts`、`utils/useDateMessageHistory.test.ts`、`utils/meetingReading.test.ts`、`utils/dateHistory.test.ts`、`utils/datePrompts.test.ts`。
+
+
+## 2026-12-08 个人版背景适配
+
+场景布置的背景可经应用内确认恢复默认；空字符串明确无背景，不从旧场次快照重新取回。只有背景且没有真实立绘时不叠加角色头像；无背景仍用圆形头像，已配置立绘和皮肤保持原样。查手机、人格模拟及其生活记录使用各自底色，不借用见面背景，也不删除角色原有背景字段或图片。启动预热须等解锁、引导和公告结束，所有Hook仍在启动条件返回之前注册。

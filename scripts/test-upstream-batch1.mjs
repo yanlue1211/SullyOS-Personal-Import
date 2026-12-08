@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 const require=createRequire(import.meta.url);
 const {chromium}=require('playwright');
 const browser=await chromium.launch({headless:true});
+async function waitForStored(page, predicate, arg) {
+  const deadline=Date.now()+10000;
+  while(Date.now()<deadline) {
+    if(await page.evaluate(predicate,arg)) return;
+    await new Promise(resolve=>setTimeout(resolve,30));
+  }
+  throw new Error('IndexedDB did not reach expected state');
+}
 try {
   for(const width of [320,390]) {
     const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
@@ -15,7 +23,7 @@ try {
     await chosen.waitFor();
     assert.deepEqual(await page.evaluate(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).map(l=>[l.id,l.status]).sort();}),[['qa-letter-0','queued'],['qa-letter-1','queued']]);
     await chosen.click();
-    await page.waitForFunction(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).find(l=>l.id==='qa-letter-1')?.status==='sent';});
+    await waitForStored(page,async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).find(l=>l.id==='qa-letter-1')?.status==='sent';});
     await chosen.waitFor({state:'detached'});
     assert.equal(await sends.count(),1);
     assert.deepEqual(await page.evaluate(()=>window.batch1QA.calls),[[{pen:'测试邮差',content:'只寄这一封'}]]);
@@ -33,7 +41,7 @@ try {
   const card=page.locator('[data-vr-character="qa-long"]');
   for(const [name,minutes] of [['24 小时',1440],['3 天',4320]]) {
     await card.getByRole('button',{name,exact:true}).click();
-    await page.waitForFunction(async minutes=>{const{DB}=await import('/utils/db.ts');return(await DB.getCharacter('qa-long')).vrState.intervalMinutes===minutes;},minutes);
+    await waitForStored(page,async minutes=>{const{DB}=await import('/utils/db.ts');return(await DB.getCharacter('qa-long')).vrState.intervalMinutes===minutes;},minutes);
     assert.equal(await card.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true');
   }
   await page.reload();await page.getByRole('button',{name:'角色接入',exact:true}).click();
