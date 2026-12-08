@@ -11,10 +11,12 @@ try {
     // Real component and IndexedDB; the fixture replaces the postal service before rendering.
     await page.goto('http://127.0.0.1:5177/test/fixtures/upstream-batch1.html');
     const sends=page.getByRole('button',{name:'只寄这封',exact:true});
-    await sends.nth(1).waitFor();
-    await sends.nth(1).click();
+    const chosen=page.locator('div.mb-2').filter({has:page.getByText('只寄这一封',{exact:true})}).getByRole('button',{name:'只寄这封',exact:true});
+    await chosen.waitFor();
+    assert.deepEqual(await page.evaluate(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).map(l=>[l.id,l.status]).sort();}),[['qa-letter-0','queued'],['qa-letter-1','queued']]);
+    await chosen.click();
     await page.waitForFunction(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).find(l=>l.id==='qa-letter-1')?.status==='sent';});
-    await sends.nth(1).waitFor({state:'detached'});
+    await chosen.waitFor({state:'detached'});
     assert.equal(await sends.count(),1);
     assert.deepEqual(await page.evaluate(()=>window.batch1QA.calls),[[{pen:'测试邮差',content:'只寄这一封'}]]);
     assert.equal(await page.evaluate(async()=>{const{DB}=await import('/utils/db.ts');return(await DB.getVRLetters()).find(l=>l.id==='qa-letter-0')?.status;}),'queued');
