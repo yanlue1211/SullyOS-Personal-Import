@@ -1,0 +1,30 @@
+name: Personal memory overwrite verification
+on:
+  push:
+    branches: [personal/memory-id-overwrite-20261209]
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'utils/memoryPalace/overwrite*'
+      - 'apps/MemoryPalaceApp.tsx'
+      - 'context/OSContext.tsx'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=4096'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run utils/memoryPalace/overwrite.test.ts utils/memoryPalace/export.test.ts utils/memoryPalace/memoryDateEdit.test.ts utils/memoryPalace/linkedArchiveDeletion.test.ts utils/memoryPalace/relativeTime.test.ts
+      - run: pnpm run build

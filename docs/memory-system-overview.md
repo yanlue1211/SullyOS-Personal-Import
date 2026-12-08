@@ -1,5 +1,8 @@
 # 记忆系统概览
 
+### 个人原ID覆盖校准（候选）
+记忆宫殿原有 JSON 追加导入不变；新增「覆盖导入（原ID校准文件）」读取 `sully_memory_palace_edit_patch_preview` v1，严格要求同角色ID、各条 before/after 及标签匹配。不删除、不新增节点，不重映射ID。支持节点正文/标签、事件盒名称/标签、期盼正文、门牌条目及显式独立传统档案校准；明确关联的传统档案同步正文。原向量与正文不变则不重新计算；正文变化先完成 Embedding，再同一 IndexedDB 事务写入全部变更和角色档案，发生冲突或失败整批不写。角色缓存清除、BM25刷新并通知OSContext，后台快照打脏。使用现有提取锁，云端门牌任务在飞及云端向量配置时拒绝操作，不尝试跨本地与远端做非原子覆盖。**不读取、写入或重置 `mp_lastMsgId_*`、`mp_hwm_v1_*`、`hideBeforeMessageId`、`memoryPalaceWaterline` 或聊天记录。** 预览、确认原备份已保存后才执行。普通旧备份不自动当作校准文件；云端向量兼容及实机验收待完成。
+
 ## 聊天心声作为记忆提取材料
 
 `formatMessageForPrompt` 与 `formatMessageWithTime` 为 assistant 消息附加 metadata.innerVoice 的当前状态、内心想法和深层暗流。宫殿自动提取、手动区间总结及旧版手动归档共用这两个入口；没有心声的旧消息保持原文，只有心声的 assistant 记录也可参与提取。普通聊天沿用原先的心声注入，不重复附加。
