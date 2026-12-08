@@ -9,6 +9,9 @@ import {loadCharacterContextRange} from './chatContextRange';
 import * as palace from './memoryPalace/pipeline';
 import {RealtimeContextManager} from './realtimeContext';
 import {safeFetchJson} from './safeApi';
+import {putImageBlob} from './blobRef';
+import {resolveBlobRefsInRequestBody} from './apiBlobRefs';
+import {refreshFriendFeed} from './friendFeedRefresh';
 import {saveFriendFeedApi} from './friendFeedApi';
 import {loadCharacterContextMessages} from './chatContextRange';
 import {ChatPrompts} from './chatPrompts';
@@ -39,6 +42,77 @@ it('generates from the live thread even when both participants still have the ol
         expect((await DB.getMessagesByCharId(char.id,true)).map(m=>m.content)).toContain(oldLine);
     }
 });
+it.each([false, true])('delivers only the original post photos in order, including comment refresh (separate vision=%s)', async enabled => {
+    const photo = async (bytes: number[]) => {
+        const url = await putImageBlob(new Blob([new Uint8Array(bytes)], {type:'image/png'}));
+        return {url, thumbnail:url};
+    };
+    const images = [await photo([1]), await photo([2])];
+    const id = await publishFriendPost(circleId, user.name, '', 'photo-post', images);
+    await publishFriendPost(circleId, user.name, '另一帖', 'other-post', [await photo([3])]);
+    await commentOnFriendPost(id, user.name, '看看原图', 'question', () => 0);
+    const config = {...api, visionApi:{enabled, model:'vision', baseUrl:'https://vision.invalid', apiKey:'vision-test'}};
+    const seen: string[] = [];
+    const discussions: string[] = [];
+    vi.mocked(safeFetchJson).mockImplementation(async (url, init) => {
+        const body = JSON.parse(String(await resolveBlobRefsInRequestBody(init!.body)));
+        if (String(url).startsWith('https://vision.invalid/')) {
+            seen.push(body.messages[0].content[1].image_url.url);
+            return {choices:[{message:{content:'图案' + seen.length}}]};
+        }
+        const text = JSON.stringify(body.messages);
+        discussions.push(text);
+        const requestId = body.messages.map((m: {content: unknown}) => m.content).join('\n').match(/"requestId":"([^"]+)"/)![1];
+        return {choices:[{message:{content:JSON.stringify({friendFeedAction:{requestId,kind:'comment',postId:id,comment:'看见了' + discussions.length}})}}]};
+    });
+    await runImmediateFriendReplies(id, user, config, undefined, 'question');
+    await refreshFriendFeed(user, config, undefined, undefined, () => 0, id);
+    expect(discussions).toHaveLength(2);
+    const bytes = ['data:image/png;base64,AQ==','data:image/png;base64,Ag=='];
+    expect(seen).toEqual(enabled ? bytes : []);
+    for (const text of discussions) {
+        expect(text).not.toContain('本次普通浏览仅提供文字');
+        expect(text).not.toContain('data:image/png;base64,Aw==');
+        expect(text).not.toContain('blobref:');
+        if (enabled) {
+            expect(text).toContain('原帖配图 1：图案1');
+            expect(text).toContain('原帖配图 2：图案2');
+            expect(text).not.toContain('image_url');
+        } else {
+            const parts = JSON.parse(text).at(-1).content;
+            expect(parts.filter((p: any) => p.type === 'image_url').map((p: any) => p.image_url.url)).toEqual(bytes);
+        }
+    }
+    expect((await readFriendFeed()).posts.find(p => p.id === id)!.comments).toHaveLength(3);
+});
+it('retains successful photo descriptions after a later vision failure, without sending a discussion', async () => {
+    const images = await Promise.all([1, 2].map(async byte => {
+        const url = await putImageBlob(new Blob([new Uint8Array([byte])], {type:'image/png'}));
+        return {url, thumbnail:url};
+    }));
+    const id = await publishFriendPost(circleId, user.name, '', 'partial-photo', images);
+    await commentOnFriendPost(id, user.name, '看看', 'partial-question', () => 0);
+    const config = {...api, visionApi:{enabled:true, model:'vision', baseUrl:'https://vision.invalid', apiKey:'vision-test'}};
+    vi.mocked(safeFetchJson).mockResolvedValueOnce({choices:[{message:{content:'第一张图片'}}]}).mockRejectedValueOnce(Error('识图失败'));
+    await expect(runImmediateFriendReplies(id, user, config, undefined, 'partial-question')).rejects.toThrow('识图失败');
+    expect(safeFetchJson).toHaveBeenCalledTimes(2);
+    const current = (await readFriendFeed()).posts.find(p => p.id === id)!;
+    expect(current.images![0].visionDescription).toBe('第一张图片');
+    expect(current.images![1].visionDescription).toBeUndefined();
+    expect(current.comments).toHaveLength(1);
+});
+
+it('keeps cached vision text out of ordinary browsing and private share snapshots', async () => {
+    const url = await putImageBlob(new Blob([new Uint8Array([1])], {type:'image/png'}));
+    const images = [{url,thumbnail:url,visionDescription:'缓存描述不自动进入浏览'}];
+    const id = await publishFriendPost(circleId, user.name, '公开文字', 'cached-photo', images);
+    const task = await prepareFriendFeedEmotionTask(a.id, () => 0);
+    expect(task?.commentPhotos).toBeUndefined();
+    expect(task?.prompt).not.toContain('缓存描述不自动进入浏览');
+    expect(task?.prompt).toContain('本次普通浏览仅提供文字');
+    expect((await readFriendFeed()).posts.find(p=>p.id===id)!.images![0].visionDescription).toBe('缓存描述不自动进入浏览');
+});
+
 async function ownPost() {
     const task = (await prepareFriendFeedEmotionTask(a.id, () => 0))!;
     expect(await landFriendFeedEmotionAction(a.id, {requestId: task.id, kind: 'post', text: '咖啡做好了'})).toBe(true);

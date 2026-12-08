@@ -44,7 +44,7 @@ export default function FriendFeedApi({onSaved, onBack}: {onSaved:()=>void;onBac
             <DialogueApiFields value={draft} onChange={change} fetchModels={()=>void fetchModels()} isLoadingModels={loading} openModelPicker={()=>{setModel(draft.model);setPicker(true);}}/>
             {picker&&<section aria-label="选择哔哔模型"><ModelPicker availableModels={models} localModel={model} setLocalModel={setModel} confirmModelPicker={value=>{change({model:value});setPicker(false);}}/><button type="button" onClick={()=>setPicker(false)}>取消选模型</button></section>}
         </fieldset>}
-        <p className="friend-feed-settings-hint">主回复里顺带互动仍用本次主 API；20% 自主浏览仍搭情绪副 API 的便车。分享图片沿聊天的识图配置处理。</p>
+        <p className="friend-feed-settings-hint">主回复里顺带互动仍用本次主 API；20% 自主浏览仍搭情绪副 API 的便车。在自发图帖下接话、刷新评论区以及分享配图，均沿用聊天的识图配置。</p>
         {error&&<p role="alert" className="friend-feed-error">{error}</p>}
         <div className="friend-feed-form-actions"><button type="button" disabled={saving} onClick={onBack}>取消</button><button type="button" className="friend-feed-primary" disabled={!loaded||saving} onClick={()=>void save()}>{saving?'正在保存…':'保存 API 设置'}</button></div>
     </div>;
