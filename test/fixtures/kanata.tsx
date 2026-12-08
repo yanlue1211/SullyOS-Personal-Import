@@ -1,5 +1,6 @@
 // Full Kanata + real providers, fresh browser storage; never part of the production entry.
 import React from 'react';
+import '../../components/chat/chatRuntime.generated.css';
 import DevDebugPanel from '../../components/DevDebugPanel';
 import { createRoot } from 'react-dom/client';
 import { OSProvider } from '../../context/OSContext';
