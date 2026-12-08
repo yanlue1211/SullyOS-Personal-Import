@@ -1,3 +1,5 @@
+export const packManifest = 'sully-stickers.json';
+import { cachedEmojiOriginal } from './emojiOriginals';
 import JSZip from 'jszip';
 import type { Emoji } from '../types';
 import { getBlobForRef, isBlobRef } from './blobRef';
@@ -24,7 +26,7 @@ export async function prepareEmojiExport(emojis: Pick<Emoji, 'name' | 'url'>[], 
     const used = new Set<string>();
     let single: { blob: Blob; fileName: string } | undefined;
     for (const emoji of emojis) {
-        const blob = isBlobRef(emoji.url) ? await getBlobForRef(emoji.url) : await fetchBlobForShare(emoji.url);
+        const blob = isBlobRef(emoji.url) ? await getBlobForRef(emoji.url) : await cachedEmojiOriginal(emoji.url).catch(() => undefined) || await fetchBlobForShare(emoji.url);
         if (!blob?.size) throw new Error(`表情「${emoji.name}」的原文件已丢失`);
         const ext = await emojiExtension(blob);
         const base = safeName(emoji.name).replace(/\.(png|gif|jpe?g|webp|avif|svg|bmp|ico)$/i, '');

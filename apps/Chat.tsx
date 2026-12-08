@@ -43,6 +43,7 @@ import { computeTimeSegmentStarts, startsNewMessageGroup, startsNewTimeSegment }
 import { appendPendingChatText, chatTextRenderId, type PendingChatText } from '../utils/pendingChatText';
 import ChatAvatarImage from '../components/chat/ChatAvatarImage';
 import EmojiExportDialog from '../components/chat/EmojiExportDialog';
+import StickerLibrary from '../components/chat/StickerLibrary';
 import BlobRefStyle from '../components/chat/BlobRefStyle';
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -267,6 +268,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [activeCategory, setActiveCategory] = useState<string>('default');
     const [newCategoryName, setNewCategoryName] = useState('');
     const [emojiExport, setEmojiExport] = useState<{ emojis: Emoji[]; title: string } | null>(null);
+    const [stickerLibrary, setStickerLibrary] = useState(false);
     const [newEmojiName, setNewEmojiName] = useState(''); // 表情包重命名输入框
 
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -536,8 +538,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     );
     const draftKey = `chat_draft_${activeCharacterId}`;
 
-    // Filter categories and emojis by active character's visibility (used for both AI prompt and UI)
+    // Model visibility is separate from the user picker, which includes personal collections.
     const visibleCategories = useMemo(() => categories.filter(cat => {
+        if (cat.personalOnly) return false;
         if (!cat.allowedCharacterIds || cat.allowedCharacterIds.length === 0) return true;
         return cat.allowedCharacterIds.includes(activeCharacterId);
     }), [categories, activeCharacterId]);
@@ -2081,7 +2084,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             case 'chrome-css': setShowPanel('none'); setDecorationTab('library'); setModalType('chrome-css'); break;
             case 'chrome-sound': setShowPanel('none'); setDecorationTab('sound'); setModalType('chrome-css'); break;
             case 'fine-tune': setShowPanel('none'); setDecorationTab('layout'); setModalType('chrome-css'); break;
-            case 'emoji-import': setModalType('emoji-import'); break;
+            case 'emoji-import': setStickerLibrary(true); break;
             case 'send-emoji': if (payload) handleSendText(payload.url, 'emoji'); break;
             case 'delete-emoji-req': setSelectedEmoji(payload); setModalType('delete-emoji'); break;
             case 'emoji-options': setSelectedEmoji(payload); setModalType('emoji-options'); break;
@@ -2647,7 +2650,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const handleSaveCategoryVisibility = async (categoryId: string, allowedCharacterIds: string[] | undefined) => {
         const cat = categories.find(c => c.id === categoryId);
         if (!cat) return;
-        await DB.saveEmojiCategory({ ...cat, allowedCharacterIds });
+        await DB.saveEmojiCategory({ ...cat, personalOnly: false, allowedCharacterIds });
         await loadEmojiData();
         markEmojiLibraryChanged();
         setSelectedCategory(null);
@@ -3903,18 +3906,18 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         : osTheme.chatMessageSpacing === 'spacious' ? (topCenterTimestamp ? '-mt-5' : '-mt-6')
         : (topCenterTimestamp ? '-mt-2.5' : '-mt-5');
 
-    // Reset active category if it becomes invisible for the current character
+    // Return to default only when the selected user folder no longer exists.
     useEffect(() => {
-        if (activeCategory !== 'default' && visibleCategories.length > 0 && !visibleCategories.some(c => c.id === activeCategory)) {
+        if (activeCategory !== 'default' && categories.length > 0 && !categories.some(c => c.id === activeCategory)) {
             setActiveCategory('default');
         }
-    }, [visibleCategories, activeCategory]);
+    }, [categories, activeCategory]);
 
     // Suggestions span all visible categories; the picker still uses its selected tab.
-    const filteredEmojis = useMemo(() => aiVisibleEmojis.filter(e => {
+    const filteredEmojis = useMemo(() => emojis.filter(e => {
         if (activeCategory === 'default') return !e.categoryId || e.categoryId === 'default';
         return e.categoryId === activeCategory;
-    }), [aiVisibleEmojis, activeCategory]);
+    }), [emojis, activeCategory]);
 
     // Memoize ChatInputArea callbacks
     const handleSendCallback = useCallback(() => handleSendText(), [char, input, replyTarget, inputPreferences]);
@@ -4527,7 +4530,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     photoProcessingHint="普通发送保留5MB内的原始文件，较大静态图按需压缩；勾选原图则保留文件原始画质。"
                     onVideoSelect={handleVideoSelect}
                     isSummarizing={isSummarizing}
-                    categories={visibleCategories}
+                    categories={categories}
                     activeCategory={activeCategory}
                     onReroll={handleReroll}
                     canReroll={canReroll}
@@ -4667,6 +4670,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
              {modalType === 'location' && <ChatLocationModal key={char.id} onClose={() => setModalType('none')} onSend={content => handleSendText(content, 'text')} />}
              {showHistoryCleanup && <ChatHistoryCleanupModal key={`history-cleanup:${char.id}`} character={char} onClose={() => setShowHistoryCleanup(false)} onDeleted={handleHistoryCleanupDone} />}
+             {stickerLibrary && <StickerLibrary emojis={emojis} groups={categories} characters={characters}
+                 characterGroups={characterGroups} characterId={char.id} api={apiConfig}
+                 onClose={() => setStickerLibrary(false)} onChange={async () => { await loadEmojiData(); markEmojiLibraryChanged(); }}
+                 onVision={async (id, enabled) => { await updateCharacter(id, { stickerVisionEnabled: enabled }); }} />}
              {emojiExport && <EmojiExportDialog {...emojiExport} onClose={() => setEmojiExport(null)} />}
             <ConfirmDialog isOpen={linkCardQuestion !== null}
                 title={linkCardQuestion === 'xhsCards' ? '小红书链接解析' : '分享链接解析'}

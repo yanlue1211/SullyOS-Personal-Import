@@ -4260,6 +4260,7 @@ export interface Message {
 }
 
 export interface EmojiCategory {
+    personalOnly?: boolean;
     id: string;
     name: string;
     isSystem?: boolean;
@@ -4267,6 +4268,9 @@ export interface EmojiCategory {
 }
 
 export interface Emoji {
+    contentHash?: string;
+    backupSourceUrl?: string;
+    builtIn?: boolean;
     name: string;
     url: string;
     categoryId?: string; 

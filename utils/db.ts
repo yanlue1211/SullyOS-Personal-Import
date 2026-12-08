@@ -149,7 +149,7 @@ export interface ScheduledMessage {
 
 // Built-in Presets
 const SULLY_CATEGORY_ID = 'cat_sully_exclusive';
-const SULLY_PRESET_EMOJIS = [
+export const SULLY_PRESET_EMOJIS = [
     { name: 'Sully晚安', url: 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/night.png', categoryId: SULLY_CATEGORY_ID },
     { name: 'Sully无语', url: 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/w.png', categoryId: SULLY_CATEGORY_ID },
     { name: 'Sully偷看', url: 'https://cdn.jsdelivr.net/gh/qegj567-cloud/SullyOS-assets@main/bgm/SULLY/see.png', categoryId: SULLY_CATEGORY_ID },
@@ -1754,9 +1754,31 @@ export const DB = {
     transaction.objectStore(STORE_EMOJIS).delete(name);
   },
 
+  // A scan may be older than a re-import or a move in another tab.
+  deleteScannedEmojis: async (items: Emoji[]): Promise<number> => {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_EMOJIS, 'readwrite');
+          const store = tx.objectStore(STORE_EMOJIS);
+          let removed = 0;
+          for (const item of items) {
+              const request = store.get(item.name);
+              request.onsuccess = () => {
+                  const current: Emoji | undefined = request.result;
+                  if (current && current.url === item.url && current.categoryId === item.categoryId) {
+                      store.delete(item.name);
+                      removed++;
+                  }
+              };
+          }
+          tx.oncomplete = () => resolve(removed);
+          tx.onabort = () => reject(tx.error || new Error('清除失败，请重试'));
+      });
+  },
+
   // 表情包重命名: name 是主键, 改名 = 删旧键 + 写新键 (保留 url / categoryId)。
   // 新名为空、与旧名相同、或已被占用都会抛错, 让调用方提示用户。
-  renameEmoji: async (oldName: string, newName: string): Promise<void> => {
+  renameEmoji: async (oldName: string, newName: string, expectedUrl?: string): Promise<void> => {
     const trimmed = newName.trim();
     if (!trimmed) throw new Error('表情包名称不能为空');
     if (trimmed === oldName) return;
@@ -1767,7 +1789,7 @@ export const DB = {
       const getReq = store.get(oldName);
       getReq.onsuccess = () => {
         const record = getReq.result as Emoji | undefined;
-        if (!record) { reject(new Error('未找到要重命名的表情包')); return; }
+        if (!record || (expectedUrl !== undefined && record.url !== expectedUrl)) { reject(new Error('原表情已变更，请重新选择')); return; }
         const dupReq = store.get(trimmed);
         dupReq.onsuccess = () => {
           if (dupReq.result) { reject(new Error('已存在同名表情包')); return; }
@@ -1802,6 +1824,10 @@ export const DB = {
       const db = await openDB();
       const transaction = db.transaction(STORE_EMOJI_CATEGORIES, 'readwrite');
       transaction.objectStore(STORE_EMOJI_CATEGORIES).put(category);
+      await new Promise<void>((resolve, reject) => {
+          transaction.oncomplete = () => resolve();
+          transaction.onabort = () => reject(transaction.error || new Error('分组保存失败'));
+      });
   },
 
   deleteEmojiCategory: async (id: string): Promise<void> => {

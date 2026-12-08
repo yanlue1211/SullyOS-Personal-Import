@@ -74,6 +74,24 @@ function vecValues(v: any): number[] {
 }
 
 describe('v2 真实链路：分片 → 组装 → importFullData', () => {
+    it('sticker originals, full names and only-self visibility survive actual ZIP backup and restore', async () => {
+        const token = await putImageBlob(new Blob(['GIF89a-original-sticker'], {type:'image/gif'}));
+        const category = {id:'personal-test',name:'我的收藏',personalOnly:true,allowedCharacterIds:[]};
+        await DB.saveEmojiCategory(category);
+        await DB.saveEmoji('超长完整表情包名称',token,category.id);
+        const exported = await DB.exportFullData();
+        const source = new JSZip(), tokens = new Set<string>();
+        const manifest = await writeV2Backup(source as any,exported as any,{onSerialized:s=>collectBlobRefs(s,tokens)});
+        expect(tokens.has(token)).toBe(true);
+        expect((await writeBlobsToZip(source as any,tokens,getBlobForRef)).missing).toEqual([]);
+        const zip = await JSZip.loadAsync(await source.generateAsync({type:'arraybuffer'}));
+        await seedStore('emojis',[]);await seedStore('emoji_categories',[]);
+        await restoreBlobsFromZip(zip as any,await readBlobsIndex(zip as any),restoreBlobRef);
+        await DB.importFullData(await assembleV2Backup(zip as any,manifest) as any);
+        expect((await DB.getEmojiCategories()).find(c=>c.id===category.id)).toEqual(category);
+        expect((await DB.getEmojis()).find(e=>e.name==='超长完整表情包名称')).toEqual({name:'超长完整表情包名称',url:token,categoryId:category.id});
+        expect(await (await getBlobForRef(token))!.text()).toBe('GIF89a-original-sticker');
+    });
     it('restored default home preferences cannot be resurrected by an older storage mirror',async()=>{
         localStorage.setItem('sully-home3d-quality','eco');
         await DB.importFullData({assets:[{id:'ls_mirror_v1',data:{savedAt:1,data:{'sully-home3d-quality':'eco',os_theme:'keep'}}}],home3DLocal:{}} as any);

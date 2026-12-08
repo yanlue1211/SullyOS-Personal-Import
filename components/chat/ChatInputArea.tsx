@@ -933,7 +933,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                                             className={`px-3 py-1 text-xs rounded-full whitespace-nowrap shrink-0 transition-all select-none flex items-center gap-1 ${activeCategory === cat.id ? activeCategoryClass : inactiveCategoryClass}`}
                                         >
                                             {cat.name}
-                                            {cat.allowedCharacterIds && cat.allowedCharacterIds.length > 0 && (
+                                            {(cat.personalOnly || (cat.allowedCharacterIds && cat.allowedCharacterIds.length > 0)) && (
                                                 <Lock className="w-3 h-3 opacity-60" weight="bold" />
                                             )}
                                         </button>
