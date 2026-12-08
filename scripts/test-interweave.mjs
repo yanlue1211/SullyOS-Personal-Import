@@ -132,10 +132,23 @@ try {
         async () => (await window.weaveQA.readState()).revision,
       );
     await page.getByRole("button", { name: "粉圈关系", exact: true }).click();
-    await page.getByLabel("粉圈关系与互动", { exact: true }).waitFor();
-    assert.equal(await page.locator("textarea:visible").count(), 1);
-    await page.locator(".iw-legacy-fans > summary").click();
-    assert.equal(await page.locator("textarea:visible").count(), 5);
+    const fanBrief = page.getByLabel("粉圈关系（简略介绍）", { exact: true });
+    const fanDetail = page.getByLabel("粉圈具体描述", { exact: true });
+    await fanBrief.waitFor();
+    assert.equal(await page.locator("textarea:visible").count(), 2);
+    assert.equal(await page.locator(".iw-legacy-fans").count(), 0);
+    assert.equal(await page.getByText("旧分类资料", { exact: false }).count(), 0);
+    assert.deepEqual(await page.locator(".iw-fan-public").allTextContents(), ["全员可知", "全员可知"]);
+    assert.equal(await page.locator(".iw-fields .iw-permission").count(), 0);
+    await fanBrief.fill("关系差");
+    await fanDetail.fill("测试粉圈曾合作，后来发生争议。");
+    await waitForPersisted(page, async () => {
+      const p = (await window.weaveQA.readState()).networks[0].pairs[0];
+      return p.fields.fanRelation === "关系差" &&
+        p.fields.fanInteraction === "测试粉圈曾合作，后来发生争议。" &&
+        p.fieldAccess.fanRelation?.scope === "network" &&
+        p.fieldAccess.fanInteraction?.scope === "network";
+    });
     await page.getByRole("button", { name: "CP 文化", exact: true }).click();
     await cp.fill("自动保存CP");
     await waitForPersisted(
@@ -181,12 +194,13 @@ try {
     assert.equal(await page.locator("textarea").count(), 9);
     await graph();
     await page.getByRole("button", { name: "粉圈图谱", exact: true }).click();
-    assert.equal(await page.locator(".iw-edge").count(), 0);
+    assert.equal(await page.locator(".iw-edge").count(), 1);
     assert.equal(await page.locator(".iw-node").count(), 7);
     assert.equal(await page.locator(".iw-node.iw-selected").count(), 0);
+    assert.equal(await page.locator(".iw-edge text").innerText(), "关系差");
     assert.equal(
       await page.getByText("尚未填写粉圈关系", { exact: true }).count(),
-      1,
+      0,
     );
     await page.getByRole("button", { name: "人物关系", exact: true }).click();
     const zoom = await page
@@ -207,6 +221,8 @@ try {
       ),
     );
     assert(!(await page.locator("pre").innerText()).includes("手机连续编辑"));
+    assert((await page.locator("pre").innerText()).includes("粉圈关系：关系差"));
+    assert((await page.locator("pre").innerText()).includes("粉圈具体描述：测试粉圈曾合作，后来发生争议。"));
     await back();
     for (const [title, id] of [
       ["青草绿", "mist"],
