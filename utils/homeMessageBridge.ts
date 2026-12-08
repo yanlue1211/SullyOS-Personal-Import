@@ -1,3 +1,4 @@
+import { preserveMemoryOverwrite } from './memoryPalace/overwriteSnapshot';
 import { readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
 import { reconcileWorldbookMounts } from './worldbookScope';
 import type {CharacterProfile, Message} from '../types';
@@ -32,10 +33,10 @@ export function persistCharacterWithHomeMessages(db:IDBDatabase,input:CharacterP
    if(typeof input==='string'&&(!previous||previous.homeContextBridgeVersion===3))return;
    const recallRevision = Math.max(previous?.privateRecallRevision ?? 0,
        typeof input === 'string' ? 0 : input.privateRecallRevision ?? 0);
-   const character = typeof safeInput === 'string' ? stripDeletedWorldbookMounts(previous!,deleted) : {
+   const character = preserveMemoryOverwrite(previous, typeof safeInput === 'string' ? stripDeletedWorldbookMounts(previous!,deleted) : {
        ...safeInput, lifeStatus: newestLifeStatus(previous?.lifeStatus, safeInput.lifeStatus),
        ...(recallRevision ? { privateRecallRevision: recallRevision } : {}),
-   };
+   });
    const oldRecords=homeRecords(previous?.home3D),inputRecords=preserveHomeSharedIdentity(oldRecords,homeRecords(character.home3D));
    if(!oldRecords.length&&!inputRecords.length){characters.put({...character,homeContextBridgeVersion:3});return;}
    const persist=(last:Message|undefined,hwm:number,legacy:Message[])=>{

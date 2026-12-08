@@ -1,3 +1,5 @@
+import { readCalibrationField, writeCalibrationField } from './overwriteSnapshot';
+import { withMemoryOverwrite } from './overwriteGate';
 /**
  * Personal import adapter: apply an externally reviewed edit patch to existing IDs.
  * No deletions, no new nodes, no extraction, no waterline reads or writes.
@@ -14,6 +16,7 @@ import { getMemoryEmbeddings } from './memoryEmbeddings';
 import { hasRelativeTime, hasMatchingRelativeSource } from './relativeTime';
 import { lockMemoryForTurnRevision } from './pipeline';
 import { readPlateJobInFlightRaw } from './roomPlateCloud';
+import { exportMemoryPalace } from './export';
 
 type TextEdit = { id: string; before: string; after: string };
 type NodeEdit = TextEdit & { beforeTags: string[]; afterTags: string[] };
@@ -29,6 +32,8 @@ export interface MemoryOverwritePatch {
     anticipationEdits: TextEdit[];
     roomPlateEdits: PlateEdit[];
     legacyEdits?: TextEdit[];
+    monthlyEdits?: TextEdit[];
+    profileEdits?: TextEdit[];
 }
 
 export const MEMORY_OVERWRITE_COMMITTED = 'sully:memory-overwrite-committed';
@@ -36,14 +41,17 @@ export interface MemoryOverwriteDetail {
     charId: string;
     nodeEdits: TextEdit[];
     legacyEdits: TextEdit[];
+    monthlyEdits?: TextEdit[];
+    profileEdits?: TextEdit[];
+    fence?: CharacterProfile['memoryOverwriteFence'];
 }
 export interface MemoryOverwriteResult {
     nodes: number; vectors: number; boxes: number; anticipations: number; plates: number; archives: number;
 }
 type Plan = {
     nodes: MemoryNode[]; boxes: EventBox[]; anticipations: Anticipation[]; plates: RoomPlate[];
-    changedTexts: MemoryNode[];
-    character: CharacterProfile; archives: number;
+    changedTexts: MemoryNode[]; originalPlates: RoomPlate[];
+    character: CharacterProfile; originalCharacter: CharacterProfile; archives: number;
 };
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(v => typeof v === 'string');
@@ -65,27 +73,38 @@ export function validateMemoryOverwritePatch(data: unknown, charId: string): Mem
     checkRows(p.roomPlateEdits, r => validTextEdit(r) && PLATE_ROOMS.includes(r.room) && r.after.length <= 90,
         r => r.room + ':' + r.id);
     checkRows(p.legacyEdits ?? [], validTextEdit);
+    checkRows(p.monthlyEdits ?? [], r => validTextEdit(r) && /^\d{4}-\d{2}$/.test(r.id));
+    checkRows(p.profileEdits ?? [], r => validTextEdit(r) && /^(writerPersona|selfInsights:\d+)$/.test(r.id));
     return p;
 }
 
 /** No fuzzy matching: only explicitly linked fragments and explicitly named legacy IDs. */
 export function applyArchiveOverwrite(character: CharacterProfile, detail: MemoryOverwriteDetail): CharacterProfile {
     if (character.id !== detail.charId) return character;
-    const linked = new Map(detail.nodeEdits.map(e => [e.id, e.after]));
+    const linked = new Map(detail.nodeEdits.map(e => [e.id, e]));
     const legacy = new Map(detail.legacyEdits.map(e => [e.id, e]));
     let changed = false;
     const memories = character.memories?.map(memory => {
         const edit = legacy.get(memory.id);
-        const next = memory.palaceMemoryId ? linked.get(memory.palaceMemoryId)
+        const linkedEdit = memory.palaceMemoryId ? linked.get(memory.palaceMemoryId) : undefined;
+        const next = memory.palaceMemoryId ? linkedEdit && (memory.summary === linkedEdit.before || memory.summary === linkedEdit.after) ? linkedEdit.after : undefined
             : edit && (memory.summary === edit.before || memory.summary === edit.after) ? edit.after : undefined;
         if (next === undefined || next === memory.summary) return memory;
         changed = true;
         return { ...memory, summary: next };
     });
-    return {
+    const result: CharacterProfile = {
         ...character, ...(changed ? { memories } : {}),
+        ...(detail.fence ? { memoryOverwriteFence: detail.fence } : {}),
         memoryPalaceInjection: undefined, roomPlatesInjection: undefined,
     };
+    for (const edit of detail.monthlyEdits ?? []) {
+        if (result.refinedMemories?.[edit.id] === edit.before) result.refinedMemories = { ...result.refinedMemories, [edit.id]: edit.after };
+    }
+    for (const edit of detail.profileEdits ?? []) {
+        if (readCalibrationField(result, edit.id) === edit.before) writeCalibrationField(result, edit.id, edit.after);
+    }
+    return result;
 }
 
 function assertLocalOnly(remote?: RemoteVectorConfig): void {
@@ -201,10 +220,30 @@ async function transact(
                         throw conflict('关联档案', fragment.id);
                     }
                 }
-                const detail = { charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [] };
+                let derived = 0;
+                for (const edit of patch.monthlyEdits ?? []) {
+                    const text = character.refinedMemories?.[edit.id];
+                    if (typeof text !== 'string') throw conflict('月度总结', edit.id);
+                    if (textState(text, edit, '月度总结')) derived++;
+                }
+                for (const edit of patch.profileEdits ?? []) {
+                    const text = readCalibrationField(character, edit.id);
+                    if (typeof text !== 'string') throw conflict('长期资料', edit.id);
+                    if (textState(text, edit, '长期资料')) derived++;
+                }
+                const detail = { charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits };
                 const nextChar = applyArchiveOverwrite(character, detail);
-                const archives = (nextChar.memories || []).filter((m, i) => m !== character.memories?.[i]).length;
-                plan = { nodes: nextNodes, boxes: nextBoxes, anticipations: nextAnts, plates: nextPlates, changedTexts, character: nextChar, archives };
+                const archives = (nextChar.memories || []).filter((m, i) => m !== character.memories?.[i]).length + derived;
+                if (nextNodes.length || nextBoxes.length || nextAnts.length || nextPlates.length || archives) {
+                    nextChar.memoryOverwriteFence = {
+                        revision: Math.max(Date.now(), (character.memoryOverwriteFence?.revision ?? 0) + 1),
+                        monthlyKeys: [...new Set([...(character.memoryOverwriteFence?.monthlyKeys ?? []), ...(patch.monthlyEdits ?? []).map(e => e.id)])],
+                        profileKeys: [...new Set([...(character.memoryOverwriteFence?.profileKeys ?? []), ...(patch.profileEdits ?? []).map(e => e.id)])],
+                        archiveIds: [...new Set([...(character.memoryOverwriteFence?.archiveIds ?? []),
+                            ...(nextChar.memories ?? []).filter((m, i) => m !== character.memories?.[i]).map(m => m.id)])],
+                    };
+                }
+                plan = { nodes: nextNodes, boxes: nextBoxes, anticipations: nextAnts, plates: nextPlates, changedTexts, originalPlates: plates.map(p => p.result), character: nextChar, originalCharacter: character, archives };
                 if (!commit) return;
                 // A node that now needs a different embedding than the reviewed snapshot must not be written.
                 for (const node of changedTexts) {
@@ -233,13 +272,33 @@ export async function reviewMemoryOverwrite(data: unknown, charId: string, remot
     return counts(await transact(patch));
 }
 
-export async function applyMemoryOverwrite(data: unknown, charId: string, embedding: EmbeddingConfig, remote?: RemoteVectorConfig): Promise<MemoryOverwriteResult> {
+async function applyMemoryOverwriteUnlocked(data: unknown, charId: string, embedding: EmbeddingConfig, remote?: RemoteVectorConfig,
+    saveRecovery?: (recovery: unknown) => Promise<boolean>,
+): Promise<MemoryOverwriteResult> {
     const patch = validateMemoryOverwritePatch(data, charId);
     assertLocalOnly(remote); assertNoPlateJob(charId);
     const release = lockMemoryForTurnRevision(charId);
     if (!release) throw new Error('角色记忆正在整理，请结束后再覆盖');
     try {
         const plan = await transact(patch);
+        if (!Object.values(counts(plan)).some(Boolean)) return counts(plan);
+        if (saveRecovery) {
+            const palace = await exportMemoryPalace([{ id: charId, name: plan.character.name }], { includeVectors: true });
+            // Ordinary same-ID patch format: the user can restore text without clearing data.
+            const recovery = {
+                ...patch,
+                nodeEdits: patch.nodeEdits.filter(e => plan.nodes.some(n => n.id === e.id)).map(e => ({ ...e, before: e.after, after: e.before, beforeTags: e.afterTags, afterTags: e.beforeTags })),
+                eventBoxEdits: patch.eventBoxEdits.filter(e => plan.boxes.some(b => b.id === e.id)).map(e => ({ ...e, beforeName: e.afterName, afterName: e.beforeName, beforeTags: e.afterTags, afterTags: e.beforeTags })),
+                anticipationEdits: patch.anticipationEdits.filter(e => plan.anticipations.some(a => a.id === e.id)).map(e => ({ ...e, before: e.after, after: e.before })),
+                roomPlateEdits: patch.roomPlateEdits.filter(e => plan.originalPlates.find(p => p.room === e.room)?.entries.find(p => p.id === e.id)?.text !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
+                legacyEdits: (patch.legacyEdits ?? []).filter(e => plan.originalCharacter.memories?.find(m => m.id === e.id)?.summary !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
+                monthlyEdits: (patch.monthlyEdits ?? []).filter(e => plan.originalCharacter.refinedMemories?.[e.id] !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
+                profileEdits: (patch.profileEdits ?? []).filter(e => readCalibrationField(plan.originalCharacter, e.id) !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
+                recoveryBackup: { palace, character: plan.originalCharacter,
+                    note: '此文件顶层是反向校准补丁，仅恢复列出的正文。仍检查原文冲突，恢复时正文变化需重建向量。不要清库；完整原始备份请另行保留。' },
+            };
+            if (!await saveRecovery(recovery)) throw new Error('恢复文件未确认保存，覆盖已取消，原数据未修改');
+        }
         const vectors = new Map<string, MemoryVector>();
         const expected = new Map<string, string>();
         if (plan.changedTexts.length) {
@@ -250,7 +309,7 @@ export async function applyMemoryOverwrite(data: unknown, charId: string, embedd
                 throw new Error('已有向量与当前模型或维度不一致，请先核对向量配置');
             }
             const generated = await getMemoryEmbeddings(plan.changedTexts, embedding);
-            if (generated.length !== plan.changedTexts.length || generated.some(v => v.length !== embedding.dimensions || !Array.from(v).every(Number.isFinite))) {
+            if (generated.length !== plan.changedTexts.length || generated.some(v => v.length !== embedding.dimensions || !Array.from(v).every(Number.isFinite) || !Math.hypot(...v))) {
                 throw new Error('向量结果不完整，原数据未修改');
             }
             plan.changedTexts.forEach((node, i) => {
@@ -260,14 +319,29 @@ export async function applyMemoryOverwrite(data: unknown, charId: string, embedd
         }
         assertLocalOnly(remote); assertNoPlateJob(charId);
         const result = await transact(patch, { vectors, expected });
-        bm25Index.onNodesSaved(result.nodes);
-        notifyMemoryNodesChanged(charId);
-        if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent<MemoryOverwriteDetail>(MEMORY_OVERWRITE_COMMITTED, { detail: {
-                charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [],
-            } }));
-            if (result.plates.length) window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, { detail: { charId, rooms: result.plates.map(p => p.room) } }));
+        // A successful IDB commit must never be reported as a rolled-back import
+        // just because a UI/cache notification fails afterwards.
+        try {
+            bm25Index.onNodesSaved(result.nodes);
+            notifyMemoryNodesChanged(charId);
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent<MemoryOverwriteDetail>(MEMORY_OVERWRITE_COMMITTED, { detail: {
+                    charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits, fence: result.character.memoryOverwriteFence,
+                } }));
+                if (typeof BroadcastChannel !== 'undefined') {
+                    const channel = new BroadcastChannel(MEMORY_OVERWRITE_COMMITTED);
+                    channel.postMessage({ charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits, fence: result.character.memoryOverwriteFence });
+                    channel.close();
+                }
+                if (result.plates.length) window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, { detail: { charId, rooms: result.plates.map(p => p.room) } }));
+            }
+        } catch (notificationError) {
+            bm25Index.drop(charId);
+            console.warn('记忆覆盖已保存；界面通知失败，请重新打开页面', notificationError);
         }
         return counts(result);
     } finally { release(); }
 }
+
+export const applyMemoryOverwrite: typeof applyMemoryOverwriteUnlocked = (...args) =>
+    withMemoryOverwrite(() => applyMemoryOverwriteUnlocked(...args));

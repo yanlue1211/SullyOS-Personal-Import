@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 import { advanceProcessedWaterline } from './highWaterMark';
 import { getCorrectionRequests } from './characterCorrection';
 import { isChatConversationEntry } from './trace';
@@ -387,7 +388,7 @@ export interface RecallRetrievalOptions {
     readOnly?: boolean;
 }
 
-export async function retrieveMemories(
+async function retrieveMemoriesUnlocked(
     recentMessages: Message[],
     charId: string,
     embeddingConfig: EmbeddingConfig,
@@ -1524,7 +1525,7 @@ export type DiaryIngestResult =
         nodes: { content: string; room: import('./types').MemoryRoom; importance: number; mood: string; tags: string[] }[];
     };
 
-export async function ingestDiaryToPalace(
+async function ingestDiaryToPalaceUnlocked(
     char: { id: string; name: string; memoryPalaceEnabled?: boolean; embeddingConfig?: any; systemPrompt?: string; worldview?: string },
     dateStr: string,
     userDiaryText: string,
@@ -2101,7 +2102,7 @@ export interface ProcessNewMessagesOptions {
     waterline?: MemoryPalaceWaterlineConfig;
 }
 
-export async function processNewMessages(
+async function processNewMessagesUnlocked(
     _allRecentMessages: Message[], // 保留参数兼容，但内部直接从 DB 加载
     charId: string,
     charName: string,
@@ -2331,7 +2332,7 @@ export interface ExternalMemoryImportResult {
  * 外部文本 → 保真清洗/整理时间 → 分配房间 → embedding 入库 → 宫殿内部建链/巩固
  *          → 同源 MemoryFragment 回写神经链接角色档案（不推进聊天水位线）。
  */
-export async function importExternalMemoryText(
+async function importExternalMemoryTextUnlocked(
     rawText: string,
     charId: string,
     charName: string,
@@ -2462,7 +2463,7 @@ export async function importExternalMemoryText(
  * 与 processNewMessages 共用 extractAndStoreMemories + applyMemorySideEffects，
  * 提取质量、建链、EventBox、巩固逻辑完全一致。
  */
-export async function processMessageRange(
+async function processMessageRangeUnlocked(
     charId: string,
     charName: string,
     embeddingConfig: EmbeddingConfig,
@@ -2530,3 +2531,22 @@ export async function processMessageRange(
         processingLocks.delete(charId);
     }
 }
+
+/** Hold the maintenance lease before reading model inputs. */
+export const ingestDiaryToPalace: typeof ingestDiaryToPalaceUnlocked = (...args) =>
+    withMemoryActivity(() => ingestDiaryToPalaceUnlocked(...args));
+
+/** Hold the maintenance lease before reading model inputs. */
+export const processNewMessages: typeof processNewMessagesUnlocked = (...args) =>
+    withMemoryActivity(() => processNewMessagesUnlocked(...args));
+
+/** Hold the maintenance lease before reading model inputs. */
+export const importExternalMemoryText: typeof importExternalMemoryTextUnlocked = (...args) =>
+    withMemoryActivity(() => importExternalMemoryTextUnlocked(...args));
+
+/** Hold the maintenance lease before reading model inputs. */
+export const processMessageRange: typeof processMessageRangeUnlocked = (...args) =>
+    withMemoryActivity(() => processMessageRangeUnlocked(...args));
+
+export const retrieveMemories: typeof retrieveMemoriesUnlocked = (...args) =>
+    withMemoryActivity(() => retrieveMemoriesUnlocked(...args));

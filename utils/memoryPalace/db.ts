@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 import type { CorrectionContext, CorrectionPlan, CorrectionRequest } from './characterCorrection';
 /**
  * Memory Palace — IndexedDB CRUD 操作
@@ -234,14 +235,14 @@ export const MemoryNodeDB = {
     },
 
     /** 更新访问记录（检索后调用） */
-    touchAccess: async (id: string): Promise<void> => {
+    touchAccess: async (id: string): Promise<void> => withMemoryActivity(async () => {
         const node = await getByKey<MemoryNode>(STORE_MEMORY_NODES, id);
         if (!node) return;
         node.lastAccessedAt = Date.now();
         node.accessCount += 1;
         await put<MemoryNode>(STORE_MEMORY_NODES, node);
         syncNodeMetadataToRemote(node);
-    },
+    }),
 };
 
 // ─── Float32Array 工具 ───────────────────────────────
@@ -922,7 +923,7 @@ const plateWriteQueues = new Map<string, Promise<unknown>>();
  *
  * @returns 存进去的那一份；`change` 回 null（不用改）时是 null。落库出错照常抛。
  */
-export async function mutatePlate(
+async function mutatePlateUnlocked(
     charId: string,
     room: PlateRoom,
     change: (plate: RoomPlate) => RoomPlate | null,
@@ -988,3 +989,6 @@ export const AnticipationDB = {
     getActive: (charId: string) =>
         AnticipationDB.getByStatus(charId, 'active'),
 };
+
+export const mutatePlate: typeof mutatePlateUnlocked = (...args) =>
+    withMemoryActivity(() => mutatePlateUnlocked(...args));

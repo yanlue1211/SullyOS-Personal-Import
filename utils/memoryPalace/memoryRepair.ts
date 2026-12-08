@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 import { ContextBuilder } from '../context';
 import type { APIConfig, CharacterProfile, UserProfile } from '../../types';
 import { extractContent, extractJson, safeFetchJson } from '../safeApi';
@@ -401,7 +402,7 @@ ${candidateText}`;
     };
 }
 
-export async function patchRecallMemory(
+async function patchRecallMemoryUnlocked(
     nodeId: string,
     content: string,
     embeddingConfig: EmbeddingConfig,
@@ -457,3 +458,6 @@ export function getMemoryGuideCopy(
         empty: selected.empty,
     };
 }
+
+export const patchRecallMemory: typeof patchRecallMemoryUnlocked = (...args) =>
+    withMemoryActivity(() => patchRecallMemoryUnlocked(...args));

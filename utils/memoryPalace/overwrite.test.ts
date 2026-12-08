@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
 import type { CharacterProfile } from '../../types';
 import type { MemoryNode } from './types';
 import { DB } from '../db';
@@ -9,6 +9,7 @@ const embed = vi.hoisted(() => vi.fn());
 vi.mock('./memoryEmbeddings', () => ({ getMemoryEmbeddings: embed }));
 vi.mock('./pipeline', () => ({ lockMemoryForTurnRevision: () => () => {} }));
 vi.mock('./roomPlateCloud', () => ({ readPlateJobInFlightRaw: () => null }));
+beforeAll(() => { vi.stubGlobal('navigator', { locks: { request: async (_key: string, _options: unknown, callback: (lock: object) => unknown) => callback({}) } }); });
 const config = { baseUrl: 'https://example.invalid', apiKey: 'fake', model: 'test', dimensions: 2 };
 const fixture = async (suffix: string) => {
     const charId = 'overwrite-' + suffix;
@@ -110,6 +111,75 @@ describe('same-ID memory overwrite', () => {
             await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow('配置无法读取');
             expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
         } finally { localStorage.removeItem('os_remote_vector_config'); }
+    });
+
+    it('does not resurrect corrected archives when an older async character save completes', async () => {
+        const { charId, patch, profile } = await fixture('stale-character');
+        embed.mockResolvedValueOnce([new Float32Array([0, 1])]);
+        await applyMemoryOverwrite(patch, charId, config);
+        await DB.saveCharacter({ ...profile, name: '并发修改的名字', memories: [...profile.memories!,
+            { id: 'later-memory', date: '2026-12-09', summary: '后来产生的新记忆' }] });
+        const saved = (await DB.getCharacter(charId))!;
+        expect(saved.name).toBe('并发修改的名字');
+        expect(saved.memories.map(m => m.summary)).toEqual(['校准后的文字', '独立新档', '后来产生的新记忆']);
+        expect(saved.memoryOverwriteFence?.archiveIds).toContain('linked');
+        expect(saved.hideBeforeMessageId).toBe(profile.hideBeforeMessageId);
+    });
+
+    it('backs up original archives and vectors before embedding and supports a conflict-checked reverse patch', async () => {
+        const { charId, nodeId, node, patch } = await fixture('recovery');
+        let recovery: any;
+        embed.mockResolvedValueOnce([new Float32Array([0, 1])]);
+        await applyMemoryOverwrite(patch, charId, config, undefined, async file => {
+            recovery = file;
+            expect(recovery.recoveryBackup.character.memories[0].summary).toBe(node.content);
+            expect(recovery.recoveryBackup.palace.characters[0].nodes.find((n: any) => n.id === nodeId).content).toBe(node.content);
+            expect(recovery.recoveryBackup.palace.characters[0].vectors.find((v: any) => v.memoryId === nodeId).vector).toEqual([1, 0]);
+            return true;
+        });
+        embed.mockResolvedValueOnce([new Float32Array([1, 0])]);
+        await applyMemoryOverwrite(recovery, charId, config);
+        expect((await MemoryNodeDB.getById(nodeId))!.content).toBe(node.content);
+        expect(localStorage.getItem('mp_lastMsgId_' + charId)).toBe('333');
+    });
+    it('cancelled recovery save never calls embedding or changes stored rows', async () => {
+        const { charId, nodeId, node, patch } = await fixture('backup-cancel');
+        embed.mockClear();
+        await expect(applyMemoryOverwrite(patch, charId, config, undefined, async () => false)).rejects.toThrow('覆盖已取消');
+        expect(embed).not.toHaveBeenCalled();
+        expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
+    });
+    it('calibrates explicitly selected monthly and active profile fields, preserving newer async additions', async () => {
+        const { charId, patch, profile } = await fixture('derived');
+        const original = { ...profile, refinedMemories: { '2026-11': '旧月度总结', '2026-10': '其他月度' },
+            writerPersona: '旧执笔人设', selfInsights: ['旧认知', '保留认知'] };
+        await DB.saveCharacter(original);
+        patch.monthlyEdits = [{ id: '2026-11', before: '旧月度总结', after: '新月度总结' }];
+        patch.profileEdits = [{ id: 'writerPersona', before: '旧执笔人设', after: '新执笔人设' },
+            { id: 'selfInsights:0', before: '旧认知', after: '新认知' }];
+        embed.mockResolvedValueOnce([new Float32Array([0, 1])]);
+        const result = await applyMemoryOverwrite(patch, charId, config);
+        expect(result.archives).toBe(5);
+        await DB.saveCharacter({ ...original, selfInsights: [...original.selfInsights, '后来新领悟'] });
+        const saved = (await DB.getCharacter(charId))!;
+        expect(saved.refinedMemories).toEqual({ '2026-11': '新月度总结', '2026-10': '其他月度' });
+        expect(saved.writerPersona).toBe('新执笔人设');
+        expect(saved.selfInsights).toEqual(['新认知', '保留认知', '后来新领悟']);
+    });
+    it('a mid-transaction storage exception rolls back nodes, vectors, plates and archives', async () => {
+        const { charId, nodeId, node, patch, profile } = await fixture('tx-abort');
+        embed.mockResolvedValueOnce([new Float32Array([0, 1])]);
+        const put = IDBObjectStore.prototype.put;
+        const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function(this: IDBObjectStore, ...args: Parameters<typeof put>) {
+            if (this.name === 'room_plates') throw new DOMException('storage quota', 'QuotaExceededError');
+            return put.apply(this, args);
+        });
+        try { await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow('storage quota'); }
+        finally { spy.mockRestore(); }
+        expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
+        expect(Array.from((await MemoryVectorDB.getByMemoryId(nodeId))!.vector)).toEqual([1, 0]);
+        expect((await DB.getCharacter(charId))!.memories).toEqual(profile.memories);
+        expect((await RoomPlateDB.get(charId, 'bedroom'))!.entries[0].text).toBe('旧门牌');
     });
 
 });

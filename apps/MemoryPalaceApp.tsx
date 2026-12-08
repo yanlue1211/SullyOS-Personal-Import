@@ -2468,7 +2468,10 @@ export default function MemoryPalaceApp() {
             const description = `当前角色【${char.name}】\n${preview.nodes} 条节点（其中 ${preview.vectors} 条重建向量）、${preview.boxes} 个事件盒、${preview.anticipations} 条期盼、${preview.plates} 块门牌、${preview.archives} 条关联/明确指定的档案。\n\n仅覆盖原ID对应的内容，不删除或新增记忆；导出后新增的记忆、聊天记录、水位线及其他角色不变。正文改变才调用 Embedding API。原始备份请另行保存。\n\n确认继续？`;
             if (!window.confirm(description)) return;
             if (!window.confirm('请确认已经保存原始记忆宫殿备份及传统档案备份。覆盖操作不会清空库，但会替换上述正文，冲突或失败将整批回滚。确定覆盖？')) return;
-            const result = await applyMemoryOverwrite(data, char.id, memoryPalaceConfig.embedding, remoteVectorConfig);
+            const result = await applyMemoryOverwrite(data, char.id, memoryPalaceConfig.embedding, remoteVectorConfig, async recovery => {
+                const saved = await saveMemoryPalaceExport(JSON.stringify(recovery, null, 2), `${char.name}_覆盖前恢复文件_${Date.now()}.json`, `${char.name}覆盖前恢复文件`);
+                return saved.kind !== 'cancelled' && window.confirm('已交给下载或分享。请确认恢复文件已保存到手机，再继续覆盖；尚未保存请取消。');
+            });
             setImportResult(`[ok]原ID覆盖成功：${result.nodes} 条记忆、${result.vectors} 条新向量、${result.boxes} 个事件盒、${result.anticipations} 条期盼、${result.plates} 块门牌、${result.archives} 条档案。未改变水位线。`);
             await loadStats();
         } catch (err: any) {
@@ -5129,12 +5132,12 @@ create table if not exists memory_vectors (
                                 </span>
                             )}
                         </button>
-                        <input ref={overwriteInputRef} type="file" accept="application/json,.json" onChange={handleOverwriteFile} style={{ display: 'none' }} />
+                        <input aria-label="选择原ID校准文件" ref={overwriteInputRef} type="file" accept="application/json,.json" onChange={handleOverwriteFile} style={{ display: 'none' }} />
                         <button type="button" onClick={() => overwriteInputRef.current?.click()} disabled={importing}
                             style={{ width: '100%', padding: '10px 0', marginTop: 8, borderRadius: 12, border: '1px solid #bfdbfe', fontWeight: 700, fontSize: 13, color: '#1d4ed8', background: 'white', cursor: importing ? 'not-allowed' : 'pointer' }}>
                             {importing ? '处理中…' : '覆盖导入（原ID校准文件）'}
                         </button>
-                        <div style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.6, marginTop: 6 }}>仅限同一角色的原ID校准文件；保留水位线及其他记忆，不支持云端向量配置下覆盖。</div>
+                        <div style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.6, marginTop: 6 }}>仅限同一角色的原ID校准文件；保留水位线及其他记忆，不支持云端向量配置下覆盖。请先更新并关闭其他旧版页面；覆盖前会保存含原始宫殿、档案及反向补丁的恢复文件。</div>
                     </div>
                 </div>
                 </>)}
@@ -5239,6 +5242,7 @@ create table if not exists memory_vectors (
                     {/* 设置齿轮 */}
                     <div
                         onClick={() => setView('settings')}
+                        title="记忆宫殿设置"
                         style={{
                             position: 'absolute', right: 0, top: 0,
                             width: 32, height: 32, borderRadius: 10,

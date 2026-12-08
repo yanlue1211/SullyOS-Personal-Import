@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — 向量化 + 存储 + 去重
  *
@@ -27,7 +28,7 @@ const DEDUP_THRESHOLD = 0.9;
  * 迁移路径**不要**传 skipDedup —— 语义去重能挡掉 sub-batch 之间对同一件事的
  * 重复提取（比如"7-12 号某天回忆起 3 号那件事"）。
  */
-export async function vectorizeAndStore(
+async function vectorizeAndStoreUnlocked(
     nodes: MemoryNode[],
     embeddingConfig: EmbeddingConfig,
     remoteVectorConfig?: RemoteVectorConfig,
@@ -113,7 +114,7 @@ export interface UpdateStoredMemoryNodeResult {
  * - 正文未变化：只保存 room/tags/importance/mood 等 metadata，不调用 Embedding API。
  * - 正文发生变化：沿用原 memoryId 重新生成并覆盖向量，避免“新文字 + 旧向量”。
  */
-export async function updateStoredMemoryNode(
+async function updateStoredMemoryNodeUnlocked(
     nodeId: string,
     updates: Partial<MemoryNode>,
     embeddingConfig?: EmbeddingConfig,
@@ -198,7 +199,7 @@ export async function checkModelConsistency(
  * 重新向量化：用新模型重新 embedding 所有已有记忆。
  * 保留 MemoryNode 不动，只替换 MemoryVector。
  */
-export async function rebuildAllVectors(
+async function rebuildAllVectorsUnlocked(
     charId: string,
     embeddingConfig: EmbeddingConfig,
     remoteVectorConfig?: RemoteVectorConfig,
@@ -233,3 +234,12 @@ export async function rebuildAllVectors(
     console.log(`✅ [VectorStore] 重建完成：${embeddedNodes.length} 条向量已更新为 ${embeddingConfig.model}`);
     return { rebuilt: embeddedNodes.length };
 }
+
+export const vectorizeAndStore: typeof vectorizeAndStoreUnlocked = (...args) =>
+    withMemoryActivity(() => vectorizeAndStoreUnlocked(...args));
+
+export const updateStoredMemoryNode: typeof updateStoredMemoryNodeUnlocked = (...args) =>
+    withMemoryActivity(() => updateStoredMemoryNodeUnlocked(...args));
+
+export const rebuildAllVectors: typeof rebuildAllVectorsUnlocked = (...args) =>
+    withMemoryActivity(() => rebuildAllVectorsUnlocked(...args));

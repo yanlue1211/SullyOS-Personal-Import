@@ -3485,6 +3485,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }));
       };
       window.addEventListener(MEMORY_OVERWRITE_COMMITTED, memoryOverwriteHandler);
+      const memoryOverwriteChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(MEMORY_OVERWRITE_COMMITTED) : null;
+      if (memoryOverwriteChannel) memoryOverwriteChannel.onmessage = async ({ data }) => {
+          if (!data?.charId || !Array.isArray(data.nodeEdits) || !Array.isArray(data.legacyEdits)) return;
+          const { bm25Index } = await import('../utils/memoryPalace/bm25Index');
+          bm25Index.drop(data.charId);
+          memoryOverwriteHandler(new CustomEvent(MEMORY_OVERWRITE_COMMITTED, { detail: data }));
+      };
       window.addEventListener('char-music-profile-updated', musicProfileSyncHandler);
       window.addEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
       // 删除图书馆读书动态时，事务内会按条件回退角色在 vr_annotations 对应书目的书签；
@@ -3512,6 +3519,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           window.removeEventListener(SAR_MODULE_RUNTIME_CHANGED_EVENT, sarModuleRuntimeChangedHandler);
           window.removeEventListener(LINKED_ARCHIVE_DELETED, linkedArchiveDeletedHandler);
           window.removeEventListener(MEMORY_OVERWRITE_COMMITTED, memoryOverwriteHandler);
+          memoryOverwriteChannel?.close();
           window.removeEventListener('char-music-profile-updated', musicProfileSyncHandler);
           window.removeEventListener(MEMORY_AUTO_ARCHIVE_SYNC_EVENT, memoryAutoArchiveSyncHandler);
           window.removeEventListener(VR_BOOKMARKS_UPDATED, vrBookmarksUpdatedHandler);

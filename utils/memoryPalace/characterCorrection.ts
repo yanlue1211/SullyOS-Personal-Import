@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 import { DB } from '../db';
 import { bm25Search } from './bm25';
 import { EventBoxDB, MemoryNodeDB, RoomPlateDB } from './db';
@@ -215,7 +216,7 @@ export function buildCorrectionPlan(
 }
 export type CorrectionPlan = ReturnType<typeof buildCorrectionPlan>;
 
-export async function saveApprovedCorrection(
+async function saveApprovedCorrectionUnlocked(
     request: CorrectionRequest,
     context: CorrectionContext,
     plan: CorrectionPlan,
@@ -230,3 +231,6 @@ export async function saveApprovedCorrection(
         commit: entries => EventBoxDB.commitCharacterCorrection(request, context, plan, entries),
     });
 }
+
+export const saveApprovedCorrection: typeof saveApprovedCorrectionUnlocked = (...args) =>
+    withMemoryActivity(() => saveApprovedCorrectionUnlocked(...args));

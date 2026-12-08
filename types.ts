@@ -3195,6 +3195,8 @@ export interface CharacterProfile {
   /** 角色分组：指向 CharacterGroup.id；空或指向已删分组 = 未分组。仅本地组织用，不随角色卡导出 */
   groupId?: string;
   memories: MemoryFragment[];
+  /** Same-ID calibration fence; no relationship to extraction watermarks. */
+  memoryOverwriteFence?: { revision: number; archiveIds: string[]; monthlyKeys?: string[]; profileKeys?: string[] };
   refinedMemories?: Record<string, string>;
   activeMemoryMonths?: string[];
   /** 默认隐藏 ChatApp 的按月 RECALL 指令提示；false 恢复提示，不禁用指令解析。 */

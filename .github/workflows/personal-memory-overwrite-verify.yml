@@ -1,7 +1,7 @@
 name: Personal memory overwrite verification
 on:
   push:
-    branches: [personal/memory-id-overwrite-20261209]
+    branches: [personal/memory-id-overwrite-20261209, personal/memory-overwrite-safety-20261209]
   pull_request:
     branches: [personal/audio-listening]
     paths:
@@ -26,5 +26,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run utils/memoryPalace/overwrite.test.ts utils/memoryPalace/export.test.ts utils/memoryPalace/memoryDateEdit.test.ts utils/memoryPalace/linkedArchiveDeletion.test.ts utils/memoryPalace/relativeTime.test.ts
+      - run: pnpm exec vitest run utils/memoryPalace utils/homeMessageBridge.test.ts utils/homeContextSegments.integration.test.ts utils/backup*.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
       - run: pnpm run build
+      - name: Install browser test runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/memory-browser"
+          pnpm --dir "$RUNNER_TEMP/memory-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/memory-browser" exec playwright install --with-deps chromium
+      - name: Real mobile-width import and cross-tab locks
+        env:
+          MEMORY_PLAYWRIGHT_MODULE: ${{ runner.temp }}/memory-browser/node_modules/playwright/index.mjs
+        run: node scripts/memory-overwrite-browser-check.mjs

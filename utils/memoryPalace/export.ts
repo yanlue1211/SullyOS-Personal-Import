@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — 导出
  *
@@ -184,7 +185,7 @@ export function isMemoryPalaceExportFile(data: any): data is MemoryPalaceExportF
  * 把导出文件导入到目标角色（合并）。文件里可能含多个角色，全部并入同一个
  * 目标角色。已有数据不动，新数据以全新 ID 追加。
  */
-export async function importMemoryPalace(
+async function importMemoryPalaceUnlocked(
     file: MemoryPalaceExportFile,
     targetCharId: string,
 ): Promise<ImportResult> {
@@ -332,3 +333,6 @@ export async function importMemoryPalace(
         roomPlateEntries: plateEntriesImported,
     };
 }
+
+export const importMemoryPalace: typeof importMemoryPalaceUnlocked = (...args) =>
+    withMemoryActivity(() => importMemoryPalaceUnlocked(...args));
