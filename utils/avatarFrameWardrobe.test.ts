@@ -189,7 +189,12 @@ describe('dual avatar frame wardrobe & outfit workflow', () => {
 
             // Close draft, restore default for avatar category, and confirm "我的搭配" is no longer deadlocked by stale applied lock
             await act(async () => (Array.from(document.querySelectorAll('.decoration-draft header button')).find(b => b.textContent?.includes('返回')) as HTMLButtonElement).click());
-            await act(async () => (Array.from(document.querySelectorAll('.wardrobe-file-actions button')).find(b => b.textContent === '恢复默认') as HTMLButtonElement).click());
+            await act(async () => (Array.from(document.querySelectorAll('.wardrobe-file-actions button')).find(b => b.textContent === '摘下头像框') as HTMLButtonElement).click());
+            expect(currentChar.chromeCustomCss).toContain('hurt.png');
+            await act(async () => (Array.from(document.querySelectorAll('.wardrobe-inline-confirm button')).find(b => b.textContent === '取消') as HTMLButtonElement).click());
+            expect(currentChar.chromeCustomCss).toContain('hurt.png');
+            await act(async () => (Array.from(document.querySelectorAll('.wardrobe-file-actions button')).find(b => b.textContent === '摘下头像框') as HTMLButtonElement).click());
+            await act(async () => (Array.from(document.querySelectorAll('.wardrobe-inline-confirm button')).find(b => b.textContent === '确认摘下') as HTMLButtonElement).click());
             await waitForUi(() => !currentChar.chromeCustomCss.includes('hurt.png'));
             await act(async () => root.render(React.createElement(OSPreviewProvider, {value: makeOs()}, React.createElement(BeautyShareChannel, {
                 presets: [],
@@ -227,4 +232,37 @@ describe('dual avatar frame wardrobe & outfit workflow', () => {
             vi.unstubAllGlobals();
         }
     });
+});
+
+it('removes only the confirmed collection by its stable ID even without the local-chat prefix', async () => {
+    const {DECORATION_STORE, readLibraryDecorations} = await import('./decorationLibrary');
+    const original = await DB.getAsset(DECORATION_STORE);
+    const entries = [
+        {...makeFramePreset('旧收藏甲', ''), _libraryId: 'restored-frame-a'},
+        {...makeFramePreset('旧收藏乙', ''), _libraryId: 'restored-frame-b'},
+    ];
+    await DB.saveAsset(DECORATION_STORE, JSON.stringify(entries));
+    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+    const character = {id:'delete-test',name:'测试',avatar:'',chromeCustomCss:'保留已应用内容'};
+    const updateCharacter = vi.fn();
+    vi.stubGlobal('IntersectionObserver', class {callback: any; constructor(callback: any) {this.callback=callback;} observe(){this.callback([{isIntersecting:true}]);} disconnect(){}});
+    HTMLDialogElement.prototype.showModal ??= function(){this.setAttribute('open','');};
+    HTMLDialogElement.prototype.close ??= function(){this.removeAttribute('open');};
+    const value: any = {theme:{},characters:[character],activeCharacterId:character.id,customThemes:[],customIcons:{},appearancePresets:[],registerBackHandler:()=>()=>{},closeApp:()=>{},exportAppearancePreset:async()=>new Blob(),importAppearancePreset:async()=>'',updateTheme:async()=>{},updateCharacter,addCustomTheme:async()=>{}};
+    const remove = () => Array.from(host.querySelector('[aria-label="旧收藏甲的操作"]')!.querySelectorAll('button')).find(button=>button.textContent==='删除')!;
+    try {
+        await act(async()=>root.render(React.createElement(OSPreviewProvider,{value},React.createElement(BeautyShareChannel,{presets:[],onExport:async()=>new Blob(),onImport:async()=>'',onBusyChange:()=>{},targetCharacterId:character.id,initialCategory:'avatar'}))));
+        await waitForUi(()=>!!host.querySelector('[aria-label="旧收藏甲的操作"]'));
+        await act(async()=>remove().click());
+        await act(async()=>Array.from(document.querySelectorAll('dialog button')).find(button=>button.textContent==='取消')!.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+        expect((await readLibraryDecorations()).map(item=>item._libraryId)).toEqual(['restored-frame-a','restored-frame-b']);
+        await act(async()=>remove().click());
+        await act(async()=>Array.from(document.querySelectorAll('dialog button')).find(button=>button.textContent==='删除')!.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+        await waitForUi(()=>!host.querySelector('[aria-label="旧收藏甲的操作"]'));
+        expect((await readLibraryDecorations()).map(item=>item._libraryId)).toEqual(['restored-frame-b']);
+        expect(updateCharacter).not.toHaveBeenCalled();
+    } finally {
+        await act(async()=>root.unmount()); host.remove();
+        await DB.saveAsset(DECORATION_STORE, original || '[]');
+    }
 });
