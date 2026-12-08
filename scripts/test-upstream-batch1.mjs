@@ -27,16 +27,16 @@ try {
   const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const page=await context.newPage();
   await page.goto('http://127.0.0.1:5177/test/fixtures/kanata.html');
-  await page.getByRole('button',{name:'接入',exact:true}).waitFor();
+  await page.getByRole('button',{name:'角色接入',exact:true}).waitFor();
   await page.evaluate(async()=>{const{DB}=await import('/utils/db.ts');await DB.saveCharacter({id:'qa-long',name:'长间隔测试',avatar:'',systemPrompt:'测试',vrState:{enabled:true,activityMode:'scheduled',intervalMinutes:120}});});
-  await page.reload();await page.getByRole('button',{name:'接入',exact:true}).click();
+  await page.reload();await page.getByRole('button',{name:'角色接入',exact:true}).click();
   const card=page.locator('[data-vr-character="qa-long"]');
   for(const [name,minutes] of [['24 小时',1440],['3 天',4320]]) {
     await card.getByRole('button',{name,exact:true}).click();
     await page.waitForFunction(async minutes=>{const{DB}=await import('/utils/db.ts');return(await DB.getCharacter('qa-long')).vrState.intervalMinutes===minutes;},minutes);
     assert.equal(await card.getByRole('button',{name,exact:true}).getAttribute('aria-pressed'),'true');
   }
-  await page.reload();await page.getByRole('button',{name:'接入',exact:true}).click();
+  await page.reload();await page.getByRole('button',{name:'角色接入',exact:true}).click();
   assert.equal(await card.getByRole('button',{name:'3 天',exact:true}).getAttribute('aria-pressed'),'true');
   await context.close();
   console.log('PASS: 320/390 postal selection and real saved 24h/3d schedule reload. No external postal or model requests.');
