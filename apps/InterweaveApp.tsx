@@ -27,6 +27,7 @@ import {
   relationLabel,
   personAvatar,
   inCategory,
+  fanSummary,
   type DisplayChar,
 } from "../features/interweave/presentation";
 import { useBlobRefUrl } from "../utils/blobRef";
@@ -354,7 +355,7 @@ function Graph({
         >
           {network.pairs
             .filter((p) => mode !== 2 || p.fields.cpNames?.trim())
-            .filter((p) => mode !== 3 || p.fields.fanRelation?.trim())
+            .filter((p) => mode !== 3 || fanSummary(p.fields))
             .map((p) => {
               const a = positions[p.a],
                 b = positions[p.b];
@@ -400,7 +401,7 @@ function Graph({
                       <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 5}>
                         {(mode === 2
                           ? p.fields.cpNames
-                          : p.fields.fanRelation
+                          : fanSummary(p.fields)
                         )?.slice(0, 12)}
                       </text>
                     )}
@@ -914,7 +915,7 @@ export default function InterweaveApp() {
               }
             />
             {mode === 3 &&
-              !network.pairs.some((p) => p.fields.fanRelation?.trim()) && (
+              !network.pairs.some((p) => fanSummary(p.fields)) && (
                 <p className="iw-hint">尚未填写粉圈关系</p>
               )}
             {mode === 1 && (
@@ -981,7 +982,7 @@ export default function InterweaveApp() {
                             {(mode === 2
                               ? p.fields.cpNames
                               : mode === 3
-                                ? p.fields.fanRelation
+                                ? fanSummary(p.fields)
                                 : [
                                     p.fields.relation,
                                     p.fields.tags,
@@ -1223,13 +1224,7 @@ export default function InterweaveApp() {
                   >
                     {name(p.a)} × {name(p.b)}{" "}
                     <small>
-                      {p.fields[
-                        category === 1
-                          ? "cpNames"
-                          : category === 2
-                            ? "fanRelation"
-                            : "relation"
-                      ] || "未填写"}
+                      {(category === 2 ? fanSummary(p.fields) : p.fields[category === 1 ? "cpNames" : "relation"]) || "未填写"}
                     </small>{" "}
                     ›
                   </button>
@@ -1487,13 +1482,7 @@ export default function InterweaveApp() {
                         >
                           {name(p.a)} ↔ {name(p.b)}
                           <small>
-                            {p.fields[
-                              category === 1
-                                ? "cpNames"
-                                : category === 2
-                                  ? "fanRelation"
-                                  : "relation"
-                            ] || "未填写"}
+                            {(category === 2 ? fanSummary(p.fields) : p.fields[category === 1 ? "cpNames" : "relation"]) || "未填写"}
                           </small>{" "}
                           ›
                         </button>
@@ -2206,20 +2195,15 @@ function RelationFields({
   permission?: (f: Field) => React.ReactNode;
 }) {
   const relevant = fields.filter((f) => fieldCategory(f) === category);
-  return (
-    <div className="iw-fields">
-      <small>
-        {relevant.filter((f) => record.fields[f]?.trim()).length}/
-        {relevant.length} 项已填写
-      </small>
-      {relevant.map((f) => (
+  const label = (f: Field) => category === 2 && f === "fanRelation" ? "粉圈关系与互动" : relationLabel(f, a, b);
+  const renderField = (f: Field) => (
         <div className="iw-field-row" key={f}>
           <div className="iw-field-head">
-            <span>{relationLabel(f, a, b)}</span>
+            <span>{label(f)}</span>
             {permission?.(f)}
           </div>
           <Text
-            label={relationLabel(f, a, b)}
+            label={label(f)}
             value={
               onInherit && !Object.hasOwn(record.fields, f)
                 ? inherited?.[f] || ""
@@ -2251,7 +2235,26 @@ function RelationFields({
             </div>
           )}
         </div>
-      ))}
+  );
+  const legacy = relevant.filter((f) => f !== "fanRelation");
+  return (
+    <div className="iw-fields">
+      {category !== 2 || onInherit ? (
+        <>
+          <small>{relevant.filter((f) => record.fields[f]?.trim()).length}/{relevant.length} 项已填写</small>
+          {relevant.map(renderField)}
+        </>
+      ) : (
+        <>
+          <p className="iw-hint">个人粉丝名称和基础资料在人物档案维护；这里只填写双方粉圈的关系、背景、互动、矛盾与合作。</p>
+          {renderField("fanRelation")}
+          <details className="iw-card iw-legacy-fans">
+            <summary>旧分类资料（{legacy.filter((f) => record.fields[f]?.trim()).length} 项有内容）</summary>
+            <p className="iw-hint">旧资料及各自知情权限仍保留；可展开查看或编辑，不必重复填写。</p>
+            {legacy.map(renderField)}
+          </details>
+        </>
+      )}
     </div>
   );
 }
