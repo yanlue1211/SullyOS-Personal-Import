@@ -599,3 +599,16 @@ describe('后台任务暂停', () => {
     expect(readPlateJobInFlightRaw('c1')?.uuid).toBe('remote-uuid');
   });
 });
+
+
+describe('原ID校准后的迟到云端结果', () => {
+  it('discards every entry generated from an older snapshot, including new suggestions', async () => {
+    const now = Date.now();
+    charStore.chars = [{ id: 'c1', name: '小满', memoryOverwriteFence: { revision: now, archiveIds: [] } } as any];
+    const original = plate('user_room', ['已校准认知']);
+    plateStore.plates.set('user_room', original);
+    expect(await applyPlateConsolidateResult({ ...twoRoomResult('pre-calibration'), snapshotAt: now - 100 })).toBe(true);
+    expect(plateStore.plates.get('user_room')).toEqual(original);
+    expect(plateStore.plates.has('study')).toBe(false);
+  });
+});

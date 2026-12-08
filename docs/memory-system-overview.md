@@ -1,5 +1,8 @@
 # 记忆系统概览
 
+### 个人原ID覆盖校准（候选）
+记忆宫殿原有 JSON 追加导入不变；新增「覆盖导入（原ID校准文件）」读取 `sully_memory_palace_edit_patch_preview` v1，严格要求同角色ID、各条 before/after 及标签匹配。不删除、不新增节点，不重映射ID。支持节点正文/标签、事件盒名称/标签、期盼正文、门牌条目及显式独立传统档案校准；明确关联的传统档案同步正文。原向量与正文不变则不重新计算；正文变化先完成 Embedding，再同一 IndexedDB 事务写入全部变更和角色档案，发生冲突或失败整批不写。角色缓存清除、BM25刷新并通知OSContext，后台快照打脏。使用现有提取锁，云端门牌任务在飞及云端向量配置时拒绝操作，不尝试跨本地与远端做非原子覆盖。**不读取、写入或重置 `mp_lastMsgId_*`、`mp_hwm_v1_*`、`hideBeforeMessageId`、`memoryPalaceWaterline` 或聊天记录。** 预览、确认原备份已保存后才执行。普通旧备份不自动当作校准文件；云端向量兼容及实机验收待完成。
+
 ## 聊天心声作为记忆提取材料
 
 `formatMessageForPrompt` 与 `formatMessageWithTime` 为 assistant 消息附加 metadata.innerVoice 的当前状态、内心想法和深层暗流。宫殿自动提取、手动区间总结及旧版手动归档共用这两个入口；没有心声的旧消息保持原文，只有心声的 assistant 记录也可参与提取。普通聊天沿用原先的心声注入，不重复附加。
@@ -500,3 +503,31 @@ ContextBuilder 的 buildCoreContext、buildVolatileCoreState、buildRoleSettings
 ## 新手记忆说明
 
 首次引导最后一步与 FAQ 共用 `utils/memoryGuide.ts`，说明私聊/通话/见面共享原文、群聊近期片段与话题盒/个人记忆、其他 App 卡片回流及全自动配置。手动归档的旧 `hideBeforeMessageId` 仅服务旧归档内部，不能代替当前用户断点；如需缩小 AI 原文，入口为聊天「＋ → 设置 → 上下文与记忆 → 查看原文范围 / 设置用户断点」，短按保留的第一条消息。隐藏不删除记录。
+
+
+### 原 ID 校准覆盖的安全边界（个人适配）
+
+`overwrite.ts` 是原 ID 内容校准适配层，不调用提取、不增删记忆、不读写水位或聊天范围。
+专用文件格式为 `sully_memory_palace_edit_patch_preview` v1：`nodeEdits`、`eventBoxEdits`、
+`anticipationEdits`、`roomPlateEdits`；可选 `legacyEdits` 指定无宫殿关联的传统档案 ID，
+`monthlyEdits` 指定 `refinedMemories` 中的实际年月 key，`profileEdits` 只允许
+`writerPersona` 或 `selfInsights:<实际下标>`。所有项目必须携带精确 `before`/`after`，
+不支持模糊匹配。正文导出启用日期补注时，校准前文必须取 `relativeTimeExport.originalContent`。
+
+正文改变才用现有 Embedding 路径生成新向量，全部成功后与文本同事务落库；未改正文不重建。
+未修改的时间、权重、访问次数、归档/关系元数据保留；既有记录有冲突则整批不写。
+UI 在调用 Embedding 前交付恢复文件，内含原始宫殿（含向量）、原角色档案和顶层反向补丁；
+必须确认保存后才继续。反向补丁可用同一入口恢复正文，也检查冲突，恢复正文仍需向量 API。
+它不是整机备份，不恢复整个角色快照，不调整聊天或水位；实际操作前仍应另存原始完整备份。
+
+`overwriteGate.ts` 仅负责异步活动互斥：提取、消化、压缩、门牌、迁移、重建向量及修补
+持有共享 Web Lock，覆盖导入持有独占锁；在飞任务存在则拒绝覆盖，不排队等待，也不取消任务。
+不支持 Web Locks 的浏览器拒绝覆盖，普通记忆功能保持原路径。
+必须先更新并关闭其他旧版页面：旧版代码没有参与新锁，不能承诺跨版本页面互斥。
+云端向量配置或在飞云端门牌仍拒绝覆盖，不修改用户的云端设置。
+
+角色可选 `memoryOverwriteFence` 是校准版本戳，与水位无关；只保护实际校准的档案 ID、
+月总结 key 和长期资料字段。旧异步角色快照经原保存入口写入时保留最新的这些内容，
+允许其他设置和新记忆继续保存。源快照早于校准的云端门牌结果整份丢弃，防止旧认知重新新增。
+同源其他新版页面通过 BroadcastChannel 清理索引和上下文注入；不是跨设备同步协议。
+首次真实手机/API/下载验收必须独立记录，合成数据或模拟手机宽度不能冒充用户实机验收。

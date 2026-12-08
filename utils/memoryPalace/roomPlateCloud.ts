@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 /**
  * 门牌整理走云端那条路（提交 → 等结果 → 合并落库）
  *
@@ -422,7 +423,7 @@ export const clearPlateJobDone = (charId: string): void => {
  * @returns 这条结果能不能销账。落库出错时抛出去，由分发口记成「账没销」——整理跑一次
  *   要一两分钟还烧一次 API，不能因为一次 IDB 抖动就丢掉。
  */
-export const applyPlateConsolidateResult = async (
+const applyPlateConsolidateResultUnlocked = async (
   payload: unknown,
   context?: AmsgResultContext,
 ): Promise<boolean> => {
@@ -494,7 +495,17 @@ export const applyPlateConsolidateResult = async (
   try {
     const { DB } = await import('../db');
     const chars = await DB.getAllCharacters();
-    if (!chars.some((c) => c.id === charId)) {
+    const character = chars.find((c) => c.id === charId);
+    const calibratedAt = character?.memoryOverwriteFence?.revision ?? 0;
+    const inputAt = (isCurrentJob ? inFlight?.snapshotAt : undefined) ?? result.snapshotAt ?? 0;
+    if (calibratedAt && inputAt <= calibratedAt) {
+      // The result was generated from obsolete material, including newly proposed entries.
+      markJobDone(charId, result.jobId);
+      settle(false);
+      releaseGate();
+      return true;
+    }
+    if (!character) {
       console.warn(`${HEADER} 这份结果的角色已经被删掉了，丢弃（job ${result.jobId}）`);
       settle(false);
       releaseGate();
@@ -564,3 +575,6 @@ export const applyPlateConsolidateResult = async (
   }
   return true;
 };
+
+export const applyPlateConsolidateResult: typeof applyPlateConsolidateResultUnlocked = (...args) =>
+    withMemoryActivity(() => applyPlateConsolidateResultUnlocked(...args));

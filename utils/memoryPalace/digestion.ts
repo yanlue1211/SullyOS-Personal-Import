@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — 认知消化 (Cognitive Digestion)
  *
@@ -840,7 +841,7 @@ async function saveDigestReport(
     }
 }
 
-export async function runCognitiveDigestion(
+async function runCognitiveDigestionUnlocked(
     charId: string,
     charName: string,
     charPersona: string,
@@ -1150,3 +1151,7 @@ ${memoryContext}
     console.warn(`🎭 [PersonalityDetect] ${charName} LLM 未返回有效 JSON（回复中找不到 {...} 片段）`);
     throw new Error('性格检测: LLM 未返回有效 JSON');
 }
+
+/** Hold the maintenance lease before reading model inputs. */
+export const runCognitiveDigestion: typeof runCognitiveDigestionUnlocked = (...args) =>
+    withMemoryActivity(() => runCognitiveDigestionUnlocked(...args));

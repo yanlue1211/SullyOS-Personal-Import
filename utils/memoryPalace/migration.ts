@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — 旧记忆迁移工具 (Migration)
  *
@@ -318,7 +319,7 @@ export function getAvailableChunks(memories: MemoryFragment[]): { key: string; c
     return chunks;
 }
 
-export async function migrateOldMemories(
+async function migrateOldMemoriesUnlocked(
     charId: string,
     charName: string,
     memories: MemoryFragment[],
@@ -622,3 +623,6 @@ function buildLogSnippets(sortedLogs: MemoryFragment[]): string[] {
     }
     return snippets;
 }
+
+export const migrateOldMemories: typeof migrateOldMemoriesUnlocked = (...args) =>
+    withMemoryActivity(() => migrateOldMemoriesUnlocked(...args));

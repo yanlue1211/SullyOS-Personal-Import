@@ -1,3 +1,4 @@
+import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — EventBox 压缩
  *
@@ -478,7 +479,7 @@ export interface RegenerateEventBoxSummaryResult {
  * - 新总结必须先成功生成 Embedding，才会覆盖旧 summary 节点；
  * - 已封盒同样允许执行。
  */
-export async function regenerateEventBoxSummary(
+async function regenerateEventBoxSummaryLeased(
     boxId: string,
     llmConfig: LightLLMConfig,
     embeddingConfig: EmbeddingConfig,
@@ -615,7 +616,7 @@ async function regenerateEventBoxSummaryUnlocked(
  * 检查一组 box 是否达到压缩阈值，达到的逐个压缩。
  * 调用方：pipeline 处理新消息后 / migration 跑完后。
  */
-export async function maybeCompressEventBoxes(
+async function maybeCompressEventBoxesUnlocked(
     boxIds: Iterable<string>,
     llmConfig: LightLLMConfig,
     embeddingConfig: EmbeddingConfig,
@@ -649,7 +650,7 @@ export async function maybeCompressEventBoxes(
 /**
  * 全角色扫一遍，触发所有满足阈值的 box 压缩（手动维护接口）。
  */
-export async function compressAllEligibleBoxes(
+async function compressAllEligibleBoxesUnlocked(
     charId: string,
     llmConfig: LightLLMConfig,
     embeddingConfig: EmbeddingConfig,
@@ -660,3 +661,15 @@ export async function compressAllEligibleBoxes(
     const eligible = allBoxes.filter(b => b.liveMemoryIds.length >= EVENT_BOX_COMPRESSION_THRESHOLD);
     return maybeCompressEventBoxes(eligible.map(b => b.id), llmConfig, embeddingConfig, charName, userName);
 }
+
+/** Hold the maintenance lease before reading model inputs. */
+export const regenerateEventBoxSummary: typeof regenerateEventBoxSummaryLeased = (...args) =>
+    withMemoryActivity(() => regenerateEventBoxSummaryLeased(...args));
+
+/** Hold the maintenance lease before reading model inputs. */
+export const maybeCompressEventBoxes: typeof maybeCompressEventBoxesUnlocked = (...args) =>
+    withMemoryActivity(() => maybeCompressEventBoxesUnlocked(...args));
+
+/** Hold the maintenance lease before reading model inputs. */
+export const compressAllEligibleBoxes: typeof compressAllEligibleBoxesUnlocked = (...args) =>
+    withMemoryActivity(() => compressAllEligibleBoxesUnlocked(...args));
