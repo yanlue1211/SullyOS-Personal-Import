@@ -1,6 +1,6 @@
 import { collectDetachedWorldbooks } from '../utils/worldbookDeletion';
 import { newGlobalWorldbook, worldbookScope } from '../utils/worldbookScope';
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect } from 'react';
 import { useOS } from '../context/OSContext';
 import { AppID as ShortcutAppID, Worldbook, WorldbookDepthRole, WorldbookPosition, WorldbookSelectiveLogic } from '../types';
 import Modal from '../components/os/Modal';
@@ -69,6 +69,15 @@ const WorldbookApp: React.FC = () => {
 
     // View State
     const [isEditing, setIsEditing] = useState(false);
+    const listScrollRef = useRef<HTMLDivElement>(null);
+    const listScrollTopRef = useRef(0);
+    useLayoutEffect(() => {
+        if (!isEditing && listScrollRef.current) listScrollRef.current.scrollTop = listScrollTopRef.current;
+    }, [isEditing]);
+    const openEditor = () => {
+        listScrollTopRef.current = listScrollRef.current?.scrollTop ?? 0;
+        setIsEditing(true);
+    };
     const [editingBook, setEditingBook] = useState<Worldbook | null>(null);
     const [expandedCategory, setExpandedCategory] = useState<string | null>(null);
     const [collapsedOuterGroups, setCollapsedOuterGroups] = useState<Set<string>>(new Set());
@@ -179,7 +188,7 @@ const WorldbookApp: React.FC = () => {
         setTempWholeWords(false);
         setTempScenes(undefined);
         setShowCategoryPicker(false);
-        setIsEditing(true);
+        openEditor();
         trackEvent('打开世界书编辑页', { mode: 'create' });
     };
 
@@ -204,7 +213,7 @@ const WorldbookApp: React.FC = () => {
         setTempWholeWords(book.matchWholeWords === true);
         setTempScenes(book.scenes);
         setShowCategoryPicker(false);
-        setIsEditing(true);
+        openEditor();
         trackEvent('打开世界书编辑页', { mode: 'edit' });
     };
 
@@ -1124,7 +1133,7 @@ const WorldbookApp: React.FC = () => {
             )}
 
             {/* Content List */}
-            <div className="flex-1 overflow-y-auto p-5 pb-24 space-y-4 no-scrollbar relative z-0">
+            <div ref={listScrollRef} className="flex-1 overflow-y-auto p-5 pb-24 space-y-4 no-scrollbar relative z-0">
                 {detachedBooks.length>0 && <details className="rounded-2xl border border-emerald-100 bg-white/80 p-4 text-slate-600">
                     <summary className="cursor-pointer text-xs font-bold text-emerald-700">角色独立世界书 · {detachedBooks.length} 本</summary>
                     <p className="mt-2 text-[11px] leading-relaxed">这些内容仍保存在角色身上，但世界书总库中没有对应条目。它们可能是角色卡自带的设定，也可能是旧版残留；只删除你确定不再需要的内容。</p>

@@ -1,0 +1,33 @@
+name: Personal upstream December batch four
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/vrWorld/feedAnnotationsUi.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/worldbookPersistence.test.ts utils/worldbookDeletion.test.ts utils/worldbookScope.test.ts utils/worldbookGroupUI.test.ts utils/globalWorldbookUI.test.tsx utils/personalChatMedia.test.ts utils/personalCallMedia.test.ts utils/backupRoundtrip.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+      - run: pnpm build
+      - name: Mobile reading Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/batch4-browser"
+          pnpm --dir "$RUNNER_TEMP/batch4-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/batch4-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm dev --host 127.0.0.1 --port 5186 > /tmp/batch4-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5186/test/fixtures/upstream-batch4.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/batch4-browser/node_modules" node scripts/test-upstream-batch4.mjs
