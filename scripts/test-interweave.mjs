@@ -197,7 +197,7 @@ try {
     assert.equal(await page.locator(".iw-edge").count(), 1);
     assert.equal(await page.locator(".iw-node").count(), 7);
     assert.equal(await page.locator(".iw-node.iw-selected").count(), 0);
-    assert.equal(await page.locator(".iw-edge text").innerText(), "关系差");
+    assert.equal(await page.locator(".iw-edge text").textContent(), "关系差");
     assert.equal(
       await page.getByText("尚未填写粉圈关系", { exact: true }).count(),
       0,
