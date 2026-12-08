@@ -1268,3 +1268,25 @@
   justify-content: center;
   flex-shrink: 0;
 }
+
+/* Readable relationship list: avoid the old 45% description cap. */
+.iw-app .iw-relation-row {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  white-space: normal;
+}
+.iw-relation-row > strong {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 500;
+}
+.iw-relation-row > small {
+  width: 100%;
+  max-width: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.iw-legacy-fans > summary { cursor: pointer; }
