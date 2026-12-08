@@ -8,12 +8,15 @@ export const RELATION_FIELDS = {
   anecdotes: '相关趣事', summary: '其他成员可知的关系概要', notes: '补充设定',
   cpNames: 'CP 名称与别名', cpFans: 'CP 粉名称', cpColor: 'CP 应援色', cpBackground: 'CP 背景',
   cpHighlights: '常见嗑点', cpScenes: '经典梗与名场面', cpCommunity: 'CP 粉群体特点', cpOpinion: '相关舆论', cpNotes: 'CP 补充',
-  fanGroups: '双方粉丝群体', fanRelation: '粉圈关系', fanInteraction: '粉圈互动、矛盾与合作', fanBackground: '粉圈背景', fanNotes: '粉圈补充',
+  fanGroups: '双方粉丝群体', fanRelation: '粉圈关系', fanInteraction: '粉圈具体描述', fanBackground: '粉圈背景', fanNotes: '粉圈补充',
 } as const;
 export type Field = keyof typeof RELATION_FIELDS;
 export const fields = Object.keys(RELATION_FIELDS) as Field[];
 export const categories = ['人物关系', 'CP 文化', '粉圈关系'] as const;
 export const fieldCategory = (key: Field) => key.startsWith('cp') ? 1 : key.startsWith('fan') ? 2 : 0;
+/** Legacy keys remain valid for old backups, but are not regular edit fields. */
+export const isCurrentFanField = (key: Field) => key === 'fanRelation' || key === 'fanInteraction';
+export const editableFields = fields.filter(f => fieldCategory(f) !== 2 || isCurrentFanField(f));
 export type TextFields = Partial<Record<Field, string>>;
 export interface Person {
   id: string; name: string; aliases: string; avatar: string; bio: string; fans: string; color: string; notes: string; charIds: string[];

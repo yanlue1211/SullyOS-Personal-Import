@@ -1289,4 +1289,4 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.iw-legacy-fans > summary { cursor: pointer; }
+.iw-fan-public { color: var(--iw-muted); font-size: 10px; }

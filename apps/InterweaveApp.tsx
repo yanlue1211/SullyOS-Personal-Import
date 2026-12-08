@@ -12,6 +12,8 @@ import {
   fields,
   RELATION_FIELDS,
   fieldCategory,
+  editableFields,
+  isCurrentFanField,
   categories,
   type State,
   type Network,
@@ -401,7 +403,7 @@ function Graph({
                       <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 5}>
                         {(mode === 2
                           ? p.fields.cpNames
-                          : fanSummary(p.fields)
+                          : p.fields.fanRelation
                         )?.slice(0, 12)}
                       </text>
                     )}
@@ -1445,12 +1447,12 @@ export default function InterweaveApp() {
                     )
                     .sort((a, b) =>
                       missing
-                        ? fields.filter(
+                        ? editableFields.filter(
                             (f) =>
                               fieldCategory(f) === category &&
                               a.fields[f]?.trim(),
                           ).length -
-                          fields.filter(
+                          editableFields.filter(
                             (f) =>
                               fieldCategory(f) === category &&
                               b.fields[f]?.trim(),
@@ -1599,9 +1601,19 @@ export default function InterweaveApp() {
               onChange={(f, v) =>
                 editRecord((r) => {
                   r.fields[f] = v;
+                  if (!entity && isCurrentFanField(f)) r.fieldAccess[f] = { scope: "network" };
                 })
               }
               permission={(f) =>
+                !entity && isCurrentFanField(f) ? (
+                  <small className="iw-fan-public">
+                    {network.access.scope === "network" &&
+                    record.access.scope === "network" &&
+                    (!record.fieldAccess[f] || record.fieldAccess[f]?.scope === "network")
+                      ? "全员可知"
+                      : "受现有知情权限限制"}
+                  </small>
+                ) :
                 entity?.override && !Object.hasOwn(entity.fields, f) ? (
                   <small>继承共享资料的知情权限</small>
                 ) : (
@@ -2192,8 +2204,8 @@ function RelationFields({
   onInherit?: (f: Field) => void;
   permission?: (f: Field) => React.ReactNode;
 }) {
-  const relevant = fields.filter((f) => fieldCategory(f) === category);
-  const label = (f: Field) => category === 2 && f === "fanRelation" ? "粉圈关系与互动" : relationLabel(f, a, b);
+  const relevant = editableFields.filter((f) => fieldCategory(f) === category);
+  const label = (f: Field) => f === "fanRelation" ? "粉圈关系（简略介绍）" : f === "fanInteraction" ? "粉圈具体描述" : relationLabel(f, a, b);
   const renderField = (f: Field) => (
         <div className="iw-field-row" key={f}>
           <div className="iw-field-head">
@@ -2234,25 +2246,11 @@ function RelationFields({
           )}
         </div>
   );
-  const legacy = relevant.filter((f) => f !== "fanRelation");
   return (
     <div className="iw-fields">
-      {category !== 2 || onInherit ? (
-        <>
-          <small>{relevant.filter((f) => record.fields[f]?.trim()).length}/{relevant.length} 项已填写</small>
-          {relevant.map(renderField)}
-        </>
-      ) : (
-        <>
-          <p className="iw-hint">个人粉丝名称和基础资料在人物档案维护；这里只填写双方粉圈的关系、背景、互动、矛盾与合作。</p>
-          {renderField("fanRelation")}
-          <details className="iw-card iw-legacy-fans">
-            <summary>旧分类资料（{legacy.filter((f) => record.fields[f]?.trim()).length} 项有内容）</summary>
-            <p className="iw-hint">旧资料及各自知情权限仍保留；可展开查看或编辑，不必重复填写。</p>
-            {legacy.map(renderField)}
-          </details>
-        </>
-      )}
+      {category === 2 && <p className="iw-hint">简略介绍可填写不熟、关系差、极差等；背景、互动、矛盾与合作写在具体描述中。</p>}
+      <small>{relevant.filter((f) => record.fields[f]?.trim()).length}/{relevant.length} 项已填写</small>
+      {relevant.map(renderField)}
     </div>
   );
 }
