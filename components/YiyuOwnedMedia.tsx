@@ -2,15 +2,29 @@ import React,{useEffect,useRef,useState} from "react";
 import * as M from "../features/yiyu/mediaRetention";
 import {MAX_OWNED_ROLE_BYTES} from "../features/yiyu/mediaContract";
 import type {Item} from "../features/yiyu/schema";
+import type {APIConfig} from "../types";
+import {generateOwnedSpeech} from "../features/yiyu/voicePlayback";
 
 const size=(n:number)=>n>=1048576?(n/1048576).toFixed(1)+" MB":(n/1024).toFixed(1)+" KB";
 
 /** Only the trusted host displays owned binary data. No raw media URL is sent
  * to theme scripts or placed into the character's context. */
-export function YiyuOwnedMedia({item}:{item:Item}){
+export function YiyuOwnedMedia({item,api}:{item:Item;api:APIConfig}){
   const [url,setUrl]=useState("");
   const [ready,setReady]=useState(false);
   const [error,setError]=useState("");
+  const [revision,setRevision]=useState(0),[generating,setGenerating]=useState(false);
+  const controller=useRef<AbortController>();
+  useEffect(()=>()=>{controller.current?.abort()},[item.charId,item.id]);
+  const generate=async()=>{
+    if(controller.current)return;
+    const ac=new AbortController();controller.current=ac;setGenerating(true);setError("");
+    try{
+      await generateOwnedSpeech(item.charId,item.id,api,ac.signal);
+      if(!ac.signal.aborted)setRevision(n=>n+1);
+    }catch(e){if(!ac.signal.aborted)setError(e instanceof Error?e.message:String(e))}
+    finally{if(controller.current===ac)controller.current=undefined;if(!ac.signal.aborted)setGenerating(false)}
+  };
   useEffect(()=>{
     let live=true,source="";
     setUrl("");setReady(false);setError("");
@@ -20,10 +34,11 @@ export function YiyuOwnedMedia({item}:{item:Item}){
       setReady(true);
     }).catch(e=>{if(live){setError(e.message);setReady(true)}});
     return()=>{live=false;if(source)URL.revokeObjectURL(source)};
-  },[item.charId,item.id]);
+  },[item.charId,item.id,revision]);
   if(!ready)return <p>读取媒体…</p>;
+  if(!url&&item.type==="voice"&&item.author==="char")return <section className="yy-owned-media"><small>保留朗读文字 · 尚无本地录音</small><div className="yy-actions"><button type="button" disabled={generating} onClick={()=>void generate()}>{generating?"正在生成…":"生成语音"}</button></div><small>使用角色现有音色；已有缓存不重复计费，缺失时计1次额外额度。</small>{error&&<p role="status">{error}</p>}</section>;
   if(error)return <p role="status">{error}</p>;
-  if(!url)return <small>{item.type==="photo"?"虚拟照片 · 保留描述":item.author==="user"?"仅保留录音文字":"仅保留朗读文字"}</small>;
+  if(!url)return <small>{item.type==="photo"?"虚拟照片 · 保留描述":"仅保留录音文字"}</small>;
   return <div className="yy-owned-media">{item.type==="photo"?<img src={url} alt={item.text} onError={()=>setError("原图无法显示，仍保留描述")}/>:<audio src={url} controls preload="none" onError={()=>setError("录音无法播放，仍保留文字")}/>}</div>;
 }
 
