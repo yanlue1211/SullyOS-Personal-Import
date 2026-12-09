@@ -64,6 +64,8 @@ try {
     assert.equal(saved.waterline, '123');
     assert.equal(saved.mirror.msgId, 123);
     assert.equal(saved.character.hideBeforeMessageId, 123);
+    assert.equal(saved.character.memories[0].summary, '档案自己保存的原话。现已取消');
+    assert.equal(saved.character.memories[0].palaceMemoryId, 'overwrite-node');
     await page.getByLabel('选择原ID校准文件').setInputFiles(file);
     await page.getByText(/原ID覆盖成功：0 条记忆、0 条新向量/).waitFor();
     assert.equal(requests, 1);

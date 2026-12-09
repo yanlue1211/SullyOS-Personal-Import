@@ -8,13 +8,14 @@ import { withMemoryActivity, withMemoryOverwrite } from '../../utils/memoryPalac
 import { applyMemoryOverwrite } from '../../utils/memoryPalace/overwrite';
 import type { CharacterProfile } from '../../types';
 const charId = 'memory-overwrite-browser';
-const profile = { id: charId, name: '覆盖测试角色', avatar: '', systemPrompt: '测试', memories: [],
+const profile = { id: charId, name: '覆盖测试角色', avatar: '', systemPrompt: '测试', memories: [{ id: 'linked-archive', palaceMemoryId: 'overwrite-node', date: '2026-12-01', summary: '档案自己保存的原话' }],
     memoryPalaceEnabled: true, autoArchiveEnabled: false, personalityStyle: 'narrative',
     hideBeforeMessageId: 123, memoryPalaceWaterline: { bufferThreshold: 200, hotZoneSize: 100 } } as unknown as CharacterProfile;
 const embedding = { baseUrl: location.origin + '/overwrite-embed/v1', apiKey: 'fixture', model: 'fixture', dimensions: 2 };
 const patch = { type: 'sully_memory_palace_edit_patch_preview', version: 1, charId,
     nodeEdits: [{ id: 'overwrite-node', before: '以前的临时安排', after: '曾经的临时安排，现已取消', beforeTags: ['旧'], afterTags: ['旧'] }],
-    eventBoxEdits: [], anticipationEdits: [], roomPlateEdits: [], legacyEdits: [] };
+    eventBoxEdits: [], anticipationEdits: [], roomPlateEdits: [], legacyEdits: [],
+    linkedArchiveEdits: [{ id: 'linked-archive', palaceMemoryId: 'overwrite-node', before: '档案自己保存的原话', after: '档案自己保存的原话。现已取消' }] };
 async function main() {
     if (!await DB.getCharacter(charId)) {
         await DB.saveCharacter(profile);
