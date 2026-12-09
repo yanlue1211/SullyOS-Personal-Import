@@ -3,6 +3,9 @@ import { settleCloudGenFire } from './cloudGenFire';
 import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
 import {withYiyuQuota,handleYiyuQuota,type YiyuQuotaArgs} from './yiyuQuota';
 import {withYiyuSpace,handleYiyuSpace,type YiyuSpaceArgs} from './yiyuSpace';
+import {withYiyuJobs,handleYiyuJobs,yiyuJobAuthority,type YiyuJobArgs} from './yiyuJobs';
+import {YIYU_JOB_KIND} from '../../../features/yiyu/jobProtocol';
+import {settleYiyuFire} from './yiyuFire';
 import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
 import {prepareOpenLeadIn} from '../../../features/starwish/model';
 import { renderWorldbookRolls } from '../../../utils/worldbook';
@@ -1215,6 +1218,7 @@ export const amsgFireSettled = async (
     writeState: WriteState;
   },
 ): Promise<void> => {
+  if (await settleYiyuFire(info)) return;
   if (await settleCloudGenFire(info)) return;
   if (await settlePetCloud(info)) return;
   if (await settleReproduction(info)) return;
@@ -3697,12 +3701,12 @@ export const buildWorkerConfig = (env: Env) => {
     // 满血 fire-time hooks（onBeforeFire 现场填槽 + onLLMOutput 分类 +
     // executeToolCalls 服务端工具循环）；总超时用库默认 240s，轮数由 onBeforeFire 按
     // 是否接入 MCP 返回 5 / 12；即时对话再把总超时抬到 INSTANT_TOTAL_TIMEOUT_MS。
-    hooks: {...amsgHooks,onBeforeFire:async(ctx:FireCtx)=>{const charId=ctx.task.metadata?.charId;if(typeof charId==='string')ctx.scratch.wishAuthority=wishAuthority(env,ctx.userId,charId);return amsgHooks.onBeforeFire(ctx);}},
+    hooks: {...amsgHooks,onBeforeFire:async(ctx:FireCtx)=>{const charId=ctx.task.metadata?.charId;if(typeof charId==='string'){ctx.scratch.wishAuthority=wishAuthority(env,ctx.userId,charId);if(readTaskKind(ctx.task.metadata)===YIYU_JOB_KIND)ctx.scratch.yiyuJobAuthority=yiyuJobAuthority(env,ctx.userId,charId,ctx.task.metadata?.yiyuOwnerGeneration as number);}return amsgHooks.onBeforeFire(ctx);}},
     leaseHeartbeatMs: 1000,
     // 用户主动触发的即时对话：生成失败本轮就结束，由用户决定是否重发。
     // 策略由上游在 onBeforeFire 前解析，读取上下文失败也覆盖；整批入箱后仍可补推原文。
     maxGenerationRetries: (task: { metadata?: Record<string, unknown> | null }) =>
-      isInstantChatTask(task.metadata) || readTaskKind(task.metadata) === CLOUD_GEN_KIND || readTaskKind(task.metadata) === PET_CLOUD_KIND || readTaskKind(task.metadata) === 'diagnostic' || (task.metadata?.[AMSG_AWAY_MESSAGE_META] === true || task.metadata?.[AMSG_DATE_LEAVE_META] === true) ? 0 : undefined,
+      isInstantChatTask(task.metadata) || readTaskKind(task.metadata) === YIYU_JOB_KIND || readTaskKind(task.metadata) === CLOUD_GEN_KIND || readTaskKind(task.metadata) === PET_CLOUD_KIND || readTaskKind(task.metadata) === 'diagnostic' || (task.metadata?.[AMSG_AWAY_MESSAGE_META] === true || task.metadata?.[AMSG_DATE_LEAVE_META] === true) ? 0 : undefined,
     // 取消通过租约心跳通知执行中的 Worker；1 秒检测一次，TTL 仍由上游管理。
     // 收尾回执 + 过期跳过回执（config 级 hook）。
     // onFireSettled: 无论这次 fire 是发出去了、跳过了还是抛错了都会调一次，self_log
@@ -4167,6 +4171,7 @@ const inspectSchema = async (env: Env): Promise<{ schema: SchemaProbe; error: Am
  * cron 仍然留着：它是所有定时任务的正常投递通道，同时也是这一跳万一没跑成时的兜底。
  */
 export class InstantTickDO extends DurableObject<Env> {
+  async yiyuJob(args:YiyuJobArgs){return withYiyuJobs(this.ctx,this.env,upstream,args);}
   async yiyuSpace(args:YiyuSpaceArgs){return withYiyuSpace(this.ctx,this.env,upstream,args);}
   async yiyuQuota(args:YiyuQuotaArgs){return withYiyuQuota(this.ctx,this.env,upstream,args);}
   async wish(args:import('./starwishAuthority').WishAuthorityArgs){return withWishStorage(this.ctx,this.env,args);}
@@ -4269,6 +4274,7 @@ export default {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
     const method = request.method.toUpperCase();
 
+    if(pathname.endsWith('/yiyu-job')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleYiyuJobs(request,env,jsonWithCors);}
     if(pathname.endsWith('/yiyu-space')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleYiyuSpace(request,env,jsonWithCors);}
     if(pathname.endsWith('/yiyu-quota')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleYiyuQuota(request,env,jsonWithCors);}
     if(pathname.endsWith('/starwish-authority')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleWishAuthority(request,env, jsonWithCors);}

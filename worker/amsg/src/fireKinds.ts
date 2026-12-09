@@ -1,3 +1,5 @@
+import { yiyuHandler } from './yiyuFire';
+import { YIYU_JOB_KIND } from '../../../features/yiyu/jobProtocol';
 import { CLOUD_GEN_KIND } from '../../../utils/amsgCloudGenJob';
 import { cloudGenHandler } from './cloudGenFire';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
@@ -41,6 +43,7 @@ export interface KindFireCtx {
   task: {
     id?: string | number | null;
     uuid?: string | null;
+    credRefs?: Record<string,unknown> | null;
     metadata?: Record<string, unknown>;
   };
   readState: (namespace: string, options?: { key: string }) => Promise<Array<{ key: string; value: string }>>;
@@ -118,7 +121,7 @@ export interface FireKindHandler {
  */
 export const FIRE_KIND_HANDLERS: Record<string, FireKindHandler> = Object.assign(
   Object.create(null) as Record<string, FireKindHandler>,
-  { [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
+  { [YIYU_JOB_KIND]: yiyuHandler, [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
 );
 
 /** 挂在 scratch 上跨 hook 传递的键。 */

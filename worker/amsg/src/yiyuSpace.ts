@@ -40,7 +40,7 @@ export async function withYiyuSpace(ctx:{blockConcurrencyWhile<T>(fn:()=>Promise
       actor:c.actor,id:c.id,input:c.action,at:now});
     let quotaSettled=true;
     if(result.actor==='char'&&result.quotaDay){try{
-      await applyQuota(port,args.ownerGeneration,{operation:'settle',id:result.op,fingerprint:result.fingerprint,
+      await applyQuota(port,args.ownerGeneration,{operation:'settle',id:result.quotaId||result.op,fingerprint:result.quotaFingerprint||result.fingerprint,
         generation:result.generation,kind:'activity',status:'success',day:result.quotaDay},now);
     }catch{quotaSettled=false;}}
     // A failed post-commit usage acknowledgement must not turn a completed

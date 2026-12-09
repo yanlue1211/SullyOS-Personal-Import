@@ -1,3 +1,4 @@
+import { YIYU_JOB_KIND } from '../features/yiyu/jobProtocol';
 import { ARRIVAL_APPOINTMENT_KIND } from './arrivalAppointment';
 /**
  * 非聊天任务的通用约定（环境无关叶子模块）
@@ -68,7 +69,7 @@ export const classifyTaskRow = (row: {
     if (metadata.amsgSelfScheduled === true) return 'scheduled';
   }
   if (row.messageSubtype === AMSG_INSTANT_CHAT_SUBTYPE) return 'instant-chat';
-  if ((row.messageSubtype === AMSG_BACKGROUND_JOB_SUBTYPE || row.messageSubtype === ARRIVAL_APPOINTMENT_KIND)) return 'background-job';
+  if ((row.messageSubtype === AMSG_BACKGROUND_JOB_SUBTYPE || row.messageSubtype === YIYU_JOB_KIND || row.messageSubtype === ARRIVAL_APPOINTMENT_KIND)) return 'background-job';
   return 'scheduled';
 };
 

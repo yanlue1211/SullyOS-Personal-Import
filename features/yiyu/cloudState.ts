@@ -22,13 +22,13 @@ function readCloudAction(value:any):CloudAction {
 }
 export interface Operation extends Marker {
   version: 1; fingerprint: string; generation: string; at: number; actor: 'char' | 'user';
-  action: CloudAction; quotaDay?:string; outcome: { action: string; items?: any[]; id?: string; cursor?: number };
+  action: CloudAction; quotaDay?:string; quotaId?:string; quotaFingerprint?:string; outcome: { action: string; items?: any[]; id?: string; cursor?: number };
   event: string; notice: boolean;
 }
 export interface CloudSpacePort extends QuotaPort {
   /** Request only one ACTIVITY reservation; must share the cloud quota authority.
    * A reserved replay may resume storage writes, but never an external model call. */
-  reserveActivity(id: string, fingerprint: string, generation: string): Promise<{day:string}>;
+  reserveActivity(id: string, fingerprint: string, generation: string): Promise<{day:string;id?:string;fingerprint?:string}>;
 }
 export async function cloudHash(value: string) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
@@ -196,7 +196,7 @@ export async function applyCloudAction(port: CloudSpacePort, args: {
   for(const hash of next.current){if(!next.currentInfo[hash])throw Error('当前内容索引缺失');
     if(!next.currentInfo[hash].pinned&&++ordinary>next.displayLimit){const item=updates.get(hash)||await pointerItem(port,root,hash);if(!item)throw Error('当前内容缺失');updates.set(hash,{...item,archived:true,shelf:'history'});delete next.currentInfo[hash];}}
   next.current=next.current.filter(h=>!updates.get(h)?.archived);
-  const operation:Operation={version:1,seq,op,fingerprint,generation:args.generation,at:args.at,actor:args.actor,action,outcome,event,notice,...(quota?{quotaDay:quota.day}:{})};
+  const operation:Operation={version:1,seq,op,fingerprint,generation:args.generation,at:args.at,actor:args.actor,action,outcome,event,notice,...(quota?{quotaDay:quota.day,...(quota.id?{quotaId:quota.id,quotaFingerprint:quota.fingerprint}:{})}:{})};
   // Stage all writes before publishing the root. A retry may resume an orphan,
   // but it can never turn an uncommitted version into an actual life event.
   for(const [hash,item] of updates){const previous=await pointerItem(port,root,hash);
@@ -227,13 +227,13 @@ export async function configureCloudSpace(port: QuotaPort,charId:string,ownerGen
  * storage internals are returned. One large operation can occupy a whole page. */
 export async function cloudEvents(port:QuotaPort,root:CloudSpaceRoot,after=0){
   if(!Number.isSafeInteger(after)||after<0||after>root.head)throw Error('云端事件游标无效');
-  port=cached(port);const events:Array<Omit<Operation,'action'|'version'|'fingerprint'>>=[];let seq=after,bytes=0;
+  port=cached(port);const events:Array<Omit<Operation,'action'|'version'|'fingerprint'|'quotaId'|'quotaFingerprint'>>=[];let seq=after,bytes=0;
   while(seq<root.head&&events.length<20){
     const n=seq+1,page=await port.get(logKey(n)) as Record<string,string>|undefined,op=page?.[String(n)];
     if(typeof op!=='string')throw Error('云端事件提交索引缺失');
     const record=await port.get('space-operation:'+await cloudHash(op)) as Operation|undefined;
     if(!record||record.version!==1||record.seq!==n||record.op!==op)throw Error('云端事件缺失，不能跳过原文');
-    const {action:_,version:__,fingerprint:___,...event}=record;
+    const {action:_,version:__,fingerprint:___,quotaId:____,quotaFingerprint:_____,...event}=record;
     const length=new TextEncoder().encode(JSON.stringify(event)).length;
     if(events.length&&bytes+length>512000)break;
     if(length>512000)throw Error('单条云端事件超过安全读取预算');
