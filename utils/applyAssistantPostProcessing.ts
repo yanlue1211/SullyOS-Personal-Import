@@ -614,7 +614,7 @@ export async function applyAssistantPostProcessing(
     if(rawAiContent.includes('<一隅')) {
         const {consume}=await import('../features/yiyu/bridge');
         const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>hooks.addToast('一隅：'+message,'info')));
-        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
+        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
             try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,result:yiyu.result,api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
             catch(error){hooks.addToast('一隅后续活动未完成，已经成功的操作已保留：'+(error instanceof Error?error.message:String(error)),'info');}
         }
