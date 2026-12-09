@@ -1,0 +1,162 @@
+import type { Song } from "../../context/MusicContext";
+import type { CharacterProfile } from "../../types";
+import { DB } from "../../utils/db";
+import { getScheduleDateKey } from "../../utils/scheduleTime";
+import { getOrAnalyzeSongSound, listListenSources, loadAudioApiConfig } from "../../utils/songListening";
+import { readPersonalPlaylists } from "../../utils/personalMusicLibrary";
+import { getSongSoundRecord } from "../personal/songArchive/storage";
+import { assertAudioDescription, fetchSongLyrics } from "../../utils/audioApi";
+import { loadMusicCfgStandalone } from "../../context/MusicContext";
+import { getSpaceContext, reserveCall, finishCall } from "./storage";
+
+interface Candidate {
+  song: Song;
+  origin: "char" | "user";
+  label: string;
+}
+
+/** Only trusted stored records or actual provider results may supply URLs/asset keys.
+ * Never use a model-supplied URL, filename, or a fuzzy title as a recording identity. */
+function identity(song: Song): string | undefined {
+  if (!song || !Number.isSafeInteger(song.id) || !song.id || typeof song.name !== "string" || !song.name.trim() ||
+      typeof song.artists !== "string") return;
+  if (song.remoteAudioUrl) {
+    try {
+      const url = new URL(song.remoteAudioUrl);
+      if (url.protocol !== "https:" || url.username || url.password) return;
+      url.hash = "";
+      return "remote:" + url.href;
+    } catch { return; }
+  }
+  if (song.localAssetKey) return "asset:" + song.localAssetKey;
+  if (!song.local && song.id > 0) return "netease:" + song.id;
+}
+
+/** One ID must identify one recording. Conflicting records fail closed instead
+ * of choosing the first title or substituting a different cover/live version. */
+export function uniqueMusicCandidates(input: Candidate[]): Candidate[] {
+  const found = new Map<number, {candidate: Candidate; key: string}>();
+  const conflicts = new Set<number>();
+  for (const candidate of input) {
+    const key = identity(candidate.song);
+    if (!key) continue;
+    const old = found.get(candidate.song.id);
+    if (old && old.key !== key) conflicts.add(candidate.song.id);
+    else if (!old) found.set(candidate.song.id, {candidate, key});
+  }
+  return [...found.values()].filter(v => !conflicts.has(v.candidate.song.id)).map(v => v.candidate);
+}
+
+async function requireSpace(charId: string, generation: string) {
+  const [space, char] = await Promise.all([getSpaceContext(charId), DB.getCharacter(charId)]);
+  if (!char || !space || space.generation !== generation) throw Error("一隅空间已关闭或授权已变化");
+  return char;
+}
+
+async function candidates(char: CharacterProfile): Promise<Candidate[]> {
+  const out: Candidate[] = [];
+  const append = (songs: Song[], origin: Candidate["origin"], label: string) => {
+    for (const song of songs) out.push({song, origin, label});
+  };
+  for (const list of char.musicProfile?.playlists || [])
+    append(list.songs, "char", list.title);
+  append((char.musicProfile?.recentPlays || []).map(row => row.song), "char", "近期听过");
+  // Explicit existing user-music privacy switch still applies. The user has
+  // authorized their personal playlists as a Yiyu source; no need for each
+  // character to copy the songs into a separate playlist first.
+  if (char.musicProfile?.canReadUserMusic !== false) {
+    for (const list of await readPersonalPlaylists())
+      append(list.songs, "user", list.title);
+    for (const source of await listListenSources(char, "User"))
+      if (source.origin === "user") append(source.songs, "user", source.title);
+  }
+  return uniqueMusicCandidates(out);
+}
+
+export async function listMusicChoices(charId: string, generation: string, query = "", offset = 0) {
+  if (!Number.isSafeInteger(offset) || offset < 0 || query.length > 200) throw Error("歌曲目录参数无效");
+  const char = await requireSpace(charId, generation);
+  const term = query.trim().toLocaleLowerCase();
+  const matches = (await candidates(char)).filter(({song, label}) =>
+    !term || [song.name, song.artists, label].some(v => v.toLocaleLowerCase().includes(term)));
+  await requireSpace(charId, generation);
+  return {
+    songs: matches.slice(offset, offset + 30).map(({song, origin, label}) => ({
+      id: song.id, name: song.name, artists: song.artists, album: song.album, origin, label,
+    })),
+    next: offset + 30 < matches.length ? offset + 30 : undefined,
+  };
+}
+
+export interface PreparedMusic {
+  charId: string;
+  generation: string;
+  song: Song;
+  facts: {songId: number; title: string; artists: string; description: string; isTrial: boolean; lyrics?: string};
+}
+
+function validFacts(description: string) {
+  if (typeof description !== "string" || !description.trim()) throw Error("歌曲尚无有效分析");
+  assertAudioDescription(description);
+}
+
+/** Phase one: select an existing exact ID, reuse the shared sound archive,
+ * or fill it via the existing analyzer. No share/subjective text is committed.
+ * Phase two must receive facts and make an independent decision. */
+export async function prepareMusic(charId: string, generation: string, songId: number, withLyrics = true): Promise<PreparedMusic> {
+  if (!Number.isSafeInteger(songId) || songId === 0) throw Error("歌曲ID无效");
+  const char = await requireSpace(charId, generation);
+  const candidate = (await candidates(char)).find(c => c.song.id === songId);
+  if (!candidate) throw Error("歌曲不在可选来源或版本不明确");
+  const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
+  let callId: string | undefined;
+  const analyze = async () => {
+    await requireSpace(charId, generation);
+    await getOrAnalyzeSongSound(song, false, async () => {
+      const live = await requireSpace(charId, generation);
+      const config = loadAudioApiConfig();
+      if (!config) throw Error("音频 API 尚未配置完成");
+      const call = await reserveCall(charId, getScheduleDateKey(live), config.model, generation);
+      callId = call.id;
+    });
+    // The original analyzer persists the new analysis in the shared 音迹.
+    // Re-read durable storage; never pretend a transient model response is saved.
+    const record = await getSongSoundRecord(song.id);
+    if (!record || record.songId !== song.id) throw Error("歌曲分析未成功保存");
+    validFacts(record.description);
+    if (callId) {
+      await finishCall(charId, callId, "success");
+      callId = undefined;
+    }
+    return record;
+  };
+  try {
+    // Serialize Yiyu cache-miss requests across participating browser tabs.
+    // Original analyzer still coalesces same-page callers; the fallback is
+    // process-local, not a cross-tab guarantee.
+    const record = typeof navigator !== "undefined" && navigator.locks?.request
+      ? await navigator.locks.request("yiyu-song-analysis:" + song.id, analyze)
+      : await analyze();
+    const lyrics = withLyrics ? await fetchSongLyrics(song, loadMusicCfgStandalone()) : "";
+    await requireSpace(charId, generation);
+    return {charId, generation, song, facts: {
+      songId: song.id, title: song.name, artists: song.artists,
+      description: record.description, isTrial: record.isTrial,
+      ...(lyrics.trim() ? {lyrics: lyrics.slice(0, 12000)} : {}),
+    }};
+  } catch (error) {
+    if (callId) await finishCall(charId, callId, "failed", "歌曲分析未完成").catch(() => {});
+    throw error;
+  }
+}
+
+/** The continuation may choose silence or share with an optional note.
+ * It cannot substitute another song or inject its own audio metadata.
+ * This candidate parser is not wired to the production tool loop yet. */
+export function readMusicDecision(prepared: PreparedMusic, value: unknown) {
+  const v = value as {share?: unknown; note?: unknown; songId?: unknown} | null;
+  if (!v || typeof v.share !== "boolean" || v.songId !== prepared.facts.songId ||
+      (v.note !== undefined && (typeof v.note !== "string" || v.note.length > 16000)))
+    throw Error("歌曲分享决定无效");
+  return {share: v.share, note: v.share && typeof v.note === "string" ? v.note.trim() : "", songId: prepared.facts.songId};
+}
