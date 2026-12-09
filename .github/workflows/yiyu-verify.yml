@@ -1,0 +1,62 @@
+name: Yiyu personal space verification
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'features/yiyu/**'
+      - 'apps/YiyuApp*'
+      - 'components/YiyuRunner.tsx'
+      - 'components/os/YiyuNotice.tsx'
+      - 'apps/DateApp.tsx'
+      - 'components/date/story/StoryTheaterSession.tsx'
+      - 'utils/storyTheater.ts'
+      - 'utils/applyAssistantPostProcessing.ts'
+      - 'utils/chatRequestPayload.ts'
+      - 'utils/storageStats.ts'
+      - 'utils/yiyu*.test.ts'
+      - 'scripts/test-yiyu.mjs'
+      - 'scripts/test-yiyu-isolation.mjs'
+      - 'scripts/build-yiyu-runtime.mjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'test/fixtures/yiyu*'
+      - 'utils/db.ts'
+      - 'context/OSContext.tsx'
+      - '.github/workflows/yiyu-verify.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/yiyu.test.ts utils/yiyuCreation.test.ts utils/yiyuActivities.test.ts utils/yiyuScene.test.ts utils/storyTheater.test.ts utils/storyMeetingLock.test.ts utils/starwishSceneAction.test.ts utils/storageStats.test.ts utils/chatMessageVisibility.test.ts utils/applyAssistantPostProcessing.test.ts utils/datePrompts.test.ts utils/workroomDelivery.test.ts utils/contextPipeline.test.ts utils/contextWorldbook.test.ts utils/chatRequestPayload.test.ts utils/worldbookDeletion.test.ts utils/backupRoundtrip.test.ts utils/backupFormat.test.ts utils/workroomStorage.test.ts utils/characterApi.test.ts utils/apiCallLog.test.ts utils/anthropicApi.test.ts utils/geminiApi.test.ts
+      - run: pnpm build
+      - name: Verify isolated runtime bundle matches source
+        run: git diff --exit-code -- features/yiyu/themeWorker.bundle.js
+      - name: Mobile Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/yiyu-browser" "$RUNNER_TEMP/yiyu-shots"
+          pnpm --dir "$RUNNER_TEMP/yiyu-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/yiyu-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > /tmp/yiyu-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/yiyu.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/yiyu-browser/node_modules" YIYU_SCREENSHOT_DIR="$RUNNER_TEMP/yiyu-shots" node scripts/test-yiyu.mjs
+          NODE_PATH="$RUNNER_TEMP/yiyu-browser/node_modules" node scripts/test-yiyu-isolation.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: yiyu-mobile
+          path: ${{ runner.temp }}/yiyu-shots/*.png

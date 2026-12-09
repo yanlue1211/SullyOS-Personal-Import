@@ -1,0 +1,224 @@
+import { beforeEach, describe, it, expect } from "vitest";
+import { DB, openDB } from "./db";
+import * as S from "../features/yiyu/storage";
+import {
+  YIYU_STORE,
+  complete,
+  result,
+  defaultDesign,
+  portableDesign,
+  importDesign,
+  type Row,
+} from "../features/yiyu/schema";
+import {
+  exportBackup,
+  restoreBackup,
+  validateBackup,
+  streamBackup,
+} from "../features/yiyu/backup";
+import { buildDocument, readRpc, YIYU_SANDBOX } from "../features/yiyu/runner";
+import { parseDesign } from "../features/yiyu/creation";
+import {
+  assembleV2Backup,
+  writeV2Backup,
+  type ZipFileWriter,
+  type ZipFileReader,
+} from "./backupFormat";
+import JSZip from "jszip";
+beforeEach(async () => {
+  const db = await openDB(),
+    tx = db.transaction([YIYU_STORE, "characters"], "readwrite"),
+    done = complete(tx);
+  tx.objectStore(YIYU_STORE).clear();
+  tx.objectStore("characters").clear();
+  for (const id of ["a", "b"])
+    tx.objectStore("characters").put({ id, name: id });
+  await done;
+});
+async function init(id = "a") {
+  await S.connect(id);
+  const d = await S.saveDraft(id, defaultDesign);
+  return S.publish(id, 1, d.at);
+}
+async function leave(n: number) {
+  return S.leave("a", { type: "text", text: "日常" + n, requestId: String(n) });
+}
+describe("一隅独立空间", () => {
+  it("删除并重建同ID角色后拒绝旧空间代次的迟到草稿及付费预留", async () => {
+    await S.connect("a");
+    const old = (await S.getSpace("a")).space!;
+    await DB.deleteCharacter("a");
+    await DB.saveCharacter({ id: "a", name: "重建角色" } as any);
+    await S.connect("a");
+    await expect(
+      S.saveDraft("a", defaultDesign, old.revision, 0, old.generation),
+    ).rejects.toThrow("原空间已失效");
+    await expect(
+      S.reserveCall("a", "2026-12-09", "m", old.generation),
+    ).rejects.toThrow("原空间已失效");
+    expect((await S.getSpace("a")).draft).toBeUndefined();
+  });
+
+  it("初始化门禁、同角色唯一、发布与换装保留内容及私人收藏", async () => {
+    await S.connect("a");
+    await S.connect("a");
+    await expect(S.setEnabled("a", true)).rejects.toThrow("首次");
+    await expect(leave(1)).rejects.toThrow("首次");
+    const d = await S.saveDraft("a", defaultDesign);
+    await S.publish("a", 1, d.at);
+    const i = await leave(1);
+    await S.favorite("a", i.id, true);
+    const before = await S.getSpace("a");
+    const draft = await S.saveDraft("a", { ...defaultDesign, name: "海" });
+    await S.publish("a", before.space!.revision, draft.at);
+    await S.rollback(
+      "a",
+      before.version!.id,
+      (await S.getSpace("a")).space!.revision,
+    );
+    expect((await S.list("a")).items.map((i) => i.id)).toEqual([i.id]);
+    expect((await S.list("a", { view: "favorites" })).items).toHaveLength(1);
+    expect((await S.getSpace("a")).version!.design.name).toBe(
+      defaultDesign.name,
+    );
+  });
+  it("自动归档保留历史、幂等提交及跨角色隔离", async () => {
+    await init();
+    await init("b");
+    for (let n = 0; n < 52; n++) await leave(n);
+    expect((await S.list("a", { limit: 30 })).items).toHaveLength(20);
+    const p = await S.list("a", { view: "history", limit: 30 });
+    expect(p.items).toHaveLength(30);
+    expect(
+      (await S.list("a", { view: "history", cursor: p.cursor, limit: 30 }))
+        .items,
+    ).toHaveLength(2);
+    await leave(51);
+    expect((await S.list("a")).items).toHaveLength(20);
+    const i = await leave(52);
+    await expect(S.getItem("b", i.id)).rejects.toThrow();
+    await expect(S.favorite("b", i.id, true)).rejects.toThrow();
+    expect((await S.list("b")).items).toEqual([]);
+  });
+  it("搜索覆盖当前与历史，长内容及稀疏分页不无限加载", async () => {
+    await init();
+    for (let n = 0; n < 310; n++) await leave(n);
+    const p = await S.list("a", { view: "all", query: "日常0" });
+    expect(p.items).toHaveLength(0);
+    expect(p.cursor).toBeDefined();
+    const q = await S.list("a", {
+      view: "all",
+      query: "日常0",
+      cursor: p.cursor,
+    });
+    expect(q.items).toHaveLength(1);
+  });
+  it("并发额度在实际请求前原子预留，失败不返还，按日分开", async () => {
+    await init();
+    await S.setLimit("a", 2);
+    const r = await Promise.allSettled([
+      S.reserveCall("a", "2026-12-09", "m"),
+      S.reserveCall("a", "2026-12-09", "m"),
+      S.reserveCall("a", "2026-12-09", "m"),
+    ]);
+    expect(r.filter((v) => v.status === "fulfilled")).toHaveLength(2);
+    const call = (
+      r.find((v) => v.status === "fulfilled") as PromiseFulfilledResult<any>
+    ).value;
+    await S.finishCall("a", call.id, "failed");
+    await expect(S.reserveCall("a", "2026-12-09", "m")).rejects.toThrow("额度");
+    await expect(S.reserveCall("a", "2026-12-10", "m")).resolves.toBeDefined();
+  });
+  it("并发草稿、发布和迟到创作不会覆盖其他窗口", async () => {
+    await S.connect("a");
+    const d = await S.saveDraft("a", defaultDesign);
+    const newer = await S.saveDraft("a", { ...defaultDesign, name: "新" });
+    await expect(S.publish("a", 1, d.at)).rejects.toThrow();
+    await expect(S.saveDraft("a", defaultDesign, 1, d.at)).rejects.toThrow(
+      "其他窗口",
+    );
+    await S.publish("a", 1, newer.at);
+    await expect(S.saveDraft("a", defaultDesign, 1)).rejects.toThrow(
+      "空间已变化",
+    );
+    expect((await S.getSpace("a")).version!.design.name).toBe("新");
+  });
+  it("关闭接入不删除内容，角色删除后旧写入不可复活", async () => {
+    await init();
+    await leave(1);
+    await S.setEnabled("a", false);
+    expect((await S.list("a")).items).toHaveLength(1);
+    await DB.deleteCharacter("a");
+    await expect(leave(2)).rejects.toThrow("角色");
+    const db = await openDB(),
+      tx = db.transaction(YIYU_STORE),
+      rows = await result(tx.objectStore(YIYU_STORE).getAll());
+    expect(rows).toEqual([]);
+  });
+  it("美化包与私人数据分离、截断及重复标签拒绝", () => {
+    const pack = portableDesign(defaultDesign);
+    expect(Object.keys(pack)).toEqual(["format", "version", "design"]);
+    expect(
+      importDesign({ ...pack, apiKey: "secret", items: [{ text: "私密" }] }),
+    ).toEqual(defaultDesign);
+    const raw = ["name", "description", "html", "css", "js"]
+      .map(
+        (k) =>
+          "<yiyu-" +
+          k +
+          ">" +
+          defaultDesign[k as keyof typeof defaultDesign] +
+          "</yiyu-" +
+          k +
+          ">",
+      )
+      .join("");
+    expect(parseDesign(raw)).toEqual(defaultDesign);
+    expect(() => parseDesign(raw.slice(0, -8))).toThrow();
+    expect(() => parseDesign(raw + "<yiyu-name>重复</yiyu-name>")).toThrow();
+  });
+  it("完整与流式文字备份保留代码、内容、收藏、版本和调用额度", async () => {
+    await init();
+    const i = await leave(1);
+    await S.favorite("a", i.id, true);
+    await S.reserveCall("a", "2026-12-09", "m");
+    const db = await openDB(),
+      rows = await exportBackup(db);
+    validateBackup(rows);
+    await restoreBackup(db, []);
+    await restoreBackup(db, rows);
+    expect((await S.list("a", { view: "favorites" })).items).toHaveLength(1);
+    expect((await S.recentCalls("a"))[0].status).toBe("failed");
+    const zip = new JSZip(),
+      stores = await streamBackup(db, zip as unknown as ZipFileWriter);
+    await writeV2Backup(
+      zip as unknown as ZipFileWriter,
+      { version: 3, timestamp: Date.now() },
+      {
+        mode: "text_only",
+        createdAt: Date.now(),
+        assetCount: 0,
+        prewrittenStores: stores,
+      },
+    );
+    const restored = await assembleV2Backup(
+      zip as unknown as ZipFileReader,
+      JSON.parse(await zip.file("manifest.json")!.async("string")),
+    );
+    expect(restored.yiyuRecords).toEqual(await exportBackup(db));
+    const bad = structuredClone(rows) as any[];
+    bad.find((r) => r.kind === "favorite").charId = "b";
+    expect(() => validateBackup(bad)).toThrow();
+  });
+  it("受控沙盒不提供数据库、模型、事件及写入能力", () => {
+    const doc = buildDocument(defaultDesign, "safe");
+    expect(YIYU_SANDBOX).toBe("allow-scripts");
+    expect(doc).toContain("connect-src 'none'");
+    expect(doc).not.toContain("allow-same-origin");
+    expect(readRpc({ id: "1", method: "generate", args: [] })).toBeUndefined();
+    expect(readRpc({ id: "2", method: "saveState", args: [] })).toBeUndefined();
+    expect(
+      readRpc({ id: "3", method: "openItem", args: ["id"] }),
+    ).toBeDefined();
+  });
+});

@@ -1,3 +1,4 @@
+import {streamBackup as streamYiyuBackup} from '../features/yiyu/backup';
 import { preserveMemoryOverwrite } from '../utils/memoryPalace/overwriteSnapshot';
 import { WORLDBOOK_DELETIONS_CHANGED, WORLDBOOK_DELETIONS_KEY, isWorldbookDeleted } from '../utils/worldbookDeletion';
 import { aggregateRuntimeError, buildRuntimeErrorLog } from '../utils/runtimeErrors';
@@ -1388,6 +1389,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       currentCacheConfigs.apiConfig,
                       ...currentCacheConfigs.characters.map(character => character.dialogueApi),
                       currentCacheConfigs.apiConfig.momentsApi,
+                      currentCacheConfigs.apiConfig.yiyuApi,
                       currentCacheConfigs.apiConfig.proactiveApi,
                       ...currentCacheConfigs.apiPresets.map(preset => preset.config),
                   ],
@@ -5111,6 +5113,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const exportedCharacterIds = new Set<string>();
           const prewrittenStores: BackupManifest['stores'] = mode === 'full' || mode === 'text_only'
               ? await streamWorkroomBackup(await openDB(), zip as unknown as ZipFileWriter, collectSerialized, id => workroomOwnerIds.add(id)) : {};
+          if(mode === 'full' || mode === 'text_only') Object.assign(prewrittenStores,await streamYiyuBackup(await openDB(),zip as unknown as ZipFileWriter,collectSerialized,id=>workroomOwnerIds.add(id)));
           if(mode === 'full' || mode === 'text_only') Object.assign(prewrittenStores,await streamMoments(await openDB(),zip as unknown as ZipFileWriter,collectSerialized));
           // Vectors retain the existing binary format, read one record at a time.
           let vectorPayload: Awaited<ReturnType<typeof encodeVectorsForBackupChunked>> | undefined;

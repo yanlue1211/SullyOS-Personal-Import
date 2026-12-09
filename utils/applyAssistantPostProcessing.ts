@@ -611,6 +611,17 @@ export async function applyAssistantPostProcessing(
     const firstTurnMessage = initialData?.choices?.[0]?.message || { content: rawAiContent };
     rawAiContent = splitInlineThinking(rawAiContent).content;
     let commerceResponseData = initialData;
+    if(rawAiContent.includes('<一隅')) {
+        const {consume}=await import('../features/yiyu/bridge');
+        const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>hooks.addToast('一隅：'+message,'info')));
+        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
+            try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,result:yiyu.result,api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
+            catch(error){hooks.addToast('一隅后续活动未完成，已经成功的操作已保留：'+(error instanceof Error?error.message:String(error)),'info');}
+        }
+        rawAiContent=yiyu.text;
+        hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
+        if(!rawAiContent.trim())return;
+    }
     if(rawAiContent.includes('<星愿瓶')){
         const {resolveWishTurn}=await import('../features/starwish/bridge');
         const wish=await replyStep(()=>resolveWishTurn(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,

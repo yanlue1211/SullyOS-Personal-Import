@@ -1,3 +1,4 @@
+import {context as yiyuContext,consume as consumeYiyu} from '../features/yiyu/bridge';
 import {sceneWishPrompt,takeSceneWishAction} from '../features/starwish/sceneAction';
 import { dateSessionOverrides, resolveDateSessionCharacter, dateSessionDefaultPatch } from '../utils/dateSessionOverrides';
 import { extractDateActionChoices } from '../utils/dateActionChoices';
@@ -552,11 +553,17 @@ const DateApp: React.FC = () => {
         const scheduling = await prepareInPersonScheduling([char], true, true, new Map([[char.id, currentEncounterId]]));
         insertInPersonScheduleContext(messages, scheduling.prompt);
         insertInPersonScheduleContext(messages, await sceneWishPrompt([char]));
+        insertInPersonScheduleContext(messages, await yiyuContext(char.id));
         const rawContent = await callLLM(messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85);
         const cleanDateContent = await applyInPersonSchedules(rawContent, scheduling, {
             userProfile, groups, realtimeConfig, apiConfig, updateCharacter,
         }, (ok, reason) => addToast(ok ? '已预约未来主动消息' : `线下主动消息预约失败：${reason || '请检查主动消息 2.0 的频率与连接状态'}`, ok ? 'success' : 'error'));
-        const wish = takeSceneWishAction(cleanDateContent,[char]);
+        if(encounterIdRef.current!==currentEncounterId)return '';
+        const yiyu=await consumeYiyu(cleanDateContent,char.id,`date:${userMessageId||Date.now()}`,message=>addToast('一隅：'+message,'info'));
+        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read'].includes((yiyu.result as any).action)){
+            try{const {continueActivity}=await import('../features/yiyu/runtime');await continueActivity({charId:char.id,requestId:`date:${userMessageId||Date.now()}`,result:yiyu.result,api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis,categories:[]}});}catch(error){addToast('一隅后续活动未完成，已成功的操作已保留','info');}
+        }
+        const wish = takeSceneWishAction(yiyu.text,[char]);
         if(wish.error)addToast(wish.error,'error');
         const actionResult = extractDateActionChoices(wish.text);
         const parsed = parseSARModuleReply(actionResult.body, sarModulePlan);
@@ -576,7 +583,7 @@ const DateApp: React.FC = () => {
             : undefined;
 
         // 3. Save AI Response
-        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        if(parsed.canonical.trim())await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
         if (sarModulePlan.character) {
             updateCharacter(char.id, previous => ({
                 vrState: { ...(previous.vrState || { enabled: false, intervalMinutes: 120 }), sarModule: advanceSARModuleAfterReply(previous.vrState?.sarModule, sarModulePlan.character) },
