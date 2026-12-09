@@ -1,9 +1,9 @@
-import { getSpace } from "./storage";
+import { getSpaceContext } from "./storage";
 import { perform } from "./activities";
 export async function context(charId: string) {
   let snapshot;
   try {
-    snapshot = await getSpace(charId);
+    snapshot = await getSpaceContext(charId);
   } catch (e) {
     if (
       e instanceof Error &&
@@ -12,15 +12,14 @@ export async function context(charId: string) {
       return "";
     throw e;
   }
-  const { space, version } = snapshot;
-  if (!space?.enabled || !version) return "";
+  if (!snapshot) return "";
   return (
     "\n【你的个人空间·一隅】" +
-    version.design.name +
+    snapshot.name +
     "：" +
-    version.design.description +
+    snapshot.description +
     '\n想去才去，不打卡。动作格式：<一隅>{"spaceGeneration":"' +
-    space.generation +
+    snapshot.generation +
     '","action":"leave","items":[{"type":"text","text":"内容"}]}</一隅>。复制spaceGeneration，每轮至多一个动作。leave可放1至5件，type可选text/photo/video/doodle/object，后四种为虚拟描述；title可不填。browse翻目录，可附view=current/history、cursor、query；read附ids（1至4个）；pin/unpin/archive/display/collect/uncollect附id整理。空间操作不在聊天里播报。User浏览或私人收藏对你不可见；只有read后才知道User留言正文，browse不算已读。browse/read本轮只出动作，不预写感想，结果可由空间API继续至多两轮，也可直接结束。只把成功操作当作已发生经历。\n'
   );
 }
