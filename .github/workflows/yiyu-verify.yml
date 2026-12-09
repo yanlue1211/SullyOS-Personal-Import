@@ -8,6 +8,8 @@ on:
       - 'components/YiyuRunner.tsx'
       - 'components/os/YiyuNotice.tsx'
       - 'apps/DateApp.tsx'
+      - 'components/date/story/StoryTheaterSession.tsx'
+      - 'utils/storyTheater.ts'
       - 'utils/applyAssistantPostProcessing.ts'
       - 'utils/chatRequestPayload.ts'
       - 'utils/storageStats.ts'
@@ -40,7 +42,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/yiyu.test.ts utils/yiyuCreation.test.ts utils/yiyuActivities.test.ts utils/storageStats.test.ts utils/chatMessageVisibility.test.ts utils/applyAssistantPostProcessing.test.ts utils/datePrompts.test.ts utils/workroomDelivery.test.ts utils/contextPipeline.test.ts utils/contextWorldbook.test.ts utils/chatRequestPayload.test.ts utils/worldbookDeletion.test.ts utils/backupRoundtrip.test.ts utils/backupFormat.test.ts utils/workroomStorage.test.ts utils/characterApi.test.ts utils/apiCallLog.test.ts utils/anthropicApi.test.ts utils/geminiApi.test.ts
+      - run: pnpm vitest run utils/yiyu.test.ts utils/yiyuCreation.test.ts utils/yiyuActivities.test.ts utils/yiyuScene.test.ts utils/storyTheater.test.ts utils/storyMeetingLock.test.ts utils/starwishSceneAction.test.ts utils/storageStats.test.ts utils/chatMessageVisibility.test.ts utils/applyAssistantPostProcessing.test.ts utils/datePrompts.test.ts utils/workroomDelivery.test.ts utils/contextPipeline.test.ts utils/contextWorldbook.test.ts utils/chatRequestPayload.test.ts utils/worldbookDeletion.test.ts utils/backupRoundtrip.test.ts utils/backupFormat.test.ts utils/workroomStorage.test.ts utils/characterApi.test.ts utils/apiCallLog.test.ts utils/anthropicApi.test.ts utils/geminiApi.test.ts
       - run: pnpm build
       - name: Verify isolated runtime bundle matches source
         run: git diff --exit-code -- features/yiyu/themeWorker.bundle.js

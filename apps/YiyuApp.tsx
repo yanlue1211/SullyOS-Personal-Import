@@ -398,6 +398,10 @@ export default function YiyuApp() {
                   <p>
                     关闭接入会保留空间、美化与历史。私人查看和收藏不会通知角色。
                   </p>
+                  <p>
+                    清唱沿用「写歌 → 海绵音乐」里为当前角色绑定的专属音色，
+                    不在这里重复绑定。真实清唱尚未开放。
+                  </p>
                   <BackgroundApiEditor
                     title="一隅独立API"
                     help="空间创作的额外请求使用此配置；配置失败不回退。留空跟随角色API。"

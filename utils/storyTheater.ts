@@ -1466,7 +1466,7 @@ export const buildStoryHistory = (messages: Message[]): StoryApiMessage[] => mes
 /** 仅当最后一条剧场消息是尚未得到回复的用户推进时，提供中断续跑输入。 */
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
     const latest = messages[messages.length - 1];
-    if (!latest || latest.role !== 'user' || latest.metadata?.theaterArchived) return '';
+    if (!latest || latest.role !== 'user' || latest.metadata?.theaterArchived || latest.metadata?.yiyuTurnHandled === true) return '';
     return String(latest.content || '').trim();
 };
 

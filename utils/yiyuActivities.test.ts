@@ -41,6 +41,10 @@ beforeEach(async () => {
     const d = await S.saveDraft(id, defaultDesign);
     await S.publish(id, 1, d.at);
   }
+  // Ignore completed setup history when asserting the subsequent activity delta.
+  const reset = (await openDB()).transaction("messages", "readwrite"), resetDone = complete(reset);
+  reset.objectStore("messages").clear();
+  await resetDone;
 });
 afterEach(() => vi.restoreAllMocks());
 const tag = (v: unknown) => "<一隅>" + JSON.stringify(v) + "</一隅>";
