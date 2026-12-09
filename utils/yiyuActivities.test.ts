@@ -6,6 +6,7 @@ import {
   pendingNotices,
   dismissNotice,
   readAction,
+  commitMusicDecision,
 } from "../features/yiyu/activities";
 import { context, consume } from "../features/yiyu/bridge";
 import { complete, YIYU_STORE, defaultDesign } from "../features/yiyu/schema";
@@ -672,10 +673,32 @@ it("一隅从User真实歌单选歌，命中音迹零分析调用，之后才选
     expect(M.readMusicDecision(prepared,{songId:song.id,share:true,note:"今天想听这个"}).note).toBe("今天想听这个");
     expect(()=>M.readMusicDecision(prepared,{songId:other.id,share:true})).toThrow();
     expect(await DB.getMessagesByCharId("a",true)).toHaveLength(0);
+    expect(()=>readAction({action:"musicDecision",songId:song.id,share:true})).toThrow();
+    const declined = await commitMusicDecision(prepared,{songId:song.id,share:false},"music-no-share");
+    expect(declined).toMatchObject({shared:false});
+    expect((await S.list("a")).items).toHaveLength(0);
+    const decision = {songId:song.id,share:true,note:""};
+    const shared = await commitMusicDecision(prepared,decision,"music-share");
+    expect(shared).toMatchObject({shared:true,songId:song.id});
+    expect(await commitMusicDecision(prepared,decision,"music-share")).toMatchObject({replayed:true});
+    const rows = (await S.list("a")).items;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({type:"music",title:song.name,text:"",music:{songId:song.id,source:"netease"}});
+    expect(JSON.stringify(rows[0])).not.toContain("remoteAudioUrl");
+    const messages = await DB.getMessagesByCharId("a",true);
+    expect(messages).toHaveLength(2);
+    expect(messages.every(m=>m.metadata?.source==="yiyu"&&!isVisibleChatMessage(m))).toBe(true);
+    const backup = await exportBackup(await openDB());
+    expect(validateBackup(backup)).toEqual(backup);
+    await restoreBackup(await openDB(),backup);
+    expect((await S.list("a")).items[0].music).toEqual(rows[0].music);
+    const corrupt = backup.map(row => row.kind==="item"&&row.music ? {...row,music:{...row.music,url:"https://invalid.example"}} : row);
+    expect(()=>validateBackup(corrupt)).toThrow();
     expect((await A.getSongSoundRecord(song.id))?.description).toBe("轻柔的吉他伴奏，慢速人声");
     await expect(M.prepareMusic("a",generation,99991823,false)).rejects.toThrow("歌曲不在可选来源");
     await S.setEnabled("a",false);
     await expect(M.prepareMusic("a",generation,song.id,false)).rejects.toThrow("授权");
+    await expect(commitMusicDecision(prepared,decision,"music-late")).rejects.toThrow();
   } finally {
     if(previous===null) await DB.deleteAsset(key); else await DB.saveAsset(key,previous);
     await A.deleteSongSoundRecord(song.id);
