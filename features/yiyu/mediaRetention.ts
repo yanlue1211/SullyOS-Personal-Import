@@ -161,7 +161,8 @@ export async function restoreOwnedMediaRows(db:IDBDatabase, rows:unknown[]) {
     for(const row of rows) {
       const m=row.data;
       const item=await result<Item|undefined>(items.get(m.itemId));
-      if(!matchingMedia(item,m) || !(await result(chars.get(m.charId))))continue;
+      const space=await result<Space|undefined>(items.get('space:'+m.charId));
+      if(!matchingMedia(item,m) || space?.kind!=='space' || space.charId!==m.charId || !(await result(chars.get(m.charId))))continue;
       // A newer local copy is never overwritten, including a previously
       // unknown take. The user can clean it explicitly before a media restore.
       if(await result(assets.get(row.id)))continue;
