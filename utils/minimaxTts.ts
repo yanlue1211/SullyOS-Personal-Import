@@ -507,6 +507,10 @@ export interface TtsSynthesisOptions {
   groupId?: string;
   emotion?: string;
   messageLookup?: MessageTtsLookup;
+  /** Optional host budget gate, only on a cache miss. */
+  beforeSynthesis?: () => Promise<void>;
+  noRetry?: boolean;
+  skipSharedCacheWrite?: boolean;
 }
 
 export interface TtsResult {
@@ -557,11 +561,12 @@ export async function synthesizeSpeechDetailed(
   };
   if (options?.groupId) headers['X-MiniMax-Group-Id'] = options.groupId;
 
+  await options?.beforeSynthesis?.();
   const res = await minimaxFetch('/api/minimax/t2a', {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
-  });
+  }, options?.noRetry);
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error || `TTS 失败 (HTTP ${res.status})`);
 
@@ -593,7 +598,7 @@ export async function synthesizeSpeechDetailed(
   }
   // Persist to the shared cache in the background — the next identical request
   // (same text + voice settings) will be served locally.
-  if (!options?.messageLookup) saveCachedTts(cacheKey, blob).catch(() => { /* ignore */ });
+  if (!options?.messageLookup && !options?.skipSharedCacheWrite) saveCachedTts(cacheKey, blob).catch(() => { /* ignore */ });
   return { url: URL.createObjectURL(blob), blob };
 }
 
