@@ -1,14 +1,14 @@
 import { deriveUserEncryptionKey, decryptPayload, encryptPayload } from '@rei-standard/amsg-server/cloudflare';
 import { constantTimeEqual, type InstantChatUpstream } from './instantChat';
 import { applyQuota, quotaNamespace, type QuotaCommand, type QuotaPort } from '../../../features/yiyu/quota';
-interface QuotaEnv { AMSG_MASTER_KEY: string; AMSG_SERVER_TOKEN?: string; INSTANT_TICK?: any }
+export interface QuotaEnv { AMSG_MASTER_KEY: string; AMSG_SERVER_TOKEN?: string; INSTANT_TICK?: any }
 export interface YiyuQuotaArgs { userId: string; charId: string; ownerGeneration: number; command: QuotaCommand }
 const validUser = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
 const validChar = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 200 && !/[\x00-\x1f]/.test(value);
 /** Encrypted SDK client_state remains the ONLY persistent store. DO supplies
  * the short exclusive section, so cloud cleanup can still see and retire every
  * quota row. No hidden DO copy or direct unencrypted D1 write is introduced. */
-async function quotaPort(args: YiyuQuotaArgs, env: QuotaEnv, upstream: InstantChatUpstream): Promise<QuotaPort> {
+export async function ownedYiyuPort(args: YiyuQuotaArgs, env: QuotaEnv, upstream: InstantChatUpstream): Promise<QuotaPort> {
   const key = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
   const namespace = quotaNamespace(args.charId);
   const call = async (path: string, method: string, body?: unknown) => {
@@ -33,10 +33,10 @@ async function quotaPort(args: YiyuQuotaArgs, env: QuotaEnv, upstream: InstantCh
     },
     async put(name, value) {
       const text = JSON.stringify(value);
-      // The maximum 200 receipts fit a single small logical SDK state value.
-      if (new TextEncoder().encode(text).length > 128000) throw Error('额度账本超过单次安全预算，未执行请求');
+      // Bound every logical quota/content row; the SDK owns encryption and chunking.
+      if (new TextEncoder().encode(text).length > 512000) throw Error('额度账本超过单次安全预算，未执行请求');
       const data: any = await call('client-state', 'PUT', { entries: [{ namespace, key: name, value: text,
-        owner: { type: 'character', id: args.charId }, kind: 'yiyu-quota', ownerGeneration: args.ownerGeneration }] });
+        owner: { type: 'character', id: args.charId }, kind: name.startsWith('quota') ? 'yiyu-quota' : 'yiyu-space', ownerGeneration: args.ownerGeneration }] });
       if (data?.upserted !== 1 || data?.skipped || data?.deleted || data?.rejected?.length || data?.unknown) throw Error('额度预留未确认，未执行请求');
     },
   };
@@ -50,7 +50,7 @@ export async function withYiyuQuota(ctx: { blockConcurrencyWhile<T>(fn: () => Pr
   // Throwing out of blockConcurrencyWhile resets a DO. Validation failures are
   // ordinary results here and only become errors after leaving the lock.
   const outcome = await ctx.blockConcurrencyWhile(async () => {
-    try { return { data: await applyQuota(await quotaPort(args, env, upstream), args.ownerGeneration, args.command, now) }; }
+    try { return { data: await applyQuota(await ownedYiyuPort(args, env, upstream), args.ownerGeneration, args.command, now) }; }
     catch (error) { return { error: error instanceof Error ? error.message : '一隅额度操作未确认' }; }
   });
   if ('error' in outcome) throw Error(outcome.error);
@@ -61,7 +61,7 @@ export function yiyuQuotaAuthority(env: QuotaEnv, userId: string, charId: string
   const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName('yiyu-quota:' + JSON.stringify([userId, charId])));
   return (command: QuotaCommand) => stub.yiyuQuota({ userId, charId, ownerGeneration, command });
 }
-async function readBody(request: Request) {
+export async function readYiyuBody(request: Request, limit = 16384) {
   let stream = request.body;
   if (!stream) throw Error('一隅额度请求为空');
   const encoding = request.headers.get('content-encoding');
@@ -74,7 +74,7 @@ async function readBody(request: Request) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 16384) { await reader.cancel(); throw Error('一隅额度请求过大'); }
+      if (size > limit) { await reader.cancel(); throw Error('一隅额度请求过大'); }
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
@@ -91,7 +91,7 @@ export async function handleYiyuQuota(request: Request, env: QuotaEnv, json: (st
   if (!validUser(userId)) return json(400, { success: false, error: { message: '用户编号无效' } });
   if (!env.INSTANT_TICK) return json(503, { success: false, error: { message: '请先更新Worker并接好Durable Object绑定' } });
   try {
-    const body = await readBody(request);
+    const body = await readYiyuBody(request);
     if (!validChar(body?.charId) || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error('一隅额度身份无效');
     const data = await yiyuQuotaAuthority(env, userId, body.charId, body.ownerGeneration)(body.command);
     return json(200, { success: true, data });

@@ -2,6 +2,7 @@ import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_TTL_DAYS, CLOUD_GEN_PURP
 import { settleCloudGenFire } from './cloudGenFire';
 import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
 import {withYiyuQuota,handleYiyuQuota,type YiyuQuotaArgs} from './yiyuQuota';
+import {withYiyuSpace,handleYiyuSpace,type YiyuSpaceArgs} from './yiyuSpace';
 import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
 import {prepareOpenLeadIn} from '../../../features/starwish/model';
 import { renderWorldbookRolls } from '../../../utils/worldbook';
@@ -4166,6 +4167,7 @@ const inspectSchema = async (env: Env): Promise<{ schema: SchemaProbe; error: Am
  * cron 仍然留着：它是所有定时任务的正常投递通道，同时也是这一跳万一没跑成时的兜底。
  */
 export class InstantTickDO extends DurableObject<Env> {
+  async yiyuSpace(args:YiyuSpaceArgs){return withYiyuSpace(this.ctx,this.env,upstream,args);}
   async yiyuQuota(args:YiyuQuotaArgs){return withYiyuQuota(this.ctx,this.env,upstream,args);}
   async wish(args:import('./starwishAuthority').WishAuthorityArgs){return withWishStorage(this.ctx,this.env,args);}
 
@@ -4267,6 +4269,7 @@ export default {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
     const method = request.method.toUpperCase();
 
+    if(pathname.endsWith('/yiyu-space')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleYiyuSpace(request,env,jsonWithCors);}
     if(pathname.endsWith('/yiyu-quota')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleYiyuQuota(request,env,jsonWithCors);}
     if(pathname.endsWith('/starwish-authority')){if(method==='OPTIONS')return new Response(null,{status:204,headers:CORS_HEADERS});return handleWishAuthority(request,env, jsonWithCors);}
 

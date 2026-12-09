@@ -5192,8 +5192,8 @@ var AES_KEY_CACHE_MAX = 128;
 var aesKeyCache = /* @__PURE__ */ new Map();
 function importAesKey(hexKey, usage) {
   const cacheKey = `${usage}:${hexKey}`;
-  const cached = aesKeyCache.get(cacheKey);
-  if (cached) return cached;
+  const cached2 = aesKeyCache.get(cacheKey);
+  if (cached2) return cached2;
   let promise;
   try {
     promise = globalThis.crypto.subtle.importKey(
@@ -8048,16 +8048,16 @@ async function processSingleMessage(task, ctx, providedMasterKey, predecrypted =
       }
       ctx = { ...ctx, db: guardedDb, webpush: guardedWebpush };
     }
-    const committed = await findCommittedBatch({
+    const committed2 = await findCommittedBatch({
       db: ctx.db,
       userId: task.user_id,
       userKey,
       taskUuid: task.uuid,
       occurrenceMs: occurrenceMsOf(task)
     });
-    if (committed) {
+    if (committed2) {
       deliveryState.outboxed = true;
-      return await redeliverCommittedBatch(task, ctx, userKey, decryptedPayload, committed);
+      return await redeliverCommittedBatch(task, ctx, userKey, decryptedPayload, committed2);
     }
     deliveryState.generationLimit = resolveMaxGenerationRetries(ctx, buildHookTask(task, decryptedPayload));
     if (ctx.hooks && typeof ctx.hooks.onBeforeFire === "function" && taskNeedsLlm(decryptedPayload)) {
@@ -12762,8 +12762,8 @@ async function buildCloudDataInventory({
   for (const { resource } of entries) {
     const owner = resource.owner;
     if (!owner || owner.label?.trim()) continue;
-    const known = ownerLabels.get(JSON.stringify([owner.type, owner.id]));
-    if (known) resource.owner = { ...owner, label: known.label };
+    const known2 = ownerLabels.get(JSON.stringify([owner.type, owner.id]));
+    if (known2) resource.owner = { ...owner, label: known2.label };
   }
   entries.sort((a, b) => a.resource.id.localeCompare(b.resource.id));
   return { entries, complete: gaps.length === 0, gaps };
@@ -13046,11 +13046,11 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
           503
         );
       retirementInventory = inventory;
-      const known = new Set(operation.knownResourceIds || []);
+      const known2 = new Set(operation.knownResourceIds || []);
       operation.knownResourceVersions ||= {};
       operation.entries = inventory.entries.filter((entry) => {
         if (ownerEquals(entry.resource.owner, operation.owner)) return true;
-        if (!known.has(entry.resource.id)) return false;
+        if (!known2.has(entry.resource.id)) return false;
         if (entry.resource.owner || operation.knownResourceVersions[entry.resource.id] !== entry.version) {
           throw cloudError(
             "CLOUD_PLAN_CHANGED",
@@ -13061,10 +13061,10 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
         return true;
       });
       for (const entry of operation.entries) {
-        known.add(entry.resource.id);
+        known2.add(entry.resource.id);
         operation.knownResourceVersions[entry.resource.id] = entry.version;
       }
-      operation.knownResourceIds = [...known];
+      operation.knownResourceIds = [...known2];
       operation.cursor = 0;
       for (const count of operation.counts)
         count.remaining = operation.entries.filter(
@@ -14603,8 +14603,8 @@ function prepareOpenLeadIn(raw) {
 function applyAction(source, charId, actor, action, operationId, now, random = Math.random) {
   assert(source.version === 1 && source.charId === charId, "\u661F\u613F\u74F6\u89D2\u8272\u5F52\u5C5E\u4E0D\u7B26");
   assert(text(operationId, 240), "\u64CD\u4F5C\u7F16\u53F7\u65E0\u6548");
-  const known = source.operations[operationId];
-  if (known) return { state: source, result: known.result, duplicate: true };
+  const known2 = source.operations[operationId];
+  if (known2) return { state: source, result: known2.result, duplicate: true };
   assert(actor === "user" || source.enabled, "\u661F\u613F\u74F6\u8054\u52A8\u5DF2\u5173\u95ED");
   const state = structuredClone(source);
   let bottle = "bottleId" in action ? state.bottles.find((b3) => b3.id === action.bottleId) : void 0;
@@ -15051,7 +15051,7 @@ var handleInstantChat = async (args) => {
     "X-Encryption-Version": "1",
     ...clientToken ? { "X-Client-Token": clientToken } : {}
   };
-  const readBody2 = async (response) => {
+  const readBody = async (response) => {
     try {
       return await response.json();
     } catch {
@@ -15075,7 +15075,7 @@ var handleInstantChat = async (args) => {
         }),
         env
       );
-      responseBody = await readBody2(response);
+      responseBody = await readBody(response);
       cause = readUpstreamCause(response.status, responseBody);
       if (response.status < 500) break;
     }
@@ -15141,7 +15141,7 @@ var handleInstantChat = async (args) => {
     }),
     env
   );
-  const taskBody = await readBody2(taskResponse);
+  const taskBody = await readBody(taskResponse);
   if (!taskResponse.ok) {
     const taskCause = readUpstreamCause(taskResponse.status, taskBody);
     return json(taskResponse.status, {
@@ -15352,7 +15352,7 @@ async function applyQuota(port, ownerGeneration, command, now) {
 // worker/amsg/src/yiyuQuota.ts
 var validUser = (value) => typeof value === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
 var validChar = (value) => typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\x00-\x1f]/.test(value);
-async function quotaPort(args, env, upstream2) {
+async function ownedYiyuPort(args, env, upstream2) {
   const key = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
   const namespace = quotaNamespace(args.charId);
   const call = async (path, method, body) => {
@@ -15387,13 +15387,13 @@ async function quotaPort(args, env, upstream2) {
     },
     async put(name, value) {
       const text3 = JSON.stringify(value);
-      if (new TextEncoder().encode(text3).length > 128e3) throw Error("\u989D\u5EA6\u8D26\u672C\u8D85\u8FC7\u5355\u6B21\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      if (new TextEncoder().encode(text3).length > 512e3) throw Error("\u989D\u5EA6\u8D26\u672C\u8D85\u8FC7\u5355\u6B21\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
       const data = await call("client-state", "PUT", { entries: [{
         namespace,
         key: name,
         value: text3,
         owner: { type: "character", id: args.charId },
-        kind: "yiyu-quota",
+        kind: name.startsWith("quota") ? "yiyu-quota" : "yiyu-space",
         ownerGeneration: args.ownerGeneration
       }] });
       if (data?.upserted !== 1 || data?.skipped || data?.deleted || data?.rejected?.length || data?.unknown) throw Error("\u989D\u5EA6\u9884\u7559\u672A\u786E\u8BA4\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
@@ -15405,7 +15405,7 @@ async function withYiyuQuota(ctx, env, upstream2, args, now = Date.now()) {
     throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
   const outcome = await ctx.blockConcurrencyWhile(async () => {
     try {
-      return { data: await applyQuota(await quotaPort(args, env, upstream2), args.ownerGeneration, args.command, now) };
+      return { data: await applyQuota(await ownedYiyuPort(args, env, upstream2), args.ownerGeneration, args.command, now) };
     } catch (error) {
       return { error: error instanceof Error ? error.message : "\u4E00\u9685\u989D\u5EA6\u64CD\u4F5C\u672A\u786E\u8BA4" };
     }
@@ -15418,7 +15418,7 @@ function yiyuQuotaAuthority(env, userId, charId, ownerGeneration) {
   const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName("yiyu-quota:" + JSON.stringify([userId, charId])));
   return (command) => stub.yiyuQuota({ userId, charId, ownerGeneration, command });
 }
-async function readBody(request) {
+async function readYiyuBody(request, limit = 16384) {
   let stream = request.body;
   if (!stream) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u4E3A\u7A7A");
   const encoding = request.headers.get("content-encoding");
@@ -15431,7 +15431,7 @@ async function readBody(request) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 16384) {
+      if (size > limit) {
         await reader.cancel();
         throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u8FC7\u5927");
       }
@@ -15461,12 +15461,413 @@ async function handleYiyuQuota(request, env, json) {
   if (!validUser(userId)) return json(400, { success: false, error: { message: "\u7528\u6237\u7F16\u53F7\u65E0\u6548" } });
   if (!env.INSTANT_TICK) return json(503, { success: false, error: { message: "\u8BF7\u5148\u66F4\u65B0Worker\u5E76\u63A5\u597DDurable Object\u7ED1\u5B9A" } });
   try {
-    const body = await readBody(request);
+    const body = await readYiyuBody(request);
     if (!validChar(body?.charId) || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
     const data = await yiyuQuotaAuthority(env, userId, body.charId, body.ownerGeneration)(body.command);
     return json(200, { success: true, data });
   } catch (error) {
     return json(409, { success: false, error: { message: error instanceof Error ? error.message : "\u4E00\u9685\u989D\u5EA6\u64CD\u4F5C\u672A\u786E\u8BA4" } });
+  }
+}
+
+// features/yiyu/actions.ts
+function readAction(value) {
+  const v = value;
+  if (!v || typeof v !== "object" || Array.isArray(v))
+    throw Error("\u4E00\u9685\u52A8\u4F5C\u683C\u5F0F\u65E0\u6548");
+  if (v.action === "browse") {
+    if (v.view !== void 0 && !["current", "history"].includes(v.view) || v.query !== void 0 && (typeof v.query !== "string" || v.query.length > 200) || v.cursor !== void 0 && (!Array.isArray(v.cursor) || v.cursor.length !== 2 || !Number.isFinite(v.cursor[0]) || typeof v.cursor[1] !== "string" || v.cursor[1].length > 1e3))
+      throw Error("\u76EE\u5F55\u53C2\u6570\u65E0\u6548");
+    return { action: "browse", view: v.view, cursor: v.cursor, query: v.query };
+  }
+  if (v.action === "leave") {
+    if (!Array.isArray(v.items) || !v.items.length || v.items.length > 5)
+      throw Error("\u6BCF\u6B21\u53EF\u7559\u4E0B1\u81F35\u4EF6\u5185\u5BB9");
+    const items = v.items.map((i) => {
+      if (!i || !["text", "photo", "video", "doodle", "object"].includes(i.type) || typeof i.text !== "string" || !i.text.trim() || i.text.length > 16e3 || i.title !== void 0 && (typeof i.title !== "string" || i.title.length > 300))
+        throw Error("\u4E00\u9685\u5185\u5BB9\u683C\u5F0F\u65E0\u6548\u6216\u5A92\u4F53\u7C7B\u578B\u5C1A\u672A\u652F\u6301");
+      return { type: i.type, text: i.text, title: i.title || "" };
+    });
+    return { action: "leave", items };
+  }
+  if (v.action === "read") {
+    if (!Array.isArray(v.ids) || !v.ids.length || v.ids.length > 4 || v.ids.some((id) => typeof id !== "string" || id.length > 1e3) || new Set(v.ids).size !== v.ids.length)
+      throw Error("\u6BCF\u6B21\u53EF\u8BFB\u53D61\u81F34\u4EF6\u5185\u5BB9");
+    return { action: "read", ids: v.ids };
+  }
+  if (["pin", "unpin", "archive", "display", "collect", "uncollect"].includes(
+    v.action
+  ) && typeof v.id === "string" && v.id.length <= 1e3)
+    return { action: v.action, id: v.id };
+  throw Error("\u4E0D\u652F\u6301\u7684\u4E00\u9685\u52A8\u4F5C");
+}
+
+// features/yiyu/cloudState.ts
+var CLOUD_SPACE_ROOT = "space-root-v1";
+var PAGE_SIZE = 20;
+function readCloudAction(value) {
+  if (value?.action !== "browse") return readAction(value);
+  const cursor = value.cursor;
+  if (cursor !== void 0 && (!Number.isSafeInteger(cursor) || cursor < 0)) throw Error("\u4E91\u7AEF\u76EE\u5F55\u6E38\u6807\u65E0\u6548");
+  const action = readAction({ ...value, cursor: void 0 });
+  if (action.action !== "browse") throw Error("\u4E91\u7AEF\u76EE\u5F55\u52A8\u4F5C\u65E0\u6548");
+  return { action: "browse", view: action.view, query: action.query, cursor };
+}
+async function cloudHash(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map((n) => n.toString(16).padStart(2, "0")).join("");
+}
+function cached(source) {
+  const reads = /* @__PURE__ */ new Map();
+  return {
+    ...source,
+    get: (key) => {
+      if (!reads.has(key)) reads.set(key, source.get(key));
+      return reads.get(key);
+    },
+    put: async (key, value) => {
+      await source.put(key, value);
+      reads.delete(key);
+    }
+  };
+}
+var rootKey = CLOUD_SPACE_ROOT;
+var logKey = (seq) => "space-log:" + Math.floor((seq - 1) / PAGE_SIZE);
+var indexKey = (position) => "space-index:" + Math.floor(position / PAGE_SIZE);
+function assertRoot(value, charId, ownerGeneration) {
+  if (!value || value.version !== 1 || value.charId !== charId || value.ownerGeneration !== ownerGeneration || !Number.isSafeInteger(value.revision) || value.revision < 1 || !value.currentInfo || typeof value.currentInfo !== "object" || Array.isArray(value.currentInfo) || !Number.isSafeInteger(value.head) || value.head < 0 || !Number.isSafeInteger(value.itemCount) || value.itemCount < 0 || !Array.isArray(value.current) || value.current.length > 150 || new Set(value.current).size !== value.current.length || value.current.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id) || typeof value.currentInfo[id]?.pinned !== "boolean")) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u72B6\u6001\u5F02\u5E38\uFF0C\u672A\u8986\u76D6\u5185\u5BB9");
+}
+function validateSettings(value) {
+  if (!value || typeof value.generation !== "string" || !/^[\w-]{1,100}$/.test(value.generation) || typeof value.enabled !== "boolean" || typeof value.name !== "string" || !value.name.trim() || value.name.length > 80 || typeof value.description !== "string" || !value.description.trim() || value.description.length > 1e3 || !Number.isInteger(value.displayLimit) || value.displayLimit < 1 || value.displayLimit > 100 || !Number.isInteger(value.pinLimit) || value.pinLimit < 1 || value.pinLimit > 50) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8BBE\u7F6E\u65E0\u6548");
+}
+async function readCloudSpace(port, charId, ownerGeneration) {
+  const value = await port.get(rootKey);
+  if (value === void 0 || value === null) return null;
+  assertRoot(value, charId, ownerGeneration);
+  validateSettings(value);
+  return value;
+}
+async function initializeCloudSpace(port, root) {
+  if (!root.charId || root.charId.length > 200 || !Number.isSafeInteger(root.ownerGeneration) || root.ownerGeneration < 0) throw Error("\u7A7A\u95F4\u8EAB\u4EFD\u65E0\u6548");
+  validateSettings(root);
+  if (await port.get(rootKey)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5DF2\u5B58\u5728\uFF0C\u4E0D\u80FD\u7528\u672C\u673A\u5FEB\u7167\u8986\u76D6");
+  const value = {
+    version: 1,
+    charId: root.charId,
+    ownerGeneration: root.ownerGeneration,
+    generation: root.generation,
+    enabled: root.enabled,
+    name: root.name,
+    description: root.description,
+    displayLimit: root.displayLimit,
+    pinLimit: root.pinLimit,
+    revision: 1,
+    head: 0,
+    itemCount: 0,
+    current: [],
+    currentInfo: {}
+  };
+  await port.put(rootKey, value);
+  return value;
+}
+async function committed(port, root, marker) {
+  if (!Number.isSafeInteger(marker?.seq) || marker.seq < 1 || marker.seq > root.head || typeof marker.op !== "string") return false;
+  const page = await port.get(logKey(marker.seq));
+  if (!page || typeof page !== "object" || Array.isArray(page)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u63D0\u4EA4\u7D22\u5F15\u7F3A\u5931\uFF0C\u672A\u663E\u793A\u4E0D\u5B8C\u6574\u5185\u5BB9");
+  return page[String(marker.seq)] === marker.op;
+}
+async function pointerItem(port, root, hash) {
+  const p = await port.get("space-item:" + hash);
+  if (!p) return null;
+  if (p.version !== 1 || !p.current) throw Error("\u4E91\u7AEF\u5185\u5BB9\u7248\u672C\u635F\u574F");
+  for (const v of [p.current, p.previous]) {
+    if (!v || !await committed(port, root, v)) continue;
+    if (!v.item || v.item.kind !== "item" || v.item.charId !== root.charId || await cloudHash(v.item.id) !== hash) throw Error("\u4E91\u7AEF\u5185\u5BB9\u5F52\u5C5E\u5F02\u5E38");
+    return structuredClone(v.item);
+  }
+  return null;
+}
+var known = (item) => item.author === "char" || Boolean(item.discoveredAt);
+function projection(item, actor, full) {
+  if (actor === "user" || known(item)) return { ...item, ...!full ? { text: item.text.slice(0, 200) } : {} };
+  return { id: item.id, type: item.type, author: item.author, at: item.at };
+}
+async function cloudItem(port, root, id, actor) {
+  const item = await pointerItem(port, root, await cloudHash(id));
+  if (!item) throw Error("\u4E91\u7AEF\u5185\u5BB9\u4E0D\u5B58\u5728");
+  return projection(item, actor, actor === "user" || known(item));
+}
+async function cloudList(port, root, actor, options = {}) {
+  port = cached(port);
+  const view = options.view || "current", query = (options.query || "").toLocaleLowerCase();
+  if (!["current", "history"].includes(view) || query.length > 200 || options.cursor !== void 0 && (!Number.isSafeInteger(options.cursor) || options.cursor < 0)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5206\u9875\u53C2\u6570\u65E0\u6548");
+  const items = [];
+  if (view === "current") {
+    const start = options.cursor || 0, hashes = root.current.slice(start, start + PAGE_SIZE);
+    for (const hash of hashes) {
+      const i = await pointerItem(port, root, hash);
+      if (!i) throw Error("\u5F53\u524D\u5185\u5BB9\u7D22\u5F15\u7F3A\u5931");
+      if (!query || (known(i) || actor === "user" ? i.title + "\n" + i.text : i.type).toLocaleLowerCase().includes(query)) items.push(projection(i, actor, false));
+    }
+    return { items, ...start + hashes.length < root.current.length ? { cursor: start + hashes.length } : {} };
+  }
+  let position = options.cursor === void 0 ? root.itemCount : Math.min(options.cursor, root.itemCount);
+  const stop = Math.max(0, position - PAGE_SIZE), pages = /* @__PURE__ */ new Map();
+  while (position > stop) {
+    position--;
+    const key = indexKey(position);
+    if (!pages.has(key)) pages.set(key, await port.get(key));
+    const marker = pages.get(key)?.[String(position)];
+    if (!marker || !await committed(port, root, marker)) throw Error("\u5386\u53F2\u5185\u5BB9\u7D22\u5F15\u7F3A\u5931\uFF0C\u672A\u8DF3\u8FC7\u539F\u5185\u5BB9");
+    const item = await pointerItem(port, root, marker.hash);
+    if (!item) throw Error("\u5386\u53F2\u5185\u5BB9\u7F3A\u5931");
+    if (item.archived && (!query || (known(item) || actor === "user" ? item.title + "\n" + item.text : item.type).toLocaleLowerCase().includes(query))) items.push(projection(item, actor, false));
+  }
+  return { items, ...position > 0 ? { cursor: position } : {} };
+}
+async function applyCloudAction(port, args) {
+  port = cached(port);
+  const action = readCloudAction(args.input);
+  if (!["user", "char"].includes(args.actor) || (!Number.isSafeInteger(args.at) || args.at < 0) || !/^\d{13}:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(args.id)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u52A8\u4F5C\u8EAB\u4EFD\u65E0\u6548");
+  if (args.actor === "user" && action.action !== "leave") throw Error("\u6B64\u901A\u9053\u4E0D\u5904\u7406User\u79C1\u4EBA\u6536\u85CF\u6216\u66FF\u89D2\u8272\u6574\u7406");
+  const root = await readCloudSpace(port, args.charId, args.ownerGeneration);
+  if (!root) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5C1A\u672A\u63A5\u5165");
+  const opKey = "space-operation:" + await cloudHash(args.id);
+  const fingerprint = await cloudHash(JSON.stringify({ actor: args.actor, generation: args.generation, action }));
+  const existing = await port.get(opKey);
+  if (existing) {
+    if (existing.fingerprint !== fingerprint || existing.generation !== args.generation) throw Error("\u540C\u4E00\u7A7A\u95F4\u52A8\u4F5C\u4E0D\u80FD\u4FEE\u6539\u5185\u5BB9");
+    if (await committed(port, root, existing)) return { ...existing, replayed: true };
+  }
+  if (!root.enabled || root.generation !== args.generation) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u63A5\u5165\u5DF2\u5173\u95ED\u6216\u6388\u6743\u5DF2\u8FC7\u671F");
+  const quota = args.actor === "char" ? await port.reserveActivity(args.id, fingerprint, args.generation) : void 0;
+  const next = { ...root, head: root.head + 1, revision: root.revision + 1, current: [...root.current], currentInfo: structuredClone(root.currentInfo) };
+  const seq = next.head, op = args.id, updates = /* @__PURE__ */ new Map(), creations = [];
+  const load = async (id) => {
+    const hash = await cloudHash(id);
+    const item = updates.get(hash) || await pointerItem(port, root, hash);
+    if (!item) throw Error("\u7A7A\u95F4\u5185\u5BB9\u4E0D\u5B58\u5728");
+    return { hash, item };
+  };
+  let outcome, event = "", notice = false;
+  if (action.action === "leave") {
+    const items = [];
+    for (let n = 0; n < action.items.length; n++) {
+      const source = action.items[n], id = "item:" + args.id + ":" + n, hash = await cloudHash(id);
+      const item = {
+        id,
+        charId: root.charId,
+        kind: "item",
+        at: args.at + n,
+        type: source.type,
+        title: source.title || "",
+        text: source.text,
+        author: args.actor,
+        pinned: false,
+        archived: false,
+        shelf: "current",
+        requestId: args.id + ":" + n
+      };
+      updates.set(hash, item);
+      next.current.unshift(hash);
+      next.currentInfo[hash] = { pinned: false };
+      creations.push({ hash, position: next.itemCount++ });
+      items.push(item);
+    }
+    outcome = { action: "leave", items: items.map((i) => ({ id: i.id, type: i.type })) };
+    if (args.actor === "char") event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7559\u4E0B\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+  } else if (action.action === "browse") {
+    outcome = { action: "browse", ...await cloudList(port, root, "char", { view: action.view, query: action.query, cursor: action.cursor }) };
+    event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7FFB\u770B\u4E86\u76EE\u5F55\uFF08\u672A\u6253\u5F00\u7684User\u6B63\u6587\u4ECD\u672A\u77E5\uFF09\uFF1A\n" + JSON.stringify(outcome);
+  } else if (action.action === "read") {
+    const items = [];
+    for (const id of action.ids) {
+      const { hash, item } = await load(id);
+      if (item.author === "user") {
+        item.discoveredAt = item.discoveredAt || args.at;
+        updates.set(hash, item);
+        notice = true;
+      }
+      items.push(item);
+    }
+    outcome = { action: "read", items: items.map((i) => ({ id: i.id, type: i.type, author: i.author, title: i.title, text: i.text })) };
+    event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u5B9E\u9645\u6253\u5F00\u5E76\u8BFB\u5230\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+  } else {
+    const { hash, item } = await load(action.id);
+    if (!known(item)) throw Error("\u5C1A\u672A\u8BFB\u8FC7\u8FD9\u4EF6User\u5185\u5BB9");
+    if (action.action === "pin") {
+      const pins = Object.values(next.currentInfo).filter((i) => i.pinned).length;
+      if (!item.pinned && pins >= root.pinLimit) throw Error("\u56FA\u5B9A\u5C55\u793A\u989D\u5EA6\u5DF2\u6EE1");
+      item.pinned = true;
+      item.archived = false;
+      item.shelf = "current";
+      if (!next.current.includes(hash)) next.current.unshift(hash);
+    }
+    if (action.action === "unpin") item.pinned = false;
+    if (action.action === "archive") {
+      item.pinned = false;
+      item.archived = true;
+      item.shelf = "history";
+      next.current = next.current.filter((h) => h !== hash);
+    }
+    if (action.action === "display") {
+      item.archived = false;
+      item.shelf = "current";
+      if (!next.current.includes(hash)) next.current.unshift(hash);
+    }
+    if (action.action === "collect") item.charCollected = true;
+    if (action.action === "uncollect") item.charCollected = false;
+    updates.set(hash, item);
+    if (next.current.includes(hash)) next.currentInfo[hash] = { pinned: item.pinned };
+    else delete next.currentInfo[hash];
+    outcome = { action: action.action, id: item.id };
+    const verbs = { pin: "\u56FA\u5B9A\u5C55\u793A\u4E86", unpin: "\u53D6\u6D88\u56FA\u5B9A\u4E86", archive: "\u6536\u8FDB\u5386\u53F2\u4E86", display: "\u91CD\u65B0\u5C55\u793A\u4E86", collect: "\u6536\u85CF\u4E86", uncollect: "\u53D6\u6D88\u6536\u85CF\u4E86" };
+    event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685" + verbs[action.action] + "\u4E00\u4EF6\u5185\u5BB9\uFF1A" + (item.title || item.text.slice(0, 200));
+  }
+  let ordinary = 0;
+  for (const hash of next.current) {
+    if (!next.currentInfo[hash]) throw Error("\u5F53\u524D\u5185\u5BB9\u7D22\u5F15\u7F3A\u5931");
+    if (!next.currentInfo[hash].pinned && ++ordinary > next.displayLimit) {
+      const item = updates.get(hash) || await pointerItem(port, root, hash);
+      if (!item) throw Error("\u5F53\u524D\u5185\u5BB9\u7F3A\u5931");
+      updates.set(hash, { ...item, archived: true, shelf: "history" });
+      delete next.currentInfo[hash];
+    }
+  }
+  next.current = next.current.filter((h) => !updates.get(h)?.archived);
+  const operation = { version: 1, seq, op, fingerprint, generation: args.generation, at: args.at, actor: args.actor, action, outcome, event, notice, ...quota ? { quotaDay: quota.day } : {} };
+  for (const [hash, item] of updates) {
+    const previous = await pointerItem(port, root, hash);
+    const oldPointer = await port.get("space-item:" + hash);
+    let prior = null;
+    if (previous && oldPointer) {
+      for (const candidate of [oldPointer.current, oldPointer.previous]) if (candidate && await committed(port, root, candidate)) {
+        prior = candidate;
+        break;
+      }
+    }
+    await port.put("space-item:" + hash, { version: 1, current: { seq, op, item }, previous: prior });
+  }
+  const indexes = /* @__PURE__ */ new Map();
+  for (const c of creations) {
+    const key = indexKey(c.position);
+    if (!indexes.has(key)) indexes.set(key, { ...await port.get(key) || {} });
+    indexes.get(key)[String(c.position)] = { hash: c.hash, seq, op };
+  }
+  for (const [key, value] of indexes) await port.put(key, value);
+  const log = { ...await port.get(logKey(seq)) || {}, [String(seq)]: op };
+  await port.put(logKey(seq), log);
+  await port.put(opKey, operation);
+  await port.put(rootKey, next);
+  return { ...operation, replayed: false };
+}
+async function configureCloudSpace(port, charId, ownerGeneration, expectedRevision, settings) {
+  validateSettings(settings);
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw Error("\u7A7A\u95F4\u7248\u672C\u65E0\u6548");
+  const root = await readCloudSpace(port, charId, ownerGeneration);
+  if (!root || root.revision !== expectedRevision) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
+  if (!settings.enabled && settings.generation === root.generation) throw Error("\u5173\u95ED\u63A5\u5165\u5FC5\u987B\u64A4\u9500\u65E7\u7A7A\u95F4\u4EE3\u6B21");
+  if (settings.displayLimit !== root.displayLimit || settings.pinLimit !== root.pinLimit) throw Error("\u5C55\u793A\u4E0A\u9650\u8C03\u6574\u9700\u8D70\u5B8C\u6574\u6574\u7406\u4E8B\u52A1\uFF0C\u4E0D\u80FD\u76F4\u63A5\u8986\u76D6\u8BBE\u7F6E");
+  const next = { ...root, generation: settings.generation, enabled: settings.enabled, name: settings.name, description: settings.description, displayLimit: settings.displayLimit, pinLimit: settings.pinLimit, revision: root.revision + 1 };
+  await port.put(rootKey, next);
+  return next;
+}
+async function cloudEvents(port, root, after = 0) {
+  if (!Number.isSafeInteger(after) || after < 0 || after > root.head) throw Error("\u4E91\u7AEF\u4E8B\u4EF6\u6E38\u6807\u65E0\u6548");
+  port = cached(port);
+  const events = [];
+  let seq = after, bytes = 0;
+  while (seq < root.head && events.length < 20) {
+    const n = seq + 1, page = await port.get(logKey(n)), op = page?.[String(n)];
+    if (typeof op !== "string") throw Error("\u4E91\u7AEF\u4E8B\u4EF6\u63D0\u4EA4\u7D22\u5F15\u7F3A\u5931");
+    const record3 = await port.get("space-operation:" + await cloudHash(op));
+    if (!record3 || record3.version !== 1 || record3.seq !== n || record3.op !== op) throw Error("\u4E91\u7AEF\u4E8B\u4EF6\u7F3A\u5931\uFF0C\u4E0D\u80FD\u8DF3\u8FC7\u539F\u6587");
+    const { action: _, version: __, fingerprint: ___, ...event } = record3;
+    const length = new TextEncoder().encode(JSON.stringify(event)).length;
+    if (events.length && bytes + length > 512e3) break;
+    if (length > 512e3) throw Error("\u5355\u6761\u4E91\u7AEF\u4E8B\u4EF6\u8D85\u8FC7\u5B89\u5168\u8BFB\u53D6\u9884\u7B97");
+    events.push(event);
+    bytes += length;
+    seq = n;
+  }
+  return { events, cursor: seq, more: seq < root.head };
+}
+
+// worker/amsg/src/yiyuSpace.ts
+async function withYiyuSpace(ctx, env, upstream2, args, now = Date.now()) {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(args.userId) || !args.charId || args.charId.length > 200 || /[\x00-\x1f]/.test(args.charId) || !Number.isSafeInteger(args.ownerGeneration) || args.ownerGeneration < 0) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8EAB\u4EFD\u65E0\u6548");
+  const outcome = await ctx.blockConcurrencyWhile(async () => {
+    try {
+      const port = await ownedYiyuPort({ ...args, command: { operation: "inspect" } }, env, upstream2), c = args.command;
+      if (!c || typeof c !== "object" || Array.isArray(c)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8BF7\u6C42\u65E0\u6548");
+      if (c.operation === "initialize") {
+        if (c.emptyLocal !== true) throw Error("\u975E\u7A7A\u672C\u673A\u7A7A\u95F4\u5FC5\u987B\u5148\u5B8C\u6210\u9010\u9875\u5BFC\u5165\uFF0C\u4E0D\u80FD\u7528\u7A7A\u4E91\u7AEF\u8986\u76D6");
+        const root2 = await initializeCloudSpace(port, { ...c.settings, charId: args.charId, ownerGeneration: args.ownerGeneration });
+        return { data: { root: root2 } };
+      }
+      const root = await readCloudSpace(port, args.charId, args.ownerGeneration);
+      if (!root) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5C1A\u672A\u521D\u59CB\u5316");
+      if (c.operation === "read") return { data: { root } };
+      if (c.operation === "list") return { data: await cloudList(port, root, c.actor === "char" ? "char" : "user", c.options) };
+      if (c.operation === "item") {
+        if (typeof c.id !== "string" || c.id.length > 1e3) throw Error("\u7A7A\u95F4\u5185\u5BB9\u7F16\u53F7\u65E0\u6548");
+        return { data: await cloudItem(port, root, c.id, c.actor === "char" ? "char" : "user") };
+      }
+      if (c.operation === "events") return { data: await cloudEvents(port, root, c.after) };
+      if (c.operation === "configure") return { data: { root: await configureCloudSpace(port, args.charId, args.ownerGeneration, c.expectedRevision, c.settings) } };
+      if (c.operation !== "apply" || !["user", "char"].includes(c.actor)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u64CD\u4F5C\u65E0\u6548");
+      const actions = { ...port, reserveActivity: async (id, fingerprint, generation2) => {
+        const quota = await applyQuota(port, args.ownerGeneration, { operation: "reserve", id, fingerprint, generation: generation2, kind: "activity" }, now);
+        if (quota.receipt.status !== "reserved") throw Error("\u6D3B\u52A8\u989D\u5EA6\u56DE\u6267\u5DF2\u7EC8\u6B62\uFF0C\u4E0D\u80FD\u91CD\u590D\u6267\u884C");
+        return { day: quota.day };
+      } };
+      const result = await applyCloudAction(actions, {
+        charId: args.charId,
+        ownerGeneration: args.ownerGeneration,
+        generation: c.generation,
+        actor: c.actor,
+        id: c.id,
+        input: c.action,
+        at: now
+      });
+      let quotaSettled = true;
+      if (result.actor === "char" && result.quotaDay) {
+        try {
+          await applyQuota(port, args.ownerGeneration, {
+            operation: "settle",
+            id: result.op,
+            fingerprint: result.fingerprint,
+            generation: result.generation,
+            kind: "activity",
+            status: "success",
+            day: result.quotaDay
+          }, now);
+        } catch {
+          quotaSettled = false;
+        }
+      }
+      return { data: { ...result, quotaSettled } };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "\u4E91\u7AEF\u7A7A\u95F4\u672A\u786E\u8BA4" };
+    }
+  });
+  if ("error" in outcome) throw Error(outcome.error);
+  return outcome.data;
+}
+async function handleYiyuSpace(request, env, json) {
+  if (request.method !== "POST") return json(405, { success: false, error: { message: "POST required" } });
+  const token = env.AMSG_SERVER_TOKEN?.trim();
+  if (!token || !await constantTimeEqual2(request.headers.get("X-Client-Token") || "", token)) return json(401, { success: false, error: { message: "\u4E91\u7AEF\u4E00\u9685\u9700\u8981\u6709\u6548\u5171\u4EAB\u5BC6\u94A5" } });
+  const userId = request.headers.get("X-User-Id") || "";
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId)) return json(400, { success: false, error: { message: "\u7528\u6237\u7F16\u53F7\u65E0\u6548" } });
+  if (!env.INSTANT_TICK) return json(503, { success: false, error: { message: "\u4E00\u9685\u4E91\u7AEF\u901A\u9053\u5C1A\u672A\u5C31\u7EEA" } });
+  try {
+    const body = await readYiyuBody(request, 512e3);
+    if (typeof body?.charId !== "string" || !body.charId || body.charId.length > 200 || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8EAB\u4EFD\u65E0\u6548");
+    const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName("yiyu-quota:" + JSON.stringify([userId, body.charId])));
+    return json(200, { success: true, data: await stub.yiyuSpace({ userId, charId: body.charId, ownerGeneration: body.ownerGeneration, command: body.command }) });
+  } catch (error) {
+    return json(409, { success: false, error: { message: error instanceof Error ? error.message : "\u4E91\u7AEF\u7A7A\u95F4\u672A\u63D0\u4EA4" } });
   }
 }
 
@@ -17362,13 +17763,13 @@ function geminiUsage(metadata = {}) {
   const prompt = openai?.prompt_tokens ?? gemini?.promptTokenCount ?? metadata.promptTokenCount ?? 0;
   const thoughts = gemini?.thoughtsTokenCount ?? metadata.thoughtsTokenCount ?? 0;
   const completion = openai?.completion_tokens ?? (gemini?.candidatesTokenCount ?? metadata.candidatesTokenCount ?? 0) + thoughts;
-  const cached = openai?.prompt_tokens_details?.cached_tokens ?? gemini?.cachedContentTokenCount ?? metadata.cachedContentTokenCount;
+  const cached2 = openai?.prompt_tokens_details?.cached_tokens ?? gemini?.cachedContentTokenCount ?? metadata.cachedContentTokenCount;
   return {
     ...metadata,
     prompt_tokens: prompt,
     completion_tokens: completion,
     total_tokens: openai?.total_tokens ?? gemini?.totalTokenCount ?? metadata.totalTokenCount ?? prompt + completion,
-    prompt_tokens_details: { ...cached != null ? { cached_tokens: cached } : {} },
+    prompt_tokens_details: { ...cached2 != null ? { cached_tokens: cached2 } : {} },
     completion_tokens_details: { reasoning_tokens: openai?.completion_tokens_details?.reasoning_tokens ?? thoughts }
   };
 }
@@ -18281,7 +18682,7 @@ async function resolveSullyCloudOwnership(input) {
   const diagnosticId = input.type === "state" && input.namespace === DIAGNOSTIC_NAMESPACE ? diagnosticRunId({ amsgDiagnosticRunId: input.key?.split(":")[0] }) : diagnosticRunId(record2(record2(input.payload).metadata)) ?? diagnosticRunId(record2(record2(input.task).metadata));
   if (diagnosticId) return { owner: { type: "diagnostic", id: diagnosticId, label: "\u4E3B\u52A8\u6D88\u606F\u590D\u73B0" }, kind: "diagnostic" };
   if (input.type === "state") {
-    if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":yiyu")) return character(input.namespace.slice("amsg:char:".length, -":yiyu".length), "yiyu-quota");
+    if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":yiyu")) return character(input.namespace.slice("amsg:char:".length, -":yiyu".length), input.key?.startsWith("quota") ? "yiyu-quota" : "yiyu-space");
     if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":pet")) return character(input.namespace.slice("amsg:char:".length, -4), "desktop-channel");
     if (input.namespace === INSTANT_INPUT_NAMESPACE && typeof input.value === "string") {
       const envelope = parseInstantInputEnvelope(input.value);
@@ -25015,8 +25416,8 @@ var amsgFireSettled = async (info) => {
   }
   const cancelled = info.status === "cancelled";
   if (cancelled) stash.selfLogTexts = null;
-  const committed = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
-  const delivered = committed || (info.sentCount ?? 0) > 0;
+  const committed2 = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
+  const delivered = committed2 || (info.sentCount ?? 0) > 0;
   const stateWrites = [];
   if (!cancelled && delivered && stash.scheduledNoticeIds?.length) {
     const seen = /* @__PURE__ */ new Set([...stash.seenScheduledNoticeIds ?? [], ...stash.scheduledNoticeIds]);
@@ -25069,7 +25470,7 @@ var amsgFireSettled = async (info) => {
       stateWrites.push({ key: stash.dailySendsKey, value: JSON.stringify(stash.dailySends) });
     }
   }
-  if (stash.instant && info.status === "failed" && info.willRetry === false && !committed && stash.taskUuid) {
+  if (stash.instant && info.status === "failed" && info.willRetry === false && !committed2 && stash.taskUuid) {
     const failReason = info.error instanceof Error ? info.error.message : String(info.error ?? "\u672A\u77E5\u9519\u8BEF");
     const retryCount = typeof info.task?.retry_count === "number" ? info.task.retry_count : 0;
     const errorCode = readErrorCode(info.error);
@@ -25104,7 +25505,7 @@ var amsgFireSettled = async (info) => {
   }
   const texts = stash.selfLogTexts;
   stash.selfLogTexts = null;
-  const sentCount = committed && texts ? texts.length : info.sentCount ?? 0;
+  const sentCount = committed2 && texts ? texts.length : info.sentCount ?? 0;
   if (texts && sentCount > 0) {
     const text3 = texts.slice(0, sentCount).filter((message) => message.trim()).join("\n");
     const entryId = `${stash.clientTaskId || "task"}@${stash.occurrenceMs}`;
@@ -25978,7 +26379,7 @@ var amsgHooks = {
     let livePendingTasks = [...new Map([...selfLog.tasks, ...pack.pendingTasks].filter((task) => isPendingTask(task, nowMs)).map((task) => [task.taskUuid, task])).values()];
     const pendingArrivals = [];
     if (ctx.listTasks) {
-      const known = new Map([...selfLog.tasks, ...pack.pendingTasks].map((task) => [task.taskUuid, task]));
+      const known2 = new Map([...selfLog.tasks, ...pack.pendingTasks].map((task) => [task.taskUuid, task]));
       const live = [];
       for (let offset = 0; ; offset += 100) {
         const page = await ctx.listTasks({ status: "pending", limit: 100, offset, includeMetadata: true });
@@ -25986,7 +26387,7 @@ var amsgHooks = {
           if (isPendingCloudArrival(row, charId)) pendingArrivals.push(row);
           const meta = row.metadata ?? {};
           if ((row.charId ?? meta.charId) !== charId || row.status !== "pending" || !row.uuid || !row.nextSendAt || classifyTaskRow(row) !== "scheduled") continue;
-          const old = known.get(row.uuid);
+          const old = known2.get(row.uuid);
           live.push({
             ...old,
             taskUuid: row.uuid,
@@ -26964,6 +27365,9 @@ var inspectSchema = async (env) => {
   }
 };
 var InstantTickDO = class extends DurableObject {
+  async yiyuSpace(args) {
+    return withYiyuSpace(this.ctx, this.env, upstream, args);
+  }
   async yiyuQuota(args) {
     return withYiyuQuota(this.ctx, this.env, upstream, args);
   }
@@ -27039,6 +27443,10 @@ var src_default = {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
     const method = request.method.toUpperCase();
+    if (pathname.endsWith("/yiyu-space")) {
+      if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return handleYiyuSpace(request, env, jsonWithCors);
+    }
     if (pathname.endsWith("/yiyu-quota")) {
       if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
       return handleYiyuQuota(request, env, jsonWithCors);
