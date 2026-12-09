@@ -20,7 +20,7 @@ export async function context(charId: string) {
     snapshot.description +
     '\n想去才去，不打卡。动作格式：<一隅>{"spaceGeneration":"' +
     snapshot.generation +
-    '","action":"leave","items":[{"type":"text","text":"内容"}]}</一隅>。复制spaceGeneration，每轮至多一个动作。leave可放1至5件，type可选text/photo/video/doodle/object，后四种为虚拟描述；title可不填。browse翻目录，可附view=current/history、cursor、query；read附ids（1至4个）；pin/unpin/archive/display/collect/uncollect附id整理。空间操作不在聊天里播报。User浏览或私人收藏对你不可见；只有read后才知道User留言正文，browse不算已读。browse/read本轮只出动作，不预写感想，结果可由空间API继续至多两轮，也可直接结束。只把成功操作当作已发生经历。\n'
+    '","action":"leave","items":[{"type":"text","text":"内容"}]}</一隅>。复制spaceGeneration，每轮至多一个动作。leave可放1至5件，type可选text/photo/video/doodle/object，后四种为虚拟描述；title可不填。browse翻目录，可附view=current/history、cursor、query；read附ids（1至4个）；pin/unpin/archive/display/collect/uncollect附id整理。空间操作不在聊天里播报。User浏览或私人收藏对你不可见；只有read后才知道User留言正文，browse不算已读。browse/read本轮只出动作，不预写感想，结果可由空间API继续至多两轮，也可直接结束。音乐：想听歌或考虑分享时，可用action=music、songId（已知准确编号）或song（准确歌名或歌名 - 歌手），来源可为自己或User已授权歌单，找不到已知歌名时可查实际网易云搜索；不确定想听什么可先action=musicCatalog，附可选query/offset，浏览歌曲目录。本轮只输出选歌或目录动作，不提前写分享的话；实际了解歌曲后再决定，不必分享。只把成功操作当作已发生经历。\n'
   );
 }
 /** Strip control text before visible dialogue. Local actions never require an extra model call. */
@@ -38,9 +38,28 @@ export async function consume(
     if (matches.length !== 1 || /<一隅/.test(text))
       throw Error("一轮只允许一个完整的一隅动作");
     const input = JSON.parse(matches[0][1]);
-    reading = ["browse", "read"].includes(input.action);
+    reading = ["browse", "read", "music", "musicCatalog"].includes(input.action);
     if (typeof input.spaceGeneration !== "string")
       throw Error("空间动作缺少当前授权标记");
+    if (input.action === "musicCatalog") {
+      const query = input.query ?? "", offset = input.offset ?? 0;
+      if (typeof query !== "string" || query.length > 200 || !Number.isSafeInteger(offset) || offset < 0)
+        throw Error("歌曲目录参数无效");
+      const snapshot = await getSpaceContext(charId);
+      if (!snapshot || snapshot.generation !== input.spaceGeneration) throw Error("空间活动授权已过期");
+      return {text:"", result:{action:"musicCatalog", query, offset, generation:snapshot.generation}};
+    }
+    if (input.action === "music") {
+      const choice = input.songId ?? input.song;
+      if ((typeof choice !== "number" || !Number.isSafeInteger(choice) || choice === 0) &&
+          (typeof choice !== "string" || !choice.trim() || choice.length > 300))
+        throw Error("歌曲选择无效");
+      const snapshot = await getSpaceContext(charId);
+      if (!snapshot || snapshot.generation !== input.spaceGeneration) throw Error("空间活动授权已过期");
+      // Intent only: never analyze or write a share before the caller's
+      // continuation and scene gates have authorized this activity.
+      return {text: "", result: {action:"music", choice, generation: snapshot.generation}};
+    }
     const result = await perform(
       charId,
       input,

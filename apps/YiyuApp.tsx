@@ -12,6 +12,7 @@ import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
+import YiyuMusicPlayer from "../components/YiyuMusicPlayer";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
 import { resolveDialogueApi } from "../utils/characterApi";
 import {
@@ -860,6 +861,7 @@ export default function YiyuApp() {
             <>
               <h2>{selected.title || labels[selected.type]}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
+              {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               <div className="yy-detail">{selected.text}</div>
               <div className="yy-actions">
                 {btn(collected ? "取消私人收藏" : "私人收藏", () => {

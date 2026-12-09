@@ -272,3 +272,5 @@
     transition: none !important;
   }
 }
+
+.yy-music{display:flex;flex-direction:column;gap:10px;margin:12px 0 16px;min-width:0;padding:12px 0;border-bottom:1px solid #dfe4d7}.yy-music audio{width:100%;max-width:100%;height:44px}.yy-music small{overflow-wrap:anywhere}.yy-music button{align-self:flex-start;min-height:40px}.yy-music p{margin:0;overflow-wrap:anywhere}
