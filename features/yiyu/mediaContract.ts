@@ -3,7 +3,7 @@ import type { Item } from "./schema";
 
 export const OWNED_MEDIA_PREFIX = "yiyu-media:v1:";
 export const OWNED_MEDIA_END = "yiyu-media:v1;";
-export const isOwnedMediaKey = (id: unknown): id is string =>
+export const isOwnedMediaKey = (id: unknown): boolean =>
   typeof id === "string" && id.startsWith(OWNED_MEDIA_PREFIX);
 export const ownedMediaKey = (charId: string, itemId: string) =>
   OWNED_MEDIA_PREFIX + JSON.stringify([charId, itemId]);
