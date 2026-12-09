@@ -66,7 +66,7 @@ import { getSongSoundCache, saveSongSoundRecord, getSongSoundRecord } from '../f
 
 /** 同一歌曲正在识别时只调用一次，所有角色共享声音分析。 */
 const soundInFlight = new Map<number, Promise<string>>();
-export const getOrAnalyzeSongSound = (song: Song, force = false): Promise<string> => {
+export const getOrAnalyzeSongSound = (song: Song, force = false, beforeAnalysis?: () => Promise<void>): Promise<string> => {
   const inflight = soundInFlight.get(song.id);
   if (inflight) return inflight;
   const task = (async () => {
@@ -79,6 +79,9 @@ export const getOrAnalyzeSongSound = (song: Song, force = false): Promise<string
     }
     const config = loadAudioApiConfig();
     if (!isAudioApiReady(config)) throw new Error('音频 API 尚未配置完成');
+    // Optional feature-specific hard reservation; cache hits and callers joining
+    // an existing in-flight analysis must not reserve another paid request.
+    await beforeAnalysis?.();
     publishSongListenStatus('⏳ 正在获取歌曲音频：' + song.name);
     const cfg = loadMusicCfgStandalone();
     const [audio, lyrics] = await Promise.all([
