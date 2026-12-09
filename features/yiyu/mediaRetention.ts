@@ -215,6 +215,19 @@ function announce(charId:string){
 /** One transaction creates the User's item and its actual original photo.
  * No partial item, no fake success if quota or binary persistence fails.
  * A User-supplied factual description is retained without a paid request. */
+export async function checkPhotoHeader(blob:Blob){
+  if(!usableBlob("photo",blob))throw Error("图片格式不支持或超过32 MB");
+  const bytes=new Uint8Array(await blob.slice(0,64).arrayBuffer());
+  const ascii=(start:number,end:number)=>String.fromCharCode(...bytes.slice(start,end));
+  const mime=blob.type.toLowerCase();
+  const valid=mime==="image/png"?[137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b):
+    mime==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:
+    mime==="image/gif"?["GIF87a","GIF89a"].includes(ascii(0,6)):
+    mime==="image/webp"?ascii(0,4)==="RIFF"&&ascii(8,12)==="WEBP":
+    mime==="image/avif"?ascii(4,8)==="ftyp"&&(/avif|avis/.test(ascii(8,64))):false;
+  if(!valid)throw Error("所选文件不是有效的图片格式");
+}
+
 export async function leaveOwnedPhoto(charId:string,input:{title:string;text:string;requestId:string;blob:Blob;generation:string}){
   if(typeof input.text!=="string"||!input.text.trim()||input.text.length>16000||
      typeof input.title!=="string"||input.title.length>300||
