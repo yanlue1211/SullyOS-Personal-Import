@@ -39,6 +39,24 @@ export interface Version {
   design: Design;
   startupReport?: { at: number; errors: string[]; notes: string };
 }
+/** Durable recording reference. Never contains a temporary URL or an asset key. */
+export interface MusicReference {
+  songId: number;
+  artists: string;
+  album: string;
+  source: "netease" | "library";
+  fingerprint?: string;
+}
+export function validMusicReference(value: unknown): value is MusicReference {
+  const v = value as MusicReference;
+  return !!v && typeof v === "object" && !Array.isArray(v) &&
+    Object.keys(v).every(k => ["songId", "artists", "album", "source", "fingerprint"].includes(k)) &&
+    Number.isSafeInteger(v.songId) && v.songId !== 0 &&
+    typeof v.artists === "string" && v.artists.length <= 1000 &&
+    typeof v.album === "string" && v.album.length <= 1000 &&
+    (v.source === "netease" ? v.songId > 0 && v.fingerprint === undefined :
+      v.source === "library" && typeof v.fingerprint === "string" && /^[a-f0-9]{64}$/.test(v.fingerprint));
+}
 export interface Item {
   id: string;
   charId: string;
@@ -54,6 +72,7 @@ export interface Item {
   requestId: string;
   discoveredAt?: number;
   charCollected?: boolean;
+  music?: MusicReference;
 }
 /** Private user data is never part of a character projection. */
 export interface Favorite {
