@@ -23,6 +23,10 @@ export function generateOwnedSpeech(charId:string,itemId:string,api:APIConfig,si
     if(!space)throw Error("空间已关闭");
     const generation=space.generation;
     const char=await checkMediaAccess(charId,generation);
+    // MiniMax legacy router may use the main LLM key. An independent space
+    // must not send that credential to a different service by accident.
+    const provider=resolveTtsProvider(api);
+    if(provider==="minimax"&&!api.minimaxApiKey?.trim())throw Error("请在其他API配置独立MiniMax语音Key");
     if(!canSynthesizeSpeech(char,api))throw Error("请配置当前语音服务及该角色音色");
     const spoken=cleanTextForTtsProvider(item.text,api);
     if(!spoken.trim()||spoken.length>1800)throw Error("单条朗读需为1至1800字符");
@@ -47,8 +51,9 @@ export function generateOwnedSpeech(charId:string,itemId:string,api:APIConfig,si
       const blob=await normalizeSongAudio(audio.blob);
       if(callId){await finishCall(charId,callId,"success");callId=undefined}
       signal.throwIfAborted();
-      await checkMediaAccess(charId,generation);
-      await attachOwnedMedia(charId,itemId,blob,"speech",item.text,generation);
+      const fresh=await checkMediaAccess(charId,generation);
+      if(JSON.stringify(fresh.voiceProfile)!==JSON.stringify(char.voiceProfile))throw Error("角色音色已变化");
+      await attachOwnedMedia(charId,itemId,blob,"speech",item.text,generation,item.at);
       return blob;
     }catch(e){
       if(callId)await finishCall(charId,callId,"failed","角色语音未完成").catch(()=>{});
