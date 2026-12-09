@@ -4,6 +4,7 @@ import { getShareCardImageUrls } from './shareCardImages';
 import type { ApiPreset, Message, VisionApiConfig } from '../types';
 import { DB } from './db';
 import { extractContent, safeFetchJson } from './safeApi';
+import { extractApiTokenUsage } from './apiCallLog';
 import { normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from './apiConfigNormalize';
 import { isBlobRef } from './blobRef';
 
@@ -59,7 +60,7 @@ const cleanDescription = (value: string): string => value
 export async function describeImageWithVisionApi(
   imageUrl: string,
   config: VisionApiConfig,
-  options?: { noRetry?: boolean; signal?: AbortSignal; charId?: string; beforeRequest?: () => Promise<void> },
+  options?: { noRetry?: boolean; signal?: AbortSignal; charId?: string; beforeRequest?: () => Promise<void>; onUsage?: (usage: ReturnType<typeof extractApiTokenUsage>) => void },
 ): Promise<string> {
   if (!isVisionApiReady(config)) {
     throw new Error('识图 API 已开启，但 URL、Key 或 Model 尚未填写完整');
@@ -97,6 +98,7 @@ export async function describeImageWithVisionApi(
       }),
     }, options?.noRetry ? 0 : 1, 60_000, options ? {appId:'yiyu',appName:'一隅',charId:options.charId,purpose:'照片描述'} : { appName: '消息', purpose: '识图' });
 
+    options?.onUsage?.(extractApiTokenUsage(data));
     const description = cleanDescription(extractContent(data));
     if (!description) throw new Error('识图 API 没有返回图片描述');
     return description;
