@@ -1,0 +1,70 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { OSPreviewProvider } from "../../context/OSContext";
+import YiyuApp from "../../apps/YiyuApp";
+import { DB } from "../../utils/db";
+import * as S from "../../features/yiyu/storage";
+import { defaultDesign } from "../../features/yiyu/schema";
+const characters = [
+  {
+    id: "yiyu-a",
+    name: "测试角色一个长名字",
+    avatar: "",
+    systemPrompt: "合成测试人设",
+    memories: [],
+  },
+  {
+    id: "yiyu-b",
+    name: "另一个角色",
+    avatar: "",
+    systemPrompt: "合成测试人设",
+    memories: [],
+  },
+];
+function Fixture() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void (async () => {
+      for (const c of characters) await DB.saveCharacter(c as any);
+      const v = await S.getSpace("yiyu-a");
+      if (!v.space) {
+        await S.connect("yiyu-a");
+        const d = await S.saveDraft("yiyu-a", {
+          ...defaultDesign,
+          name: "一个很长很长的空间名称用于测试换行",
+          description: "这是一段较长的空间介绍。".repeat(12),
+        });
+        await S.publish("yiyu-a", 1, d.at);
+        for (let i = 0; i < 45; i++)
+          await S.leave("yiyu-a", {
+            type: "text",
+            text: "第" + i + "件合成日常",
+            requestId: String(i),
+          });
+      }
+      (window as any).yiyuQA = { S, DB, ready: true };
+      setReady(true);
+    })();
+  }, []);
+  return ready ? (
+    <OSPreviewProvider
+      value={
+        {
+          characters,
+          closeApp: () => {},
+          apiConfig: { baseUrl: "", apiKey: "", model: "" },
+          apiPresets: [],
+          updateApiConfig: () => {},
+          userProfile: { name: "测试用户" },
+          groups: [],
+          realtimeConfig: {},
+        } as any
+      }
+    >
+      <YiyuApp />
+    </OSPreviewProvider>
+  ) : (
+    <p>准备合成空间</p>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Fixture />);

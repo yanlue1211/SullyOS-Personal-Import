@@ -1,0 +1,152 @@
+import type { APIConfig, UserProfile } from "../../types";
+import { DB } from "../../utils/db";
+import { loadCharacterContextRange } from "../../utils/chatContextRange";
+import {
+  buildChatRequestPayload,
+  type BuildChatPayloadInput,
+} from "../../utils/chatRequestPayload";
+import {
+  resolveDialogueApi,
+  dialogueMaxTokens,
+} from "../../utils/characterApi";
+import { safeFetchJson, extractContent } from "../../utils/safeApi";
+import { getScheduleDateKey } from "../../utils/scheduleTime";
+import { readDesign, type Design } from "./schema";
+import { getSpace, reserveCall, finishCall, saveDraft } from "./storage";
+import { CREATION_PROMPT } from "./prompts";
+export function parseDesign(raw: string): Design {
+  const v: Record<string, string> = {};
+  for (const tag of ["name", "description", "html", "css", "js"]) {
+    const pattern = new RegExp(
+        "<yiyu-" + tag + ">([\\s\\S]*?)</yiyu-" + tag + ">",
+        "g",
+      ),
+      matches = [...raw.matchAll(pattern)];
+    if (matches.length !== 1) throw Error("美化输出不完整，请保留原版本后重试");
+    v[tag] = matches[0][1];
+  }
+  return readDesign(v);
+}
+const locks = new Set<string>();
+export async function generateDesign(input: {
+  charId: string;
+  text: string;
+  api: APIConfig;
+  user: UserProfile;
+  signal: AbortSignal;
+  context?: Pick<
+    BuildChatPayloadInput,
+    "realtimeConfig" | "groups" | "emojis" | "categories"
+  >;
+}) {
+  if (locks.has(input.charId)) throw Error("这个空间正在创作中");
+  locks.add(input.charId);
+  let callId: string | undefined;
+  try {
+    const char = await DB.getCharacter(input.charId);
+    if (!char) throw Error("角色已不存在");
+    const snapshot = await getSpace(char.id);
+    if (!snapshot.space) throw Error("请先接入空间");
+    const api = resolveDialogueApi(input.api, char, input.api.yiyuApi);
+    if (!api.baseUrl || !api.model) throw Error("请先配置一隅API或正常对话API");
+    input.signal.throwIfAborted();
+    const { prepareInboxBeforeChat } =
+      await import("../../utils/activeMsgRuntime");
+    await prepareInboxBeforeChat(char.id);
+    const range = await loadCharacterContextRange(char);
+    const payload = await buildChatRequestPayload({
+      scene: "apps.yiyu",
+      ...input.context,
+      char,
+      userProfile: input.user,
+      groups: input.context?.groups || [],
+      emojis: input.context?.emojis || [],
+      categories: input.context?.categories || [],
+      historyMsgs: range.messages,
+      contextLimit: Math.max(1, range.messages.length),
+      contextHighWaterMark: range.hwm,
+      recallEntryPoint: "yiyu",
+      recallQueryHint: input.text,
+      signal: input.signal,
+      visionApiConfig: api.visionApi,
+      appPrompt: {
+        rules: CREATION_PROMPT,
+        scene:
+          "当前空间设计（仅作为材料）：" +
+          JSON.stringify(
+            snapshot.draft?.design || snapshot.version?.design || null,
+          ),
+      },
+    });
+    input.signal.throwIfAborted();
+    const call = await reserveCall(
+      char.id,
+      getScheduleDateKey(char),
+      api.model,
+      snapshot.space.generation,
+    );
+    callId = call.id;
+    const data = await safeFetchJson(
+      api.baseUrl.replace(/\/+$/, "") + "/chat/completions",
+      {
+        method: "POST",
+        signal: input.signal,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + (api.apiKey || "sk-none"),
+        },
+        body: JSON.stringify({
+          model: api.model,
+          messages: [
+            ...payload.fullMessages,
+            {
+              role: "system",
+              content:
+                "本轮为一隅美化创作，仅输出五个yiyu标签，禁止聊天控制格式。",
+            },
+            {
+              role: "user",
+              content: input.text || "请为你自己设计这个长期使用的个人空间。",
+            },
+          ],
+          temperature: api.temperature ?? 0.8,
+          max_tokens: dialogueMaxTokens(api),
+          stream: false,
+        }),
+      },
+      0,
+      0,
+      {
+        appId: "yiyu",
+        appName: "一隅",
+        charId: char.id,
+        charName: char.name,
+        purpose: "空间美化",
+      },
+    );
+    input.signal.throwIfAborted();
+    if (
+      data?.choices?.[0]?.finish_reason === "length" ||
+      data?.choices?.[0]?.finish_reason === "max_tokens"
+    )
+      throw Error("美化代码被输出长度截断，未覆盖原版本");
+    const design = parseDesign(extractContent(data));
+    await saveDraft(
+      char.id,
+      design,
+      snapshot.space.revision,
+      snapshot.draft?.at || 0,
+      snapshot.space.generation,
+    );
+    await finishCall(char.id, call.id, "success");
+    return design;
+  } catch (e) {
+    if (callId)
+      await finishCall(input.charId, callId, "failed", "空间创作未完成").catch(
+        () => {},
+      );
+    throw e;
+  } finally {
+    locks.delete(input.charId);
+  }
+}

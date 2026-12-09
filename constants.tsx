@@ -75,6 +75,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Yueqi: ({ className }) => <MoonStars className={className} weight="regular" />,
   Interweave: ({ className }) => <svg viewBox="0 0 48 48" className={className} fill="none"><path d="M24 9 8 30l28 8L40 15 8 30M24 9l12 29M40 15 24 9" stroke="currentColor" strokeWidth="1.6" opacity=".65"/>{[[24,9],[8,30],[36,38],[40,15]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r="4" fill="currentColor"/>)}</svg>,
   Starwish: ({ className }) => <svg viewBox="0 0 48 48" className={className} fill="none"><path d="M18 9h12v8l7 9v13H11V26l7-9Z" fill="currentColor" fillOpacity=".12" stroke="currentColor" strokeWidth="2"/><path d="M17 6h14v5H17Z" fill="currentColor" fillOpacity=".55"/><path d="m24 22 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z" fill="currentColor" fillOpacity=".8"/><path d="M13 16q12-8 22 0" stroke="currentColor" strokeWidth="2"/></svg>,
+  Yiyu: ({ className }) => <svg viewBox="0 0 48 48" className={className} fill="none"><path d="M10 37V12h20v25M10 37h29M18 20h5m-5 7h5" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/><path d="M31 29c-4-8 2-14 8-14 1 7-2 13-8 14Z" fill="currentColor" fillOpacity=".5"/><path d="m30 37 5-15" stroke="currentColor" strokeWidth="2"/></svg>,
   Workroom: ({ className }) => <Sparkle className={className} weight="regular" />,
   Companion: ({className}) => <Compass className={className} weight="regular"/>,
   Call: ({ className }) => <PhoneCall className={className} weight="regular" />,
@@ -134,6 +135,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Yueqi, name: '月栖', icon: 'Yueqi', color: 'emerald' },
   { id: AppID.Interweave, name: '交织', icon: 'Interweave', color: 'green' },
   { id: AppID.Starwish, name: '星愿瓶', icon: 'Starwish', color: 'pink' },
+  { id: AppID.Yiyu, name: '一隅', icon: 'Yiyu', color: 'green' },
   { id: AppID.Workroom, name: '造物间', icon: 'Workroom', color: 'amber' },
   { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 仅开发模式显示（Launcher 过滤）
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily

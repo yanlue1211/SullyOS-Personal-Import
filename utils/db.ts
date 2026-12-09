@@ -1,3 +1,5 @@
+import {createYiyuStore,YIYU_STORE} from '../features/yiyu/schema';
+import {exportBackup as exportYiyu,validateBackup as validateYiyu,restoreBackup as restoreYiyu} from '../features/yiyu/backup';
 import {parseState as parseRelationshipState, deleteCharReferences as deleteRelationshipChar, readerCharIds as relationshipReaders} from '../features/interweave/model';
 import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
 import { restoreMessageMedia } from './backupMessageMedia';
@@ -75,7 +77,8 @@ const DB_NAME = 'AetherOS_Data';
 // v77: frozen user-initiated workroom shares. Ideas reuse work metadata.
 // v78: indexed, independently dismissible workroom completion notices.
 // v79: private Moments records and incremental activity indexes.
-const DB_VERSION = 79;
+// v80: independent Yiyu records and paginated owner/type/time index.
+const DB_VERSION = 80;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -316,6 +319,7 @@ export const openDB = (): Promise<IDBDatabase> => {
       };
 
       createWorkroomStores(db, upgradeTransaction);
+      createYiyuStore(db, upgradeTransaction);
       createMomentsStore(db, upgradeTransaction);
       createStore(STORE_CHARACTERS, { keyPath: 'id' });
       createStore(STORE_CHAR_GROUPS, { keyPath: 'id' }); // v68: 角色分组
@@ -717,7 +721,7 @@ export const DB = {
 
   deleteCharacter: async (id: string): Promise<void> => {
     const db = await openDB();
-    const transaction = db.transaction([STORE_CHARACTERS, STORE_ASSETS, ...WORKROOM_STORES], 'readwrite');
+    const transaction = db.transaction([STORE_CHARACTERS, STORE_ASSETS, ...WORKROOM_STORES, YIYU_STORE], 'readwrite');
     let relationshipCharIds:string[]=[];
     const relationships=transaction.objectStore(STORE_ASSETS).get('interweave:v1');
     relationships.onsuccess=()=>{if(!relationships.result)return;try{const state=parseRelationshipState(JSON.parse(relationships.result.data));relationshipCharIds=relationshipReaders(state);deleteRelationshipChar(state,id);state.revision++;transaction.objectStore(STORE_ASSETS).put({id:'interweave:v1',data:JSON.stringify(state)});}catch{transaction.abort();}};
@@ -727,7 +731,7 @@ export const DB = {
       transaction.onabort = () => reject(transaction.error || new Error('角色删除失败'));
     });
     transaction.objectStore(STORE_CHARACTERS).delete(id);
-    for (const name of WORKROOM_STORES) {
+    for (const name of [...WORKROOM_STORES, YIYU_STORE]) {
       const store = transaction.objectStore(name);
       const request = store.index('charId').openCursor(IDBKeyRange.only(id));
       request.onsuccess = () => { const cursor = request.result; if (cursor) { cursor.delete(); cursor.continue(); } };
@@ -4516,10 +4520,13 @@ export const DB = {
       const dollhouseRecord = bankData.find((d: any) => d.id === 'dollhouse_state');
 
       const workroomBackup = await exportWorkroomBackup(db);
+      const yiyuRecords = await exportYiyu(db);
       const exportedOwners = new Set(characters.map((c: CharacterProfile) => c.id));
+      if (yiyuRecords.some(row => !exportedOwners.has(row.charId))) throw new Error('备份期间一隅角色资料发生变化，请重试');
       if ([...workroomBackup.workroomWorks, ...workroomBackup.workroomShares].some(w => !exportedOwners.has(w.charId))) throw new Error('备份期间角色资料发生变化，请重试');
       return {
           ...workroomBackup,
+          yiyuRecords,
           momentsRecords: await exportMoments(db),
           characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
@@ -4594,6 +4601,8 @@ export const DB = {
               [field, await readBackupField((data as any)[field])] as const)),
       );
       const workroomBackup = validateWorkroomBackup(workroomFields);
+      const yiyuBackup=mediaOnly||data.yiyuRecords===undefined?undefined:validateYiyu(await readBackupField(data.yiyuRecords));
+      if(yiyuBackup){const owners=new Set((await readBackupField(data.characters)??await DB.getAllCharacters()).map(c=>c.id));if(yiyuBackup.some(r=>!owners.has(r.charId)))throw Error('一隅备份的角色不存在');}
       if (workroomBackup) {
           const owners = new Set((await readBackupField(data.characters) ?? await DB.getAllCharacters()).map(c => c.id));
           if ([...workroomBackup.workroomWorks, ...workroomBackup.workroomShares].some(w => !owners.has(w.charId))) throw new Error('造物间备份的角色不存在');
@@ -4669,6 +4678,7 @@ export const DB = {
       }
       const plannedSections = [
           workroomBackup !== undefined,
+          yiyuBackup !== undefined,
           data.characters !== undefined || data.mediaAssets !== undefined,
           data.characterGroups !== undefined,
           data.messages !== undefined,
@@ -4879,6 +4889,7 @@ export const DB = {
 
       const hasCharacterBackup = !mediaOnly && Array.isArray(data.characters);
 
+      await runSection('一隅',yiyuBackup!==undefined,async()=>{await restoreYiyu(db,yiyuBackup!);});
       await runSection('朋友圈', momentsBackup !== undefined, async () => {await restoreMoments(db, momentsBackup!);});
       await runSection('造物间', workroomBackup !== undefined, async () => {
           await restoreWorkroomBackup(db, workroomBackup!);

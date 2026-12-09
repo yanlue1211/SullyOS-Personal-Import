@@ -69,6 +69,7 @@ const TapNestApp = lazyApp(() => import('../apps/TapNestApp'));
 const YueqiApp = lazyApp(() => import('../apps/YueqiApp'));
 const InterweaveApp = lazyApp(() => import('../apps/InterweaveApp'));
 const StarwishApp = lazyApp(() => import('../apps/StarwishApp'));
+const YiyuApp = lazyApp(() => import('../apps/YiyuApp'));
 const WorkroomApp = lazyApp(() => import('../apps/WorkroomApp'));
 const CompanionApp=lazyApp(()=>import('../apps/CompanionApp'));
 const CallApp = lazyApp(() => import('../apps/CallApp'));
@@ -111,7 +112,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Novel]: NovelApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
   [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Browser]: BrowserApp, [AppID.Songwriting]: SongwritingApp,
-  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
+  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Yiyu]: YiyuApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
   [AppID.Guidebook]: GuidebookApp, [AppID.LifeSim]: LifeSimApp, [AppID.MemoryPalace]: MemoryPalaceApp,
   [AppID.Handbook]: HandbookApp, [AppID.QQBridge]: QQBridge, [AppID.HotNews]: HotNewsApp,
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
@@ -1083,6 +1084,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Yueqi: return <YueqiApp />;
       case AppID.Interweave: return <InterweaveApp />;
       case AppID.Starwish: return <StarwishApp />;
+      case AppID.Yiyu: return <YiyuApp />;
       case AppID.Workroom: return <WorkroomApp />;
       case AppID.Companion:return null;
       case AppID.Call: return <CallApp />;
