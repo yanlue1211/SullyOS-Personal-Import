@@ -1,5 +1,6 @@
 import { openDB } from "../../utils/db";
-import { YIYU_STORE, result, complete, type Item, type Space } from "./schema";
+import { YIYU_STORE, YIYU_CHANGED, result, complete, type Item, type Space } from "./schema";
+import {archiveOverflow} from "./storage";
 
 import { ownedMediaKey, ownedMediaRange, expectedFallback, usableBlob, matchingMedia, validOwnedMediaRow, MAX_OWNED_ROLE_BYTES, type MediaFallback, type OwnedMedia } from "./mediaContract";
 export { ownedMediaKey, type MediaFallback } from "./mediaContract";
@@ -76,7 +77,7 @@ export async function previewMediaCleanup(charId: string, itemIds: string[]): Pr
  * A newer take or changed fallback is kept; no arbitrary asset keys are accepted. */
 export async function clearOwnedMedia(plan: CleanupPlan) {
   const ids = validIds(plan.candidates.map(candidate => candidate.itemId));
-  return transaction(plan.charId, true, async (items, assets, space) => {
+  const outcome = await transaction(plan.charId, true, async (items, assets, space) => {
     if (space.generation !== plan.generation) throw Error("空间已变化，请重新检查");
     let deleted = 0, bytes = 0;
     for (const id of ids) {
@@ -93,6 +94,8 @@ export async function clearOwnedMedia(plan: CleanupPlan) {
     }
     return {deleted, bytes, skipped: ids.length - deleted};
   });
+  if(outcome.deleted)announce(plan.charId);
+  return outcome;
 }
 
 /** Read physical owned bytes, not text serialization or shared source assets. */
@@ -175,4 +178,63 @@ export async function restoreOwnedMediaRows(db:IDBDatabase, rows:unknown[]) {
     await done;
     return {restored,skipped:rows.length-restored};
   }catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
+}
+
+/** A bounded, User-only management view; no model or sandbox receives it. */
+export async function listOwnedMediaForCleanup(charId:string, after?:string) {
+  return transaction(charId,false,async(items,assets,space)=>{
+    const range=ownedMediaRange(charId);
+    if(after!==undefined && (typeof after!=="string" || !range.includes(after)))throw Error("媒体分页无效");
+    const page: Array<CleanupCandidate & {title:string;text:string;at:number;author:Item["author"]}>=[];
+    let cursor:string|undefined;
+    // Fetch at most 100 asset records; unmatched/orphan media are not deletable.
+    const rows=await result(assets.getAll(after ? IDBKeyRange.bound(after,range.upper,true,true):range,101));
+    for(const row of rows.slice(0,100)){
+      cursor=row.id;
+      if(!validOwnedMediaRow(row))continue;
+      const i=await result<Item|undefined>(items.get(row.data.itemId));
+      const m=matchingMedia(i,row.data);
+      if(!m||!i)continue;
+      page.push({itemId:i.id,version:m.version,type:m.type,bytes:m.blob.size,title:i.title,text:i.text.slice(0,150),at:i.at,author:i.author});
+    }
+    return {charId,generation:space.generation,items:page,cursor:rows.length>100?cursor:undefined};
+  });
+}
+
+function announce(charId:string){
+  if(typeof window==="undefined")return;
+  window.dispatchEvent(new Event(YIYU_CHANGED));
+  if(typeof BroadcastChannel!=="undefined"){
+    const channel=new BroadcastChannel(YIYU_CHANGED);
+    channel.postMessage(charId);channel.close();
+  }
+}
+
+/** One transaction creates the User's item and its actual original photo.
+ * No partial item, no fake success if quota or binary persistence fails.
+ * A User-supplied factual description is retained without a paid request. */
+export async function leaveOwnedPhoto(charId:string,input:{title:string;text:string;requestId:string;blob:Blob;generation:string}){
+  if(typeof input.text!=="string"||!input.text.trim()||input.text.length>16000||
+     typeof input.title!=="string"||input.title.length>300||
+     typeof input.requestId!=="string"||!input.requestId||input.requestId.length>100||
+     !usableBlob("photo",input.blob))throw Error("请选择有效照片并填写实际图片描述");
+  const item=await transaction(charId,true,async(items,assets,space)=>{
+    if(!space.enabled||!space.current||space.generation!==input.generation)throw Error("空间已变化，请重新打开");
+    const id="item:"+charId+":"+input.requestId;
+    const existing=await result<Item|undefined>(items.get(id));
+    if(existing){
+      if(existing.kind!=="item"||existing.charId!==charId||existing.author!=="user"||existing.type!=="photo"||
+        existing.title!==input.title||existing.text!==input.text)throw Error("该留言已经提交");
+      return existing;
+    }
+    const i:Item={id,charId,kind:"item",at:Date.now(),type:"photo",author:"user",title:input.title,text:input.text,pinned:false,archived:false,shelf:"current",requestId:input.requestId};
+    const data=makeOwnedMedia(i,input.blob,"description",i.text);
+    if((await roleMediaUsage(assets,charId)).bytes+data.blob.size>MAX_OWNED_ROLE_BYTES)throw Error("一隅媒体容量已满");
+    await result(items.add(i));
+    await result(assets.add({id:ownedMediaKey(charId,id),data}));
+    await archiveOverflow(items,charId,space.displayLimit);
+    return i;
+  });
+  announce(charId);
+  return item;
 }
