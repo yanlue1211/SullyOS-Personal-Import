@@ -163,6 +163,7 @@ const fetchUpstreamWeb = async (
 export async function minimaxFetch(
   proxyPath: string,
   init: { method?: string; headers?: Record<string, string>; body?: string },
+  noRetry = false,
 ): Promise<MiniMaxResponseLike> {
   const region = currentRegion;
   const enrichedInit = { ...init, headers: withRegionHeader(init.headers, region) };
@@ -173,6 +174,7 @@ export async function minimaxFetch(
       return fetchUpstreamWeb(proxyPath, enrichedInit, region);
     }
 
+    if (noRetry) return wrapWebResponse(await fetch(url, enrichedInit));
     try {
       const res = await fetch(url, enrichedInit);
       // Static preview servers can rewrite missing /api routes to index.html.

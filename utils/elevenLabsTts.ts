@@ -327,8 +327,9 @@ export async function synthesizeSpeechElevenLabsDetailed(
     text_length: payload.text.length,
     language_code: payload.language_code || 'auto',
   });
+  await options?.beforeSynthesis?.();
   const blob = await elevenLabsFetchAudio(voiceId, apiKey, payload);
-  if (!options?.messageLookup) saveCachedTts(cacheKey, blob).catch(() => { /* cache failure must not block playback */ });
+  if (!options?.messageLookup && !options?.skipSharedCacheWrite) saveCachedTts(cacheKey, blob).catch(() => { /* cache failure must not block playback */ });
   return { url: URL.createObjectURL(blob), blob };
 }
 

@@ -6,6 +6,7 @@ import {
   pendingNotices,
   dismissNotice,
   readAction,
+  commitMusicDecision,
 } from "../features/yiyu/activities";
 import { context, consume } from "../features/yiyu/bridge";
 import { complete, YIYU_STORE, defaultDesign } from "../features/yiyu/schema";
@@ -46,7 +47,7 @@ beforeEach(async () => {
   reset.objectStore("messages").clear();
   await resetDone;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const tag = (v: unknown) => "<一隅>" + JSON.stringify(v) + "</一隅>";
 it("常驻空间提示只读已发布版本，草稿不影响缓存前缀，关闭时不读取版本", async () => {
   const before = await context("a");
@@ -642,4 +643,187 @@ it("一隅媒体清理第二项写入失败时整批事务回滚", async () => {
   finally { spy.mockRestore(); }
   expect(await DB.getAssetRaw(keyA)).not.toBeNull();
   expect(await DB.getAssetRaw(keyB)).not.toBeNull();
+});
+
+
+it("一隅从User真实歌单选歌，命中音迹零分析调用，之后才选择是否分享", async () => {
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const M = await import("../features/yiyu/musicPreparation");
+  const A = await import("../features/personal/songArchive/storage");
+  const audio = await import("./audioApi");
+  const key = "music-user-playlists";
+  const previous = await DB.getAsset(key);
+  const song = {id: 918230001, name:"窗边的歌", artists:"歌手A", album:"录音室版", albumPic:"", duration:180, fee:0};
+  const other = {...song,id:918230002,album:"现场版"};
+  try {
+    await DB.saveAsset(key,JSON.stringify([{id:"user-test",title:"User歌单",songs:[song,other]}]));
+    await A.saveSongSoundRecord(song.id,JSON.stringify({songName:song.name,artists:song.artists,description:"轻柔的吉他伴奏，慢速人声",isTrial:false}));
+    const generation = (await S.getSpace("a")).space!.generation;
+    const analyze = vi.spyOn(audio,"describeAudioWithAudioApi");
+    const calls = await S.recentCalls("a");
+    const page = await M.listMusicChoices("a",generation,"窗边的歌");
+    expect(page.songs.map(s=>s.id)).toEqual([song.id,other.id]);
+    expect(page.songs.every(s=>s.origin==="user")).toBe(true);
+    expect(page.songs.every(s=>!("remoteAudioUrl" in s))).toBe(true);
+    const prepared = await M.prepareMusic("a",generation,song.id,false);
+    expect(prepared.facts.description).toContain("吉他伴奏");
+    expect(analyze).not.toHaveBeenCalled();
+    expect(await S.recentCalls("a")).toEqual(calls);
+    expect(M.readMusicDecision(prepared,{songId:song.id,share:false})).toEqual({songId:song.id,share:false,note:""});
+    expect(M.readMusicDecision(prepared,{songId:song.id,share:true,note:"今天想听这个"}).note).toBe("今天想听这个");
+    expect(()=>M.readMusicDecision(prepared,{songId:other.id,share:true})).toThrow();
+    expect(await DB.getMessagesByCharId("a",true)).toHaveLength(0);
+    expect(()=>readAction({action:"musicDecision",songId:song.id,share:true})).toThrow();
+    const declined = await commitMusicDecision(prepared,{songId:song.id,share:false},"music-no-share");
+    expect(declined).toMatchObject({shared:false});
+    expect((await S.list("a")).items).toHaveLength(0);
+    const decision = {songId:song.id,share:true,note:""};
+    const shared = await commitMusicDecision(prepared,decision,"music-share");
+    expect(shared).toMatchObject({shared:true,songId:song.id});
+    expect(await commitMusicDecision(prepared,decision,"music-share")).toMatchObject({replayed:true});
+    const rows = (await S.list("a")).items;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({type:"music",title:song.name,text:"",music:{songId:song.id,source:"netease"}});
+    expect(JSON.stringify(rows[0])).not.toContain("remoteAudioUrl");
+    const messages = await DB.getMessagesByCharId("a",true);
+    expect(messages).toHaveLength(2);
+    expect(messages.every(m=>m.metadata?.source==="yiyu"&&!isVisibleChatMessage(m))).toBe(true);
+    const backup = await exportBackup(await openDB());
+    expect(validateBackup(backup)).toEqual(backup);
+    await restoreBackup(await openDB(),backup);
+    expect((await S.list("a")).items[0].music).toEqual(rows[0].music);
+    const corrupt = backup.map(row => row.kind==="item"&&row.music ? {...row,music:{...row.music,url:"https://invalid.example"}} : row);
+    expect(()=>validateBackup(corrupt)).toThrow();
+    expect((await A.getSongSoundRecord(song.id))?.description).toBe("轻柔的吉他伴奏，慢速人声");
+    await expect(M.prepareMusic("a",generation,99991823,false)).rejects.toThrow("歌曲不在可选来源");
+    await S.setEnabled("a",false);
+    await expect(M.prepareMusic("a",generation,song.id,false)).rejects.toThrow("授权");
+    await expect(commitMusicDecision(prepared,decision,"music-late")).rejects.toThrow();
+  } finally {
+    if(previous===null) await DB.deleteAsset(key); else await DB.saveAsset(key,previous);
+    await A.deleteSongSoundRecord(song.id);
+  }
+});
+
+it("音迹未命中先预留一隅额度并复用实际音频分析存档，失败/超限不冒充分享", async () => {
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const M = await import("../features/yiyu/musicPreparation");
+  const A = await import("../features/personal/songArchive/storage");
+  const audio = await import("./audioApi");
+  const key = "music-user-playlists";
+  const previous = await DB.getAsset(key), oldConfig = localStorage.getItem("os_api_config");
+  const song = {id:918230003,name:"另一首歌曲",artists:"歌手B",album:"专辑",albumPic:"",duration:120,fee:0};
+  const other = {...song,id:918230004};
+  try {
+    await DB.saveAsset(key,JSON.stringify([{id:"user-test",title:"User歌单",songs:[song,other]}]));
+    localStorage.setItem("os_api_config", JSON.stringify({audioApi:{enabled:true,baseUrl:"https://audio.invalid/v1",apiKey:"test",model:"test-audio"}}));
+    const blob = new Blob(["test-audio"],{type:"audio/mpeg"});
+    const fetchAudio = vi.spyOn(audio,"fetchSongAudio").mockResolvedValue({blob,nameHint:"test.mp3",isTrial:true});
+    vi.spyOn(audio,"fetchSongLyrics").mockResolvedValue("测试歌词");
+    const analyze = vi.spyOn(audio,"describeAudioWithAudioApi").mockResolvedValue("试听片段以钢琴与人声为主");
+    const generation = (await S.getSpace("a")).space!.generation;
+    await S.setLimit("a",1);
+    const result = await M.prepareMusic("a",generation,song.id,true);
+    expect(result.facts.isTrial).toBe(true);
+    expect(result.facts.lyrics).toBe("测试歌词");
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect((await A.getSongSoundRecord(song.id))?.description).toBe(result.facts.description);
+    expect((await S.recentCalls("a")).map(c=>[c.status,c.model])).toEqual([["success","test-audio"]]);
+    await M.prepareMusic("a",generation,song.id,false);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    await expect(M.prepareMusic("a",generation,other.id,false)).rejects.toThrow("额度");
+    expect(fetchAudio).toHaveBeenCalledTimes(1);
+    expect(await A.getSongSoundRecord(other.id)).toBeNull();
+    expect(await DB.getMessagesByCharId("a",true)).toHaveLength(0);
+  } finally {
+    if(previous===null) await DB.deleteAsset(key); else await DB.saveAsset(key,previous);
+    if(oldConfig===null) localStorage.removeItem("os_api_config"); else localStorage.setItem("os_api_config",oldConfig);
+    await A.deleteSongSoundRecord(song.id);
+    await A.deleteSongSoundRecord(other.id);
+  }
+});
+
+
+it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，重复请求无额外调用，宿主播放不写历史", async () => {
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const {continueActivity} = await import("../features/yiyu/runtime");
+  const A = await import("../features/personal/songArchive/storage");
+  const audio = await import("./audioApi");
+  const {musicApi} = await import("../context/MusicContext");
+  const {loadMusicPlayback, loadMusicArchive, downloadMusicItem} = await import("../features/yiyu/musicPlayback");
+  const exporting = await import("./shareExport");
+  const key = "music-user-playlists", previous = await DB.getAsset(key), oldConfig = localStorage.getItem("os_api_config");
+  const song = {id:918230005,name:"清晨测试曲",artists:"测试歌手",album:"正式版",albumPic:"",duration:160,fee:0};
+  const main = {baseUrl:"https://main.invalid/v1",apiKey:"main",model:"main",yiyuApi:{baseUrl:"https://space.invalid/v1",apiKey:"space",model:"space"}} as any;
+  try {
+    localStorage.removeItem("os_api_config");
+    await DB.saveAsset(key,JSON.stringify([{id:"user-music",title:"User收藏歌单",songs:[song]}]));
+    await A.saveSongSoundRecord(song.id,JSON.stringify({songName:song.name,artists:song.artists,description:"合成测试：低声人声与柔和吉他",isTrial:false}));
+    vi.spyOn(audio,"fetchSongLyrics").mockResolvedValue("实际歌词测试材料");
+    const analysis = vi.spyOn(audio,"describeAudioWithAudioApi");
+    const generation = (await S.getSpace("a")).space!.generation;
+    const selection = await consume(tag({spaceGeneration:generation,action:"music",song:song.name,note:"不应提前保存"}),"a","direct");
+    expect(selection.text).toBe("");
+    expect(selection.result).toMatchObject({action:"music",generation});
+    expect((await S.list("a")).items).toHaveLength(0);
+    const bodies: string[] = [];
+    let answers = [{songId:song.id,share:true,note:"听过以后才留下的话"}] as any[];
+    vi.spyOn(globalThis,"fetch").mockImplementation(async (url,init) => {
+      expect(String(url)).toBe("https://space.invalid/v1/chat/completions");
+      bodies.push(String(init?.body));
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(answers.shift())},finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:10,total_tokens:110}}),{status:200});
+    });
+    const input = {charId:"a",requestId:"direct",result:selection.result,api:main,user:{name:"User"} as any};
+    await continueActivity(input);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toContain("低声人声与柔和吉他");
+    expect(bodies[0]).toContain("实际歌词测试材料");
+    expect(bodies[0]).not.toContain("不应提前保存");
+    expect(analysis).not.toHaveBeenCalled();
+    await expect(continueActivity(input)).rejects.toThrow("不重复请求");
+    expect(bodies).toHaveLength(1);
+    const item = (await S.list("a")).items[0];
+    expect(item).toMatchObject({type:"music",text:"听过以后才留下的话",music:{songId:song.id}});
+    const original = await DB.getMessagesByCharId("a",true);
+    const address = vi.spyOn(musicApi,"songUrlFresh").mockResolvedValue({data:[{id:song.id,url:"https://music.invalid/song.mp3"}]});
+    expect(await loadMusicPlayback("a",item.id)).toEqual({url:"https://music.invalid/song.mp3",revoke:false});
+    expect(address).toHaveBeenCalledTimes(1);
+    expect(await loadMusicArchive("a",item.id)).toMatchObject({description:"合成测试：低声人声与柔和吉他",isTrial:false});
+    await expect(loadMusicArchive("b",item.id)).rejects.toThrow();
+    const blob = new Blob(["ID3test"],{type:"audio/mpeg"});
+    const fetchBlob = vi.spyOn(exporting,"fetchBlobForShare").mockResolvedValue(blob);
+    const exported = vi.spyOn(exporting,"shareOrDownloadBlob").mockResolvedValue("downloaded");
+    expect(await downloadMusicItem("a",item.id)).toBe("downloaded");
+    expect(fetchBlob).toHaveBeenCalledWith("https://music.invalid/song.mp3","audio/mpeg");
+    expect(exported).toHaveBeenCalledWith(expect.objectContaining({fileName:"清晨测试曲.mp3"}));
+    expect(await downloadMusicItem("a",item.id,()=>false)).toBe("cancelled");
+    expect(exported).toHaveBeenCalledTimes(1);
+    fetchBlob.mockResolvedValue(new Blob(["<html>错误</html>"],{type:"audio/mpeg"}));
+    await expect(downloadMusicItem("a",item.id)).rejects.toThrow();
+    expect(exported).toHaveBeenCalledTimes(1);
+    await expect(loadMusicPlayback("b",item.id)).rejects.toThrow();
+    address.mockResolvedValue({data:[{id:song.id+1,url:"https://music.invalid/different.mp3"}]});
+    await expect(loadMusicPlayback("a",item.id)).rejects.toThrow("播放地址");
+    expect(await DB.getMessagesByCharId("a",true)).toEqual(original);
+    expect(await pendingNotices()).toHaveLength(0);
+    const catalog = await consume(tag({spaceGeneration:generation,action:"musicCatalog",query:song.name}),"a","catalog");
+    answers = [{songId:song.id},{songId:song.id,share:false}];
+    await continueActivity({...input,requestId:"catalog",result:catalog.result});
+    expect(bodies).toHaveLength(3);
+    expect(bodies[1]).toContain("User收藏歌单");
+    expect(bodies[2]).toContain("低声人声与柔和吉他");
+    expect((await S.list("a")).items).toHaveLength(1);
+    expect((await S.recentCalls("a")).filter(c=>c.status==="success")).toHaveLength(3);
+    expect(analysis).not.toHaveBeenCalled();
+    await A.saveSongSoundRecord(song.id,JSON.stringify({songName:"其他版本",artists:song.artists,description:"错误的旧档",isTrial:false}));
+    await expect(loadMusicArchive("a",item.id)).rejects.toThrow("版本不匹配");
+    const {prepareMusic} = await import("../features/yiyu/musicPreparation");
+    await expect(prepareMusic("a",generation,song.id,false)).rejects.toThrow("版本不匹配");
+    expect((await A.getSongSoundRecord(song.id))?.description).toBe("错误的旧档");
+    expect(analysis).not.toHaveBeenCalled();
+  } finally {
+    if(previous===null) await DB.deleteAsset(key); else await DB.saveAsset(key,previous);
+    if(oldConfig===null) localStorage.removeItem("os_api_config"); else localStorage.setItem("os_api_config",oldConfig);
+    await A.deleteSongSoundRecord(song.id);
+  }
 });

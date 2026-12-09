@@ -12,6 +12,12 @@ import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
+import YiyuMusicPlayer from "../components/YiyuMusicPlayer";
+import {YiyuOwnedMedia,YiyuMediaManager} from "../components/YiyuOwnedMedia";
+import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
+import {usableBlob} from "../features/yiyu/mediaContract";
+import {describePhoto} from "../features/yiyu/mediaRequests";
+import YiyuVoiceRecorder from "../components/YiyuVoiceRecorder";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
 import { resolveDialogueApi } from "../utils/characterApi";
 import {
@@ -69,6 +75,7 @@ export default function YiyuApp() {
       Awaited<ReturnType<typeof S.versionPage>>["versions"]
     >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
+  const [photoFile,setPhotoFile]=useState<File>();
   const [versionCursor, setVersionCursor] = useState<[number, string]>();
   const [usage, setUsage] =
     useState<Awaited<ReturnType<typeof S.storageUsage>>>();
@@ -158,6 +165,7 @@ export default function YiyuApp() {
       return;
     }
     if (panel !== "space") {
+      if(panel==="leave")controller.current?.abort();
       setPanel("space");
       return;
     }
@@ -215,6 +223,7 @@ export default function YiyuApp() {
     });
   };
   const manage = () => {
+    if(panel==="leave")controller.current?.abort();
     setPanel("manage");
     void operate(async () => {
       if (!charId || !snapshot?.space) return;
@@ -252,6 +261,7 @@ export default function YiyuApp() {
     setPanel("space");
     setItems([]);
     setSelected(undefined);
+    setPhotoFile(undefined);
     setUsage(undefined);
     setError("");
     setImmersive(false);
@@ -500,6 +510,7 @@ export default function YiyuApp() {
                           {!usage.ownerItemTypes.some(entry => entry.count > 0) && <p>暂无内容记录。</p>}
                         </div>
                       )}
+                      <YiyuMediaManager key={charId} charId={charId}/>
                       <h3>美化历史版本</h3>
                       {versions.map((v) => (
                         <div className="yy-actions" key={v.id}>
@@ -740,62 +751,42 @@ export default function YiyuApp() {
             <>
               <h2>留下一点东西</h2>
               <p>TA主动查看时才会知道你留下了什么。</p>
-              <label>
-                类型
-                <select
-                  value={type}
-                  onChange={(e) => setType(e.target.value as ContentType)}
-                >
-                  {(
-                    [
-                      "text",
-                      "photo",
-                      "video",
-                      "object",
-                      "doodle",
-                    ] as ContentType[]
-                  ).map((t) => (
-                    <option key={t} value={t}>
-                      {labels[t]}
-                    </option>
-                  ))}
+              <label>类型
+                <select value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setText("")}}>
+                  {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":labels[t]}</option>)}
                 </select>
               </label>
-              <label>
-                标题（可不填）
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  maxLength={300}
-                />
-              </label>
-              <label>
-                内容
-                <textarea
-                  aria-label="留下的内容"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  maxLength={16000}
-                />
-              </label>
-              {btn(
-                "放在这里",
-                () => {
-                  void operate(async () => {
-                    await S.leave(charId, {
-                      type,
-                      title,
-                      text,
-                      requestId: requestId.current,
-                    });
-                    requestId.current = crypto.randomUUID();
-                    setText("");
-                    setTitle("");
-                    setPanel("space");
-                  });
-                },
-                !current || !text.trim(),
-              )}
+              {type==="photo"&&<label>原图（可选，不压缩）
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" disabled={busy} onChange={e=>{
+                  const chosen=e.target.files?.[0];setText("");
+                  if(chosen&&!usableBlob("photo",chosen)){setError("图片格式不支持或超过32 MB");e.target.value="";setPhotoFile(undefined);return}
+                  setPhotoFile(chosen);setError("");
+                }}/>
+                {photoFile&&<small>{photoFile.name} · {(photoFile.size/1048576).toFixed(2)} MB</small>}
+                <small>可手填实际图片描述，也可主动使用原识图API。原图不会自动压缩。</small>
+              </label>}
+              {type==="photo"&&photoFile&&btn("使用识图 API（计1次额外额度）",()=>void operate(async()=>{
+                const owner=charId,generation=snapshot?.space?.generation,blob=photoFile;
+                if(!generation)throw Error("空间未就绪");
+                const ac=new AbortController();controller.current?.abort();controller.current=ac;
+                const description=await describePhoto(owner,generation,blob,os.apiConfig,ac.signal);
+                if(alive.current&&scope.current===owner&&!ac.signal.aborted)setText(description);
+              }))}
+              <label>标题（可不填）<input value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} maxLength={300}/></label>
+              {type==="voice" ? (snapshot?.space?.enabled&&snapshot.space.generation&&current ?
+                <YiyuVoiceRecorder key={charId+":"+snapshot.space.generation} charId={charId} generation={snapshot.space.generation} title={title} api={os.apiConfig} onSaved={()=>{setText("");setTitle("");setPanel("space")}}/>
+                :<p>请先开启空间并完成首次美化。</p>) : <>
+                <label>{type==="photo"&&photoFile?"实际图片描述":"内容"}
+                  <textarea aria-label="留下的内容" value={text} disabled={busy} onChange={e=>setText(e.target.value)} maxLength={16000}/>
+                </label>
+                {btn("放在这里",()=>void operate(async()=>{
+                  if(type==="photo"&&photoFile){
+                    if(!snapshot?.space?.generation)throw Error("请重新打开空间");
+                    await leaveOwnedPhoto(charId,{title,text,requestId:requestId.current,blob:photoFile,generation:snapshot.space.generation});
+                  }else await S.leave(charId,{type,title,text,requestId:requestId.current});
+                  requestId.current=crypto.randomUUID();setText("");setTitle("");setPhotoFile(undefined);setPanel("space");
+                }),!current||!text.trim())}
+              </>}
             </>
           )}
           {["current", "history", "favorites", "mine", "search"].includes(
@@ -860,6 +851,8 @@ export default function YiyuApp() {
             <>
               <h2>{selected.title || labels[selected.type]}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
+              {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
+              {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               <div className="yy-detail">{selected.text}</div>
               <div className="yy-actions">
                 {btn(collected ? "取消私人收藏" : "私人收藏", () => {
