@@ -434,7 +434,7 @@ export async function reserveCall(
     const id = musicRequestId === undefined ? crypto.randomUUID() :
       "music-call:" + JSON.stringify([charId, sp.generation, musicRequestId]);
     if (musicRequestId !== undefined) {
-      if (!sp.enabled || !sp.current || !musicRequestId || musicRequestId.length > 80)
+      if (!sp.enabled || !sp.current || !musicRequestId || musicRequestId.length > 100)
         throw Error("音乐活动授权无效");
       if (await result(s.get(id))) throw Error("本次音乐活动已经处理，不重复请求");
       const activities = await result(s.index("activityDay").count(IDBKeyRange.only([charId, day])));
