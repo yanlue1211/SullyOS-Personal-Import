@@ -95,7 +95,7 @@ export const getOrAnalyzeSongSound = (song: Song, force = false, beforeAnalysis?
       title: song.name,
       artists: song.artists,
       lyrics: lyrics.slice(0, 6000),
-    } : undefined);
+    } : undefined, beforeAnalysis ? { noRetry: true } : undefined);
     const previous = await getSongSoundRecord(song.id);
     const record = {
       description,
