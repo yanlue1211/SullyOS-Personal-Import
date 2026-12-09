@@ -122,10 +122,15 @@ function validFacts(description: string) {
 /** Phase one: select an existing exact ID, reuse the shared sound archive,
  * or fill it via the existing analyzer. No share/subjective text is committed.
  * Phase two must receive facts and make an independent decision. */
-export async function prepareMusic(charId: string, generation: string, songId: number, withLyrics = true): Promise<PreparedMusic> {
-  if (!Number.isSafeInteger(songId) || songId === 0) throw Error("歌曲ID无效");
+export async function prepareMusic(charId: string, generation: string, choice: number | string, withLyrics = true): Promise<PreparedMusic> {
+  if (typeof choice === "number" ? !Number.isSafeInteger(choice) || choice === 0 :
+      typeof choice !== "string" || !choice.trim() || choice.length > 300) throw Error("歌曲选择无效");
   const char = await requireSpace(charId, generation);
-  const candidate = (await candidates(char)).find(c => c.song.id === songId);
+  const pool = await candidates(char);
+  const normalize = (s: string) => s.trim().toLocaleLowerCase();
+  const matches = typeof choice === "number" ? pool.filter(c => c.song.id === choice) :
+    pool.filter(c => [c.song.name, c.song.name + " — " + c.song.artists, c.song.name + " - " + c.song.artists].some(v => normalize(v) === normalize(choice)));
+  const candidate = matches.length === 1 ? matches[0] : undefined;
   if (!candidate) throw Error("歌曲不在可选来源或版本不明确");
   const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
   const requireAccess = async () => {
@@ -179,7 +184,7 @@ export async function prepareMusic(charId: string, generation: string, songId: n
 
 /** The continuation may choose silence or share with an optional note.
  * It cannot substitute another song or inject its own audio metadata.
- * This candidate parser is not wired to the production tool loop yet. */
+ * The trusted continuation alone may commit the parsed decision. */
 export function readMusicDecision(prepared: PreparedMusic, value: unknown) {
   const v = value as {share?: unknown; note?: unknown; songId?: unknown} | null;
   if (!v || typeof v.share !== "boolean" || v.songId !== prepared.facts.songId ||
