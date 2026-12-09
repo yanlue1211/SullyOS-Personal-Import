@@ -1,8 +1,8 @@
-import {beforeEach, expect, it, vi} from "vitest";
+import {beforeEach, expect, it} from "vitest";
 import {DB,openDB} from "./db";
 import * as S from "../features/yiyu/storage";
 import * as M from "../features/yiyu/mediaRetention";
-import {clearOrdinaryAssets, ownedMediaRange, MAX_OWNED_FILE_BYTES} from "../features/yiyu/mediaContract";
+import {ownedMediaRange, MAX_OWNED_FILE_BYTES} from "../features/yiyu/mediaContract";
 import {complete,YIYU_STORE,defaultDesign} from "../features/yiyu/schema";
 import {exportBackup,restoreBackup} from "../features/yiyu/backup";
 import {externalizeVoiceMessageBlob,restoreVoiceMessageBlobs,VOICE_BACKUP_MARKER} from "./voiceMessageBackup";
@@ -46,7 +46,7 @@ it("专属原图与录音沿原ZIP二进制通道，纯文字只留item，补媒
   await M.clearOwnedMedia(plan);
   await restoreBackup(await openDB(),records);
   expect(await M.readOwnedMedia(a,item.id)).toBeUndefined();
-  expect(await M.restoreOwnedMediaRows(await openDB(),[serialized])).toEqual({restored:1,skipped:0});
+  await DB.importFullData({collaborationBackupMode:"media_only",assets:[serialized]} as any);
   expect(await (await M.readOwnedMedia(a,item.id))!.text()).toBe("synthetic-photo");
   await expect(M.readOwnedMedia(b,item.id)).rejects.toThrow();
   await expect(restoreVoiceMessageBlobs([JSON.parse(JSON.stringify(row))],async()=>null)).rejects.toThrow();
@@ -60,10 +60,8 @@ it("普通全量资源恢复只替换原资源，不删一隅自有副本；角�
   await M.attachOwnedMedia(a,one.item.id,blob,"description",one.item.text,one.generation);
   await M.attachOwnedMedia(b,two.item.id,blob,"description",two.item.text,two.generation);
   await DB.saveAsset("ordinary-before","old");
-  const db=await openDB(),tx=db.transaction("assets","readwrite"),done=complete(tx);
-  clearOrdinaryAssets(tx.objectStore("assets"));
-  tx.objectStore("assets").put({id:"ordinary-after",data:"new"});
-  await done;
+  await DB.importFullData({assets:[{id:"ordinary-after",data:"new"}]} as any);
+  const db=await openDB();
   expect(await DB.getAsset("ordinary-before")).toBeNull();
   expect(await DB.getAsset("ordinary-after")).toBe("new");
   expect(await M.readOwnedMedia(a,one.item.id)).toBeInstanceOf(Blob);
