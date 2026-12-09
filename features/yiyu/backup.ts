@@ -4,6 +4,7 @@ import {
   complete,
   readDesign,
   TYPES,
+  validMusicReference,
   type Row,
   type Space,
 } from "./schema";
@@ -85,6 +86,7 @@ export function validateBackup(value: unknown): Row[] {
           (!Number.isFinite(r.discoveredAt) || r.discoveredAt < 0)) ||
         (r.charCollected !== undefined &&
           typeof r.charCollected !== "boolean") ||
+        (r.music !== undefined && (r.type !== "music" || !validMusicReference(r.music))) ||
         !TYPES.includes(r.type) ||
         !["user", "char"].includes(r.author) ||
         typeof r.text !== "string" ||
@@ -107,6 +109,7 @@ export function validateBackup(value: unknown): Row[] {
         !/^\d{4}-\d{2}-\d{2}$/.test(r.activityDay) ||
         ![
           "leave",
+          "musicDecision",
           "browse",
           "read",
           "pin",
