@@ -417,6 +417,7 @@ export async function reserveCall(
   day: string,
   model: string,
   expectedGeneration?: string,
+  musicRequestId?: string,
 ): Promise<Call> {
   return transact(charId, true, async (s) => {
     const sp = await spaceIn(s, charId);
@@ -430,8 +431,17 @@ export async function reserveCall(
     );
     if (used >= (sp.dailyLlmLimit ?? 5))
       throw Error("今日一隅额外模型调用额度已用完");
+    const id = musicRequestId === undefined ? crypto.randomUUID() :
+      "music-call:" + JSON.stringify([charId, sp.generation, musicRequestId]);
+    if (musicRequestId !== undefined) {
+      if (!sp.enabled || !sp.current || !musicRequestId || musicRequestId.length > 80)
+        throw Error("音乐活动授权无效");
+      if (await result(s.get(id))) throw Error("本次音乐活动已经处理，不重复请求");
+      const activities = await result(s.index("activityDay").count(IDBKeyRange.only([charId, day])));
+      if (activities >= (sp.dailyActivityLimit ?? 20)) throw Error("今日一隅活动额度已用完");
+    }
     const call: Call = {
-      id: crypto.randomUUID(),
+      id,
       charId,
       kind: "call",
       at: Date.now(),
