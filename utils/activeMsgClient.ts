@@ -34,7 +34,7 @@ import {
   readMasterPausedCron,
   writeMasterPausedCron,
 } from './amsgGlobalGate';
-import { captureCloudOwnerGenerations, rememberCloudOwnerGeneration, stampCloudWrite, captureCloudWriteCheck, invalidateCloudOwnerWrites } from './amsgCloudOwnerGeneration';
+import { captureCloudOwnerGenerations, readCloudOwnerGeneration, rememberCloudOwnerGeneration, stampCloudWrite, captureCloudWriteCheck, invalidateCloudOwnerWrites } from './amsgCloudOwnerGeneration';
 import {
   ActiveMsg2CharacterConfig,
   ActiveMsg2ExpirePolicy,
@@ -2119,6 +2119,31 @@ const OUTBOX_MAX_PAGES = 20;
 const OUTBOX_ACK_BATCH_SIZE = 200;
 
 export const ActiveMsgClient = {
+  /** A frozen, owner-fenced session shared by space/quota/one-shot job APIs.
+   * It never enables cloud activities or falls back to a local budget on error. */
+  async yiyuCloudSession(charId:string) {
+    const assertEpoch=captureCloudWriteCheck([charId]),config=await ensureWorkerReady();
+    assertEpoch();
+    const owner={type:'character' as const,id:charId},ownerGeneration=readCloudOwnerGeneration(config,owner);
+    const {cloudHash}=await import('../features/yiyu/cloudState');
+    const sourceId=await cloudHash(JSON.stringify([normalizeWorkerBase(config.workerUrl),config.userId]));
+    const assertCurrent=async()=>{
+      assertEpoch();const current=await ActiveMsgStore.getGlobalConfig();
+      if(!isAmsg2GloballyEnabled(current)||normalizeWorkerBase(current.workerUrl)!==normalizeWorkerBase(config.workerUrl)||current.userId!==config.userId||current.serverToken!==config.serverToken||readCloudOwnerGeneration(current,owner)!==ownerGeneration)throw Error('一隅云端连接或角色代次已变化，停止旧请求');
+    };
+    return {sourceId,ownerGeneration,assertCurrent,request:async(kind:'space'|'quota'|'job',command:unknown)=>{
+      if(!['space','quota','job'].includes(kind))throw Error('一隅云端通道无效');
+      await assertCurrent();
+      const response=await fetchWithAuthRaw('yiyu-'+kind,config,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({charId,ownerGeneration,command})},'一隅云端');
+      await assertCurrent();
+      if(response.status!==200||response.body?.success!==true)throw Error(response.body?.error?.message||'一隅云端未确认，禁止回退本地额度或主API');
+      return response.body.data;
+    }};
+  },
+  async syncYiyuHistory(charId:string,localGeneration:string){
+    const session=await this.yiyuCloudSession(charId),{syncCloudHistory}=await import('../features/yiyu/cloudHistory');
+    return syncCloudHistory({charId,localGeneration,sourceId:session.sourceId,ownerGeneration:session.ownerGeneration},after=>session.request('space',{operation:'events',after}));
+  },
   async starwishAuthority(body:Record<string,unknown>){const config=await ensureWorkerReady();const response=await fetchWithAuthRaw('starwish-authority',config,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},'星愿瓶同步');if(response.status!==200||!response.body?.success)throw Error(response.body?.error?.message||'星愿瓶云端未提交，原记录已保留');return response.body.data as import('../features/starwish/authority').WishAuthorityReply;},
 
   async registerPetCloud(payload:unknown):Promise<{workerUrl:string;capability:string;expiresAt:number}> {
