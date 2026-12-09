@@ -74,12 +74,14 @@ async function candidates(char: CharacterProfile): Promise<Candidate[]> {
 }
 
 export async function listMusicChoices(charId: string, generation: string, query = "", offset = 0) {
-  if (!Number.isSafeInteger(offset) || offset < 0 || query.length > 200) throw Error("歌曲目录参数无效");
+  if (!Number.isSafeInteger(offset) || offset < 0 || typeof query !== "string" || query.length > 200) throw Error("歌曲目录参数无效");
   const char = await requireSpace(charId, generation);
   const term = query.trim().toLocaleLowerCase();
   const matches = (await candidates(char)).filter(({song, label}) =>
     !term || [song.name, song.artists, label].some(v => v.toLocaleLowerCase().includes(term)));
-  await requireSpace(charId, generation);
+  const live = await requireSpace(charId, generation);
+  if (char.musicProfile?.canReadUserMusic !== false && live.musicProfile?.canReadUserMusic === false)
+    throw Error("用户音乐读取权限已变化");
   return {
     songs: matches.slice(offset, offset + 30).map(({song, origin, label}) => ({
       id: song.id, name: song.name, artists: song.artists, album: song.album, origin, label,
@@ -109,11 +111,17 @@ export async function prepareMusic(charId: string, generation: string, songId: n
   const candidate = (await candidates(char)).find(c => c.song.id === songId);
   if (!candidate) throw Error("歌曲不在可选来源或版本不明确");
   const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
+  const requireAccess = async () => {
+    const live = await requireSpace(charId, generation);
+    if (candidate.origin === "user" && live.musicProfile?.canReadUserMusic === false)
+      throw Error("用户音乐读取权限已变化");
+    return live;
+  };
   let callId: string | undefined;
   const analyze = async () => {
-    await requireSpace(charId, generation);
+    await requireAccess();
     await getOrAnalyzeSongSound(song, false, async () => {
-      const live = await requireSpace(charId, generation);
+      const live = await requireAccess();
       const config = loadAudioApiConfig();
       if (!config) throw Error("音频 API 尚未配置完成");
       const call = await reserveCall(charId, getScheduleDateKey(live), config.model, generation);
@@ -138,7 +146,7 @@ export async function prepareMusic(charId: string, generation: string, songId: n
       ? await navigator.locks.request("yiyu-song-analysis:" + song.id, analyze)
       : await analyze();
     const lyrics = withLyrics ? await fetchSongLyrics(song, loadMusicCfgStandalone()) : "";
-    await requireSpace(charId, generation);
+    await requireAccess();
     return {charId, generation, song, facts: {
       songId: song.id, title: song.name, artists: song.artists,
       description: record.description, isTrial: record.isTrial,
