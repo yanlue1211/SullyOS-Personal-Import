@@ -7,6 +7,10 @@ on:
     paths: ['features/starwish/**','apps/StarwishApp*','components/chat/StarwishCard.tsx','components/chat/StarwishLinkButton.tsx','utils/starwishChatToggle.test.tsx','utils/starwishScene*','features/experience/Tools.tsx','components/date/DateSession.tsx','components/date/story/StoryTheaterSession.tsx','components/date/story/StoryTheaterTheme.tsx','test/fixtures/story-reading-keyboard*','scripts/test-story-reading-keyboard.mjs','utils/storyTheater.ts','utils/starwishRuntime.test.ts','utils/starwish.test.ts','utils/applyAssistantPostProcessing.test.ts','test/fixtures/starwish*','scripts/test-starwish.mjs','scripts/test-starwish-invitation.mjs','scripts/test-starwish-scene.mjs','.github/workflows/personal-starwish.yml']
 permissions:
   contents: read
+concurrency:
+  group: sully-ci-personal-starwish-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
