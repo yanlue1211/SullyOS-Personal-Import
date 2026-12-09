@@ -1,40 +1,8 @@
 import { openDB } from "../../utils/db";
 import { YIYU_STORE, result, complete, type Item, type Space } from "./schema";
 
-/**
- * One Yiyu-owned copy, NOT a reference to the source App's asset.
- * Do not expose these storage keys to themes, other Apps or model tools.
- * This is a candidate retention layer; no production writer/UI is enabled
- * until the media backup, byte budget and source integration are verified.
- */
-const PREFIX = "yiyu-media:v1:";
-export const ownedMediaKey = (charId: string, itemId: string) =>
-  PREFIX + JSON.stringify([charId, itemId]);
-
-export type MediaFallback = "description" | "speech" | "transcript";
-interface OwnedMedia {
-  owner: "yiyu";
-  charId: string;
-  itemId: string;
-  itemAt: number;
-  author: Item["author"];
-  type: "photo" | "voice";
-  fallback: MediaFallback;
-  fallbackText: string;
-  version: string;
-  blob: Blob;
-}
-
-function expectedFallback(item: Item): MediaFallback | undefined {
-  if (item.type === "photo") return "description";
-  if (item.type === "voice") return item.author === "char" ? "speech" : "transcript";
-}
-
-function usableBlob(type: Item["type"], value: unknown): value is Blob {
-  if (!(value instanceof Blob) || !value.size) return false;
-  return type === "photo" ? /^image\/(?:png|jpeg|webp|gif|avif)$/i.test(value.type)
-    : type === "voice" && /^audio\/[a-z0-9.+-]+$/i.test(value.type);
-}
+import { ownedMediaKey, ownedMediaRange, expectedFallback, usableBlob, matchingMedia, validOwnedMediaRow, MAX_OWNED_ROLE_BYTES, type MediaFallback, type OwnedMedia } from "./mediaContract";
+export { ownedMediaKey, type MediaFallback } from "./mediaContract";
 
 /** Trusted host must supply the actual image description, spoken text or
  * completed transcription; never substitute a recording placeholder. */
@@ -47,18 +15,6 @@ export function makeOwnedMedia(item: Item, blob: Blob, fallback: MediaFallback, 
     author: item.author, type: item.type, fallback, fallbackText,
     version: crypto.randomUUID(), blob,
   };
-}
-
-function matchingMedia(item: Item | undefined, value: unknown): OwnedMedia | undefined {
-  const data = value as Partial<OwnedMedia> | undefined;
-  if (!item || item.kind !== "item" || !data || data.owner !== "yiyu" ||
-      data.charId !== item.charId || data.itemId !== item.id || data.itemAt !== item.at ||
-      data.author !== item.author || data.type !== item.type || !expectedFallback(item) ||
-      data.fallback !== expectedFallback(item) || typeof item.text !== "string" ||
-      !item.text.trim() || data.fallbackText !== item.text ||
-      typeof data.version !== "string" || !data.version || !usableBlob(item.type, data.blob))
-    return undefined;
-  return data as OwnedMedia;
 }
 
 export interface CleanupCandidate {
@@ -137,4 +93,85 @@ export async function clearOwnedMedia(plan: CleanupPlan) {
     }
     return {deleted, bytes, skipped: ids.length - deleted};
   });
+}
+
+/** Read physical owned bytes, not text serialization or shared source assets. */
+async function roleMediaUsage(assets: IDBObjectStore, charId: string) {
+  const rows: {photo:number;voice:number;bytes:number} = {photo:0,voice:0,bytes:0};
+  await new Promise<void>((resolve,reject)=>{
+    const req = assets.openCursor(ownedMediaRange(charId));
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const cursor=req.result;
+      if(!cursor)return resolve();
+      const row=cursor.value;
+      // Even an orphaned owned copy still occupies disk; count it conservatively.
+      if(row?.data?.blob instanceof Blob) {
+        rows.bytes+=row.data.blob.size;
+        if(row.data.type==="photo")rows.photo+=row.data.blob.size;
+        if(row.data.type==="voice")rows.voice+=row.data.blob.size;
+      }
+      cursor.continue();
+    };
+  });
+  return rows;
+}
+export async function ownedMediaUsage(charId:string) {
+  return transaction(charId,false,async(_items,assets)=>roleMediaUsage(assets,charId));
+}
+
+/** Trusted host attachment only, after the real fallback text is present.
+ * No API, compression, source deletion, or overwrite of another take. */
+export async function attachOwnedMedia(charId:string,itemId:string,blob:Blob,fallback:MediaFallback,fallbackText:string,expectedGeneration:string) {
+  return transaction(charId,true,async(items,assets,space)=>{
+    if(!space.enabled || !space.current || space.generation!==expectedGeneration)
+      throw Error("空间已变化");
+    const item=await result<Item|undefined>(items.get(itemId));
+    if(item?.kind!=="item" || item.charId!==charId)throw Error("内容不存在");
+    const data=makeOwnedMedia(item,blob,fallback,fallbackText);
+    const key=ownedMediaKey(charId,itemId);
+    if(await result(assets.get(key)))throw Error("原媒体仍存在，请勿覆盖");
+    const usage=await roleMediaUsage(assets,charId);
+    if(usage.bytes+blob.size>MAX_OWNED_ROLE_BYTES)throw Error("一隅媒体容量已满");
+    await result(assets.add({id:key,data}));
+    return {version:data.version,bytes:blob.size};
+  });
+}
+export async function readOwnedMedia(charId:string,itemId:string) {
+  return transaction(charId,false,async(items,assets)=>{
+    const item=await result<Item|undefined>(items.get(itemId));
+    if(item?.kind!=="item" || item.charId!==charId)throw Error("内容不存在");
+    const row=await result(assets.get(ownedMediaKey(charId,itemId)));
+    const media=matchingMedia(item,row?.data);
+    return media?.blob;
+  });
+}
+
+/** Validate and merge backup bytes against the live item and character in a
+ * single transaction. No changes to history, newer takes or other app assets. */
+export async function restoreOwnedMediaRows(db:IDBDatabase, rows:unknown[]) {
+  if(!rows.every(validOwnedMediaRow))throw Error("一隅媒体备份格式无效");
+  if(!rows.length)return {restored:0,skipped:0};
+  const tx=db.transaction([YIYU_STORE,"assets","characters"],"readwrite"),done=complete(tx);
+  void done.catch(()=>{});
+  try {
+    const items=tx.objectStore(YIYU_STORE), assets=tx.objectStore("assets"), chars=tx.objectStore("characters");
+    const totals=new Map<string,number>();
+    let restored=0;
+    for(const row of rows) {
+      const m=row.data;
+      const item=await result<Item|undefined>(items.get(m.itemId));
+      if(!matchingMedia(item,m) || !(await result(chars.get(m.charId))))continue;
+      // A newer local copy is never overwritten, including a previously
+      // unknown take. The user can clean it explicitly before a media restore.
+      if(await result(assets.get(row.id)))continue;
+      const bytes=totals.get(m.charId) ?? (await roleMediaUsage(assets,m.charId)).bytes;
+      if(bytes+m.blob.size>MAX_OWNED_ROLE_BYTES)throw Error("一隅媒体恢复超过角色容量上限");
+      await result(assets.add(row));
+      totals.set(m.charId,bytes+m.blob.size);
+      restored++;
+    }
+    await done;
+    return {restored,skipped:rows.length-restored};
+  }catch(e){try{tx.abort()}catch{}await done.catch(()=>{});throw e}
 }
