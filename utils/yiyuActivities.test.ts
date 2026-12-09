@@ -750,7 +750,8 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
   const A = await import("../features/personal/songArchive/storage");
   const audio = await import("./audioApi");
   const {musicApi} = await import("../context/MusicContext");
-  const {loadMusicPlayback} = await import("../features/yiyu/musicPlayback");
+  const {loadMusicPlayback, loadMusicArchive, downloadMusicItem} = await import("../features/yiyu/musicPlayback");
+  const exporting = await import("./shareExport");
   const key = "music-user-playlists", previous = await DB.getAsset(key), oldConfig = localStorage.getItem("os_api_config");
   const song = {id:918230005,name:"清晨测试曲",artists:"测试歌手",album:"正式版",albumPic:"",duration:160,fee:0};
   const main = {baseUrl:"https://main.invalid/v1",apiKey:"main",model:"main",yiyuApi:{baseUrl:"https://space.invalid/v1",apiKey:"space",model:"space"}} as any;
@@ -787,6 +788,19 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     const address = vi.spyOn(musicApi,"songUrlFresh").mockResolvedValue({data:[{id:song.id,url:"https://music.invalid/song.mp3"}]});
     expect(await loadMusicPlayback("a",item.id)).toEqual({url:"https://music.invalid/song.mp3",revoke:false});
     expect(address).toHaveBeenCalledTimes(1);
+    expect(await loadMusicArchive("a",item.id)).toMatchObject({description:"合成测试：低声人声与柔和吉他",isTrial:false});
+    await expect(loadMusicArchive("b",item.id)).rejects.toThrow();
+    const blob = new Blob(["ID3test"],{type:"audio/mpeg"});
+    const fetchBlob = vi.spyOn(exporting,"fetchBlobForShare").mockResolvedValue(blob);
+    const exported = vi.spyOn(exporting,"shareOrDownloadBlob").mockResolvedValue("downloaded");
+    expect(await downloadMusicItem("a",item.id)).toBe("downloaded");
+    expect(fetchBlob).toHaveBeenCalledWith("https://music.invalid/song.mp3","audio/mpeg");
+    expect(exported).toHaveBeenCalledWith(expect.objectContaining({fileName:"清晨测试曲.mp3"}));
+    expect(await downloadMusicItem("a",item.id,()=>false)).toBe("cancelled");
+    expect(exported).toHaveBeenCalledTimes(1);
+    fetchBlob.mockResolvedValue(new Blob(["<html>错误</html>"],{type:"audio/mpeg"}));
+    await expect(downloadMusicItem("a",item.id)).rejects.toThrow();
+    expect(exported).toHaveBeenCalledTimes(1);
     await expect(loadMusicPlayback("b",item.id)).rejects.toThrow();
     address.mockResolvedValue({data:[{id:song.id+1,url:"https://music.invalid/different.mp3"}]});
     await expect(loadMusicPlayback("a",item.id)).rejects.toThrow("播放地址");
@@ -800,6 +814,12 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     expect(bodies[2]).toContain("低声人声与柔和吉他");
     expect((await S.list("a")).items).toHaveLength(1);
     expect((await S.recentCalls("a")).filter(c=>c.status==="success")).toHaveLength(3);
+    expect(analysis).not.toHaveBeenCalled();
+    await A.saveSongSoundRecord(song.id,JSON.stringify({songName:"其他版本",artists:song.artists,description:"错误的旧档",isTrial:false}));
+    await expect(loadMusicArchive("a",item.id)).rejects.toThrow("版本不匹配");
+    const {prepareMusic} = await import("../features/yiyu/musicPreparation");
+    await expect(prepareMusic("a",generation,song.id,false)).rejects.toThrow("版本不匹配");
+    expect((await A.getSongSoundRecord(song.id))?.description).toBe("错误的旧档");
     expect(analysis).not.toHaveBeenCalled();
   } finally {
     if(previous===null) await DB.deleteAsset(key); else await DB.saveAsset(key,previous);
