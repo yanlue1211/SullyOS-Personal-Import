@@ -15,7 +15,7 @@ import { getScheduleDateKey } from "../../utils/scheduleTime";
 import { getSpace, reserveCall, finishCall } from "./storage";
 import { readAction, perform } from "./activities";
 const RULES =
-  "你正在自己的一隅继续一次已主动选择的空间活动，不是在回复User。根据本轮真实工具结果，自由决定是否继续。可以结束，不需要感想、不打卡。只输出<一隅结束/>或一个完整<一隅>JSON动作</一隅>；动作：browse翻目录（可附view=current/history、cursor、query），read附ids读取，leave附items数组（type为text/photo/video/doodle/object，text正文，title可空），pin/unpin/archive/display/collect/uncollect附id整理。一次最多留下5件或读取4件。未打开的User内容只给ID/类型/时间，不得猜正文；实际read后才知道。普通媒体类型是虚拟描述，不冒充已录制语音/清唱。空间操作完全静默，不发私聊、不向User播报。不输出代码或后台预约。";
+  "你正在自己的一隅继续一次已主动选择的空间活动，不是在回复User。根据本轮真实工具结果，自由决定是否继续。可以结束，不需要感想、不打卡。只输出<一隅结束/>或一个完整<一隅>JSON动作</一隅>；动作：browse翻目录（可附view=current/history、cursor、query），read附ids读取，leave附items数组（type为text/photo/video/doodle/object/voice，voice是想说的台词（最多1800字符），先保存文字，User点播时才产生语音，不宣称已录音，text正文，title可空），pin/unpin/archive/display/collect/uncollect附id整理。一次最多留下5件或读取4件。未打开的User内容只给ID/类型/时间，不得猜正文；实际read后才知道。普通媒体类型是虚拟描述，不冒充已录制语音/清唱。空间操作完全静默，不发私聊、不向User播报。不输出代码或后台预约。";
 /** Optional tool continuation, bounded to two calls. Every extra request uses the space API and hard quota. */
 export async function continueActivity(input: {
   charId: string;
