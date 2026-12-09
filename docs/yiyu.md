@@ -79,3 +79,16 @@ Item当前字段：id、charId、kind、at、type、author、title、text、pinn
 - StoryTheaterSession通过同一perform事务执行，成功browse/read按原一隅独立API继续至多两轮，失败不回退。正文先剥离工具标签，不保存空assistant气泡；成功静默动作标记该用户层已处理，避免被当成失败回复反复重试。活动实际历史仍只写对应角色，不将多人剧情里的其他角色私有空间混入。
 - 正式发布美化与版本切换在原IDB事务里保存一条source=yiyu的布置经历；失败草稿保留且不写经历，重复确认被revision/草稿令牌拒绝。同版本回退无变化不重复记。正文仅有完成的空间名称和简介，无源码/模型/API/设计依据，不将导入的外部作品说成角色原创。仍沿原messages和原提取入口，不新增记忆体系或改核心算法。
 - 清唱声线**唯一来源**为现有`features/songwriting/voiceClone.ts::loadVoiceClone(charId)`，读取原assets键`songwriting:haimian-voice:<charId>`中state=ready的专属音色；不在一隅新增选择/绑定入口或副本。缺失/处理中/失败不使用陌生默认音色，沿原写歌入口处理。当前只明确此规则与管理页说明，真实清唱尚未实现/开放，不能将文字描述当成录音。
+
+## 共享额度后端关口（2026-12-09，独立候选模块）
+
+用户要求将Work优先留给真后台/预约/共享额度、海绵真实接口及记忆/隐私/媒体安全；普通UI、常规CI修复和最终合并/部署可由Chat接手。每个独立模块立即提交代码及日志，整轮未验收不提前发布。
+
+- `features/yiyu/quota.ts`是零浏览器依赖的公共契约/账本。分类activity/llm/voice/singing/paidMedia，按角色IANA时区日历日计数，不相信模型自报上限。语音默认5，清唱和其他付费媒体当前默认0（真实接口尚未开放），正式产品默认值待对应模块验收时统一。
+- `worker/amsg/src/yiyuQuota.ts`提供`POST /yiyu-quota`与内部`yiyuQuotaAuthority`，前台和后台将共用同一user+char的InstantTickDO短锁。DO只负责串行，不存隐藏业务副本；持久数据仍走原SDK加密/ownerGeneration校验的client_state，namespace=`amsg:char:<id>:yiyu`，已补云端管理归属，删一个角色不误认成带后缀的新角色。
+- 仅新增configure/inspect/reserve/settle。配置修改需expectedRevision；默认代次不能盲目覆盖新代次。关闭/重开不清当天计数，换时区需要新空间代次。新请求日期必须等于服务端当日；重放先查原回执，所以跨零点不会再次授权。
+- 一个请求ID=`13位发起毫秒:UUID`，其输入指纹为64位SHA256（不上传正文/API Key）。每天每类别的计数和请求回执放在同一小值里、单次SDK写入；只有首次确认预留返回execute=true，同号重复永远false。失败/取消不退还额度；写入成功却丢响应也不能再次执行。完成回执带reserve返回的day，支持跨零点/换时区后的旧实际调用结算，但不写内容或重新授权。
+- SDK每次写入明确owner=character、原ownerGeneration及kind=yiyu-quota，删除/恢复期间的旧请求在提交边界被原服务端拦住。不能忽略rejected/skipped/未确认写入；损坏账本不当作0。读单一key，不为了预留解密整份角色上下文。请求体按解压后16KiB有界读取，防gzip放大；共享密钥必填，旧部署/缺DO不假装可用。
+- 新能力位`yiyuQuota:1`仅表示这个额度关口可用，不表示后台活动、预约或共享额度端到端已接通。**目前原浏览器活动/创作仍走既有本地额度，尚未自动接管；不能就此开放云端活动，不能声称已经前后台共享。** 下一步要将浏览器的预留、云端工具和预约handler接到同一关口，并在预留失败/重放时严格禁止请求付费服务。
+- 本模块7文件424项测试通过，覆盖15项额度专项、真实SDK加密信封/所有权标记、20请求并发只准3个、跨日/DST、关闭重开、旧代次、丢响应、终态不可覆盖、压缩请求边界及原即时对话/桌宠/预约回归。Worker源码重建通过，同依赖完整类型仍821既有诊断、新增0/移除0，纯quota契约单独strict类型通过。未做任何真实用户云端写入或付费模型/海绵/TTS调用。
+- Worker bundle已按本模块源码重建；目前仍未发布的开发候选，AMSG_BUNDLE_VERSION未作最终发布更新，须在后台模块完整、准备独立Worker发布时统一更新并验证实际部署，不能把本模块构建当在线验收。

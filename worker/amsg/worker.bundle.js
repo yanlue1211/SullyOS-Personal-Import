@@ -2739,9 +2739,9 @@ var init_amsgLimits = __esm({
       }
       return null;
     };
-    sendsOnDay = (record2, day) => record2 && record2.day === day ? record2.sends : 0;
-    bumpDailySends = (record2, day, add) => {
-      const base = record2 && record2.day === day ? record2 : { v: 1, day, sends: 0 };
+    sendsOnDay = (record3, day) => record3 && record3.day === day ? record3.sends : 0;
+    bumpDailySends = (record3, day, add) => {
+      const base = record3 && record3.day === day ? record3 : { v: 1, day, sends: 0 };
       const alreadyCounted = !!add.sentId && (base.counted ?? []).includes(add.sentId);
       const sends = base.sends + (alreadyCounted ? 0 : add.sends ?? 0);
       const llmCalls = add.llmCalls ? (base.llmCalls ?? 0) + add.llmCalls : base.llmCalls;
@@ -7532,8 +7532,8 @@ var MAX_OWNER_LABEL_CHARS = 300;
 function validOwner(owner) {
   return owner && typeof owner.type === "string" && owner.type.trim().length > 0 && owner.type.length <= 100 && typeof owner.id === "string" && owner.id.trim().length > 0 && owner.id.length <= 300 && (owner.label == null || typeof owner.label === "string" && owner.label.length <= MAX_OWNER_LABEL_CHARS);
 }
-function validOwnerGeneration(generation) {
-  return Number.isSafeInteger(generation) && generation >= 0;
+function validOwnerGeneration(generation2) {
+  return Number.isSafeInteger(generation2) && generation2 >= 0;
 }
 function validateGuard(guard) {
   if (!validOwner(guard?.owner))
@@ -12812,10 +12812,10 @@ async function save(db, userId, key, kind, value, options) {
   );
 }
 async function readCloudRecord(db, userId, key, kind, id) {
-  const record2 = await db.getCloudDataRecord(userId, kind, id);
-  if (!record2)
+  const record3 = await db.getCloudDataRecord(userId, kind, id);
+  if (!record3)
     throw cloudError("CLOUD_RECORD_NOT_FOUND", "\u4E91\u7AEF\u7BA1\u7406\u8BB0\u5F55\u4E0D\u5B58\u5728", 404);
-  return JSON.parse(await decryptFromStorage(record2.data, key));
+  return JSON.parse(await decryptFromStorage(record3.data, key));
 }
 function publicOperation(operation) {
   const {
@@ -13204,9 +13204,9 @@ async function repairLegacyWorkIndex(ctx) {
       work = { nextRunAt: null, expiresAt: row.updated_at + 36e5 };
     } else if (row.kind === "operation") {
       try {
-        const record2 = await db.readCloudMaintenanceRecord(row);
+        const record3 = await db.readCloudMaintenanceRecord(row);
         const key = await deriveUserEncryptionKey(row.user_id, ctx.masterKey);
-        work = operationWork(JSON.parse(await decryptFromStorage(record2.data, key)));
+        work = operationWork(JSON.parse(await decryptFromStorage(record3.data, key)));
       } catch {
         console.warn("[amsg] Legacy cleanup operation could not be read; queued for retry");
         work = { nextRunAt: 0, expiresAt: null };
@@ -15051,7 +15051,7 @@ var handleInstantChat = async (args) => {
     "X-Encryption-Version": "1",
     ...clientToken ? { "X-Client-Token": clientToken } : {}
   };
-  const readBody = async (response) => {
+  const readBody2 = async (response) => {
     try {
       return await response.json();
     } catch {
@@ -15075,7 +15075,7 @@ var handleInstantChat = async (args) => {
         }),
         env
       );
-      responseBody = await readBody(response);
+      responseBody = await readBody2(response);
       cause = readUpstreamCause(response.status, responseBody);
       if (response.status < 500) break;
     }
@@ -15141,7 +15141,7 @@ var handleInstantChat = async (args) => {
     }),
     env
   );
-  const taskBody = await readBody(taskResponse);
+  const taskBody = await readBody2(taskResponse);
   if (!taskResponse.ok) {
     const taskCause = readUpstreamCause(taskResponse.status, taskBody);
     return json(taskResponse.status, {
@@ -15236,6 +15236,237 @@ async function handleWishAuthority(request, env, json) {
     return json(200, { success: true, data: reply });
   } catch (e) {
     return json(409, { success: false, error: { message: e instanceof Error ? e.message : "\u661F\u613F\u74F6\u64CD\u4F5C\u672A\u63D0\u4EA4" } });
+  }
+}
+
+// features/yiyu/quota.ts
+var BUDGET_KINDS = ["activity", "llm", "voice", "singing", "paidMedia"];
+var MAXIMUM = { activity: 200, llm: 100, voice: 200, singing: 50, paidMedia: 100 };
+var quotaNamespace = (charId) => `amsg:char:${charId}:yiyu`;
+var QUOTA_CONFIG = "quota-config-v1";
+function record(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function generation(v) {
+  return typeof v === "string" && /^[\w-]{1,100}$/.test(v);
+}
+function quotaDay(at, tzId) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: tzId, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(at));
+  return ["year", "month", "day"].map((key) => parts.find((p) => p.type === key).value).join("-");
+}
+function validateConfig(value) {
+  if (!record(value) || value.version !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 1 || !Number.isSafeInteger(value.ownerGeneration) || value.ownerGeneration < 0 || !generation(value.generation) || typeof value.enabled !== "boolean" || typeof value.tzId !== "string" || value.tzId.length > 100 || !record(value.limits) || BUDGET_KINDS.some((kind) => !Number.isSafeInteger(value.limits[kind]) || value.limits[kind] < 0 || value.limits[kind] > MAXIMUM[kind]))
+    throw Error("\u4E00\u9685\u989D\u5EA6\u914D\u7F6E\u65E0\u6548");
+  try {
+    quotaDay(0, value.tzId);
+  } catch {
+    throw Error("\u4E00\u9685\u989D\u5EA6\u65F6\u533A\u65E0\u6548");
+  }
+}
+function requestTime(id) {
+  if (typeof id !== "string" || !/^\d{13}:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u7F16\u53F7\u65E0\u6548");
+  return Number(id.slice(0, 13));
+}
+function checkUsage(value) {
+  if (value === void 0) return void 0;
+  if (!record(value) || Object.keys(value).some((k) => !["prompt", "completion", "cacheRead", "cacheWrite"].includes(k)) || Object.values(value).some((n) => !Number.isSafeInteger(n) || n < 0)) throw Error("\u4E00\u9685\u7528\u91CF\u683C\u5F0F\u65E0\u6548");
+  return Object.fromEntries(["prompt", "completion", "cacheRead", "cacheWrite"].filter((key) => value[key] !== void 0).map((key) => [key, value[key]]));
+}
+function bucketKey(kind, day) {
+  return `quota:${kind}:${day}`;
+}
+function readBucket(value, kind, day) {
+  if (value === void 0 || value === null) return { version: 1, kind, day, used: 0, reservations: {} };
+  if (!record(value) || value.version !== 1 || value.kind !== kind || value.day !== day || !record(value.reservations) || !Number.isSafeInteger(value.used) || value.used < 0 || value.used !== Object.keys(value.reservations).length || value.used > MAXIMUM[kind])
+    throw Error("\u4E00\u9685\u989D\u5EA6\u8D26\u672C\u5F02\u5E38\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+  for (const [id, receipt] of Object.entries(value.reservations)) {
+    requestTime(id);
+    if (!record(receipt) || receipt.id !== id || typeof receipt.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(receipt.fingerprint) || !generation(receipt.generation) || !["reserved", "success", "failed", "cancelled"].includes(receipt.status) || !Number.isFinite(receipt.at))
+      throw Error("\u4E00\u9685\u989D\u5EA6\u56DE\u6267\u5F02\u5E38\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+  }
+  return structuredClone(value);
+}
+async function applyQuota(port, ownerGeneration, command, now) {
+  if (!Number.isSafeInteger(ownerGeneration) || ownerGeneration < 0 || !Number.isFinite(now) || !record(command)) throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
+  const previous = await port.get(QUOTA_CONFIG);
+  if (previous !== void 0 && previous !== null) validateConfig(previous);
+  const config = previous;
+  if (command.operation === "configure") {
+    if (!Number.isSafeInteger(command.expectedRevision) || command.expectedRevision !== (config?.revision ?? 0)) throw Error("\u4E91\u7AEF\u989D\u5EA6\u914D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
+    const input = command.config;
+    if (!record(input) || !record(input.limits)) throw Error("\u4E00\u9685\u989D\u5EA6\u914D\u7F6E\u65E0\u6548");
+    const next = {
+      version: 1,
+      revision: (config?.revision ?? 0) + 1,
+      ownerGeneration,
+      generation: input.generation,
+      enabled: input.enabled,
+      tzId: input.tzId,
+      limits: Object.fromEntries(BUDGET_KINDS.map((kind) => [kind, input.limits[kind]]))
+    };
+    validateConfig(next);
+    if (config && config.ownerGeneration !== ownerGeneration) throw Error("\u4E91\u7AEF\u89D2\u8272\u4EE3\u6B21\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u63A5\u5165");
+    if (config && next.tzId !== config.tzId && next.generation === config.generation) throw Error("\u66F4\u6539\u989D\u5EA6\u65F6\u533A\u9700\u8981\u66F4\u6362\u7A7A\u95F4\u4EE3\u6B21\uFF0C\u65E7\u8BF7\u6C42\u4E0D\u80FD\u83B7\u5F97\u65B0\u6388\u6743");
+    await port.put(QUOTA_CONFIG, next);
+    return { config: next };
+  }
+  if (!config || config.ownerGeneration !== ownerGeneration) throw Error("\u4E91\u7AEF\u4E00\u9685\u5C1A\u672A\u63A5\u5165\u6216\u89D2\u8272\u4EE3\u6B21\u5DF2\u53D8\u5316");
+  if (command.operation === "inspect") {
+    const day2 = quotaDay(now, config.tzId), used = {};
+    for (const kind of BUDGET_KINDS) used[kind] = readBucket(await port.get(bucketKey(kind, day2)), kind, day2).used;
+    return { config, day: day2, used, remaining: Object.fromEntries(BUDGET_KINDS.map((kind) => [kind, Math.max(0, config.limits[kind] - used[kind])])) };
+  }
+  if (!["reserve", "settle"].includes(command.operation) || !BUDGET_KINDS.includes(command.kind) || !generation(command.generation) || typeof command.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(command.fingerprint)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u65E0\u6548");
+  const issuedAt = requestTime(command.id);
+  const day = command.operation === "settle" ? command.day : quotaDay(issuedAt, config.tzId);
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw Error("\u4E00\u9685\u989D\u5EA6\u65E5\u671F\u65E0\u6548");
+  const key = bucketKey(command.kind, day);
+  if (issuedAt > now + 6e4) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u65F6\u95F4\u5C1A\u672A\u5230\u8FBE");
+  if (command.operation === "reserve" && (!config.enabled || command.generation !== config.generation)) throw Error("\u4E00\u9685\u6D3B\u52A8\u6388\u6743\u5DF2\u8FC7\u671F\u6216\u63A5\u5165\u5DF2\u5173\u95ED");
+  const bucket = readBucket(await port.get(key), command.kind, day), old = bucket.reservations[command.id];
+  if (old && (old.fingerprint !== command.fingerprint || old.generation !== command.generation)) throw Error("\u540C\u4E00\u989D\u5EA6\u8BF7\u6C42\u4E0D\u80FD\u4FEE\u6539\u5185\u5BB9\u6216\u4EE3\u6B21");
+  if (command.operation === "reserve") {
+    if (old) return { execute: false, day, receipt: old, used: bucket.used, remaining: Math.max(0, config.limits[command.kind] - bucket.used) };
+    if (day !== quotaDay(now, config.tzId)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8DE8\u65E5\uFF0C\u8BF7\u91CD\u65B0\u63D0\u4EA4\u5C1A\u672A\u6267\u884C\u7684\u8BF7\u6C42");
+    if (now - issuedAt > 15 * 6e4) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8FC7\u671F\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+    if (bucket.used >= config.limits[command.kind]) throw Error("\u4ECA\u65E5\u4E00\u9685\u5BF9\u5E94\u989D\u5EA6\u5DF2\u7528\u5B8C");
+    const receipt2 = { id: command.id, fingerprint: command.fingerprint, generation: command.generation, status: "reserved", at: now };
+    bucket.reservations[command.id] = receipt2;
+    bucket.used++;
+    await port.put(key, bucket);
+    return { execute: true, day, receipt: receipt2, used: bucket.used, remaining: config.limits[command.kind] - bucket.used };
+  }
+  if (!old) throw Error("\u989D\u5EA6\u9884\u7559\u4E0D\u5B58\u5728\uFF0C\u4E0D\u80FD\u8865\u9020\u5DF2\u6267\u884C\u8BB0\u5F55");
+  if (!["success", "failed", "cancelled"].includes(command.status)) throw Error("\u4E00\u9685\u5B8C\u6210\u72B6\u6001\u65E0\u6548");
+  const usage = checkUsage(command.usage);
+  if (old.status !== "reserved") {
+    if (old.status !== command.status || JSON.stringify(old.usage) !== JSON.stringify(usage)) throw Error("\u989D\u5EA6\u7ED3\u679C\u5DF2\u786E\u8BA4\uFF0C\u4E0D\u80FD\u8986\u76D6\u65E7\u56DE\u6267");
+    return { execute: false, day, receipt: old };
+  }
+  const receipt = { ...old, status: command.status, finishedAt: now, ...usage ? { usage } : {} };
+  bucket.reservations[command.id] = receipt;
+  await port.put(key, bucket);
+  return { execute: false, day, receipt };
+}
+
+// worker/amsg/src/yiyuQuota.ts
+var validUser = (value) => typeof value === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
+var validChar = (value) => typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\x00-\x1f]/.test(value);
+async function quotaPort(args, env, upstream2) {
+  const key = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
+  const namespace = quotaNamespace(args.charId);
+  const call = async (path, method, body) => {
+    const response = await upstream2.fetch(new Request("https://internal/" + path, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "X-User-Id": args.userId,
+        "X-Payload-Encrypted": "true",
+        "X-Encryption-Version": "1",
+        ...env.AMSG_SERVER_TOKEN ? { "X-Client-Token": env.AMSG_SERVER_TOKEN } : {}
+      },
+      ...body === void 0 ? {} : { body: JSON.stringify(await encryptPayload(body, key)) }
+    }), env);
+    const result = await response.json();
+    if (!response.ok || result.success !== true || result.data?.rejected?.length || result.data?.unknown)
+      throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BFB\u5199\u672A\u786E\u8BA4\uFF0C\u89D2\u8272\u53EF\u80FD\u5DF2\u505C\u7528\u6216\u4EE3\u6B21\u5DF2\u53D8\u5316\uFF1B\u672C\u6B21\u4E0D\u5F97\u6267\u884C\u4ED8\u8D39\u8BF7\u6C42");
+    return result.encrypted ? decryptPayload(result.data, key) : result.data;
+  };
+  return {
+    async get(name) {
+      const data = await call("client-state?namespace=" + encodeURIComponent(namespace) + "&key=" + encodeURIComponent(name), "GET");
+      if (!Array.isArray(data?.entries)) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      const rows = data.entries.filter((r) => r.key === name);
+      if (rows.length > 1) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BB0\u5F55\u51B2\u7A81");
+      if (!rows.length) return void 0;
+      try {
+        return JSON.parse(rows[0].value);
+      } catch {
+        throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BB0\u5F55\u635F\u574F\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      }
+    },
+    async put(name, value) {
+      const text3 = JSON.stringify(value);
+      if (new TextEncoder().encode(text3).length > 128e3) throw Error("\u989D\u5EA6\u8D26\u672C\u8D85\u8FC7\u5355\u6B21\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      const data = await call("client-state", "PUT", { entries: [{
+        namespace,
+        key: name,
+        value: text3,
+        owner: { type: "character", id: args.charId },
+        kind: "yiyu-quota",
+        ownerGeneration: args.ownerGeneration
+      }] });
+      if (data?.upserted !== 1 || data?.skipped || data?.deleted || data?.rejected?.length || data?.unknown) throw Error("\u989D\u5EA6\u9884\u7559\u672A\u786E\u8BA4\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+    }
+  };
+}
+async function withYiyuQuota(ctx, env, upstream2, args, now = Date.now()) {
+  if (!validUser(args.userId) || !validChar(args.charId) || !Number.isSafeInteger(args.ownerGeneration) || args.ownerGeneration < 0)
+    throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
+  const outcome = await ctx.blockConcurrencyWhile(async () => {
+    try {
+      return { data: await applyQuota(await quotaPort(args, env, upstream2), args.ownerGeneration, args.command, now) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "\u4E00\u9685\u989D\u5EA6\u64CD\u4F5C\u672A\u786E\u8BA4" };
+    }
+  });
+  if ("error" in outcome) throw Error(outcome.error);
+  return outcome.data;
+}
+function yiyuQuotaAuthority(env, userId, charId, ownerGeneration) {
+  if (!env.INSTANT_TICK || !validUser(userId) || !validChar(charId)) throw Error("\u4E00\u9685\u540E\u53F0\u989D\u5EA6\u901A\u9053\u5C1A\u672A\u5C31\u7EEA");
+  const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName("yiyu-quota:" + JSON.stringify([userId, charId])));
+  return (command) => stub.yiyuQuota({ userId, charId, ownerGeneration, command });
+}
+async function readBody(request) {
+  let stream = request.body;
+  if (!stream) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u4E3A\u7A7A");
+  const encoding = request.headers.get("content-encoding");
+  if (encoding && encoding !== "gzip") throw Error("\u989D\u5EA6\u8BF7\u6C42\u7F16\u7801\u4E0D\u652F\u6301");
+  if (encoding === "gzip") stream = stream.pipeThrough(new DecompressionStream("gzip"));
+  const reader = stream.getReader(), chunks = [];
+  let size = 0;
+  try {
+    for (; ; ) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 16384) {
+        await reader.cancel();
+        throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u8FC7\u5927");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u4E0D\u662F\u6709\u6548JSON");
+  }
+}
+async function handleYiyuQuota(request, env, json) {
+  if (request.method !== "POST") return json(405, { success: false, error: { message: "POST required" } });
+  const token = env.AMSG_SERVER_TOKEN?.trim();
+  if (!token || !await constantTimeEqual2(request.headers.get("X-Client-Token") || "", token))
+    return json(401, { success: false, error: { message: "\u4E00\u9685\u4E91\u7AEF\u989D\u5EA6\u9700\u8981\u6709\u6548\u5171\u4EAB\u5BC6\u94A5" } });
+  const userId = request.headers.get("X-User-Id") || "";
+  if (!validUser(userId)) return json(400, { success: false, error: { message: "\u7528\u6237\u7F16\u53F7\u65E0\u6548" } });
+  if (!env.INSTANT_TICK) return json(503, { success: false, error: { message: "\u8BF7\u5148\u66F4\u65B0Worker\u5E76\u63A5\u597DDurable Object\u7ED1\u5B9A" } });
+  try {
+    const body = await readBody(request);
+    if (!validChar(body?.charId) || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
+    const data = await yiyuQuotaAuthority(env, userId, body.charId, body.ownerGeneration)(body.command);
+    return json(200, { success: true, data });
+  } catch (error) {
+    return json(409, { success: false, error: { message: error instanceof Error ? error.message : "\u4E00\u9685\u989D\u5EA6\u64CD\u4F5C\u672A\u786E\u8BA4" } });
   }
 }
 
@@ -16246,13 +16477,13 @@ var recordTickOutcome = async (db, outcome, nowMs = Date.now()) => {
     const previous = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
     const sameSeries = previous && previous.stage === failure2.stage && previous.name === failure2.name && nowMs - Date.parse(previous.lastAt) <= TICK_FAILURE_SERIES_GAP_MS;
     const nowIso = new Date(nowMs).toISOString();
-    const record2 = {
+    const record3 = {
       ...failure2,
       firstAt: sameSeries ? previous.firstAt : nowIso,
       lastAt: nowIso,
       count: sameSeries ? previous.count + 1 : 1
     };
-    await writeDiagnosticValue(db, TICK_FAILURE_KEY, JSON.stringify(record2), nowMs);
+    await writeDiagnosticValue(db, TICK_FAILURE_KEY, JSON.stringify(record3), nowMs);
   } catch (error) {
     console.warn("[amsg:tick-report] \u8FD9\u4E00\u8DF3\u7684\u62A5\u9519\u6CA1\u8BB0\u8FDB\u5E93", error);
   }
@@ -16278,9 +16509,9 @@ var parseStoredTickFailure = (raw) => {
   }
 };
 var readTickFailure = async (db, nowMs = Date.now()) => {
-  const record2 = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
-  if (!record2) return null;
-  return { ...record2, ongoing: nowMs - Date.parse(record2.lastAt) <= TICK_FAILURE_SERIES_GAP_MS };
+  const record3 = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
+  if (!record3) return null;
+  return { ...record3, ongoing: nowMs - Date.parse(record3.lastAt) <= TICK_FAILURE_SERIES_GAP_MS };
 };
 var buildTickReport = async (db, options) => {
   const nowMs = options.nowMs ?? Date.now();
@@ -16316,8 +16547,8 @@ var EXPORT_TABLES = {
 var exportableState = (namespace, key) => namespace.startsWith("amsg:char:") && (key === "fire_pack" || key === "tool_pack") || namespace === "amsg:instant-input";
 function selectRecord(value, keys) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const record2 = value;
-  return Object.fromEntries(keys.filter((key) => Object.prototype.hasOwnProperty.call(record2, key)).map((key) => [key, record2[key]]));
+  const record3 = value;
+  return Object.fromEntries(keys.filter((key) => Object.prototype.hasOwnProperty.call(record3, key)).map((key) => [key, record3[key]]));
 }
 function rescuePack(value) {
   const pack = selectRecord(value, ["template", "builtAt", "tzId", "userTzId", "targetName", "chat"]);
@@ -16593,10 +16824,10 @@ var unpackNestedFirePacks = async (value) => {
   const holders = [value, value?.taskInput];
   for (const holder of holders) {
     if (!holder || typeof holder !== "object") continue;
-    const record2 = holder;
-    if (typeof record2.packedFirePack !== "string") continue;
+    const record3 = holder;
+    if (typeof record3.packedFirePack !== "string") continue;
     try {
-      record2.packedFirePack = JSON.parse(await unpackStateValue(record2.packedFirePack));
+      record3.packedFirePack = JSON.parse(await unpackStateValue(record3.packedFirePack));
     } catch {
     }
   }
@@ -18040,16 +18271,17 @@ function buildPlateConsolidateResult(args) {
 }
 
 // worker/amsg/src/cloudDataOwnership.ts
-var record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+var record2 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 var text2 = (value) => typeof value === "string" && value.trim() ? value : void 0;
 var character = (id, kind, label) => ({
   owner: { type: "character", id, ...label ? { label } : {} },
   kind
 });
 async function resolveSullyCloudOwnership(input) {
-  const diagnosticId = input.type === "state" && input.namespace === DIAGNOSTIC_NAMESPACE ? diagnosticRunId({ amsgDiagnosticRunId: input.key?.split(":")[0] }) : diagnosticRunId(record(record(input.payload).metadata)) ?? diagnosticRunId(record(record(input.task).metadata));
+  const diagnosticId = input.type === "state" && input.namespace === DIAGNOSTIC_NAMESPACE ? diagnosticRunId({ amsgDiagnosticRunId: input.key?.split(":")[0] }) : diagnosticRunId(record2(record2(input.payload).metadata)) ?? diagnosticRunId(record2(record2(input.task).metadata));
   if (diagnosticId) return { owner: { type: "diagnostic", id: diagnosticId, label: "\u4E3B\u52A8\u6D88\u606F\u590D\u73B0" }, kind: "diagnostic" };
   if (input.type === "state") {
+    if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":yiyu")) return character(input.namespace.slice("amsg:char:".length, -":yiyu".length), "yiyu-quota");
     if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":pet")) return character(input.namespace.slice("amsg:char:".length, -4), "desktop-channel");
     if (input.namespace === INSTANT_INPUT_NAMESPACE && typeof input.value === "string") {
       const envelope = parseInstantInputEnvelope(input.value);
@@ -18057,8 +18289,8 @@ async function resolveSullyCloudOwnership(input) {
     }
     if (input.namespace === "amsg:attachments" && typeof input.value === "string") {
       try {
-        const envelope = record(JSON.parse(input.value));
-        const owner = record(envelope.owner);
+        const envelope = record2(JSON.parse(input.value));
+        const owner = record2(envelope.owner);
         const id = text2(owner.id);
         if (envelope.version === 1 && owner.type === "character" && id) return character(id, "sidechannel");
       } catch {
@@ -18096,9 +18328,9 @@ async function resolveSullyCloudOwnership(input) {
     return parsed ? character(parsed.charId, `credential-${parsed.purpose}`) : null;
   }
   if (input.type === "task" || input.type === "outbox") {
-    const rawPayload = record(input.payload);
-    const payload = text2(record(rawPayload.metadata).charId) || text2(rawPayload.charId) ? rawPayload : record(input.task);
-    const metadata = record(payload.metadata);
+    const rawPayload = record2(input.payload);
+    const payload = text2(record2(rawPayload.metadata).charId) || text2(rawPayload.charId) ? rawPayload : record2(input.task);
+    const metadata = record2(payload.metadata);
     const id = text2(metadata.charId) ?? text2(payload.charId);
     if (!id) return null;
     const kind = input.type === "outbox" ? text2(payload.resultKind) || text2(metadata.resultKind) ? "job-result" : "message-result" : text2(metadata.amsgKind) ? "background-job" : text2(payload.messageSubtype) ?? "scheduled-message";
@@ -19749,7 +19981,7 @@ async function settleReproduction(info) {
   return true;
 }
 function traceDiagnosticTransport(transport, env) {
-  const record2 = async (payload, event, fields) => {
+  const record3 = async (payload, event, fields) => {
     const runId = diagnosticRunId(payload?.metadata);
     if (!runId || !env.DB || !env.AMSG_MASTER_KEY || typeof payload.taskUuid !== "string") return;
     try {
@@ -19774,13 +20006,13 @@ function traceDiagnosticTransport(transport, env) {
     try {
       const result = await transport.sendNotification(subscription, raw);
       const durationMs = Date.now() - startedAt;
-      await record2(payload, "push-attempt", attempt);
-      await record2(payload, "push-accepted", { durationMs, httpStatus: result?.statusCode ?? result?.status ?? null });
+      await record3(payload, "push-attempt", attempt);
+      await record3(payload, "push-accepted", { durationMs, httpStatus: result?.statusCode ?? result?.status ?? null });
       return result;
     } catch (error) {
       const durationMs = Date.now() - startedAt;
-      await record2(payload, "push-attempt", attempt);
-      await record2(payload, "push-rejected", { durationMs, ...safeDiagnosticError(error) });
+      await record3(payload, "push-attempt", attempt);
+      await record3(payload, "push-rejected", { durationMs, ...safeDiagnosticError(error) });
       throw error;
     }
   } };
@@ -19937,11 +20169,11 @@ var readBodyError = (body, hasChoices) => {
   if (typeof error === "string") {
     text3 = error;
   } else {
-    const record2 = asRecord(error);
-    if (record2) {
-      const code = typeof record2.code === "string" || typeof record2.code === "number" ? String(record2.code) : typeof record2.type === "string" ? record2.type : "";
-      const message = typeof record2.message === "string" ? record2.message : "";
-      text3 = [code && `[${code}]`, message].filter(Boolean).join(" ") || safeStringify(record2);
+    const record3 = asRecord(error);
+    if (record3) {
+      const code = typeof record3.code === "string" || typeof record3.code === "number" ? String(record3.code) : typeof record3.type === "string" ? record3.type : "";
+      const message = typeof record3.message === "string" ? record3.message : "";
+      text3 = [code && `[${code}]`, message].filter(Boolean).join(" ") || safeStringify(record3);
     }
   }
   if (!text3 && !hasChoices) {
@@ -20175,8 +20407,8 @@ var tapnestHandler = {
     if (ctx.llmResponse?.choices?.[0]?.finish_reason === "length") throw Error("\u684C\u5BA0\u6A21\u578B\u56DE\u590D\u88AB\u622A\u65AD");
     const text3 = sanitizeForNotification(ctx.llmOutputText || "").trim();
     if (!text3) throw Error("\u684C\u5BA0\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u6B63\u6587");
-    const record2 = { id: s.eventId + ":out", eventId: s.eventId, at: Date.now(), role: "assistant", content: text3, formId: s.formId, source: "pet" };
-    await ctx.writeState(petCloudNamespace(s.charId), [{ key: "record:" + record2.id, value: JSON.stringify(record2) }, { key: "result:" + s.eventId, value: JSON.stringify({ status: "done", text: text3 }) }]);
+    const record3 = { id: s.eventId + ":out", eventId: s.eventId, at: Date.now(), role: "assistant", content: text3, formId: s.formId, source: "pet" };
+    await ctx.writeState(petCloudNamespace(s.charId), [{ key: "record:" + record3.id, value: JSON.stringify(record3) }, { key: "result:" + s.eventId, value: JSON.stringify({ status: "done", text: text3 }) }]);
     s.committed = true;
     return { decision: "skip-push", reason: "pet-result-stored" };
   }
@@ -24677,14 +24909,14 @@ var readErrorCode = (error) => {
   const code = error?.code;
   return typeof code === "string" && code ? code : null;
 };
-var writeChatFail = async (writeState, charId, record2) => {
+var writeChatFail = async (writeState, charId, record3) => {
   const full = {
     v: 1,
-    uuid: record2.uuid,
-    reason: record2.reason.slice(0, 500),
-    retryCount: record2.retryCount,
+    uuid: record3.uuid,
+    reason: record3.reason.slice(0, 500),
+    retryCount: record3.retryCount,
     at: Date.now(),
-    ...record2.errorCode ? { errorCode: record2.errorCode } : {}
+    ...record3.errorCode ? { errorCode: record3.errorCode } : {}
   };
   try {
     await writeState(amsgStateNamespace(charId), [
@@ -25157,7 +25389,7 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
   stash.selfScheduleSeq += 1;
   const remote = result.created ? null : result.task;
   const sendAt = remote?.nextSendAt || parsed.sendAt;
-  const record2 = {
+  const record3 = {
     taskUuid: result.uuid,
     clientTaskId: remote?.clientTaskId || clientTaskId,
     mode: remote?.messageType || parsed.mode,
@@ -25169,15 +25401,15 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
     status: "scheduled",
     createdAt: nowMs
   };
-  if (!stash.scheduledTasks.some((t) => t.taskUuid === record2.taskUuid)) {
-    stash.scheduledTasks.push(record2);
-    stash.selfLog = appendSelfLogTask(stash.selfLog, record2);
+  if (!stash.scheduledTasks.some((t) => t.taskUuid === record3.taskUuid)) {
+    stash.scheduledTasks.push(record3);
+    stash.selfLog = appendSelfLogTask(stash.selfLog, record3);
     stash.selfLogDirty = true;
   }
   console.log("[amsg:self-schedule]", {
     uuid: result.uuid,
     sendAt,
-    mode: record2.mode,
+    mode: record3.mode,
     duplicate: !result.created
   });
   if (!result.created) {
@@ -26631,16 +26863,16 @@ var inspectPushDelivery = async (db, registeredAtMs) => {
     ).all();
     let gone = null;
     for (const row of rows.results || []) {
-      let record2 = null;
+      let record3 = null;
       try {
         const parsed = JSON.parse(row.last_error || "null");
-        record2 = parsed && typeof parsed === "object" ? parsed : null;
+        record3 = parsed && typeof parsed === "object" ? parsed : null;
       } catch {
         continue;
       }
-      const status2 = Number(record2?.pushStatus);
+      const status2 = Number(record3?.pushStatus);
       if (!PUSH_GONE_STATUSES.includes(status2)) continue;
-      const atMs = Date.parse(String(record2?.at ?? ""));
+      const atMs = Date.parse(String(record3?.at ?? ""));
       if (!Number.isFinite(atMs)) continue;
       if (!gone || atMs > gone.atMs) gone = { status: status2, atMs };
     }
@@ -26732,6 +26964,9 @@ var inspectSchema = async (env) => {
   }
 };
 var InstantTickDO = class extends DurableObject {
+  async yiyuQuota(args) {
+    return withYiyuQuota(this.ctx, this.env, upstream, args);
+  }
   async wish(args) {
     return withWishStorage(this.ctx, this.env, args);
   }
@@ -26804,6 +27039,10 @@ var src_default = {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
     const method = request.method.toUpperCase();
+    if (pathname.endsWith("/yiyu-quota")) {
+      if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return handleYiyuQuota(request, env, jsonWithCors);
+    }
     if (pathname.endsWith("/starwish-authority")) {
       if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
       return handleWishAuthority(request, env, jsonWithCors);
@@ -26823,6 +27062,7 @@ var src_default = {
           ...inspectWorkerEnv(env),
           instantChat: true,
           tapnestCloud: !!env.INSTANT_TICK ? 1 : 0,
+          yiyuQuota: !!env.INSTANT_TICK && !!env.AMSG_SERVER_TOKEN?.trim() ? 1 : 0,
           anthropicMessages: true,
           geminiNative: true,
           instantTick: !!env.INSTANT_TICK,
