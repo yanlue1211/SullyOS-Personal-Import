@@ -478,6 +478,7 @@ describe('剧情沙盒辅助逻辑', () => {
         const userMessage = { id: 1, charId: 'story', role: 'user', type: 'text', content: '推开那扇门', timestamp: 1, metadata: { source: 'story_theater' } } as any;
         const assistantMessage = { ...userMessage, id: 2, role: 'assistant', content: '门后亮起灯。' } as any;
         expect(getPendingStoryRetryInput([userMessage])).toBe('推开那扇门');
+        expect(getPendingStoryRetryInput([{ ...userMessage, metadata: { ...userMessage.metadata, yiyuTurnHandled: true } }])).toBe('');
         expect(getPendingStoryRetryInput([userMessage, assistantMessage])).toBe('');
         expect(getPendingStoryRetryInput([{ ...userMessage, metadata: { ...userMessage.metadata, theaterArchived: true } }])).toBe('');
     });

@@ -1,0 +1,883 @@
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  DotsThree,
+  CalendarBlank,
+  Star,
+  Feather,
+  ChatText,
+  MagnifyingGlass,
+} from "@phosphor-icons/react";
+import { useOS } from "../context/OSContext";
+import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
+import TokenImg from "../components/os/TokenImg";
+import YiyuRunner from "../components/YiyuRunner";
+import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
+import { resolveDialogueApi } from "../utils/characterApi";
+import {
+  YIYU_CHANGED,
+  defaultDesign,
+  importDesign,
+  portableDesign,
+  type ContentType,
+  type Design,
+  type Item,
+} from "../features/yiyu/schema";
+import * as S from "../features/yiyu/storage";
+import { generateDesign } from "../features/yiyu/creation";
+import "./YiyuApp.css";
+const labels: Record<ContentType, string> = {
+  text: "文字",
+  photo: "虚拟照片",
+  video: "虚拟视频",
+  music: "音乐描述",
+  lyrics: "歌词",
+  voice: "语音描述",
+  singing: "清唱描述",
+  doodle: "涂鸦描述",
+  object: "小物件",
+};
+type Panel =
+  | "space"
+  | "manage"
+  | "design"
+  | "preview"
+  | "leave"
+  | "search"
+  | "detail"
+  | S.View;
+export default function YiyuApp() {
+  const os = useOS(),
+    [charId, setCharId] = useState(""),
+    [panel, setPanel] = useState<Panel>("space"),
+    [snapshot, setSnapshot] =
+      useState<Awaited<ReturnType<typeof S.getSpace>>>(),
+    [items, setItems] = useState<Item[]>([]),
+    [cursor, setCursor] = useState<[number, string]>(),
+    [query, setQuery] = useState(""),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false),
+    [immersive, setImmersive] = useState(false),
+    [design, setDesign] = useState<Design>(defaultDesign),
+    [instructions, setInstructions] = useState(""),
+    [text, setText] = useState(""),
+    [title, setTitle] = useState(""),
+    [type, setType] = useState<ContentType>("text"),
+    [selected, setSelected] = useState<Item>(),
+    [collected, setCollected] = useState(false),
+    [versions, setVersions] = useState<
+      Awaited<ReturnType<typeof S.versionPage>>["versions"]
+    >([]),
+    [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
+  const [versionCursor, setVersionCursor] = useState<[number, string]>();
+  const [usage, setUsage] =
+    useState<Awaited<ReturnType<typeof S.storageUsage>>>();
+  const [activities, setActivities] = useState<
+    Awaited<ReturnType<typeof S.recentActivities>>
+  >([]);
+  const previewGuard = useRef({ at: 0, revision: 0 });
+  useEffect(() => {
+    if (panel === "preview")
+      previewGuard.current = {
+        at: snapshot?.draft?.at || 0,
+        revision: snapshot?.space?.revision || 0,
+      };
+  }, [panel]);
+  const alive = useRef(true),
+    scope = useRef(charId),
+    epoch = useRef(0),
+    controller = useRef<AbortController>(),
+    running = useRef(false),
+    requestId = useRef(crypto.randomUUID()),
+    file = useRef<HTMLInputElement>(null);
+  scope.current = charId;
+  const char = os.characters.find((c) => c.id === charId),
+    current = snapshot?.version?.design;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      controller.current?.abort();
+    };
+  }, []);
+  useEffect(() => {
+    if (charId && !char) {
+      controller.current?.abort();
+      setCharId("");
+      setSnapshot(undefined);
+      setItems([]);
+    }
+  }, [charId, char]);
+  const refresh = async (id: string) => {
+    const next = await S.getSpace(id);
+    if (alive.current && scope.current === id) setSnapshot(next);
+    return next;
+  };
+  useEffect(() => {
+    if (!charId) return;
+    let active = true;
+    const run = () => {
+      void S.getSpace(charId)
+        .then((v) => {
+          if (active) setSnapshot(v);
+        })
+        .catch((e) => {
+          if (active) setError(e.message);
+        });
+    };
+    run();
+    window.addEventListener(YIYU_CHANGED, run);
+    const channel =
+      typeof BroadcastChannel !== "undefined"
+        ? new BroadcastChannel(YIYU_CHANGED)
+        : undefined;
+    if (channel) channel.onmessage = run;
+    return () => {
+      active = false;
+      window.removeEventListener(YIYU_CHANGED, run);
+      channel?.close();
+    };
+  }, [charId]);
+  const operate = async (fn: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+    } catch (e) {
+      if (alive.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      running.current = false;
+      if (alive.current) setBusy(false);
+    }
+  };
+  const back = () => {
+    if (immersive) {
+      setImmersive(false);
+      return;
+    }
+    if (panel !== "space") {
+      setPanel("space");
+      return;
+    }
+    os.closeApp();
+  };
+  useLocalBackHandler(() => {
+    if (immersive || panel !== "space") {
+      back();
+      return true;
+    }
+    return false;
+  }, 60);
+  const openView = (view: S.View | "search") => {
+    setPanel(view);
+    setQuery("");
+    setItems([]);
+    setCursor(undefined);
+  };
+  useEffect(() => {
+    if (
+      !charId ||
+      !snapshot?.space ||
+      !["current", "history", "favorites", "mine", "search"].includes(panel)
+    )
+      return;
+    const token = ++epoch.current;
+    setItems([]);
+    setCursor(undefined);
+    void S.list(charId, {
+      view: panel === "search" ? "all" : (panel as S.View),
+      query: panel === "search" ? query : undefined,
+    })
+      .then((v) => {
+        if (alive.current && token === epoch.current) {
+          setItems(v.items);
+          setCursor(v.cursor);
+        }
+      })
+      .catch((e) => {
+        if (token === epoch.current) setError(e.message);
+      });
+    return () => {
+      epoch.current++;
+    };
+  }, [charId, panel, query, snapshot?.space?.revision]);
+  const openItem = (id: string) => {
+    void operate(async () => {
+      const owner = charId,
+        i = await S.getItem(owner, id),
+        f = await S.isFavorite(owner, id);
+      if (scope.current !== owner) return;
+      setSelected(i);
+      setCollected(f);
+      setPanel("detail");
+    });
+  };
+  const manage = () => {
+    setPanel("manage");
+    void operate(async () => {
+      if (!charId || !snapshot?.space) return;
+      const owner = charId,
+        [v, c, a] = await Promise.all([
+          S.versionPage(owner),
+          S.recentCalls(owner),
+          S.recentActivities(owner),
+        ]);
+      if (scope.current === owner) {
+        setVersions(v.versions);
+        setVersionCursor(v.cursor);
+        setActivities(a);
+        setCalls(c);
+      }
+    });
+  };
+  const saveFile = () => {
+    if (!current) return;
+    const b = new Blob([JSON.stringify(portableDesign(current), null, 2)], {
+        type: "application/json",
+      }),
+      url = URL.createObjectURL(b),
+      a = document.createElement("a");
+    a.href = url;
+    a.download = "一隅美化.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const choose = (id: string) => {
+    controller.current?.abort();
+    epoch.current++;
+    setCharId(id);
+    setSnapshot(undefined);
+    setPanel("space");
+    setItems([]);
+    setSelected(undefined);
+    setError("");
+    setImmersive(false);
+    requestId.current = crypto.randomUUID();
+  };
+  const previewDraft = () => {
+    if (snapshot?.draft) {
+      setDesign(snapshot.draft.design);
+      setPanel("preview");
+    }
+  };
+  const btn = (label: string, fn: () => void, disabled = false) => (
+    <button className="yy-button" disabled={disabled || busy} onClick={fn}>
+      {label}
+    </button>
+  );
+  return (
+    <div className={"yy-app" + (immersive ? " yy-immersive" : "")}>
+      <header className="yy-header">
+        <button aria-label="返回" onClick={back}>
+          <ArrowLeft size={23} />
+        </button>
+        <div>
+          <h1>一隅</h1>
+          <p>把零碎的小生活，慢慢留在这里</p>
+        </div>
+        <button aria-label="系统管理" onClick={manage}>
+          <DotsThree size={27} />
+        </button>
+      </header>
+      <section className="yy-person">
+        {char?.avatar ? (
+          <TokenImg className="yy-avatar" src={char.avatar} alt={char.name} />
+        ) : (
+          <span className="yy-avatar">{char?.name.slice(0, 1) || "隅"}</span>
+        )}
+        <select
+          aria-label="当前角色"
+          value={charId}
+          disabled={busy}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">选择角色</option>
+          {os.characters.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+        <div className="yy-description">
+          <h2>{current?.name || "等待命名的空间"}</h2>
+          <p>{current?.description || "让TA把喜欢的日常，留在自己的角落。"}</p>
+        </div>
+      </section>
+      {error && (
+        <div className="yy-error" role="alert">
+          {error}
+          <button onClick={() => setError("")} aria-label="关闭提示">
+            {" "}
+            ×{" "}
+          </button>
+        </div>
+      )}
+      {panel === "space" ? (
+        <main className="yy-stage">
+          {current && charId ? (
+            <>
+              <YiyuRunner
+                key={charId + snapshot?.version?.id}
+                charId={charId}
+                design={current}
+                onItem={openItem}
+                onView={openView}
+                onError={setError}
+              />
+              {immersive && (
+                <button
+                  className="yy-button yy-close"
+                  onClick={() => setImmersive(false)}
+                >
+                  退出沉浸
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="yy-empty">
+              <p>
+                {char
+                  ? "这里还没有正式美化。先接入，再让TA设计自己的空间。"
+                  : "选一位Char，进入TA的一隅。"}
+              </p>
+              {char &&
+                btn("接入与美化", () => {
+                  void operate(async () => {
+                    await S.connect(charId);
+                    await refresh(charId);
+                    setPanel("design");
+                  });
+                })}
+            </div>
+          )}
+        </main>
+      ) : (
+        <main className="yy-panel">
+          {panel === "manage" && (
+            <>
+              <h2>空间管理</h2>
+              {!char ? (
+                <p>请先选择角色。</p>
+              ) : (
+                <>
+                  <div className="yy-actions">
+                    {btn(snapshot?.space ? "美化与装修" : "接入空间", () => {
+                      void operate(async () => {
+                        await S.connect(charId);
+                        const v = await refresh(charId);
+                        setDesign(
+                          v.draft?.design || v.version?.design || defaultDesign,
+                        );
+                        setPanel("design");
+                      });
+                    })}
+                    {current && btn("导出美化", saveFile)}
+                    {snapshot?.space &&
+                      btn(
+                        snapshot.space.enabled
+                          ? "关闭角色接入"
+                          : "开启角色接入",
+                        () => {
+                          void operate(async () => {
+                            await S.setEnabled(
+                              charId,
+                              !snapshot.space!.enabled,
+                            );
+                            await refresh(charId);
+                          });
+                        },
+                      )}
+                    {current &&
+                      btn("沉浸模式", () => {
+                        setPanel("space");
+                        setImmersive(true);
+                      })}
+                  </div>
+                  <p>
+                    关闭接入会保留空间、美化与历史。私人查看和收藏不会通知角色。
+                  </p>
+                  <p>
+                    清唱沿用「写歌 → 海绵音乐」里为当前角色绑定的专属音色，
+                    不在这里重复绑定。真实清唱尚未开放。
+                  </p>
+                  <BackgroundApiEditor
+                    title="一隅独立API"
+                    help="空间创作的额外请求使用此配置；配置失败不回退。留空跟随角色API。"
+                    value={os.apiConfig.yiyuApi}
+                    inheritedApi={resolveDialogueApi(os.apiConfig, char)}
+                    presets={os.apiPresets}
+                    onSave={(v) => os.updateApiConfig({ yiyuApi: v })}
+                  />
+                  {snapshot?.space && (
+                    <>
+                      <label>
+                        每日额外模型请求硬上限（失败也计数）
+                        <input
+                          aria-label="每日模型上限"
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={snapshot.space.dailyLlmLimit ?? 5}
+                          disabled={busy}
+                          onChange={(e) => {
+                            const value = Number(e.target.value);
+                            void operate(async () => {
+                              await S.setLimit(charId, value);
+                              await refresh(charId);
+                            });
+                          }}
+                        />
+                      </label>
+                      <h3>展示与活动上限</h3>
+                      {(
+                        [
+                          "displayLimit",
+                          "pinLimit",
+                          "dailyActivityLimit",
+                        ] as const
+                      ).map((key) => (
+                        <label key={key}>
+                          {
+                            {
+                              displayLimit: "普通内容展示数量",
+                              pinLimit: "固定展示数量上限",
+                              dailyActivityLimit: "每日空间活动硬上限",
+                            }[key]
+                          }
+                          <input
+                            type="number"
+                            min={key === "dailyActivityLimit" ? 0 : 1}
+                            max={
+                              key === "pinLimit"
+                                ? 50
+                                : key === "displayLimit"
+                                  ? 100
+                                  : 200
+                            }
+                            value={snapshot.space![key] ?? 20}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const n = Number(e.target.value);
+                              void operate(async () => {
+                                await S.setSpaceLimits(charId, { [key]: n });
+                                await refresh(charId);
+                              });
+                            }}
+                          />
+                        </label>
+                      ))}
+                      <h3>存储管理</h3>
+                      {btn("计算空间占用", () => {
+                        void operate(async () => {
+                          const owner = charId,
+                            v = await S.storageUsage(owner);
+                          if (scope.current === owner) setUsage(v);
+                        });
+                      })}
+                      {usage && (
+                        <p>
+                          当前角色 {(usage.ownerBytes / 1024).toFixed(1)} KB ·
+                          一隅全部 {(usage.totalBytes / 1024).toFixed(1)}{" "}
+                          KB。按文字与代码序列化大小计算。
+                        </p>
+                      )}
+                      <h3>美化历史版本</h3>
+                      {versions.map((v) => (
+                        <div className="yy-actions" key={v.id}>
+                          <span>
+                            {v.design.name} · {new Date(v.at).toLocaleString()}
+                          </span>
+                          {btn(
+                            "回退到此版本",
+                            () => {
+                              void operate(async () => {
+                                await S.rollback(
+                                  charId,
+                                  v.id,
+                                  snapshot.space!.revision,
+                                );
+                                await refresh(charId);
+                                setPanel("space");
+                              });
+                            },
+                            v.id === snapshot.space?.current,
+                          )}
+                        </div>
+                      ))}
+                      {versionCursor &&
+                        btn("更早的美化版本", () => {
+                          void operate(async () => {
+                            const owner = charId,
+                              v = await S.versionPage(owner, versionCursor);
+                            if (scope.current === owner) {
+                              setVersions((prev) => [...prev, ...v.versions]);
+                              setVersionCursor(v.cursor);
+                            }
+                          });
+                        })}
+                      <h3>活动与调用记录</h3>
+                      {activities.map((a) => (
+                        <details key={a.id}>
+                          <summary>
+                            {new Date(a.at).toLocaleString()} ·{" "}
+                            {(
+                              {
+                                leave: "留下内容",
+                                browse: "翻看目录",
+                                read: "打开内容",
+                                pin: "固定展示",
+                                unpin: "取消固定",
+                                archive: "归档",
+                                display: "重新展示",
+                                collect: "角色收藏",
+                                uncollect: "取消收藏",
+                              } as Record<string, string>
+                            )[a.action] || a.action}
+                          </summary>
+                          <p className="yy-detail">{a.text}</p>
+                        </details>
+                      ))}
+                      {calls.length ? (
+                        calls.map((c) => (
+                          <p key={c.id}>
+                            {new Date(c.at).toLocaleString()} · {c.model} ·{" "}
+                            {c.status === "success"
+                              ? "成功"
+                              : c.status === "failed"
+                                ? "未完成"
+                                : "已预留额度"}
+                            {c.usage?.total !== undefined
+                              ? ` · ${c.usage.total} Token`
+                              : ""}
+                            {c.usage?.cached !== undefined
+                              ? ` · 缓存读 ${c.usage.cached}`
+                              : ""}
+                            {c.usage?.cacheWrite !== undefined
+                              ? ` · 缓存写 ${c.usage.cacheWrite}`
+                              : ""}
+                            {c.error ? " · " + c.error : ""}
+                          </p>
+                        ))
+                      ) : (
+                        <p>还没有额外模型调用。</p>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </>
+          )}
+          {panel === "design" && (
+            <>
+              <h2>让空间长成TA的样子</h2>
+              <p>
+                可以交给TA自由设计，也可以写下你们讨论过的方向。生成后先预览草稿。
+              </p>
+              <textarea
+                aria-label="美化方向"
+                placeholder="可留空，交给TA决定"
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+              />
+              <div className="yy-actions">
+                {btn(busy ? "正在创作…" : "请TA设计", () => {
+                  void operate(async () => {
+                    const owner = charId;
+                    const abort = new AbortController();
+                    controller.current = abort;
+                    const d = await generateDesign({
+                      charId: owner,
+                      text: instructions,
+                      api: os.apiConfig,
+                      user: os.userProfile,
+                      signal: abort.signal,
+                      context: {
+                        realtimeConfig: os.realtimeConfig,
+                        groups: os.groups,
+                        emojis: [],
+                        categories: [],
+                      },
+                    });
+                    if (scope.current !== owner) return;
+                    await refresh(owner);
+                    setDesign(d);
+                    setPanel("preview");
+                  });
+                })}
+                {btn("导入美化包", () => file.current?.click())}
+                {snapshot?.draft && btn("预览已存草稿", previewDraft)}
+                {btn("恢复默认美化为草稿", () => {
+                  void operate(async () => {
+                    await S.saveDraft(charId, defaultDesign);
+                    await refresh(charId);
+                    setDesign(defaultDesign);
+                    setPanel("preview");
+                  });
+                })}
+              </div>
+              <input
+                ref={file}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  void operate(async () => {
+                    if (f.size > 2000000) throw Error("美化包过大");
+                    const d = importDesign(JSON.parse(await f.text()));
+                    await S.saveDraft(charId, d);
+                    await refresh(charId);
+                    setDesign(d);
+                    setPanel("preview");
+                  });
+                }}
+              />
+              <details>
+                <summary>手动修改代码</summary>
+                <label>
+                  空间名称
+                  <input
+                    value={design.name}
+                    onChange={(e) =>
+                      setDesign({ ...design, name: e.target.value })
+                    }
+                  />
+                </label>
+                <label>
+                  空间简介
+                  <textarea
+                    value={design.description}
+                    onChange={(e) =>
+                      setDesign({ ...design, description: e.target.value })
+                    }
+                  />
+                </label>
+                {(["html", "css", "js"] as const).map((k) => (
+                  <label key={k}>
+                    {k.toUpperCase()}
+                    <textarea
+                      spellCheck={false}
+                      value={design[k]}
+                      onChange={(e) =>
+                        setDesign({ ...design, [k]: e.target.value })
+                      }
+                    />
+                  </label>
+                ))}
+                {btn("保存草稿并预览", () => {
+                  void operate(async () => {
+                    await S.saveDraft(charId, design);
+                    await refresh(charId);
+                    setPanel("preview");
+                  });
+                })}
+              </details>
+            </>
+          )}
+          {panel === "preview" && (
+            <>
+              <h2>{design.name} · 草稿预览</h2>
+              {snapshot?.draft?.startupReport && (
+                <p>
+                  {snapshot.draft.startupReport.notes}
+                  {snapshot.draft.startupReport.errors.length
+                    ? " 观察到问题：" +
+                      snapshot.draft.startupReport.errors.join("；")
+                    : ""}
+                </p>
+              )}
+              <p>{design.description}</p>
+              <div style={{ height: "min(65vh,600px)", minHeight: 280 }}>
+                <YiyuRunner
+                  charId={charId}
+                  design={design}
+                  preview
+                  onItem={() => {}}
+                  onView={() => {}}
+                  onError={setError}
+                />
+              </div>
+              <div className="yy-actions">
+                {btn("保存为正式美化", () => {
+                  void operate(async () => {
+                    if (!snapshot?.draft || !snapshot.space)
+                      throw Error("草稿已变化，请重新打开预览");
+                    await S.publish(
+                      charId,
+                      previewGuard.current.revision,
+                      previewGuard.current.at,
+                    );
+                    await refresh(charId);
+                    setPanel("space");
+                  });
+                })}
+                {btn("继续修改", () => setPanel("design"))}
+              </div>
+            </>
+          )}
+          {panel === "leave" && (
+            <>
+              <h2>留下一点东西</h2>
+              <p>TA主动查看时才会知道你留下了什么。</p>
+              <label>
+                类型
+                <select
+                  value={type}
+                  onChange={(e) => setType(e.target.value as ContentType)}
+                >
+                  {(
+                    [
+                      "text",
+                      "photo",
+                      "video",
+                      "object",
+                      "doodle",
+                    ] as ContentType[]
+                  ).map((t) => (
+                    <option key={t} value={t}>
+                      {labels[t]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                标题（可不填）
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  maxLength={300}
+                />
+              </label>
+              <label>
+                内容
+                <textarea
+                  aria-label="留下的内容"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  maxLength={16000}
+                />
+              </label>
+              {btn(
+                "放在这里",
+                () => {
+                  void operate(async () => {
+                    await S.leave(charId, {
+                      type,
+                      title,
+                      text,
+                      requestId: requestId.current,
+                    });
+                    requestId.current = crypto.randomUUID();
+                    setText("");
+                    setTitle("");
+                    setPanel("space");
+                  });
+                },
+                !current || !text.trim(),
+              )}
+            </>
+          )}
+          {["current", "history", "favorites", "mine", "search"].includes(
+            panel,
+          ) && (
+            <>
+              <h2>
+                {
+                  (
+                    {
+                      current: "当前展示",
+                      history: "历史归档",
+                      favorites: "私人收藏",
+                      mine: "我的留言",
+                      search: "搜索空间",
+                    } as Record<string, string>
+                  )[panel]
+                }
+              </h2>
+              {panel === "search" && (
+                <input
+                  aria-label="搜索空间"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索空间内容"
+                />
+              )}
+              {items.map((i) => (
+                <button
+                  className="yy-item"
+                  key={i.id}
+                  onClick={() => openItem(i.id)}
+                >
+                  <small>
+                    {labels[i.type]} ·{" "}
+                    {i.author === "user" ? "你留下的" : "TA留下的"} ·{" "}
+                    {new Date(i.at).toLocaleDateString()}
+                  </small>
+                  {i.title && <strong>{i.title}</strong>}
+                  <p>{i.text}</p>
+                </button>
+              ))}
+              {!items.length && !cursor && <p>这里还没有内容。</p>}
+              {cursor &&
+                btn("继续加载", () => {
+                  void operate(async () => {
+                    const token = epoch.current,
+                      v = await S.list(charId, {
+                        view: panel === "search" ? "all" : (panel as S.View),
+                        query: panel === "search" ? query : undefined,
+                        cursor,
+                      });
+                    if (token === epoch.current) {
+                      setItems((prev) => [...prev, ...v.items]);
+                      setCursor(v.cursor);
+                    }
+                  });
+                })}
+            </>
+          )}
+          {panel === "detail" && selected && (
+            <>
+              <h2>{selected.title || labels[selected.type]}</h2>
+              <small>{new Date(selected.at).toLocaleString()}</small>
+              <div className="yy-detail">{selected.text}</div>
+              <div className="yy-actions">
+                {btn(collected ? "取消私人收藏" : "私人收藏", () => {
+                  void operate(async () => {
+                    await S.favorite(charId, selected.id, !collected);
+                    setCollected(!collected);
+                  });
+                })}
+              </div>
+            </>
+          )}
+        </main>
+      )}
+      <nav className="yy-bar" aria-label="一隅基础功能">
+        {[
+          {
+            label: "历史",
+            icon: CalendarBlank,
+            action: () => openView("history"),
+          },
+          { label: "收藏", icon: Star, action: () => openView("favorites") },
+          { label: "留下", icon: Feather, action: () => setPanel("leave") },
+          { label: "我的留言", icon: ChatText, action: () => openView("mine") },
+          {
+            label: "搜索",
+            icon: MagnifyingGlass,
+            action: () => openView("search"),
+          },
+        ].map(({ label, icon: Icon, action }) => (
+          <button key={label} disabled={!current || busy} onClick={action}>
+            <Icon size={23} />
+            {label}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

@@ -50,6 +50,7 @@ const CheckPhone = lazyApp(() => import('../apps/CheckPhone'));
 const MomentsApp = lazyApp(() => import('../apps/MomentsApp'));
 const MomentsRuntime = React.lazy(() => import('./os/MomentsRuntime'));
 const FriendFeedApp = lazyApp(() => import('../apps/FriendFeedApp'));
+const YiyuNotice = React.lazy(() => import('./os/YiyuNotice'));
 const WorkroomNotification = React.lazy(() => import('./os/WorkroomNotification'));
 const FriendFeedNotification = React.lazy(() => import('./os/FriendFeedNotification'));
 const SocialApp = lazyApp(() => import('../apps/SocialApp'));
@@ -69,6 +70,7 @@ const TapNestApp = lazyApp(() => import('../apps/TapNestApp'));
 const YueqiApp = lazyApp(() => import('../apps/YueqiApp'));
 const InterweaveApp = lazyApp(() => import('../apps/InterweaveApp'));
 const StarwishApp = lazyApp(() => import('../apps/StarwishApp'));
+const YiyuApp = lazyApp(() => import('../apps/YiyuApp'));
 const WorkroomApp = lazyApp(() => import('../apps/WorkroomApp'));
 const CompanionApp=lazyApp(()=>import('../apps/CompanionApp'));
 const CallApp = lazyApp(() => import('../apps/CallApp'));
@@ -111,7 +113,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Novel]: NovelApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
   [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Browser]: BrowserApp, [AppID.Songwriting]: SongwritingApp,
-  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
+  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Yiyu]: YiyuApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
   [AppID.Guidebook]: GuidebookApp, [AppID.LifeSim]: LifeSimApp, [AppID.MemoryPalace]: MemoryPalaceApp,
   [AppID.Handbook]: HandbookApp, [AppID.QQBridge]: QQBridge, [AppID.HotNews]: HotNewsApp,
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
@@ -1083,6 +1085,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Yueqi: return <YueqiApp />;
       case AppID.Interweave: return <InterweaveApp />;
       case AppID.Starwish: return <StarwishApp />;
+      case AppID.Yiyu: return <YiyuApp />;
       case AppID.Workroom: return <WorkroomApp />;
       case AppID.Companion:return null;
       case AppID.Call: return <CallApp />;
@@ -1228,7 +1231,7 @@ const PhoneShell: React.FC = () => {
           {/* Overlays: Global Mini Player (when music is playing in background) */}
           <GlobalMiniPlayer />
           <NavigationBall />
-          {isDataLoaded&&!isLocked&&<Suspense fallback={null}><FriendFeedNotification/><MomentsRuntime/>{activeApp===AppID.Launcher&&<WorkroomNotification/>}</Suspense>}
+          {isDataLoaded&&!isLocked&&<Suspense fallback={null}><FriendFeedNotification/><YiyuNotice/><MomentsRuntime/>{activeApp===AppID.Launcher&&<WorkroomNotification/>}</Suspense>}
           {!isLocked && <SARModuleMonitor />}
 
           {/* Overlays: 人格模拟生成全局指示条 */}

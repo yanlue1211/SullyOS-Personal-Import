@@ -62,6 +62,7 @@ const stripRoleNamePrefix = (t: string): string => t.replace(/^[\w一-龥]+:\s*/
  */
 const stripBusinessTagsForBubble = (t: string): string =>
   extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text,'HOME_VISIT_REPLY').text
+    .replace(/<一隅\s*>[\s\S]*?(?:<\/一隅\s*>|$)/g, '')
     .replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, '')
     .replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, '')
     .replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, '')

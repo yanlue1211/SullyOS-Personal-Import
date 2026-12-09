@@ -11,6 +11,7 @@ export enum AppID {
   Music = 'music',
   SongArchive = 'song_archive',
   Workroom = 'workroom',
+  Yiyu = 'yiyu',
   Starwish = 'starwish',
   Interweave = 'interweave',
   Yueqi = 'yueqi',
@@ -428,6 +429,7 @@ export interface APIConfig {
   audioApi?: AudioApiConfig;
   /** 朋友圈独立 API；未配置则仍走角色默认对话 API。 */
   momentsApi?: DialogueApiConfig;
+  yiyuApi?: DialogueApiConfig;
   /** 全角色共用的主动消息 1.0 / 2.0 生成 API；不影响即时对话。 */
   proactiveApi?: DialogueApiConfig;
   minimaxApiKey?: string;
@@ -4279,6 +4281,7 @@ export interface Emoji {
 }
 
 export interface FullBackupData extends Partial<WorkroomBackup> {
+    yiyuRecords?: import('./features/yiyu/schema').Row[];
     momentsRecords?: import('./features/moments/schema').Row[];
     /** 好友圈正文；文字备份单列，完整备份随 assets 保存。 */
     friendFeed?: import('./utils/friendFeed').FriendFeedState;

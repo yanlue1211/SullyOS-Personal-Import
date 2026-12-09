@@ -31,6 +31,12 @@ vi.mock('../components/date/DateSettings', () => ({ default: () => null }));
 vi.mock('../components/date/story/StoryTheater', () => ({ default: () => React.createElement('div',null,'小剧场选择页') }));
 vi.mock('../features/experience/oracle',async original=>({...await original<any>(),oracleContext:vi.fn().mockResolvedValue('【糖的效果】')}));
 vi.mock('./analytics', () => ({ trackEvent: vi.fn() }));
+// This suite isolates DateApp orchestration with a fully mocked database.
+// Real one-corner transactions/context are covered by yiyuActivities.test.ts.
+vi.mock('../features/yiyu/bridge', () => ({
+    context: vi.fn(async () => ''),
+    consume: vi.fn(async (text: string) => ({ text })),
+}));
 vi.mock('./amsgStateSync', () => ({ markAmsgStateDirty: vi.fn() }));
 vi.mock('./chatContextRange', async importOriginal => ({
     ...await importOriginal<typeof import('./chatContextRange')>(),

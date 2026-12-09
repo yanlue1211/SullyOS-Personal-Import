@@ -1,0 +1,32 @@
+import type { CharacterProfile } from '../../types';
+import { context, consume } from './bridge';
+/** Real-time story participants only. Fictional scenes and rerolls cannot make
+ * irreversible real-life changes. The same gate controls prompt AND execution. */
+export async function sceneContext(actors: Pick<CharacterProfile, 'id' | 'name'>[], enabled: boolean) {
+  if (!enabled) return '';
+  const unique = [...new Map(actors.map(actor => [actor.id, actor])).values()];
+  const blocks = await Promise.all(unique.map(async actor => {
+    const value = await context(actor.id);
+    return value ? `当前参与者：${actor.name}（charId=${JSON.stringify(actor.id)}）\n${value}` : '';
+  }));
+  const content = blocks.filter(Boolean).join('\n');
+  return content ? content + '\n一轮至多一个一隅动作；多人场景必须在JSON中明确charId，只能操作对应角色自己的空间。空间动作静默，不在剧情里提前编造读取结果。' : '';
+}
+export async function consumeScene(raw: string, actors: Pick<CharacterProfile, 'id' | 'name'>[], requestId: string,
+  enabled: boolean, onFailure?: (message: string) => void) {
+  const strip = () => raw.replace(/<一隅\s*>[\s\S]*?(?:<\/一隅\s*>|$)/g, '').trim();
+  if (!raw.includes('<一隅')) return { text: raw };
+  if (!enabled) return { text: strip() };
+  try {
+    const matches = [...raw.matchAll(/<一隅\s*>([\s\S]*?)<\/一隅\s*>/g)];
+    if (matches.length !== 1) throw Error('一轮只允许一个完整的一隅动作');
+    const input = JSON.parse(matches[0][1]);
+    const ids = [...new Set(actors.map(actor => actor.id))];
+    const charId = typeof input.charId === 'string' ? input.charId : ids.length === 1 ? ids[0] : undefined;
+    if (!charId || !ids.includes(charId)) throw Error('一隅动作需要明确当前参与角色');
+    return { ...await consume(raw, charId, requestId, onFailure), charId };
+  } catch (e) {
+    onFailure?.(e instanceof Error ? e.message : '一隅场景动作无效');
+    return { text: strip() };
+  }
+}

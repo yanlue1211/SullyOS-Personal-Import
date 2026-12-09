@@ -25,6 +25,7 @@ export type RecallEntryPoint =
     | 'chat_app'
     | 'home_3d'
     | 'workroom'
+    | 'yiyu'
     | 'yueqi'
     | 'collaboration'
     | 'emotion_eval'

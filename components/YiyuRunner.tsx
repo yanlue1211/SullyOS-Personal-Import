@@ -1,0 +1,153 @@
+import React, { useEffect, useRef, useState } from "react";
+import { buildDocument, readRpc, YIYU_SANDBOX } from "../features/yiyu/runner";
+import { type Design } from "../features/yiyu/schema";
+import { list, getItem, type View } from "../features/yiyu/storage";
+export default function YiyuRunner({
+  charId,
+  design,
+  preview = false,
+  onItem,
+  onView,
+  onError,
+}: {
+  charId: string;
+  design: Design;
+  preview?: boolean;
+  onItem: (id: string) => void;
+  onView: (view: View) => void;
+  onError?: (error: string) => void;
+}) {
+  const ref = useRef<HTMLIFrameElement>(null),
+    bind = useRef<() => void>(),
+    callbacks = useRef({ onItem, onView, onError });
+  callbacks.current = { onItem, onView, onError };
+  const [doc, setDoc] = useState(""),
+    [stopped, setStopped] = useState(false);
+  useEffect(() => {
+    let active = true,
+      loads = 0,
+      count = 0,
+      start = performance.now();
+    let port: MessagePort | undefined;
+    let queue = Promise.resolve();
+    let last = 0;
+    const session = crypto.randomUUID();
+    const stop = () => {
+      active = false;
+      port?.close();
+    };
+    bind.current = () => {
+      if (!active) return;
+      if (++loads > 1) {
+        stop();
+        setStopped(true);
+        return;
+      }
+      const channel = new MessageChannel();
+      port = channel.port1;
+      port.onmessage = (e) => {
+        if (!active) return;
+        const r = readRpc(e.data);
+        if (!r || Number(r.id) <= last) {
+          stop();
+          setStopped(true);
+          return;
+        }
+        last = Number(r.id);
+        if (performance.now() - start > 10000) {
+          start = performance.now();
+          count = 0;
+        }
+        if (++count > 60) {
+          stop();
+          setStopped(true);
+          return;
+        }
+        queue = queue.then(async () => {
+          if (!active) return;
+          try {
+            let value: unknown;
+            if (r.method === "reportError") {
+              if (typeof r.args[0] !== "string" || r.args[0].length > 2000)
+                throw Error("运行错误格式无效");
+              callbacks.current.onError?.(r.args[0]);
+              value = true;
+            } else if (r.method === "reportReady") value = true;
+            else if (r.method === "getSpace")
+              value = { name: design.name, description: design.description };
+            else if (r.method === "list") {
+              const a = r.args[0] || {};
+              if (
+                !["current", "history", "favorites", "mine"].includes(
+                  a.view || "current",
+                ) ||
+                (a.cursor !== undefined &&
+                  (!Array.isArray(a.cursor) ||
+                    a.cursor.length !== 2 ||
+                    !Number.isFinite(a.cursor[0]) ||
+                    typeof a.cursor[1] !== "string")) ||
+                (a.query !== undefined && typeof a.query !== "string") ||
+                (a.limit !== undefined &&
+                  (!Number.isInteger(a.limit) || a.limit < 1 || a.limit > 30))
+              )
+                throw Error("列表参数无效");
+              value = preview
+                ? { items: [] }
+                : await list(charId, {
+                    view: a.view,
+                    cursor: a.cursor,
+                    query: a.query,
+                    limit: a.limit,
+                  });
+            } else if (r.method === "openItem") {
+              if (preview) throw Error("预览不打开私人内容");
+              if (typeof r.args[0] !== "string") throw Error("内容ID无效");
+              await getItem(charId, r.args[0]);
+              if (active) callbacks.current.onItem(r.args[0]);
+              value = true;
+            } else {
+              if (preview) throw Error("预览不打开私人内容");
+              if (
+                !["current", "history", "favorites", "mine"].includes(r.args[0])
+              )
+                throw Error("入口无效");
+              if (active) callbacks.current.onView(r.args[0]);
+              value = true;
+            }
+            if (active) port?.postMessage({ id: r.id, ok: true, value });
+          } catch (e) {
+            if (active)
+              port?.postMessage({
+                id: r.id,
+                ok: false,
+                error: e instanceof Error ? e.message : "空间操作失败",
+              });
+          }
+        });
+      };
+      ref.current?.contentWindow?.postMessage({ yiyuSession: session }, "*", [
+        channel.port2,
+      ]);
+    };
+    setStopped(false);
+    setDoc(buildDocument(design, session));
+    return () => {
+      stop();
+      bind.current = undefined;
+    };
+  }, [charId, design, preview]);
+  return stopped ? (
+    <p role="status">这套美化已停止运行，可从管理菜单切换版本。</p>
+  ) : (
+    <iframe
+      ref={ref}
+      title={preview ? "一隅美化预览" : "一隅个人空间"}
+      sandbox={YIYU_SANDBOX}
+      referrerPolicy="no-referrer"
+      allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
+      srcDoc={doc}
+      onLoad={() => bind.current?.()}
+      className="yy-frame"
+    />
+  );
+}

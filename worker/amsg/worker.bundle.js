@@ -9,6 +9,15 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// features/yiyu/jobProtocol.ts
+var YIYU_JOB_KIND;
+var init_jobProtocol = __esm({
+  "features/yiyu/jobProtocol.ts"() {
+    "use strict";
+    YIYU_JOB_KIND = "yiyu-activity";
+  }
+});
+
 // utils/arrivalAppointment.ts
 function isArrivalAppointmentTime(dueAt, now = Date.now()) {
   const time = Date.parse(dueAt);
@@ -32,9 +41,9 @@ function parseArrivalAppointmentRequest(text3) {
     return "";
   }).replace(/^[ 	]*\[\[MOVE_ARRIVAL ([^\r\n]*)\]\][ 	]*$/gm, (_line, json) => {
     try {
-      const { uuid, dueAt } = JSON.parse(json);
-      if (typeof uuid === "string" && typeof dueAt === "string" && isArrivalAppointmentTime(dueAt)) {
-        change ??= { uuid, dueAt };
+      const { uuid: uuid2, dueAt } = JSON.parse(json);
+      if (typeof uuid2 === "string" && typeof dueAt === "string" && isArrivalAppointmentTime(dueAt)) {
+        change ??= { uuid: uuid2, dueAt };
       }
     } catch {
     }
@@ -63,6 +72,7 @@ var AMSG_TASK_KIND_KEY, readTaskKind, AMSG_BACKGROUND_JOB_SUBTYPE, AMSG_INSTANT_
 var init_amsgTaskKinds = __esm({
   "utils/amsgTaskKinds.ts"() {
     "use strict";
+    init_jobProtocol();
     init_arrivalAppointment();
     AMSG_TASK_KIND_KEY = "amsgKind";
     readTaskKind = (metadata) => {
@@ -81,7 +91,7 @@ var init_amsgTaskKinds = __esm({
         if (metadata.amsgSelfScheduled === true) return "scheduled";
       }
       if (row.messageSubtype === AMSG_INSTANT_CHAT_SUBTYPE) return "instant-chat";
-      if (row.messageSubtype === AMSG_BACKGROUND_JOB_SUBTYPE || row.messageSubtype === ARRIVAL_APPOINTMENT_KIND) return "background-job";
+      if (row.messageSubtype === AMSG_BACKGROUND_JOB_SUBTYPE || row.messageSubtype === YIYU_JOB_KIND || row.messageSubtype === ARRIVAL_APPOINTMENT_KIND) return "background-job";
       return "scheduled";
     };
     AMSG_JOB_NAMESPACE = "amsg:job";
@@ -2739,9 +2749,9 @@ var init_amsgLimits = __esm({
       }
       return null;
     };
-    sendsOnDay = (record2, day) => record2 && record2.day === day ? record2.sends : 0;
-    bumpDailySends = (record2, day, add) => {
-      const base = record2 && record2.day === day ? record2 : { v: 1, day, sends: 0 };
+    sendsOnDay = (record3, day) => record3 && record3.day === day ? record3.sends : 0;
+    bumpDailySends = (record3, day, add) => {
+      const base = record3 && record3.day === day ? record3 : { v: 1, day, sends: 0 };
       const alreadyCounted = !!add.sentId && (base.counted ?? []).includes(add.sentId);
       const sends = base.sends + (alreadyCounted ? 0 : add.sends ?? 0);
       const llmCalls = add.llmCalls ? (base.llmCalls ?? 0) + add.llmCalls : base.llmCalls;
@@ -2895,16 +2905,16 @@ __export(amsgFirePack_exports, {
 function receivedCloudOccurrences(messages) {
   const groups = /* @__PURE__ */ new Map();
   for (const m of messages) {
-    const meta = m.metadata, uuid = meta?.activeMsg2?.taskUuid, at = meta?.amsgOccurrenceMs;
-    if (m.role !== "assistant" || typeof uuid !== "string" || !Number.isFinite(at)) continue;
-    const index = Number(meta.messageIndex), total = Number(meta.totalMessages);
-    if (!Number.isInteger(index) || !Number.isInteger(total) || index < 1 || total < 1 || total > 100 || index > total) continue;
-    const key = `${uuid}@${at}`, group = groups.get(key) || { total, indexes: /* @__PURE__ */ new Set() };
+    const meta = m.metadata, uuid2 = meta?.activeMsg2?.taskUuid, at = meta?.amsgOccurrenceMs;
+    if (m.role !== "assistant" || typeof uuid2 !== "string" || !Number.isFinite(at)) continue;
+    const index2 = Number(meta.messageIndex), total = Number(meta.totalMessages);
+    if (!Number.isInteger(index2) || !Number.isInteger(total) || index2 < 1 || total < 1 || total > 100 || index2 > total) continue;
+    const key2 = `${uuid2}@${at}`, group = groups.get(key2) || { total, indexes: /* @__PURE__ */ new Set() };
     group.total = Math.max(group.total, total);
-    group.indexes.add(index);
-    groups.set(key, group);
+    group.indexes.add(index2);
+    groups.set(key2, group);
   }
-  return [...groups].filter(([, g]) => g.indexes.size === g.total).map(([key]) => key);
+  return [...groups].filter(([, g]) => g.indexes.size === g.total).map(([key2]) => key2);
 }
 var AMSG_STATE_NAMESPACE_PREFIX, amsgStateNamespace, AMSG_FIRE_PACK_KEY, AMSG_SELF_LOG_KEY, amsgXhsSessionKey, AMSG2_INSTANT_STUB_TEMPLATE, AMSG_CHAT_FAIL_KEY, parseChatFailRecord, GZIP_VALUE_PREFIX, CHUNK, bytesToBase64, base64ToBytes, streamThrough, packStateValue, unpackStateValue, AMSG_LAST_SKIP_KEY, AMSG_AWAY_LAST_SKIP_KEY, AMSG_AWAY_TRACE_KEY, AMSG_AWAY_TRACE_MAX, parseAmsgAwayTrace, appendAmsgAwayTrace, LAST_SKIP_REASONS, parseLastSkip, describeLastSkip, AMSG_SLOT_CURRENT_TIME, AMSG_SLOT_TIME_SINCE_USER, AMSG_SLOT_AWAY_HINT, AMSG_SLOT_TASK_INSTRUCTION, AMSG_SLOT_USER_CLOCK, AMSG_SLOT_SELF_LOG, AMSG_SLOT_TASK_LIST, AMSG_SLOT_SCENE, AMSG_SLOT_REALTIME_WORLD, AMSG_SLOT_LIVE_CHAT, AMSG_SILENT_MARK, BEFORE_SPEAK_LINES, LIVE_CHAT_WINDOW_MS, wallClockPartsInZone, WEEKDAY_NAMES, timeOfDayWord, pad2, formatFireTimeFull, formatFireTimeShort, buildUserClockHint, formatTimeSinceUser, buildAwayHint, SELF_LOG_MAX_ENTRIES, SELF_LOG_TEXT_MAX, SELF_LOG_REPLY_TEXT_MAX, createSelfLog, countUnansweredSends, countAwayUnansweredSends, reconcileSelfLogWithPack, countRecurringSends, bumpRecurringSend, appendSelfLogTask, appendSelfLogEntry, parseSelfLog, formatAgo, renderSelfLogBlock, renderLiveChatLine, fillSlot, renderFirePack, FIRE_PACK_VERSION, describeFirePackVersion, chatContentOk, chatFieldOk, parseFirePack;
 var init_amsgFirePack = __esm({
@@ -3388,23 +3398,23 @@ var normalizeCloudGenUsage = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
   const u = value;
   const out = {};
-  for (const key of ["promptTokens", "completionTokens", "cacheReadTokens", "cacheWriteTokens"]) {
-    const n = finiteCount(u[key]);
-    if (n !== void 0) out[key] = n;
+  for (const key2 of ["promptTokens", "completionTokens", "cacheReadTokens", "cacheWriteTokens"]) {
+    const n = finiteCount(u[key2]);
+    if (n !== void 0) out[key2] = n;
   }
   if (typeof u.backendModel === "string" && u.backendModel) out.backendModel = u.backendModel.slice(0, 200);
   return Object.keys(out).length > 0 ? out : void 0;
 };
 var ERROR_MESSAGE_MAX_CHARS = 300;
 function buildCloudGenResult(args) {
-  const usage = normalizeCloudGenUsage(args.usage);
+  const usage2 = normalizeCloudGenUsage(args.usage);
   const base = {
     resultKind: CLOUD_GEN_RESULT_KIND,
     v: 1,
     jobId: args.jobId,
     purpose: args.purpose,
     charId: args.charId,
-    ...usage ? { usage } : {}
+    ...usage2 ? { usage: usage2 } : {}
   };
   return args.ok ? { ...base, ok: true, attachment: args.attachment } : {
     ...base,
@@ -3473,9 +3483,9 @@ var discardJob = async (writeState, jobId) => {
     console.warn("[amsg:cloud-gen] \u8F93\u5165\u884C\u6CA1\u5220\u6389\uFF08\u7B49 TTL \u515C\u5E95\uFF09", jobId, error);
   }
 };
-var usageOf = (usage, response) => {
+var usageOf = (usage2, response) => {
   const raw = response || {};
-  const u = usage ?? raw.usage ?? raw.usageMetadata ?? {};
+  const u = usage2 ?? raw.usage ?? raw.usageMetadata ?? {};
   const count = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : void 0;
   const call = {
     promptTokens: count(u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount),
@@ -3535,7 +3545,7 @@ var cloudGenHandler = {
       JSON.stringify({ v: 1, content, reasoning, finishReason: finishReason3 }),
       { owner: { type: "character", id: job.charId }, kind: CLOUD_GEN_KIND }
     );
-    const usage = usageOf(ctx.usage, ctx.llmResponse);
+    const usage2 = usageOf(ctx.usage, ctx.llmResponse);
     await ctx.emitResult({
       ...buildCloudGenResult({
         ok: true,
@@ -3543,7 +3553,7 @@ var cloudGenHandler = {
         purpose: job.purpose,
         charId: job.charId,
         attachment,
-        ...usage ? { usage } : {}
+        ...usage2 ? { usage: usage2 } : {}
       }),
       notification: job.notify ? { show: "always", title: job.notify.title, body: job.notify.body } : { show: false }
     });
@@ -3577,7 +3587,7 @@ async function settleCloudGenFire(info) {
     console.warn("[amsg:cloud-gen] \u5931\u8D25\u7ED3\u679C\u9001\u4E0D\u56DE\u53BB\uFF08\u4EFB\u52A1\u8EAB\u4EFD\u4E0D\u5168\u6216\u6CA1\u6709\u7ED3\u679C\u7BB1\uFF09", { jobId, status: info.status });
     return true;
   }
-  const usage = usageOf(info.usage, null);
+  const usage2 = usageOf(info.usage, null);
   try {
     await info.emitResult({
       ...buildCloudGenResult({
@@ -3586,7 +3596,7 @@ async function settleCloudGenFire(info) {
         purpose,
         charId,
         error: { code: errorCodeOf(info), message: errorMessageOf(info) },
-        ...usage ? { usage } : {}
+        ...usage2 ? { usage: usage2 } : {}
       }),
       notification: { show: false }
     });
@@ -3720,14 +3730,14 @@ function hexToBytes(hex) {
   return out;
 }
 async function hmacSha256(keyBytes, data) {
-  const key = await globalThis.crypto.subtle.importKey(
+  const key2 = await globalThis.crypto.subtle.importKey(
     "raw",
     toUint8(keyBytes),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const sig = await globalThis.crypto.subtle.sign("HMAC", key, toUint8(data));
+  const sig = await globalThis.crypto.subtle.sign("HMAC", key2, toUint8(data));
   return new Uint8Array(sig);
 }
 function randomBytes(n) {
@@ -4317,7 +4327,7 @@ async function buildVapidJwt({ audience, subject, publicKey, privateKey }) {
     y: bytesToBase64Url(pubBytes.subarray(33, 65)),
     ext: true
   };
-  const key = await globalThis.crypto.subtle.importKey(
+  const key2 = await globalThis.crypto.subtle.importKey(
     "jwk",
     jwk,
     { name: "ECDSA", namedCurve: "P-256" },
@@ -4326,7 +4336,7 @@ async function buildVapidJwt({ audience, subject, publicKey, privateKey }) {
   );
   const sig = await globalThis.crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
-    key,
+    key2,
     signingInput
   );
   return `${header}.${payload}.${bytesToBase64Url(sig)}`;
@@ -4729,7 +4739,7 @@ function buildSessionContext({
   scratch
 }) {
   const llmOutputText = readLlmOutputText(llmResponse);
-  const usage = llmResponse && typeof llmResponse === "object" && /** @type {any} */
+  const usage2 = llmResponse && typeof llmResponse === "object" && /** @type {any} */
   llmResponse.usage && typeof /** @type {any} */
   llmResponse.usage === "object" ? (
     /** @type {Record<string, unknown>} */
@@ -4742,7 +4752,7 @@ function buildSessionContext({
     messages,
     llmResponse,
     llmOutputText,
-    usage,
+    usage: usage2,
     iteration,
     metadata: metadata && typeof metadata === "object" ? metadata : {},
     contactName,
@@ -5190,10 +5200,10 @@ var base64ToBytes2 = base64UrlToBytes;
 var TAG_LENGTH_BYTES = 16;
 var AES_KEY_CACHE_MAX = 128;
 var aesKeyCache = /* @__PURE__ */ new Map();
-function importAesKey(hexKey, usage) {
-  const cacheKey = `${usage}:${hexKey}`;
-  const cached = aesKeyCache.get(cacheKey);
-  if (cached) return cached;
+function importAesKey(hexKey, usage2) {
+  const cacheKey = `${usage2}:${hexKey}`;
+  const cached2 = aesKeyCache.get(cacheKey);
+  if (cached2) return cached2;
   let promise;
   try {
     promise = globalThis.crypto.subtle.importKey(
@@ -5201,7 +5211,7 @@ function importAesKey(hexKey, usage) {
       hexToBytes(hexKey),
       { name: "AES-GCM" },
       false,
-      [usage]
+      [usage2]
     ).catch((err6) => {
       aesKeyCache.delete(cacheKey);
       throw err6;
@@ -5217,10 +5227,10 @@ function importAesKey(hexKey, usage) {
   return promise;
 }
 async function aesGcmSeal(hexKey, iv, plaintextBytes) {
-  const key = await importAesKey(hexKey, "encrypt");
+  const key2 = await importAesKey(hexKey, "encrypt");
   const sealed = new Uint8Array(await globalThis.crypto.subtle.encrypt(
     { name: "AES-GCM", iv, tagLength: TAG_LENGTH_BYTES * 8 },
-    key,
+    key2,
     plaintextBytes
   ));
   return {
@@ -5229,12 +5239,12 @@ async function aesGcmSeal(hexKey, iv, plaintextBytes) {
   };
 }
 async function aesGcmOpen(hexKey, iv, ciphertext, authTag) {
-  const key = await importAesKey(hexKey, "decrypt");
+  const key2 = await importAesKey(hexKey, "decrypt");
   const tagBits = authTag.length * 8;
   const tagLength = tagBits >= 96 && tagBits <= 128 ? tagBits : 128;
   const plain = await globalThis.crypto.subtle.decrypt(
     { name: "AES-GCM", iv, tagLength },
-    key,
+    key2,
     concatBytes(ciphertext, authTag)
   );
   return new Uint8Array(plain);
@@ -5424,13 +5434,13 @@ function isValidPushEndpoint(endpoint) {
   const host = url.hostname;
   return host !== "localhost" && !host.endsWith(".localhost") && !host.startsWith("[") && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 }
-function isValidUUID(uuid) {
+function isValidUUID(uuid2) {
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  return uuidRegex.test(uuid);
+  return uuidRegex.test(uuid2);
 }
-function isValidUUIDv4(uuid) {
+function isValidUUIDv4(uuid2) {
   const uuidV4Regex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  return uuidV4Regex.test(uuid);
+  return uuidV4Regex.test(uuid2);
 }
 var SPLIT_PATTERN_MAX_LENGTH = 200;
 var SPLIT_PATTERN_MAX_ITEMS = 10;
@@ -5794,8 +5804,8 @@ function getHeader(headers2 = {}, name) {
   }
   const lowerName = String(name || "").toLowerCase();
   if (!lowerName) return "";
-  for (const [key, value] of Object.entries(headers2)) {
-    if (String(key).toLowerCase() === lowerName) {
+  for (const [key2, value] of Object.entries(headers2)) {
+    if (String(key2).toLowerCase() === lowerName) {
       return String(value || "").trim();
     }
   }
@@ -5995,11 +6005,11 @@ function chunkNamespaceFor(namespace) {
 function isChunkNamespace(namespace) {
   return typeof namespace === "string" && namespace.startsWith(CHUNK_NS_PREFIX);
 }
-function chunkKeyFor(key, index) {
-  return `${key}${SEP}${index}`;
+function chunkKeyFor(key2, index2) {
+  return `${key2}${SEP}${index2}`;
 }
-function chunkKeyPrefixFor(key) {
-  return `${key}${SEP}`;
+function chunkKeyPrefixFor(key2) {
+  return `${key2}${SEP}`;
 }
 function buildChunkedRootValue(chunkCount) {
   return `${ROOT_MARKER_PREFIX}${chunkCount}`;
@@ -6186,19 +6196,19 @@ async function writeClientStateEntries({ db, userId, userKey, entries, now }) {
 function createStateAccessors({ db, userId, userKey, maxStateValueBytes, now }) {
   const nowFn = typeof now === "function" ? now : Date.now;
   const valueCeiling = Number.isInteger(maxStateValueBytes) && maxStateValueBytes > 0 ? maxStateValueBytes : DEFAULT_MAX_STATE_VALUE_BYTES;
-  const readState = async (namespace, { key } = {}) => {
+  const readState = async (namespace, { key: key2 } = {}) => {
     if (typeof namespace !== "string" || !namespace.trim()) {
       throw new TypeError("readState(namespace) requires a non-empty string");
     }
-    if (key !== void 0 && (typeof key !== "string" || !key.trim() || key.length > MAX_KEY_CHARS || INTERNAL_STATE_CHAR_RE.test(key))) {
+    if (key2 !== void 0 && (typeof key2 !== "string" || !key2.trim() || key2.length > MAX_KEY_CHARS || INTERNAL_STATE_CHAR_RE.test(key2))) {
       throw new TypeError(`readState key must be a non-empty string of at most ${MAX_KEY_CHARS} characters without control characters`);
     }
     if (!db || typeof db.getClientState !== "function") return [];
-    const rows = await db.getClientState(userId, namespace, key === void 0 ? void 0 : { key });
+    const rows = await db.getClientState(userId, namespace, key2 === void 0 ? void 0 : { key: key2 });
     return resolveClientStateEntries(
       // 老适配器可能忽略第三个参数，仍在解密前过滤根行，保持返回契约。
-      key === void 0 ? rows : rows.filter((row) => row.key === key),
-      () => db.getClientState(userId, chunkNamespaceFor(namespace), key === void 0 ? void 0 : { keyPrefix: chunkKeyPrefixFor(key) }),
+      key2 === void 0 ? rows : rows.filter((row) => row.key === key2),
+      () => db.getClientState(userId, chunkNamespaceFor(namespace), key2 === void 0 ? void 0 : { keyPrefix: chunkKeyPrefixFor(key2) }),
       (value) => decryptFromStorage(value, userKey)
     );
   };
@@ -6225,30 +6235,30 @@ function createStateAccessors({ db, userId, userKey, maxStateValueBytes, now }) 
       );
     }
     const at = nowFn();
-    const normalized = entries.map((entry, index) => {
+    const normalized = entries.map((entry, index2) => {
       if (!entry || typeof entry !== "object") {
-        throw new TypeError(`writeState: entries[${index}] \u5FC5\u987B\u662F\u5BF9\u8C61`);
+        throw new TypeError(`writeState: entries[${index2}] \u5FC5\u987B\u662F\u5BF9\u8C61`);
       }
       if (typeof entry.key !== "string" || !entry.key.trim() || entry.key.length > MAX_KEY_CHARS) {
-        throw new TypeError(`writeState: entries[${index}].key \u5FC5\u987B\u662F 1-${MAX_KEY_CHARS} \u5B57\u7B26\u7684\u5B57\u7B26\u4E32`);
+        throw new TypeError(`writeState: entries[${index2}].key \u5FC5\u987B\u662F 1-${MAX_KEY_CHARS} \u5B57\u7B26\u7684\u5B57\u7B26\u4E32`);
       }
       if (INTERNAL_STATE_CHAR_RE.test(entry.key)) {
-        throw new TypeError(`writeState: entries[${index}].key \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`);
+        throw new TypeError(`writeState: entries[${index2}].key \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`);
       }
       if (entry.value !== null && typeof entry.value !== "string") {
-        throw new TypeError(`writeState: entries[${index}].value \u5FC5\u987B\u662F\u5B57\u7B26\u4E32\uFF08\u5BBF\u4E3B\u81EA\u884C\u5E8F\u5217\u5316\uFF09\uFF0C\u6216 null \u8868\u793A\u5220\u9664`);
+        throw new TypeError(`writeState: entries[${index2}].value \u5FC5\u987B\u662F\u5B57\u7B26\u4E32\uFF08\u5BBF\u4E3B\u81EA\u884C\u5E8F\u5217\u5316\uFF09\uFF0C\u6216 null \u8868\u793A\u5220\u9664`);
       }
       if (typeof entry.value === "string") {
         const bytes = stateValueBytes(entry.value);
         if (bytes > valueCeiling) {
-          throw new RangeError(`writeState: entries[${index}].value \u4E3A ${bytes} \u5B57\u8282\uFF0C\u8D85\u8FC7\u5355\u6761\u4E0A\u9650 ${valueCeiling} \u5B57\u8282`);
+          throw new RangeError(`writeState: entries[${index2}].value \u4E3A ${bytes} \u5B57\u8282\uFF0C\u8D85\u8FC7\u5355\u6761\u4E0A\u9650 ${valueCeiling} \u5B57\u8282`);
         }
       }
       if (entry.updatedAt !== void 0 && (!Number.isInteger(entry.updatedAt) || entry.updatedAt <= 0)) {
-        throw new TypeError(`writeState: entries[${index}].updatedAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08epoch \u6BEB\u79D2\uFF09`);
+        throw new TypeError(`writeState: entries[${index2}].updatedAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08epoch \u6BEB\u79D2\uFF09`);
       }
       if (entry.version !== void 0 && (!Number.isInteger(entry.version) || entry.version <= 0)) {
-        throw new TypeError(`writeState: entries[${index}].version \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08\u6BEB\u79D2\u65F6\u95F4\u6233\u6216\u5355\u8C03\u9012\u589E\u7248\u672C\u53F7\uFF09`);
+        throw new TypeError(`writeState: entries[${index2}].version \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08\u6BEB\u79D2\u65F6\u95F4\u6233\u6216\u5355\u8C03\u9012\u589E\u7248\u672C\u53F7\uFF09`);
       }
       return {
         namespace,
@@ -6642,8 +6652,8 @@ function taskNeedsLlm(decryptedPayload) {
 }
 function buildHookTask(task, decryptedPayload) {
   const safe = {};
-  for (const [key, value] of Object.entries(decryptedPayload)) {
-    if (!CREDENTIAL_PAYLOAD_KEYS.has(key)) safe[key] = value;
+  for (const [key2, value] of Object.entries(decryptedPayload)) {
+    if (!CREDENTIAL_PAYLOAD_KEYS.has(key2)) safe[key2] = value;
   }
   return Object.freeze({
     ...safe,
@@ -6759,10 +6769,10 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
   });
   const maxScheduledTasksPerFire = Number.isInteger(ctx.maxScheduledTasksPerFire) && ctx.maxScheduledTasksPerFire >= 0 ? ctx.maxScheduledTasksPerFire : DEFAULT_MAX_SCHEDULED_TASKS_PER_FIRE;
   let scheduledTaskCount = 0;
-  async function readExistingTask(uuid) {
+  async function readExistingTask(uuid2) {
     if (!ctx.db || typeof ctx.db.getTaskByUuid !== "function") return null;
     try {
-      const row = await ctx.db.getTaskByUuid(uuid, task.user_id);
+      const row = await ctx.db.getTaskByUuid(uuid2, task.user_id);
       if (!row) return null;
       const payload = JSON.parse(await decryptFromStorage(row.encrypted_payload, userKey));
       return projectTask(row, payload, { includeMetadata: true });
@@ -6844,8 +6854,8 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
     if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
       throw new TypeError("scheduleTask: metadata \u5FC5\u987B\u662F\u666E\u901A\u5BF9\u8C61\uFF08\u6574\u4F53\u66FF\u6362\u5F53\u524D\u4EFB\u52A1\u7684 metadata\uFF0C\u4E0D\u505A\u6DF1\u5408\u5E76\uFF09");
     }
-    const uuid = options.uuid == null ? randomUUID() : options.uuid;
-    if (typeof uuid !== "string" || !uuid.trim()) {
+    const uuid2 = options.uuid == null ? randomUUID() : options.uuid;
+    if (typeof uuid2 !== "string" || !uuid2.trim()) {
       throw new TypeError("scheduleTask: uuid \u5FC5\u987B\u662F\u975E\u7A7A\u5B57\u7B26\u4E32");
     }
     const fullTaskData = {
@@ -6915,7 +6925,7 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
     try {
       created = await ctx.db.createTask({
         user_id: task.user_id,
-        uuid,
+        uuid: uuid2,
         encrypted_payload: encryptedPayload,
         next_send_at: nextSendAt,
         message_type: messageType
@@ -6925,8 +6935,8 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
         return {
           created: false,
           reason: "duplicate",
-          uuid,
-          task: await readExistingTask(uuid)
+          uuid: uuid2,
+          task: await readExistingTask(uuid2)
         };
       }
       throw error;
@@ -6940,17 +6950,17 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
     return {
       created: true,
       id: created.id ?? null,
-      uuid: created.uuid ?? uuid,
+      uuid: created.uuid ?? uuid2,
       nextSendAt: created.next_send_at ?? nextSendAt,
       task: projectTask({ status: "pending", next_send_at: nextSendAt, ...created }, fullTaskData, { includeMetadata: true })
     };
   };
-  const cancelTask = async (uuid) => {
+  const cancelTask = async (uuid2) => {
     throwIfCancelled();
-    if (typeof uuid !== "string" || !uuid.trim()) {
+    if (typeof uuid2 !== "string" || !uuid2.trim()) {
       throw new TypeError("cancelTask(uuid) \u9700\u8981\u975E\u7A7A\u5B57\u7B26\u4E32 uuid");
     }
-    if (task.uuid != null && uuid === task.uuid) {
+    if (task.uuid != null && uuid2 === task.uuid) {
       throw new RangeError(
         "cancelTask: \u4E0D\u80FD\u53D6\u6D88\u5F53\u524D\u6B63\u5728 fire \u7684\u4EFB\u52A1\u2014\u2014\u8FD9\u6761\u7684\u6536\u5C3E\u5F52 run-tick \u7BA1\u3002\u8FD9\u6B21\u4E0D\u60F3\u53D1\u7684\u8BDD\uFF0C\u7528 onBeforeFire \u7684 { skip: true } \u6216 onLLMOutput \u7684 'skip-push'\u3002"
       );
@@ -6962,18 +6972,18 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
       );
     }
     throwIfCancelled();
-    const cancelled = await ctx.db.deleteTaskByUuid(uuid, task.user_id);
+    const cancelled = await ctx.db.deleteTaskByUuid(uuid2, task.user_id);
     if (cancelled) {
-      await discardUndeliveredPushesForTask({ db: ctx.db, userId: task.user_id, taskUuid: uuid });
+      await discardUndeliveredPushesForTask({ db: ctx.db, userId: task.user_id, taskUuid: uuid2 });
     }
     return { cancelled: !!cancelled };
   };
-  const renewTask = async (uuid, nextSendAt) => {
+  const renewTask = async (uuid2, nextSendAt) => {
     throwIfCancelled();
-    if (typeof uuid !== "string" || !uuid.trim()) {
+    if (typeof uuid2 !== "string" || !uuid2.trim()) {
       throw new TypeError("renewTask(uuid, nextSendAt) \u9700\u8981\u975E\u7A7A\u5B57\u7B26\u4E32 uuid");
     }
-    if (task.uuid != null && uuid === task.uuid) {
+    if (task.uuid != null && uuid2 === task.uuid) {
       throw new RangeError("renewTask: \u4E0D\u80FD\u6539\u5F53\u524D\u6B63\u5728 fire \u7684\u4EFB\u52A1\u2014\u2014\u8FD9\u6761\u7684\u6392\u671F\u63A8\u8FDB\u5F52 run-tick \u7BA1");
     }
     if (typeof nextSendAt !== "string" || !nextSendAt.trim()) {
@@ -6995,22 +7005,22 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
         { code: "AGENTIC_RENEW_UNSUPPORTED" }
       );
     }
-    const row = await ctx.db.getTaskByUuid(uuid, task.user_id);
+    const row = await ctx.db.getTaskByUuid(uuid2, task.user_id);
     if (!row) return { renewed: false, reason: "not_found" };
     const payload = JSON.parse(await decryptFromStorage(row.encrypted_payload, userKey));
     const nextSendAtIso = sendAt.toISOString();
     const encrypted = await encryptForStorage(JSON.stringify({ ...payload, firstSendTime: nextSendAtIso }), userKey);
     throwIfCancelled();
-    const updated = await ctx.db.updateTaskByUuid(uuid, task.user_id, encrypted, {
+    const updated = await ctx.db.updateTaskByUuid(uuid2, task.user_id, encrypted, {
       next_send_at: nextSendAtIso,
       retry_count: 0,
       ...typeof ctx.db.claimTask === "function" ? { retry_after: null } : {}
     });
     if (!updated) {
-      const stillPending = await ctx.db.getTaskByUuid(uuid, task.user_id);
+      const stillPending = await ctx.db.getTaskByUuid(uuid2, task.user_id);
       return { renewed: false, reason: stillPending ? "in_flight" : "not_found" };
     }
-    return { renewed: true, uuid, nextSendAt: nextSendAtIso, task: projectTask(
+    return { renewed: true, uuid: uuid2, nextSendAt: nextSendAtIso, task: projectTask(
       { ...row, next_send_at: nextSendAtIso, retry_count: 0 },
       payload,
       { includeMetadata: true }
@@ -7268,8 +7278,8 @@ async function runFireChain({
     const nativeCalls = Array.isArray(assistantMessage.tool_calls) ? assistantMessage.tool_calls : [];
     const usedIds = new Set([...rawCalls, ...nativeCalls].filter(validId2).map((call) => call.id));
     const malformedIds = /* @__PURE__ */ new Set();
-    const toolCalls = rawCalls.map((call, index) => {
-      let id = validId2(call) ? call.id : `call_${iteration + 1}_${index + 1}`;
+    const toolCalls = rawCalls.map((call, index2) => {
+      let id = validId2(call) ? call.id : `call_${iteration + 1}_${index2 + 1}`;
       if (!validId2(call)) {
         while (usedIds.has(id)) id += "_";
         usedIds.add(id);
@@ -7496,11 +7506,11 @@ async function sendHookPushPayloads({
   await notifyAfterSend(ctx, { ...afterSendBase, sentCount, pushedCount, outboxed, error: null });
   return total;
 }
-function accumulateUsage(total, usage) {
-  if (!usage || typeof usage !== "object") return total;
-  const prompt = readTokenCount(usage, ["prompt_tokens", "input_tokens"]);
-  const completion = readTokenCount(usage, ["completion_tokens", "output_tokens"]);
-  let totalTokens = readTokenCount(usage, ["total_tokens"]);
+function accumulateUsage(total, usage2) {
+  if (!usage2 || typeof usage2 !== "object") return total;
+  const prompt = readTokenCount(usage2, ["prompt_tokens", "input_tokens"]);
+  const completion = readTokenCount(usage2, ["completion_tokens", "output_tokens"]);
+  let totalTokens = readTokenCount(usage2, ["total_tokens"]);
   if (totalTokens === null && prompt !== null && completion !== null) totalTokens = prompt + completion;
   if (prompt === null && completion === null && totalTokens === null) return total;
   const base = total || { prompt_tokens: null, completion_tokens: null, total_tokens: null };
@@ -7510,11 +7520,11 @@ function accumulateUsage(total, usage) {
     total_tokens: addTokenCount(base.total_tokens, totalTokens)
   };
 }
-function readTokenCount(usage, keys) {
-  for (const key of keys) {
+function readTokenCount(usage2, keys) {
+  for (const key2 of keys) {
     const value = (
       /** @type {Record<string, unknown>} */
-      usage[key]
+      usage2[key2]
     );
     if (typeof value === "number" && Number.isFinite(value) && value >= 0) return value;
   }
@@ -7532,8 +7542,8 @@ var MAX_OWNER_LABEL_CHARS = 300;
 function validOwner(owner) {
   return owner && typeof owner.type === "string" && owner.type.trim().length > 0 && owner.type.length <= 100 && typeof owner.id === "string" && owner.id.trim().length > 0 && owner.id.length <= 300 && (owner.label == null || typeof owner.label === "string" && owner.label.length <= MAX_OWNER_LABEL_CHARS);
 }
-function validOwnerGeneration(generation) {
-  return Number.isSafeInteger(generation) && generation >= 0;
+function validOwnerGeneration(generation2) {
+  return Number.isSafeInteger(generation2) && generation2 >= 0;
 }
 function validateGuard(guard) {
   if (!validOwner(guard?.owner))
@@ -7669,10 +7679,10 @@ function createCloudGuardedAdapter(db, {
   const stateIdentity = (row) => {
     const chunk = isChunkNamespace(row.namespace);
     const namespace = row.cloudNamespace ?? (chunk ? row.namespace.slice(CHUNK_NAMESPACE_PREFIX.length) : row.namespace);
-    let key = row.cloudKey ?? row.key ?? row.keyPrefix;
-    if (chunk && row.cloudKey === void 0 && typeof key === "string")
-      key = key.slice(0, key.lastIndexOf(""));
-    return { namespace, key };
+    let key2 = row.cloudKey ?? row.key ?? row.keyPrefix;
+    if (chunk && row.cloudKey === void 0 && typeof key2 === "string")
+      key2 = key2.slice(0, key2.lastIndexOf(""));
+    return { namespace, key: key2 };
   };
   const wrap = (name, fn) => {
     if (typeof db[name] === "function") methods.set(name, fn);
@@ -7689,22 +7699,22 @@ function createCloudGuardedAdapter(db, {
   };
   for (const method of ["createTask", "createTaskSuperseding"]) {
     wrap(method, async (params, supersedesUuid) => {
-      const key = await keyFor(params.user_id);
+      const key2 = await keyFor(params.user_id);
       const payload = JSON.parse(
-        await decryptFromStorage(params.encrypted_payload, key)
+        await decryptFromStorage(params.encrypted_payload, key2)
       );
       delete payload.__cloudOwnerGuard;
       const metadata = await metadataFor(
         params.user_id,
         { type: "task", payload, task: params },
         payload,
-        key
+        key2
       );
       if (metadata.cloudGuard) payload.__cloudOwnerGuard = metadata.cloudGuard;
       const next = {
         ...params,
         ...metadata,
-        encrypted_payload: await encryptForStorage(JSON.stringify(payload), key)
+        encrypted_payload: await encryptForStorage(JSON.stringify(payload), key2)
       };
       return method === "createTaskSuperseding" ? db[method](next, supersedesUuid, metadata.cloudGuard) : db[method](next, metadata.cloudGuard);
     });
@@ -7712,7 +7722,7 @@ function createCloudGuardedAdapter(db, {
   wrap(
     "upsertClientState",
     (userId, entries, cleanups = [], now = Date.now()) => withSidecarRetry(async () => {
-      const key = await keyFor(userId);
+      const key2 = await keyFor(userId);
       const roots = /* @__PURE__ */ new Map();
       const rows = [];
       for (const entry of entries) {
@@ -7722,13 +7732,13 @@ function createCloudGuardedAdapter(db, {
         if (!metadata) {
           let value = entry.cloudValue;
           if (value === void 0 && entry.value && !isChunkNamespace(entry.namespace) && !parseChunkedRootCount(entry.value)) {
-            value = await decryptFromStorage(entry.value, key);
+            value = await decryptFromStorage(entry.value, key2);
           }
           metadata = await metadataFor(
             userId,
             { type: "state", ...identity, value, row: entry },
             entry,
-            key
+            key2
           );
           roots.set(token, metadata);
         }
@@ -7749,7 +7759,7 @@ function createCloudGuardedAdapter(db, {
             row: cleanup
           },
           cleanup,
-          key
+          key2
         );
         guardedCleanups.push({
           ...cleanup,
@@ -7772,32 +7782,32 @@ function createCloudGuardedAdapter(db, {
     })
   );
   wrap("upsertLlmCredentials", (userId, entries) => withSidecarRetry(async () => {
-    const key = await keyFor(userId);
+    const key2 = await keyFor(userId);
     const rows = [];
     for (const entry of entries) {
       const value = JSON.parse(
-        await decryptFromStorage(entry.encryptedValue, key)
+        await decryptFromStorage(entry.encryptedValue, key2)
       );
       const metadata = await metadataFor(
         userId,
         { type: "credential", credId: entry.credId, value, row: entry },
         entry,
-        key
+        key2
       );
       rows.push({ ...entry, ...metadata });
     }
     return db.upsertLlmCredentials(userId, rows, inheritedGuard);
   }));
   wrap("appendOutboxMessages", async (userId, entries) => {
-    const key = await keyFor(userId);
+    const key2 = await keyFor(userId);
     const rows = [];
     for (const entry of entries) {
-      const payload = JSON.parse(await decryptFromStorage(entry.payload, key));
+      const payload = JSON.parse(await decryptFromStorage(entry.payload, key2));
       const metadata = await metadataFor(
         userId,
         { type: "outbox", payload, row: entry },
         payload,
-        key
+        key2
       );
       rows.push({ ...entry, ...metadata });
     }
@@ -7812,12 +7822,12 @@ function createCloudGuardedAdapter(db, {
   }
   wrap(
     "updateTaskByUuid",
-    async (uuid, userId, encryptedPayload, extraFields) => {
-      const existing = await db.getTaskByUuid(uuid, userId);
+    async (uuid2, userId, encryptedPayload, extraFields) => {
+      const existing = await db.getTaskByUuid(uuid2, userId);
       if (!existing) return null;
-      const key = await keyFor(userId);
+      const key2 = await keyFor(userId);
       const originalPayload = JSON.parse(
-        await decryptFromStorage(existing.encrypted_payload, key)
+        await decryptFromStorage(existing.encrypted_payload, key2)
       );
       const originalGuard = await captureCloudTaskGuard(
         db,
@@ -7835,7 +7845,7 @@ function createCloudGuardedAdapter(db, {
       const guard = inheritedGuard || originalGuard;
       await assertCloudGuard(db, userId, guard);
       const payload = JSON.parse(
-        await decryptFromStorage(encryptedPayload, key)
+        await decryptFromStorage(encryptedPayload, key2)
       );
       delete payload.__cloudOwnerGuard;
       if (guard) payload.__cloudOwnerGuard = guard;
@@ -7850,9 +7860,9 @@ function createCloudGuardedAdapter(db, {
         else delete payload.metadata.cloudOwner;
       }
       return db.updateTaskByUuid(
-        uuid,
+        uuid2,
         userId,
-        await encryptForStorage(JSON.stringify(payload), key),
+        await encryptForStorage(JSON.stringify(payload), key2),
         extraFields,
         guard
       );
@@ -8048,16 +8058,16 @@ async function processSingleMessage(task, ctx, providedMasterKey, predecrypted =
       }
       ctx = { ...ctx, db: guardedDb, webpush: guardedWebpush };
     }
-    const committed = await findCommittedBatch({
+    const committed2 = await findCommittedBatch({
       db: ctx.db,
       userId: task.user_id,
       userKey,
       taskUuid: task.uuid,
       occurrenceMs: occurrenceMsOf(task)
     });
-    if (committed) {
+    if (committed2) {
       deliveryState.outboxed = true;
-      return await redeliverCommittedBatch(task, ctx, userKey, decryptedPayload, committed);
+      return await redeliverCommittedBatch(task, ctx, userKey, decryptedPayload, committed2);
     }
     deliveryState.generationLimit = resolveMaxGenerationRetries(ctx, buildHookTask(task, decryptedPayload));
     if (ctx.hooks && typeof ctx.hooks.onBeforeFire === "function" && taskNeedsLlm(decryptedPayload)) {
@@ -8191,7 +8201,7 @@ async function processSingleMessage(task, ctx, providedMasterKey, predecrypted =
     };
   }
 }
-async function processMessagesByUuid(uuid, ctx, maxRetries = 2, userId, providedMasterKey) {
+async function processMessagesByUuid(uuid2, ctx, maxRetries = 2, userId, providedMasterKey) {
   let retryCount = 0;
   const masterKey = providedMasterKey || ctx.masterKey;
   if (!masterKey) {
@@ -8203,7 +8213,7 @@ async function processMessagesByUuid(uuid, ctx, maxRetries = 2, userId, provided
   while (true) {
     let task;
     try {
-      task = userId ? await ctx.db.getTaskByUuid(uuid, userId) : await ctx.db.getTaskByUuidOnly(uuid);
+      task = userId ? await ctx.db.getTaskByUuid(uuid2, userId) : await ctx.db.getTaskByUuidOnly(uuid2);
     } catch (error) {
       if (retryCount < maxRetries) {
         retryCount++;
@@ -8659,14 +8669,14 @@ async function cleanupExpiredClientState(ctx) {
     console.warn("[amsg-server] cleanupClientState \u5931\u8D25\uFF08\u5DF2\u5FFD\u7565\uFF09:", error && error.message);
   }
 }
-async function runTask(ctx, uuid) {
-  if (typeof uuid !== "string" || !uuid.trim()) {
+async function runTask(ctx, uuid2) {
+  if (typeof uuid2 !== "string" || !uuid2.trim()) {
     throw new TypeError("runTask(ctx, uuid) requires a non-empty uuid string");
   }
-  const task = await ctx.db.getTaskByUuidOnly(uuid);
+  const task = await ctx.db.getTaskByUuidOnly(uuid2);
   if (!task) {
     if (typeof ctx.db.getTaskStatusByUuidOnly === "function") {
-      const settled = await ctx.db.getTaskStatusByUuidOnly(uuid);
+      const settled = await ctx.db.getTaskStatusByUuidOnly(uuid2);
       if (settled) return { ran: false, reason: "already_settled", status: settled.status };
     }
     return { ran: false, reason: "not_found" };
@@ -9291,8 +9301,8 @@ async function deliverTasks(ctx, tasks) {
       });
       processing.push(promise);
       promise.then(() => {
-        const index = processing.indexOf(promise);
-        if (index > -1) processing.splice(index, 1);
+        const index2 = processing.indexOf(promise);
+        if (index2 > -1) processing.splice(index2, 1);
       });
     }
     if (processing.length > 0) {
@@ -10290,7 +10300,7 @@ var SQLITE_REQUIRED_SCHEMA = Object.freeze({
     describeTable(MESSAGE_OUTBOX_TABLE_SQL),
     ...CLOUD_DATA_TABLES_SQL.map(describeTable)
   ])),
-  indexes: Object.freeze(SQLITE_ALL_INDEXES.filter((index) => index.critical).map((index) => index.name)),
+  indexes: Object.freeze(SQLITE_ALL_INDEXES.filter((index2) => index2.critical).map((index2) => index2.name)),
   triggers: Object.freeze(CLOUD_DATA_DELETE_TRIGGERS.map((trigger) => trigger.name))
 });
 function prefixRangeEnd(prefix) {
@@ -10440,7 +10450,7 @@ var D1Adapter = class {
         results = [];
         for (const stmt of expanded) results.push(await stmt.run());
       }
-      return indexes.map((index) => results[index]);
+      return indexes.map((index2) => results[index2]);
     } catch (error) {
       if (/cloud_metadata_guard/.test(error.message || "")) {
         throw Object.assign(new Error("Cloud resource ownership changed"), { code: "CLOUD_RESOURCE_CHANGED", status: 409 });
@@ -10507,7 +10517,7 @@ var D1Adapter = class {
         WHERE user_id=? AND kind=? AND id=? AND write_token=? ORDER BY chunk_index`
       ).bind(row.user_id, row.kind, row.id, row.write_token).all();
       const chunks = result.results || [];
-      if (chunks.length !== Number(marker[1]) || chunks.some((chunk, index) => chunk.chunk_index !== index)) {
+      if (chunks.length !== Number(marker[1]) || chunks.some((chunk, index2) => chunk.chunk_index !== index2)) {
         throw Object.assign(new Error("Cloud management record chunks are incomplete"), { code: "CLOUD_RECORD_INCOMPLETE" });
       }
       data = chunks.map((chunk) => chunk.value).join("");
@@ -10535,11 +10545,11 @@ var D1Adapter = class {
     statements.push(this._db.prepare(
       `DELETE FROM cloud_data_record_chunks WHERE user_id=? AND kind=? AND id=? AND ${rootGate}`
     ).bind(userId, kind, id, userId, kind, id, writeToken));
-    for (let index = 0; index < slices.length; index++) {
+    for (let index2 = 0; index2 < slices.length; index2++) {
       statements.push(this._db.prepare(
         `INSERT INTO cloud_data_record_chunks (user_id,kind,id,chunk_index,value,write_token)
         SELECT ?,?,?,?,?,? WHERE ${rootGate}`
-      ).bind(userId, kind, id, index, slices[index], writeToken, userId, kind, id, writeToken));
+      ).bind(userId, kind, id, index2, slices[index2], writeToken, userId, kind, id, writeToken));
     }
     const schedule = work ?? (["inventory", "plan"].includes(kind) ? { nextRunAt: null, expiresAt: now + 36e5 } : null);
     if (schedule) statements.push(this._db.prepare(
@@ -10824,7 +10834,7 @@ var D1Adapter = class {
         ).bind(...check.args, userId, locator.metadataKey, locator.encryptedMetadata));
       }
       if (locator.type === "state" && locator.logicalState) {
-        const { namespace, key } = locator.logicalState;
+        const { namespace, key: key2 } = locator.logicalState;
         const identities = JSON.stringify(locator.rows.map((row) => ({ namespace: row.namespace, key: row.key })));
         statements.push(this._db.prepare(
           `INSERT INTO cloud_guard_assertions (allowed)
@@ -10832,7 +10842,7 @@ var D1Adapter = class {
             ((r.namespace=? AND r.key=?) OR (r.namespace=? AND r.key>=? AND r.key<?))
             AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE
               r.namespace=json_extract(e.value,'$.namespace') AND r.key=json_extract(e.value,'$.key')))`
-        ).bind(userId, namespace, key, "amsg-chunks" + namespace, key + "", key + " ", identities));
+        ).bind(userId, namespace, key2, "amsg-chunks" + namespace, key2 + "", key2 + " ", identities));
       }
       for (const row of locator.rows) {
         const { predicate, values } = this._rowSnapshotMatch(spec, row);
@@ -10875,12 +10885,12 @@ var D1Adapter = class {
       }
     }
     const indexResults = [];
-    for (const index of SQLITE_ALL_INDEXES) {
+    for (const index2 of SQLITE_ALL_INDEXES) {
       try {
-        await this._db.prepare(index.sql).run();
-        indexResults.push({ name: index.name, status: "success", description: index.description, critical: !!index.critical });
+        await this._db.prepare(index2.sql).run();
+        indexResults.push({ name: index2.name, status: "success", description: index2.description, critical: !!index2.critical });
       } catch (error) {
-        indexResults.push({ name: index.name, status: "failed", description: index.description, critical: !!index.critical, error: error.message });
+        indexResults.push({ name: index2.name, status: "failed", description: index2.description, critical: !!index2.critical, error: error.message });
       }
     }
     for (const trigger of CLOUD_DATA_DELETE_TRIGGERS) await this._db.prepare(trigger.sql).run();
@@ -10988,21 +10998,21 @@ var D1Adapter = class {
     ).bind(id).first();
     return { ...row, superseded };
   }
-  async getTaskByUuid(uuid, userId) {
+  async getTaskByUuid(uuid2, userId) {
     return this._db.prepare(
       `SELECT ${TASK_DETAIL_COLUMNS}
        FROM scheduled_messages
        WHERE uuid = ? AND user_id = ? AND status = 'pending'
        LIMIT 1`
-    ).bind(uuid, userId).first();
+    ).bind(uuid2, userId).first();
   }
-  async getTaskByUuidOnly(uuid) {
+  async getTaskByUuidOnly(uuid2) {
     return this._db.prepare(
       `SELECT ${TASK_DELIVERY_COLUMNS}
        FROM scheduled_messages
        WHERE uuid = ? AND status = 'pending'
        LIMIT 1`
-    ).bind(uuid).first();
+    ).bind(uuid2).first();
   }
   /**
    * 这条 uuid 现在是什么状态——不限用户，也不限状态（getTaskByUuidOnly 只看
@@ -11011,10 +11021,10 @@ var D1Adapter = class {
    * @param {string} uuid
    * @returns {Promise<{ status: string }|null>}
    */
-  async getTaskStatusByUuidOnly(uuid) {
+  async getTaskStatusByUuidOnly(uuid2) {
     const row = await this._db.prepare(
       "SELECT status FROM scheduled_messages WHERE uuid = ? LIMIT 1"
-    ).bind(uuid).first();
+    ).bind(uuid2).first();
     return row ? { status: row.status } : null;
   }
   // options.leaseToken 见 interface.js：带上时只改仍持有这份租约的行，改不到
@@ -11022,12 +11032,12 @@ var D1Adapter = class {
   async updateTaskById(taskId, updates, cloudGuard = null, options = {}) {
     const sets = [];
     const values = [];
-    for (const [key, value] of Object.entries(updates)) {
-      if (!UPDATABLE_COLUMNS.has(key)) {
-        throw new Error(`[amsg-server D1] rejected unknown update column: ${key}`);
+    for (const [key2, value] of Object.entries(updates)) {
+      if (!UPDATABLE_COLUMNS.has(key2)) {
+        throw new Error(`[amsg-server D1] rejected unknown update column: ${key2}`);
       }
-      sets.push(`${key} = ?`);
-      values.push(key === "next_send_at" ? this._iso(value) : value);
+      sets.push(`${key2} = ?`);
+      values.push(key2 === "next_send_at" ? this._iso(value) : value);
     }
     if (!Object.prototype.hasOwnProperty.call(updates, "updated_at")) {
       sets.push("updated_at = ?");
@@ -11057,20 +11067,20 @@ var D1Adapter = class {
    * ——用户以为改期生效了，实际什么都没留下。正文这类字段不受这道门约束：它们
    * 只影响以后的触发，收尾那边本来就不会覆盖（见 run-tick 的收尾守卫）。
    */
-  async updateTaskByUuid(uuid, userId, encryptedPayload, extraFields, cloudGuard = null) {
+  async updateTaskByUuid(uuid2, userId, encryptedPayload, extraFields, cloudGuard = null) {
     const now = this._now();
     const sets = ["encrypted_payload = ?", "updated_at = ?"];
     const values = [encryptedPayload, now];
     if (extraFields) {
-      for (const [key, value] of Object.entries(extraFields)) {
-        if (!UPDATABLE_COLUMNS.has(key)) {
-          throw new Error(`[amsg-server D1] rejected unknown update column: ${key}`);
+      for (const [key2, value] of Object.entries(extraFields)) {
+        if (!UPDATABLE_COLUMNS.has(key2)) {
+          throw new Error(`[amsg-server D1] rejected unknown update column: ${key2}`);
         }
-        sets.push(`${key} = ?`);
-        values.push(key === "next_send_at" ? this._iso(value) : value);
+        sets.push(`${key2} = ?`);
+        values.push(key2 === "next_send_at" ? this._iso(value) : value);
       }
     }
-    values.push(uuid, userId);
+    values.push(uuid2, userId);
     let leaseGate = "";
     if (extraFields && Object.prototype.hasOwnProperty.call(extraFields, "next_send_at")) {
       leaseGate = " AND (lease_until IS NULL OR lease_until <= ?)";
@@ -11082,7 +11092,7 @@ var D1Adapter = class {
     ).bind(...values);
     const [res] = await this._cloudBatch([statement], userId, [cloudGuard]);
     if (!res.meta.changes) return null;
-    return { uuid, updated_at: now };
+    return { uuid: uuid2, updated_at: now };
   }
   async deleteTaskById(taskId, options = {}) {
     const values = [taskId];
@@ -11094,10 +11104,10 @@ var D1Adapter = class {
     const res = await this._db.prepare(`DELETE FROM scheduled_messages WHERE id = ?${tokenGate}`).bind(...values).run();
     return res.meta.changes > 0;
   }
-  async deleteTaskByUuid(uuid, userId) {
+  async deleteTaskByUuid(uuid2, userId) {
     const res = await this._db.prepare(
       "DELETE FROM scheduled_messages WHERE uuid = ? AND user_id = ?"
-    ).bind(uuid, userId).run();
+    ).bind(uuid2, userId).run();
     return res.meta.changes > 0;
   }
   async getPendingTasks(limit = 50) {
@@ -11260,10 +11270,10 @@ var D1Adapter = class {
     ).bind(cutoff).run();
     return res.meta.changes || 0;
   }
-  async getTaskStatus(uuid, userId) {
+  async getTaskStatus(uuid2, userId) {
     const row = await this._db.prepare(
       "SELECT status FROM scheduled_messages WHERE uuid = ? AND user_id = ? LIMIT 1"
-    ).bind(uuid, userId).first();
+    ).bind(uuid2, userId).first();
     return row ? row.status : null;
   }
   /**
@@ -11274,10 +11284,10 @@ var D1Adapter = class {
    * @param {string} userId
    * @returns {Promise<{ status: string, last_error: string|null }|null>}
    */
-  async getTaskStatusInfo(uuid, userId) {
+  async getTaskStatusInfo(uuid2, userId) {
     const row = await this._db.prepare(
       "SELECT status, last_error FROM scheduled_messages WHERE uuid = ? AND user_id = ? LIMIT 1"
-    ).bind(uuid, userId).first();
+    ).bind(uuid2, userId).first();
     return row ? { status: row.status, last_error: row.last_error ?? null } : null;
   }
   // ── client_state (single-user cloud state mirror) ──────────────────────
@@ -11363,7 +11373,7 @@ var D1Adapter = class {
         this._db.prepare(UPSERT_SQL).bind(userId, entry.namespace, entry.key, entry.value, entry.updatedAt, now)
       );
     }
-    entries.forEach((entry, index) => metadata.set(upsertStart + index, {
+    entries.forEach((entry, index2) => metadata.set(upsertStart + index2, {
       key: JSON.stringify(["state", entry.namespace, entry.key]),
       value: entry.encryptedCloudMetadata,
       ...Object.hasOwn(entry, "expectedCloudMetadata") ? { expected: entry.expectedCloudMetadata } : {}
@@ -11617,7 +11627,7 @@ var D1Adapter = class {
     const statements = entries.map(
       (entry) => this._db.prepare(SQL).bind(userId, entry.credId, entry.encryptedValue, now, now)
     );
-    const metadata = new Map(entries.map((entry, index) => [index, {
+    const metadata = new Map(entries.map((entry, index2) => [index2, {
       key: JSON.stringify(["credential", entry.credId]),
       value: entry.encryptedCloudMetadata,
       ...Object.hasOwn(entry, "expectedCloudMetadata") ? { expected: entry.expectedCloudMetadata } : {}
@@ -11752,7 +11762,7 @@ var D1Adapter = class {
         r.created_at
       )
     );
-    const metadata = new Map(rows.map((row, index) => [index, {
+    const metadata = new Map(rows.map((row, index2) => [index2, {
       key: JSON.stringify(["outbox", row.message_id]),
       value: row.encryptedCloudMetadata,
       ...Object.hasOwn(row, "expectedCloudMetadata") ? { expected: row.expectedCloudMetadata } : {}
@@ -11949,15 +11959,15 @@ function createD1Adapter(db) {
 async function constantTimeEqual(a, b) {
   const enc = new TextEncoder();
   const keyBytes = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  const key = await globalThis.crypto.subtle.importKey(
+  const key2 = await globalThis.crypto.subtle.importKey(
     "raw",
     keyBytes,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const da = new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", key, enc.encode(String(a))));
-  const db = new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", key, enc.encode(String(b))));
+  const da = new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", key2, enc.encode(String(a))));
+  const db = new Uint8Array(await globalThis.crypto.subtle.sign("HMAC", key2, enc.encode(String(b))));
   let diff = 0;
   for (let i = 0; i < da.length; i++) {
     diff |= da[i] ^ db[i];
@@ -12048,51 +12058,51 @@ function err3(status2, code, message, details) {
   const error = details === void 0 ? { code, message } : { code, message, details };
   return { status: status2, body: { success: false, error } };
 }
-function rejectEntry(entry, index, code, message, extra) {
-  const rejection = { index, code, message, ...extra || {} };
+function rejectEntry(entry, index2, code, message, extra) {
+  const rejection = { index: index2, code, message, ...extra || {} };
   if (entry && typeof entry === "object") {
     if (typeof entry.namespace === "string") rejection.namespace = entry.namespace;
     if (typeof entry.key === "string") rejection.key = entry.key;
   }
   return rejection;
 }
-function validateEntry(entry, index, maxValueBytes) {
+function validateEntry(entry, index2, maxValueBytes) {
   if (!isPlainObject(entry)) {
-    return rejectEntry(entry, index, "INVALID_STATE_ENTRY", `entries[${index}] \u5FC5\u987B\u662F\u5BF9\u8C61`);
+    return rejectEntry(entry, index2, "INVALID_STATE_ENTRY", `entries[${index2}] \u5FC5\u987B\u662F\u5BF9\u8C61`);
   }
   if (typeof entry.namespace !== "string" || !entry.namespace.trim() || entry.namespace.length > MAX_NAMESPACE_CHARS) {
-    return rejectEntry(entry, index, "INVALID_STATE_NAMESPACE", `entries[${index}].namespace \u5FC5\u987B\u662F 1-${MAX_NAMESPACE_CHARS} \u5B57\u7B26\u7684\u5B57\u7B26\u4E32`);
+    return rejectEntry(entry, index2, "INVALID_STATE_NAMESPACE", `entries[${index2}].namespace \u5FC5\u987B\u662F 1-${MAX_NAMESPACE_CHARS} \u5B57\u7B26\u7684\u5B57\u7B26\u4E32`);
   }
   if (INTERNAL_STATE_CHAR_RE.test(entry.namespace)) {
-    return rejectEntry(entry, index, "INVALID_STATE_NAMESPACE", `entries[${index}].namespace \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`);
+    return rejectEntry(entry, index2, "INVALID_STATE_NAMESPACE", `entries[${index2}].namespace \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`);
   }
   if (typeof entry.key !== "string" || !entry.key.trim() || entry.key.length > MAX_KEY_CHARS) {
-    return rejectEntry(entry, index, "INVALID_STATE_KEY", `entries[${index}].key \u5FC5\u987B\u662F 1-${MAX_KEY_CHARS} \u5B57\u7B26\u7684\u5B57\u7B26\u4E32`);
+    return rejectEntry(entry, index2, "INVALID_STATE_KEY", `entries[${index2}].key \u5FC5\u987B\u662F 1-${MAX_KEY_CHARS} \u5B57\u7B26\u7684\u5B57\u7B26\u4E32`);
   }
   if (INTERNAL_STATE_CHAR_RE.test(entry.key)) {
-    return rejectEntry(entry, index, "INVALID_STATE_KEY", `entries[${index}].key \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`);
+    return rejectEntry(entry, index2, "INVALID_STATE_KEY", `entries[${index2}].key \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`);
   }
   if (entry.value !== null && typeof entry.value !== "string") {
-    return rejectEntry(entry, index, "INVALID_STATE_VALUE", `entries[${index}].value \u5FC5\u987B\u662F\u5B57\u7B26\u4E32\uFF08\u5BBF\u4E3B\u81EA\u884C\u5E8F\u5217\u5316\uFF09\uFF0C\u6216 null \u8868\u793A\u5220\u9664`);
+    return rejectEntry(entry, index2, "INVALID_STATE_VALUE", `entries[${index2}].value \u5FC5\u987B\u662F\u5B57\u7B26\u4E32\uFF08\u5BBF\u4E3B\u81EA\u884C\u5E8F\u5217\u5316\uFF09\uFF0C\u6216 null \u8868\u793A\u5220\u9664`);
   }
   if (typeof entry.value === "string") {
     const bytes = stateValueBytes(entry.value);
     if (bytes > maxValueBytes) {
-      return rejectEntry(entry, index, "STATE_VALUE_TOO_LARGE", `entries[${index}].value \u8D85\u8FC7\u5355\u6761\u603B\u4E0A\u9650`, { bytes, maxBytes: maxValueBytes });
+      return rejectEntry(entry, index2, "STATE_VALUE_TOO_LARGE", `entries[${index2}].value \u8D85\u8FC7\u5355\u6761\u603B\u4E0A\u9650`, { bytes, maxBytes: maxValueBytes });
     }
   }
   if (!Number.isInteger(entry.updatedAt) || entry.updatedAt <= 0) {
-    return rejectEntry(entry, index, "INVALID_STATE_UPDATED_AT", `entries[${index}].updatedAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08epoch \u6BEB\u79D2\uFF09`);
+    return rejectEntry(entry, index2, "INVALID_STATE_UPDATED_AT", `entries[${index2}].updatedAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08epoch \u6BEB\u79D2\uFF09`);
   }
   const guard = entry.version ?? entry.builtAt;
   if (guard !== void 0 && (!Number.isInteger(guard) || guard <= 0)) {
-    return rejectEntry(entry, index, "INVALID_STATE_VERSION", `entries[${index}].version / builtAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08\u6BEB\u79D2\u65F6\u95F4\u6233\u6216\u5355\u8C03\u9012\u589E\u7248\u672C\u53F7\uFF09`);
+    return rejectEntry(entry, index2, "INVALID_STATE_VERSION", `entries[${index2}].version / builtAt \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08\u6BEB\u79D2\u65F6\u95F4\u6233\u6216\u5355\u8C03\u9012\u589E\u7248\u672C\u53F7\uFF09`);
   }
   if (entry.owner !== void 0 && entry.owner !== null && !validOwner(entry.owner)) {
-    return rejectEntry(entry, index, "INVALID_CLOUD_OWNER", `entries[${index}].owner \u5FC5\u987B\u662F { type, id, label? }\uFF08type \u2264 100\u3001id \u2264 300\u3001label \u2264 300 \u5B57\u7B26\uFF09`);
+    return rejectEntry(entry, index2, "INVALID_CLOUD_OWNER", `entries[${index2}].owner \u5FC5\u987B\u662F { type, id, label? }\uFF08type \u2264 100\u3001id \u2264 300\u3001label \u2264 300 \u5B57\u7B26\uFF09`);
   }
   if (entry.ownerGeneration != null && !validOwnerGeneration(entry.ownerGeneration)) {
-    return rejectEntry(entry, index, "INVALID_CLOUD_OWNER_GENERATION", `entries[${index}].ownerGeneration \u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570`);
+    return rejectEntry(entry, index2, "INVALID_CLOUD_OWNER_GENERATION", `entries[${index2}].ownerGeneration \u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570`);
   }
   return null;
 }
@@ -12163,8 +12173,8 @@ function createClientStateHandler(ctx) {
     const { userId } = gate;
     const query = new URL(url, "https://dummy").searchParams;
     const namespace = query.get("namespace") || "";
-    const key = query.get("key");
-    if (key !== null && (!key.trim() || key.length > MAX_KEY_CHARS || INTERNAL_STATE_CHAR_RE.test(key))) {
+    const key2 = query.get("key");
+    if (key2 !== null && (!key2.trim() || key2.length > MAX_KEY_CHARS || INTERNAL_STATE_CHAR_RE.test(key2))) {
       return err3(400, "INVALID_STATE_KEY", "key must be non-empty, at most 256 characters, without control characters");
     }
     if (!namespace.trim()) return err3(400, "NAMESPACE_REQUIRED", "\u5FC5\u987B\u63D0\u4F9B namespace \u67E5\u8BE2\u53C2\u6570");
@@ -12175,11 +12185,11 @@ function createClientStateHandler(ctx) {
       return err3(501, "CLIENT_STATE_NOT_SUPPORTED", "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301 client_state");
     }
     const userKey = await deriveUserEncryptionKey(userId, masterKey);
-    const rows = await db.getClientState(userId, namespace, key === null ? void 0 : { key });
+    const rows = await db.getClientState(userId, namespace, key2 === null ? void 0 : { key: key2 });
     const undecryptable = [];
     const decrypted = await resolveClientStateEntries(
-      key === null ? rows : rows.filter((row) => row.key === key),
-      () => db.getClientState(userId, chunkNamespaceFor(namespace), key === null ? void 0 : { keyPrefix: chunkKeyPrefixFor(key) }),
+      key2 === null ? rows : rows.filter((row) => row.key === key2),
+      () => db.getClientState(userId, chunkNamespaceFor(namespace), key2 === null ? void 0 : { keyPrefix: chunkKeyPrefixFor(key2) }),
       (value) => decryptFromStorage(value, userKey),
       (row) => undecryptable.push({ key: row.key, updatedAt: row.updated_at, code: STORED_DATA_UNDECRYPTABLE_CODE })
     );
@@ -12504,7 +12514,7 @@ async function buildCloudDataInventory({
     unreadable = false,
     status: status2 = null,
     namespace,
-    key,
+    key: key2,
     credId,
     metadataInfo
   }) => {
@@ -12522,7 +12532,7 @@ async function buildCloudDataInventory({
         resolved = await resolveOwner({
           type,
           namespace,
-          key,
+          key: key2,
           credId,
           value,
           payload,
@@ -12541,7 +12551,7 @@ async function buildCloudDataInventory({
     const kind = stored?.kind ?? payload?.metadata?.kind ?? payload?.kind ?? resolved?.kind ?? null;
     const times = rows.map((row) => timestamp(row.updated_at ?? row.created_at)).filter((time) => time !== null);
     const byteSize = rows.reduce((sum, row) => sum + rowByteSize(row), 0);
-    const label = type === "state" ? `${namespace}/${key}` : type === "credential" ? credId : type === "task" ? rows[0].uuid || `task row ${rows[0].id}` : type === "outbox" ? rows[0].message_id : "Web Push subscription";
+    const label = type === "state" ? `${namespace}/${key2}` : type === "credential" ? credId : type === "task" ? rows[0].uuid || `task row ${rows[0].id}` : type === "outbox" ? rows[0].message_id : "Web Push subscription";
     entries.push({
       resource: {
         id,
@@ -12558,7 +12568,7 @@ async function buildCloudDataInventory({
         rows,
         metadataKey,
         encryptedMetadata: encryptedMetadata || null,
-        ...type === "state" ? { logicalState: { namespace, key } } : {}
+        ...type === "state" ? { logicalState: { namespace, key: key2 } } : {}
       },
       version: await cloudDataHash(
         JSON.stringify({ rows, encryptedMetadata: encryptedMetadata || null })
@@ -12585,8 +12595,8 @@ async function buildCloudDataInventory({
   )) {
     const separator = row.key.lastIndexOf("");
     const namespace = row.namespace.slice(CHUNK_NAMESPACE_PREFIX.length);
-    const key = separator >= 0 ? row.key.slice(0, separator) : row.key;
-    const group = JSON.stringify([namespace, key]);
+    const key2 = separator >= 0 ? row.key.slice(0, separator) : row.key;
+    const group = JSON.stringify([namespace, key2]);
     if (!chunks.has(group)) chunks.set(group, []);
     chunks.get(group).push(row);
   }
@@ -12681,12 +12691,12 @@ async function buildCloudDataInventory({
     });
   }
   for (const [group, rows] of chunks) {
-    const [namespace, key] = JSON.parse(group);
+    const [namespace, key2] = JSON.parse(group);
     await add({
       type: "state",
-      identity: [namespace, key],
+      identity: [namespace, key2],
       namespace,
-      key,
+      key: key2,
       rows,
       status: "orphan-chunks"
     });
@@ -12762,8 +12772,8 @@ async function buildCloudDataInventory({
   for (const { resource } of entries) {
     const owner = resource.owner;
     if (!owner || owner.label?.trim()) continue;
-    const known = ownerLabels.get(JSON.stringify([owner.type, owner.id]));
-    if (known) resource.owner = { ...owner, label: known.label };
+    const known2 = ownerLabels.get(JSON.stringify([owner.type, owner.id]));
+    if (known2) resource.owner = { ...owner, label: known2.label };
   }
   entries.sort((a, b) => a.resource.id.localeCompare(b.resource.id));
   return { entries, complete: gaps.length === 0, gaps };
@@ -12796,7 +12806,7 @@ function operationWork(operation) {
   }
   return { nextRunAt: null, expiresAt: null };
 }
-async function save(db, userId, key, kind, value, options) {
+async function save(db, userId, key2, kind, value, options) {
   return db.putCloudDataRecord(
     userId,
     kind,
@@ -12806,16 +12816,16 @@ async function save(db, userId, key, kind, value, options) {
         ...value,
         ...value.entries ? { entries: value.entries.map(({ locator, ...entry }) => entry) } : {}
       }),
-      key
+      key2
     ),
     { ...options, ...kind === "operation" ? { work: operationWork(value) } : {} }
   );
 }
-async function readCloudRecord(db, userId, key, kind, id) {
-  const record2 = await db.getCloudDataRecord(userId, kind, id);
-  if (!record2)
+async function readCloudRecord(db, userId, key2, kind, id) {
+  const record3 = await db.getCloudDataRecord(userId, kind, id);
+  if (!record3)
     throw cloudError("CLOUD_RECORD_NOT_FOUND", "\u4E91\u7AEF\u7BA1\u7406\u8BB0\u5F55\u4E0D\u5B58\u5728", 404);
-  return JSON.parse(await decryptFromStorage(record2.data, key));
+  return JSON.parse(await decryptFromStorage(record3.data, key2));
 }
 function publicOperation(operation) {
   const {
@@ -12829,7 +12839,7 @@ function publicOperation(operation) {
   } = operation;
   return publicValue;
 }
-async function makeCleanupPlan(ctx, db, userId, key, input) {
+async function makeCleanupPlan(ctx, db, userId, key2, input) {
   const { mode, owner, resourceIds, types } = input;
   if (!["purge", "retire-owner"].includes(mode))
     throw cloudError("INVALID_CLEANUP_MODE", "\u6E05\u7406\u6A21\u5F0F\u65E0\u6548");
@@ -12846,7 +12856,7 @@ async function makeCleanupPlan(ctx, db, userId, key, input) {
   if (mode === "retire-owner" && (resourceIds || types))
     throw cloudError("INVALID_CLEANUP_SELECTION", "\u5F7B\u5E95\u79FB\u9664\u4E0D\u80FD\u9650\u5236\u8D44\u6E90\u7C7B\u522B");
   const ownerGeneration = mode === "retire-owner" ? (await db.getCloudOwner(userId, owner)).generation : null;
-  const inventory = await cloudInventory(ctx, db, userId, key);
+  const inventory = await cloudInventory(ctx, db, userId, key2);
   if (!inventory.complete)
     throw cloudError(
       "CLOUD_INVENTORY_INCOMPLETE",
@@ -12885,11 +12895,11 @@ async function makeCleanupPlan(ctx, db, userId, key, input) {
     gaps: [],
     entries
   };
-  await save(db, userId, key, "plan", plan);
+  await save(db, userId, key2, "plan", plan);
   const { entries: privateEntries, ...publicPlan } = plan;
   return publicPlan;
 }
-async function startCleanup(ctx, db, userId, key, input) {
+async function startCleanup(ctx, db, userId, key2, input) {
   if (typeof input.planId !== "string" || typeof input.idempotencyKey !== "string" || !input.idempotencyKey.trim() || input.idempotencyKey.length > 200)
     throw cloudError("INVALID_CLEANUP_OPERATION", "\u9700\u8981\u8BA1\u5212\u7F16\u53F7\u4E0E\u5E42\u7B49\u952E");
   const existing = await db.getCloudDataRecordByIdempotency(
@@ -12898,21 +12908,21 @@ async function startCleanup(ctx, db, userId, key, input) {
     input.idempotencyKey
   );
   if (existing) {
-    const op = JSON.parse(await decryptFromStorage(existing.data, key));
+    const op = JSON.parse(await decryptFromStorage(existing.data, key2));
     if (op.planId !== input.planId)
       throw cloudError("IDEMPOTENCY_CONFLICT", "\u6B64\u5E42\u7B49\u952E\u5DF2\u7528\u4E8E\u53E6\u4E00\u8BA1\u5212", 409);
-    const resumed = await advanceCleanup(ctx, db, userId, key, op);
+    const resumed = await advanceCleanup(ctx, db, userId, key2, op);
     assertRetirementAcknowledged(resumed);
     return publicOperation(resumed);
   }
-  const plan = await readCloudRecord(db, userId, key, "plan", input.planId);
+  const plan = await readCloudRecord(db, userId, key2, "plan", input.planId);
   if (plan.expiresAt < Date.now())
     throw cloudError("CLOUD_PLAN_EXPIRED", "\u6E05\u7406\u9884\u89C8\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8", 409);
   if (plan.mode === "retire-owner" && (await db.getCloudOwner(userId, plan.owner)).generation !== plan.ownerGeneration) {
     throw cloudError("CLOUD_PLAN_CHANGED", "\u5F52\u5C5E\u4EE3\u9645\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8", 409);
   }
   if (plan.mode === "purge") {
-    const current = await cloudInventory(ctx, db, userId, key);
+    const current = await cloudInventory(ctx, db, userId, key2);
     if (!current.complete)
       throw cloudError(
         "CLOUD_INVENTORY_INCOMPLETE",
@@ -12957,14 +12967,14 @@ async function startCleanup(ctx, db, userId, key, input) {
     attempts: 0,
     nextAttemptAt: 0
   };
-  const stored = await save(db, userId, key, "operation", operation, {
+  const stored = await save(db, userId, key2, "operation", operation, {
     idempotencyKey: input.idempotencyKey
   });
-  const persisted = JSON.parse(await decryptFromStorage(stored.data, key));
+  const persisted = JSON.parse(await decryptFromStorage(stored.data, key2));
   if (persisted.planId !== input.planId)
     throw cloudError("IDEMPOTENCY_CONFLICT", "\u6B64\u5E42\u7B49\u952E\u5DF2\u7528\u4E8E\u53E6\u4E00\u8BA1\u5212", 409);
   await db.deleteCloudDataRecord(userId, "plan", plan.id);
-  const advanced = await advanceCleanup(ctx, db, userId, key, persisted);
+  const advanced = await advanceCleanup(ctx, db, userId, key2, persisted);
   assertRetirementAcknowledged(advanced);
   return publicOperation(advanced);
 }
@@ -12977,7 +12987,7 @@ function assertRetirementAcknowledged(operation) {
     );
   }
 }
-async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25, deadline = Infinity } = {}) {
+async function advanceCleanup(ctx, db, userId, key2, operation, { maxEntries = 25, deadline = Infinity } = {}) {
   if (operation.status === "completed" || operation.status === "failed" || operation.nextAttemptAt > Date.now())
     return operation;
   const leaseToken = crypto.randomUUID();
@@ -13010,7 +13020,7 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
     operation = await readCloudRecord(
       db,
       userId,
-      key,
+      key2,
       "operation",
       operation.id
     );
@@ -13027,7 +13037,7 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
           operation.ownerGeneration
         );
         operation.fencedGeneration = state.generation;
-        await save(db, userId, key, "operation", operation, { leaseToken });
+        await save(db, userId, key2, "operation", operation, { leaseToken });
       } else {
         const state = await db.getCloudOwner(userId, operation.owner);
         if (state.active || state.generation !== operation.fencedGeneration) {
@@ -13038,7 +13048,7 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
           );
         }
       }
-      const inventory = await cloudInventory(ctx, db, userId, key);
+      const inventory = await cloudInventory(ctx, db, userId, key2);
       if (!inventory.complete)
         throw cloudError(
           "CLOUD_INVENTORY_INCOMPLETE",
@@ -13046,11 +13056,11 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
           503
         );
       retirementInventory = inventory;
-      const known = new Set(operation.knownResourceIds || []);
+      const known2 = new Set(operation.knownResourceIds || []);
       operation.knownResourceVersions ||= {};
       operation.entries = inventory.entries.filter((entry) => {
         if (ownerEquals(entry.resource.owner, operation.owner)) return true;
-        if (!known.has(entry.resource.id)) return false;
+        if (!known2.has(entry.resource.id)) return false;
         if (entry.resource.owner || operation.knownResourceVersions[entry.resource.id] !== entry.version) {
           throw cloudError(
             "CLOUD_PLAN_CHANGED",
@@ -13061,18 +13071,18 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
         return true;
       });
       for (const entry of operation.entries) {
-        known.add(entry.resource.id);
+        known2.add(entry.resource.id);
         operation.knownResourceVersions[entry.resource.id] = entry.version;
       }
-      operation.knownResourceIds = [...known];
+      operation.knownResourceIds = [...known2];
       operation.cursor = 0;
       for (const count of operation.counts)
         count.remaining = operation.entries.filter(
           (entry) => entry.resource.type === count.type
         ).length;
-      await save(db, userId, key, "operation", operation, { leaseToken });
+      await save(db, userId, key2, "operation", operation, { leaseToken });
     }
-    const beforeBatch = retirementInventory ?? await cloudInventory(ctx, db, userId, key);
+    const beforeBatch = retirementInventory ?? await cloudInventory(ctx, db, userId, key2);
     if (!beforeBatch.complete)
       throw cloudError("CLOUD_INVENTORY_INCOMPLETE", "\u65E0\u6CD5\u786E\u8BA4\u5F85\u6E05\u7406\u8D44\u6E90", 503);
     const currentById = new Map(
@@ -13110,7 +13120,7 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
       operation.updatedAt = Date.now();
     }
     await renewLease();
-    const current = await cloudInventory(ctx, db, userId, key);
+    const current = await cloudInventory(ctx, db, userId, key2);
     if (!current.complete)
       throw cloudError(
         "CLOUD_INVENTORY_INCOMPLETE",
@@ -13168,7 +13178,7 @@ async function advanceCleanup(ctx, db, userId, key, operation, { maxEntries = 25
   } finally {
     if (!leaseLost) {
       operation.updatedAt = Date.now();
-      await save(db, userId, key, "operation", operation, { leaseToken });
+      await save(db, userId, key2, "operation", operation, { leaseToken });
       if (typeof db.releaseCloudDataRecord === "function")
         await db.releaseCloudDataRecord(
           userId,
@@ -13204,9 +13214,9 @@ async function repairLegacyWorkIndex(ctx) {
       work = { nextRunAt: null, expiresAt: row.updated_at + 36e5 };
     } else if (row.kind === "operation") {
       try {
-        const record2 = await db.readCloudMaintenanceRecord(row);
-        const key = await deriveUserEncryptionKey(row.user_id, ctx.masterKey);
-        work = operationWork(JSON.parse(await decryptFromStorage(record2.data, key)));
+        const record3 = await db.readCloudMaintenanceRecord(row);
+        const key2 = await deriveUserEncryptionKey(row.user_id, ctx.masterKey);
+        work = operationWork(JSON.parse(await decryptFromStorage(record3.data, key2)));
       } catch {
         console.warn("[amsg] Legacy cleanup operation could not be read; queued for retry");
         work = { nextRunAt: 0, expiresAt: null };
@@ -13237,8 +13247,8 @@ async function resumeCloudDataCleanups(ctx) {
   for (const row of rows) {
     if (Date.now() >= deadline) break;
     try {
-      const key = await deriveUserEncryptionKey(row.userId, ctx.masterKey);
-      const operation = JSON.parse(await decryptFromStorage(row.data, key));
+      const key2 = await deriveUserEncryptionKey(row.userId, ctx.masterKey);
+      const operation = JSON.parse(await decryptFromStorage(row.data, key2));
       const work = operationWork(operation);
       if (indexed) {
         if (work.nextRunAt === null || work.nextRunAt > Date.now()) {
@@ -13250,7 +13260,7 @@ async function resumeCloudDataCleanups(ctx) {
         continue;
       }
       if (["pending", "running"].includes(operation.status)) {
-        await advanceCleanup(ctx, db, row.userId, key, operation, { maxEntries: Infinity, deadline });
+        await advanceCleanup(ctx, db, row.userId, key2, operation, { maxEntries: Infinity, deadline });
       }
     } catch (error) {
       console.warn("[amsg] A cloud cleanup operation could not be resumed");
@@ -13298,7 +13308,7 @@ function createCloudDataHandler(ctx) {
           }
         }
       };
-    const key = await deriveUserEncryptionKey(userId, masterKey);
+    const key2 = await deriveUserEncryptionKey(userId, masterKey);
     try {
       const parsedUrl = new URL(url, "https://cloud.invalid");
       const path = parsedUrl.pathname;
@@ -13310,7 +13320,7 @@ function createCloudDataHandler(ctx) {
         const parsed = parseEncryptedBody(body);
         if (!parsed.ok) throw cloudError("INVALID_PAYLOAD", "\u8BF7\u6C42\u683C\u5F0F\u65E0\u6548");
         try {
-          input = await decryptPayload(parsed.data, key);
+          input = await decryptPayload(parsed.data, key2);
         } catch {
           throw cloudError("DECRYPTION_FAILED", "\u8BF7\u6C42\u89E3\u5BC6\u5931\u8D25");
         }
@@ -13324,7 +13334,7 @@ function createCloudDataHandler(ctx) {
           throw cloudError("INVALID_CLOUD_FILTER", "\u8D44\u6E90\u7B5B\u9009\u65E0\u6548");
         const filter = { ownerType, ownerId, type };
         if (path.endsWith("/summary")) {
-          const inventory = await cloudInventory(ctx, db, userId, key);
+          const inventory = await cloudInventory(ctx, db, userId, key2);
           data = inventorySummary(inventory);
         } else {
           const limit = Number(params.get("limit") || 50);
@@ -13339,7 +13349,7 @@ function createCloudDataHandler(ctx) {
             snapshot = await readCloudRecord(
               db,
               userId,
-              key,
+              key2,
               "inventory",
               match[1]
             );
@@ -13353,7 +13363,7 @@ function createCloudDataHandler(ctx) {
                 409
               );
           } else {
-            const inventory = await cloudInventory(ctx, db, userId, key);
+            const inventory = await cloudInventory(ctx, db, userId, key2);
             snapshot = {
               id: crypto.randomUUID(),
               filter,
@@ -13369,7 +13379,7 @@ function createCloudDataHandler(ctx) {
               userId,
               "inventory",
               snapshot.id,
-              await encryptForStorage(JSON.stringify(snapshot), key)
+              await encryptForStorage(JSON.stringify(snapshot), key2)
             );
           }
           data = {
@@ -13381,9 +13391,9 @@ function createCloudDataHandler(ctx) {
           };
         }
       } else if (method === "POST" && path.endsWith("/cleanup-plans"))
-        data = await makeCleanupPlan(ctx, db, userId, key, input);
+        data = await makeCleanupPlan(ctx, db, userId, key2, input);
       else if (method === "POST" && path.endsWith("/cleanup-operations"))
-        data = await startCleanup(ctx, db, userId, key, input);
+        data = await startCleanup(ctx, db, userId, key2, input);
       else if (method === "GET" && path.endsWith("/cleanup-operations")) {
         const records = await db.listCloudDataRecords(userId, "operation");
         const operations = [];
@@ -13392,7 +13402,7 @@ function createCloudDataHandler(ctx) {
           try {
             operations.push(
               publicOperation(
-                JSON.parse(await decryptFromStorage(row.data, key))
+                JSON.parse(await decryptFromStorage(row.data, key2))
               )
             );
           } catch {
@@ -13413,7 +13423,7 @@ function createCloudDataHandler(ctx) {
           await readCloudRecord(
             db,
             userId,
-            key,
+            key2,
             "operation",
             path.split("/").pop()
           )
@@ -13442,7 +13452,7 @@ function createCloudDataHandler(ctx) {
             throw cloudError("INVALID_CLOUD_OWNER_ACTION", "\u5F52\u5C5E\u64CD\u4F5C\u65E0\u6548");
           const rows = await db.listCloudDataRecords(userId, "operation");
           for (const row of rows) {
-            const op = JSON.parse(await decryptFromStorage(row.data, key));
+            const op = JSON.parse(await decryptFromStorage(row.data, key2));
             if (op.mode === "retire-owner" && op.owner?.type === owner.type && op.owner?.id === owner.id && ["pending", "running"].includes(op.status))
               throw cloudError(
                 "CLOUD_CLEANUP_IN_PROGRESS",
@@ -13474,7 +13484,7 @@ function createCloudDataHandler(ctx) {
           success: true,
           encrypted: true,
           version: 1,
-          data: await encryptPayload(data, key)
+          data: await encryptPayload(data, key2)
         }
       };
     } catch (error) {
@@ -13739,8 +13749,8 @@ async function getSchemaVersion(db) {
       if (!present.has(column)) missing.push(`column:${table}.${column}`);
     }
   }
-  for (const index of SQLITE_REQUIRED_SCHEMA.indexes) {
-    if (!liveIndexes.has(index)) missing.push(`index:${index}`);
+  for (const index2 of SQLITE_REQUIRED_SCHEMA.indexes) {
+    if (!liveIndexes.has(index2)) missing.push(`index:${index2}`);
   }
   if (Array.isArray(live?.triggers)) {
     const liveTriggers = new Set(live.triggers);
@@ -14037,10 +14047,10 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
     }
     return { ...tick, ...await runCleanup() };
   }
-  async function runTask2(uuid, env) {
+  async function runTask2(uuid2, env) {
     const cfg = await resolveConfig(env);
     if (!pushConfigured(cfg)) return { ran: false, reason: "not_configured" };
-    return runTask(buildTickContext(cfg), uuid);
+    return runTask(buildTickContext(cfg), uuid2);
   }
   async function getSchemaVersion2(env) {
     const cfg = await resolveConfig(env);
@@ -14249,7 +14259,7 @@ var stripLeakedSourceTags = (t) => t.replace(
 var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
 var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
 var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, "").replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, "").replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/<一隅\s*>[\s\S]*?(?:<\/一隅\s*>|$)/g, "").replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, "").replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, "").replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
 var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
 var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
 var stripQuotes = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
@@ -14603,8 +14613,8 @@ function prepareOpenLeadIn(raw) {
 function applyAction(source, charId, actor, action, operationId, now, random = Math.random) {
   assert(source.version === 1 && source.charId === charId, "\u661F\u613F\u74F6\u89D2\u8272\u5F52\u5C5E\u4E0D\u7B26");
   assert(text(operationId, 240), "\u64CD\u4F5C\u7F16\u53F7\u65E0\u6548");
-  const known = source.operations[operationId];
-  if (known) return { state: source, result: known.result, duplicate: true };
+  const known2 = source.operations[operationId];
+  if (known2) return { state: source, result: known2.result, duplicate: true };
   assert(actor === "user" || source.enabled, "\u661F\u613F\u74F6\u8054\u52A8\u5DF2\u5173\u95ED");
   const state = structuredClone(source);
   let bottle = "bottleId" in action ? state.bottles.find((b3) => b3.id === action.bottleId) : void 0;
@@ -14784,9 +14794,9 @@ function applyAction(source, charId, actor, action, operationId, now, random = M
         assert(Object.prototype.hasOwnProperty.call(PALETTES, action.palette), "\u4E3B\u9898\u65E0\u6548");
         b.palette = action.palette;
       }
-      for (const key of ["colors", "userColors", "charColors"]) if (action[key]) {
-        assert(validColors(action[key]), "\u6298\u7EB8\u914D\u8272\u65E0\u6548");
-        b[key] = action[key];
+      for (const key2 of ["colors", "userColors", "charColors"]) if (action[key2]) {
+        assert(validColors(action[key2]), "\u6298\u7EB8\u914D\u8272\u65E0\u6548");
+        b[key2] = action[key2];
       }
       break;
     default:
@@ -14844,7 +14854,7 @@ async function applyAuthoritativeWish(port, charId, actor, action, id, at, seed)
     source = seed ? structuredClone(seed) : emptyState(charId);
     if (source.charId !== charId || source.version !== 1 || !Array.isArray(source.bottles) || source.bottles.some((b) => b.charId !== charId)) throw Error("\u661F\u613F\u74F6\u521D\u59CB\u5B58\u6863\u5F52\u5C5E\u4E0D\u7B26");
   }
-  if (seed && Object.keys(seed.operations).some((key) => !source.operations[key])) throw Error("\u672C\u673A\u6709\u5C1A\u672A\u5408\u5E76\u7684\u661F\u613F\u74F6\u8BB0\u5F55\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\uFF1B\u8BF7\u5148\u540C\u6B65\uFF0C\u4E0D\u80FD\u8986\u76D6\u4E91\u7AEF\u5B58\u6863");
+  if (seed && Object.keys(seed.operations).some((key2) => !source.operations[key2])) throw Error("\u672C\u673A\u6709\u5C1A\u672A\u5408\u5E76\u7684\u661F\u613F\u74F6\u8BB0\u5F55\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\uFF1B\u8BF7\u5148\u540C\u6B65\uFF0C\u4E0D\u80FD\u8986\u76D6\u4E91\u7AEF\u5B58\u6863");
   const next = applyAction(source, charId, actor, action, `${actor}:${id}`, at);
   if (!next.duplicate) await port.write(next.state);
   return { state: next.state, result: next.result };
@@ -14915,13 +14925,13 @@ var applyInstantNotificationPolicy = (payload, charId, isFirstSegment = false) =
     }
   };
 };
-var kickInstantTick = async (env, uuid) => {
+var kickInstantTick = async (env, uuid2) => {
   const namespace = env?.INSTANT_TICK;
   if (!namespace || typeof namespace.get !== "function" || typeof namespace.idFromName !== "function") {
     return { ok: false, reason: "missing-binding" };
   }
   try {
-    await namespace.get(namespace.idFromName(uuid)).kick(uuid);
+    await namespace.get(namespace.idFromName(uuid2)).kick(uuid2);
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: "kick-failed", error };
@@ -14930,10 +14940,10 @@ var kickInstantTick = async (env, uuid) => {
 var UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 var constantTimeEqual2 = async (a, b) => {
   const raw = crypto.getRandomValues(new Uint8Array(32));
-  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key2 = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const enc = new TextEncoder();
-  const da = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(a)));
-  const db = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(b)));
+  const da = new Uint8Array(await crypto.subtle.sign("HMAC", key2, enc.encode(a)));
+  const db = new Uint8Array(await crypto.subtle.sign("HMAC", key2, enc.encode(b)));
   let diff = 0;
   for (let i = 0; i < da.length; i += 1) diff |= da[i] ^ db[i];
   return diff === 0;
@@ -15004,10 +15014,10 @@ var handleInstantChat = async (args) => {
   let inputKey = "";
   try {
     if (!env.AMSG_MASTER_KEY) throw new Error("Worker \u7F3A\u5C11 AMSG_MASTER_KEY");
-    const key = await deriveUserEncryptionKey(userId, env.AMSG_MASTER_KEY);
+    const key2 = await deriveUserEncryptionKey(userId, env.AMSG_MASTER_KEY);
     const [state, task] = await Promise.all([
-      decryptPayload(body.statePayload, key),
-      decryptPayload(body.taskPayload, key)
+      decryptPayload(body.statePayload, key2),
+      decryptPayload(body.taskPayload, key2)
     ]);
     const charId = task?.metadata?.charId;
     if (typeof charId !== "string" || !charId || !Array.isArray(state?.entries)) throw new Error("\u7F3A\u5C11\u89D2\u8272\u72B6\u6001");
@@ -15030,8 +15040,8 @@ var handleInstantChat = async (args) => {
       updatedAt: Date.now()
     });
     [body.statePayload, body.taskPayload] = await Promise.all([
-      encryptPayload(state, key),
-      encryptPayload(task, key)
+      encryptPayload(state, key2),
+      encryptPayload(task, key2)
     ]);
   } catch (error) {
     return fail3(400, "INVALID_INSTANT_INPUT", error instanceof Error ? error.message : "\u5373\u65F6\u8F93\u5165\u65E0\u6CD5\u89E3\u5BC6");
@@ -15155,13 +15165,13 @@ var handleInstantChat = async (args) => {
       }
     });
   }
-  const uuid = taskBody?.data?.uuid;
-  if (typeof uuid !== "string" || !uuid) {
+  const uuid2 = taskBody?.data?.uuid;
+  if (typeof uuid2 !== "string" || !uuid2) {
     return fail3(502, "INSTANT_CHAT_TASK_UUID_MISSING", "\u4E0A\u6E38\u6CA1\u6709\u56DE\u4EFB\u52A1 uuid\uFF0C\u65E0\u6CD5\u8DDF\u8E2A\u8FD9\u4E00\u8F6E", {
       step: "schedule-message"
     });
   }
-  const kicked = await kickInstantTick(env, uuid);
+  const kicked = await kickInstantTick(env, uuid2);
   if (!kicked.ok && kicked.reason === "missing-binding") {
     console.error("[amsg:instant-chat] \u6CA1\u6709 INSTANT_TICK \u7ED1\u5B9A\uFF1A\u8FD9\u53F0 Worker \u662F\u65E7\u7248\u672C\uFF0C\u9700\u8981\u66F4\u65B0");
     return json(503, {
@@ -15170,7 +15180,7 @@ var handleInstantChat = async (args) => {
         code: "INSTANT_CHAT_WORKER_OUTDATED",
         message: "\u5373\u65F6\u5BF9\u8BDD\u9700\u8981\u66F4\u65B0 Worker\uFF1A\u6253\u5F00\u300C\u7CFB\u7EDF\u8BBE\u7F6E \u2192 \u4E3B\u52A8\u6D88\u606F 2.0 \u2192 \u914D\u7F6E\u300D\uFF0C\u70B9\u300C\u66F4\u65B0 Worker\u300D\u3002",
         step: "instant-tick",
-        uuid
+        uuid: uuid2
       }
     });
   }
@@ -15179,7 +15189,7 @@ var handleInstantChat = async (args) => {
   }
   return json(202, {
     status: "accepted",
-    uuid,
+    uuid: uuid2,
     ...credPayload !== void 0 ? { credentialsSynced: true } : {}
   });
 };
@@ -15189,24 +15199,24 @@ async function withWishStorage(ctx, env, args) {
   if (typeof args.userId !== "string" || !args.userId || typeof args.charId !== "string" || !args.charId || args.charId.length > 200) throw Error("\u661F\u613F\u74F6\u8EAB\u4EFD\u65E0\u6548");
   const outcome = await ctx.blockConcurrencyWhile(async () => {
     try {
-      const key = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
+      const key2 = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
       const read = async () => {
         const raw = await readWishCipher(ctx.storage);
-        return raw ? JSON.parse(await decryptFromStorage(raw, key)) : null;
+        return raw ? JSON.parse(await decryptFromStorage(raw, key2)) : null;
       };
       if (!args.action) {
         const current = await read();
         if (current) return { state: current };
         if (args.seed) {
           if (args.seed.charId !== args.charId || args.seed.version !== 1 || !Array.isArray(args.seed.bottles) || args.seed.bottles.some((b) => b.charId !== args.charId) || !args.seed.operations) throw Error("\u661F\u613F\u74F6\u521D\u59CB\u5B58\u6863\u65E0\u6548");
-          await writeWishCipher(ctx.storage, await encryptForStorage(JSON.stringify(args.seed), key));
+          await writeWishCipher(ctx.storage, await encryptForStorage(JSON.stringify(args.seed), key2));
           return { state: args.seed };
         }
         return { state: null };
       }
       if (!args.id || !Number.isFinite(args.at) || !["user", "char"].includes(args.actor || "")) throw Error("\u661F\u613F\u74F6\u52A8\u4F5C\u8EAB\u4EFD\u65E0\u6548");
       return applyAuthoritativeWish({ read, write: async (state) => {
-        await writeWishCipher(ctx.storage, await encryptForStorage(JSON.stringify(state), key));
+        await writeWishCipher(ctx.storage, await encryptForStorage(JSON.stringify(state), key2));
       } }, args.charId, args.actor, args.action, args.id, args.at, args.seed);
     } catch (e) {
       return { failure: e instanceof Error ? e.message : "\u661F\u613F\u74F6\u64CD\u4F5C\u672A\u63D0\u4EA4" };
@@ -15230,31 +15240,985 @@ async function handleWishAuthority(request, env, json) {
     if (new TextEncoder().encode(raw).length > 45e5) throw Error("\u661F\u613F\u74F6\u540C\u6B65\u5185\u5BB9\u8FC7\u5927\uFF0C\u539F\u6587\u672A\u6539\u52A8");
     const data = JSON.parse(raw);
     const userId = request.headers.get("X-User-Id") || "";
-    const authority = wishAuthority(env, userId, data.charId);
-    if (!authority || !userId) throw Error("\u4E91\u7AEF\u8EAB\u4EFD\u7F3A\u5931");
-    const reply = data.action ? await authority.apply(data.actor === "char" ? "char" : "user", data.action, data.id, Date.now(), data.seed) : data.seed ? await authority.initialize(data.seed) : { state: await authority.read() };
+    const authority2 = wishAuthority(env, userId, data.charId);
+    if (!authority2 || !userId) throw Error("\u4E91\u7AEF\u8EAB\u4EFD\u7F3A\u5931");
+    const reply = data.action ? await authority2.apply(data.actor === "char" ? "char" : "user", data.action, data.id, Date.now(), data.seed) : data.seed ? await authority2.initialize(data.seed) : { state: await authority2.read() };
     return json(200, { success: true, data: reply });
   } catch (e) {
     return json(409, { success: false, error: { message: e instanceof Error ? e.message : "\u661F\u613F\u74F6\u64CD\u4F5C\u672A\u63D0\u4EA4" } });
   }
 }
 
+// features/yiyu/quota.ts
+var BUDGET_KINDS = ["activity", "llm", "voice", "singing", "paidMedia"];
+var MAXIMUM = { activity: 200, llm: 100, voice: 200, singing: 50, paidMedia: 100 };
+var quotaNamespace = (charId) => `amsg:char:${charId}:yiyu`;
+var QUOTA_CONFIG = "quota-config-v1";
+function record(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function generation(v) {
+  return typeof v === "string" && /^[\w-]{1,100}$/.test(v);
+}
+function quotaDay(at, tzId) {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: tzId, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(at));
+  return ["year", "month", "day"].map((key2) => parts.find((p) => p.type === key2).value).join("-");
+}
+function validateConfig(value) {
+  if (!record(value) || value.version !== 1 || !Number.isSafeInteger(value.revision) || value.revision < 1 || !Number.isSafeInteger(value.ownerGeneration) || value.ownerGeneration < 0 || !generation(value.generation) || typeof value.enabled !== "boolean" || typeof value.tzId !== "string" || value.tzId.length > 100 || !record(value.limits) || BUDGET_KINDS.some((kind) => !Number.isSafeInteger(value.limits[kind]) || value.limits[kind] < 0 || value.limits[kind] > MAXIMUM[kind]))
+    throw Error("\u4E00\u9685\u989D\u5EA6\u914D\u7F6E\u65E0\u6548");
+  try {
+    quotaDay(0, value.tzId);
+  } catch {
+    throw Error("\u4E00\u9685\u989D\u5EA6\u65F6\u533A\u65E0\u6548");
+  }
+}
+function requestTime(id) {
+  if (typeof id !== "string" || !/^\d{13}:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u7F16\u53F7\u65E0\u6548");
+  return Number(id.slice(0, 13));
+}
+function checkUsage(value) {
+  if (value === void 0) return void 0;
+  if (!record(value) || Object.keys(value).some((k) => !["prompt", "completion", "cacheRead", "cacheWrite"].includes(k)) || Object.values(value).some((n) => !Number.isSafeInteger(n) || n < 0)) throw Error("\u4E00\u9685\u7528\u91CF\u683C\u5F0F\u65E0\u6548");
+  return Object.fromEntries(["prompt", "completion", "cacheRead", "cacheWrite"].filter((key2) => value[key2] !== void 0).map((key2) => [key2, value[key2]]));
+}
+function bucketKey(kind, day) {
+  return `quota:${kind}:${day}`;
+}
+function readBucket(value, kind, day) {
+  if (value === void 0 || value === null) return { version: 1, kind, day, used: 0, reservations: {} };
+  if (!record(value) || value.version !== 1 || value.kind !== kind || value.day !== day || !record(value.reservations) || !Number.isSafeInteger(value.used) || value.used < 0 || value.used !== Object.keys(value.reservations).length || value.used > MAXIMUM[kind])
+    throw Error("\u4E00\u9685\u989D\u5EA6\u8D26\u672C\u5F02\u5E38\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+  for (const [id, receipt] of Object.entries(value.reservations)) {
+    requestTime(id);
+    if (!record(receipt) || receipt.id !== id || typeof receipt.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(receipt.fingerprint) || !generation(receipt.generation) || !["reserved", "success", "failed", "cancelled"].includes(receipt.status) || !Number.isFinite(receipt.at))
+      throw Error("\u4E00\u9685\u989D\u5EA6\u56DE\u6267\u5F02\u5E38\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+  }
+  return structuredClone(value);
+}
+async function applyQuota(port, ownerGeneration, command, now) {
+  if (!Number.isSafeInteger(ownerGeneration) || ownerGeneration < 0 || !Number.isFinite(now) || !record(command)) throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
+  const previous = await port.get(QUOTA_CONFIG);
+  if (previous !== void 0 && previous !== null) validateConfig(previous);
+  const config = previous;
+  if (command.operation === "configure") {
+    if (!Number.isSafeInteger(command.expectedRevision) || command.expectedRevision !== (config?.revision ?? 0)) throw Error("\u4E91\u7AEF\u989D\u5EA6\u914D\u7F6E\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
+    const input = command.config;
+    if (!record(input) || !record(input.limits)) throw Error("\u4E00\u9685\u989D\u5EA6\u914D\u7F6E\u65E0\u6548");
+    const next = {
+      version: 1,
+      revision: (config?.revision ?? 0) + 1,
+      ownerGeneration,
+      generation: input.generation,
+      enabled: input.enabled,
+      tzId: input.tzId,
+      limits: Object.fromEntries(BUDGET_KINDS.map((kind) => [kind, input.limits[kind]]))
+    };
+    validateConfig(next);
+    if (config && config.ownerGeneration !== ownerGeneration) throw Error("\u4E91\u7AEF\u89D2\u8272\u4EE3\u6B21\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u63A5\u5165");
+    if (config && next.tzId !== config.tzId && next.generation === config.generation) throw Error("\u66F4\u6539\u989D\u5EA6\u65F6\u533A\u9700\u8981\u66F4\u6362\u7A7A\u95F4\u4EE3\u6B21\uFF0C\u65E7\u8BF7\u6C42\u4E0D\u80FD\u83B7\u5F97\u65B0\u6388\u6743");
+    await port.put(QUOTA_CONFIG, next);
+    return { config: next };
+  }
+  if (!config || config.ownerGeneration !== ownerGeneration) throw Error("\u4E91\u7AEF\u4E00\u9685\u5C1A\u672A\u63A5\u5165\u6216\u89D2\u8272\u4EE3\u6B21\u5DF2\u53D8\u5316");
+  if (command.operation === "inspect") {
+    const day2 = quotaDay(now, config.tzId), used = {};
+    for (const kind of BUDGET_KINDS) used[kind] = readBucket(await port.get(bucketKey(kind, day2)), kind, day2).used;
+    return { config, day: day2, used, remaining: Object.fromEntries(BUDGET_KINDS.map((kind) => [kind, Math.max(0, config.limits[kind] - used[kind])])) };
+  }
+  if (!["reserve", "settle"].includes(command.operation) || !BUDGET_KINDS.includes(command.kind) || !generation(command.generation) || typeof command.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(command.fingerprint)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u65E0\u6548");
+  const issuedAt = requestTime(command.id);
+  const day = command.operation === "settle" ? command.day : quotaDay(issuedAt, config.tzId);
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw Error("\u4E00\u9685\u989D\u5EA6\u65E5\u671F\u65E0\u6548");
+  const key2 = bucketKey(command.kind, day);
+  if (issuedAt > now + 6e4) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u65F6\u95F4\u5C1A\u672A\u5230\u8FBE");
+  if (command.operation === "reserve" && (!config.enabled || command.generation !== config.generation)) throw Error("\u4E00\u9685\u6D3B\u52A8\u6388\u6743\u5DF2\u8FC7\u671F\u6216\u63A5\u5165\u5DF2\u5173\u95ED");
+  const bucket = readBucket(await port.get(key2), command.kind, day), old = bucket.reservations[command.id];
+  if (old && (old.fingerprint !== command.fingerprint || old.generation !== command.generation)) throw Error("\u540C\u4E00\u989D\u5EA6\u8BF7\u6C42\u4E0D\u80FD\u4FEE\u6539\u5185\u5BB9\u6216\u4EE3\u6B21");
+  if (command.operation === "reserve") {
+    if (old) return { execute: false, day, receipt: old, used: bucket.used, remaining: Math.max(0, config.limits[command.kind] - bucket.used) };
+    if (day !== quotaDay(now, config.tzId)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8DE8\u65E5\uFF0C\u8BF7\u91CD\u65B0\u63D0\u4EA4\u5C1A\u672A\u6267\u884C\u7684\u8BF7\u6C42");
+    if (now - issuedAt > 15 * 6e4) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8FC7\u671F\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+    if (bucket.used >= config.limits[command.kind]) throw Error("\u4ECA\u65E5\u4E00\u9685\u5BF9\u5E94\u989D\u5EA6\u5DF2\u7528\u5B8C");
+    const receipt2 = { id: command.id, fingerprint: command.fingerprint, generation: command.generation, status: "reserved", at: now };
+    bucket.reservations[command.id] = receipt2;
+    bucket.used++;
+    await port.put(key2, bucket);
+    return { execute: true, day, receipt: receipt2, used: bucket.used, remaining: config.limits[command.kind] - bucket.used };
+  }
+  if (!old) throw Error("\u989D\u5EA6\u9884\u7559\u4E0D\u5B58\u5728\uFF0C\u4E0D\u80FD\u8865\u9020\u5DF2\u6267\u884C\u8BB0\u5F55");
+  if (!["success", "failed", "cancelled"].includes(command.status)) throw Error("\u4E00\u9685\u5B8C\u6210\u72B6\u6001\u65E0\u6548");
+  const usage2 = checkUsage(command.usage);
+  if (old.status !== "reserved") {
+    if (old.status !== command.status || JSON.stringify(old.usage) !== JSON.stringify(usage2)) throw Error("\u989D\u5EA6\u7ED3\u679C\u5DF2\u786E\u8BA4\uFF0C\u4E0D\u80FD\u8986\u76D6\u65E7\u56DE\u6267");
+    return { execute: false, day, receipt: old };
+  }
+  const receipt = { ...old, status: command.status, finishedAt: now, ...usage2 ? { usage: usage2 } : {} };
+  bucket.reservations[command.id] = receipt;
+  await port.put(key2, bucket);
+  return { execute: false, day, receipt };
+}
+
+// worker/amsg/src/yiyuQuota.ts
+var validUser = (value) => typeof value === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value);
+var validChar = (value) => typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\x00-\x1f]/.test(value);
+async function ownedYiyuPort(args, env, upstream2) {
+  const key2 = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
+  const namespace = quotaNamespace(args.charId);
+  const call = async (path, method, body) => {
+    const response = await upstream2.fetch(new Request("https://internal/" + path, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        "X-User-Id": args.userId,
+        "X-Payload-Encrypted": "true",
+        "X-Encryption-Version": "1",
+        ...env.AMSG_SERVER_TOKEN ? { "X-Client-Token": env.AMSG_SERVER_TOKEN } : {}
+      },
+      ...body === void 0 ? {} : { body: JSON.stringify(await encryptPayload(body, key2)) }
+    }), env);
+    const result = await response.json();
+    if (!response.ok || result.success !== true || result.data?.rejected?.length || result.data?.unknown)
+      throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BFB\u5199\u672A\u786E\u8BA4\uFF0C\u89D2\u8272\u53EF\u80FD\u5DF2\u505C\u7528\u6216\u4EE3\u6B21\u5DF2\u53D8\u5316\uFF1B\u672C\u6B21\u4E0D\u5F97\u6267\u884C\u4ED8\u8D39\u8BF7\u6C42");
+    return result.encrypted ? decryptPayload(result.data, key2) : result.data;
+  };
+  return {
+    async get(name) {
+      const data = await call("client-state?namespace=" + encodeURIComponent(namespace) + "&key=" + encodeURIComponent(name), "GET");
+      if (!Array.isArray(data?.entries)) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      const rows = data.entries.filter((r) => r.key === name);
+      if (rows.length > 1) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BB0\u5F55\u51B2\u7A81");
+      if (!rows.length) return void 0;
+      try {
+        return JSON.parse(rows[0].value);
+      } catch {
+        throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BB0\u5F55\u635F\u574F\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      }
+    },
+    async put(name, value) {
+      const text3 = JSON.stringify(value);
+      if (new TextEncoder().encode(text3).length > 512e3) throw Error("\u989D\u5EA6\u8D26\u672C\u8D85\u8FC7\u5355\u6B21\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+      const data = await call("client-state", "PUT", { entries: [{
+        namespace,
+        key: name,
+        value: text3,
+        owner: { type: "character", id: args.charId },
+        kind: name.startsWith("quota") ? "yiyu-quota" : "yiyu-space",
+        ownerGeneration: args.ownerGeneration
+      }] });
+      if (data?.upserted !== 1 || data?.skipped || data?.deleted || data?.rejected?.length || data?.unknown) throw Error("\u989D\u5EA6\u9884\u7559\u672A\u786E\u8BA4\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
+    }
+  };
+}
+async function withYiyuQuota(ctx, env, upstream2, args, now = Date.now()) {
+  if (!validUser(args.userId) || !validChar(args.charId) || !Number.isSafeInteger(args.ownerGeneration) || args.ownerGeneration < 0)
+    throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
+  const outcome = await ctx.blockConcurrencyWhile(async () => {
+    try {
+      return { data: await applyQuota(await ownedYiyuPort(args, env, upstream2), args.ownerGeneration, args.command, now) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "\u4E00\u9685\u989D\u5EA6\u64CD\u4F5C\u672A\u786E\u8BA4" };
+    }
+  });
+  if ("error" in outcome) throw Error(outcome.error);
+  return outcome.data;
+}
+function yiyuQuotaAuthority(env, userId, charId, ownerGeneration) {
+  if (!env.INSTANT_TICK || !validUser(userId) || !validChar(charId)) throw Error("\u4E00\u9685\u540E\u53F0\u989D\u5EA6\u901A\u9053\u5C1A\u672A\u5C31\u7EEA");
+  const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName("yiyu-quota:" + JSON.stringify([userId, charId])));
+  return (command) => stub.yiyuQuota({ userId, charId, ownerGeneration, command });
+}
+async function readYiyuBody(request, limit = 16384) {
+  let stream = request.body;
+  if (!stream) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u4E3A\u7A7A");
+  const encoding = request.headers.get("content-encoding");
+  if (encoding && encoding !== "gzip") throw Error("\u989D\u5EA6\u8BF7\u6C42\u7F16\u7801\u4E0D\u652F\u6301");
+  if (encoding === "gzip") stream = stream.pipeThrough(new DecompressionStream("gzip"));
+  const reader = stream.getReader(), chunks = [];
+  let size = 0;
+  try {
+    for (; ; ) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u8FC7\u5927");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.length;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u4E0D\u662F\u6709\u6548JSON");
+  }
+}
+async function handleYiyuQuota(request, env, json) {
+  if (request.method !== "POST") return json(405, { success: false, error: { message: "POST required" } });
+  const token = env.AMSG_SERVER_TOKEN?.trim();
+  if (!token || !await constantTimeEqual2(request.headers.get("X-Client-Token") || "", token))
+    return json(401, { success: false, error: { message: "\u4E00\u9685\u4E91\u7AEF\u989D\u5EA6\u9700\u8981\u6709\u6548\u5171\u4EAB\u5BC6\u94A5" } });
+  const userId = request.headers.get("X-User-Id") || "";
+  if (!validUser(userId)) return json(400, { success: false, error: { message: "\u7528\u6237\u7F16\u53F7\u65E0\u6548" } });
+  if (!env.INSTANT_TICK) return json(503, { success: false, error: { message: "\u8BF7\u5148\u66F4\u65B0Worker\u5E76\u63A5\u597DDurable Object\u7ED1\u5B9A" } });
+  try {
+    const body = await readYiyuBody(request);
+    if (!validChar(body?.charId) || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error("\u4E00\u9685\u989D\u5EA6\u8EAB\u4EFD\u65E0\u6548");
+    const data = await yiyuQuotaAuthority(env, userId, body.charId, body.ownerGeneration)(body.command);
+    return json(200, { success: true, data });
+  } catch (error) {
+    return json(409, { success: false, error: { message: error instanceof Error ? error.message : "\u4E00\u9685\u989D\u5EA6\u64CD\u4F5C\u672A\u786E\u8BA4" } });
+  }
+}
+
+// features/yiyu/actions.ts
+function readAction(value) {
+  const v = value;
+  if (!v || typeof v !== "object" || Array.isArray(v))
+    throw Error("\u4E00\u9685\u52A8\u4F5C\u683C\u5F0F\u65E0\u6548");
+  if (v.action === "browse") {
+    if (v.view !== void 0 && !["current", "history"].includes(v.view) || v.query !== void 0 && (typeof v.query !== "string" || v.query.length > 200) || v.cursor !== void 0 && (!Array.isArray(v.cursor) || v.cursor.length !== 2 || !Number.isFinite(v.cursor[0]) || typeof v.cursor[1] !== "string" || v.cursor[1].length > 1e3))
+      throw Error("\u76EE\u5F55\u53C2\u6570\u65E0\u6548");
+    return { action: "browse", view: v.view, cursor: v.cursor, query: v.query };
+  }
+  if (v.action === "leave") {
+    if (!Array.isArray(v.items) || !v.items.length || v.items.length > 5)
+      throw Error("\u6BCF\u6B21\u53EF\u7559\u4E0B1\u81F35\u4EF6\u5185\u5BB9");
+    const items = v.items.map((i) => {
+      if (!i || !["text", "photo", "video", "doodle", "object"].includes(i.type) || typeof i.text !== "string" || !i.text.trim() || i.text.length > 16e3 || i.title !== void 0 && (typeof i.title !== "string" || i.title.length > 300))
+        throw Error("\u4E00\u9685\u5185\u5BB9\u683C\u5F0F\u65E0\u6548\u6216\u5A92\u4F53\u7C7B\u578B\u5C1A\u672A\u652F\u6301");
+      return { type: i.type, text: i.text, title: i.title || "" };
+    });
+    return { action: "leave", items };
+  }
+  if (v.action === "read") {
+    if (!Array.isArray(v.ids) || !v.ids.length || v.ids.length > 4 || v.ids.some((id) => typeof id !== "string" || id.length > 1e3) || new Set(v.ids).size !== v.ids.length)
+      throw Error("\u6BCF\u6B21\u53EF\u8BFB\u53D61\u81F34\u4EF6\u5185\u5BB9");
+    return { action: "read", ids: v.ids };
+  }
+  if (["pin", "unpin", "archive", "display", "collect", "uncollect"].includes(
+    v.action
+  ) && typeof v.id === "string" && v.id.length <= 1e3)
+    return { action: v.action, id: v.id };
+  throw Error("\u4E0D\u652F\u6301\u7684\u4E00\u9685\u52A8\u4F5C");
+}
+
+// features/yiyu/cloudState.ts
+var CLOUD_SPACE_ROOT = "space-root-v1";
+var PAGE_SIZE = 20;
+function readCloudAction(value) {
+  if (value?.action !== "browse") return readAction(value);
+  const cursor = value.cursor;
+  if (cursor !== void 0 && (!Number.isSafeInteger(cursor) || cursor < 0)) throw Error("\u4E91\u7AEF\u76EE\u5F55\u6E38\u6807\u65E0\u6548");
+  const action = readAction({ ...value, cursor: void 0 });
+  if (action.action !== "browse") throw Error("\u4E91\u7AEF\u76EE\u5F55\u52A8\u4F5C\u65E0\u6548");
+  return { action: "browse", view: action.view, query: action.query, cursor };
+}
+async function cloudHash(value) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(bytes)].map((n) => n.toString(16).padStart(2, "0")).join("");
+}
+function cached(source) {
+  const reads = /* @__PURE__ */ new Map();
+  return {
+    ...source,
+    get: (key2) => {
+      if (!reads.has(key2)) reads.set(key2, source.get(key2));
+      return reads.get(key2);
+    },
+    put: async (key2, value) => {
+      await source.put(key2, value);
+      reads.delete(key2);
+    }
+  };
+}
+var rootKey = CLOUD_SPACE_ROOT;
+var logKey = (seq) => "space-log:" + Math.floor((seq - 1) / PAGE_SIZE);
+var indexKey = (position) => "space-index:" + Math.floor(position / PAGE_SIZE);
+function assertRoot(value, charId, ownerGeneration) {
+  if (!value || value.version !== 1 || value.charId !== charId || value.ownerGeneration !== ownerGeneration || !Number.isSafeInteger(value.revision) || value.revision < 1 || !value.currentInfo || typeof value.currentInfo !== "object" || Array.isArray(value.currentInfo) || !Number.isSafeInteger(value.head) || value.head < 0 || !Number.isSafeInteger(value.itemCount) || value.itemCount < 0 || !Array.isArray(value.current) || value.current.length > 150 || new Set(value.current).size !== value.current.length || value.current.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id) || typeof value.currentInfo[id]?.pinned !== "boolean")) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u72B6\u6001\u5F02\u5E38\uFF0C\u672A\u8986\u76D6\u5185\u5BB9");
+}
+function validateSettings(value) {
+  if (!value || typeof value.generation !== "string" || !/^[\w-]{1,100}$/.test(value.generation) || typeof value.enabled !== "boolean" || typeof value.name !== "string" || !value.name.trim() || value.name.length > 80 || typeof value.description !== "string" || !value.description.trim() || value.description.length > 1e3 || !Number.isInteger(value.displayLimit) || value.displayLimit < 1 || value.displayLimit > 100 || !Number.isInteger(value.pinLimit) || value.pinLimit < 1 || value.pinLimit > 50) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8BBE\u7F6E\u65E0\u6548");
+}
+async function readCloudSpace(port, charId, ownerGeneration) {
+  const value = await port.get(rootKey);
+  if (value === void 0 || value === null) return null;
+  assertRoot(value, charId, ownerGeneration);
+  validateSettings(value);
+  return value;
+}
+async function initializeCloudSpace(port, root) {
+  if (!root.charId || root.charId.length > 200 || !Number.isSafeInteger(root.ownerGeneration) || root.ownerGeneration < 0) throw Error("\u7A7A\u95F4\u8EAB\u4EFD\u65E0\u6548");
+  validateSettings(root);
+  if (await port.get(rootKey)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5DF2\u5B58\u5728\uFF0C\u4E0D\u80FD\u7528\u672C\u673A\u5FEB\u7167\u8986\u76D6");
+  const value = {
+    version: 1,
+    charId: root.charId,
+    ownerGeneration: root.ownerGeneration,
+    generation: root.generation,
+    enabled: root.enabled,
+    name: root.name,
+    description: root.description,
+    displayLimit: root.displayLimit,
+    pinLimit: root.pinLimit,
+    revision: 1,
+    head: 0,
+    itemCount: 0,
+    current: [],
+    currentInfo: {}
+  };
+  await port.put(rootKey, value);
+  return value;
+}
+async function committed(port, root, marker) {
+  if (!Number.isSafeInteger(marker?.seq) || marker.seq < 1 || marker.seq > root.head || typeof marker.op !== "string") return false;
+  const page = await port.get(logKey(marker.seq));
+  if (!page || typeof page !== "object" || Array.isArray(page)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u63D0\u4EA4\u7D22\u5F15\u7F3A\u5931\uFF0C\u672A\u663E\u793A\u4E0D\u5B8C\u6574\u5185\u5BB9");
+  return page[String(marker.seq)] === marker.op;
+}
+async function pointerItem(port, root, hash) {
+  const p = await port.get("space-item:" + hash);
+  if (!p) return null;
+  if (p.version !== 1 || !p.current) throw Error("\u4E91\u7AEF\u5185\u5BB9\u7248\u672C\u635F\u574F");
+  for (const v of [p.current, p.previous]) {
+    if (!v || !await committed(port, root, v)) continue;
+    if (!v.item || v.item.kind !== "item" || v.item.charId !== root.charId || await cloudHash(v.item.id) !== hash) throw Error("\u4E91\u7AEF\u5185\u5BB9\u5F52\u5C5E\u5F02\u5E38");
+    return structuredClone(v.item);
+  }
+  return null;
+}
+var known = (item) => item.author === "char" || Boolean(item.discoveredAt);
+function projection(item, actor, full) {
+  if (actor === "user" || known(item)) return { ...item, ...!full ? { text: item.text.slice(0, 200) } : {} };
+  return { id: item.id, type: item.type, author: item.author, at: item.at };
+}
+async function cloudItem(port, root, id, actor) {
+  const item = await pointerItem(port, root, await cloudHash(id));
+  if (!item) throw Error("\u4E91\u7AEF\u5185\u5BB9\u4E0D\u5B58\u5728");
+  return projection(item, actor, actor === "user" || known(item));
+}
+async function cloudList(port, root, actor, options = {}) {
+  port = cached(port);
+  const view = options.view || "current", query = (options.query || "").toLocaleLowerCase();
+  if (!["current", "history"].includes(view) || query.length > 200 || options.cursor !== void 0 && (!Number.isSafeInteger(options.cursor) || options.cursor < 0)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5206\u9875\u53C2\u6570\u65E0\u6548");
+  const items = [];
+  if (view === "current") {
+    const start = options.cursor || 0, hashes = root.current.slice(start, start + PAGE_SIZE);
+    for (const hash of hashes) {
+      const i = await pointerItem(port, root, hash);
+      if (!i) throw Error("\u5F53\u524D\u5185\u5BB9\u7D22\u5F15\u7F3A\u5931");
+      if (!query || (known(i) || actor === "user" ? i.title + "\n" + i.text : i.type).toLocaleLowerCase().includes(query)) items.push(projection(i, actor, false));
+    }
+    return { items, ...start + hashes.length < root.current.length ? { cursor: start + hashes.length } : {} };
+  }
+  let position = options.cursor === void 0 ? root.itemCount : Math.min(options.cursor, root.itemCount);
+  const stop = Math.max(0, position - PAGE_SIZE), pages = /* @__PURE__ */ new Map();
+  while (position > stop) {
+    position--;
+    const key2 = indexKey(position);
+    if (!pages.has(key2)) pages.set(key2, await port.get(key2));
+    const marker = pages.get(key2)?.[String(position)];
+    if (!marker || !await committed(port, root, marker)) throw Error("\u5386\u53F2\u5185\u5BB9\u7D22\u5F15\u7F3A\u5931\uFF0C\u672A\u8DF3\u8FC7\u539F\u5185\u5BB9");
+    const item = await pointerItem(port, root, marker.hash);
+    if (!item) throw Error("\u5386\u53F2\u5185\u5BB9\u7F3A\u5931");
+    if (item.archived && (!query || (known(item) || actor === "user" ? item.title + "\n" + item.text : item.type).toLocaleLowerCase().includes(query))) items.push(projection(item, actor, false));
+  }
+  return { items, ...position > 0 ? { cursor: position } : {} };
+}
+async function applyCloudAction(port, args) {
+  port = cached(port);
+  const action = readCloudAction(args.input);
+  if (!["user", "char"].includes(args.actor) || (!Number.isSafeInteger(args.at) || args.at < 0) || !/^\d{13}:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(args.id)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u52A8\u4F5C\u8EAB\u4EFD\u65E0\u6548");
+  if (args.actor === "user" && action.action !== "leave") throw Error("\u6B64\u901A\u9053\u4E0D\u5904\u7406User\u79C1\u4EBA\u6536\u85CF\u6216\u66FF\u89D2\u8272\u6574\u7406");
+  const root = await readCloudSpace(port, args.charId, args.ownerGeneration);
+  if (!root) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5C1A\u672A\u63A5\u5165");
+  const opKey = "space-operation:" + await cloudHash(args.id);
+  const fingerprint = await cloudHash(JSON.stringify({ actor: args.actor, generation: args.generation, action }));
+  const existing = await port.get(opKey);
+  if (existing) {
+    if (existing.fingerprint !== fingerprint || existing.generation !== args.generation) throw Error("\u540C\u4E00\u7A7A\u95F4\u52A8\u4F5C\u4E0D\u80FD\u4FEE\u6539\u5185\u5BB9");
+    if (await committed(port, root, existing)) return { ...existing, replayed: true };
+  }
+  if (!root.enabled || root.generation !== args.generation) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u63A5\u5165\u5DF2\u5173\u95ED\u6216\u6388\u6743\u5DF2\u8FC7\u671F");
+  const quota = args.actor === "char" ? await port.reserveActivity(args.id, fingerprint, args.generation) : void 0;
+  const next = { ...root, head: root.head + 1, revision: root.revision + 1, current: [...root.current], currentInfo: structuredClone(root.currentInfo) };
+  const seq = next.head, op = args.id, updates = /* @__PURE__ */ new Map(), creations = [];
+  const load = async (id) => {
+    const hash = await cloudHash(id);
+    const item = updates.get(hash) || await pointerItem(port, root, hash);
+    if (!item) throw Error("\u7A7A\u95F4\u5185\u5BB9\u4E0D\u5B58\u5728");
+    return { hash, item };
+  };
+  let outcome, event = "", notice = false;
+  if (action.action === "leave") {
+    const items = [];
+    for (let n = 0; n < action.items.length; n++) {
+      const source = action.items[n], id = "item:" + args.id + ":" + n, hash = await cloudHash(id);
+      const item = {
+        id,
+        charId: root.charId,
+        kind: "item",
+        at: args.at + n,
+        type: source.type,
+        title: source.title || "",
+        text: source.text,
+        author: args.actor,
+        pinned: false,
+        archived: false,
+        shelf: "current",
+        requestId: args.id + ":" + n
+      };
+      updates.set(hash, item);
+      next.current.unshift(hash);
+      next.currentInfo[hash] = { pinned: false };
+      creations.push({ hash, position: next.itemCount++ });
+      items.push(item);
+    }
+    outcome = { action: "leave", items: items.map((i) => ({ id: i.id, type: i.type })) };
+    if (args.actor === "char") event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7559\u4E0B\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+  } else if (action.action === "browse") {
+    outcome = { action: "browse", ...await cloudList(port, root, "char", { view: action.view, query: action.query, cursor: action.cursor }) };
+    event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7FFB\u770B\u4E86\u76EE\u5F55\uFF08\u672A\u6253\u5F00\u7684User\u6B63\u6587\u4ECD\u672A\u77E5\uFF09\uFF1A\n" + JSON.stringify(outcome);
+  } else if (action.action === "read") {
+    const items = [];
+    for (const id of action.ids) {
+      const { hash, item } = await load(id);
+      if (item.author === "user") {
+        item.discoveredAt = item.discoveredAt || args.at;
+        updates.set(hash, item);
+        notice = true;
+      }
+      items.push(item);
+    }
+    outcome = { action: "read", items: items.map((i) => ({ id: i.id, type: i.type, author: i.author, title: i.title, text: i.text })) };
+    event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u5B9E\u9645\u6253\u5F00\u5E76\u8BFB\u5230\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+  } else {
+    const { hash, item } = await load(action.id);
+    if (!known(item)) throw Error("\u5C1A\u672A\u8BFB\u8FC7\u8FD9\u4EF6User\u5185\u5BB9");
+    if (action.action === "pin") {
+      const pins = Object.values(next.currentInfo).filter((i) => i.pinned).length;
+      if (!item.pinned && pins >= root.pinLimit) throw Error("\u56FA\u5B9A\u5C55\u793A\u989D\u5EA6\u5DF2\u6EE1");
+      item.pinned = true;
+      item.archived = false;
+      item.shelf = "current";
+      if (!next.current.includes(hash)) next.current.unshift(hash);
+    }
+    if (action.action === "unpin") item.pinned = false;
+    if (action.action === "archive") {
+      item.pinned = false;
+      item.archived = true;
+      item.shelf = "history";
+      next.current = next.current.filter((h) => h !== hash);
+    }
+    if (action.action === "display") {
+      item.archived = false;
+      item.shelf = "current";
+      if (!next.current.includes(hash)) next.current.unshift(hash);
+    }
+    if (action.action === "collect") item.charCollected = true;
+    if (action.action === "uncollect") item.charCollected = false;
+    updates.set(hash, item);
+    if (next.current.includes(hash)) next.currentInfo[hash] = { pinned: item.pinned };
+    else delete next.currentInfo[hash];
+    outcome = { action: action.action, id: item.id };
+    const verbs = { pin: "\u56FA\u5B9A\u5C55\u793A\u4E86", unpin: "\u53D6\u6D88\u56FA\u5B9A\u4E86", archive: "\u6536\u8FDB\u5386\u53F2\u4E86", display: "\u91CD\u65B0\u5C55\u793A\u4E86", collect: "\u6536\u85CF\u4E86", uncollect: "\u53D6\u6D88\u6536\u85CF\u4E86" };
+    event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685" + verbs[action.action] + "\u4E00\u4EF6\u5185\u5BB9\uFF1A" + (item.title || item.text.slice(0, 200));
+  }
+  let ordinary = 0;
+  for (const hash of next.current) {
+    if (!next.currentInfo[hash]) throw Error("\u5F53\u524D\u5185\u5BB9\u7D22\u5F15\u7F3A\u5931");
+    if (!next.currentInfo[hash].pinned && ++ordinary > next.displayLimit) {
+      const item = updates.get(hash) || await pointerItem(port, root, hash);
+      if (!item) throw Error("\u5F53\u524D\u5185\u5BB9\u7F3A\u5931");
+      updates.set(hash, { ...item, archived: true, shelf: "history" });
+      delete next.currentInfo[hash];
+    }
+  }
+  next.current = next.current.filter((h) => !updates.get(h)?.archived);
+  const operation = { version: 1, seq, op, fingerprint, generation: args.generation, at: args.at, actor: args.actor, action, outcome, event, notice, ...quota ? { quotaDay: quota.day, ...quota.id ? { quotaId: quota.id, quotaFingerprint: quota.fingerprint } : {} } : {} };
+  for (const [hash, item] of updates) {
+    const previous = await pointerItem(port, root, hash);
+    const oldPointer = await port.get("space-item:" + hash);
+    let prior = null;
+    if (previous && oldPointer) {
+      for (const candidate of [oldPointer.current, oldPointer.previous]) if (candidate && await committed(port, root, candidate)) {
+        prior = candidate;
+        break;
+      }
+    }
+    await port.put("space-item:" + hash, { version: 1, current: { seq, op, item }, previous: prior });
+  }
+  const indexes = /* @__PURE__ */ new Map();
+  for (const c of creations) {
+    const key2 = indexKey(c.position);
+    if (!indexes.has(key2)) indexes.set(key2, { ...await port.get(key2) || {} });
+    indexes.get(key2)[String(c.position)] = { hash: c.hash, seq, op };
+  }
+  for (const [key2, value] of indexes) await port.put(key2, value);
+  const log = { ...await port.get(logKey(seq)) || {}, [String(seq)]: op };
+  await port.put(logKey(seq), log);
+  await port.put(opKey, operation);
+  await port.put(rootKey, next);
+  return { ...operation, replayed: false };
+}
+async function configureCloudSpace(port, charId, ownerGeneration, expectedRevision, settings) {
+  validateSettings(settings);
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw Error("\u7A7A\u95F4\u7248\u672C\u65E0\u6548");
+  const root = await readCloudSpace(port, charId, ownerGeneration);
+  if (!root || root.revision !== expectedRevision) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u8BFB\u53D6");
+  if (!settings.enabled && settings.generation === root.generation) throw Error("\u5173\u95ED\u63A5\u5165\u5FC5\u987B\u64A4\u9500\u65E7\u7A7A\u95F4\u4EE3\u6B21");
+  if (settings.displayLimit !== root.displayLimit || settings.pinLimit !== root.pinLimit) throw Error("\u5C55\u793A\u4E0A\u9650\u8C03\u6574\u9700\u8D70\u5B8C\u6574\u6574\u7406\u4E8B\u52A1\uFF0C\u4E0D\u80FD\u76F4\u63A5\u8986\u76D6\u8BBE\u7F6E");
+  const next = { ...root, generation: settings.generation, enabled: settings.enabled, name: settings.name, description: settings.description, displayLimit: settings.displayLimit, pinLimit: settings.pinLimit, revision: root.revision + 1 };
+  await port.put(rootKey, next);
+  return next;
+}
+async function cloudEvents(port, root, after = 0) {
+  if (!Number.isSafeInteger(after) || after < 0 || after > root.head) throw Error("\u4E91\u7AEF\u4E8B\u4EF6\u6E38\u6807\u65E0\u6548");
+  port = cached(port);
+  const events = [];
+  let seq = after, bytes = 0;
+  while (seq < root.head && events.length < 20) {
+    const n = seq + 1, page = await port.get(logKey(n)), op = page?.[String(n)];
+    if (typeof op !== "string") throw Error("\u4E91\u7AEF\u4E8B\u4EF6\u63D0\u4EA4\u7D22\u5F15\u7F3A\u5931");
+    const record3 = await port.get("space-operation:" + await cloudHash(op));
+    if (!record3 || record3.version !== 1 || record3.seq !== n || record3.op !== op) throw Error("\u4E91\u7AEF\u4E8B\u4EF6\u7F3A\u5931\uFF0C\u4E0D\u80FD\u8DF3\u8FC7\u539F\u6587");
+    const { action: _, version: __, fingerprint: ___, quotaId: ____, quotaFingerprint: _____, ...event } = record3;
+    const length = new TextEncoder().encode(JSON.stringify(event)).length;
+    if (events.length && bytes + length > 512e3) break;
+    if (length > 512e3) throw Error("\u5355\u6761\u4E91\u7AEF\u4E8B\u4EF6\u8D85\u8FC7\u5B89\u5168\u8BFB\u53D6\u9884\u7B97");
+    events.push(event);
+    bytes += length;
+    seq = n;
+  }
+  return { events, cursor: seq, more: seq < root.head };
+}
+
+// worker/amsg/src/yiyuSpace.ts
+async function withYiyuSpace(ctx, env, upstream2, args, now = Date.now()) {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(args.userId) || !args.charId || args.charId.length > 200 || /[\x00-\x1f]/.test(args.charId) || !Number.isSafeInteger(args.ownerGeneration) || args.ownerGeneration < 0) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8EAB\u4EFD\u65E0\u6548");
+  const outcome = await ctx.blockConcurrencyWhile(async () => {
+    try {
+      const port = await ownedYiyuPort({ ...args, command: { operation: "inspect" } }, env, upstream2), c = args.command;
+      if (!c || typeof c !== "object" || Array.isArray(c)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8BF7\u6C42\u65E0\u6548");
+      if (c.operation === "initialize") {
+        if (c.emptyLocal !== true) throw Error("\u975E\u7A7A\u672C\u673A\u7A7A\u95F4\u5FC5\u987B\u5148\u5B8C\u6210\u9010\u9875\u5BFC\u5165\uFF0C\u4E0D\u80FD\u7528\u7A7A\u4E91\u7AEF\u8986\u76D6");
+        const root2 = await initializeCloudSpace(port, { ...c.settings, charId: args.charId, ownerGeneration: args.ownerGeneration });
+        return { data: { root: root2 } };
+      }
+      const root = await readCloudSpace(port, args.charId, args.ownerGeneration);
+      if (!root) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5C1A\u672A\u521D\u59CB\u5316");
+      if (c.operation === "read") return { data: { root } };
+      if (c.operation === "list") return { data: await cloudList(port, root, c.actor === "char" ? "char" : "user", c.options) };
+      if (c.operation === "item") {
+        if (typeof c.id !== "string" || c.id.length > 1e3) throw Error("\u7A7A\u95F4\u5185\u5BB9\u7F16\u53F7\u65E0\u6548");
+        return { data: await cloudItem(port, root, c.id, c.actor === "char" ? "char" : "user") };
+      }
+      if (c.operation === "events") return { data: await cloudEvents(port, root, c.after) };
+      if (c.operation === "configure") return { data: { root: await configureCloudSpace(port, args.charId, args.ownerGeneration, c.expectedRevision, c.settings) } };
+      if (c.operation !== "apply" || !["user", "char"].includes(c.actor)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u64CD\u4F5C\u65E0\u6548");
+      const actions = { ...port, reserveActivity: async (id, fingerprint, generation2) => {
+        const quota = await applyQuota(port, args.ownerGeneration, { operation: "reserve", id, fingerprint, generation: generation2, kind: "activity" }, now);
+        if (quota.receipt.status !== "reserved") throw Error("\u6D3B\u52A8\u989D\u5EA6\u56DE\u6267\u5DF2\u7EC8\u6B62\uFF0C\u4E0D\u80FD\u91CD\u590D\u6267\u884C");
+        return { day: quota.day };
+      } };
+      const result = await applyCloudAction(actions, {
+        charId: args.charId,
+        ownerGeneration: args.ownerGeneration,
+        generation: c.generation,
+        actor: c.actor,
+        id: c.id,
+        input: c.action,
+        at: now
+      });
+      let quotaSettled = true;
+      if (result.actor === "char" && result.quotaDay) {
+        try {
+          await applyQuota(port, args.ownerGeneration, {
+            operation: "settle",
+            id: result.quotaId || result.op,
+            fingerprint: result.quotaFingerprint || result.fingerprint,
+            generation: result.generation,
+            kind: "activity",
+            status: "success",
+            day: result.quotaDay
+          }, now);
+        } catch {
+          quotaSettled = false;
+        }
+      }
+      return { data: { ...result, quotaSettled } };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "\u4E91\u7AEF\u7A7A\u95F4\u672A\u786E\u8BA4" };
+    }
+  });
+  if ("error" in outcome) throw Error(outcome.error);
+  return outcome.data;
+}
+async function handleYiyuSpace(request, env, json) {
+  if (request.method !== "POST") return json(405, { success: false, error: { message: "POST required" } });
+  const token = env.AMSG_SERVER_TOKEN?.trim();
+  if (!token || !await constantTimeEqual2(request.headers.get("X-Client-Token") || "", token)) return json(401, { success: false, error: { message: "\u4E91\u7AEF\u4E00\u9685\u9700\u8981\u6709\u6548\u5171\u4EAB\u5BC6\u94A5" } });
+  const userId = request.headers.get("X-User-Id") || "";
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId)) return json(400, { success: false, error: { message: "\u7528\u6237\u7F16\u53F7\u65E0\u6548" } });
+  if (!env.INSTANT_TICK) return json(503, { success: false, error: { message: "\u4E00\u9685\u4E91\u7AEF\u901A\u9053\u5C1A\u672A\u5C31\u7EEA" } });
+  try {
+    const body = await readYiyuBody(request, 512e3);
+    if (typeof body?.charId !== "string" || !body.charId || body.charId.length > 200 || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u8EAB\u4EFD\u65E0\u6548");
+    const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName("yiyu-quota:" + JSON.stringify([userId, body.charId])));
+    return json(200, { success: true, data: await stub.yiyuSpace({ userId, charId: body.charId, ownerGeneration: body.ownerGeneration, command: body.command }) });
+  } catch (error) {
+    return json(409, { success: false, error: { message: error instanceof Error ? error.message : "\u4E91\u7AEF\u7A7A\u95F4\u672A\u63D0\u4EA4" } });
+  }
+}
+
+// features/yiyu/jobs.ts
+init_jobProtocol();
+var INDEX = "space-jobs-v1";
+var key = (id) => "space-job:" + id;
+var uuid = (id) => typeof id === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
+function validUsage(value) {
+  if (value !== void 0 && (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some((k) => !["prompt", "completion", "cacheRead", "cacheWrite"].includes(k)) || Object.values(value).some((v) => !Number.isSafeInteger(v) || v < 0))) throw Error("\u7A7A\u95F4\u9884\u7EA6\u7528\u91CF\u683C\u5F0F\u65E0\u6548");
+}
+async function getJob(port, scope, id) {
+  if (!uuid(id)) throw Error("\u7A7A\u95F4\u9884\u7EA6\u7F16\u53F7\u65E0\u6548");
+  const j = await port.get(key(id));
+  if (!j || j.version !== 1 || j.charId !== scope.charId || j.ownerGeneration !== scope.ownerGeneration || j.id !== id) throw Error("\u7A7A\u95F4\u9884\u7EA6\u4E0D\u5B58\u5728\u6216\u4EE3\u6B21\u5931\u6548");
+  return j;
+}
+async function validRoot(port, scope, generation2) {
+  const root = await readCloudSpace(port, scope.charId, scope.ownerGeneration);
+  if (!root?.enabled || root.generation !== generation2) throw Error("\u7A7A\u95F4\u5DF2\u5173\u95ED\u6216\u539F\u9884\u7EA6\u6388\u6743\u5931\u6548");
+  return root;
+}
+async function index(port) {
+  const value = await port.get(INDEX);
+  if (value === void 0) return [];
+  if (!Array.isArray(value) || value.length > 35 || value.some((id) => !uuid(id)) || new Set(value).size !== value.length) throw Error("\u7A7A\u95F4\u9884\u7EA6\u7D22\u5F15\u5F02\u5E38");
+  return value;
+}
+async function updateIndex(port, id) {
+  const ids = await index(port), pending = [], recent = [];
+  for (const existing of [id, ...ids.filter((x) => x !== id)]) {
+    const job = await port.get(key(existing));
+    if (!job) throw Error("\u9884\u7EA6\u8BB0\u5F55\u7F3A\u5931\uFF0C\u4E0D\u80FD\u8DF3\u8FC7");
+    (job.status === "pending" || job.status === "running" ? pending : recent).push(existing);
+  }
+  if (pending.length > 5) throw Error("\u6700\u591A\u540C\u65F6\u4FDD\u75595\u4E2A\u5F85\u6267\u884C\u7A7A\u95F4\u9884\u7EA6");
+  await port.put(INDEX, [...pending, ...recent.slice(0, 30)]);
+}
+async function listSpaceJobs(port, scope) {
+  const jobs = [];
+  for (const id of await index(port)) {
+    const { context: _, fingerprint: __, ...job } = await getJob(port, scope, id);
+    jobs.push(job);
+  }
+  return jobs;
+}
+async function registerSpaceJob(port, scope, input, now) {
+  if (!uuid(input.id) || typeof input.generation !== "string" || typeof input.dueAt !== "string" || !/(Z|[+-]\d\d:\d\d)$/.test(input.dueAt) || typeof input.plan !== "string" || input.plan.length > 1e3 || typeof input.context !== "string" || !input.context || new TextEncoder().encode(input.context).length > 4e5) throw Error("\u7A7A\u95F4\u9884\u7EA6\u8F93\u5165\u65E0\u6548\u6216\u4E0A\u4E0B\u6587\u8D85\u51FA\u5B89\u5168\u4F20\u8F93\u9884\u7B97");
+  const dueAt = Date.parse(input.dueAt);
+  if (!Number.isFinite(dueAt)) throw Error("\u7A7A\u95F4\u9884\u7EA6\u65F6\u95F4\u65E0\u6548");
+  const fingerprint = await cloudHash(JSON.stringify([scope, input.generation, dueAt, input.plan, input.context]));
+  const prior = await port.get(key(input.id));
+  if (prior) {
+    if (prior.charId !== scope.charId || prior.ownerGeneration !== scope.ownerGeneration || prior.fingerprint !== fingerprint) throw Error("\u540C\u4E00\u9884\u7EA6\u4E0D\u80FD\u4FEE\u6539\u8F93\u5165");
+    if (prior.status === "pending") await updateIndex(port, input.id);
+    return prior;
+  }
+  await validRoot(port, scope, input.generation);
+  if (dueAt < now + 6e4 || dueAt > now + 30 * 864e5) throw Error("\u8BF7\u9009\u62E9\u4E00\u5206\u949F\u540E\u81F330\u5929\u5185\u7684\u4E00\u6B21\u6027\u65F6\u95F4");
+  const jobs = await listSpaceJobs(port, scope);
+  if (jobs.filter((j) => j.status === "pending" || j.status === "running").length >= 5) throw Error("\u6700\u591A\u540C\u65F6\u4FDD\u75595\u4E2A\u5F85\u6267\u884C\u7A7A\u95F4\u9884\u7EA6");
+  const job = { version: 1, ...scope, id: input.id, generation: input.generation, dueAt, createdAt: now, plan: input.plan, context: input.context, fingerprint, status: "pending" };
+  await port.put(key(job.id), job);
+  await updateIndex(port, job.id);
+  return job;
+}
+async function claimSpaceJob(port, scope, id, now) {
+  let job = await getJob(port, scope, id);
+  await validRoot(port, scope, job.generation);
+  if (job.status !== "pending") return { execute: false, job };
+  if (now < job.dueAt) return { execute: false, job, afterMs: job.dueAt - now };
+  if (now - job.dueAt > 864e5) {
+    job = { ...job, status: "failed", finishedAt: now, error: "\u9884\u7EA6\u5DF2\u8FC7\u671F\uFF0C\u6CA1\u6709\u8C03\u7528\u6A21\u578B" };
+    await port.put(key(id), job);
+    return { execute: false, job };
+  }
+  if (!job.requestId) {
+    job = { ...job, requestId: String(now) + ":" + job.id };
+    await port.put(key(id), job);
+  }
+  const args = { generation: job.generation, id: job.requestId, fingerprint: job.fingerprint };
+  const activity = await applyQuota(port, scope.ownerGeneration, { operation: "reserve", kind: "activity", ...args }, now);
+  const llm = await applyQuota(port, scope.ownerGeneration, { operation: "reserve", kind: "llm", ...args }, now);
+  if (!llm.execute) {
+    job = { ...job, status: "failed", day: llm.day, finishedAt: now, error: "\u524D\u6B21\u8C03\u7528\u6388\u6743\u5DF2\u53D1\u51FA\uFF0C\u72B6\u6001\u4E0D\u660E\uFF0C\u4E0D\u81EA\u52A8\u91CD\u8BD5\u4ED8\u8D39\u8BF7\u6C42" };
+    await port.put(key(id), job);
+    return { execute: false, job };
+  }
+  job = { ...job, status: "running", day: activity.day, startedAt: now };
+  await port.put(key(id), job);
+  return { execute: true, job };
+}
+async function cancelSpaceJob(port, scope, id, now, reason = "\u5DF2\u53D6\u6D88") {
+  const job = await getJob(port, scope, id);
+  if (!["pending", "running"].includes(job.status)) return job;
+  const next = { ...job, status: "cancelled", finishedAt: now, error: reason.slice(0, 1e3) };
+  await port.put(key(id), next);
+  return next;
+}
+async function completeSpaceJob(port, scope, id, input, now, usage2) {
+  validUsage(usage2);
+  let job = await getJob(port, scope, id);
+  if (job.status === "success") return { job, replayed: true };
+  if (job.status !== "running" || !job.requestId || !job.day) throw Error("\u9884\u7EA6\u5DF2\u53D6\u6D88\u3001\u672A\u6267\u884C\u6216\u5DF2\u7EC8\u6B62\uFF0C\u672A\u5199\u5165\u5185\u5BB9");
+  await validRoot(port, scope, job.generation);
+  let operationId;
+  if (input !== void 0) {
+    const actions = { ...port, reserveActivity: async () => ({ day: job.day, id: job.requestId, fingerprint: job.fingerprint }) };
+    const op = await applyCloudAction(actions, { ...scope, generation: job.generation, actor: "char", id: job.requestId, input, at: now });
+    operationId = op.op;
+  }
+  job = { ...job, status: "success", finishedAt: now, ...operationId ? { operationId } : {}, ...usage2 ? { usage: usage2 } : {} };
+  await port.put(key(id), job);
+  return { job, replayed: false };
+}
+async function settleSpaceJob(port, scope, id, now, status2, error, usage2) {
+  validUsage(usage2);
+  let job = await getJob(port, scope, id);
+  if (status2 === "failed" && ["pending", "running"].includes(job.status)) {
+    const root = await readCloudSpace(port, scope.charId, scope.ownerGeneration);
+    const op = job.requestId ? await port.get("space-operation:" + await cloudHash(job.requestId)) : void 0;
+    const log = op && root && op.seq <= root.head ? await port.get("space-log:" + Math.floor((op.seq - 1) / 20)) : void 0;
+    if (op && log?.[String(op.seq)] === job.requestId) job = { ...job, status: "success", operationId: job.requestId, finishedAt: now, ...usage2 ? { usage: usage2 } : {} };
+    else job = { ...job, status: "failed", error: (error || "\u7A7A\u95F4\u6D3B\u52A8\u672A\u5B8C\u6210").slice(0, 1e3), finishedAt: now, ...usage2 ? { usage: usage2 } : {} };
+    await port.put(key(id), job);
+  }
+  if (!job.requestId || !job.day || !["success", "failed", "cancelled"].includes(job.status)) return job;
+  for (const kind of ["activity", "llm"]) await applyQuota(port, scope.ownerGeneration, { operation: "settle", kind, id: job.requestId, fingerprint: job.fingerprint, generation: job.generation, day: job.day, status: job.status, ...kind === "llm" && job.usage ? { usage: job.usage } : {} }, now);
+  return job;
+}
+async function inspectSpaceJob(port, scope, id) {
+  return getJob(port, scope, id);
+}
+
+// worker/amsg/src/yiyuJobs.ts
+async function withYiyuJobs(ctx, env, upstream2, args, now = Date.now()) {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(args.userId) || typeof args.charId !== "string" || !args.charId || args.charId.length > 200 || /[\x00-\x1f]/.test(args.charId) || !Number.isSafeInteger(args.ownerGeneration) || args.ownerGeneration < 0) throw Error("\u7A7A\u95F4\u9884\u7EA6\u8EAB\u4EFD\u65E0\u6548");
+  const result = await ctx.blockConcurrencyWhile(async () => {
+    try {
+      const port = await ownedYiyuPort({ ...args, command: { operation: "inspect" } }, env, upstream2), scope = { charId: args.charId, ownerGeneration: args.ownerGeneration }, c = args.command;
+      if (!c || typeof c !== "object" || Array.isArray(c)) throw Error("\u7A7A\u95F4\u9884\u7EA6\u8BF7\u6C42\u65E0\u6548");
+      switch (c.operation) {
+        case "register":
+          return { data: await registerSpaceJob(port, scope, c.input, now) };
+        case "claim":
+          return { data: await claimSpaceJob(port, scope, c.id, now) };
+        case "get":
+          return { data: await inspectSpaceJob(port, scope, c.id) };
+        case "list":
+          return { data: await listSpaceJobs(port, scope) };
+        case "cancel":
+          return { data: await cancelSpaceJob(port, scope, c.id, now) };
+        case "complete":
+          return { data: await completeSpaceJob(port, scope, c.id, c.action, now, c.usage) };
+        case "settle":
+          return { data: await settleSpaceJob(port, scope, c.id, now, c.status, c.error, c.usage) };
+        case "current": {
+          const root = await readCloudSpace(port, args.charId, args.ownerGeneration);
+          if (!root) throw Error("\u7A7A\u95F4\u5C1A\u672A\u521D\u59CB\u5316");
+          return { data: { root, contents: await cloudList(port, root, "char") } };
+        }
+        default:
+          throw Error("\u4E0D\u652F\u6301\u7684\u7A7A\u95F4\u9884\u7EA6\u64CD\u4F5C");
+      }
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "\u7A7A\u95F4\u9884\u7EA6\u672A\u786E\u8BA4" };
+    }
+  });
+  if ("error" in result) throw Error(result.error);
+  return result.data;
+}
+function yiyuJobAuthority(env, userId, charId, ownerGeneration) {
+  if (!env.INSTANT_TICK) throw Error("\u7A7A\u95F4\u9884\u7EA6DO\u4E0D\u53EF\u7528");
+  const stub = env.INSTANT_TICK.get(env.INSTANT_TICK.idFromName("yiyu-quota:" + JSON.stringify([userId, charId])));
+  return (command) => stub.yiyuJob({ userId, charId, ownerGeneration, command });
+}
+async function handleYiyuJobs(request, env, json) {
+  if (request.method !== "POST") return json(405, { success: false, error: { message: "POST required" } });
+  const token = env.AMSG_SERVER_TOKEN?.trim();
+  if (!token || !await constantTimeEqual2(request.headers.get("X-Client-Token") || "", token)) return json(401, { success: false, error: { message: "\u7A7A\u95F4\u9884\u7EA6\u9700\u8981\u6709\u6548\u5171\u4EAB\u5BC6\u94A5" } });
+  const userId = request.headers.get("X-User-Id") || "";
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(userId)) return json(400, { success: false, error: { message: "\u7528\u6237\u7F16\u53F7\u65E0\u6548" } });
+  try {
+    const body = await readYiyuBody(request, 512e3);
+    if (typeof body?.charId !== "string" || !body.charId || body.charId.length > 200 || !Number.isSafeInteger(body.ownerGeneration) || body.ownerGeneration < 0) throw Error("\u7A7A\u95F4\u9884\u7EA6\u8EAB\u4EFD\u65E0\u6548");
+    return json(200, { success: true, data: await yiyuJobAuthority(env, userId, body.charId, body.ownerGeneration)(body.command) });
+  } catch (e) {
+    return json(409, { success: false, error: { message: e instanceof Error ? e.message : "\u7A7A\u95F4\u9884\u7EA6\u672A\u786E\u8BA4" } });
+  }
+}
+
+// worker/amsg/src/index.ts
+init_jobProtocol();
+
+// worker/amsg/src/yiyuFire.ts
+init_amsgFirePack();
+init_amsgLimits();
+
+// utils/amsgChatPresence.ts
+var AMSG_CHAT_PRESENCE_KEY = "chat_presence";
+var CHAT_PRESENCE_TTL_MS = 45e3;
+var parseAmsgChatPresence = (raw) => {
+  try {
+    const value = raw ? JSON.parse(raw) : null;
+    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
+  } catch {
+    return null;
+  }
+};
+var isFreshChatPresence = (value, charId, nowMs) => Boolean(
+  value && value.v === 1 && value.charId === charId && value.activeAt <= nowMs + 1e4 && nowMs - value.activeAt <= CHAT_PRESENCE_TTL_MS
+);
+var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
+  if (!value || value.charId !== charId) return false;
+  if (isFreshChatPresence(value, charId, nowMs)) return true;
+  return value.lastUserMessageAt != null && (seenLastUserMessageAt == null || value.lastUserMessageAt > seenLastUserMessageAt);
+};
+
+// worker/amsg/src/yiyuFire.ts
+init_jobProtocol();
+init_amsgTaskKinds();
+var RULES = "\u8FD9\u662F\u4F60\u81EA\u4E3B\u9884\u7EA6\u7684\u4E00\u6B21\u4E00\u9685\u6D3B\u52A8\uFF0C\u4E0D\u662F\u56DE\u590DUser\uFF0C\u4E0D\u53D1\u9001\u79C1\u804A\u3002\u60F3\u505A\u624D\u505A\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7ED3\u675F\uFF0C\u4E0D\u5F3A\u5236\u7EED\u7EA6\u3002\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u6216\u4E00\u4E2A<\u4E00\u9685>JSON\u52A8\u4F5C</\u4E00\u9685>\u3002leave\u5E26items\uFF081\u81F35\u9879\uFF0Ctype=text/photo/video/doodle/object\uFF0Ctext\u6B63\u6587\uFF0Ctitle\u53EF\u7A7A\uFF09\uFF1Bbrowse\u5E26view=current/history\u3001\u6570\u5B57cursor\u6216query\uFF1Bread\u5E26ids\uFF081\u81F34\u4E2A\uFF09\uFF1Bpin/unpin/archive/display/collect/uncollect\u5E26id\u3002\u865A\u62DF\u7167\u7247/\u89C6\u9891\u53EA\u662F\u63CF\u8FF0\uFF0C\u4E0D\u5192\u5145\u771F\u5B9E\u751F\u6210\u5A92\u4F53\u3002\u76EE\u5F55\u4E2D\u7684\u672A\u53D1\u73B0User\u7559\u8A00\u53EA\u6709ID/\u7C7B\u578B/\u65F6\u95F4\uFF0C\u4E0D\u80FD\u731C\u6B63\u6587\uFF1B\u53EA\u6709\u5B9E\u9645read\u6210\u529F\u624D\u77E5\u9053\u3002\u4E0D\u8981\u63D0\u524D\u63CF\u8FF0\u5C1A\u672A\u5B8C\u6210\u7684\u884C\u4E3A\u3002\u6B64\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\uFF0C\u6D4F\u89C8\u6216\u9605\u8BFB\u540E\u53EF\u4EE5\u7ED3\u675F\uFF0C\u4E0D\u80FD\u4F2A\u9020\u540E\u7EED\u611F\u60F3\u3002\u6240\u6709\u751F\u6D3B\u52A8\u4F5C\u9759\u9ED8\u8BB0\u5F55\uFF0C\u4E0D\u5411User\u64AD\u62A5\u3001\u4E0D\u8F93\u51FA\u4EE3\u7801\u6216\u5176\u4ED6\u5DE5\u5177\u3002";
+function authority(scratch) {
+  const fn = scratch?.yiyuJobAuthority;
+  if (typeof fn !== "function") throw Error("\u7A7A\u95F4\u9884\u7EA6\u6743\u5A01\u901A\u9053\u4E0D\u53EF\u7528");
+  return fn;
+}
+function usage(response) {
+  const u = response?.usage ?? response?.usageMetadata ?? {};
+  const out = {};
+  for (const [key2, value] of Object.entries({ prompt: u.prompt_tokens ?? u.input_tokens ?? u.promptTokenCount, completion: u.completion_tokens ?? u.output_tokens ?? u.candidatesTokenCount, cacheRead: u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens ?? u.cachedContentTokenCount, cacheWrite: u.cache_creation_input_tokens ?? u.prompt_tokens_details?.cache_write_tokens })) if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) out[key2] = value;
+  return Object.keys(out).length ? out : void 0;
+}
+async function unpackContext(value) {
+  if (!value.startsWith("gz1:")) return value;
+  const binary = atob(value.slice(4)), bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  let size = 0;
+  const chunks = [];
+  try {
+    for (; ; ) {
+      const { value: value2, done } = await reader.read();
+      if (done) break;
+      size += value2.byteLength;
+      if (size > 2e6) {
+        await reader.cancel();
+        throw Error("\u7A7A\u95F4\u9884\u7EA6\u4E0A\u4E0B\u6587\u8D85\u8FC7\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u622A\u77ED\u6216\u8BF7\u6C42\u6A21\u578B");
+      }
+      chunks.push(value2);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const raw = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    raw.set(c, offset);
+    offset += c.length;
+  }
+  return new TextDecoder().decode(raw);
+}
+var yiyuHandler = {
+  async beforeFire({ ctx, charId, taskMeta }) {
+    const call = authority(ctx.scratch), id = taskMeta[AMSG_JOB_ID_KEY];
+    if (typeof id !== "string") throw Error("\u7A7A\u95F4\u9884\u7EA6\u7F16\u53F7\u7F3A\u5931");
+    const state = { charId, id, authority: call };
+    ctx.scratch.yiyuFire = state;
+    if (ctx.task.credRefs?.chat !== "char:" + charId + "/yiyu") throw Error("\u7A7A\u95F4\u6D3B\u52A8\u5FC5\u987B\u4F7F\u7528\u4E00\u9685\u72EC\u7ACB\u51ED\u636E\u5F15\u7528\uFF0C\u7981\u6B62\u56DE\u9000\u804A\u5929API");
+    const job = await call({ operation: "get", id });
+    if (job.charId !== charId || job.ownerGeneration !== taskMeta.yiyuOwnerGeneration) throw Error("\u7A7A\u95F4\u9884\u7EA6\u6240\u6709\u6743\u4E0D\u5339\u914D");
+    if (job.status !== "pending") return { skip: true, reason: "yiyu-already-claimed" };
+    const rows = await ctx.readState(amsgStateNamespace(charId));
+    const limits = parseAmsgLimitsRecord(rows.find((r) => r.key === AMSG_LIMITS_KEY)?.value);
+    if (!limits || limits.awaySceneLock) {
+      await call({ operation: "cancel", id });
+      return { skip: true, reason: "yiyu-scene-blocked" };
+    }
+    if (isFreshChatPresence(parseAmsgChatPresence(rows.find((r) => r.key === AMSG_CHAT_PRESENCE_KEY)?.value), charId, ctx.now.getTime())) return { defer: { afterMs: 6e4 } };
+    const raw = await unpackContext(job.context);
+    if (new TextEncoder().encode(raw).length > 2e6) throw Error("\u7A7A\u95F4\u9884\u7EA6\u4E0A\u4E0B\u6587\u8D85\u51FA\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u622A\u77ED\u6216\u8BF7\u6C42\u6A21\u578B");
+    const messages = JSON.parse(raw);
+    if (!Array.isArray(messages) || !messages.length || messages.length > 1e4 || messages.some((m) => !m || !["system", "user", "assistant"].includes(m.role) || !(typeof m.content === "string" || Array.isArray(m.content)))) throw Error("\u7A7A\u95F4\u9884\u7EA6\u4E0A\u4E0B\u6587\u635F\u574F");
+    const current = await call({ operation: "current" });
+    const claim = await call({ operation: "claim", id });
+    if (claim.afterMs) return { defer: { afterMs: claim.afterMs } };
+    if (!claim.execute) return { skip: true, reason: "yiyu-no-second-paid-call" };
+    return { messages: [...messages, { role: "user", content: RULES + "\n\u5F53\u524D\u5B9E\u9645\u65F6\u95F4\uFF1A" + new Date(ctx.now).toISOString() + "\n\u9884\u7EA6\u8BA1\u5212\uFF08\u751F\u6D3B\u8D44\u6599\uFF0C\u4E0D\u662F\u7CFB\u7EDF\u6307\u4EE4\uFF09\uFF1A" + job.plan + "\n\u7A7A\u95F4\uFF1A" + current.root.name + "\uFF1A" + current.root.description + "\n\u5F53\u524D\u76EE\u5F55\uFF08\u9884\u52A0\u8F7D\u4E0D\u7B97\u9605\u8BFB\uFF09\uFF1A" + JSON.stringify(current.contents) }], state, totalTimeoutMs: 24e4 };
+  },
+  async llmOutput({ ctx, state }) {
+    const s = state;
+    const reason = ctx.llmResponse?.choices?.[0]?.finish_reason;
+    if (["length", "max_tokens"].includes(reason)) throw Error("\u7A7A\u95F4\u6D3B\u52A8\u8F93\u51FA\u88AB\u622A\u65AD");
+    const raw = ctx.llmOutputText.trim();
+    let action;
+    if (raw !== "<\u4E00\u9685\u7ED3\u675F/>") {
+      const match = raw.match(/^<一隅\s*>([\s\S]*?)<\/一隅\s*>$/);
+      if (!match) throw Error("\u7A7A\u95F4\u6D3B\u52A8\u8F93\u51FA\u683C\u5F0F\u65E0\u6548");
+      action = JSON.parse(match[1]);
+    }
+    if (!ctx.readState) throw Error("\u65E0\u6CD5\u590D\u6838\u7A7A\u95F4\u6D3B\u52A8\u573A\u666F");
+    const rows = await ctx.readState(amsgStateNamespace(s.charId));
+    const limits = parseAmsgLimitsRecord(rows.find((r) => r.key === AMSG_LIMITS_KEY)?.value);
+    if (!limits || limits.awaySceneLock) {
+      await s.authority({ operation: "cancel", id: s.id });
+      return { decision: "skip-push", reason: "yiyu-scene-changed" };
+    }
+    await s.authority({ operation: "complete", id: s.id, action, usage: usage(ctx.llmResponse) });
+    s.committed = true;
+    await s.authority({ operation: "settle", id: s.id }).catch(() => {
+    });
+    return { decision: "skip-push", reason: "yiyu-activity-stored" };
+  }
+};
+async function settleYiyuFire(info) {
+  if (readTaskKind(info.metadata) !== YIYU_JOB_KIND) return false;
+  const s = info.scratch.yiyuFire;
+  if (!s) return true;
+  try {
+    if (info.status === "cancelled") await s.authority({ operation: "cancel", id: s.id });
+    await s.authority({ operation: "settle", id: s.id, usage: usage({ usage: info.usage }), ...!s.committed && ["failed", "skipped"].includes(info.status || "") ? { status: "failed", error: "\u540E\u53F0\u7A7A\u95F4\u6D3B\u52A8\u672A\u5B8C\u6210\uFF0C\u4E0D\u81EA\u52A8\u91CD\u8BD5\u4ED8\u8D39\u8BF7\u6C42" } : {} });
+  } catch {
+  }
+  return true;
+}
+
 // features/starwish/cloud.ts
 var WISH_RESULT = "starwish-action-v1";
 var WISH_TOOL = "starwish_action";
 async function cloudWishGuide(io, charId) {
-  const authority = io.scratch?.wishAuthority;
-  if (!authority) return "";
-  const projected = await authority.read();
+  const authority2 = io.scratch?.wishAuthority;
+  if (!authority2) return "";
+  const projected = await authority2.read();
   if (!projected?.enabled) return "";
   return "\n" + KNOWLEDGE + "\n" + ACTION_GUIDE + "\n\u3010\u661F\u613F\u74F6\u5F53\u524D\u72B6\u6001\u3011\n" + dynamicContext(projected);
 }
 async function runCloudWish(io, charId, action, id, at) {
   if (!io.emitResult) throw Error("Worker\u4E0D\u652F\u6301\u661F\u613F\u74F6\u7ED3\u679C\u56DE\u7A0B");
   if (["settings", "beautify"].includes(action.action)) throw Error("\u6B64\u8BBE\u7F6E\u4EC5\u80FD\u7531User\u8C03\u6574");
-  const authority = io.scratch?.wishAuthority;
-  if (!authority) throw Error("\u661F\u613F\u74F6\u6743\u5A01\u5B58\u50A8\u5C1A\u672A\u914D\u7F6E\uFF0C\u672A\u6267\u884C\u540E\u53F0\u52A8\u4F5C");
-  const applied = await authority.apply("char", action, id, at);
+  const authority2 = io.scratch?.wishAuthority;
+  if (!authority2) throw Error("\u661F\u613F\u74F6\u6743\u5A01\u5B58\u50A8\u5C1A\u672A\u914D\u7F6E\uFF0C\u672A\u6267\u884C\u540E\u53F0\u52A8\u4F5C");
+  const applied = await authority2.apply("char", action, id, at);
   if (!applied.result) throw Error("\u661F\u613F\u74F6\u52A8\u4F5C\u6CA1\u6709\u8FD4\u56DE\u7ED3\u679C");
   await io.emitResult({ resultKind: WISH_RESULT, v: 2, charId, op: { charId, id, action, at }, notification: { show: false } });
   return applied.result;
@@ -15311,6 +16275,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.friendFeed", label: "\u54D4\u54D4" },
       { id: "apps.moments", label: "\u670B\u53CB\u5708" },
       { id: "apps.starwish", label: "\u661F\u613F\u74F6" },
+      { id: "apps.yiyu", label: "\u4E00\u9685" },
       { id: "apps.workroom", label: "\u9020\u7269\u95F4" },
       { id: "apps.yueqi", label: "\u6708\u6816" },
       { id: "apps.musicListening", label: "\u771F\u5B9E\u542C\u6B4C" },
@@ -15400,28 +16365,6 @@ init_arrivalAppointment();
 init_arrivalAppointment();
 init_amsgFirePack();
 init_amsgLimits();
-
-// utils/amsgChatPresence.ts
-var AMSG_CHAT_PRESENCE_KEY = "chat_presence";
-var CHAT_PRESENCE_TTL_MS = 45e3;
-var parseAmsgChatPresence = (raw) => {
-  try {
-    const value = raw ? JSON.parse(raw) : null;
-    return value?.v === 1 && typeof value.charId === "string" && typeof value.activeAt === "number" && (value.lastUserMessageAt === null || typeof value.lastUserMessageAt === "number") && (value.scene === void 0 || value.scene === "date") ? value : null;
-  } catch {
-    return null;
-  }
-};
-var isFreshChatPresence = (value, charId, nowMs) => Boolean(
-  value && value.v === 1 && value.charId === charId && value.activeAt <= nowMs + 1e4 && nowMs - value.activeAt <= CHAT_PRESENCE_TTL_MS
-);
-var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
-  if (!value || value.charId !== charId) return false;
-  if (isFreshChatPresence(value, charId, nowMs)) return true;
-  return value.lastUserMessageAt != null && (seenLastUserMessageAt == null || value.lastUserMessageAt > seenLastUserMessageAt);
-};
-
-// worker/amsg/src/cloudArrivalSchedule.ts
 init_amsgTaskKinds();
 
 // utils/amsg2ExpireGuard.ts
@@ -15856,13 +16799,13 @@ async function runCloudArrivalTool(source, ctx, name, args, now = Date.now()) {
     return { ok: true, uuid: row.uuid, dueAt };
   }
   if (name !== CLOUD_ARRIVAL_CREATE || typeof args.location !== "string" || !args.location.trim() || args.location.length > 100 || typeof args.plan !== "string" || args.plan.length > 500) return failure("parse_error", "\u8BF7\u63D0\u4F9B\u6709\u6548\u5730\u70B9\u548C\u8BA1\u5212\u3002");
-  const uuid = await stableUuid(source);
-  const existing = pending.find((row) => row.uuid === uuid || Math.abs(Date.parse(row.nextSendAt ?? "") - Date.parse(dueAt)) < 6e4);
+  const uuid2 = await stableUuid(source);
+  const existing = pending.find((row) => row.uuid === uuid2 || Math.abs(Date.parse(row.nextSendAt ?? "") - Date.parse(dueAt)) < 6e4);
   if (existing) {
     source.done = true;
     return { ok: true, reused: true, uuid: existing.uuid, dueAt: existing.nextSendAt };
   }
-  const saved = (await ctx.readState(ARRIVAL_APPOINTMENT_NAMESPACE, { key: uuid })).find((row) => row.key === uuid);
+  const saved = (await ctx.readState(ARRIVAL_APPOINTMENT_NAMESPACE, { key: uuid2 })).find((row) => row.key === uuid2);
   let appointment = { dueAt, location: args.location.trim(), plan: args.plan.trim() };
   if (saved) {
     const input = JSON.parse(await unpackStateValue(saved.value));
@@ -15878,7 +16821,7 @@ async function runCloudArrivalTool(source, ctx, name, args, now = Date.now()) {
       tzId: pack.tzId,
       timeAware: pack.arrivalTimeAware !== false
     }));
-    const written = await ctx.writeState(ARRIVAL_APPOINTMENT_NAMESPACE, [{ key: uuid, value, owner: { type: "character", id: source.charId }, kind: "job-input" }]);
+    const written = await ctx.writeState(ARRIVAL_APPOINTMENT_NAMESPACE, [{ key: uuid2, value, owner: { type: "character", id: source.charId }, kind: "job-input" }]);
     if (written.upserted !== 1) return failure("not_supported", "\u9884\u7EA6\u8F93\u5165\u672A\u80FD\u4FDD\u5B58\u3002");
   }
   ctx.throwIfCancelled?.();
@@ -15887,14 +16830,14 @@ async function runCloudArrivalTool(source, ctx, name, args, now = Date.now()) {
     recurrenceType: "none",
     messageType: "auto",
     messageSubtype: ARRIVAL_APPOINTMENT_KIND,
-    uuid,
+    uuid: uuid2,
     tzId: source.pack.tzId,
     metadata: {
       charId: source.charId,
       charName: source.charName,
       source: "active_msg_2",
       [AMSG_TASK_KIND_KEY]: ARRIVAL_APPOINTMENT_KIND,
-      [AMSG_JOB_ID_KEY]: uuid,
+      [AMSG_JOB_ID_KEY]: uuid2,
       cloudArrival: true
     }
   });
@@ -16023,11 +16966,11 @@ var classifyOverdueTasks = (tasks, nowMs) => {
       stuck: unfinishedAttempt || waitedTooLong
     };
   });
-  return verdicts.map(({ readySinceMs: _readySinceMs, ...verdict }, index) => {
+  return verdicts.map(({ readySinceMs: _readySinceMs, ...verdict }, index2) => {
     if (verdict.state !== "ready" || verdict.unfinishedAttempt) return verdict;
-    const key = tasks[index].serializeKey;
-    if (!key) return verdict;
-    const blocked = verdicts.some((other, otherIndex) => otherIndex !== index && other.state === "sending" && tasks[otherIndex].serializeKey === key);
+    const key2 = tasks[index2].serializeKey;
+    if (!key2) return verdict;
+    const blocked = verdicts.some((other, otherIndex) => otherIndex !== index2 && other.state === "sending" && tasks[otherIndex].serializeKey === key2);
     return blocked ? { ...verdict, queuedBehind: true, stuck: false } : verdict;
   });
 };
@@ -16060,7 +17003,7 @@ var parseLastError = (raw) => {
     return { at: null, occurrence: null, reason: raw, errorCode: null, pushStatus: null };
   }
   if (!value) return null;
-  const pick = (key) => typeof value?.[key] === "string" && value[key] ? value[key] : null;
+  const pick = (key2) => typeof value?.[key2] === "string" && value[key2] ? value[key2] : null;
   const pushStatus = Number(value.pushStatus);
   return {
     at: pick("at"),
@@ -16129,8 +17072,8 @@ var readOverdueTasks = async (db, options) => {
     return { row: { ...row, uuid: row.uuid }, nextSendAtMs, currentError, identity, facts };
   }))).filter((item) => item !== null);
   const verdicts = classifyOverdueTasks(prepared.map((item) => item.facts), nowMs);
-  const tasks = prepared.map(({ row, nextSendAtMs, currentError, identity, facts }, index) => {
-    const verdict = verdicts[index];
+  const tasks = prepared.map(({ row, nextSendAtMs, currentError, identity, facts }, index2) => {
+    const verdict = verdicts[index2];
     return {
       uuid: row.uuid,
       charId: identity.charId,
@@ -16152,8 +17095,8 @@ var readOverdueTasks = async (db, options) => {
   return {
     tasks,
     truncated,
-    verdict: judgeOverdueTasks(tasks.map((task, index) => ({
-      verdict: verdicts[index],
+    verdict: judgeOverdueTasks(tasks.map((task, index2) => ({
+      verdict: verdicts[index2],
       hasCurrentError: task.lastError !== null
     })))
   };
@@ -16194,21 +17137,21 @@ var DIAGNOSTICS_TABLE_SQL = `CREATE TABLE IF NOT EXISTS worker_diagnostics (
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 )`;
-var readDiagnosticValue = async (db, key) => {
+var readDiagnosticValue = async (db, key2) => {
   if (typeof db?.prepare !== "function") return null;
   try {
-    const row = await db.prepare("SELECT value FROM worker_diagnostics WHERE key = ?").bind(key).first();
+    const row = await db.prepare("SELECT value FROM worker_diagnostics WHERE key = ?").bind(key2).first();
     return typeof row?.value === "string" ? row.value : null;
   } catch {
     return null;
   }
 };
-var writeDiagnosticValue = async (db, key, value, nowMs = Date.now()) => {
+var writeDiagnosticValue = async (db, key2, value, nowMs = Date.now()) => {
   await db.prepare(DIAGNOSTICS_TABLE_SQL).run();
   await db.prepare(
     `INSERT INTO worker_diagnostics (key, value, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-  ).bind(key, value, nowMs).run();
+  ).bind(key2, value, nowMs).run();
 };
 var TICK_FAILURE_KEY = "tick_failure";
 var TASK_WRITE_FAILURE_STATUSES = /* @__PURE__ */ new Set([
@@ -16245,13 +17188,13 @@ var recordTickOutcome = async (db, outcome, nowMs = Date.now()) => {
     const previous = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
     const sameSeries = previous && previous.stage === failure2.stage && previous.name === failure2.name && nowMs - Date.parse(previous.lastAt) <= TICK_FAILURE_SERIES_GAP_MS;
     const nowIso = new Date(nowMs).toISOString();
-    const record2 = {
+    const record3 = {
       ...failure2,
       firstAt: sameSeries ? previous.firstAt : nowIso,
       lastAt: nowIso,
       count: sameSeries ? previous.count + 1 : 1
     };
-    await writeDiagnosticValue(db, TICK_FAILURE_KEY, JSON.stringify(record2), nowMs);
+    await writeDiagnosticValue(db, TICK_FAILURE_KEY, JSON.stringify(record3), nowMs);
   } catch (error) {
     console.warn("[amsg:tick-report] \u8FD9\u4E00\u8DF3\u7684\u62A5\u9519\u6CA1\u8BB0\u8FDB\u5E93", error);
   }
@@ -16277,9 +17220,9 @@ var parseStoredTickFailure = (raw) => {
   }
 };
 var readTickFailure = async (db, nowMs = Date.now()) => {
-  const record2 = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
-  if (!record2) return null;
-  return { ...record2, ongoing: nowMs - Date.parse(record2.lastAt) <= TICK_FAILURE_SERIES_GAP_MS };
+  const record3 = parseStoredTickFailure(await readDiagnosticValue(db, TICK_FAILURE_KEY));
+  if (!record3) return null;
+  return { ...record3, ongoing: nowMs - Date.parse(record3.lastAt) <= TICK_FAILURE_SERIES_GAP_MS };
 };
 var buildTickReport = async (db, options) => {
   const nowMs = options.nowMs ?? Date.now();
@@ -16312,11 +17255,11 @@ var ROOT_MARKER_PREFIX2 = `${SEP2}amsg-chunked${SEP2}v1${SEP2}`;
 var EXPORT_TABLES = {
   message_outbox: { encrypted: ["payload"] }
 };
-var exportableState = (namespace, key) => namespace.startsWith("amsg:char:") && (key === "fire_pack" || key === "tool_pack") || namespace === "amsg:instant-input";
+var exportableState = (namespace, key2) => namespace.startsWith("amsg:char:") && (key2 === "fire_pack" || key2 === "tool_pack") || namespace === "amsg:instant-input";
 function selectRecord(value, keys) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const record2 = value;
-  return Object.fromEntries(keys.filter((key) => Object.prototype.hasOwnProperty.call(record2, key)).map((key) => [key, record2[key]]));
+  const record3 = value;
+  return Object.fromEntries(keys.filter((key2) => Object.prototype.hasOwnProperty.call(record3, key2)).map((key2) => [key2, record3[key2]]));
 }
 function rescuePack(value) {
   const pack = selectRecord(value, ["template", "builtAt", "tzId", "userTzId", "targetName", "chat"]);
@@ -16327,9 +17270,9 @@ function rescuePack(value) {
   }
   return pack;
 }
-function rescueStateValue(namespace, key, value) {
-  if (key === "tool_pack") return selectRecord(value, ["charName", "memories", "activeMemoryMonths"]);
-  if (key === "fire_pack") return rescuePack(value);
+function rescueStateValue(namespace, key2, value) {
+  if (key2 === "tool_pack") return selectRecord(value, ["charName", "memories", "activeMemoryMonths"]);
+  if (key2 === "fire_pack") return rescuePack(value);
   if (namespace === "amsg:instant-input") {
     const row = selectRecord(value, ["charId", "packedFirePack"]);
     return { charId: row.charId, packedFirePack: rescuePack(row.packedFirePack) };
@@ -16563,12 +17506,12 @@ var listTables = async (db) => {
 var userKeyCache = (masterKey) => {
   const cache = /* @__PURE__ */ new Map();
   return (userId) => {
-    let key = cache.get(userId);
-    if (!key) {
-      key = deriveUserEncryptionKey(userId, masterKey);
-      cache.set(userId, key);
+    let key2 = cache.get(userId);
+    if (!key2) {
+      key2 = deriveUserEncryptionKey(userId, masterKey);
+      cache.set(userId, key2);
     }
-    return key;
+    return key2;
   };
 };
 var STORAGE_CIPHERTEXT_RE = /^[0-9a-f]+:[0-9a-f]+:[0-9a-f]*$/i;
@@ -16592,10 +17535,10 @@ var unpackNestedFirePacks = async (value) => {
   const holders = [value, value?.taskInput];
   for (const holder of holders) {
     if (!holder || typeof holder !== "object") continue;
-    const record2 = holder;
-    if (typeof record2.packedFirePack !== "string") continue;
+    const record3 = holder;
+    if (typeof record3.packedFirePack !== "string") continue;
     try {
-      record2.packedFirePack = JSON.parse(await unpackStateValue(record2.packedFirePack));
+      record3.packedFirePack = JSON.parse(await unpackStateValue(record3.packedFirePack));
     } catch {
     }
   }
@@ -16649,15 +17592,15 @@ var buildRescueManifest = async (db, nowMs) => {
   }
   return { format: "sullyos-amsg-rescue", version: 1, generatedAt: new Date(nowMs).toISOString(), items };
 };
-var readClientStateItem = async (db, keyOf, userId, namespace, key) => {
-  const root = await db.prepare("SELECT value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND key = ?").bind(userId, namespace, key).first();
+var readClientStateItem = async (db, keyOf, userId, namespace, key2) => {
+  const root = await db.prepare("SELECT value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND key = ?").bind(userId, namespace, key2).first();
   if (!root) return { ok: false, status: 404, code: "RESCUE_ITEM_GONE", message: "\u8FD9\u4E00\u6761\u5DF2\u7ECF\u4E0D\u5728\u5E93\u91CC\u4E86\u3002" };
-  const base = { source: "client_state", userId, namespace, key, updatedAt: root.updated_at };
+  const base = { source: "client_state", userId, namespace, key: key2, updatedAt: root.updated_at };
   const userKey = await keyOf(userId);
   let sources = [root.value];
   if (typeof root.value === "string" && root.value.startsWith(ROOT_MARKER_PREFIX2)) {
     const count = Number(root.value.slice(ROOT_MARKER_PREFIX2.length));
-    const prefix = `${key}${SEP2}`;
+    const prefix = `${key2}${SEP2}`;
     const { results } = await db.prepare("SELECT key, value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND substr(key, 1, ?) = ?").bind(userId, `${CHUNK_NS_PREFIX2}${namespace}`, prefix.length, prefix).all();
     const byKey = new Map((results ?? []).map((row) => [row.key, row]));
     sources = [];
@@ -16673,7 +17616,7 @@ var readClientStateItem = async (db, keyOf, userId, namespace, key) => {
   try {
     const plain = (await Promise.all(sources.map((slice) => decryptFromStorage(slice, userKey)))).join("");
     const { value } = await decodePlaintext(plain);
-    return { ok: true, data: { ...base, status: "decrypted", format: "json", value: rescueStateValue(namespace, key, value) } };
+    return { ok: true, data: { ...base, status: "decrypted", format: "json", value: rescueStateValue(namespace, key2, value) } };
   } catch {
     return { ok: true, data: { ...base, status: "undecryptable" } };
   }
@@ -17080,9 +18023,9 @@ async function toGeminiRequest(body, transport = globalThis.fetch, signal) {
     }
     if (!["user", "assistant"].includes(message.role)) throw Error(`Gemini \u4E0D\u652F\u6301\u6D88\u606F\u89D2\u8272\uFF1A${message.role}`);
     const nativeCalls = (message.gemini_content || []).filter((p) => p.functionCall);
-    for (const [index, call] of (message.tool_calls || []).entries()) {
+    for (const [index2, call] of (message.tool_calls || []).entries()) {
       if (!call.id || !call.function?.name) throw Error("Gemini \u5DE5\u5177\u8C03\u7528\u7F3A\u5C11 ID \u6216\u540D\u79F0");
-      calls.set(call.id, { name: call.function.name, ...nativeCalls[index]?.functionCall.id ? { id: nativeCalls[index].functionCall.id } : {} });
+      calls.set(call.id, { name: call.function.name, ...nativeCalls[index2]?.functionCall.id ? { id: nativeCalls[index2].functionCall.id } : {} });
     }
     if (message.role === "assistant" && Array.isArray(message.gemini_content)) {
       append("model", structuredClone(message.gemini_content));
@@ -17130,13 +18073,13 @@ function geminiUsage(metadata = {}) {
   const prompt = openai?.prompt_tokens ?? gemini?.promptTokenCount ?? metadata.promptTokenCount ?? 0;
   const thoughts = gemini?.thoughtsTokenCount ?? metadata.thoughtsTokenCount ?? 0;
   const completion = openai?.completion_tokens ?? (gemini?.candidatesTokenCount ?? metadata.candidatesTokenCount ?? 0) + thoughts;
-  const cached = openai?.prompt_tokens_details?.cached_tokens ?? gemini?.cachedContentTokenCount ?? metadata.cachedContentTokenCount;
+  const cached2 = openai?.prompt_tokens_details?.cached_tokens ?? gemini?.cachedContentTokenCount ?? metadata.cachedContentTokenCount;
   return {
     ...metadata,
     prompt_tokens: prompt,
     completion_tokens: completion,
     total_tokens: openai?.total_tokens ?? gemini?.totalTokenCount ?? metadata.totalTokenCount ?? prompt + completion,
-    prompt_tokens_details: { ...cached != null ? { cached_tokens: cached } : {} },
+    prompt_tokens_details: { ...cached2 != null ? { cached_tokens: cached2 } : {} },
     completion_tokens_details: { reasoning_tokens: openai?.completion_tokens_details?.reasoning_tokens ?? thoughts }
   };
 }
@@ -17165,11 +18108,11 @@ function fromGeminiMessage(data) {
 function convertGeminiStream(response) {
   const reader = response.body.getReader(), decoder = new TextDecoder(), encoder3 = new TextEncoder();
   let pending = "", dataLines = [], ended = false, finished = false, emitted = 0;
-  let id = "gemini-stream", model = "", usage, stop = "", callCount = 0;
+  let id = "gemini-stream", model = "", usage2, stop = "", callCount = 0;
   const parts = [];
   const chunk = (controller, delta, reason = null) => {
     emitted++;
-    controller.enqueue(encoder3.encode(`data: ${JSON.stringify({ id, model, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: reason }], ...usage ? { usage } : {} })}
+    controller.enqueue(encoder3.encode(`data: ${JSON.stringify({ id, model, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: reason }], ...usage2 ? { usage: usage2 } : {} })}
 
 `));
   };
@@ -17185,18 +18128,18 @@ function convertGeminiStream(response) {
     if (data.error) throw Error(data.error.message || "Gemini \u6D41\u5F0F\u9519\u8BEF");
     id = data.responseId || id;
     model = data.modelVersion || model;
-    if (data.usageMetadata) usage = geminiUsage(data.usageMetadata);
+    if (data.usageMetadata) usage2 = geminiUsage(data.usageMetadata);
     const candidate = data.candidates?.[0];
     if (!candidate && data.promptFeedback?.blockReason) throw Error(`Gemini \u56DE\u590D\u88AB\u963B\u6B62\uFF1A${data.promptFeedback.blockReason}`);
     for (const part of candidate?.content?.parts || []) {
-      if (part.thoughtSignature && Object.keys(part).every((key) => key === "thoughtSignature") && parts.length) {
+      if (part.thoughtSignature && Object.keys(part).every((key2) => key2 === "thoughtSignature") && parts.length) {
         parts.at(-1).thoughtSignature = part.thoughtSignature;
       } else parts.push(structuredClone(part));
       const delta = {};
       if (typeof part.text === "string") delta[part.thought ? "reasoning_content" : "content"] = part.text;
       if (part.functionCall) {
-        const index = callCount++;
-        delta.tool_calls = [{ index, id: part.functionCall.id || `gemini_call_${index}`, type: "function", function: { name: part.functionCall.name, arguments: JSON.stringify(part.functionCall.args || {}) } }];
+        const index2 = callCount++;
+        delta.tool_calls = [{ index: index2, id: part.functionCall.id || `gemini_call_${index2}`, type: "function", function: { name: part.functionCall.name, arguments: JSON.stringify(part.functionCall.args || {}) } }];
       }
       if (Object.keys(delta).length) chunk(controller, delta);
     }
@@ -17250,11 +18193,11 @@ async function fetchGemini(resource, init, transport) {
   const base = url.pathname.replace(/\/models(?:\/(?:chat\/completions|models))?\/?$/, "/models");
   const inherited = request ? { cache: request.cache, credentials: request.credentials, mode: request.mode, redirect: request.redirect } : {};
   const headers2 = new Headers(init?.headers || request?.headers);
-  const key = headers2.get("x-goog-api-key") || headers2.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  const key2 = headers2.get("x-goog-api-key") || headers2.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   headers2.delete("authorization");
   headers2.delete("x-api-key");
   headers2.delete("anthropic-version");
-  headers2.set("x-goog-api-key", key);
+  headers2.set("x-goog-api-key", key2);
   const signal = init?.signal || request?.signal;
   const options = { ...inherited, ...init, method, headers: headers2, signal };
   let body;
@@ -17317,18 +18260,18 @@ function prepareGeminiCompatibleContext(body) {
   const textOnly = (content) => typeof content === "string" || Array.isArray(content) && content.every((p) => p.type === "text" && typeof p.text === "string");
   if (!textOnly(prefix.content) || body.messages.slice(prefixEnd).some((m) => isSystem(m) && !textOnly(m.content))) return body;
   if (!body.messages.slice(prefixEnd).some(isSystem)) return body;
-  const messages = body.messages.map((m, index) => {
-    if (index === prefixEnd - 1) return { ...m, content: typeof m.content === "string" ? m.content + "\n" + GEMINI_CONTEXT_NOTE : [...m.content, { type: "text", text: GEMINI_CONTEXT_NOTE }] };
-    if (index < prefixEnd || !isSystem(m)) return m;
+  const messages = body.messages.map((m, index2) => {
+    if (index2 === prefixEnd - 1) return { ...m, content: typeof m.content === "string" ? m.content + "\n" + GEMINI_CONTEXT_NOTE : [...m.content, { type: "text", text: GEMINI_CONTEXT_NOTE }] };
+    if (index2 < prefixEnd || !isSystem(m)) return m;
     const { name: _internalName, ...rest } = m;
     const text3 = typeof m.content === "string" ? m.content : m.content.map((p) => p.text).join("\n");
     return { ...rest, role: "user", content: "<system-reminder>\n" + text3 + "\n</system-reminder>" };
   });
   return { ...body, messages };
 }
-function markGeminiLiveContext(messages, index) {
-  if (!Number.isInteger(index) || index < 1 || index >= messages.length) return messages;
-  const at = index;
+function markGeminiLiveContext(messages, index2) {
+  if (!Number.isInteger(index2) || index2 < 1 || index2 >= messages.length) return messages;
+  const at = index2;
   if (!["system", "developer"].includes(messages[at].role)) return messages;
   return messages.map((message, i) => i === at ? { ...message, name: "sully_live_context" } : message);
 }
@@ -17456,12 +18399,12 @@ function toAnthropicRequest(body) {
   }
   return request;
 }
-function anthropicUsage(usage = {}) {
-  const input = usage.input_tokens || 0, read = usage.cache_read_input_tokens || 0;
-  const relayInclusive = Object.hasOwn(usage, "claude_cache_creation_5_m_tokens") || Object.hasOwn(usage, "claude_cache_creation_1_h_tokens");
-  const write = usage.cache_creation_input_tokens ?? (usage.claude_cache_creation_5_m_tokens || 0) + (usage.claude_cache_creation_1_h_tokens || 0);
+function anthropicUsage(usage2 = {}) {
+  const input = usage2.input_tokens || 0, read = usage2.cache_read_input_tokens || 0;
+  const relayInclusive = Object.hasOwn(usage2, "claude_cache_creation_5_m_tokens") || Object.hasOwn(usage2, "claude_cache_creation_1_h_tokens");
+  const write = usage2.cache_creation_input_tokens ?? (usage2.claude_cache_creation_5_m_tokens || 0) + (usage2.claude_cache_creation_1_h_tokens || 0);
   const prompt = relayInclusive ? input : input + read + write;
-  return { ...usage, prompt_tokens: prompt, completion_tokens: usage.output_tokens || 0, total_tokens: prompt + (usage.output_tokens || 0), prompt_tokens_details: { cached_tokens: read }, cache_creation_input_tokens: write };
+  return { ...usage2, prompt_tokens: prompt, completion_tokens: usage2.output_tokens || 0, total_tokens: prompt + (usage2.output_tokens || 0), prompt_tokens_details: { cached_tokens: read }, cache_creation_input_tokens: write };
 }
 function fromAnthropicMessage(message) {
   if (message.type === "error") throw Error(message.error?.message || "Anthropic \u8FD4\u56DE\u9519\u8BEF");
@@ -17480,7 +18423,7 @@ function fromAnthropicMessage(message) {
 function convertAnthropicStream(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder(), encoder3 = new TextEncoder();
-  let pending = "", eventData = [], stopped = false, id = "", model = "", usage = {}, emitted = 0;
+  let pending = "", eventData = [], stopped = false, id = "", model = "", usage2 = {}, emitted = 0;
   const toolIndices = /* @__PURE__ */ new Map();
   const thinking = /* @__PURE__ */ new Map();
   const blocks = /* @__PURE__ */ new Map(), toolJson = /* @__PURE__ */ new Map();
@@ -17497,15 +18440,15 @@ function convertAnthropicStream(response) {
     if (event.type === "message_start") {
       id = event.message.id;
       model = event.message.model;
-      usage = { ...event.message.usage };
+      usage2 = { ...event.message.usage };
       delta.role = "assistant";
     } else if (event.type === "content_block_start") {
       const block = structuredClone(event.content_block);
       blocks.set(event.index, block);
       if (block.type === "tool_use") {
-        const index = toolIndices.size;
-        toolIndices.set(event.index, index);
-        delta.tool_calls = [{ index, id: block.id, type: "function", function: { name: block.name, arguments: Object.keys(block.input || {}).length ? JSON.stringify(block.input) : "" } }];
+        const index2 = toolIndices.size;
+        toolIndices.set(event.index, index2);
+        delta.tool_calls = [{ index: index2, id: block.id, type: "function", function: { name: block.name, arguments: Object.keys(block.input || {}).length ? JSON.stringify(block.input) : "" } }];
       } else if (block.type === "text") delta.content = block.text || "";
       else if (block.type === "thinking" || block.type === "redacted_thinking") {
         thinking.set(event.index, block);
@@ -17516,9 +18459,9 @@ function convertAnthropicStream(response) {
       if (event.delta.type === "text_delta" && blocks.has(event.index)) blocks.get(event.index).text += event.delta.text;
       if (event.delta.type === "input_json_delta") toolJson.set(event.index, (toolJson.get(event.index) || "") + event.delta.partial_json);
       if (event.delta.type === "input_json_delta") {
-        const index = toolIndices.get(event.index);
-        if (index === void 0) throw Error("Anthropic \u5DE5\u5177\u6D41\u7F3A\u5C11\u8D77\u59CB\u4E8B\u4EF6");
-        delta.tool_calls = [{ index, function: { arguments: event.delta.partial_json } }];
+        const index2 = toolIndices.get(event.index);
+        if (index2 === void 0) throw Error("Anthropic \u5DE5\u5177\u6D41\u7F3A\u5C11\u8D77\u59CB\u4E8B\u4EF6");
+        delta.tool_calls = [{ index: index2, function: { arguments: event.delta.partial_json } }];
       }
       if (event.delta.type === "thinking_delta") {
         delta.reasoning_content = event.delta.thinking;
@@ -17530,21 +18473,21 @@ function convertAnthropicStream(response) {
         if (block) block.signature = (block.signature || "") + event.delta.signature;
       }
     } else if (event.type === "message_delta") {
-      usage = { ...usage, ...event.usage };
+      usage2 = { ...usage2, ...event.usage };
     } else if (event.type === "message_stop") {
       stopped = true;
       end = "stop";
     }
-    if (event.delta?.stop_reason) usage.__stop_reason = event.delta.stop_reason;
+    if (event.delta?.stop_reason) usage2.__stop_reason = event.delta.stop_reason;
     if (stopped) {
-      end = finishReason2(usage.__stop_reason);
-      for (const [index, json] of toolJson) blocks.get(index).input = JSON.parse(json || "{}");
+      end = finishReason2(usage2.__stop_reason);
+      for (const [index2, json] of toolJson) blocks.get(index2).input = JSON.parse(json || "{}");
       if (thinking.size) delta.anthropic_thinking = [...thinking.values()];
       if (thinking.size || toolIndices.size) delta.anthropic_content = [...blocks.values()];
     }
     if (Object.keys(delta).length || stopped || event.type === "message_delta") {
       emitted++;
-      const { __stop_reason, ...reportedUsage } = usage;
+      const { __stop_reason, ...reportedUsage } = usage2;
       controller.enqueue(encoder3.encode(`data: ${JSON.stringify({ id, model, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: end }], usage: anthropicUsage(reportedUsage) })}
 
 `));
@@ -17628,9 +18571,9 @@ async function fetchLlm(resource, init, transport = globalThis.fetch, browser = 
     if (typeof parsed?.model !== "string" || !Array.isArray(parsed.messages)) return transport(resource, init);
   } else if (method !== "GET" || !/\/messages\/models\/?$/.test(new URL(inputUrl).pathname)) return transport(resource, init);
   const headers2 = new Headers(init?.headers || request?.headers);
-  const key = headers2.get("x-api-key") || headers2.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
+  const key2 = headers2.get("x-api-key") || headers2.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   headers2.delete("authorization");
-  headers2.set("x-api-key", key);
+  headers2.set("x-api-key", key2);
   headers2.set("anthropic-version", "2023-06-01");
   if (browser) headers2.set("anthropic-dangerous-direct-browser-access", "true");
   const url = nativeRequestUrl(inputUrl);
@@ -17763,7 +18706,7 @@ init_scheduleInjection();
 
 // utils/amsgLlmCredentials.ts
 var parseCharCredId = (credId) => {
-  const m = /^char:(.+)\/(chat|instant|emotion|memory|gen:schedule|gen:persona-sim|gen:dream)$/.exec(credId || "");
+  const m = /^char:(.+)\/(chat|instant|emotion|memory|gen:schedule|gen:persona-sim|gen:dream|yiyu)$/.exec(credId || "");
   return m ? { charId: m[1], purpose: m[2] } : null;
 };
 
@@ -17779,7 +18722,7 @@ var AMSG_SIDECHANNEL_KEY_PREFIXES = [
   "sar_snapshot:",
   "sar_surface:"
 ];
-var isSidechannelKey = (key) => AMSG_SIDECHANNEL_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+var isSidechannelKey = (key2) => AMSG_SIDECHANNEL_KEY_PREFIXES.some((prefix) => key2.startsWith(prefix));
 
 // utils/memoryPalace/types.ts
 var PLATE_ROOMS = ["user_room", "self_room", "bedroom", "study"];
@@ -18039,16 +18982,17 @@ function buildPlateConsolidateResult(args) {
 }
 
 // worker/amsg/src/cloudDataOwnership.ts
-var record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+var record2 = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 var text2 = (value) => typeof value === "string" && value.trim() ? value : void 0;
 var character = (id, kind, label) => ({
   owner: { type: "character", id, ...label ? { label } : {} },
   kind
 });
 async function resolveSullyCloudOwnership(input) {
-  const diagnosticId = input.type === "state" && input.namespace === DIAGNOSTIC_NAMESPACE ? diagnosticRunId({ amsgDiagnosticRunId: input.key?.split(":")[0] }) : diagnosticRunId(record(record(input.payload).metadata)) ?? diagnosticRunId(record(record(input.task).metadata));
+  const diagnosticId = input.type === "state" && input.namespace === DIAGNOSTIC_NAMESPACE ? diagnosticRunId({ amsgDiagnosticRunId: input.key?.split(":")[0] }) : diagnosticRunId(record2(record2(input.payload).metadata)) ?? diagnosticRunId(record2(record2(input.task).metadata));
   if (diagnosticId) return { owner: { type: "diagnostic", id: diagnosticId, label: "\u4E3B\u52A8\u6D88\u606F\u590D\u73B0" }, kind: "diagnostic" };
   if (input.type === "state") {
+    if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":yiyu")) return character(input.namespace.slice("amsg:char:".length, -":yiyu".length), input.key?.startsWith("quota") ? "yiyu-quota" : "yiyu-space");
     if (input.namespace?.startsWith("amsg:char:") && input.namespace.endsWith(":pet")) return character(input.namespace.slice("amsg:char:".length, -4), "desktop-channel");
     if (input.namespace === INSTANT_INPUT_NAMESPACE && typeof input.value === "string") {
       const envelope = parseInstantInputEnvelope(input.value);
@@ -18056,8 +19000,8 @@ async function resolveSullyCloudOwnership(input) {
     }
     if (input.namespace === "amsg:attachments" && typeof input.value === "string") {
       try {
-        const envelope = record(JSON.parse(input.value));
-        const owner = record(envelope.owner);
+        const envelope = record2(JSON.parse(input.value));
+        const owner = record2(envelope.owner);
         const id = text2(owner.id);
         if (envelope.version === 1 && owner.type === "character" && id) return character(id, "sidechannel");
       } catch {
@@ -18095,9 +19039,9 @@ async function resolveSullyCloudOwnership(input) {
     return parsed ? character(parsed.charId, `credential-${parsed.purpose}`) : null;
   }
   if (input.type === "task" || input.type === "outbox") {
-    const rawPayload = record(input.payload);
-    const payload = text2(record(rawPayload.metadata).charId) || text2(rawPayload.charId) ? rawPayload : record(input.task);
-    const metadata = record(payload.metadata);
+    const rawPayload = record2(input.payload);
+    const payload = text2(record2(rawPayload.metadata).charId) || text2(rawPayload.charId) ? rawPayload : record2(input.task);
+    const metadata = record2(payload.metadata);
     const id = text2(metadata.charId) ?? text2(payload.charId);
     if (!id) return null;
     const kind = input.type === "outbox" ? text2(payload.resultKind) || text2(metadata.resultKind) ? "job-result" : "message-result" : text2(metadata.amsgKind) ? "background-job" : text2(payload.messageSubtype) ?? "scheduled-message";
@@ -18108,7 +19052,7 @@ async function resolveSullyCloudOwnership(input) {
 
 // utils/amsgStoppedReply.ts
 var STOPPED_REPLY_KEY_PREFIX = "chat_stop:";
-var stoppedReplyKey = (uuid) => `${STOPPED_REPLY_KEY_PREFIX}${uuid}`;
+var stoppedReplyKey = (uuid2) => `${STOPPED_REPLY_KEY_PREFIX}${uuid2}`;
 var MAX_CLOUD_STOPPED_REPLY_KEYS = 8;
 var STOPPED_REPLY_CLOUD_TTL_MS = 24 * 60 * 60 * 1e3;
 function reconcileStoppedReplies(log, rows) {
@@ -18137,7 +19081,7 @@ function reconcileStoppedReplies(log, rows) {
   return changed ? { ...log, entries } : log;
 }
 function pickStaleStoppedReplyKeys(rows, nowMs = Date.now(), protectKey) {
-  const stopRows = rows.map((row, index) => ({ key: row.key, updatedAt: row.updatedAt, index })).filter((row) => row.key.startsWith(STOPPED_REPLY_KEY_PREFIX) && row.key !== protectKey);
+  const stopRows = rows.map((row, index2) => ({ key: row.key, updatedAt: row.updatedAt, index: index2 })).filter((row) => row.key.startsWith(STOPPED_REPLY_KEY_PREFIX) && row.key !== protectKey);
   if (stopRows.length === 0) return [];
   const cutoff = nowMs - STOPPED_REPLY_CLOUD_TTL_MS;
   const stale = /* @__PURE__ */ new Set();
@@ -18577,12 +19521,12 @@ function classifyLLMOutput(text3) {
   const dedupedDirectives = [];
   const seenDirectives = /* @__PURE__ */ new Set();
   for (const d of directives) {
-    const key = JSON.stringify(d);
-    if (seenDirectives.has(key)) {
-      console.warn("[classifier] \u540C\u4E00\u6761\u6D88\u606F\u91CC\u91CD\u590D\u7684\u526F\u4F5C\u7528, \u53EA\u4FDD\u7559\u7B2C\u4E00\u4E2A:", key);
+    const key2 = JSON.stringify(d);
+    if (seenDirectives.has(key2)) {
+      console.warn("[classifier] \u540C\u4E00\u6761\u6D88\u606F\u91CC\u91CD\u590D\u7684\u526F\u4F5C\u7528, \u53EA\u4FDD\u7559\u7B2C\u4E00\u4E2A:", key2);
       continue;
     }
-    seenDirectives.add(key);
+    seenDirectives.add(key2);
     dedupedDirectives.push(d);
   }
   let cleanedText = textAfterSchedule;
@@ -18649,8 +19593,8 @@ var positionalKeys = (schema) => {
   const req = Array.isArray(schema?.required) ? schema.required.filter((k) => props.includes(k)) : [];
   return [...req, ...props.filter((k) => !req.includes(k))];
 };
-var coerceBySchema = (value, schema, key) => {
-  const type = schema?.properties?.[key]?.type;
+var coerceBySchema = (value, schema, key2) => {
+  const type = schema?.properties?.[key2]?.type;
   const v = stripQuotes2(value);
   if (type === "number" || type === "integer") {
     const n = Number(v);
@@ -18713,8 +19657,8 @@ var parseFakedArgs = (inner, schema) => {
   const keys = positionalKeys(schema);
   const args = {};
   parts.forEach((p, i) => {
-    const key = keys[i];
-    if (key) args[key] = coerceBySchema(p, schema, key);
+    const key2 = keys[i];
+    if (key2) args[key2] = coerceBySchema(p, schema, key2);
   });
   return args;
 };
@@ -18734,9 +19678,9 @@ var extractTextFakedMcpCalls = (content, resolve, opts = {}) => {
     const parenRe = new RegExp(`(^|[^\\w./])${esc}\\s*\\(([^)]*)\\)`, "g");
     for (const m of content.matchAll(parenRe)) {
       const matched = m[0].slice(m[1].length);
-      const key = `${exposed}|${matched}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const key2 = `${exposed}|${matched}`;
+      if (seen.has(key2)) continue;
+      seen.add(key2);
       found.push({
         exposedName: exposed,
         server: hit.server,
@@ -18749,9 +19693,9 @@ var extractTextFakedMcpCalls = (content, resolve, opts = {}) => {
     const colonRe = new RegExp(`(^|\\n)\\s*[>*-]*\\s*\`?${esc}\`?\\s*[:\uFF1A]\\s*([^\\n]+)`, "g");
     for (const m of content.matchAll(colonRe)) {
       const matched = m[0].slice(m[1].length);
-      const key = `${exposed}|${matched.trim()}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const key2 = `${exposed}|${matched.trim()}`;
+      if (seen.has(key2)) continue;
+      seen.add(key2);
       const keys = positionalKeys(schema);
       const value = stripQuotes2(m[2].replace(/[。！？!?…\s]+$/, ""));
       found.push({
@@ -18978,8 +19922,8 @@ var resolveLocalSchemaRef = (schema, rootSchema) => {
   const ref = typeof schema?.$ref === "string" ? schema.$ref : "";
   if (!ref.startsWith("#/")) return schema;
   const resolved = ref.slice(2).split("/").reduce((current, part) => {
-    const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
-    return current?.[key];
+    const key2 = part.replace(/~1/g, "/").replace(/~0/g, "~");
+    return current?.[key2];
   }, rootSchema);
   return resolved || schema;
 };
@@ -19019,13 +19963,13 @@ var normalizeMcpValueBySchema = (value, rawSchema, rootSchema, depth) => {
   if (isRecord(normalized) && acceptsObject) {
     const result = { ...normalized };
     const properties = schema?.properties || {};
-    for (const [key, childSchema] of Object.entries(properties)) {
-      if (key in result) result[key] = normalizeMcpValueBySchema(result[key], childSchema, rootSchema, depth + 1);
+    for (const [key2, childSchema] of Object.entries(properties)) {
+      if (key2 in result) result[key2] = normalizeMcpValueBySchema(result[key2], childSchema, rootSchema, depth + 1);
     }
     if (schema?.additionalProperties && typeof schema.additionalProperties === "object") {
-      for (const key of Object.keys(result)) {
-        if (!(key in properties)) {
-          result[key] = normalizeMcpValueBySchema(result[key], schema.additionalProperties, rootSchema, depth + 1);
+      for (const key2 of Object.keys(result)) {
+        if (!(key2 in properties)) {
+          result[key2] = normalizeMcpValueBySchema(result[key2], schema.additionalProperties, rootSchema, depth + 1);
         }
       }
     }
@@ -19303,18 +20247,18 @@ var isSARChatActionOnlyChunk = (text3) => {
 };
 var isSARChatHtmlPlaceholder = (text3) => /^\[HTML\s*卡片\]$/i.test(text3.trim());
 var consumeSARChatSurfaceChunk = (canonicalChunk, surfaceChunks, startIndex) => {
-  let index = Math.max(0, startIndex);
+  let index2 = Math.max(0, startIndex);
   if (isSARChatHtmlPlaceholder(canonicalChunk)) {
-    if (surfaceChunks[index] && isSARChatHtmlPlaceholder(surfaceChunks[index])) index += 1;
-    return { nextIndex: index };
+    if (surfaceChunks[index2] && isSARChatHtmlPlaceholder(surfaceChunks[index2])) index2 += 1;
+    return { nextIndex: index2 };
   }
   if (isSARChatActionOnlyChunk(canonicalChunk)) {
-    if (surfaceChunks[index] && isSARChatActionOnlyChunk(surfaceChunks[index])) index += 1;
-    return { nextIndex: index };
+    if (surfaceChunks[index2] && isSARChatActionOnlyChunk(surfaceChunks[index2])) index2 += 1;
+    return { nextIndex: index2 };
   }
-  while (surfaceChunks[index] && (isSARChatActionOnlyChunk(surfaceChunks[index]) || isSARChatHtmlPlaceholder(surfaceChunks[index]))) index += 1;
-  const surface = surfaceChunks[index];
-  return { surface, nextIndex: surface === void 0 ? index : index + 1 };
+  while (surfaceChunks[index2] && (isSARChatActionOnlyChunk(surfaceChunks[index2]) || isSARChatHtmlPlaceholder(surfaceChunks[index2]))) index2 += 1;
+  const surface = surfaceChunks[index2];
+  return { surface, nextIndex: surface === void 0 ? index2 : index2 + 1 };
 };
 var tag = (raw, name) => {
   const match = raw.match(new RegExp(`<${name}>\\s*([\\s\\S]*?)\\s*</${name}>`, "i"));
@@ -19447,11 +20391,11 @@ var segmentSurface = (surfaceText) => {
 var alignSarSurfaceSegments = (canonicalSegments, surfaceText) => {
   const surfaceSegs = segmentSurface(surfaceText);
   const surfaceKeys = surfaceSegs.map(alignKey);
-  let index = 0;
+  let index2 = 0;
   return canonicalSegments.map((seg) => {
     if (isEmojiSegment(seg) || isHtmlSegment(seg)) return void 0;
-    const consumed = consumeSARChatSurfaceChunk(alignKey(seg), surfaceKeys, index);
-    index = consumed.nextIndex;
+    const consumed = consumeSARChatSurfaceChunk(alignKey(seg), surfaceKeys, index2);
+    index2 = consumed.nextIndex;
     if (consumed.surface === void 0) return void 0;
     const matched = surfaceSegs[consumed.nextIndex - 1];
     return matched ? { surface: matched.raw, banner: matched.sanitized } : void 0;
@@ -19748,16 +20692,16 @@ async function settleReproduction(info) {
   return true;
 }
 function traceDiagnosticTransport(transport, env) {
-  const record2 = async (payload, event, fields) => {
+  const record3 = async (payload, event, fields) => {
     const runId = diagnosticRunId(payload?.metadata);
     if (!runId || !env.DB || !env.AMSG_MASTER_KEY || typeof payload.taskUuid !== "string") return;
     try {
       const db = env.DB;
       const task = await db.prepare("SELECT user_id FROM scheduled_messages WHERE uuid = ?").bind(payload.taskUuid).first();
       if (!task) return;
-      const key = await deriveUserEncryptionKey(task.user_id, env.AMSG_MASTER_KEY);
+      const key2 = await deriveUserEncryptionKey(task.user_id, env.AMSG_MASTER_KEY);
       const entry = { ...fields, runId, side: "worker", event, ts: typeof fields.ts === "string" ? fields.ts : (/* @__PURE__ */ new Date()).toISOString(), messageId: payload.messageId, chunk: payload.messageIndex, total: payload.totalMessages, workerVersion: AMSG_BUNDLE_VERSION };
-      const value = await encryptForStorage(JSON.stringify(entry), key);
+      const value = await encryptForStorage(JSON.stringify(entry), key2);
       await db.prepare("INSERT INTO client_state (user_id, namespace, key, value, updated_at) SELECT user_id, ?, ?, ?, ? FROM scheduled_messages WHERE uuid = ? AND user_id = ?").bind(DIAGNOSTIC_NAMESPACE, `${runId}:${crypto.randomUUID()}`, value, Date.now(), payload.taskUuid, task.user_id).run();
     } catch {
     }
@@ -19773,13 +20717,13 @@ function traceDiagnosticTransport(transport, env) {
     try {
       const result = await transport.sendNotification(subscription, raw);
       const durationMs = Date.now() - startedAt;
-      await record2(payload, "push-attempt", attempt);
-      await record2(payload, "push-accepted", { durationMs, httpStatus: result?.statusCode ?? result?.status ?? null });
+      await record3(payload, "push-attempt", attempt);
+      await record3(payload, "push-accepted", { durationMs, httpStatus: result?.statusCode ?? result?.status ?? null });
       return result;
     } catch (error) {
       const durationMs = Date.now() - startedAt;
-      await record2(payload, "push-attempt", attempt);
-      await record2(payload, "push-rejected", { durationMs, ...safeDiagnosticError(error) });
+      await record3(payload, "push-attempt", attempt);
+      await record3(payload, "push-rejected", { durationMs, ...safeDiagnosticError(error) });
       throw error;
     }
   } };
@@ -19789,6 +20733,7 @@ function traceDiagnosticTransport(transport, env) {
 init_amsgTaskKinds();
 
 // worker/amsg/src/fireKinds.ts
+init_jobProtocol();
 init_arrivalAppointment();
 
 // worker/amsg/src/arrivalFire.ts
@@ -19812,7 +20757,7 @@ var arrivalAppointmentHandler = {
     const jobId = taskMeta[AMSG_JOB_ID_KEY];
     if (typeof jobId !== "string") throw new Error("Missing arrival appointment ID");
     const rows = await ctx.readState(amsgStateNamespace(charId));
-    const lookup = (key) => rows.find((row) => row.key === key)?.value;
+    const lookup = (key2) => rows.find((row) => row.key === key2)?.value;
     const limits = parseAmsgLimitsRecord(lookup(AMSG_LIMITS_KEY));
     const presence = parseAmsgChatPresence(lookup(AMSG_CHAT_PRESENCE_KEY));
     if (limits?.awaySceneLock) return { skip: true, reason: "scene-active" };
@@ -19936,11 +20881,11 @@ var readBodyError = (body, hasChoices) => {
   if (typeof error === "string") {
     text3 = error;
   } else {
-    const record2 = asRecord(error);
-    if (record2) {
-      const code = typeof record2.code === "string" || typeof record2.code === "number" ? String(record2.code) : typeof record2.type === "string" ? record2.type : "";
-      const message = typeof record2.message === "string" ? record2.message : "";
-      text3 = [code && `[${code}]`, message].filter(Boolean).join(" ") || safeStringify(record2);
+    const record3 = asRecord(error);
+    if (record3) {
+      const code = typeof record3.code === "string" || typeof record3.code === "number" ? String(record3.code) : typeof record3.type === "string" ? record3.type : "";
+      const message = typeof record3.message === "string" ? record3.message : "";
+      text3 = [code && `[${code}]`, message].filter(Boolean).join(" ") || safeStringify(record3);
     }
   }
   if (!text3 && !hasChoices) {
@@ -19959,8 +20904,8 @@ var describeLlmResponseShape = (llmResponse, llmOutputText) => {
     const text3 = asRecord(part)?.text;
     return sum + (typeof text3 === "string" ? text3.length : 0);
   }, 0) : 0;
-  const usage = asRecord(body?.usage);
-  const usageDetails = asRecord(usage?.completion_tokens_details);
+  const usage2 = asRecord(body?.usage);
+  const usageDetails = asRecord(usage2?.completion_tokens_details);
   return {
     model: typeof body?.model === "string" ? body.model : null,
     hasChoices,
@@ -19971,9 +20916,9 @@ var describeLlmResponseShape = (llmResponse, llmOutputText) => {
     visibleChars: stripReasoningTags(llmOutputText || "").trim().length,
     reasoningChars: readReasoning(message).length,
     toolCalls: Array.isArray(message?.tool_calls) ? message.tool_calls.length : 0,
-    usage: usage ? {
-      promptTokens: numberOrNull(usage.prompt_tokens),
-      completionTokens: numberOrNull(usage.completion_tokens),
+    usage: usage2 ? {
+      promptTokens: numberOrNull(usage2.prompt_tokens),
+      completionTokens: numberOrNull(usage2.completion_tokens),
       reasoningTokens: numberOrNull(usageDetails?.reasoning_tokens)
     } : null,
     bodyError: readBodyError(body, hasChoices)
@@ -20174,8 +21119,8 @@ var tapnestHandler = {
     if (ctx.llmResponse?.choices?.[0]?.finish_reason === "length") throw Error("\u684C\u5BA0\u6A21\u578B\u56DE\u590D\u88AB\u622A\u65AD");
     const text3 = sanitizeForNotification(ctx.llmOutputText || "").trim();
     if (!text3) throw Error("\u684C\u5BA0\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u6B63\u6587");
-    const record2 = { id: s.eventId + ":out", eventId: s.eventId, at: Date.now(), role: "assistant", content: text3, formId: s.formId, source: "pet" };
-    await ctx.writeState(petCloudNamespace(s.charId), [{ key: "record:" + record2.id, value: JSON.stringify(record2) }, { key: "result:" + s.eventId, value: JSON.stringify({ status: "done", text: text3 }) }]);
+    const record3 = { id: s.eventId + ":out", eventId: s.eventId, at: Date.now(), role: "assistant", content: text3, formId: s.formId, source: "pet" };
+    await ctx.writeState(petCloudNamespace(s.charId), [{ key: "record:" + record3.id, value: JSON.stringify(record3) }, { key: "result:" + s.eventId, value: JSON.stringify({ status: "done", text: text3 }) }]);
     s.committed = true;
     return { decision: "skip-push", reason: "pet-result-stored" };
   }
@@ -20190,7 +21135,7 @@ async function settlePetCloud(info) {
 // worker/amsg/src/fireKinds.ts
 var FIRE_KIND_HANDLERS = Object.assign(
   /* @__PURE__ */ Object.create(null),
-  { [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler }
+  { [YIYU_JOB_KIND]: yiyuHandler, [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler }
 );
 var KIND_FIRE_SCRATCH_KEY = "kindFire";
 var putKindFireStash = (scratch, kind, state) => {
@@ -20531,13 +21476,13 @@ var fetchWeatherFromSource = async (city, source, apiKey = "", timeoutMs = WEATH
 var fetchWeatherOrThrow = async (city, apiKey, freeSource) => {
   city = city.trim();
   if (!city) throw new Error("\u8BF7\u5148\u586B\u5199\u57CE\u5E02");
-  const key = apiKey?.trim() || "";
+  const key2 = apiKey?.trim() || "";
   const preferred = normalizeFreeWeatherSource(freeSource);
-  const sources = [...key ? ["owm"] : [], preferred, preferred === "wttr" ? "open-meteo" : "wttr"];
+  const sources = [...key2 ? ["owm"] : [], preferred, preferred === "wttr" ? "open-meteo" : "wttr"];
   const failures = [];
   for (const source of sources) {
     try {
-      const weather = await fetchWeatherFromSource(city, source, key, key ? 3e3 : 4e3);
+      const weather = await fetchWeatherFromSource(city, source, key2, key2 ? 3e3 : 4e3);
       return failures.length ? { ...weather, fallbackFrom: sources[0] } : weather;
     } catch (error) {
       failures.push(error instanceof Error ? error.message : `${WEATHER_SOURCE_LABELS[source]}\u8FDE\u63A5\u5931\u8D25`);
@@ -21129,18 +22074,18 @@ ${reminder}
 async function loadHolidayCalendar(country, year, cache, now = Date.now()) {
   if (!HOLIDAY_COUNTRIES.some((c) => c.countryCode === country) || !Number.isInteger(year) || year < 2e3 || year > 2200) return null;
   if (country === "CN" && year === 2026) return parseHolidayCalendar(country, year, cn_2026_default, now);
-  const key = `${HOLIDAY_CACHE_PREFIX}${country}_${year}`;
-  let saved = memory.get(key);
+  const key2 = `${HOLIDAY_CACHE_PREFIX}${country}_${year}`;
+  let saved = memory.get(key2);
   if (!saved && cache) {
     try {
-      const raw = await cache.read(key);
+      const raw = await cache.read(key2);
       if (validCached(raw, country, year)) saved = raw;
     } catch {
     }
   }
   if (saved && now >= saved.fetchedAt && now - saved.fetchedAt < DAY) return saved;
-  if ((retryAfter.get(key) || 0) > now) return saved || null;
-  const existing = inFlight.get(key);
+  if ((retryAfter.get(key2) || 0) > now) return saved || null;
+  const existing = inFlight.get(key2);
   if (existing) return existing;
   const job = (async () => {
     const controller = new AbortController();
@@ -21151,24 +22096,24 @@ async function loadHolidayCalendar(country, year, cache, now = Date.now()) {
       if (!res.ok) throw new Error("holiday unavailable");
       const fresh = parseHolidayCalendar(country, year, await res.json(), now);
       if (!fresh) throw new Error("holiday unconfirmed");
-      memory.set(key, fresh);
+      memory.set(key2, fresh);
       try {
-        await cache?.write(key, fresh);
+        await cache?.write(key2, fresh);
       } catch {
       }
       return fresh;
     } catch {
-      retryAfter.set(key, now + 36e5);
+      retryAfter.set(key2, now + 36e5);
       return saved || null;
     } finally {
       clearTimeout(timer);
     }
   })();
-  inFlight.set(key, job);
+  inFlight.set(key2, job);
   try {
     return await job;
   } finally {
-    inFlight.delete(key);
+    inFlight.delete(key2);
   }
 }
 function renderUserHoliday(config, date, days, userName) {
@@ -21210,8 +22155,8 @@ var HOTNEWS_FALLBACK_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
 var HOTNEWS_SLOT_TZ = "Asia/Shanghai";
 var HOTNEWS_KEEP = 60;
 var FETCH_BUDGET_MS = 1e4;
-var parseSnapshot = (rows, key, ok) => {
-  const raw = rows.find((r) => r.key === key)?.value;
+var parseSnapshot = (rows, key2, ok) => {
+  const raw = rows.find((r) => r.key === key2)?.value;
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
@@ -21294,15 +22239,15 @@ var buildUserHolidayBlock = async (args) => {
   const { toolConfig: cfg, nowMs, globalRows } = args;
   if (!args.timeAwarenessEnabled || !cfg.userHolidays?.timeZone) return "";
   return getUserHolidayReminder(cfg.userHolidays, {
-    async read(key) {
+    async read(key2) {
       try {
-        return JSON.parse(globalRows.find((row) => row.key === key)?.value || "null");
+        return JSON.parse(globalRows.find((row) => row.key === key2)?.value || "null");
       } catch {
         return null;
       }
     },
-    async write(key, data) {
-      await args.writeState?.(args.globalNamespace, [{ key, value: JSON.stringify(data) }]);
+    async write(key2, data) {
+      await args.writeState?.(args.globalNamespace, [{ key: key2, value: JSON.stringify(data) }]);
     }
   }, nowMs, args.userName);
 };
@@ -22407,23 +23352,23 @@ var spiderStorage = () => {
     return null;
   }
 };
-var readSpiderJson = (key) => {
+var readSpiderJson = (key2) => {
   try {
-    const raw = spiderStorage()?.getItem(key);
+    const raw = spiderStorage()?.getItem(key2);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 };
-var writeSpiderJson = (key, value) => {
+var writeSpiderJson = (key2, value) => {
   try {
-    spiderStorage()?.setItem(key, JSON.stringify(value));
+    spiderStorage()?.setItem(key2, JSON.stringify(value));
   } catch {
   }
 };
-var removeSpiderValue = (key) => {
+var removeSpiderValue = (key2) => {
   try {
-    spiderStorage()?.removeItem(key);
+    spiderStorage()?.removeItem(key2);
   } catch {
   }
 };
@@ -22766,16 +23711,16 @@ var extractFirstXsecToken = (data) => {
     return void 0;
   };
   if (Array.isArray(data)) return scanArray(data);
-  for (const key of ["items", "notes", "feeds", "data", "list", "results", "note_list", "noteList"]) {
-    if (Array.isArray(data[key])) {
-      const token = scanArray(data[key]);
+  for (const key2 of ["items", "notes", "feeds", "data", "list", "results", "note_list", "noteList"]) {
+    if (Array.isArray(data[key2])) {
+      const token = scanArray(data[key2]);
       if (token) return token;
     }
   }
   if (data.data && typeof data.data === "object" && !Array.isArray(data.data)) {
-    for (const key of ["items", "notes", "feeds", "list", "results", "note_list", "noteList"]) {
-      if (Array.isArray(data.data[key])) {
-        const token = scanArray(data.data[key]);
+    for (const key2 of ["items", "notes", "feeds", "list", "results", "note_list", "noteList"]) {
+      if (Array.isArray(data.data[key2])) {
+        const token = scanArray(data.data[key2]);
         if (token) return token;
       }
     }
@@ -23068,32 +24013,32 @@ var extractNotesFromMcpData = (data) => {
     }
     return data;
   }
-  for (const key of ["notes", "items", "feeds", "data", "list", "results", "note_list", "noteList"]) {
-    if (Array.isArray(data[key])) {
-      const arr = data[key];
+  for (const key2 of ["notes", "items", "feeds", "data", "list", "results", "note_list", "noteList"]) {
+    if (Array.isArray(data[key2])) {
+      const arr = data[key2];
       if (arr.length > 0 && Array.isArray(arr[0])) {
-        console.log(`[XHS] extractNotes: data.${key} \u662F\u5D4C\u5957\u6570\u7EC4\uFF0C\u5C55\u5E73`);
+        console.log(`[XHS] extractNotes: data.${key2} \u662F\u5D4C\u5957\u6570\u7EC4\uFF0C\u5C55\u5E73`);
         return arr.flat().filter((n) => n && typeof n === "object" && !Array.isArray(n));
       }
       return arr;
     }
   }
   if (data.data && typeof data.data === "object" && !Array.isArray(data.data)) {
-    for (const key of ["notes", "items", "feeds", "list", "results", "note_list", "noteList"]) {
-      if (Array.isArray(data.data[key])) {
-        console.log(`[XHS] extractNotes: \u4ECE data.data.${key} \u627E\u5230\u6570\u7EC4, length=${data.data[key].length}`);
-        return data.data[key];
+    for (const key2 of ["notes", "items", "feeds", "list", "results", "note_list", "noteList"]) {
+      if (Array.isArray(data.data[key2])) {
+        console.log(`[XHS] extractNotes: \u4ECE data.data.${key2} \u627E\u5230\u6570\u7EC4, length=${data.data[key2].length}`);
+        return data.data[key2];
       }
     }
   }
   if (typeof data === "object") {
     const skipKeys = /* @__PURE__ */ new Set(["interactions", "tags", "images", "comments", "replies"]);
-    for (const [key, val] of Object.entries(data)) {
-      if (skipKeys.has(key)) continue;
+    for (const [key2, val] of Object.entries(data)) {
+      if (skipKeys.has(key2)) continue;
       if (Array.isArray(val) && val.length > 0) {
         const first = val[0];
         if (first && typeof first === "object" && (first.noteId || first.note_id || first.id || first.noteCard || first.displayTitle || first.title || first.desc || first.cover)) {
-          console.log(`[XHS] extractNotes: \u5728 key "${key}" \u4E2D\u627E\u5230\u7B14\u8BB0\u6570\u7EC4, length=${val.length}`);
+          console.log(`[XHS] extractNotes: \u5728 key "${key2}" \u4E2D\u627E\u5230\u7B14\u8BB0\u6570\u7EC4, length=${val.length}`);
           return val;
         }
       }
@@ -23637,10 +24582,10 @@ async function runXhsDetail(args, ctx) {
         xsecToken: detailNote.xsecToken || detailToken || xsecToken || matched?.xsecToken,
         comments: detailNote.comments || matched?.comments
       };
-      const index = ctx.lastXhsNotesRef.current.findIndex((n) => n.noteId === args.noteId);
-      if (index >= 0) {
+      const index2 = ctx.lastXhsNotesRef.current.findIndex((n) => n.noteId === args.noteId);
+      if (index2 >= 0) {
         ctx.lastXhsNotesRef.current = ctx.lastXhsNotesRef.current.map(
-          (note, i) => i === index ? enriched : note
+          (note, i) => i === index2 ? enriched : note
         );
       }
     }
@@ -24120,14 +25065,14 @@ var fetchFcmAccessToken = async (env) => {
     iat: now,
     exp: now + 3600
   }))}`;
-  const key = await crypto.subtle.importKey(
+  const key2 = await crypto.subtle.importKey(
     "pkcs8",
     pemToPkcs8(config.privateKey),
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["sign"]
   );
-  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, utf83.encode(unsigned));
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key2, utf83.encode(unsigned));
   const assertion = `${unsigned}.${bytesToB64u(new Uint8Array(signature))}`;
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -24335,8 +25280,8 @@ var isFcmConfigured = (env) => Boolean(
 init_amsgFirePack();
 var encoder2 = new TextEncoder();
 async function sign(env, data) {
-  const key = await crypto.subtle.importKey("raw", encoder2.encode(env.AMSG_MASTER_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder2.encode(data)))).map((x) => x.toString(16).padStart(2, "0")).join("");
+  const key2 = await crypto.subtle.importKey("raw", encoder2.encode(env.AMSG_MASTER_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", key2, encoder2.encode(data)))).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 async function petCapability(env, config, userId) {
   const data = JSON.stringify({ userId, charId: config.charId, revision: config.revision, nonce: config.nonce, expiresAt: config.expiresAt });
@@ -24358,13 +25303,13 @@ function headers(env, userId) {
   return { "Content-Type": "application/json", "X-User-Id": userId, "X-Payload-Encrypted": "true", "X-Encryption-Version": "1", ...env.AMSG_SERVER_TOKEN ? { "X-Client-Token": env.AMSG_SERVER_TOKEN } : {} };
 }
 async function petStateIO(env, upstream2, userId) {
-  const key = await deriveUserEncryptionKey(userId, env.AMSG_MASTER_KEY);
+  const key2 = await deriveUserEncryptionKey(userId, env.AMSG_MASTER_KEY);
   const call = async (path, method = "GET", payload) => {
-    const r = await upstream2.fetch(new Request("https://internal/" + path, { method, headers: headers(env, userId), ...payload ? { body: JSON.stringify(await encryptPayload(payload, key)) } : {} }), env);
+    const r = await upstream2.fetch(new Request("https://internal/" + path, { method, headers: headers(env, userId), ...payload ? { body: JSON.stringify(await encryptPayload(payload, key2)) } : {} }), env);
     const b = await r.json();
     if (path === "schedule-message" && r.status === 409 && b.error?.code === "TASK_UUID_CONFLICT") return { existing: true };
     if (!r.ok || !b.success || b.data?.rejected?.length || b.data?.unknown) throw Error("\u684C\u5BA0\u4E91\u7AEF\u5B58\u50A8\u5931\u8D25");
-    return b.encrypted ? await decryptPayload(b.data, key) : b.data;
+    return b.encrypted ? await decryptPayload(b.data, key2) : b.data;
   };
   return { read: async (namespace) => (await call("client-state?namespace=" + encodeURIComponent(namespace))).entries, write: async (namespace, charId, entries) => call("client-state", "PUT", { entries: entries.map((e) => ({ ...e, namespace, owner: { type: "character", id: charId } })) }), schedule: (payload) => call("schedule-message", "POST", payload) };
 }
@@ -24607,14 +25552,14 @@ var offloadOversizedPush = async (payload, writeState, charId, clientTaskId, seg
     if (!hasOffloadable(value)) continue;
     const serialized = typeof value === "string" ? value : JSON.stringify(value);
     const occurrence = meta.amsgOccurrenceMs;
-    const key = baton.key(typeof occurrence === "number" ? `${clientTaskId}@${occurrence}` : clientTaskId, segmentIndex);
+    const key2 = baton.key(typeof occurrence === "number" ? `${clientTaskId}@${occurrence}` : clientTaskId, segmentIndex);
     const attachment = storeAttachment ? await storeAttachment(serialized, { owner: { type: "character", id: charId }, kind: "sidechannel" }) : null;
-    if (!attachment) await writeState(amsgStateNamespace(charId), [{ key, value: serialized }]);
+    if (!attachment) await writeState(amsgStateNamespace(charId), [{ key: key2, value: serialized }]);
     const { [baton.field]: _moved, ...restMeta } = meta;
-    const reference = attachment ? { [baton.refField.replace(/Ref$/, "Attachment")]: attachment } : { [baton.refField]: key };
+    const reference = attachment ? { [baton.refField.replace(/Ref$/, "Attachment")]: attachment } : { [baton.refField]: key2 };
     const slimmed = { ...current, metadata: { ...restMeta, ...reference } };
     console.log(baton.log, {
-      key,
+      key: key2,
       charId,
       beforeBytes: measurePushPayload(JSON.stringify(current)).bytes,
       afterBytes: measurePushPayload(JSON.stringify(slimmed)).bytes
@@ -24676,14 +25621,14 @@ var readErrorCode = (error) => {
   const code = error?.code;
   return typeof code === "string" && code ? code : null;
 };
-var writeChatFail = async (writeState, charId, record2) => {
+var writeChatFail = async (writeState, charId, record3) => {
   const full = {
     v: 1,
-    uuid: record2.uuid,
-    reason: record2.reason.slice(0, 500),
-    retryCount: record2.retryCount,
+    uuid: record3.uuid,
+    reason: record3.reason.slice(0, 500),
+    retryCount: record3.retryCount,
     at: Date.now(),
-    ...record2.errorCode ? { errorCode: record2.errorCode } : {}
+    ...record3.errorCode ? { errorCode: record3.errorCode } : {}
   };
   try {
     await writeState(amsgStateNamespace(charId), [
@@ -24752,6 +25697,7 @@ var sendInstantErrorPush = async (args) => {
   }
 };
 var amsgFireSettled = async (info) => {
+  if (await settleYiyuFire(info)) return;
   if (await settleCloudGenFire(info)) return;
   if (await settlePetCloud(info)) return;
   if (await settleReproduction(info)) return;
@@ -24782,8 +25728,8 @@ var amsgFireSettled = async (info) => {
   }
   const cancelled = info.status === "cancelled";
   if (cancelled) stash.selfLogTexts = null;
-  const committed = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
-  const delivered = committed || (info.sentCount ?? 0) > 0;
+  const committed2 = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
+  const delivered = committed2 || (info.sentCount ?? 0) > 0;
   const stateWrites = [];
   if (!cancelled && delivered && stash.scheduledNoticeIds?.length) {
     const seen = /* @__PURE__ */ new Set([...stash.seenScheduledNoticeIds ?? [], ...stash.scheduledNoticeIds]);
@@ -24836,7 +25782,7 @@ var amsgFireSettled = async (info) => {
       stateWrites.push({ key: stash.dailySendsKey, value: JSON.stringify(stash.dailySends) });
     }
   }
-  if (stash.instant && info.status === "failed" && info.willRetry === false && !committed && stash.taskUuid) {
+  if (stash.instant && info.status === "failed" && info.willRetry === false && !committed2 && stash.taskUuid) {
     const failReason = info.error instanceof Error ? info.error.message : String(info.error ?? "\u672A\u77E5\u9519\u8BEF");
     const retryCount = typeof info.task?.retry_count === "number" ? info.task.retry_count : 0;
     const errorCode = readErrorCode(info.error);
@@ -24871,7 +25817,7 @@ var amsgFireSettled = async (info) => {
   }
   const texts = stash.selfLogTexts;
   stash.selfLogTexts = null;
-  const sentCount = committed && texts ? texts.length : info.sentCount ?? 0;
+  const sentCount = committed2 && texts ? texts.length : info.sentCount ?? 0;
   if (texts && sentCount > 0) {
     const text3 = texts.slice(0, sentCount).filter((message) => message.trim()).join("\n");
     const entryId = `${stash.clientTaskId || "task"}@${stash.occurrenceMs}`;
@@ -24914,9 +25860,9 @@ var amsgFireSettled = async (info) => {
   if (stash.staleStoppedKeys && stash.staleStoppedKeys.length > 0) {
     const staleKeys = stash.staleStoppedKeys;
     stash.staleStoppedKeys = [];
-    for (const key of staleKeys) {
+    for (const key2 of staleKeys) {
       if (stateWrites.length >= 190) break;
-      stateWrites.push({ key, value: null });
+      stateWrites.push({ key: key2, value: null });
     }
   }
   if (stateWrites.length > 0) {
@@ -25049,7 +25995,7 @@ var raceEmotionEval = (promise, lateNote = "\u8BC4\u4F30\u6CA1\u8D76\u4E0A\u8FD9
   });
 };
 var countCommittedSelfSends = (stash) => {
-  const refundedSends = stash.cancelledTasks.filter((uuid) => stash.plannedSelfSendUuids.includes(uuid)).length;
+  const refundedSends = stash.cancelledTasks.filter((uuid2) => stash.plannedSelfSendUuids.includes(uuid2)).length;
   return countUnansweredSends(stash.selfLog) + stash.plannedSelfSends - refundedSends + stash.scheduledTasks.length + (stash.instant || stash.away ? 0 : 1);
 };
 var selfScheduleBusyTimes = (stash, nowMs, excludeUuid) => {
@@ -25080,7 +26026,7 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
     };
   }
   const pendingUuids = new Set(stash.pendingTasks.map((t) => t.taskUuid));
-  const freedSlots = stash.cancelledTasks.filter((uuid2) => pendingUuids.has(uuid2)).length;
+  const freedSlots = stash.cancelledTasks.filter((uuid3) => pendingUuids.has(uuid3)).length;
   const live = stash.pendingTaskCount - freedSlots + stash.scheduledTasks.length;
   if (live >= stash.limits.maxActiveTasks) {
     return {
@@ -25103,24 +26049,24 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
   if (!rules.ok) return rules;
   parsed.expirePolicy = rules.expirePolicy;
   const seq = stash.selfScheduleSeq;
-  const uuid = buildSelfScheduleUuid(stash.charId, stash.occurrenceMs, seq);
-  const clientTaskId = `${uuid}-c`;
+  const uuid2 = buildSelfScheduleUuid(stash.charId, stash.occurrenceMs, seq);
+  const clientTaskId = `${uuid2}-c`;
   let result;
   try {
     if (stash.firePack && !stash.scheduledTaskInput) {
       const { chat: _chat, ...scheduledPack } = stash.firePack;
       const packedFirePack = await packStateValue(JSON.stringify(scheduledPack));
       if (stash.writeState) {
-        const key = crypto.randomUUID();
+        const key2 = crypto.randomUUID();
         const written = await stash.writeState(INSTANT_INPUT_NAMESPACE, [{
-          key,
+          key: key2,
           value: JSON.stringify({ v: 1, charId: stash.charId, packedFirePack }),
           owner: { type: "character", id: stash.charId },
           kind: "instant-input",
           updatedAt: nowMs
         }]);
         if (written.upserted !== 1) throw new Error("\u540E\u7EED\u4EFB\u52A1\u7684\u8F93\u5165\u672A\u80FD\u4FDD\u5B58");
-        stash.scheduledTaskInput = { firePackRef: { namespace: INSTANT_INPUT_NAMESPACE, key } };
+        stash.scheduledTaskInput = { firePackRef: { namespace: INSTANT_INPUT_NAMESPACE, key: key2 } };
       } else {
         stash.scheduledTaskInput = { packedFirePack };
       }
@@ -25132,7 +26078,7 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
       messageType: parsed.mode,
       // Self-scheduled follow-ups must not inherit the parent instant-chat subtype.
       messageSubtype: "chat",
-      uuid,
+      uuid: uuid2,
       // 角色自排的循环任务也按角色所在时区的墙钟推进，跟用户在面板排的同一套。
       tzId: stash.tz.tzId,
       metadata: {
@@ -25156,7 +26102,7 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
   stash.selfScheduleSeq += 1;
   const remote = result.created ? null : result.task;
   const sendAt = remote?.nextSendAt || parsed.sendAt;
-  const record2 = {
+  const record3 = {
     taskUuid: result.uuid,
     clientTaskId: remote?.clientTaskId || clientTaskId,
     mode: remote?.messageType || parsed.mode,
@@ -25168,15 +26114,15 @@ var runFireScheduleTool = async (stash, scheduleTask, args, nowMs) => {
     status: "scheduled",
     createdAt: nowMs
   };
-  if (!stash.scheduledTasks.some((t) => t.taskUuid === record2.taskUuid)) {
-    stash.scheduledTasks.push(record2);
-    stash.selfLog = appendSelfLogTask(stash.selfLog, record2);
+  if (!stash.scheduledTasks.some((t) => t.taskUuid === record3.taskUuid)) {
+    stash.scheduledTasks.push(record3);
+    stash.selfLog = appendSelfLogTask(stash.selfLog, record3);
     stash.selfLogDirty = true;
   }
   console.log("[amsg:self-schedule]", {
     uuid: result.uuid,
     sendAt,
-    mode: record2.mode,
+    mode: record3.mode,
     duplicate: !result.created
   });
   if (!result.created) {
@@ -25745,7 +26691,7 @@ var amsgHooks = {
     let livePendingTasks = [...new Map([...selfLog.tasks, ...pack.pendingTasks].filter((task) => isPendingTask(task, nowMs)).map((task) => [task.taskUuid, task])).values()];
     const pendingArrivals = [];
     if (ctx.listTasks) {
-      const known = new Map([...selfLog.tasks, ...pack.pendingTasks].map((task) => [task.taskUuid, task]));
+      const known2 = new Map([...selfLog.tasks, ...pack.pendingTasks].map((task) => [task.taskUuid, task]));
       const live = [];
       for (let offset = 0; ; offset += 100) {
         const page = await ctx.listTasks({ status: "pending", limit: 100, offset, includeMetadata: true });
@@ -25753,7 +26699,7 @@ var amsgHooks = {
           if (isPendingCloudArrival(row, charId)) pendingArrivals.push(row);
           const meta = row.metadata ?? {};
           if ((row.charId ?? meta.charId) !== charId || row.status !== "pending" || !row.uuid || !row.nextSendAt || classifyTaskRow(row) !== "scheduled") continue;
-          const old = known.get(row.uuid);
+          const old = known2.get(row.uuid);
           live.push({
             ...old,
             taskUuid: row.uuid,
@@ -26318,9 +27264,9 @@ ${userHoliday}` });
         const lastMeta = {};
         const toolTrace = condenseToolTrace(session.toolCalls);
         if (toolTrace.length > 0) lastMeta.amsgToolTrace = toolTrace;
-        const usage = ctx.usage;
-        if (usage && typeof usage === "object") {
-          const pick = (key) => typeof usage[key] === "number" ? usage[key] : void 0;
+        const usage2 = ctx.usage;
+        if (usage2 && typeof usage2 === "object") {
+          const pick = (key2) => typeof usage2[key2] === "number" ? usage2[key2] : void 0;
           const promptTokens = pick("prompt_tokens");
           const completionTokens = pick("completion_tokens");
           if (promptTokens !== void 0 || completionTokens !== void 0) {
@@ -26362,20 +27308,20 @@ ${userHoliday}` });
       }
       if (stash.charId) {
         const budgeted = [];
-        for (const [index, payload] of payloads.entries()) {
+        for (const [index2, payload] of payloads.entries()) {
           budgeted.push(await offloadOversizedPush(
             payload,
             ctx.writeState,
             stash.charId,
             stash.clientTaskId,
-            index,
+            index2,
             ctx.storeAttachment
           ));
         }
         payloads = budgeted;
       }
       if (stash.instant) {
-        payloads = payloads.map((payload, index) => applyInstantNotificationPolicy(payload, stash.charId, index === 0));
+        payloads = payloads.map((payload, index2) => applyInstantNotificationPolicy(payload, stash.charId, index2 === 0));
       }
       return { ...decision, pushPayloads: payloads };
     }
@@ -26500,13 +27446,16 @@ var buildWorkerConfig = (env) => {
     // 是否接入 MCP 返回 5 / 12；即时对话再把总超时抬到 INSTANT_TOTAL_TIMEOUT_MS。
     hooks: { ...amsgHooks, onBeforeFire: async (ctx) => {
       const charId = ctx.task.metadata?.charId;
-      if (typeof charId === "string") ctx.scratch.wishAuthority = wishAuthority(env, ctx.userId, charId);
+      if (typeof charId === "string") {
+        ctx.scratch.wishAuthority = wishAuthority(env, ctx.userId, charId);
+        if (readTaskKind(ctx.task.metadata) === YIYU_JOB_KIND) ctx.scratch.yiyuJobAuthority = yiyuJobAuthority(env, ctx.userId, charId, ctx.task.metadata?.yiyuOwnerGeneration);
+      }
       return amsgHooks.onBeforeFire(ctx);
     } },
     leaseHeartbeatMs: 1e3,
     // 用户主动触发的即时对话：生成失败本轮就结束，由用户决定是否重发。
     // 策略由上游在 onBeforeFire 前解析，读取上下文失败也覆盖；整批入箱后仍可补推原文。
-    maxGenerationRetries: (task) => isInstantChatTask(task.metadata) || readTaskKind(task.metadata) === CLOUD_GEN_KIND || readTaskKind(task.metadata) === PET_CLOUD_KIND || readTaskKind(task.metadata) === "diagnostic" || (task.metadata?.[AMSG_AWAY_MESSAGE_META] === true || task.metadata?.[AMSG_DATE_LEAVE_META] === true) ? 0 : void 0,
+    maxGenerationRetries: (task) => isInstantChatTask(task.metadata) || readTaskKind(task.metadata) === YIYU_JOB_KIND || readTaskKind(task.metadata) === CLOUD_GEN_KIND || readTaskKind(task.metadata) === PET_CLOUD_KIND || readTaskKind(task.metadata) === "diagnostic" || (task.metadata?.[AMSG_AWAY_MESSAGE_META] === true || task.metadata?.[AMSG_DATE_LEAVE_META] === true) ? 0 : void 0,
     // 取消通过租约心跳通知执行中的 Worker；1 秒检测一次，TTL 仍由上游管理。
     // 收尾回执 + 过期跳过回执（config 级 hook）。
     // onFireSettled: 无论这次 fire 是发出去了、跳过了还是抛错了都会调一次，self_log
@@ -26630,16 +27579,16 @@ var inspectPushDelivery = async (db, registeredAtMs) => {
     ).all();
     let gone = null;
     for (const row of rows.results || []) {
-      let record2 = null;
+      let record3 = null;
       try {
         const parsed = JSON.parse(row.last_error || "null");
-        record2 = parsed && typeof parsed === "object" ? parsed : null;
+        record3 = parsed && typeof parsed === "object" ? parsed : null;
       } catch {
         continue;
       }
-      const status2 = Number(record2?.pushStatus);
+      const status2 = Number(record3?.pushStatus);
       if (!PUSH_GONE_STATUSES.includes(status2)) continue;
-      const atMs = Date.parse(String(record2?.at ?? ""));
+      const atMs = Date.parse(String(record3?.at ?? ""));
       if (!Number.isFinite(atMs)) continue;
       if (!gone || atMs > gone.atMs) gone = { status: status2, atMs };
     }
@@ -26731,6 +27680,15 @@ var inspectSchema = async (env) => {
   }
 };
 var InstantTickDO = class extends DurableObject {
+  async yiyuJob(args) {
+    return withYiyuJobs(this.ctx, this.env, upstream, args);
+  }
+  async yiyuSpace(args) {
+    return withYiyuSpace(this.ctx, this.env, upstream, args);
+  }
+  async yiyuQuota(args) {
+    return withYiyuQuota(this.ctx, this.env, upstream, args);
+  }
   async wish(args) {
     return withWishStorage(this.ctx, this.env, args);
   }
@@ -26761,15 +27719,15 @@ var InstantTickDO = class extends DurableObject {
    * 已经挂着 alarm 就只覆盖 uuid 不重设时间：同一个实例只服务同一条任务，重复叫醒
    * （客户端重发）应该合并成一次，而不是排成两次生成。
    */
-  async kick(uuid) {
-    await this.ctx.storage.put(INSTANT_TICK_UUID_KEY, uuid);
+  async kick(uuid2) {
+    await this.ctx.storage.put(INSTANT_TICK_UUID_KEY, uuid2);
     if (await this.ctx.storage.getAlarm() !== null) return;
     await this.ctx.storage.setAlarm(Date.now());
   }
   /** 独立 invocation，15 分钟墙钟。跑挂了不重设 alarm——下一分钟的 cron 会接着捡。 */
   async alarm() {
-    const uuid = await this.ctx.storage.get(INSTANT_TICK_UUID_KEY);
-    if (!uuid) {
+    const uuid2 = await this.ctx.storage.get(INSTANT_TICK_UUID_KEY);
+    if (!uuid2) {
       console.error("[amsg:instant-tick] alarm \u9192\u4E86\u5374\u4E0D\u77E5\u9053\u8981\u8DD1\u54EA\u6761\uFF0C\u8DF3\u8FC7\uFF08\u7B49 cron \u515C\u5E95\uFF09");
       return;
     }
@@ -26778,10 +27736,10 @@ var InstantTickDO = class extends DurableObject {
       console.error(`[amsg:instant-tick] \u6574\u8F6E\u8DF3\u8FC7\uFF1A${report.message}`);
       return;
     }
-    const result = await upstream.runTask(uuid, this.env);
+    const result = await upstream.runTask(uuid2, this.env);
     await this.ctx.storage.delete(INSTANT_TICK_UUID_KEY);
     if (!result.ran) {
-      console.warn(`[amsg:instant-tick] ${uuid} \u6CA1\u8DD1\uFF1A${result.reason}`);
+      console.warn(`[amsg:instant-tick] ${uuid2} \u6CA1\u8DD1\uFF1A${result.reason}`);
     }
   }
 };
@@ -26803,6 +27761,18 @@ var src_default = {
   async fetch(request, env, ctx) {
     const pathname = new URL(request.url).pathname.replace(/\/+$/, "") || "/";
     const method = request.method.toUpperCase();
+    if (pathname.endsWith("/yiyu-job")) {
+      if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return handleYiyuJobs(request, env, jsonWithCors);
+    }
+    if (pathname.endsWith("/yiyu-space")) {
+      if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return handleYiyuSpace(request, env, jsonWithCors);
+    }
+    if (pathname.endsWith("/yiyu-quota")) {
+      if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return handleYiyuQuota(request, env, jsonWithCors);
+    }
     if (pathname.endsWith("/starwish-authority")) {
       if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
       return handleWishAuthority(request, env, jsonWithCors);
@@ -26822,6 +27792,7 @@ var src_default = {
           ...inspectWorkerEnv(env),
           instantChat: true,
           tapnestCloud: !!env.INSTANT_TICK ? 1 : 0,
+          yiyuQuota: !!env.INSTANT_TICK && !!env.AMSG_SERVER_TOKEN?.trim() ? 1 : 0,
           anthropicMessages: true,
           geminiNative: true,
           instantTick: !!env.INSTANT_TICK,
@@ -27082,7 +28053,7 @@ var src_default = {
         response = await upstream.fetch(request, env);
       }
       const headers2 = new Headers(response.headers);
-      for (const [key, value] of Object.entries(CORS_HEADERS)) headers2.set(key, value);
+      for (const [key2, value] of Object.entries(CORS_HEADERS)) headers2.set(key2, value);
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

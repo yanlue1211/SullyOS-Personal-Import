@@ -1,3 +1,4 @@
+import {sceneContext as yiyuSceneContext,consumeScene as consumeYiyuScene} from '../../../features/yiyu/scene';
 import {loadGroupRelationshipContext} from '../../../features/interweave/request';
 import AutoSceneStars from '../../../features/starwish/AutoSceneStars';
 import {sceneWishPrompt,takeSceneWishAction} from '../../../features/starwish/sceneAction';
@@ -692,7 +693,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 ? (previousUser?.content.trim() || openingPrompt)
                 : (continueRequested ? MEETING_CONTINUE_DISPLAY_TEXT : (typedText || getPendingStoryRetryInput(before) || (assistantOpening ? openingPrompt : '')));
             if (!text) return;
-            const retry = !isReroll && latest?.role === 'user' && latest.content === text;
+            const retry = !isReroll && latest?.role === 'user' && latest.metadata?.yiyuTurnHandled !== true && latest.content === text;
             // 重新生成与失败重试都从消息标记恢复“继续”，模型始终收到模式专属调度词；
             // 数据库、阅读页与角色镜像只留下简洁的“（继续）”。
             const isContinueTurn = isReroll
@@ -748,6 +749,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const identityGuard = buildStoryIdentityGuard(effectivePreset.document, promptIdentityName, actors.map(actor => actor.name));
             const oracleBlock=await oracleContext(threadId);
             const wishPrompt=promptEntry.writesToCharacterMemory&&!isReroll?await sceneWishPrompt(actors):'';
+            const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
+            const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
             const historyMessages = buildStoryHistory(visibleHistory).map(message => ({
                 ...message,
@@ -785,6 +788,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
                     ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
                     ...(wishPrompt?[{role:'system' as const,content:wishPrompt}]:[]),
+                    ...(yiyuPrompt?[{role:'system' as const,content:yiyuPrompt}]:[]),
                     ...(oracleBlock?[{role:'system' as const,content:oracleBlock}]:[]),
                     ...(scheduling.prompt ? [{role:'system' as const, content:scheduling.prompt}] : []),
                     { role: 'system' as const, content: identityGuard },
@@ -836,7 +840,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             }, ok => addToast(ok ? '已预约未来主动消息' : '线下主动消息预约失败，可在主动消息 2.0 面板检查', ok ? 'success' : 'error'));
             // 关系绝对值要承接最近一轮，即使那轮刚被折叠进事件盒，也不能回退到 50。
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
-            const wish=takeSceneWishAction(rawContent,actors,promptEntry.writesToCharacterMemory&&!isReroll);
+            const yiyu=await consumeYiyuScene(rawContent,actors,`story:${entry.id}:${userMessageId||'opening'}`,yiyuEnabled,message=>addToast('一隅：'+message,'info'));
+            if('result' in yiyu&&yiyu.result&&userMessageId)await DB.updateMessageMetadata(userMessageId,previous=>({...previous,yiyuTurnHandled:true}));
+            if('result' in yiyu&&yiyu.result&&'charId' in yiyu&&yiyu.charId&&!(yiyu.result as any).replayed&&['browse','read'].includes((yiyu.result as any).action)){
+                try{const {continueActivity}=await import('../../../features/yiyu/runtime');await continueActivity({charId:yiyu.charId,requestId:`story:${entry.id}:${userMessageId||'opening'}`,result:yiyu.result,api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis:[],categories:[]}});}catch(error){addToast('一隅后续活动未完成，已成功的操作已保留','info');}
+            }
+            const wish=takeSceneWishAction(yiyu.text,actors,promptEntry.writesToCharacterMemory&&!isReroll);
             if(wish.error)addToast(wish.error,'error');
             const content = affinityEnabled
                 ? reconcileStoryAffinityScores(
@@ -856,7 +865,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
                 await replaceStoryTheaterReply(rerollTarget, content, replyMetadata);
             } else {
-                await saveCentralAndMirrors('assistant', content, replyMetadata);
+                if(content.trim())await saveCentralAndMirrors('assistant', content, replyMetadata);
             }
             if (!isContinueTurn) setInput('');
             setAffinityDrafts({});

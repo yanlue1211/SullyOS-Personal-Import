@@ -17,6 +17,7 @@ export const isVisibleChatMessage = (message: Message, hideSystemLogs = false): 
     && !isLegacyChatReplyDiagnostic(message)
     && message.type !== 'secret_note'
     && (message.metadata?.source !== 'date' || message.metadata?.characterArrival === true)
+    && message.metadata?.source !== 'yiyu'
     && message.metadata?.source !== 'call'
     && message.metadata?.source !== 'home'
     && message.metadata?.source !== 'story_theater_memory'
