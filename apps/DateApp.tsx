@@ -560,7 +560,7 @@ const DateApp: React.FC = () => {
         }, (ok, reason) => addToast(ok ? '已预约未来主动消息' : `线下主动消息预约失败：${reason || '请检查主动消息 2.0 的频率与连接状态'}`, ok ? 'success' : 'error'));
         if(encounterIdRef.current!==currentEncounterId)return '';
         const yiyu=await consumeYiyu(cleanDateContent,char.id,`date:${userMessageId||Date.now()}`,message=>addToast('一隅：'+message,'info'));
-        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read'].includes((yiyu.result as any).action)){
+        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music'].includes((yiyu.result as any).action)){
             try{const {continueActivity}=await import('../features/yiyu/runtime');await continueActivity({charId:char.id,requestId:`date:${userMessageId||Date.now()}`,result:yiyu.result,api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis,categories:[]}});}catch(error){addToast('一隅后续活动未完成，已成功的操作已保留','info');}
         }
         const wish = takeSceneWishAction(yiyu.text,[char]);
