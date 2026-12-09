@@ -12,6 +12,9 @@ import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
+import {YiyuOwnedMedia,YiyuMediaManager} from "../components/YiyuOwnedMedia";
+import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
+import {usableBlob} from "../features/yiyu/mediaContract";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
 import { resolveDialogueApi } from "../utils/characterApi";
 import {
@@ -69,6 +72,7 @@ export default function YiyuApp() {
       Awaited<ReturnType<typeof S.versionPage>>["versions"]
     >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
+  const [photoFile,setPhotoFile]=useState<File>();
   const [versionCursor, setVersionCursor] = useState<[number, string]>();
   const [usage, setUsage] =
     useState<Awaited<ReturnType<typeof S.storageUsage>>>();
@@ -252,6 +256,7 @@ export default function YiyuApp() {
     setPanel("space");
     setItems([]);
     setSelected(undefined);
+    setPhotoFile(undefined);
     setUsage(undefined);
     setError("");
     setImmersive(false);
@@ -500,6 +505,7 @@ export default function YiyuApp() {
                           {!usage.ownerItemTypes.some(entry => entry.count > 0) && <p>暂无内容记录。</p>}
                         </div>
                       )}
+                      <YiyuMediaManager key={charId} charId={charId}/>
                       <h3>美化历史版本</h3>
                       {versions.map((v) => (
                         <div className="yy-actions" key={v.id}>
@@ -744,7 +750,7 @@ export default function YiyuApp() {
                 类型
                 <select
                   value={type}
-                  onChange={(e) => setType(e.target.value as ContentType)}
+                  onChange={(e) => {setType(e.target.value as ContentType);setPhotoFile(undefined)}}
                 >
                   {(
                     [
@@ -761,6 +767,7 @@ export default function YiyuApp() {
                   ))}
                 </select>
               </label>
+              {type==="photo"&&<label>原图（可选，不压缩）<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" disabled={busy} onChange={e=>{const selected=e.target.files?.[0];if(selected&&!usableBlob("photo",selected)){setError("图片格式不支持或超过32 MB");e.target.value="";setPhotoFile(undefined);return}setPhotoFile(selected);setError("")}}/>{photoFile&&<small>{photoFile.name} · {(photoFile.size/1048576).toFixed(2)} MB</small>}<small>填写实际图片描述后保存原图；留空文件则仍为虚拟照片。描述供角色主动读取及清理后保留，不会自动付费识图。</small></label>}
               <label>
                 标题（可不填）
                 <input
@@ -770,7 +777,7 @@ export default function YiyuApp() {
                 />
               </label>
               <label>
-                内容
+                {type==="photo"&&photoFile?"实际图片描述":"内容"}
                 <textarea
                   aria-label="留下的内容"
                   value={text}
@@ -782,7 +789,10 @@ export default function YiyuApp() {
                 "放在这里",
                 () => {
                   void operate(async () => {
-                    await S.leave(charId, {
+                    if(type==="photo"&&photoFile){
+                      if(!snapshot?.space?.generation)throw Error("请重新打开空间");
+                      await leaveOwnedPhoto(charId,{title,text,requestId:requestId.current,blob:photoFile,generation:snapshot.space.generation});
+                    }else await S.leave(charId, {
                       type,
                       title,
                       text,
@@ -791,6 +801,7 @@ export default function YiyuApp() {
                     requestId.current = crypto.randomUUID();
                     setText("");
                     setTitle("");
+                    setPhotoFile(undefined);
                     setPanel("space");
                   });
                 },
@@ -860,6 +871,7 @@ export default function YiyuApp() {
             <>
               <h2>{selected.title || labels[selected.type]}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
+              {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected}/>}
               <div className="yy-detail">{selected.text}</div>
               <div className="yy-actions">
                 {btn(collected ? "取消私人收藏" : "私人收藏", () => {
