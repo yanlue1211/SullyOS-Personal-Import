@@ -2,7 +2,10 @@ import { DB } from "../../utils/db";
 import { loadMusicCfgStandalone, musicApi } from "../../context/MusicContext";
 import { getItem } from "./storage";
 import { validMusicReference } from "./schema";
-import { resolveLibraryRecording } from "./musicPreparation";
+import { checkSoundIdentity, resolveLibraryRecording } from "./musicPreparation";
+import { getSongSoundRecord } from "../personal/songArchive/storage";
+import { normalizeSongAudio, audioFormatFromMime } from "../../utils/audioApi";
+import { fetchBlobForShare, shareOrDownloadBlob } from "../../utils/shareExport";
 
 function httpsUrl(value: unknown): string {
   if (typeof value !== "string" || !value) throw Error("歌曲暂无可用播放地址");
@@ -38,4 +41,38 @@ export async function loadMusicPlayback(charId: string, itemId: string): Promise
   if (url) return {url, revoke: false};
   if (blob) return {url: URL.createObjectURL(blob), revoke: true};
   throw Error("歌曲原始来源已不存在");
+}
+
+/** Read the same shared archive on demand; never analyze from a User click. */
+export async function loadMusicArchive(charId: string, itemId: string) {
+  const item = await getItem(charId, itemId);
+  if (item.type !== "music" || !validMusicReference(item.music)) throw Error("歌曲引用无效");
+  const record = await getSongSoundRecord(item.music.songId);
+  if (!record) return null;
+  checkSoundIdentity(record, {id: item.music.songId, name: item.title,
+    artists: item.music.artists, album: item.music.album, local: item.music.source === "library"});
+  const live = await getItem(charId, itemId);
+  if (JSON.stringify(live.music) !== JSON.stringify(item.music)) throw Error("歌曲内容已变化，请重新打开");
+  return {description:record.description, isTrial:record.isTrial, updatedAt:record.updatedAt};
+}
+
+/** User explicitly asks to export existing audio; no analysis, no new copy
+ * saved to IndexedDB, no alternate recording when the source fails. */
+export async function downloadMusicItem(charId: string, itemId: string, isCurrent: () => boolean = () => true) {
+  const item = await getItem(charId, itemId);
+  const playback = await loadMusicPlayback(charId, itemId);
+  try {
+    if (!isCurrent()) return "cancelled";
+    const raw = await fetchBlobForShare(playback.url, "audio/mpeg");
+    if (!isCurrent()) return "cancelled";
+    if (raw.size > 64 * 1024 * 1024) throw Error("歌曲文件超过64MB，无法导出");
+    const blob = await normalizeSongAudio(raw);
+    const format = audioFormatFromMime(blob.type);
+    const name = item.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,"_").slice(0,100).trim() || "歌曲";
+    const live = await getItem(charId, itemId);
+    if (!isCurrent() || JSON.stringify(live.music) !== JSON.stringify(item.music)) return "cancelled";
+    return await shareOrDownloadBlob({blob,fileName:name+"."+format,shareTitle:item.title,nativeChunked:true});
+  } finally {
+    if (playback.revoke) URL.revokeObjectURL(playback.url);
+  }
 }
