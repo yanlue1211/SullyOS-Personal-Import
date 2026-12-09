@@ -48,6 +48,41 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 const tag = (v: unknown) => "<一隅>" + JSON.stringify(v) + "</一隅>";
+it("常驻空间提示只读已发布版本，草稿不影响缓存前缀，关闭时不读取版本", async () => {
+  const before = await context("a");
+  const original = (await S.getSpace("a")).version!;
+  const draft = await S.saveDraft("a", {
+    ...defaultDesign,
+    name: "新空间",
+    description: "尚未发布的新简介",
+  });
+  const reads = vi.spyOn(IDBObjectStore.prototype, "get");
+  expect(await context("a")).toBe(before);
+  expect(reads.mock.calls.some(([key]) => key === "draft:a")).toBe(false);
+  expect(reads.mock.calls.some(([key]) => key === original.id)).toBe(true);
+  reads.mockRestore();
+
+  const published = await S.publish("a", (await S.getSpace("a")).space!.revision, draft.at);
+  const after = await context("a");
+  expect(after).toContain("新空间：尚未发布的新简介");
+  expect(after).not.toBe(before);
+  expect(await context("b")).not.toContain("尚未发布的新简介");
+  await S.rollback("a", original.id, (await S.getSpace("a")).space!.revision);
+  expect(await context("a")).toBe(before);
+
+  await S.setEnabled("a", false);
+  const closedReads = vi.spyOn(IDBObjectStore.prototype, "get");
+  expect(await context("a")).toBe("");
+  expect(closedReads.mock.calls.some(([key]) =>
+    key === original.id || key === published.id || key === "draft:a"
+  )).toBe(false);
+  closedReads.mockRestore();
+  await S.setEnabled("a", true);
+  const reopened = await context("a");
+  expect(reopened).toContain(defaultDesign.description);
+  expect(reopened).not.toBe(before);
+  expect(await context("missing")).toBe("");
+});
 it("Char留下批量内容完全静默、同事务进入原历史与记忆格式化，重复补收不重放", async () => {
   const action = {
     action: "leave",
