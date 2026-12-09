@@ -11,8 +11,10 @@
 
 import { VOICE_FAVORITE_AUDIO_PREFIX, VOICE_FAVORITES_INDEX_ASSET_ID } from './voiceFavorites';
 import { isCompanionVoiceAssetId } from './companionVoiceAssets';
+import { isOwnedMediaKey, validOwnedMediaRow, MAX_OWNED_FILE_BYTES } from '../features/yiyu/mediaContract';
 
 export const PRODUCED_MUSIC_PREFIX = 'songwriting:haimian-audio:';
+export const YIYU_MEDIA_BACKUP_DIR = 'assets/yiyu-media';
 export const PRODUCED_MUSIC_BACKUP_DIR = 'assets/produced-music';
 export const VOICE_MESSAGE_ASSET_PREFIX = 'voice_msg_';
 export const VOICE_BACKUP_DIR = 'assets/voice-favorites';
@@ -41,6 +43,7 @@ type ReadBinaryFile = (path: string) => Promise<Uint8Array | null>;
 
 const isVoiceAsset = (asset: AssetRecord): asset is AssetRecord & { id: string } => {
     if (typeof asset?.id !== 'string') return false;
+    if (isOwnedMediaKey(asset.id)) return true;
     if (asset.id.startsWith(PRODUCED_MUSIC_PREFIX)) return true;
     if (isCompanionVoiceAssetId(asset.id)) return true;
     if (asset.id.startsWith(VOICE_FAVORITE_AUDIO_PREFIX)) return true;
@@ -49,7 +52,7 @@ const isVoiceAsset = (asset: AssetRecord): asset is AssetRecord & { id: string }
 
 const isRestorableVoiceAsset = (asset: AssetRecord): asset is AssetRecord & { id: string } => (
     typeof asset?.id === 'string'
-    && (asset.id.startsWith(PRODUCED_MUSIC_PREFIX) || isCompanionVoiceAssetId(asset.id) || asset.id.startsWith(VOICE_FAVORITE_AUDIO_PREFIX) || asset.id.startsWith(VOICE_MESSAGE_ASSET_PREFIX))
+    && (isOwnedMediaKey(asset.id) || asset.id.startsWith(PRODUCED_MUSIC_PREFIX) || isCompanionVoiceAssetId(asset.id) || asset.id.startsWith(VOICE_FAVORITE_AUDIO_PREFIX) || asset.id.startsWith(VOICE_MESSAGE_ASSET_PREFIX))
 );
 
 /**
@@ -60,6 +63,7 @@ const isRestorableVoiceAsset = (asset: AssetRecord): asset is AssetRecord & { id
 export const shouldIncludeVoiceRelatedAssetInBackup = (value: unknown, includeFavorites = true): boolean => {
     const asset = value as AssetRecord | null | undefined;
     if (!asset || typeof asset.id !== 'string') return true;
+    if (isOwnedMediaKey(asset.id)) return includeFavorites;
     if (asset.id.startsWith(PRODUCED_MUSIC_PREFIX)) return includeFavorites;
     if (asset.id.startsWith('tts_')) return false;
     if (isCompanionVoiceAssetId(asset.id)) return includeFavorites;
@@ -75,7 +79,7 @@ export const isVoiceBackupBlobMarker = (value: unknown): value is VoiceBackupBlo
         && typeof marker.path === 'string'
         && (marker.path.startsWith(`${PRODUCED_MUSIC_BACKUP_DIR}/`) || marker.path.startsWith(`${VOICE_BACKUP_DIR}/`)
             || marker.path.startsWith(`${COMPANION_VOICE_BACKUP_DIR}/`)
-            || marker.path.startsWith(`${LEGACY_VOICE_BACKUP_DIR}/`))
+            || marker.path.startsWith(`${LEGACY_VOICE_BACKUP_DIR}/`) || marker.path.startsWith(`${YIYU_MEDIA_BACKUP_DIR}/`))
         && typeof marker.mimeType === 'string'
         && Number.isSafeInteger(marker.size)
         && (marker.size as number) >= 0;
@@ -94,9 +98,10 @@ export function externalizeVoiceMessageBlob(
     writeBlob: (path: string, blob: Blob) => void,
 ): void {
     const asset = value as AssetRecord;
+    if (isOwnedMediaKey(asset?.id) && !validOwnedMediaRow(asset)) throw Error('一隅媒体记录无效，未导出');
     if (!isVoiceAsset(asset) || !asset.data || !(asset.data.blob instanceof Blob)) return;
     const blob = asset.data.blob;
-    const backupDir = asset.id.startsWith(PRODUCED_MUSIC_PREFIX) ? PRODUCED_MUSIC_BACKUP_DIR : isCompanionVoiceAssetId(asset.id) ? COMPANION_VOICE_BACKUP_DIR : VOICE_BACKUP_DIR;
+    const backupDir = isOwnedMediaKey(asset.id) ? YIYU_MEDIA_BACKUP_DIR : asset.id.startsWith(PRODUCED_MUSIC_PREFIX) ? PRODUCED_MUSIC_BACKUP_DIR : isCompanionVoiceAssetId(asset.id) ? COMPANION_VOICE_BACKUP_DIR : VOICE_BACKUP_DIR;
     const path = `${backupDir}/${safeVoiceFilename(asset.id, index)}`;
     writeBlob(path, blob);
     asset.data.blob = { [VOICE_BACKUP_MARKER]: true, path, mimeType: blob.type || 'audio/mpeg', size: blob.size } satisfies VoiceBackupBlobMarker;
@@ -116,10 +121,11 @@ export async function externalizeVoiceMessageBlobs(
     let written = 0;
     for (let index = 0; index < assets.length; index++) {
         const asset = assets[index] as AssetRecord;
+        if (isOwnedMediaKey(asset?.id) && !validOwnedMediaRow(asset)) throw Error('一隅媒体记录无效，未导出');
         if (!isVoiceAsset(asset) || !asset.data || !(asset.data.blob instanceof Blob)) continue;
 
         const blob = asset.data.blob;
-        const backupDir = asset.id.startsWith(PRODUCED_MUSIC_PREFIX) ? PRODUCED_MUSIC_BACKUP_DIR : isCompanionVoiceAssetId(asset.id) ? COMPANION_VOICE_BACKUP_DIR : VOICE_BACKUP_DIR;
+        const backupDir = isOwnedMediaKey(asset.id) ? YIYU_MEDIA_BACKUP_DIR : asset.id.startsWith(PRODUCED_MUSIC_PREFIX) ? PRODUCED_MUSIC_BACKUP_DIR : isCompanionVoiceAssetId(asset.id) ? COMPANION_VOICE_BACKUP_DIR : VOICE_BACKUP_DIR;
         const path = `${backupDir}/${safeVoiceFilename(asset.id, index)}`;
         await writeFile(path, new Uint8Array(await blob.arrayBuffer()));
         asset.data.blob = {
@@ -143,9 +149,13 @@ export async function restoreVoiceMessageBlobs(
     let restored = 0;
     for (const raw of assets) {
         const asset = raw as AssetRecord;
+        const owned = isOwnedMediaKey(asset?.id);
+        if (owned && (!asset.data || !isVoiceBackupBlobMarker(asset.data.blob))) throw Error('一隅媒体备份缺少二进制索引');
         if (!isRestorableVoiceAsset(asset) || !asset.data || !isVoiceBackupBlobMarker(asset.data.blob)) continue;
 
         const marker = asset.data.blob;
+        const ownedPath = marker.path.startsWith(YIYU_MEDIA_BACKUP_DIR + '/');
+        if (ownedPath !== owned || (owned && (!/^assets\/yiyu-media\/[A-Za-z0-9_-]+\.bin$/.test(marker.path) || marker.size > MAX_OWNED_FILE_BYTES || !marker.size))) throw Error('一隅媒体备份路径或容量无效');
         const bytes = await readFile(marker.path);
         if (!bytes) {
             throw new Error(`损坏的备份包：缺少语音文件 ${marker.path}，已中止导入（数据未改动）。`);
@@ -159,6 +169,7 @@ export async function restoreVoiceMessageBlobs(
         const ownedBytes = new Uint8Array(bytes.byteLength);
         ownedBytes.set(bytes);
         asset.data.blob = new Blob([ownedBytes.buffer], { type: marker.mimeType || 'audio/mpeg' });
+        if (owned && !validOwnedMediaRow(asset)) throw Error('一隅媒体备份身份无效');
         restored++;
     }
     return restored;

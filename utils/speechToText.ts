@@ -28,6 +28,9 @@ export interface SttCallbacks {
   onSpeechActivity?: (speaking: boolean) => void;
   /** Fired once with the final transcript when recognition settles. */
   onFinal?: (text: string) => void;
+  /** Explicit archive consumers receive the actual WAV and successful transcript together. */
+  onRecordedTranscript?: (blob: Blob, text: string) => void;
+  beforeTranscribe?: () => Promise<void>;
   /** Fired when an API provider starts/finishes uploading & transcribing recorded audio. */
   onTranscribing?: (transcribing: boolean) => void;
   /** Fired on any recognition error (already turned into a friendly message). */
@@ -274,6 +277,7 @@ const postSttMultipart = async (
   workerPath: string,
   buildFormData: () => FormData,
   headers: Record<string, string>,
+  noRetry = false,
 ): Promise<Response> => {
   const workerUrl = `${getProxyWorkerUrl()}${workerPath}`;
   if (isNative() || useStaticWorker()) {
@@ -284,6 +288,7 @@ const postSttMultipart = async (
     });
   }
 
+  if(noRetry) return fetch(localProxyPath,{method:'POST',headers,body:buildFormData()});
   try {
     const res = await fetch(localProxyPath, {
       method: 'POST',
@@ -358,6 +363,7 @@ export async function transcribeAudioWithProvider(
   provider: 'minimax' | 'fishaudio' | 'elevenlabs',
   lang: string,
   apiConfig?: Partial<APIConfig> | null,
+  options?: {noRetry?:boolean},
 ): Promise<string> {
   const normalizedLang = (lang || '').trim().toLowerCase();
 
@@ -386,6 +392,7 @@ export async function transcribeAudioWithProvider(
         return form;
       },
       headers,
+      options?.noRetry,
     );
 
     const rawText = await res.text();
@@ -431,6 +438,7 @@ export async function transcribeAudioWithProvider(
         Authorization: `Bearer ${apiKey}`,
         model,
       },
+      options?.noRetry,
     );
 
     const rawText = await res.text();
@@ -469,6 +477,7 @@ export async function transcribeAudioWithProvider(
     {
       'xi-api-key': apiKey,
     },
+    options?.noRetry,
   );
 
   const rawText = await res.text();
@@ -583,9 +592,12 @@ const startApiStt = async (
     cb.onTranscribing?.(true);
     try {
       const wavBlob = encodeWavFromFloat32(merged, sampleRate, 16000);
-      const transcript = await transcribeAudioWithProvider(wavBlob, provider, lang, apiConfig);
+      await cb.beforeTranscribe?.();
+      if(cancelled)return;
+      const transcript = await transcribeAudioWithProvider(wavBlob, provider, lang, apiConfig, cb.beforeTranscribe ? {noRetry:true}:undefined);
       if(cancelled)return;
       if (transcript) {
+        cb.onRecordedTranscript?.(wavBlob,transcript);
         cb.onFinal?.(transcript);
       } else {
         cb.onError?.('没听清刚才那句话，请靠近麦克风再试一次');

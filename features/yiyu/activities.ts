@@ -52,10 +52,11 @@ export function readAction(value: unknown): Action {
     const items = v.items.map((i: any) => {
       if (
         !i ||
-        !["text", "photo", "video", "doodle", "object"].includes(i.type) ||
+        !["text", "photo", "video", "doodle", "object", "voice"].includes(i.type) ||
         typeof i.text !== "string" ||
         !i.text.trim() ||
         i.text.length > 16000 ||
+        (i.type === "voice" && i.text.length > 1800) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
@@ -166,7 +167,7 @@ export async function perform(
       text =
         char.name +
         "在自己的一隅留下了：\n" +
-        items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+        items.map((i) => (i.type === "voice" ? "想说的话（保留文字）：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
     } else if (action.action === "browse") {
       const shelf = action.view || "current",
         query = (action.query || "").toLocaleLowerCase();
