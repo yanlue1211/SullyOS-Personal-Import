@@ -564,3 +564,82 @@ it("空间分类占用只统计当前角色实际保存的内容记录，不把�
   expect(a.totalBytes).toBe(b.totalBytes);
   expect(a.ownerBytes).toBeGreaterThan(a.ownerItemTypes.reduce((n, entry) => n + entry.bytes, 0));
 });
+
+
+it("清理一隅专属图片与录音副本时保留描述、转写、收藏、已读和原历史", async () => {
+  const M = await import("../features/yiyu/mediaRetention");
+  const photo = await S.leave("a", {type:"photo", text:"窗边一束花", requestId:"retain-photo"});
+  const voice = await S.leave("a", {type:"voice", text:"今天过得不错", requestId:"retain-voice"});
+  const other = await S.leave("b", {type:"photo", text:"另一位的照片", requestId:"retain-other"});
+  const picture = new Blob(["image"], {type:"image/png"});
+  const recording = new Blob(["audio"], {type:"audio/mpeg"});
+  await DB.saveAssetRaw(M.ownedMediaKey("a", photo.id), M.makeOwnedMedia(photo, picture, "description", photo.text));
+  await DB.saveAssetRaw(M.ownedMediaKey("a", voice.id), M.makeOwnedMedia(voice, recording, "transcript", voice.text));
+  await DB.saveAssetRaw(M.ownedMediaKey("b", other.id), M.makeOwnedMedia(other, picture, "description", other.text));
+  await DB.saveAssetRaw("tts_1234567890abcdef", {blob: recording});
+  await DB.putBlobAsset("img_yiyu_source", picture);
+  await S.favorite("a", photo.id, true);
+  await perform("a", {action:"read", ids:[photo.id,voice.id]}, "retain-read");
+  const original = await S.getItem("a", photo.id);
+  const history = await DB.getMessagesByCharId("a", true);
+  const notices = await pendingNotices();
+  const plan = await M.previewMediaCleanup("a", [photo.id,voice.id,other.id,photo.id]);
+  expect(plan.candidates).toHaveLength(2);
+  expect(await DB.getAssetRaw(M.ownedMediaKey("a",photo.id))).not.toBeNull();
+  expect(await M.clearOwnedMedia(plan)).toEqual({deleted:2,bytes:picture.size+recording.size,skipped:0});
+  expect(await DB.getAssetRaw(M.ownedMediaKey("a",photo.id))).toBeNull();
+  expect(await DB.getAssetRaw(M.ownedMediaKey("a",voice.id))).toBeNull();
+  expect(await S.getItem("a",photo.id)).toEqual(original);
+  expect((await S.getItem("a",voice.id)).text).toBe(voice.text);
+  expect(await S.isFavorite("a",photo.id)).toBe(true);
+  expect(await DB.getMessagesByCharId("a",true)).toEqual(history);
+  expect(await pendingNotices()).toEqual(notices);
+  expect(await DB.getAssetRaw(M.ownedMediaKey("b",other.id))).not.toBeNull();
+  expect(await DB.getAssetRaw("tts_1234567890abcdef")).not.toBeNull();
+  expect(await DB.getBlobAsset("img_yiyu_source")).not.toBeNull();
+  expect((await M.clearOwnedMedia(plan)).deleted).toBe(0);
+});
+
+it("媒体清理拒绝无转写或不匹配的记录，保留确认之后的新音频和其他角色", async () => {
+  const M = await import("../features/yiyu/mediaRetention");
+  const voice = await S.leave("a", {type:"voice",text:"已完成转写",requestId:"retain-stale"});
+  const audio = new Blob(["voice"],{type:"audio/mpeg"});
+  expect(()=>M.makeOwnedMedia(voice,audio,"speech",voice.text)).toThrow();
+  expect(()=>M.makeOwnedMedia(voice,audio,"transcript","")).toThrow();
+  const charVoice = {...voice,author:"char" as const};
+  expect(M.makeOwnedMedia(charVoice,audio,"speech",charVoice.text).fallback).toBe("speech");
+  const key = M.ownedMediaKey("a",voice.id);
+  const data = M.makeOwnedMedia(voice,audio,"transcript",voice.text);
+  await DB.saveAssetRaw(key,{...data,fallbackText:"不匹配的转写"});
+  expect((await M.previewMediaCleanup("a",[voice.id])).candidates).toEqual([]);
+  await DB.saveAssetRaw(key,data);
+  const old = await M.previewMediaCleanup("a",[voice.id]);
+  const next = M.makeOwnedMedia(voice,audio,"transcript",voice.text);
+  await DB.saveAssetRaw(key,next);
+  expect((await M.clearOwnedMedia(old)).deleted).toBe(0);
+  expect((await DB.getAssetRaw(key)).version).toBe(next.version);
+  const current = await M.previewMediaCleanup("a",[voice.id]);
+  await S.setEnabled("a",false);
+  await expect(M.clearOwnedMedia(current)).rejects.toThrow("空间已变化");
+  expect(await DB.getAssetRaw(key)).not.toBeNull();
+});
+
+it("一隅媒体清理第二项写入失败时整批事务回滚", async () => {
+  const M = await import("../features/yiyu/mediaRetention");
+  const a = await S.leave("a",{type:"photo",text:"一张图",requestId:"retain-rollback1"});
+  const b = await S.leave("a",{type:"photo",text:"另一张图",requestId:"retain-rollback2"});
+  const blob = new Blob(["photo"],{type:"image/png"});
+  const keyA = M.ownedMediaKey("a",a.id), keyB = M.ownedMediaKey("a",b.id);
+  await DB.saveAssetRaw(keyA,M.makeOwnedMedia(a,blob,"description",a.text));
+  await DB.saveAssetRaw(keyB,M.makeOwnedMedia(b,blob,"description",b.text));
+  const plan = await M.previewMediaCleanup("a",[a.id,b.id]);
+  const originalDelete = IDBObjectStore.prototype.delete;
+  const spy = vi.spyOn(IDBObjectStore.prototype,"delete").mockImplementation(function(this: IDBObjectStore,key: IDBValidKey | IDBKeyRange) {
+    if(this.name === "assets" && key === keyB) throw Error("模拟清理失败");
+    return originalDelete.call(this,key);
+  });
+  try { await expect(M.clearOwnedMedia(plan)).rejects.toThrow("模拟清理失败"); }
+  finally { spy.mockRestore(); }
+  expect(await DB.getAssetRaw(keyA)).not.toBeNull();
+  expect(await DB.getAssetRaw(keyB)).not.toBeNull();
+});
