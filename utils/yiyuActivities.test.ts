@@ -531,3 +531,36 @@ it("版本分页及存储计量按需读取；新设置会归档超额普通内�
   expect(u.totalBytes).toBeGreaterThan(u.ownerBytes);
   expect((await S.storageUsage("b")).ownerBytes).toBeLessThan(u.ownerBytes);
 });
+
+
+it("空间分类占用只统计当前角色实际保存的内容记录，不把收藏或虚拟描述算成媒体文件", async () => {
+  const photo = await S.leave("a", {
+    type: "photo",
+    title: "纸上的照片",
+    text: "一张照片的文字描述",
+    requestId: "usage-photo",
+  });
+  await S.favorite("a", photo.id, true);
+  await perform("a", {
+    action: "leave",
+    items: [{ type: "text", text: "一段日常" }],
+  }, "usage-text");
+  await S.leave("b", {
+    type: "photo",
+    text: "别的角色的照片描述",
+    requestId: "usage-other",
+  });
+  const a = await S.storageUsage("a");
+  const b = await S.storageUsage("b");
+  expect(a.ownerId).toBe("a");
+  expect(b.ownerId).toBe("b");
+  expect(a.ownerItemTypes.reduce((n, entry) => n + entry.count, 0)).toBe(2);
+  expect(a.ownerItemTypes.find(entry => entry.type === "photo")).toEqual({
+    type: "photo", count: 1,
+    bytes: new TextEncoder().encode(JSON.stringify(await S.getItem("a", photo.id))).byteLength,
+  });
+  expect(a.ownerItemTypes.find(entry => entry.type === "text")?.count).toBe(1);
+  expect(b.ownerItemTypes.find(entry => entry.type === "text")?.count).toBe(0);
+  expect(a.totalBytes).toBe(b.totalBytes);
+  expect(a.ownerBytes).toBeGreaterThan(a.ownerItemTypes.reduce((n, entry) => n + entry.bytes, 0));
+});

@@ -87,3 +87,23 @@ Item当前字段：id、charId、kind、at、type、author、title、text、pinn
 - StoryTheaterSession通过同一perform事务执行，成功browse/read按原一隅独立API继续至多两轮，失败不回退。正文先剥离工具标签，不保存空assistant气泡；成功静默动作标记该用户层已处理，避免被当成失败回复反复重试。活动实际历史仍只写对应角色，不将多人剧情里的其他角色私有空间混入。
 - 正式发布美化与版本切换在原IDB事务里保存一条source=yiyu的布置经历；失败草稿保留且不写经历，重复确认被revision/草稿令牌拒绝。同版本回退无变化不重复记。正文仅有完成的空间名称和简介，无源码/模型/API/设计依据，不将导入的外部作品说成角色原创。仍沿原messages和原提取入口，不新增记忆体系或改核心算法。
 - 清唱声线**唯一来源**为现有`features/songwriting/voiceClone.ts::loadVoiceClone(charId)`，读取原assets键`songwriting:haimian-voice:<charId>`中state=ready的专属音色；不在一隅新增选择/绑定入口或副本。缺失/处理中/失败不使用陌生默认音色，沿原写歌入口处理。当前只明确此规则与管理页说明，真实清唱尚未实现/开放，不能将文字描述当成录音。
+
+
+## 2026-12-09 本地媒体存储只读审计（第二批候选）
+
+现有内容类型仅是文字/虚拟描述；管理页按角色统计各类 item 记录数量与 UTF-8 JSON 字节（含标题及元数据），收藏指针、活动、草稿、版本不重复算作内容件数；总占用仍按一隅全部记录的序列化大小。该数不是实际媒体文件大小或浏览器物理落盘大小，不用于未来真实媒体硬限；尚未启用真实媒体或任何清理。
+
+已查正式源码的共享存储边界：
+
+| 路径 | 实际能力与限制 |
+| --- | --- |
+| utils/blobStore.ts / blobRef.ts / blobGc.ts | 原共享 Blob 池支持 blobref、全量已登记引用扫描及 72h 新鲜豁免；GC 的 keys 仅 b_/img_。当前 REF_SOURCE_STORES 没有 yiyu_records；直接在一隅引用既有 blobref 会漏扫。 |
+| utils/blobDedupe.ts / assetReferenceLock.ts | 同一引用清单也用于全字段字符串改写，不能直接把任意美化源码整表加入可重写面。Web Locks 只覆盖参与者，fallback 仅本页；不能当作所有写入方均原子的证明。 |
+| utils/messageVoiceStorage.ts / db.ts | 聊天语音的 tts_ref_ 只跟踪聊天持有者，最后一个聊天引用删除可回收 chatOwned 文件；一隅直接持有 tts_ 键会有悬挂风险。普通资产 deleteAsset 无全 App 引用守卫。 |
+| features/songwriting/musicLibrary.ts / utils/personalMusicLibrary.ts | 生成歌曲通过 localAssetKey 指向 assets 的 songwriting:haimian-audio: 键；歌单按真实 ID/URL/资产键识别录音，但不是跨 App 生存期保证。 |
+| features/personal/songArchive/storage.ts / utils/songListening.ts / utils/neteaseCache.ts | 音迹是客观声音描述，不是原曲文件；旧音迹读操作可能触发迁移，网易云缓存可重拉且过期清理。未来按需读取须保留原授权范围，不把缓存命中当成永久媒体。 |
+| utils/backupBlobs.ts / features/yiyu/backup.ts / utils/db.ts | 原 zip 支持引用及二进制旁路，当前一隅流式记录和整包恢复主要针对文字；媒体补包不重写一隅元数据，完整备份的 assets 恢复存在 clearAndAdd 路径。不能假定旧备份恢复自动保护新增媒体。 |
+
+下一步媒体契约（未实现）：优先复用现有读取/播放/TTS/媒体二进制设施，区分可恢复远程来源、持久内容与可回收缓存。首先以真实稳定的歌曲 ID 和受控宿主入口读取，不把临时签名 URL 当长期标识。真实媒体引用必须明确所有者和生存期；在未扩展且验证 GC/去重/语音回收/备份的共同保护之前，不直接持有其他 App 可回收的键，也不启用任何一隅缓存删除。不能用临时对象 URL 备份。所有持久引用、字节统计及费用预留必须在相应权威事务中复核；只读计量不充当并发硬闸。对于不同 App 共享同一媒体，引用与物理字节分别统计，不能按收藏或引用数重复计算物理容量。
+
+发布真实媒体前须新增模拟测试：跨 App 共享引用、最后引用释放、旧版/文字/完整/媒体补包恢复顺序、角色删除与恢复、并发写入和失败回滚、错误/失效来源、宿主白名单。未证实清理安全则不开放清理；不清理已有用户资源，不触碰记忆核心、Lite 或后台分支。上述是源码局部审计，不是全库全部写入路径或用户真实设备的安全证明。

@@ -252,6 +252,7 @@ export default function YiyuApp() {
     setPanel("space");
     setItems([]);
     setSelected(undefined);
+    setUsage(undefined);
     setError("");
     setImmersive(false);
     requestId.current = crypto.randomUUID();
@@ -477,16 +478,27 @@ export default function YiyuApp() {
                       {btn("计算空间占用", () => {
                         void operate(async () => {
                           const owner = charId,
+                            requestEpoch = epoch.current,
                             v = await S.storageUsage(owner);
-                          if (scope.current === owner) setUsage(v);
+                          if (alive.current && scope.current === owner && epoch.current === requestEpoch) setUsage(v);
                         });
                       })}
-                      {usage && (
-                        <p>
-                          当前角色 {(usage.ownerBytes / 1024).toFixed(1)} KB ·
-                          一隅全部 {(usage.totalBytes / 1024).toFixed(1)}{" "}
-                          KB。按文字与代码序列化大小计算。
-                        </p>
+                      {usage?.ownerId === charId && (
+                        <div>
+                          <p>
+                            当前角色 {(usage.ownerBytes / 1024).toFixed(1)} KB ·
+                            一隅全部 {(usage.totalBytes / 1024).toFixed(1)} KB。
+                            按文字与代码序列化大小计算。
+                          </p>
+                          <p>当前角色内容分类（含标题、描述及记录信息；不是实际媒体文件大小）</p>
+                          {usage.ownerItemTypes.filter(entry => entry.count > 0).map(entry => (
+                            <div className="yy-actions" key={entry.type}>
+                              <span>{labels[entry.type]}</span>
+                              <span>{entry.count} 件 · {(entry.bytes / 1024).toFixed(1)} KB</span>
+                            </div>
+                          ))}
+                          {!usage.ownerItemTypes.some(entry => entry.count > 0) && <p>暂无内容记录。</p>}
+                        </div>
                       )}
                       <h3>美化历史版本</h3>
                       {versions.map((v) => (
