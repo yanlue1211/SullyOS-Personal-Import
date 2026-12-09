@@ -1,4 +1,4 @@
-import {beforeEach, expect, it} from "vitest";
+import {beforeEach, expect, it, vi} from "vitest";
 import {DB,openDB} from "./db";
 import * as S from "../features/yiyu/storage";
 import * as M from "../features/yiyu/mediaRetention";
@@ -92,4 +92,42 @@ it("同一件媒体并发只存一份，不可跨角色、覆盖、附无转写�
   const other=await photo(a,"late");
   await S.setEnabled(a,false);
   await expect(M.attachOwnedMedia(a,other.item.id,blob,"description",other.item.text,generation)).rejects.toThrow();
+});
+
+it("真实User照片原子留下、重复提交不重写、清理预览只包含当前角色真实副本",async()=>{
+  const generation=(await S.getSpace(a)).space!.generation;
+  const blob=new Blob([Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3])],{type:"image/png"});
+  const input={title:"照片",text:"实际描述",requestId:"host-photo",blob,generation};
+  await expect(M.leaveOwnedPhoto(a,{...input,blob:new Blob(["wrong"],{type:"image/png"})})).rejects.toThrow("图片格式");
+  expect((await S.list(a)).items).toHaveLength(0);
+  const item=await M.leaveOwnedPhoto(a,input);
+  expect(await M.leaveOwnedPhoto(a,input)).toEqual(item);
+  expect((await S.list(a)).items).toHaveLength(1);
+  expect((await M.readOwnedMedia(a,item.id))?.size).toBe(blob.size);
+  expect((await DB.getMessagesByCharId(a,true)).every(m=>!m.content?.includes("实际描述"))).toBe(true);
+  const page=await M.listOwnedMediaForCleanup(a);
+  expect(page.items).toHaveLength(1);
+  expect(page.items[0]).toMatchObject({itemId:item.id,bytes:blob.size,author:"user",title:"照片"});
+  expect((await M.listOwnedMediaForCleanup(b)).items).toHaveLength(0);
+  await S.favorite(a,item.id,true);
+  const plan=await M.previewMediaCleanup(a,[item.id]);
+  expect(await M.clearOwnedMedia(plan)).toMatchObject({deleted:1,bytes:blob.size});
+  expect(await M.readOwnedMedia(a,item.id)).toBeUndefined();
+  expect(await S.getItem(a,item.id)).toEqual(item);
+  expect(await S.isFavorite(a,item.id)).toBe(true);
+  expect((await M.listOwnedMediaForCleanup(a)).items).toHaveLength(0);
+});
+it("原图写入事务失败不留下虚假照片条目",async()=>{
+  const generation=(await S.getSpace(a)).space!.generation;
+  const blob=new Blob([Uint8Array.from([137,80,78,71,13,10,26,10])],{type:"image/png"});
+  const original=IDBObjectStore.prototype.add;
+  const spy=vi.spyOn(IDBObjectStore.prototype,"add").mockImplementation(function(this:IDBObjectStore,...args:Parameters<IDBObjectStore["add"]>){
+    if(this.name==="assets"&&String(args[0]?.id).startsWith("yiyu-media:v1:"))throw Error("simulated disk failure");
+    return original.apply(this,args);
+  });
+  try{
+    await expect(M.leaveOwnedPhoto(a,{title:"",text:"描述",requestId:"fail",blob,generation})).rejects.toThrow("simulated disk failure");
+    expect((await S.list(a)).items).toHaveLength(0);
+    expect((await M.ownedMediaUsage(a)).bytes).toBe(0);
+  }finally{spy.mockRestore()}
 });
