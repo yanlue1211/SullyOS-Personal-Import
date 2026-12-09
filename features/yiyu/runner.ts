@@ -1,6 +1,7 @@
-import { WORKROOM_CSP, WORKROOM_SANDBOX } from "../workroom/runner";
+import workerSource from "./themeWorker.bundle.js?raw";
+import rendererSource from "./renderBootstrap.js?raw";
 import { readDesign, type Design } from "./schema";
-export { WORKROOM_SANDBOX as YIYU_SANDBOX };
+export const YIYU_SANDBOX = "allow-scripts";
 export const METHODS = [
   "getSpace",
   "list",
@@ -27,21 +28,13 @@ export function readRpc(value: unknown) {
     return;
   }
 }
-/** Reuses the workroom opaque-origin sandbox/CSP. A dedicated port grants only read/display capabilities. */
+/** Only trusted boot code runs in the iframe. Theme JS runs in a CSP-confined
+ * dedicated worker and can send only filtered DOM snapshots or narrow RPCs. */
 export function buildDocument(design: Design, session: string) {
-  readDesign(design);
-  const bootstrap = `(()=>{const session=${JSON.stringify(session).replace(/</g, "\\u003c")};let port,seq=0;const pending=new Map(),waiting=[];const call=(method,...args)=>new Promise((resolve,reject)=>{if(pending.size>=30)return reject(Error('请求过多'));const id=String(++seq);const timer=setTimeout(()=>{pending.delete(id);reject(Error('空间接口超时'))},10000);pending.set(id,{resolve,reject,timer});const message={id,method,args};if(port)port.postMessage(message);else waiting.push(message)});Object.defineProperty(window,'yiyu',{value:Object.freeze({getSpace:()=>call('getSpace'),list:options=>call('list',options||{}),openItem:id=>call('openItem',id),openView:view=>call('openView',view)}),writable:false,configurable:false});function init(e){if(e.source!==parent||e.data?.yiyuSession!==session||!e.ports[0]||port)return;port=e.ports[0];port.onmessage=e=>{const r=pending.get(e.data?.id);if(!r)return;pending.delete(e.data.id);clearTimeout(r.timer);e.data.ok?r.resolve(e.data.value):r.reject(Error(e.data.error||'接口失败'))};window.removeEventListener('message',init);waiting.splice(0).forEach(m=>port.postMessage(m))}window.addEventListener('message',init);window.addEventListener('error',e=>{void call('reportError',String(e.message).slice(0,2000)).catch(()=>{})});window.addEventListener('unhandledrejection',e=>{void call('reportError',String(e.reason).slice(0,2000)).catch(()=>{})});window.addEventListener('DOMContentLoaded',()=>{void call('reportReady').catch(()=>{})},{once:true});})();`;
-  return (
-    '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
-    WORKROOM_CSP +
-    '"><meta name="viewport" content="width=device-width,initial-scale=1"><script>' +
-    bootstrap +
-    "</script><style>html,body{margin:0;width:100%;min-height:100%;font-family:system-ui}*{box-sizing:border-box}img,video,svg{max-width:100%}button{touch-action:manipulation}</style><style>" +
-    design.css +
-    "</style></head><body>" +
-    design.html +
-    "<script>" +
-    design.js +
-    "</script></body></html>"
-  );
+  const safeDesign = readDesign(design);
+  const nonce = session.replace(/[^a-zA-Z0-9]/g, '') || 'preview';
+  const csp = `default-src 'none'; script-src 'nonce-${nonce}' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data:; media-src 'none'; font-src 'none'; connect-src 'none'; worker-src blob:; child-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
+  const config = JSON.stringify({ session, design: safeDesign, worker: workerSource }).replace(/</g, "\\u003c");
+  return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + csp +
+    '"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;width:100%;min-height:100%;font-family:system-ui}*{box-sizing:border-box}img,video,svg{max-width:100%}button{touch-action:manipulation}</style><style id="yy-style"></style></head><body><div id="yy-root"></div><script nonce="' + nonce + '">' + rendererSource + '\nstartYiyuRenderer(' + config + ');</script></body></html>';
 }
