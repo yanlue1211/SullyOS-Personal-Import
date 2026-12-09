@@ -4,7 +4,7 @@ import { DB } from "../../utils/db";
 import { getScheduleDateKey } from "../../utils/scheduleTime";
 import { getOrAnalyzeSongSound, listListenSources, loadAudioApiConfig } from "../../utils/songListening";
 import { readPersonalPlaylists } from "../../utils/personalMusicLibrary";
-import { getSongSoundRecord } from "../personal/songArchive/storage";
+import { getSongSoundRecord, type SongSoundRecord } from "../personal/songArchive/storage";
 import { assertAudioDescription, fetchSongLyrics } from "../../utils/audioApi";
 import { loadMusicCfgStandalone, musicApi } from "../../context/MusicContext";
 import { getSpaceContext, reserveCall, finishCall } from "./storage";
@@ -20,7 +20,8 @@ interface Candidate {
  * Never use a model-supplied URL, filename, or a fuzzy title as a recording identity. */
 function identity(song: Song): string | undefined {
   if (!song || !Number.isSafeInteger(song.id) || !song.id || typeof song.name !== "string" || !song.name.trim() ||
-      typeof song.artists !== "string") return;
+      song.name.length > 300 || typeof song.artists !== "string" || song.artists.length > 1000 ||
+      (song.album !== undefined && (typeof song.album !== "string" || song.album.length > 1000))) return;
   if (song.remoteAudioUrl) {
     try {
       const url = new URL(song.remoteAudioUrl);
@@ -57,7 +58,7 @@ async function requireSpace(charId: string, generation: string) {
 async function candidates(char: CharacterProfile, forUser = false): Promise<Candidate[]> {
   const out: Candidate[] = [];
   const append = (songs: Song[], origin: Candidate["origin"], label: string) => {
-    for (const song of songs) out.push({song, origin, label});
+    for (const song of songs) out.push({song, origin, label: typeof label === "string" ? label.slice(0, 300) : ""});
   };
   for (const list of char.musicProfile?.playlists || [])
     append(list.songs, "char", list.title);
@@ -114,6 +115,18 @@ export interface PreparedMusic {
   facts: {songId: number; title: string; artists: string; description: string; isTrial: boolean; lyrics?: string};
 }
 
+/** Existing sound archive is keyed by song ID. Refuse evidence of a reused
+ * ID instead of silently applying another recording's analysis or overwriting it.
+ * Legacy records may omit source/album; their available title/artist still match. */
+export function checkSoundIdentity(record: SongSoundRecord, song: {id: number; name: string; artists: string; album?: string; local?: boolean}) {
+  const norm = (v: string) => v.normalize("NFKC").trim().toLocaleLowerCase();
+  if (record.songId !== song.id ||
+      (record.songName && record.songName !== String(song.id) && norm(record.songName) !== norm(song.name)) ||
+      (record.artists && song.artists && norm(record.artists) !== norm(song.artists)) ||
+      (record.album && song.album && norm(record.album) !== norm(song.album)) ||
+      (record.sourceKind && record.sourceKind !== (song.local ? "local" : "netease")))
+    throw Error("音迹与当前歌曲版本不匹配，请在音迹核对原档案");
+}
 function validFacts(description: string) {
   if (typeof description !== "string" || !description.trim()) throw Error("歌曲尚无有效分析");
   assertAudioDescription(description);
@@ -157,6 +170,8 @@ export async function prepareMusic(charId: string, generation: string, choice: n
   let callId: string | undefined;
   const analyze = async () => {
     await requireAccess();
+    const cached = await getSongSoundRecord(song.id);
+    if (cached) checkSoundIdentity(cached, song);
     await getOrAnalyzeSongSound(song, false, async () => {
       const live = await requireAccess();
       const config = loadAudioApiConfig();
@@ -168,6 +183,7 @@ export async function prepareMusic(charId: string, generation: string, choice: n
     // Re-read durable storage; never pretend a transient model response is saved.
     const record = await getSongSoundRecord(song.id);
     if (!record || record.songId !== song.id) throw Error("歌曲分析未成功保存");
+    checkSoundIdentity(record, song);
     validFacts(record.description);
     if (callId) {
       await finishCall(charId, callId, "success");
