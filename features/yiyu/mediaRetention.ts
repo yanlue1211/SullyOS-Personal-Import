@@ -125,12 +125,13 @@ export async function ownedMediaUsage(charId:string) {
 
 /** Trusted host attachment only, after the real fallback text is present.
  * No API, compression, source deletion, or overwrite of another take. */
-export async function attachOwnedMedia(charId:string,itemId:string,blob:Blob,fallback:MediaFallback,fallbackText:string,expectedGeneration:string) {
+export async function attachOwnedMedia(charId:string,itemId:string,blob:Blob,fallback:MediaFallback,fallbackText:string,expectedGeneration:string,expectedAt?:number) {
   return transaction(charId,true,async(items,assets,space)=>{
     if(!space.enabled || !space.current || space.generation!==expectedGeneration)
       throw Error("空间已变化");
     const item=await result<Item|undefined>(items.get(itemId));
     if(item?.kind!=="item" || item.charId!==charId)throw Error("内容不存在");
+    if(expectedAt!==undefined&&item.at!==expectedAt)throw Error("原内容已变化");
     const data=makeOwnedMedia(item,blob,fallback,fallbackText);
     const key=ownedMediaKey(charId,itemId);
     if(await result(assets.get(key)))throw Error("原媒体仍存在，请勿覆盖");
