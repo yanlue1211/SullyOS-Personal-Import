@@ -131,3 +131,41 @@ it("原图写入事务失败不留下虚假照片条目",async()=>{
     expect((await M.ownedMediaUsage(a)).bytes).toBe(0);
   }finally{spy.mockRestore()}
 });
+
+
+it("实际录音和转写原子保存，清理之后只保留转写，不重复写知情历史",async()=>{
+  const {encodeWavFromFloat32}=await import("./speechToText");
+  const generation=(await S.getSpace(a)).space!.generation;
+  const wav=encodeWavFromFloat32(new Float32Array(16000),16000,16000);
+  const input={title:"留言",text:"已取得的真实转写",blob:wav,generation,requestId:"recorded"};
+  await expect(M.leaveRecordedVoice(a,{...input,text:""})).rejects.toThrow();
+  await expect(M.leaveRecordedVoice(a,{...input,blob:new Blob(["not audio"],{type:"audio/wav"})})).rejects.toThrow();
+  const item=await M.leaveRecordedVoice(a,input);
+  expect(item).toMatchObject({type:"voice",author:"user",text:input.text});
+  expect(await M.leaveRecordedVoice(a,input)).toEqual(item);
+  expect((await M.readOwnedMedia(a,item.id))?.size).toBe(wav.size);
+  const plan=await M.previewMediaCleanup(a,[item.id]);
+  expect(await M.clearOwnedMedia(plan)).toMatchObject({deleted:1,bytes:wav.size});
+  expect(await M.readOwnedMedia(a,item.id)).toBeUndefined();
+  expect(await S.getItem(a,item.id)).toEqual(item);
+  expect((await DB.getMessagesByCharId(a,true)).every(m=>!m.content?.includes(input.text))).toBe(true);
+});
+it("识图显式调用前先占用一隅额度，真实用量只读取提供方结果，失败不调用主对话",async()=>{
+  const {describeImageWithVisionApi,VISION_API_TEST_IMAGE_DATA_URL}=await import("./visionApi");
+  const {reserveMediaRequest}=await import("../features/yiyu/mediaRequests");
+  const generation=(await S.getSpace(a)).space!.generation;
+  await S.setLimit(a,1);
+  const spy=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({choices:[{message:{content:"白底紫色圆点"}}],usage:{prompt_tokens:20,completion_tokens:6,total_tokens:26}}),{headers:{"Content-Type":"application/json"}}));
+  const config={enabled:true,baseUrl:"https://vision.invalid/v1",apiKey:"test-key",model:"vision-test"};
+  let reserved:string|undefined;
+  const options={charId:a,noRetry:true,beforeRequest:async()=>{reserved=(await reserveMediaRequest(a,generation,config.model)).id}};
+  try{
+    expect(await describeImageWithVisionApi(VISION_API_TEST_IMAGE_DATA_URL,config,options)).toBe("白底紫色圆点");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(reserved).toBeTruthy();
+    await expect(describeImageWithVisionApi(VISION_API_TEST_IMAGE_DATA_URL,config,options)).rejects.toThrow("额度");
+    expect(spy).toHaveBeenCalledTimes(1);
+    await expect(describeImageWithVisionApi(VISION_API_TEST_IMAGE_DATA_URL,{...config,enabled:false},options)).rejects.toThrow();
+    expect(spy).toHaveBeenCalledTimes(1);
+  }finally{spy.mockRestore()}
+});
