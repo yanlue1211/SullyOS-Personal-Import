@@ -8,6 +8,7 @@ import { getSongSoundRecord } from "../personal/songArchive/storage";
 import { assertAudioDescription, fetchSongLyrics } from "../../utils/audioApi";
 import { loadMusicCfgStandalone } from "../../context/MusicContext";
 import { getSpaceContext, reserveCall, finishCall } from "./storage";
+import { validMusicReference, type MusicReference } from "./schema";
 
 interface Candidate {
   song: Song;
@@ -90,10 +91,26 @@ export async function listMusicChoices(charId: string, generation: string, query
   };
 }
 
+/** Store a stable source identity without exposing source URLs or asset keys. */
+export async function musicReference(song: Song): Promise<MusicReference> {
+  const key = identity(song);
+  if (!key) throw Error("歌曲来源无效");
+  const source = key.startsWith("netease:") ? "netease" : "library";
+  const fingerprint = source === "library"
+    ? Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))), b => b.toString(16).padStart(2, "0")).join("")
+    : undefined;
+  const ref: MusicReference = {songId: song.id, artists: song.artists, album: song.album || "", source,
+    ...(fingerprint ? {fingerprint} : {})};
+  if (!validMusicReference(ref)) throw Error("歌曲资料无效");
+  return ref;
+}
+
 export interface PreparedMusic {
   charId: string;
   generation: string;
   song: Song;
+  origin: "char" | "user";
+  reference: MusicReference;
   facts: {songId: number; title: string; artists: string; description: string; isTrial: boolean; lyrics?: string};
 }
 
@@ -147,7 +164,9 @@ export async function prepareMusic(charId: string, generation: string, songId: n
       : await analyze();
     const lyrics = withLyrics ? await fetchSongLyrics(song, loadMusicCfgStandalone()) : "";
     await requireAccess();
-    return {charId, generation, song, facts: {
+    const reference = await musicReference(song);
+    await requireAccess();
+    return {charId, generation, song, origin: candidate.origin, reference, facts: {
       songId: song.id, title: song.name, artists: song.artists,
       description: record.description, isTrial: record.isTrial,
       ...(lyrics.trim() ? {lyrics: lyrics.slice(0, 12000)} : {}),
