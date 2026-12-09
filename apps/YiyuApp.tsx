@@ -850,7 +850,7 @@ export default function YiyuApp() {
             <>
               <h2>{selected.title || labels[selected.type]}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
-              {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected}/>}
+              {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
               <div className="yy-detail">{selected.text}</div>
               <div className="yy-actions">
                 {btn(collected ? "取消私人收藏" : "私人收藏", () => {
