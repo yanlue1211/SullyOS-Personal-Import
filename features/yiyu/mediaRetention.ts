@@ -228,23 +228,35 @@ export async function checkPhotoHeader(blob:Blob){
   if(!valid)throw Error("所选文件不是有效的图片格式");
 }
 
-export async function leaveOwnedPhoto(charId:string,input:{title:string;text:string;requestId:string;blob:Blob;generation:string}){
+type UserMediaInput={title:string;text:string;requestId:string;blob:Blob;generation:string};
+export async function leaveOwnedPhoto(charId:string,input:UserMediaInput){
+  await checkPhotoHeader(input.blob);
+  return leaveOwnedUserMedia(charId,input,"photo");
+}
+/** Called only by the trusted recorder after the actual STT result. */
+export async function leaveRecordedVoice(charId:string,input:UserMediaInput){
+  const bytes=new Uint8Array(await input.blob.slice(0,12).arrayBuffer());
+  const ascii=(a:number,b:number)=>String.fromCharCode(...bytes.slice(a,b));
+  if(input.blob.type!=="audio/wav"||ascii(0,4)!=="RIFF"||ascii(8,12)!=="WAVE")
+    throw Error("缺少真实录音文件");
+  return leaveOwnedUserMedia(charId,input,"voice");
+}
+async function leaveOwnedUserMedia(charId:string,input:UserMediaInput,type:"photo"|"voice"){
   if(typeof input.text!=="string"||!input.text.trim()||input.text.length>16000||
      typeof input.title!=="string"||input.title.length>300||
      typeof input.requestId!=="string"||!input.requestId||input.requestId.length>100||
-     !usableBlob("photo",input.blob))throw Error("请选择有效照片并填写实际图片描述");
-  await checkPhotoHeader(input.blob);
+     !usableBlob(type,input.blob))throw Error("缺少有效媒体或保留文字");
   const item=await transaction(charId,true,async(items,assets,space)=>{
     if(!space.enabled||!space.current||space.generation!==input.generation)throw Error("空间已变化，请重新打开");
     const id="item:"+charId+":"+input.requestId;
     const existing=await result<Item|undefined>(items.get(id));
     if(existing){
-      if(existing.kind!=="item"||existing.charId!==charId||existing.author!=="user"||existing.type!=="photo"||
+      if(existing.kind!=="item"||existing.charId!==charId||existing.author!=="user"||existing.type!==type||
         existing.title!==input.title||existing.text!==input.text)throw Error("该留言已经提交");
       return existing;
     }
-    const i:Item={id,charId,kind:"item",at:Date.now(),type:"photo",author:"user",title:input.title,text:input.text,pinned:false,archived:false,shelf:"current",requestId:input.requestId};
-    const data=makeOwnedMedia(i,input.blob,"description",i.text);
+    const i:Item={id,charId,kind:"item",at:Date.now(),type,author:"user",title:input.title,text:input.text,pinned:false,archived:false,shelf:"current",requestId:input.requestId};
+    const data=makeOwnedMedia(i,input.blob,type==="photo"?"description":"transcript",i.text);
     if((await roleMediaUsage(assets,charId)).bytes+data.blob.size>MAX_OWNED_ROLE_BYTES)throw Error("一隅媒体容量已满");
     const row={id:ownedMediaKey(charId,id),data};
     if(!validOwnedMediaRow(row))throw Error("媒体记录格式无效");
