@@ -550,6 +550,8 @@ export async function storageUsage(charId: string) {
   let ownerBytes = 0,
     totalBytes = 0,
     ownerRows = 0;
+  const ownerItemTypes = TYPES.map(type => ({ type, count: 0, bytes: 0 }));
+  void done.catch(() => {});
   await new Promise<void>((resolve, reject) => {
     const r = tx.objectStore(TABLE).openCursor();
     r.onerror = () => reject(r.error);
@@ -563,12 +565,17 @@ export async function storageUsage(charId: string) {
       if (c.value.charId === charId) {
         ownerBytes += bytes;
         ownerRows++;
+        const row = c.value as Row;
+        if (row.kind === "item") {
+          const group = ownerItemTypes.find(entry => entry.type === row.type);
+          if (group) { group.count++; group.bytes += bytes; }
+        }
       }
       c.continue();
     };
   });
   await done;
-  return { ownerBytes, totalBytes, ownerRows };
+  return { ownerId: charId, ownerBytes, totalBytes, ownerRows, ownerItemTypes };
 }
 export type VersionSummary = Pick<Version, "id" | "charId" | "kind" | "at"> & {
   design: Pick<Design, "name" | "description">;
