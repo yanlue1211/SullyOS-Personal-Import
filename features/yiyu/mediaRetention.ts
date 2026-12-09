@@ -203,11 +203,13 @@ export async function listOwnedMediaForCleanup(charId:string, after?:string) {
 
 function announce(charId:string){
   if(typeof window==="undefined")return;
-  window.dispatchEvent(new Event(YIYU_CHANGED));
-  if(typeof BroadcastChannel!=="undefined"){
-    const channel=new BroadcastChannel(YIYU_CHANGED);
-    channel.postMessage(charId);channel.close();
-  }
+  try{
+    window.dispatchEvent(new Event(YIYU_CHANGED));
+    if(typeof BroadcastChannel!=="undefined"){
+      const channel=new BroadcastChannel(YIYU_CHANGED);
+      channel.postMessage(charId);channel.close();
+    }
+  }catch{/* A post-commit UI notification must not turn a saved item into a failure. */}
 }
 
 /** One transaction creates the User's item and its actual original photo.
@@ -218,6 +220,7 @@ export async function leaveOwnedPhoto(charId:string,input:{title:string;text:str
      typeof input.title!=="string"||input.title.length>300||
      typeof input.requestId!=="string"||!input.requestId||input.requestId.length>100||
      !usableBlob("photo",input.blob))throw Error("请选择有效照片并填写实际图片描述");
+  await checkPhotoHeader(input.blob);
   const item=await transaction(charId,true,async(items,assets,space)=>{
     if(!space.enabled||!space.current||space.generation!==input.generation)throw Error("空间已变化，请重新打开");
     const id="item:"+charId+":"+input.requestId;
@@ -230,8 +233,10 @@ export async function leaveOwnedPhoto(charId:string,input:{title:string;text:str
     const i:Item={id,charId,kind:"item",at:Date.now(),type:"photo",author:"user",title:input.title,text:input.text,pinned:false,archived:false,shelf:"current",requestId:input.requestId};
     const data=makeOwnedMedia(i,input.blob,"description",i.text);
     if((await roleMediaUsage(assets,charId)).bytes+data.blob.size>MAX_OWNED_ROLE_BYTES)throw Error("一隅媒体容量已满");
+    const row={id:ownedMediaKey(charId,id),data};
+    if(!validOwnedMediaRow(row))throw Error("媒体记录格式无效");
     await result(items.add(i));
-    await result(assets.add({id:ownedMediaKey(charId,id),data}));
+    await result(assets.add(row));
     await archiveOverflow(items,charId,space.displayLimit);
     return i;
   });
