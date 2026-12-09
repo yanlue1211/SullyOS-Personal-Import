@@ -408,8 +408,9 @@ export async function synthesizeSpeechFishDetailed(
     return { url: URL.createObjectURL(cached), blob: cached };
   }
 
+  await options?.beforeSynthesis?.();
   const blob = await fishFetchAudio(payload, apiKey, model);
-  if (!options?.messageLookup) saveCachedTts(cacheKey, blob).catch(() => { /* ignore */ });
+  if (!options?.messageLookup && !options?.skipSharedCacheWrite) saveCachedTts(cacheKey, blob).catch(() => { /* ignore */ });
   return { url: URL.createObjectURL(blob), blob };
 }
 
