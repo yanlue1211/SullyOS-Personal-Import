@@ -1,5 +1,6 @@
 import type {APIConfig} from "../../types";
 import {DB} from "../../utils/db";
+import type {Call} from "./schema";
 import {getScheduleDateKey} from "../../utils/scheduleTime";
 import {describeImageWithVisionApi,isVisionApiReady} from "../../utils/visionApi";
 import {getSpaceContext,reserveCall,finishCall} from "./storage";
@@ -35,24 +36,24 @@ export async function describePhoto(charId:string,generation:string,blob:Blob,ap
   if(!isVisionApiReady(api.visionApi))throw Error("请先配置并开启原识图API");
   await preflightMediaBytes(charId,generation,blob.size);
   const image=await dataUrl(blob);
-  let id:string|undefined;
+  let id:string|undefined,usage:Call["usage"];
   try{
     signal.throwIfAborted();
     const text=await describeImageWithVisionApi(image,api.visionApi,{
-      charId,signal,noRetry:true,
+      charId,signal,noRetry:true,onUsage:value=>{usage=value},
       beforeRequest:async()=>{
         signal.throwIfAborted();
         const call=await reserveMediaRequest(charId,generation,api.visionApi!.model);
         id=call.id;
       },
     });
-    if(id)await finishCall(charId,id,"success");
+    if(id)await finishCall(charId,id,"success",undefined,usage);
     id=undefined;
     signal.throwIfAborted();
     await checkMediaAccess(charId,generation);
     return text;
   }catch(e){
-    if(id)await finishCall(charId,id,"failed","照片识图未完成").catch(()=>{});
+    if(id)await finishCall(charId,id,"failed","照片识图未完成",usage).catch(()=>{});
     throw e;
   }
 }
