@@ -65,10 +65,16 @@ export default function YiyuApp() {
     [type, setType] = useState<ContentType>("text"),
     [selected, setSelected] = useState<Item>(),
     [collected, setCollected] = useState(false),
-    [versions, setVersions] = useState<Awaited<ReturnType<typeof S.versions>>>(
-      [],
-    ),
+    [versions, setVersions] = useState<
+      Awaited<ReturnType<typeof S.versionPage>>["versions"]
+    >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
+  const [versionCursor, setVersionCursor] = useState<[number, string]>();
+  const [usage, setUsage] =
+    useState<Awaited<ReturnType<typeof S.storageUsage>>>();
+  const [activities, setActivities] = useState<
+    Awaited<ReturnType<typeof S.recentActivities>>
+  >([]);
   const previewGuard = useRef({ at: 0, revision: 0 });
   useEffect(() => {
     if (panel === "preview")
@@ -213,9 +219,15 @@ export default function YiyuApp() {
     void operate(async () => {
       if (!charId || !snapshot?.space) return;
       const owner = charId,
-        [v, c] = await Promise.all([S.versions(owner), S.recentCalls(owner)]);
+        [v, c, a] = await Promise.all([
+          S.versionPage(owner),
+          S.recentCalls(owner),
+          S.recentActivities(owner),
+        ]);
       if (scope.current === owner) {
-        setVersions(v);
+        setVersions(v.versions);
+        setVersionCursor(v.cursor);
+        setActivities(a);
         setCalls(c);
       }
     });
@@ -312,6 +324,7 @@ export default function YiyuApp() {
                 design={current}
                 onItem={openItem}
                 onView={openView}
+                onError={setError}
               />
               {immersive && (
                 <button
@@ -413,6 +426,59 @@ export default function YiyuApp() {
                           }}
                         />
                       </label>
+                      <h3>展示与活动上限</h3>
+                      {(
+                        [
+                          "displayLimit",
+                          "pinLimit",
+                          "dailyActivityLimit",
+                        ] as const
+                      ).map((key) => (
+                        <label key={key}>
+                          {
+                            {
+                              displayLimit: "普通内容展示数量",
+                              pinLimit: "固定展示数量上限",
+                              dailyActivityLimit: "每日空间活动硬上限",
+                            }[key]
+                          }
+                          <input
+                            type="number"
+                            min={key === "dailyActivityLimit" ? 0 : 1}
+                            max={
+                              key === "pinLimit"
+                                ? 50
+                                : key === "displayLimit"
+                                  ? 100
+                                  : 200
+                            }
+                            value={snapshot.space![key] ?? 20}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const n = Number(e.target.value);
+                              void operate(async () => {
+                                await S.setSpaceLimits(charId, { [key]: n });
+                                await refresh(charId);
+                              });
+                            }}
+                          />
+                        </label>
+                      ))}
+                      <h3>存储管理</h3>
+                      {btn("计算空间占用", () => {
+                        void operate(async () => {
+                          const owner = charId,
+                            v = await S.storageUsage(owner);
+                          if (scope.current === owner) setUsage(v);
+                        });
+                      })}
+                      {usage && (
+                        <p>
+                          当前角色 {(usage.ownerBytes / 1024).toFixed(1)} KB ·
+                          一隅全部 {(usage.totalBytes / 1024).toFixed(1)}{" "}
+                          KB。按文字与代码序列化大小计算。
+                        </p>
+                      )}
                       <h3>美化历史版本</h3>
                       {versions.map((v) => (
                         <div className="yy-actions" key={v.id}>
@@ -436,7 +502,39 @@ export default function YiyuApp() {
                           )}
                         </div>
                       ))}
+                      {versionCursor &&
+                        btn("更早的美化版本", () => {
+                          void operate(async () => {
+                            const owner = charId,
+                              v = await S.versionPage(owner, versionCursor);
+                            if (scope.current === owner) {
+                              setVersions((prev) => [...prev, ...v.versions]);
+                              setVersionCursor(v.cursor);
+                            }
+                          });
+                        })}
                       <h3>活动与调用记录</h3>
+                      {activities.map((a) => (
+                        <details key={a.id}>
+                          <summary>
+                            {new Date(a.at).toLocaleString()} ·{" "}
+                            {(
+                              {
+                                leave: "留下内容",
+                                browse: "翻看目录",
+                                read: "打开内容",
+                                pin: "固定展示",
+                                unpin: "取消固定",
+                                archive: "归档",
+                                display: "重新展示",
+                                collect: "角色收藏",
+                                uncollect: "取消收藏",
+                              } as Record<string, string>
+                            )[a.action] || a.action}
+                          </summary>
+                          <p className="yy-detail">{a.text}</p>
+                        </details>
+                      ))}
                       {calls.length ? (
                         calls.map((c) => (
                           <p key={c.id}>
@@ -446,6 +544,15 @@ export default function YiyuApp() {
                               : c.status === "failed"
                                 ? "未完成"
                                 : "已预留额度"}
+                            {c.usage?.total !== undefined
+                              ? ` · ${c.usage.total} Token`
+                              : ""}
+                            {c.usage?.cached !== undefined
+                              ? ` · 缓存读 ${c.usage.cached}`
+                              : ""}
+                            {c.usage?.cacheWrite !== undefined
+                              ? ` · 缓存写 ${c.usage.cacheWrite}`
+                              : ""}
                             {c.error ? " · " + c.error : ""}
                           </p>
                         ))
@@ -570,6 +677,15 @@ export default function YiyuApp() {
           {panel === "preview" && (
             <>
               <h2>{design.name} · 草稿预览</h2>
+              {snapshot?.draft?.startupReport && (
+                <p>
+                  {snapshot.draft.startupReport.notes}
+                  {snapshot.draft.startupReport.errors.length
+                    ? " 观察到问题：" +
+                      snapshot.draft.startupReport.errors.join("；")
+                    : ""}
+                </p>
+              )}
               <p>{design.description}</p>
               <div style={{ height: "min(65vh,600px)", minHeight: 280 }}>
                 <YiyuRunner
@@ -578,6 +694,7 @@ export default function YiyuApp() {
                   preview
                   onItem={() => {}}
                   onView={() => {}}
+                  onError={setError}
                 />
               </div>
               <div className="yy-actions">

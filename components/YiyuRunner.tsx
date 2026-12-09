@@ -8,17 +8,19 @@ export default function YiyuRunner({
   preview = false,
   onItem,
   onView,
+  onError,
 }: {
   charId: string;
   design: Design;
   preview?: boolean;
   onItem: (id: string) => void;
   onView: (view: View) => void;
+  onError?: (error: string) => void;
 }) {
   const ref = useRef<HTMLIFrameElement>(null),
     bind = useRef<() => void>(),
-    callbacks = useRef({ onItem, onView });
-  callbacks.current = { onItem, onView };
+    callbacks = useRef({ onItem, onView, onError });
+  callbacks.current = { onItem, onView, onError };
   const [doc, setDoc] = useState(""),
     [stopped, setStopped] = useState(false);
   useEffect(() => {
@@ -65,7 +67,13 @@ export default function YiyuRunner({
           if (!active) return;
           try {
             let value: unknown;
-            if (r.method === "getSpace")
+            if (r.method === "reportError") {
+              if (typeof r.args[0] !== "string" || r.args[0].length > 2000)
+                throw Error("运行错误格式无效");
+              callbacks.current.onError?.(r.args[0]);
+              value = true;
+            } else if (r.method === "reportReady") value = true;
+            else if (r.method === "getSpace")
               value = { name: design.name, description: design.description };
             else if (r.method === "list") {
               const a = r.args[0] || {};

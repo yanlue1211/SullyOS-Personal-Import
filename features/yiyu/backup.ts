@@ -55,13 +55,36 @@ export function validateBackup(value: unknown): Row[] {
           r.dailyLlmLimit > 100)
       )
         throw Error("一隅调用额度无效");
+      if (
+        r.dailyActivityLimit !== undefined &&
+        (!Number.isSafeInteger(r.dailyActivityLimit) ||
+          r.dailyActivityLimit < 0 ||
+          r.dailyActivityLimit > 200)
+      )
+        throw Error("一隅活动额度无效");
       spaces.set(r.charId, r);
     } else if (r.kind === "version" || r.kind === "draft") {
       readDesign(r.design);
+      if (
+        r.startupReport &&
+        (!Number.isFinite(r.startupReport.at) ||
+          !Array.isArray(r.startupReport.errors) ||
+          r.startupReport.errors.length > 20 ||
+          r.startupReport.errors.some(
+            (v: unknown) => typeof v !== "string" || v.length > 2000,
+          ) ||
+          typeof r.startupReport.notes !== "string" ||
+          r.startupReport.notes.length > 2000)
+      )
+        throw Error("一隅启动观察记录无效");
       if (r.kind === "draft" && r.id !== "draft:" + r.charId)
         throw Error("一隅草稿无效");
     } else if (r.kind === "item") {
       if (
+        (r.discoveredAt !== undefined &&
+          (!Number.isFinite(r.discoveredAt) || r.discoveredAt < 0)) ||
+        (r.charCollected !== undefined &&
+          typeof r.charCollected !== "boolean") ||
         !TYPES.includes(r.type) ||
         !["user", "char"].includes(r.author) ||
         typeof r.text !== "string" ||
@@ -77,6 +100,30 @@ export function validateBackup(value: unknown): Row[] {
         r.requestId.length > 100
       )
         throw Error("一隅内容无效");
+    } else if (r.kind === "activity") {
+      if (
+        typeof r.generation !== "string" ||
+        typeof r.activityDay !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(r.activityDay) ||
+        ![
+          "leave",
+          "browse",
+          "read",
+          "pin",
+          "unpin",
+          "archive",
+          "display",
+          "collect",
+          "uncollect",
+        ].includes(r.action) ||
+        typeof r.text !== "string" ||
+        r.text.length > 100000 ||
+        (r.notice !== undefined &&
+          !["pending", "dismissed"].includes(r.notice)) ||
+        !r.result ||
+        typeof r.result !== "object"
+      )
+        throw Error("一隅活动记录无效");
     } else if (r.kind === "call") {
       if (
         typeof r.day !== "string" ||

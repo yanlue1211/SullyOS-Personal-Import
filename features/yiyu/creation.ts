@@ -1,3 +1,4 @@
+import { extractApiTokenUsage } from "../../utils/apiCallLog";
 import type { APIConfig, UserProfile } from "../../types";
 import { DB } from "../../utils/db";
 import { loadCharacterContextRange } from "../../utils/chatContextRange";
@@ -12,7 +13,13 @@ import {
 import { safeFetchJson, extractContent } from "../../utils/safeApi";
 import { getScheduleDateKey } from "../../utils/scheduleTime";
 import { readDesign, type Design } from "./schema";
-import { getSpace, reserveCall, finishCall, saveDraft } from "./storage";
+import {
+  getSpace,
+  reserveCall,
+  finishCall,
+  saveDraft,
+  saveDraftReport,
+} from "./storage";
 import { CREATION_PROMPT } from "./prompts";
 export function parseDesign(raw: string): Design {
   const v: Record<string, string> = {};
@@ -42,6 +49,7 @@ export async function generateDesign(input: {
   if (locks.has(input.charId)) throw Error("这个空间正在创作中");
   locks.add(input.charId);
   let callId: string | undefined;
+  let usage: ReturnType<typeof extractApiTokenUsage> | undefined;
   try {
     const char = await DB.getCharacter(input.charId);
     if (!char) throw Error("角色已不存在");
@@ -124,6 +132,7 @@ export async function generateDesign(input: {
         purpose: "空间美化",
       },
     );
+    usage = extractApiTokenUsage(data);
     input.signal.throwIfAborted();
     if (
       data?.choices?.[0]?.finish_reason === "length" ||
@@ -131,20 +140,36 @@ export async function generateDesign(input: {
     )
       throw Error("美化代码被输出长度截断，未覆盖原版本");
     const design = parseDesign(extractContent(data));
-    await saveDraft(
+    const draft = await saveDraft(
       char.id,
       design,
       snapshot.space.revision,
       snapshot.draft?.at || 0,
       snapshot.space.generation,
     );
-    await finishCall(char.id, call.id, "success");
+    if (typeof document !== "undefined") {
+      const { smokeTest } = await import("./smokeTest");
+      const report = await smokeTest(design, input.signal);
+      input.signal.throwIfAborted();
+      await saveDraftReport(char.id, draft.at, report);
+    }
+    await finishCall(
+      char.id,
+      call.id,
+      "success",
+      undefined,
+      extractApiTokenUsage(data),
+    );
     return design;
   } catch (e) {
     if (callId)
-      await finishCall(input.charId, callId, "failed", "空间创作未完成").catch(
-        () => {},
-      );
+      await finishCall(
+        input.charId,
+        callId,
+        "failed",
+        "空间创作未完成",
+        usage,
+      ).catch(() => {});
     throw e;
   } finally {
     locks.delete(input.charId);

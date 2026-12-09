@@ -14249,7 +14249,7 @@ var stripLeakedSourceTags = (t) => t.replace(
 var stripTimestamps = (t) => t.replace(/\[\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\]\s*/g, "").replace(/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s*/gm, "").replace(/（[上下]午\d{1,2}[：:]\d{2}）/g, "").replace(/\(\d{1,2}:\d{2}\s*[AP]M\)/gi, "");
 var stripChineseDate = (t) => t.replace(/\[\d{4}[-/年]\d{1,2}[-/月]\d{1,2}.*?\]/g, "");
 var stripRoleNamePrefix = (t) => t.replace(/^[\w一-龥]+:\s*/, "");
-var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, "").replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, "").replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
+var stripBusinessTagsForBubble = (t) => extractFriendFeedReplyTags(extractFriendFeedReplyTags(t).text, "HOME_VISIT_REPLY").text.replace(/<一隅\s*>[\s\S]*?(?:<\/一隅\s*>|$)/g, "").replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, "").replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, "").replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[\s*[记記][录錄]\s*[:：][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "");
 var stripBusinessTagsForNotification = (t) => stripBusinessTagsForBubble(t).replace(/\[\[(?:READ_NOTE|XHS_[A-Z_]+|LIFE|NEWS_CARD)[:\s][\s\S]*?\]\]/g, "").replace(/\[\[XHS_[A-Z_]+\]\]/g, "");
 var stripAllDoubleBracketTags = (t) => t.replace(/\[\[[\s\S]*?\]\]/g, "");
 var stripQuotes = (t) => t.replace(/\[\[(?:QU[OA]TE|引用)[：:][\s\S]*?\]\]/g, "").replace(/\[(?:QU[OA]TE|引用)[：:][^\]]*\]/g, "").replace(/\[回复\s*[""“][^""”]*?[""”](?:\.{0,3})\]\s*[：:]?\s*/g, "").replace(/\[[^\[\]\n「」]{0,24}引用了[^\[\]\n「」]{0,24}「[^」\n]*?」[^\[\]\n]{0,24}\]\s*/g, "");
@@ -15311,6 +15311,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.friendFeed", label: "\u54D4\u54D4" },
       { id: "apps.moments", label: "\u670B\u53CB\u5708" },
       { id: "apps.starwish", label: "\u661F\u613F\u74F6" },
+      { id: "apps.yiyu", label: "\u4E00\u9685" },
       { id: "apps.workroom", label: "\u9020\u7269\u95F4" },
       { id: "apps.yueqi", label: "\u6708\u6816" },
       { id: "apps.musicListening", label: "\u771F\u5B9E\u542C\u6B4C" },

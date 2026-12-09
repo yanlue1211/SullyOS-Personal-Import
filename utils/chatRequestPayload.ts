@@ -438,6 +438,10 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         volatileTail += await buildWorkroomGuide(char.id);
     }
     if (!input.appPrompt && !input.timelyByWorker) {
+        const { context: yiyuContext } = await import('../features/yiyu/bridge');
+        systemPrompt += await yiyuContext(char.id);
+    }
+    if (!input.appPrompt && !input.timelyByWorker) {
         const { wishContext } = await import('../features/starwish/bridge');
         const wish = await wishContext(char.id);
         systemPrompt += wish.stable; volatileTail += wish.dynamic;

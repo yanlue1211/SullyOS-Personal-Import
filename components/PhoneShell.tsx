@@ -50,6 +50,7 @@ const CheckPhone = lazyApp(() => import('../apps/CheckPhone'));
 const MomentsApp = lazyApp(() => import('../apps/MomentsApp'));
 const MomentsRuntime = React.lazy(() => import('./os/MomentsRuntime'));
 const FriendFeedApp = lazyApp(() => import('../apps/FriendFeedApp'));
+const YiyuNotice = React.lazy(() => import('./os/YiyuNotice'));
 const WorkroomNotification = React.lazy(() => import('./os/WorkroomNotification'));
 const FriendFeedNotification = React.lazy(() => import('./os/FriendFeedNotification'));
 const SocialApp = lazyApp(() => import('../apps/SocialApp'));
@@ -1230,7 +1231,7 @@ const PhoneShell: React.FC = () => {
           {/* Overlays: Global Mini Player (when music is playing in background) */}
           <GlobalMiniPlayer />
           <NavigationBall />
-          {isDataLoaded&&!isLocked&&<Suspense fallback={null}><FriendFeedNotification/><MomentsRuntime/>{activeApp===AppID.Launcher&&<WorkroomNotification/>}</Suspense>}
+          {isDataLoaded&&!isLocked&&<Suspense fallback={null}><FriendFeedNotification/><YiyuNotice/><MomentsRuntime/>{activeApp===AppID.Launcher&&<WorkroomNotification/>}</Suspense>}
           {!isLocked && <SARModuleMonitor />}
 
           {/* Overlays: 人格模拟生成全局指示条 */}

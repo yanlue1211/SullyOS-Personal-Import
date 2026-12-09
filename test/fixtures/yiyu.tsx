@@ -1,3 +1,6 @@
+import { smokeTest } from "../../features/yiyu/smokeTest";
+import YiyuNotice from "../../components/os/YiyuNotice";
+import { perform } from "../../features/yiyu/activities";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { OSPreviewProvider } from "../../context/OSContext";
@@ -42,7 +45,14 @@ function Fixture() {
             requestId: String(i),
           });
       }
-      (window as any).yiyuQA = { S, DB, ready: true };
+      (window as any).yiyuQA = {
+        S,
+        DB,
+        perform,
+        smokeTest,
+        defaultDesign,
+        ready: true,
+      };
       setReady(true);
     })();
   }, []);
@@ -62,6 +72,7 @@ function Fixture() {
       }
     >
       <YiyuApp />
+      <YiyuNotice />
     </OSPreviewProvider>
   ) : (
     <p>准备合成空间</p>

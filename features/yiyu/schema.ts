@@ -29,6 +29,7 @@ export interface Space {
   displayLimit: number;
   pinLimit: number;
   dailyLlmLimit?: number;
+  dailyActivityLimit?: number;
 }
 export interface Version {
   id: string;
@@ -36,6 +37,7 @@ export interface Version {
   kind: "version" | "draft";
   at: number;
   design: Design;
+  startupReport?: { at: number; errors: string[]; notes: string };
 }
 export interface Item {
   id: string;
@@ -50,6 +52,8 @@ export interface Item {
   archived: boolean;
   shelf: "current" | "history";
   requestId: string;
+  discoveredAt?: number;
+  charCollected?: boolean;
 }
 /** Private user data is never part of a character projection. */
 export interface Favorite {
@@ -68,8 +72,28 @@ export interface Call {
   status: "reserved" | "success" | "failed";
   model: string;
   error?: string;
+  usage?: {
+    prompt?: number;
+    completion?: number;
+    total?: number;
+    cached?: number;
+    cacheWrite?: number;
+  };
+  endpoint?: string;
 }
-export type Row = Space | Version | Item | Favorite | Call;
+export interface Activity {
+  id: string;
+  charId: string;
+  kind: "activity";
+  at: number;
+  generation: string;
+  activityDay: string;
+  action: string;
+  text: string;
+  result: unknown;
+  notice?: "pending" | "dismissed";
+}
+export type Row = Space | Version | Item | Favorite | Call | Activity;
 export const result = <T>(r: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
@@ -88,6 +112,9 @@ export function createYiyuStore(db: IDBDatabase, upgrade: IDBTransaction) {
   if (!s.indexNames.contains("charId")) s.createIndex("charId", "charId");
   if (!s.indexNames.contains("shelfTime"))
     s.createIndex("shelfTime", ["charId", "shelf", "at", "id"]);
+  if (!s.indexNames.contains("activityDay"))
+    s.createIndex("activityDay", ["charId", "activityDay"]);
+  if (!s.indexNames.contains("notice")) s.createIndex("notice", "notice");
   if (!s.indexNames.contains("callDay"))
     s.createIndex("callDay", ["charId", "day"]);
   if (!s.indexNames.contains("kindTime"))

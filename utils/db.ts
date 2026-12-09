@@ -78,7 +78,8 @@ const DB_NAME = 'AetherOS_Data';
 // v78: indexed, independently dismissible workroom completion notices.
 // v79: private Moments records and incremental activity indexes.
 // v80: independent Yiyu records and paginated owner/type/time index.
-const DB_VERSION = 80;
+// v81: Yiyu activity quota / user-read notice indexes (new table only).
+const DB_VERSION = 81;
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -172,7 +173,7 @@ export const SULLY_PRESET_EMOJIS = [
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 /** 和新消息同事务失效镜像，防止后台把刚清掉的旧水位重新恢复。 */
-function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
+export function clearStaleMemoryMirror(transaction: IDBTransaction, charId: string, newId: number): void {
     const assets = transaction.objectStore(STORE_ASSETS);
     const key = `mp_hwm_v1_${charId}`;
     const request = assets.get(key);

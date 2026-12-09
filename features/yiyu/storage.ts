@@ -49,7 +49,10 @@ export async function transact<T>(
     throw e;
   }
 }
-async function spaceIn(s: IDBObjectStore, charId: string): Promise<Space> {
+export async function spaceIn(
+  s: IDBObjectStore,
+  charId: string,
+): Promise<Space> {
   const v = await result<Space | undefined>(s.get(sid(charId)));
   if (!v) throw Error("尚未接入空间");
   return v;
@@ -80,6 +83,7 @@ export async function connect(charId: string) {
         displayLimit: 20,
         pinLimit: 10,
         dailyLlmLimit: 5,
+        dailyActivityLimit: 20,
       };
       s.put(v);
     }
@@ -142,7 +146,12 @@ export async function setEnabled(charId: string, enabled: boolean) {
   return transact(charId, true, async (s) => {
     const sp = await spaceIn(s, charId);
     if (enabled && !sp.current) throw Error("请先完成首次美化");
-    s.put({ ...sp, enabled, revision: sp.revision + 1 });
+    s.put({
+      ...sp,
+      enabled,
+      generation: enabled ? sp.generation : crypto.randomUUID(),
+      revision: sp.revision + 1,
+    });
   });
 }
 export async function rollback(
@@ -271,7 +280,7 @@ export async function isFavorite(charId: string, itemId: string) {
     async (s) => !!(await result(s.get("favorite:" + itemId))),
   );
 }
-async function archiveOverflow(
+export async function archiveOverflow(
   s: IDBObjectStore,
   charId: string,
   limit: number,
@@ -404,12 +413,18 @@ export async function finishCall(
   id: string,
   status: "success" | "failed",
   error?: string,
+  usage?: Call["usage"],
 ) {
   return transact(charId, true, async (s) => {
     const c = await result<Call | undefined>(s.get(id));
     if (c?.charId !== charId || c.kind !== "call")
       throw Error("调用记录不存在");
-    s.put({ ...c, status, error: error?.slice(0, 1000) });
+    s.put({
+      ...c,
+      status,
+      error: error?.slice(0, 1000),
+      ...(usage ? { usage } : {}),
+    });
   });
 }
 export async function setLimit(charId: string, limit: number) {
@@ -445,4 +460,166 @@ export async function recentCalls(charId: string) {
         };
       }),
   );
+}
+
+export async function setSpaceLimits(
+  charId: string,
+  values: {
+    displayLimit?: number;
+    pinLimit?: number;
+    dailyActivityLimit?: number;
+  },
+) {
+  for (const [key, max] of [
+    ["displayLimit", 100],
+    ["pinLimit", 50],
+    ["dailyActivityLimit", 200],
+  ] as const) {
+    const v = values[key];
+    if (
+      v !== undefined &&
+      (!Number.isSafeInteger(v) ||
+        v < (key === "dailyActivityLimit" ? 0 : 1) ||
+        v > max)
+    )
+      throw Error("空间上限格式无效");
+  }
+  return transact(charId, true, async (s) => {
+    const sp = await spaceIn(s, charId),
+      current = await result<Item[]>(
+        s
+          .index("shelfTime")
+          .getAll(
+            IDBKeyRange.bound(
+              [charId, "current", 0, ""],
+              [charId, "current", Number.MAX_SAFE_INTEGER, "\uffff"],
+            ),
+            151,
+          ),
+      );
+    if (
+      values.pinLimit !== undefined &&
+      current.filter((i) => i.pinned).length > values.pinLimit
+    )
+      throw Error("现有固定内容超过新上限，请先让TA取消固定");
+    const next = { ...sp, ...values, revision: sp.revision + 1 };
+    s.put(next);
+    await archiveOverflow(s, charId, next.displayLimit);
+  });
+}
+/** Text/code serialization size, separate from browser compressed storage estimate and shared media. */
+export async function storageUsage(charId: string) {
+  const db = await openDB(),
+    tx = db.transaction(TABLE),
+    done = complete(tx);
+  let ownerBytes = 0,
+    totalBytes = 0,
+    ownerRows = 0;
+  await new Promise<void>((resolve, reject) => {
+    const r = tx.objectStore(TABLE).openCursor();
+    r.onerror = () => reject(r.error);
+    r.onsuccess = () => {
+      const c = r.result;
+      if (!c) return resolve();
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(c.value),
+      ).byteLength;
+      totalBytes += bytes;
+      if (c.value.charId === charId) {
+        ownerBytes += bytes;
+        ownerRows++;
+      }
+      c.continue();
+    };
+  });
+  await done;
+  return { ownerBytes, totalBytes, ownerRows };
+}
+export type VersionSummary = Pick<Version, "id" | "charId" | "kind" | "at"> & {
+  design: Pick<Design, "name" | "description">;
+};
+export async function versionPage(charId: string, cursor?: [number, string]) {
+  return transact(
+    charId,
+    false,
+    async (s) =>
+      new Promise<{ versions: VersionSummary[]; cursor?: [number, string] }>(
+        (resolve, reject) => {
+          const rows: VersionSummary[] = [];
+          const r = s
+            .index("kindTime")
+            .openCursor(
+              IDBKeyRange.bound(
+                [charId, "version", 0, ""],
+                cursor
+                  ? [charId, "version", ...cursor]
+                  : [charId, "version", Number.MAX_SAFE_INTEGER, "\uffff"],
+                false,
+                !!cursor,
+              ),
+              "prev",
+            );
+          r.onerror = () => reject(r.error);
+          r.onsuccess = () => {
+            const c = r.result;
+            if (!c) return resolve({ versions: rows });
+            if (rows.length === 30) {
+              const last = rows[rows.length - 1];
+              return resolve({ versions: rows, cursor: [last.at, last.id] });
+            }
+            const v = c.value as Version;
+            rows.push({
+              id: v.id,
+              charId: v.charId,
+              kind: v.kind,
+              at: v.at,
+              design: {
+                name: v.design.name,
+                description: v.design.description,
+              },
+            });
+            c.continue();
+          };
+        },
+      ),
+  );
+}
+
+export async function recentActivities(charId: string) {
+  return transact(
+    charId,
+    false,
+    async (s) =>
+      new Promise<import("./schema").Activity[]>((resolve, reject) => {
+        const rows: import("./schema").Activity[] = [];
+        const r = s
+          .index("kindTime")
+          .openCursor(
+            IDBKeyRange.bound(
+              [charId, "activity", 0, ""],
+              [charId, "activity", Number.MAX_SAFE_INTEGER, "\uffff"],
+            ),
+            "prev",
+          );
+        r.onerror = () => reject(r.error);
+        r.onsuccess = () => {
+          const c = r.result;
+          if (!c || rows.length >= 30) return resolve(rows);
+          rows.push(c.value);
+          c.continue();
+        };
+      }),
+  );
+}
+
+export async function saveDraftReport(
+  charId: string,
+  at: number,
+  report: NonNullable<Version["startupReport"]>,
+) {
+  return transact(charId, true, async (s) => {
+    const d = await result<Version | undefined>(s.get("draft:" + charId));
+    if (!d || d.at !== at) throw Error("草稿已变化，未覆盖新草稿的观察结果");
+    s.put({ ...d, startupReport: report });
+  });
 }

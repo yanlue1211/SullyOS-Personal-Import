@@ -18,7 +18,9 @@ for (const width of [320, 390]) {
     });
     const page = await context.newPage();
     const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => {
+      if (!e.message.includes("启动错误示例")) errors.push(e.message);
+    });
     await page.goto("http://127.0.0.1:5183/test/fixtures/yiyu.html");
     await page.waitForFunction(() => window.yiyuQA?.ready);
     await page.getByLabel("当前角色").selectOption("yiyu-a");
@@ -117,6 +119,44 @@ for (const width of [320, 390]) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await page.evaluate(() =>
+      window.yiyuQA.perform(
+        "yiyu-a",
+        { action: "leave", items: [{ type: "text", text: "角色静默留下" }] },
+        "browser-char-leave",
+      ),
+    );
+    assert.equal(await page.getByLabel("一隅读取提示").count(), 0);
+    const userId = await page.evaluate(async () => {
+      const p = await window.yiyuQA.S.list("yiyu-a", { view: "mine" });
+      return p.items[0].id;
+    });
+    await page.evaluate(
+      (id) =>
+        window.yiyuQA.perform(
+          "yiyu-a",
+          { action: "read", ids: [id] },
+          "browser-read",
+        ),
+      userId,
+    );
+    await page.getByLabel("一隅读取提示").waitFor();
+    await page.getByRole("button", { name: "知道了", exact: true }).click();
+    await page.getByLabel("一隅读取提示").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "系统管理" }).click();
+    await page.getByRole("button", { name: "计算空间占用" }).click();
+    await page.getByText(/按文字与代码序列化大小计算/).waitFor();
+    const reports = await page.evaluate(async () => {
+      const { smokeTest, defaultDesign } = window.yiyuQA;
+      const good = await smokeTest(defaultDesign, new AbortController().signal);
+      const bad = await smokeTest(
+        { ...defaultDesign, js: 'throw Error("启动错误示例")' },
+        new AbortController().signal,
+      );
+      return { good, bad };
+    });
+    assert.equal(reports.good.errors.length, 0);
+    assert.ok(reports.bad.errors.some((s) => s.includes("启动错误示例")));
     await page.getByLabel("当前角色").selectOption("yiyu-b");
     await page
       .getByText("这里还没有正式美化。先接入，再让TA设计自己的空间。")
@@ -124,7 +164,7 @@ for (const width of [320, 390]) {
     assert.equal(await page.locator("iframe").count(), 0);
     assert.deepEqual(errors, []);
     console.log(
-      `PASS ${width}px: frame, archive pagination, private favorites, placement, search, preview, publish, switching, overflow`,
+      `PASS ${width}px: frame, archive pagination, private favorites, placement, search, preview, publish, switching, overflow, silent activities, explicit-read notice, storage, startup observation`,
     );
     await context.close();
   } finally {
