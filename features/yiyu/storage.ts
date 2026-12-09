@@ -68,6 +68,24 @@ export async function getSpace(charId: string) {
     return { space, version, draft };
   });
 }
+/** Read only the published design's context. Never load an unpublished draft
+ * or a disabled space's version during an ordinary conversation. Keep both
+ * reads in the same transaction so switching/closing/restoring cannot mix
+ * generations and descriptions. No in-memory cache or persisted duplicate. */
+export async function getSpaceContext(charId: string) {
+  return transact(charId, false, async (s) => {
+    const space = await result<Space | undefined>(s.get(sid(charId)));
+    if (!space?.enabled || !space.current) return undefined;
+    const version = await result<Version | undefined>(s.get(space.current));
+    if (version?.kind !== "version" || version.charId !== charId)
+      return undefined;
+    return {
+      generation: space.generation,
+      name: version.design.name,
+      description: version.design.description,
+    };
+  });
+}
 export async function connect(charId: string) {
   return transact(charId, true, async (s) => {
     let v = await result<Space | undefined>(s.get(sid(charId)));
