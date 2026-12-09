@@ -158,11 +158,13 @@ it("识图显式调用前先占用一隅额度，真实用量只读取提供方�
   const spy=vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response(JSON.stringify({choices:[{message:{content:"白底紫色圆点"}}],usage:{prompt_tokens:20,completion_tokens:6,total_tokens:26}}),{headers:{"Content-Type":"application/json"}}));
   const config={enabled:true,baseUrl:"https://vision.invalid/v1",apiKey:"test-key",model:"vision-test"};
   let reserved:string|undefined;
-  const options={charId:a,noRetry:true,beforeRequest:async()=>{reserved=(await reserveMediaRequest(a,generation,config.model)).id}};
+  const onUsage=vi.fn();
+  const options={charId:a,noRetry:true,onUsage,beforeRequest:async()=>{reserved=(await reserveMediaRequest(a,generation,config.model)).id}};
   try{
     expect(await describeImageWithVisionApi(VISION_API_TEST_IMAGE_DATA_URL,config,options)).toBe("白底紫色圆点");
     expect(spy).toHaveBeenCalledTimes(1);
     expect(reserved).toBeTruthy();
+    expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({total:26}));
     await expect(describeImageWithVisionApi(VISION_API_TEST_IMAGE_DATA_URL,config,options)).rejects.toThrow("额度");
     expect(spy).toHaveBeenCalledTimes(1);
     await expect(describeImageWithVisionApi(VISION_API_TEST_IMAGE_DATA_URL,{...config,enabled:false},options)).rejects.toThrow();
