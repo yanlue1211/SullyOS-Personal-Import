@@ -39,7 +39,7 @@ export function usableBlob(type: Item["type"], value: unknown): value is Blob {
 export function validOwnedMediaRow(row: unknown): row is {id:string; data:OwnedMedia} {
   const r = row as {id?:unknown;data?:OwnedMedia} | null;
   const m = r?.data;
-  return !!m && m.owner === "yiyu" && typeof m.charId === "string" && !!m.charId && m.charId.length <= 200
+  return !!m && Object.keys(m).every(k=>["owner","charId","itemId","itemAt","author","type","fallback","fallbackText","version","blob"].includes(k)) && m.owner === "yiyu" && typeof m.charId === "string" && !!m.charId && m.charId.length <= 200
     && typeof m.itemId === "string" && !!m.itemId && m.itemId.length <= 1000
     && r!.id === ownedMediaKey(m.charId,m.itemId)
     && Number.isFinite(m.itemAt) && m.itemAt >= 0 && (m.author === "char" || m.author === "user")
