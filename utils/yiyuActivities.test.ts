@@ -46,7 +46,7 @@ beforeEach(async () => {
   reset.objectStore("messages").clear();
   await resetDone;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const tag = (v: unknown) => "<一隅>" + JSON.stringify(v) + "</一隅>";
 it("常驻空间提示只读已发布版本，草稿不影响缓存前缀，关闭时不读取版本", async () => {
   const before = await context("a");
@@ -646,6 +646,7 @@ it("一隅媒体清理第二项写入失败时整批事务回滚", async () => {
 
 
 it("一隅从User真实歌单选歌，命中音迹零分析调用，之后才选择是否分享", async () => {
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
   const M = await import("../features/yiyu/musicPreparation");
   const A = await import("../features/personal/songArchive/storage");
   const audio = await import("./audioApi");
@@ -682,6 +683,7 @@ it("一隅从User真实歌单选歌，命中音迹零分析调用，之后才选
 });
 
 it("音迹未命中先预留一隅额度并复用实际音频分析存档，失败/超限不冒充分享", async () => {
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
   const M = await import("../features/yiyu/musicPreparation");
   const A = await import("../features/personal/songArchive/storage");
   const audio = await import("./audioApi");
