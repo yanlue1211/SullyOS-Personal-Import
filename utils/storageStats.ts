@@ -283,6 +283,7 @@ const ASSET_KEY_CATEGORY: [prefix: string, category: StorageCategoryKey][] = [
 
 export function categoryOfAssetKey(key: unknown): StorageCategoryKey {
     if (typeof key === 'string') {
+        if (key.startsWith('yiyu-media:v1:')) return 'yiyu';
         for (const [prefix, category] of ASSET_KEY_CATEGORY) {
             if (key.startsWith(prefix)) return category;
         }
