@@ -171,3 +171,55 @@ it("识图显式调用前先占用一隅额度，真实用量只读取提供方�
     expect(spy).toHaveBeenCalledTimes(1);
   }finally{spy.mockRestore()}
 });
+
+
+it("角色真实语音仅点播生成，清理后仍可用绑定音色重新生成，缓存命中不计费",async()=>{
+  const {perform}=await import("../features/yiyu/activities");
+  const {generateOwnedSpeech}=await import("../features/yiyu/voicePlayback");
+  const {encodeWavFromFloat32}=await import("./speechToText");
+  const {buildMiniMaxTtsPayload,buildMiniMaxTtsCacheKey,getMiniMaxParamVersion}=await import("./minimaxTts");
+  const {saveCachedTts}=await import("./ttsCache");
+  const char={...(await DB.getCharacter(a))!,voiceProfile:{voiceId:"bound-test-voice"}};
+  const db=await openDB(),tx=db.transaction("characters","readwrite"),done=complete(tx);
+  tx.objectStore("characters").put(char);await done;
+  const api={ttsProvider:"minimax",minimaxApiKey:"test-dedicated",apiKey:"unused-main"} as any;
+  const generation=(await S.getSpace(a)).space!.generation;
+  const spoken="今天给你留几句话。";
+  const before=await S.recentCalls(a);
+  await perform(a,{action:"leave",items:[{type:"voice",text:spoken}]},"tts-leave",generation);
+  const item=(await S.list(a)).items[0];
+  expect(item).toMatchObject({author:"char",type:"voice",text:spoken});
+  expect(await M.readOwnedMedia(a,item.id)).toBeUndefined();
+  expect(await S.recentCalls(a)).toEqual(before);
+  const wav=encodeWavFromFloat32(new Float32Array(16000),16000,16000);
+  const hex=Array.from(new Uint8Array(await wav.arrayBuffer()),v=>v.toString(16).padStart(2,"0")).join("");
+  const spy=vi.spyOn(globalThis,"fetch").mockImplementation(async (_url,init)=>{
+    const body=JSON.parse(String(init?.body));
+    expect(body.voice_setting.voice_id).toBe("bound-test-voice");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-dedicated");
+    return new Response(JSON.stringify({data:{audio:hex},base_resp:{status_code:0}}),{headers:{"Content-Type":"application/json"}});
+  });
+  const signal=new AbortController().signal;
+  try{
+    await expect(generateOwnedSpeech(a,item.id,{...api,minimaxApiKey:""},signal)).rejects.toThrow("独立MiniMax");
+    expect(spy).not.toHaveBeenCalled();
+    const [first,second]=await Promise.all([generateOwnedSpeech(a,item.id,api,signal),generateOwnedSpeech(a,item.id,api,signal)]);
+    expect(first.size).toBe(second.size);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await S.recentCalls(a)).filter(c=>c.status==="success")).toHaveLength(1);
+    const original=await DB.getMessagesByCharId(a,true);
+    await M.clearOwnedMedia(await M.previewMediaCleanup(a,[item.id]));
+    expect(await M.readOwnedMedia(a,item.id)).toBeUndefined();
+    expect(await S.getItem(a,item.id)).toEqual(item);
+    const payload=buildMiniMaxTtsPayload(spoken,char.voiceProfile,{});
+    const cacheKey=buildMiniMaxTtsCacheKey(payload,getMiniMaxParamVersion(char.voiceProfile));
+    await saveCachedTts(cacheKey,wav);
+    await generateOwnedSpeech(a,item.id,api,signal);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect((await S.recentCalls(a)).filter(c=>c.status==="success")).toHaveLength(1);
+    await expect(generateOwnedSpeech(b,item.id,api,signal)).rejects.toThrow();
+    expect(await DB.getMessagesByCharId(a,true)).toEqual(original);
+    await M.clearOwnedMedia(await M.previewMediaCleanup(a,[item.id]));
+    expect(await DB.getAssetRaw(cacheKey)).not.toBeNull();
+  }finally{spy.mockRestore()}
+});
