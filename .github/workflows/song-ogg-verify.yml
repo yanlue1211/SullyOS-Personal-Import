@@ -7,6 +7,10 @@ on:
     paths: ['utils/songAudioConversion*', 'utils/audioApi.ts', 'utils/songListening.ts', 'features/personal/songArchive/reanalysis.ts', 'scripts/song-ogg-browser-check.mjs', 'test/fixtures/song-ogg-browser*', 'test/fixtures/audio/recognition-tone.ogg', '.github/workflows/song-ogg-verify.yml']
 permissions:
   contents: read
+concurrency:
+  group: sully-ci-song-ogg-verify-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   verify:
     runs-on: ubuntu-24.04
