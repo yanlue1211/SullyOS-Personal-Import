@@ -59,6 +59,7 @@ const cleanDescription = (value: string): string => value
 export async function describeImageWithVisionApi(
   imageUrl: string,
   config: VisionApiConfig,
+  options?: { noRetry?: boolean; signal?: AbortSignal; charId?: string; beforeRequest?: () => Promise<void> },
 ): Promise<string> {
   if (!isVisionApiReady(config)) {
     throw new Error('识图 API 已开启，但 URL、Key 或 Model 尚未填写完整');
@@ -67,13 +68,16 @@ export async function describeImageWithVisionApi(
     throw new Error('图片数据不可用，无法调用识图 API');
   }
 
-  const existing = inFlightDescriptions.get(imageUrl);
+  const existing = options ? undefined : inFlightDescriptions.get(imageUrl);
   if (existing) return existing;
 
   const request = (async () => {
+    await options?.beforeRequest?.();
+    options?.signal?.throwIfAborted();
     const baseUrl = config.baseUrl.trim().replace(/\/+$/, '');
     const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
       method: 'POST',
+      ...(options?.signal ? {signal: options.signal} : {}),
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${config.apiKey.trim()}`,
@@ -91,18 +95,18 @@ export async function describeImageWithVisionApi(
         max_tokens: 1200,
         stream: false,
       }),
-    }, 1, 60_000, { appName: '消息', purpose: '识图' });
+    }, options?.noRetry ? 0 : 1, 60_000, options ? {appId:'yiyu',appName:'一隅',charId:options.charId,purpose:'照片描述'} : { appName: '消息', purpose: '识图' });
 
     const description = cleanDescription(extractContent(data));
     if (!description) throw new Error('识图 API 没有返回图片描述');
     return description;
   })();
 
-  inFlightDescriptions.set(imageUrl, request);
+  if (!options) inFlightDescriptions.set(imageUrl, request);
   try {
     return await request;
   } finally {
-    inFlightDescriptions.delete(imageUrl);
+    if (!options) inFlightDescriptions.delete(imageUrl);
   }
 }
 
