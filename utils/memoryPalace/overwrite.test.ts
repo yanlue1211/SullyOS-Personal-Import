@@ -206,3 +206,85 @@ describe('same-ID memory overwrite', () => {
     });
 
 });
+
+describe('explicit divergent linked archive patches', () => {
+    const divergent = async (suffix: string) => {
+        const f = await fixture('linked-own-' + suffix);
+        f.profile.memories![0].summary = '单独编辑过的档案原话';
+        await DB.saveCharacter(f.profile);
+        f.patch.linkedArchiveEdits = [{ id: 'linked', palaceMemoryId: f.nodeId,
+            before: '单独编辑过的档案原话', after: '单独编辑过的档案原话。后来已取消。' }];
+        return f;
+    };
+    it('preserves each reviewed source, propagates UI detail, is idempotent and reverses both texts', async () => {
+        const { charId, nodeId, node, patch, profile } = await divergent('roundtrip');
+        embed.mockImplementation(async (nodes: unknown[]) => nodes.map(() => new Float32Array([0, 1])));
+        let recovery: any;
+        expect((await applyMemoryOverwrite(patch, charId, config, undefined, async r => { recovery = r; return true; })).archives).toBe(2);
+        const saved = await DB.getCharacter(charId);
+        expect(saved!.memories![0]).toEqual({ ...profile.memories![0], summary: patch.linkedArchiveEdits![0].after });
+        expect((await MemoryNodeDB.getById(nodeId))!.content).toBe(patch.nodeEdits[0].after);
+        expect(saved!.memoryOverwriteFence!.archiveIds).toContain('linked');
+        const { applyArchiveOverwrite } = await import('./overwrite');
+        expect(applyArchiveOverwrite(profile, { ...patch, legacyEdits: patch.legacyEdits! }).memories![0].summary).toBe(patch.linkedArchiveEdits![0].after);
+        embed.mockClear();
+        expect(Object.values(await applyMemoryOverwrite(patch, charId, config)).every(n => n === 0)).toBe(true);
+        expect(embed).not.toHaveBeenCalled();
+        embed.mockImplementation(async (nodes: unknown[]) => nodes.map(() => new Float32Array([1, 0])));
+        await applyMemoryOverwrite(recovery, charId, config);
+        expect((await DB.getCharacter(charId))!.memories).toEqual(profile.memories);
+        expect((await MemoryNodeDB.getById(nodeId))!.content).toBe(node.content);
+        expect(localStorage.getItem('mp_lastMsgId_' + charId)).toBe('333');
+    });
+    it('supports archive-only recovery without reverting an already-calibrated palace node', async () => {
+        const { charId, nodeId, patch } = await divergent('archive-only');
+        patch.nodeEdits = []; patch.eventBoxEdits = []; patch.anticipationEdits = []; patch.roomPlateEdits = []; patch.legacyEdits = [];
+        const before = await MemoryNodeDB.getById(nodeId);
+        let recovery: any;
+        embed.mockClear();
+        expect(await applyMemoryOverwrite(patch, charId, config, undefined, async r => { recovery = r; return true; })).toMatchObject({ nodes: 0, vectors: 0, archives: 1 });
+        expect(recovery.nodeEdits).toEqual([]);
+        await applyMemoryOverwrite(recovery, charId, config);
+        expect(await MemoryNodeDB.getById(nodeId)).toEqual(before);
+        expect((await DB.getCharacter(charId))!.memories![0].summary).toBe('单独编辑过的档案原话');
+        expect(embed).not.toHaveBeenCalled();
+    });
+    it('refuses absent, wrong, cross-character and retargeted links before writing', async () => {
+        for (const kind of ['missing', 'wrong-link', 'foreign-node', 'retargeted', 'duplicate']) {
+            const { charId, nodeId, node, patch, profile } = await divergent(kind);
+            if (kind === 'missing') patch.linkedArchiveEdits![0].id = 'absent';
+            if (kind === 'wrong-link') patch.linkedArchiveEdits![0].palaceMemoryId = nodeId + '-absent';
+            if (kind === 'foreign-node') await MemoryNodeDB.save({ ...node, charId: 'another-role' });
+            if (kind === 'retargeted') { profile.memories![0].palaceMemoryId = nodeId + '-elsewhere'; await DB.saveCharacter(profile); }
+            if (kind === 'duplicate') patch.linkedArchiveEdits!.push({ ...patch.linkedArchiveEdits![0] });
+            await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow();
+            expect((await DB.getCharacter(charId))!.memories).toEqual(profile.memories);
+            expect((await MemoryNodeDB.getById(nodeId))!.content).toBe(node.content);
+        }
+    });
+    it('rechecks divergent archive text after embedding and rolls back all selected writes', async () => {
+        const { charId, nodeId, node, patch, profile } = await divergent('concurrent');
+        embed.mockImplementationOnce(async () => {
+            const current = (await DB.getCharacter(charId))!;
+            current.memories![0].summary = '预览之后的新编辑'; await DB.saveCharacter(current);
+            return [new Float32Array([0, 1])];
+        });
+        await expect(applyMemoryOverwrite(patch, charId, config)).rejects.toThrow('关联档案');
+        expect(await MemoryNodeDB.getById(nodeId)).toEqual(node);
+        expect((await DB.getCharacter(charId))!.memories![0].summary).toBe('预览之后的新编辑');
+        expect((await RoomPlateDB.get(charId, 'bedroom'))!.entries[0].text).toBe('旧门牌');
+    });
+});
+
+it('reverse palace edits preserve preexisting explicitly calibrated divergent archive text', async () => {
+    const {charId, nodeId, node, patch, profile} = await fixture('linked-preexisting');
+    profile.memories![0].summary = '档案已校准且与宫殿不同'; await DB.saveCharacter(profile);
+    patch.linkedArchiveEdits = [{id:'linked',palaceMemoryId:nodeId,before:'档案旧文',after:profile.memories![0].summary}];
+    embed.mockImplementation(async (nodes: unknown[]) => nodes.map(() => new Float32Array([0,1])));
+    let recovery:any;
+    await applyMemoryOverwrite(patch,charId,config,undefined,async r=>{recovery=r;return true;});
+    expect(recovery.linkedArchiveEdits[0].before).toBe(recovery.linkedArchiveEdits[0].after);
+    await applyMemoryOverwrite(recovery,charId,config);
+    expect((await DB.getCharacter(charId))!.memories![0].summary).toBe('档案已校准且与宫殿不同');
+    expect((await MemoryNodeDB.getById(nodeId))!.content).toBe(node.content);
+});

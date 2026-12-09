@@ -19,6 +19,7 @@ import { readPlateJobInFlightRaw } from './roomPlateCloud';
 import { exportMemoryPalace } from './export';
 
 type TextEdit = { id: string; before: string; after: string };
+type LinkedArchiveEdit = TextEdit & { palaceMemoryId: string };
 type NodeEdit = TextEdit & { beforeTags: string[]; afterTags: string[] };
 type BoxEdit = { id: string; beforeName: string; afterName: string; beforeTags: string[]; afterTags: string[] };
 type PlateEdit = TextEdit & { room: PlateRoom };
@@ -32,6 +33,7 @@ export interface MemoryOverwritePatch {
     anticipationEdits: TextEdit[];
     roomPlateEdits: PlateEdit[];
     legacyEdits?: TextEdit[];
+    linkedArchiveEdits?: LinkedArchiveEdit[];
     monthlyEdits?: TextEdit[];
     profileEdits?: TextEdit[];
 }
@@ -41,6 +43,7 @@ export interface MemoryOverwriteDetail {
     charId: string;
     nodeEdits: TextEdit[];
     legacyEdits: TextEdit[];
+    linkedArchiveEdits?: LinkedArchiveEdit[];
     monthlyEdits?: TextEdit[];
     profileEdits?: TextEdit[];
     fence?: CharacterProfile['memoryOverwriteFence'];
@@ -73,6 +76,10 @@ export function validateMemoryOverwritePatch(data: unknown, charId: string): Mem
     checkRows(p.roomPlateEdits, r => validTextEdit(r) && PLATE_ROOMS.includes(r.room) && r.after.length <= 90,
         r => r.room + ':' + r.id);
     checkRows(p.legacyEdits ?? [], validTextEdit);
+    checkRows(p.linkedArchiveEdits ?? [], r => validTextEdit(r) && nonempty(r.palaceMemoryId));
+    if ((p.linkedArchiveEdits ?? []).some(e => p.legacyEdits?.some(l => l.id === e.id))) {
+        throw new Error('同一档案不能同时作为独立档案与关联档案校准');
+    }
     checkRows(p.monthlyEdits ?? [], r => validTextEdit(r) && /^\d{4}-\d{2}$/.test(r.id));
     checkRows(p.profileEdits ?? [], r => validTextEdit(r) && /^(writerPersona|selfInsights:\d+)$/.test(r.id));
     return p;
@@ -83,12 +90,19 @@ export function applyArchiveOverwrite(character: CharacterProfile, detail: Memor
     if (character.id !== detail.charId) return character;
     const linked = new Map(detail.nodeEdits.map(e => [e.id, e]));
     const legacy = new Map(detail.legacyEdits.map(e => [e.id, e]));
+    const explicit = new Map((detail.linkedArchiveEdits ?? []).map(e => [e.id, e]));
     let changed = false;
     const memories = character.memories?.map(memory => {
         const edit = legacy.get(memory.id);
         const linkedEdit = memory.palaceMemoryId ? linked.get(memory.palaceMemoryId) : undefined;
-        const next = memory.palaceMemoryId ? linkedEdit && (memory.summary === linkedEdit.before || memory.summary === linkedEdit.after) ? linkedEdit.after : undefined
-            : edit && (memory.summary === edit.before || memory.summary === edit.after) ? edit.after : undefined;
+        const ownEdit = explicit.get(memory.id);
+        let next: string | undefined;
+        if (ownEdit) {
+            if (ownEdit.palaceMemoryId === memory.palaceMemoryId
+                && (memory.summary === ownEdit.before || memory.summary === ownEdit.after)) next = ownEdit.after;
+        } else if (memory.palaceMemoryId) {
+            if (linkedEdit && (memory.summary === linkedEdit.before || memory.summary === linkedEdit.after)) next = linkedEdit.after;
+        } else if (edit && (memory.summary === edit.before || memory.summary === edit.after)) next = edit.after;
         if (next === undefined || next === memory.summary) return memory;
         changed = true;
         return { ...memory, summary: next };
@@ -149,11 +163,12 @@ async function transact(
         const characterReq = get('characters', charId);
         const nodes = patch.nodeEdits.map(e => get('memory_nodes', e.id));
         const nodeVectors = patch.nodeEdits.map(e => get('memory_vectors', e.id));
+        const archiveNodes = (patch.linkedArchiveEdits ?? []).map(e => get('memory_nodes', e.palaceMemoryId));
         const boxes = patch.eventBoxEdits.map(e => get('event_boxes', e.id));
         const ants = patch.anticipationEdits.map(e => get('anticipations', e.id));
         const rooms = [...new Set(patch.roomPlateEdits.map(e => e.room))];
         const plates = rooms.map(room => get('room_plates', plateId(charId, room)));
-        const reads = [characterReq, ...nodes, ...nodeVectors, ...boxes, ...ants, ...plates];
+        const reads = [characterReq, ...nodes, ...nodeVectors, ...archiveNodes, ...boxes, ...ants, ...plates];
         let remaining = reads.length;
         tx.oncomplete = () => plan ? resolve(plan) : reject(new Error('未完成校准预览'));
         tx.onabort = () => reject(failure || tx.error || new Error('校准未保存，整笔已回滚'));
@@ -213,12 +228,21 @@ async function transact(
                     if (!fragment || fragment.palaceMemoryId) throw conflict('独立档案', edit.id);
                     textState(fragment.summary, edit, '独立档案');
                 }
+                // A divergent linked archive has its own exact reviewed text and link target.
+                // Validate both IDs, ownership and text again inside the commit transaction.
+                (patch.linkedArchiveEdits ?? []).forEach((edit, i) => {
+                    requireOwned<MemoryNode>(archiveNodes[i].result, charId, '关联节点', edit.palaceMemoryId);
+                    const fragment = character.memories?.find(m => m.id === edit.id);
+                    if (!fragment || fragment.palaceMemoryId !== edit.palaceMemoryId) throw conflict('关联档案', edit.id);
+                    textState(fragment.summary, edit, '关联档案');
+                });
                 // Linked archives can have been edited independently since the palace export.
                 // Never replace a newer archive merely because its link ID still matches.
                 for (const fragment of character.memories ?? []) {
                     const edit = fragment.palaceMemoryId
                         ? patch.nodeEdits.find(e => e.id === fragment.palaceMemoryId) : undefined;
-                    if (edit && fragment.summary !== edit.before && fragment.summary !== edit.after) {
+                    if (edit && !(patch.linkedArchiveEdits ?? []).some(e => e.id === fragment.id)
+                        && fragment.summary !== edit.before && fragment.summary !== edit.after) {
                         throw conflict('关联档案', fragment.id);
                     }
                 }
@@ -233,7 +257,7 @@ async function transact(
                     if (typeof text !== 'string') throw conflict('长期资料', edit.id);
                     if (textState(text, edit, '长期资料')) derived++;
                 }
-                const detail = { charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits };
+                const detail = { charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], linkedArchiveEdits: patch.linkedArchiveEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits };
                 const nextChar = applyArchiveOverwrite(character, detail);
                 const archives = (nextChar.memories || []).filter((m, i) => m !== character.memories?.[i]).length + derived;
                 if (nextNodes.length || nextBoxes.length || nextAnts.length || nextPlates.length || archives) {
@@ -294,6 +318,10 @@ async function applyMemoryOverwriteUnlocked(data: unknown, charId: string, embed
                 anticipationEdits: patch.anticipationEdits.filter(e => plan.anticipations.some(a => a.id === e.id)).map(e => ({ ...e, before: e.after, after: e.before })),
                 roomPlateEdits: patch.roomPlateEdits.filter(e => plan.originalPlates.find(p => p.room === e.room)?.entries.find(p => p.id === e.id)?.text !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
                 legacyEdits: (patch.legacyEdits ?? []).filter(e => plan.originalCharacter.memories?.find(m => m.id === e.id)?.summary !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
+                // Keep unchanged explicit rows as exact text guards: otherwise reversing a palace
+                // node would either reject their divergent text or auto-replace a preexisting edit.
+                linkedArchiveEdits: (patch.linkedArchiveEdits ?? []).map(e => ({ ...e, before: e.after,
+                    after: plan.originalCharacter.memories!.find(m => m.id === e.id)!.summary })),
                 monthlyEdits: (patch.monthlyEdits ?? []).filter(e => plan.originalCharacter.refinedMemories?.[e.id] !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
                 profileEdits: (patch.profileEdits ?? []).filter(e => readCalibrationField(plan.originalCharacter, e.id) !== e.after).map(e => ({ ...e, before: e.after, after: e.before })),
                 recoveryBackup: { palace, character: plan.originalCharacter,
@@ -328,11 +356,11 @@ async function applyMemoryOverwriteUnlocked(data: unknown, charId: string, embed
             notifyMemoryNodesChanged(charId);
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent<MemoryOverwriteDetail>(MEMORY_OVERWRITE_COMMITTED, { detail: {
-                    charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits, fence: result.character.memoryOverwriteFence,
+                    charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], linkedArchiveEdits: patch.linkedArchiveEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits, fence: result.character.memoryOverwriteFence,
                 } }));
                 if (typeof BroadcastChannel !== 'undefined') {
                     const channel = new BroadcastChannel(MEMORY_OVERWRITE_COMMITTED);
-                    channel.postMessage({ charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits, fence: result.character.memoryOverwriteFence });
+                    channel.postMessage({ charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], linkedArchiveEdits: patch.linkedArchiveEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits, fence: result.character.memoryOverwriteFence });
                     channel.close();
                 }
                 if (result.plates.length) window.dispatchEvent(new CustomEvent(ROOM_PLATES_UPDATED_EVENT, { detail: { charId, rooms: result.plates.map(p => p.room) } }));
