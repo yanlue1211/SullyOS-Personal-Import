@@ -6,7 +6,7 @@ import { getOrAnalyzeSongSound, listListenSources, loadAudioApiConfig } from "..
 import { readPersonalPlaylists } from "../../utils/personalMusicLibrary";
 import { getSongSoundRecord } from "../personal/songArchive/storage";
 import { assertAudioDescription, fetchSongLyrics } from "../../utils/audioApi";
-import { loadMusicCfgStandalone } from "../../context/MusicContext";
+import { loadMusicCfgStandalone, musicApi } from "../../context/MusicContext";
 import { getSpaceContext, reserveCall, finishCall } from "./storage";
 import { validMusicReference, type MusicReference } from "./schema";
 
@@ -128,8 +128,23 @@ export async function prepareMusic(charId: string, generation: string, choice: n
   const char = await requireSpace(charId, generation);
   const pool = await candidates(char);
   const normalize = (s: string) => s.trim().toLocaleLowerCase();
-  const matches = typeof choice === "number" ? pool.filter(c => c.song.id === choice) :
-    pool.filter(c => [c.song.name, c.song.name + " — " + c.song.artists, c.song.name + " - " + c.song.artists].some(v => normalize(v) === normalize(choice)));
+  const matchesTitle = (c: Candidate) => [c.song.name, c.song.name + " — " + c.song.artists, c.song.name + " - " + c.song.artists].some(v => normalize(v) === normalize(String(choice)));
+  let matches = typeof choice === "number" ? pool.filter(c => c.song.id === choice) : pool.filter(matchesTitle);
+  // A known song absent from authorized local sources can be selected from
+  // actual public search results. Never turn an arbitrary model ID into a URL.
+  if (typeof choice === "string" && matches.length === 0) {
+    const found = await musicApi.search(loadMusicCfgStandalone(), choice.replace(/\s+[-—]\s+/g, " "));
+    if (!Array.isArray(found?.result?.songs)) throw Error("歌曲搜索没有返回有效结果");
+    const online: Candidate[] = found.result.songs.slice(0,30).map((row: any) => ({
+      origin: "char", label: "网易云搜索", song: {
+        id: row?.id, name: row?.name, artists: (row?.ar || row?.artists || []).map((a: any) => String(a?.name || "")).join(" / "),
+        album: row?.al?.name || row?.album?.name || "", albumPic: "",
+        duration: Number(row?.dt || row?.duration || 0) / 1000, fee: Number(row?.fee || 0),
+      },
+    }));
+    matches = uniqueMusicCandidates(online).filter(matchesTitle).filter(c =>
+      c.song.id > 0 && !pool.some(p => p.song.id === c.song.id && identity(p.song) !== identity(c.song)));
+  }
   const candidate = matches.length === 1 ? matches[0] : undefined;
   if (!candidate) throw Error("歌曲不在可选来源或版本不明确");
   const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
