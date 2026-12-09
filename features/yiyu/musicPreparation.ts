@@ -54,7 +54,7 @@ async function requireSpace(charId: string, generation: string) {
   return char;
 }
 
-async function candidates(char: CharacterProfile): Promise<Candidate[]> {
+async function candidates(char: CharacterProfile, forUser = false): Promise<Candidate[]> {
   const out: Candidate[] = [];
   const append = (songs: Song[], origin: Candidate["origin"], label: string) => {
     for (const song of songs) out.push({song, origin, label});
@@ -65,7 +65,7 @@ async function candidates(char: CharacterProfile): Promise<Candidate[]> {
   // Explicit existing user-music privacy switch still applies. The user has
   // authorized their personal playlists as a Yiyu source; no need for each
   // character to copy the songs into a separate playlist first.
-  if (char.musicProfile?.canReadUserMusic !== false) {
+  if (forUser || char.musicProfile?.canReadUserMusic !== false) {
     for (const list of await readPersonalPlaylists())
       append(list.songs, "user", list.title);
     for (const source of await listListenSources(char, "User"))
@@ -191,4 +191,16 @@ export function readMusicDecision(prepared: PreparedMusic, value: unknown) {
       (v.note !== undefined && (typeof v.note !== "string" || v.note.length > 16000)))
     throw Error("歌曲分享决定无效");
   return {share: v.share, note: v.share && typeof v.note === "string" ? v.note.trim() : "", songId: prepared.facts.songId};
+}
+
+/** User-initiated playback: resolve a persisted reference from the actual library.
+ * No model calls or role knowledge changes. A deleted source is not substituted. */
+export async function resolveLibraryRecording(charId: string, reference: MusicReference): Promise<Song> {
+  if (!validMusicReference(reference) || reference.source !== "library") throw Error("本地歌曲引用无效");
+  const char = await DB.getCharacter(charId);
+  if (!char) throw Error("角色已不存在");
+  const match = (await candidates(char, true)).find(c => c.song.id === reference.songId);
+  if (!match || (await musicReference(match.song)).fingerprint !== reference.fingerprint)
+    throw Error("歌曲原始来源已不存在");
+  return match.song;
 }
