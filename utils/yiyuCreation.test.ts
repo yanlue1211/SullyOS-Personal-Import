@@ -103,6 +103,9 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "世界书全文标记",
     "讨论过一片海的历史标记",
     "原管线记忆召回标记",
+    "禁止在中央场景重复展示",
+    "不添加内容数量、统计徽标、陈列或归档规则",
+    "20至50个中文字",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual(defaultDesign);
