@@ -57,17 +57,21 @@ export function readAction(value: unknown): Action {
     const items = v.items.map((i: any) => {
       if (
         !i ||
-        !["text", "photo", "video", "doodle", "object", "voice"].includes(i.type) ||
+        !["text", "photo", "video", "doodle", "object", "voice", "lyrics"].includes(i.type) ||
         typeof i.text !== "string" ||
         !i.text.trim() ||
         i.text.length > 16000 ||
         (i.type === "voice" && i.text.length > 1800) ||
+        (i.type === "lyrics" && (Array.from(i.text).length > 120 || i.text.split(/\r?\n/).filter((line:string)=>line.trim()).length > 4)) ||
         (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
         throw Error("一隅内容格式无效或媒体类型尚未支持");
-      return { type: i.type, text: i.text, title: i.title || "",
+      // Keep the complete original body; old clients/models without a long-text title get a faithful excerpt, never an extra model call.
+      const long = i.type === "text" && (Array.from(i.text).length > 80 || i.text.split(/\r?\n/).length > 4);
+      const title = i.title?.trim() || (long ? Array.from(i.text.trim().replace(/\s+/g," ")).slice(0,18).join("")+"…" : "");
+      return { type: i.type, text: i.text, title,
         ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
     });
     return { action: "leave", items };

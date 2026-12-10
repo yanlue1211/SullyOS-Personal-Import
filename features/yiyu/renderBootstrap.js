@@ -5,6 +5,73 @@ function startYiyuRenderer(config) {
   const style = document.getElementById('yy-style');
   let port, sequence = 0, alive = true, heartbeat = performance.now();
   const pending = new Map(), waiting = [];
+  // Presentation-only drag state. Never reaches the theme worker or database.
+  const dragPositions = new Map();
+  let drag = null, dragTimer = 0, suppressClick = false;
+  const dragSelector = 'button[data-yy-drag]';
+  const dragNode = key => Array.from(root.querySelectorAll(dragSelector)).find(n => n.getAttribute('data-yy-drag') === key);
+  const dragZone = node => node?.closest('[data-yy-drag-zone]');
+  const clamp = (n, lo, hi) => Math.min(Math.max(n,lo),Math.max(lo,hi));
+  function place(node, x, y) {
+    const zone = dragZone(node);
+    if (!zone || !zone.clientWidth || !zone.clientHeight || !node.getClientRects().length) return;
+    node.style.translate = 'none';
+    const b = node.getBoundingClientRect(), z = zone.getBoundingClientRect();
+    // Bounds use actual rotated card size and include the safe margins.
+    if (b.width > z.width || b.height > z.height) return;
+    const dx = clamp(x*z.width,z.left-b.left,z.right-b.right);
+    const dy = clamp(y*z.height,z.top-b.top,z.bottom-b.bottom);
+    node.style.translate = dx+'px '+dy+'px';
+    return {x:dx/z.width,y:dy/z.height};
+  }
+  function restoreDrag() {
+    for (const n of root.querySelectorAll(dragSelector)) {
+      if (!dragZone(n)) continue;
+      n.style.touchAction = 'none';
+      n.style.userSelect = 'none';
+      const pos = dragPositions.get(n.getAttribute('data-yy-drag'));
+      if (pos) place(n,pos.x,pos.y);
+    }
+  }
+  function endDrag() {
+    clearTimeout(dragTimer); dragTimer = 0;
+    const d = drag; drag = null;
+    if (d?.active) {
+      suppressClick = true;
+      if (root.hasPointerCapture(d.pointer)) root.releasePointerCapture(d.pointer);
+    }
+  }
+  root.addEventListener('pointerdown', e => {
+    if (!alive || !e.isPrimary || e.button !== 0) return;
+    endDrag(); suppressClick = false;
+    const n = e.target.closest?.(dragSelector), zone = dragZone(n);
+    if (!n || !zone) return;
+    const key = n.getAttribute('data-yy-drag');
+    if (!key || key.length > 1000 || !zone.clientWidth || !zone.clientHeight) return;
+    const pos = dragPositions.get(key) || {x:0,y:0};
+    drag = {key,pointer:e.pointerId,x:e.clientX,y:e.clientY,pos,active:false};
+    dragTimer = setTimeout(() => {
+      if (!drag || !dragNode(key)) return;
+      drag.active = true;
+      try { root.setPointerCapture(drag.pointer); } catch { endDrag(); }
+    },350);
+  },true);
+  root.addEventListener('pointermove',e=>{
+    const d=drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    if (!d.active) { if (Math.hypot(e.clientX-d.x,e.clientY-d.y)>8) endDrag(); return; }
+    const n=dragNode(d.key), z=dragZone(n)?.getBoundingClientRect();
+    if (!n || !z?.width || !z.height) { endDrag(); return; }
+    e.preventDefault();
+    const pos=place(n,d.pos.x+(e.clientX-d.x)/z.width,d.pos.y+(e.clientY-d.y)/z.height);
+    if (pos) {
+      if (dragPositions.size>=60 && !dragPositions.has(d.key)) dragPositions.delete(dragPositions.keys().next().value);
+      dragPositions.set(d.key,pos);
+    }
+  },true);
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) root.addEventListener(type,e=>{if(drag?.pointer===e.pointerId)endDrag();},true);
+  root.addEventListener('click',e=>{if(suppressClick){suppressClick=false;e.preventDefault();e.stopImmediatePropagation();}},true);
+  root.addEventListener('contextmenu',e=>{if(e.target.closest?.(dragSelector))e.preventDefault();});
   const rpc = (method, args = []) => new Promise((resolve, reject) => {
     if (!alive || pending.size >= 30) return reject(Error('空间请求不可用'));
     const id = String(++sequence);
@@ -32,6 +99,7 @@ function startYiyuRenderer(config) {
   const report = message => { void rpc('reportError', [String(message).slice(0, 2000)]).catch(() => {}); };
   const stop = message => {
     if (!alive) return;
+    endDrag(); dragPositions.clear();
     worker.terminate();
     report(message);
     alive = false;
@@ -97,6 +165,7 @@ function startYiyuRenderer(config) {
         const positions = [...root.querySelectorAll('[data-yy-node]')].filter(n => n.scrollTop || n.scrollLeft)
           .map(n => [n.getAttribute('data-yy-node'), n.scrollTop, n.scrollLeft]);
         root.replaceChildren(next);
+        restoreDrag();
         const find = id => [...root.querySelectorAll('[data-yy-node]')].find(n => n.getAttribute('data-yy-node') === id);
         for (const [id, top, left] of positions) { const n = find(id); if (n) { n.scrollTop = top; n.scrollLeft = left; } }
         if (focusId) { const n = find(focusId); n?.focus({ preventScroll: true }); if (selection && n?.setSelectionRange) { try { n.setSelectionRange(...selection); } catch {} } }
@@ -121,6 +190,6 @@ function startYiyuRenderer(config) {
       checked: typeof node.checked === 'boolean' ? node.checked : undefined,
       clientX: e.clientX, clientY: e.clientY, key: e.key });
   });
-  window.addEventListener('resize', () => { if (alive) worker.postMessage({ kind: 'viewport', viewport: viewport() }); });
-  window.addEventListener('pagehide', () => { worker.terminate(); clearInterval(watchdog); port?.close(); }, { once: true });
+  window.addEventListener('resize', () => { if (alive) { endDrag(); restoreDrag(); worker.postMessage({ kind: 'viewport', viewport: viewport() }); } });
+  window.addEventListener('pagehide', () => { endDrag(); dragPositions.clear(); worker.terminate(); clearInterval(watchdog); port?.close(); }, { once: true });
 }

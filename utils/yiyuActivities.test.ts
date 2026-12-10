@@ -49,6 +49,20 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const tag = (v: unknown) => "<一隅>" + JSON.stringify(v) + "</一隅>";
+it("长文字保留原文与简短标题；歌词仅允许少量新内容，不影响历史",async()=>{
+  const body="今天的小事情".repeat(30);
+  const result=readAction({action:"leave",items:[{type:"text",text:body},{type:"text",text:"短句"},{type:"text",text:body,title:"今日小事"},{type:"lyrics",text:"第一句\n第二句\n第三句\n第四句"}]});
+  if(result.action!=="leave")throw Error("unexpected action");
+  expect(result.items[0].text).toBe(body);
+  expect(result.items[0].title).toBeTruthy();
+  expect(result.items[1].title).toBe("");
+  expect(result.items[2].title).toBe("今日小事");
+  expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:"一\n二\n三\n四\n五"}]})).toThrow();
+  expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:"词".repeat(121)}]})).toThrow();
+  await perform("a",result,"typed-preview");
+  expect((await S.list("a",{view:"all"})).items.some(i=>i.type==="lyrics"&&i.text==="第一句\n第二句\n第三句\n第四句")).toBe(true);
+  expect(await context("a")).toContain("超过80字或4行");
+});
 it("新主题固定最多两件，第三件自动归档旧固定，收藏和原文保留",async()=>{
   const d=await S.saveDraft("a",{...defaultDesign,sceneCapacity:3});
   await S.publish("a",(await S.getSpace("a")).space!.revision,d.at);
