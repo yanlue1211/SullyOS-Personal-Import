@@ -730,6 +730,21 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const playAttemptRef = useRef(0);
   const networkRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failedSongsRef = useRef(new Set<number>());
+  const wantsPlaybackRef = useRef(false);
+  const recoveredPauseRef = useRef(false);
+  const requestPause = useCallback(() => {
+    wantsPlaybackRef.current = false;
+    if (networkRetryTimerRef.current !== null || !activeAudioSourceRef.current) {
+      if (networkRetryTimerRef.current !== null) clearTimeout(networkRetryTimerRef.current);
+      networkRetryTimerRef.current = null;
+      playAttemptRef.current += 1;
+      activeAudioSourceRef.current = null;
+      completedSourceRef.current = undefined;
+    }
+    audioRef.current?.pause();
+    setPlaying(false);
+    setLoadingSong(false);
+  }, []);
 
   // 初始化 audio（仅 Provider 生命周期创建一次）
   useEffect(() => {
@@ -738,8 +753,46 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // 注意: 不要设置 crossOrigin — NetEase CDN 没有 CORS 头，会变成静默加载失败
     audioRef.current = a;
 
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    let watchTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastTime = 0, lastProgressAt = Date.now(), watchAttempt = -1;
+    let observedPlayback = false, endHandled = false;
+    const active = () => wantsPlaybackRef.current && !!activeAudioSourceRef.current &&
+      a.src === activeAudioSourceRef.current && networkRetryTimerRef.current === null;
+    const stopWatch = () => {
+      if (watchTimer !== null) clearTimeout(watchTimer);
+      watchTimer = null;
+    };
+    const syncAttempt = () => {
+      if (watchAttempt !== playAttemptRef.current) {
+        watchAttempt = playAttemptRef.current;
+        recoveredPauseRef.current = false;
+        observedPlayback = false;
+        endHandled = false;
+        lastTime = a.currentTime;
+        lastProgressAt = Date.now();
+      }
+    };
+    const scheduleWatch = () => {
+      if (!active() || watchTimer !== null) return;
+      watchTimer = setTimeout(() => { watchTimer = null; checkPlayback(); }, 2000);
+    };
+    const onPlay = () => {
+      if (!active()) {
+        if (!wantsPlaybackRef.current) a.pause();
+        return;
+      }
+      syncAttempt();
+      observedPlayback = true;
+      if (!a.ended) endHandled = false;
+      lastTime = a.currentTime;
+      lastProgressAt = Date.now();
+      setPlaying(true);
+      scheduleWatch();
+    };
+    const onPause = () => {
+      setPlaying(!a.paused);
+      if (active()) scheduleWatch(); else stopWatch();
+    };
     const onTime = () => setProgress(a.currentTime);
     const onMeta = () => setDuration(a.duration || 0);
     // 播放出错 → 清掉 playing 状态 + 清掉"一起听"伙伴（防止 UI 卡在残留状态）
@@ -748,15 +801,64 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if(a.error && activeAudioSourceRef.current && a.src === activeAudioSourceRef.current)
         failedHandlerRef.current(a.error);
     };
-    const onEnd = () => {
+    const finishTrack = (nativeEnded: boolean) => {
+      if (!active()) return;
+      syncAttempt();
+      if (endHandled) return;
+      endHandled = true;
+      stopWatch();
       try {
         const source=completedSourceRef.current;
         const partners=source && previousSongRef.current?.id===source.song.id ? listeningTogetherRef.current : [];
-        const event=completedPlayback(source,playAttemptRef.current,activeAudioSourceRef.current,a.src,a.ended,partners);
+        const event=completedPlayback(source,playAttemptRef.current,activeAudioSourceRef.current,a.src,nativeEnded && a.ended,partners);
         if(event)void rememberCompletedPlayback(event).catch(()=>{});
       }catch{/* the optional Yiyu link must never block next track */}
       endedHandlerRef.current();
     };
+    const onEnd = () => {
+      if (a.ended) finishTrack(true);
+    };
+    function checkPlayback() {
+      if (!active()) { stopWatch(); return; }
+      syncAttempt();
+      if (a.ended) { finishTrack(true); return; }
+      if (observedPlayback && a.paused && !a.seeking && Number.isFinite(a.duration) &&
+          a.duration > 0 && a.currentTime >= a.duration) {
+        // A missing ended event may advance at the actual media boundary, but
+        // must not produce a synthetic completed-playback hint for Yiyu.
+        finishTrack(false);
+        return;
+      }
+      if (a.currentTime !== lastTime) {
+        lastTime = a.currentTime;
+        lastProgressAt = Date.now();
+      }
+      if (observedPlayback && a.paused && !a.seeking && !a.error) {
+        if (!recoveredPauseRef.current) {
+          recoveredPauseRef.current = true;
+          musicTrace.info('track-resume-unexpected-pause', {songId: completedSourceRef.current?.song.id ?? null});
+          const attempt = playAttemptRef.current;
+          void a.play().catch(error => {
+            if (attempt !== playAttemptRef.current || !active()) return;
+            wantsPlaybackRef.current = false;
+            setPlaying(false);
+            musicTrace.warn('track-resume-failed', {errorName:String(error?.name || 'unknown').slice(0,60)});
+          });
+        } else if (Date.now() - lastProgressAt >= 8000) {
+          wantsPlaybackRef.current = false;
+          stopWatch();
+          return;
+        }
+      } else if (observedPlayback && !a.paused && !a.seeking && !a.error &&
+          a.readyState < 3 && Date.now() - lastProgressAt >= 20000 &&
+          completedSourceRef.current && !completedSourceRef.current.song.local) {
+        a.pause();
+        failedHandlerRef.current({code:2,message:'audio network stalled'});
+        return;
+      }
+      scheduleWatch();
+    }
+    const onReturn = () => { if (active()) checkPlayback(); };
 
     a.addEventListener('play', onPlay);
     a.addEventListener('pause', onPause);
@@ -764,8 +866,18 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     a.addEventListener('loadedmetadata', onMeta);
     a.addEventListener('error', onErr);
     a.addEventListener('ended', onEnd);
+    a.addEventListener('waiting', scheduleWatch);
+    a.addEventListener('stalled', scheduleWatch);
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('pageshow', onReturn);
 
     return () => {
+      wantsPlaybackRef.current = false;
+      stopWatch();
+      a.removeEventListener('waiting', scheduleWatch);
+      a.removeEventListener('stalled', scheduleWatch);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('pageshow', onReturn);
       playAttemptRef.current += 1;
       if (networkRetryTimerRef.current !== null) {
         clearTimeout(networkRetryTimerRef.current);
@@ -790,6 +902,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const playSong = useCallback(async (song: Song, opts: { alsoSetQueue?: boolean; replaceQueue?: Song[]; startIdx?: number; recovering?:boolean; freshUrl?:boolean; networkRetryCount?:number; requestedByCharId?: string } = {}):Promise<void> => {
     const { alsoSetQueue = true, replaceQueue, startIdx } = opts;
     setRequestedByCharId(opts.requestedByCharId);
+    wantsPlaybackRef.current=true;
     const attempt=++playAttemptRef.current;
     // A manual song change, queue navigation or a fresh retry invalidates earlier timers.
     if (networkRetryTimerRef.current !== null) {
@@ -800,12 +913,12 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let handled=false;
     let retryScheduled=false;
     const failed=(error?:any)=>{
-      if(attempt!==playAttemptRef.current || handled)return;
+      if(attempt!==playAttemptRef.current || handled || !wantsPlaybackRef.current)return;
       // MEDIA_ERR_ABORTED (code 1) is an expected result of switching tracks,
       // not evidence that the replacement track cannot play.
       const code=Number(error?.code);
       if(error?.name==='AbortError' || code===1)return;
-      if(error?.name==='NotAllowedError'){setPlaying(false);setLoadingSong(false);toast('请点击播放以继续音乐','info');return;}
+      if(error?.name==='NotAllowedError'){wantsPlaybackRef.current=false;setPlaying(false);setLoadingSong(false);toast('请点击播放以继续音乐','info');return;}
       handled=true;
       completedSourceRef.current=undefined;
       const reason=String(error?.message || '');
@@ -860,7 +973,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setPlaying(false);setLoadingSong(false);setListeningTogetherWith([]);
       const q=queueRef.current,cur=q.findIndex(s=>s.id===song.id);
       const next=Array.from({length:q.length},(_,i)=>(Math.max(0,cur)+i+1)%q.length).find(i=>!failedSongsRef.current.has(q[i].id));
-      if(next===undefined){toast('当前队列歌曲均无法播放，已暂停','error');return;}
+      if(next===undefined){wantsPlaybackRef.current=false;activeAudioSourceRef.current=null;toast('当前队列歌曲均无法播放，已暂停','error');return;}
       musicTrace.info('track-auto-skipped', { songId:song.id, nextSongId:q[next].id, mediaCode:Number.isFinite(code)?code:null });
       toast('播放失败，已跳过这首歌','info');idxRef.current=next;setIdx(next);
       void playSong(q[next],{alsoSetQueue:false,recovering:true});
@@ -984,21 +1097,16 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return;
       }
 
-      // 上游播放直链失败不能阻止歌词独立显示；保留个人版的地址刷新与错误重试。
-      const [urlOutcome, lyricOutcome] = await Promise.allSettled([
-        opts.freshUrl
-          ? musicApi.songUrlFresh(cfgRef.current, song.id)
-          : musicApi.songUrl(cfgRef.current, song.id),
-        musicApi.lyric(cfgRef.current, song.id),
-      ]);
-      if(attempt!==playAttemptRef.current)return;
-      if (lyricOutcome.status === 'fulfilled' && lyricOutcome.value) {
-        const lyricRes = lyricOutcome.value;
+      // Do not wait for the lyrics endpoint before starting audio.
+      void musicApi.lyric(cfgRef.current, song.id).then(lyricRes => {
+        if(attempt!==playAttemptRef.current || !lyricRes)return;
         setLyric(parseLyric(lyricRes?.lrc?.lyric || ''));
         setTlyric(parseLyric(lyricRes?.tlyric?.lyric || ''));
-      }
-      if (urlOutcome.status === 'rejected') throw urlOutcome.reason;
-      const urlRes = urlOutcome.value;
+      }).catch(()=>{});
+      const urlRes = await (opts.freshUrl
+        ? musicApi.songUrlFresh(cfgRef.current, song.id)
+        : musicApi.songUrl(cfgRef.current, song.id));
+      if(attempt!==playAttemptRef.current)return;
       const url: string | null = urlRes?.data?.[0]?.url || null;
       if (!url) {
         const error=new Error(urlRes?.data?.[0]?.fee && !cfgRef.current.cookie ? '需要会员 cookie' : '暂无播放地址') as Error & { missingSongUrl?: boolean };
@@ -1018,6 +1126,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           // 用户自己上传的歌曲封面存的就是令牌，不解析的话锁屏上是空白（而且不报错）。
           // resolveRefToDataUrl 对非令牌原样返回，所以可以无条件走。
           const artworkSrc = song.albumPic ? await resolveRefToDataUrl(song.albumPic) : '';
+          if(attempt!==playAttemptRef.current)return;
           (navigator as any).mediaSession.metadata = new (window as any).MediaMetadata({
             title: song.name,
             artist: song.artists,
@@ -1048,14 +1157,14 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } else {
       n = (cur + 1) % q.length;
     }
-    setIdx(n); playSong(q[n], { alsoSetQueue: false });
+    idxRef.current=n;setIdx(n); playSong(q[n], { alsoSetQueue: false });
   }, [playSong]);
 
   const prevSong = useCallback(() => {
     const q = queueRef.current; if (!q.length) return;
     const cur = idxRef.current; if (cur < 0) return;
     const n = (cur - 1 + q.length) % q.length;
-    setIdx(n); playSong(q[n], { alsoSetQueue: false });
+    idxRef.current=n;setIdx(n); playSong(q[n], { alsoSetQueue: false });
   }, [playSong]);
 
   // 自动下一首（end 事件）— 通过 ref 转发，以免 useEffect([], []) 闭包陷阱
@@ -1072,14 +1181,17 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const togglePlay = useCallback(() => {
     const a = audioRef.current; if (!a) return;
     // 刷新后 audio 元素是新创建的、尚未设置 src；此时按播放键应根据持久化的队列按需加载当前曲目
-    if (!a.src) {
+    if (!a.src || !activeAudioSourceRef.current) {
       const q = queueRef.current; const i = idxRef.current;
       const cur = i >= 0 && i < q.length ? q[i] : null;
       if (cur) playSong(cur, { alsoSetQueue: false });
       return;
     }
-    if (a.paused) a.play().catch(error=>failedHandlerRef.current(error)); else a.pause();
-  }, [playSong]);
+    if (a.paused) {
+      wantsPlaybackRef.current=true;recoveredPauseRef.current=false;
+      a.play().catch(error=>failedHandlerRef.current(error));
+    } else requestPause();
+  }, [playSong,requestPause]);
 
   const seek = useCallback((pct: number) => {
     const a = audioRef.current; if (!a || !duration) return;
@@ -1093,17 +1205,16 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       ms.setActionHandler('play', () => {
         const a = audioRef.current; if (!a) return;
-        if (!a.src) {
+        if (!a.src || !activeAudioSourceRef.current) {
           const q = queueRef.current; const i = idxRef.current;
           const cur = i >= 0 && i < q.length ? q[i] : null;
           if (cur) playSong(cur, { alsoSetQueue: false });
           return;
         }
+        wantsPlaybackRef.current=true;recoveredPauseRef.current=false;
         if (a.paused) a.play().catch(error=>failedHandlerRef.current(error));
       });
-      ms.setActionHandler('pause', () => {
-        const a = audioRef.current; if (a && !a.paused) a.pause();
-      });
+      ms.setActionHandler('pause', requestPause);
       ms.setActionHandler('nexttrack', () => nextSong());
       ms.setActionHandler('previoustrack', () => prevSong());
       ms.setActionHandler('seekto', (details: any) => {
@@ -1111,7 +1222,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (typeof details.seekTime === 'number') a.currentTime = details.seekTime;
       });
     } catch { /* ignore */ }
-  }, [nextSong, prevSong, playSong]);
+  }, [nextSong, prevSong, playSong,requestPause]);
 
   // 播放状态同步到 mediaSession
   useEffect(() => {

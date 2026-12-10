@@ -15,7 +15,14 @@ class MoonPlayer {
  notice=''; busy=false; listening=false; handsFree=false; editing=false; voiceVolume=.85; musicVolume=.35; duckVolume=.12;
  musicAfter:'stop'|'continue'='stop'; musicMode:'loop'|'sequence'='loop'; playlist:{id:string;name:string;audio:string}[]=[]; musicIndex=0;musicStopAt=0;private musicStopTimer:ReturnType<typeof setTimeout>|null=null;
  private listeners=new Set<()=>void>();private abort:AbortController|null=null;private stt:SttSession|null=null;private sttEpoch=0;private cancelAuto:CaptureCancel|null=null;private speechActive=false;private listenTimer:ReturnType<typeof setTimeout>|null=null;
- private timer:ReturnType<typeof setInterval>|null=null;private nextAt=0;private frame=0;private saveAt=0;private revision=0;private voiceEpoch=0;private inputEpoch=0;private sending=false;private playbackPaused=true;
+ private timer:ReturnType<typeof setInterval>|null=null;private nextAt=0;private saveAt=0;private revision=0;private voiceEpoch=0;private inputEpoch=0;private sending=false;private playbackPaused=true;
+ private musicRamp:{audio:HTMLAudioElement;from:number;to:number;start:number;duration:number;stop:boolean}|null=null;
+ private musicRampTimer:ReturnType<typeof setTimeout>|null=null;
+ private musicStopped=false;
+ constructor(){
+  if(typeof document!=='undefined')document.addEventListener('visibilitychange',()=>this.checkMusicClock());
+  if(typeof window!=='undefined')window.addEventListener('pageshow',()=>this.checkMusicClock());
+ }
  subscribe=(fn:()=>void)=>{this.listeners.add(fn);return()=>{this.listeners.delete(fn);};};
  snapshot=()=>this.revision;
  emit=()=>{this.revision++;this.listeners.forEach(fn=>fn());};
@@ -41,7 +48,7 @@ class MoonPlayer {
   if(s.status==='ended'){if(this.voice?.paused&&!this.voice.ended){await this.voice.play();this.duck(true);}else{this.session={...s,cursor:0,offset:0};this.playClip();}return;}
   this.session={...s,status:'active',runningSince:s.runningSince||Date.now()};this.nextAt=Date.now()+nextInterval(s);await this.persist();this.startClock();
   if(this.voice?.src&&this.voice.paused&&!this.voice.ended){await this.voice.play();this.duck(true);}else if(s.cursor<s.clips.length)this.playClip();else this.maybeListen();
-  if(this.music?.paused)void this.music.play().catch(e=>this.fail(e));
+  this.checkMusicClock();if(this.music?.paused&&!this.musicStopped)void this.music.play().catch(e=>this.fail(e));
  }
  async setPlaybackSpeed(speed:number){if(!this.session)return;const next=Math.max(.65,Math.min(1.5,Math.round(speed*20)/20));this.session={...this.session,speed:next};if(this.voice){this.voice.playbackRate=next;this.voice.preservesPitch=true;}await this.persist();}
  private playClip(){const s=this.session;if(!s||s.cursor>=s.clips.length){this.voiceFinished();return;}this.stopListening();const existing=this.voice;if(existing){existing.onended=null;existing.ontimeupdate=null;existing.onerror=null;existing.pause();}this.voiceEpoch++;const epoch=this.voiceEpoch;const clip=s.clips[s.cursor];if(!clip.audio)return;
@@ -51,7 +58,7 @@ class MoonPlayer {
   a.onerror=()=>{if(this.voice!==a||epoch!==this.voiceEpoch)return;this.duck(false);this.pause();this.fail(Error('播放失败，文字和已合成音频已保留，可继续或重新合成'));};
   void a.play().catch(e=>{if(this.voice!==a||epoch!==this.voiceEpoch)return;this.pause();this.fail(e);});this.emit();
  }
- private voiceFinished(){this.stopVoice();this.duck(false);const s=this.session;if(!s)return;if(s.status==='ended'){this.emit();return;}if(s.mode==='story'){void this.end();}else{this.nextAt=Date.now()+nextInterval(s);this.maybeListen();}this.emit();}
+ private voiceFinished(){this.stopVoice();const s=this.session;if(!s)return;if(s.status==='ended'){if(this.musicAfter==='stop')this.fadeOutMusic();else this.duck(false);this.emit();return;}if(s.mode==='story'){if(this.musicAfter==='continue')this.duck(false);void this.end().catch(e=>this.fail(e));}else{this.duck(false);this.nextAt=Date.now()+nextInterval(s);this.maybeListen();}this.emit();}
  private stopVoice(){this.voiceEpoch++;if(this.voice){this.voice.pause();this.voice.onended=null;this.voice.ontimeupdate=null;this.voice.onerror=null;this.voice.onloadedmetadata=null;this.voice.removeAttribute('src');this.voice.load();this.voice=null;}}
  pause(){if(!this.session)return;this.inputEpoch++;this.playbackPaused=true;const s=this.session;this.session={...s,elapsedMs:elapsed(s),runningSince:undefined,status:s.status==='ended'?'ended':'paused'};this.voice?.pause();this.music?.pause();this.stopListening();void this.persist().catch(e=>this.fail(e));}
  async end(){if(!this.session||!this.env)return;this.inputEpoch++;this.playbackPaused=true;this.abort?.abort();this.busy=false;this.abort=null;this.stopListening();this.stopVoice();if(this.timer){clearInterval(this.timer);this.timer=null;}
@@ -120,11 +127,53 @@ class MoonPlayer {
   },{audioApi:this.usesAudioApi()?this.env.api.audioApi:undefined,progress:progress=>{if(epoch===this.sttEpoch){this.captureProgress=progress;this.emit();}},transcribing:()=>{if(epoch===this.sttEpoch){this.captureProgress=undefined;this.transcribing=true;this.emit();}}});if(epoch!==this.sttEpoch)cancel();else this.cancelAuto=cancel;}catch(e){if(epoch===this.sttEpoch){this.handsFree=false;this.stopListening();this.fail(e);}}
  }
 
- private duck(speaking:boolean){if(!this.music)return;cancelAnimationFrame(this.frame);const a=this.music,from=a.volume,to=speaking?this.duckVolume:this.musicVolume,start=performance.now();const tick=(now:number)=>{const p=Math.min(1,(now-start)/650);a.volume=Math.max(0,Math.min(1,from+(to-from)*p));if(p<1)this.frame=requestAnimationFrame(tick);};this.frame=requestAnimationFrame(tick);}
- private fadeOutMusic(){if(!this.music)return;cancelAnimationFrame(this.frame);const a=this.music,from=a.volume,start=performance.now();const tick=(now:number)=>{const p=Math.min(1,(now-start)/1800);a.volume=from*(1-p);if(p<1)this.frame=requestAnimationFrame(tick);else a.pause();};this.frame=requestAnimationFrame(tick);}
+ // Audio volume changes must not depend on a visible animation frame.
+ private cancelMusicRamp(){if(this.musicRampTimer!==null)clearTimeout(this.musicRampTimer);this.musicRampTimer=null;this.musicRamp=null;}
+ private advanceMusicRamp(){
+  const ramp=this.musicRamp;if(!ramp)return;
+  if(this.music!==ramp.audio){this.cancelMusicRamp();return;}
+  const p=Math.min(1,Math.max(0,(Date.now()-ramp.start)/ramp.duration));
+  ramp.audio.volume=Math.max(0,Math.min(1,ramp.from+(ramp.to-ramp.from)*p));
+  if(p>=1){this.cancelMusicRamp();if(ramp.stop){ramp.audio.pause();this.emit();}return;}
+  if(this.musicRampTimer===null)this.musicRampTimer=setTimeout(()=>{this.musicRampTimer=null;this.checkMusicClock();},80);
+ }
+ private checkMusicClock(){
+  if(this.musicStopAt>0&&Date.now()>=this.musicStopAt){
+   this.musicStopAt=0;if(this.musicStopTimer!==null)clearTimeout(this.musicStopTimer);this.musicStopTimer=null;
+   this.fadeOutMusic();this.emit();
+  }
+  this.advanceMusicRamp();
+ }
+ private rampMusic(to:number,duration:number,stop=false){
+  const a=this.music;if(!a)return;this.cancelMusicRamp();
+  if(a.paused){if(stop){a.volume=0;a.pause();}else a.volume=to;return;}
+  this.musicRamp={audio:a,from:a.volume,to,start:Date.now(),duration,stop};this.advanceMusicRamp();
+ }
+ private duck(speaking:boolean){if(!this.music||this.musicStopped)return;this.rampMusic(speaking?this.duckVolume:this.musicVolume,650);}
+ private fadeOutMusic(){
+  if(!this.music||this.musicStopped)return;
+  this.musicStopped=true;this.rampMusic(0,1800,true);
+ }
+ pauseMusic(){this.musicStopped=true;this.cancelMusicRamp();this.music?.pause();this.emit();}
  async loadMusic(){const prefs=await (await import('../../utils/db')).DB.getAssetRaw('yueqi:preferences');if(prefs){this.voiceVolume=prefs.voiceVolume??.85;this.musicVolume=prefs.musicVolume??.35;this.duckVolume=prefs.duckVolume??.12;this.musicMode=prefs.musicMode==='sequence'?'sequence':'loop';this.musicAfter=prefs.musicAfter==='continue'?'continue':'stop';}this.playlist=await (await import('../../utils/db')).DB.getAssetRaw('yueqi:playlist')||[];this.musicIndex=Math.max(0,this.playlist.findIndex(track=>track.id===prefs?.musicId));this.emit();}
- async musicPlay(index=this.musicIndex){if(!this.playlist.length)return;this.music?.pause();this.musicIndex=index%this.playlist.length;const a=new Audio(this.playlist[this.musicIndex].audio);this.music=a;a.volume=this.musicVolume;a.loop=this.musicMode==='loop';a.onended=()=>{void this.musicPlay(this.musicIndex+1).catch(e=>this.fail(e));};a.onerror=()=>this.fail('背景音乐播放失败，后台陪伴可能暂停');await a.play();this.setVolumes();}
- setMusicStop(minutes:number){if(this.musicStopTimer)clearTimeout(this.musicStopTimer);this.musicStopAt=minutes>0?Date.now()+minutes*60000:0;if(minutes>0)this.musicStopTimer=setTimeout(()=>{this.musicStopAt=0;this.fadeOutMusic();this.emit();},minutes*60000);this.emit();}
+ async musicPlay(index=this.musicIndex,automatic=false){
+  if(!this.playlist.length)return;
+  this.checkMusicClock();if(automatic&&this.musicStopped)return;
+  this.cancelMusicRamp();this.musicStopped=false;
+  const old=this.music;if(old){old.onended=null;old.ontimeupdate=null;old.onerror=null;old.pause();}
+  this.musicIndex=index%this.playlist.length;const a=new Audio(this.playlist[this.musicIndex].audio);this.music=a;
+  a.volume=this.voice&&!this.voice.paused?this.duckVolume:this.musicVolume;a.loop=this.musicMode==='loop';
+  a.onended=()=>{if(this.music!==a||this.musicStopped)return;void this.musicPlay(this.musicIndex+1,true).catch(e=>this.fail(e));};
+  a.ontimeupdate=()=>{if(this.music===a)this.checkMusicClock();};
+  a.onerror=()=>{if(this.music===a)this.fail('背景音乐播放失败，后台陪伴可能暂停');};
+  await a.play();if(this.music!==a)return;if(this.musicStopped){a.pause();return;}this.setVolumes();
+ }
+ setMusicStop(minutes:number){
+  if(this.musicStopTimer!==null)clearTimeout(this.musicStopTimer);
+  this.musicStopTimer=null;this.musicStopAt=minutes>0?Date.now()+minutes*60000:0;
+  if(minutes>0)this.musicStopTimer=setTimeout(()=>{this.musicStopTimer=null;this.checkMusicClock();},minutes*60000);
+  this.emit();
+ }
  setVolumes(){void import('../../utils/db').then(({DB})=>DB.saveAssetRaw('yueqi:preferences',{voiceVolume:this.voiceVolume,musicVolume:this.musicVolume,duckVolume:this.duckVolume,musicId:this.playlist[this.musicIndex]?.id,musicMode:this.musicMode,musicAfter:this.musicAfter})).catch(e=>this.fail(e));if(this.voice)this.voice.volume=this.voiceVolume;this.duck(!!this.voice&&!this.voice.paused);this.emit();}
 }
 export const moon=new MoonPlayer();
