@@ -36,7 +36,7 @@ export function parseDesign(raw: string): Design {
   if (layouts.length > 1 || (layouts.length === 1 && !/^[1-6]$/.test(layouts[0][1].trim()))) throw Error("美化展示容量无效");
   const motifs = [...raw.matchAll(/<yiyu-cabinet>([\s\S]*?)<\/yiyu-cabinet>/g)];
   if(motifs.length>1) throw Error("整理柜样式重复");
-  const art = ["css","js"].map(k=>[...raw.matchAll(new RegExp("<yiyu-cabinet-"+k+">([\\\\s\\\\S]*?)</yiyu-cabinet-"+k+">","g"))]);
+  const art = [/<yiyu-cabinet-css>([\s\S]*?)<\/yiyu-cabinet-css>/g, /<yiyu-cabinet-js>([\s\S]*?)<\/yiyu-cabinet-js>/g].map(pattern=>[...raw.matchAll(pattern)]);
   if(art.some(a=>a.length>1) || art[0].length!==art[1].length)throw Error("整理柜物件代码不完整");
   return readDesign({...v, ...(art[0].length?{cabinetArt:{css:art[0][0][1],js:art[1][0][1]}}:{}), ...(layouts.length ? {sceneCapacity:Number(layouts[0][1].trim())} : {}), ...(motifs.length ? {cabinetMotif:motifs[0][1].trim()} : {})});
 }
