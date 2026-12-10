@@ -186,9 +186,9 @@ for (const width of [320, 390]) {
       const sp=await S.getSpace("yiyu-a");
       const d=await S.saveDraft("yiyu-a",{...defaultDesign,sceneCapacity:6,
         name:"有界主题验收",
-        html:'<main><h1 id="view"></h1><section id="items"></section><button id="action" type="button">展开操作</button></main>',
-        css:'html,body,#yy-root,main{width:100%;height:100%;margin:0;overflow:hidden}section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}button{min-height:40px}',
-        js:'(async()=>{const sp=await yiyu.getSpace();document.querySelector("#view").textContent=sp.view+" · "+sp.charName;const p=await yiyu.list({view:sp.view,limit:6});for(const i of p.items){const b=document.createElement("button");b.textContent=i.title||i.text;b.onclick=()=>{document.querySelector("#action").onclick=()=>yiyu.openItem(i.id)};document.querySelector("#items").append(b)}})()'
+        html:'<main><h1 id="view"></h1><section id="items" data-yy-drag-zone=""></section><button id="action" type="button">展开操作</button></main>',
+        css:'html,body,#yy-root,main{width:100%;height:100%;margin:0;overflow:hidden}section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:24px;min-height:240px;position:relative}button{min-height:40px}',
+        js:'(async()=>{const sp=await yiyu.getSpace();document.querySelector("#view").textContent=sp.view+" · "+sp.charName;const p=await yiyu.list({view:sp.view,limit:6});for(const i of p.items){const b=document.createElement("button");b.textContent=i.title||i.text;b.setAttribute("data-yy-drag",i.id);b.onclick=()=>{document.querySelector("#action").textContent="展开操作";document.querySelector("#action").onclick=()=>yiyu.openItem(i.id)};document.querySelector("#items").append(b)}})()'
       });
       await S.publish("yiyu-a",sp.space.revision,d.at);
     });
@@ -202,6 +202,18 @@ for (const width of [320, 390]) {
       throw e;
     }
     await page.waitForFunction(async()=> (await window.yiyuQA.S.list("yiyu-a")).items.length===6);
+    const draggable=page.frameLocator("iframe").locator("#items button").first();
+    await draggable.waitFor();
+    const beforeDrag=await draggable.boundingBox(); assert.ok(beforeDrag);
+    await page.mouse.move(beforeDrag.x+beforeDrag.width/2,beforeDrag.y+beforeDrag.height/2);
+    await page.mouse.down(); await page.waitForTimeout(450);
+    await page.mouse.move(beforeDrag.x+beforeDrag.width/2+13,beforeDrag.y+beforeDrag.height/2+12,{steps:4});
+    await page.mouse.up();
+    const moved=await draggable.boundingBox(); assert.ok(moved&&moved.x>beforeDrag.x+5&&moved.y>beforeDrag.y+5);
+    assert.equal(await page.getByRole("dialog",{name:"媒体与我的收藏"}).count(),0);
+    await draggable.click();
+    await page.frameLocator("iframe").getByRole("button",{name:"展开操作"}).click();
+    await page.getByRole("dialog",{name:"媒体与我的收藏"}).getByRole("button",{name:"关闭",exact:true}).click();
     await page.getByRole("button",{name:"历史",exact:true}).click();
     await page.frameLocator("iframe").getByText("all · 测试角色一个长名字",{exact:true}).waitFor();
     await page.frameLocator("iframe").locator("#items button").first().click();
@@ -212,6 +224,14 @@ for (const width of [320, 390]) {
     await page.frameLocator("iframe").getByText("favorites · 测试角色一个长名字",{exact:true}).waitFor();
     await page.getByRole("button",{name:"测试角色一个长名字的收藏",exact:true}).click();
     await page.frameLocator("iframe").getByText("charFavorites · 测试角色一个长名字",{exact:true}).waitFor();
+    // Returning to the scene starts a fresh arrangement, not persisted User edits.
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
+    await page.frameLocator("iframe").getByText("current · 测试角色一个长名字",{exact:true}).waitFor();
+    const resetCard=page.frameLocator("iframe").locator("#items button").first();
+    await resetCard.waitFor();
+    const resetBox=await resetCard.boundingBox();
+    assert.ok(resetBox&&Math.abs(resetBox.x-beforeDrag.x)<3&&Math.abs(resetBox.y-beforeDrag.y)<3);
+
     await page.getByLabel("当前角色").selectOption("yiyu-b");
     await page
       .getByText("这里还没有正式美化。先接入，再让另一个角色设计自己的空间。")

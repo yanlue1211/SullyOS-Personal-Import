@@ -32,6 +32,13 @@ export type Action =
       action: "pin" | "unpin" | "archive" | "display" | "collect" | "uncollect";
       id: string;
     };
+/** A lyric is a few actual short lines, not four paragraphs. Keep the original line breaks in storage. */
+function validLyricExcerpt(text: string) {
+  const lines = text.split(/\r\n|\n|\r/).map(line=>line.trim()).filter(Boolean);
+  return lines.length >= 1 && lines.length <= 8 &&
+    lines.every(line=>Array.from(line).length <= 16) &&
+    lines.reduce((sum,line)=>sum+Array.from(line).length,0) <= 96;
+}
 export function readAction(value: unknown): Action {
   const v = value as any;
   if (!v || typeof v !== "object" || Array.isArray(v))
@@ -57,17 +64,21 @@ export function readAction(value: unknown): Action {
     const items = v.items.map((i: any) => {
       if (
         !i ||
-        !["text", "photo", "video", "doodle", "object", "voice"].includes(i.type) ||
+        !["text", "photo", "video", "doodle", "object", "voice", "lyrics"].includes(i.type) ||
         typeof i.text !== "string" ||
         !i.text.trim() ||
         i.text.length > 16000 ||
         (i.type === "voice" && i.text.length > 1800) ||
+        (i.type === "lyrics" && !validLyricExcerpt(i.text)) ||
         (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
         throw Error("一隅内容格式无效或媒体类型尚未支持");
-      return { type: i.type, text: i.text, title: i.title || "",
+      // Keep the complete original body; old clients/models without a long-text title get a faithful excerpt, never an extra model call.
+      const long = i.type === "text" && (Array.from(i.text).length > 80 || i.text.split(/\r?\n/).length > 4);
+      const title = i.title?.trim() || (long ? Array.from(i.text.trim().replace(/\s+/g," ")).slice(0,18).join("")+"…" : "");
+      return { type: i.type, text: i.text, title,
         ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
     });
     return { action: "leave", items };

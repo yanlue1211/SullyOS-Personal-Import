@@ -112,6 +112,16 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "固定至多2件",
     "charFavorites",
     "点击条目必须在同一主题内实现展开",
+    "缩略态不显示台词、歌名或分享感想",
+    "data-yy-drag-zone",
+    "内部仅展示真实history归档",
+    "不能被底部落款盖住或截成半行",
+    "按实际歌词的短句逐行换行",
+    "总计不超过96字",
+    "纸条宽度随最长实际歌词行及留白自适应",
+    "禁止把同一句自动折成两行",
+    "错落不等于重叠",
+    "长按移动仅是可选的临时查看辅助",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});
