@@ -262,9 +262,18 @@ for (const width of [320, 390]) {
     await cloud.locator("button.cabinet-object").first().click();
     await cloud.locator(".cloud-expanded").waitFor();
     await cloud.getByRole("button",{name:"收起",exact:true}).click();
-    const obj=cloud.locator("button.cabinet-object").first(), ob=await obj.boundingBox();assert.ok(ob);
-    await page.mouse.move(ob.x+ob.width/2,ob.y+ob.height/2);await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
-    await page.getByRole("dialog",{name:"物件操作"}).getByRole("button",{name:"关闭",exact:true}).click();
+    // Theme events cross the worker/renderer bridge; clicking close does not
+    // synchronously remove the overlay. Wait for its real rendered state.
+    await cloud.locator("#cabinet-detail").waitFor({state:"hidden"});
+    const obj=cloud.locator("button.cabinet-object").first();
+    await obj.scrollIntoViewIfNeeded();
+    await obj.click({trial:true});
+    const ob=await obj.boundingBox();assert.ok(ob);
+    await page.mouse.move(ob.x+ob.width/2,ob.y+ob.height/2);
+    await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
+    const cabinetActions=page.getByRole("dialog",{name:"物件操作"});
+    await cabinetActions.waitFor();
+    await cabinetActions.getByRole("button",{name:"关闭",exact:true}).click();
     await page.getByRole("button",{name:"下一页",exact:true}).click();
     await page.getByRole("button",{name:"上一页",exact:true}).waitFor();
     await cloud.locator(".cloud").first().waitFor();
