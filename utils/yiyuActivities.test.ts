@@ -935,3 +935,59 @@ it("未导入网易云歌单只按明确云目录动作读当前账号的真实�
     await archive.deleteSongSoundRecord(songId);
   }
 });
+
+
+it("原播放器结束联动仅为参与角色的临时提示，真实选歌后才决定分享", async () => {
+  vi.stubGlobal("window",{dispatchEvent:vi.fn()});
+  const M=await import("../features/yiyu/musicCompletion");
+  const A=await import("../features/personal/songArchive/storage");
+  const P=await import("../features/yiyu/musicPreparation");
+  const audio=await import("./audioApi");
+  const song={id:918230099,name:"末班车测试曲",artists:"歌手",album:"原版",albumPic:"",duration:120,fee:0};
+  const source={song,source:"https://music.invalid/song.mp3",attempt:2};
+  const g=(await S.getSpace("a")).space!.generation;
+  const other=(await S.getSpace("b")).space!.generation;
+  const stable=await context("a");
+  expect(M.completedPlayback(source,2,source.source,source.source,true,[])).toBeUndefined();
+  expect(M.completedPlayback(source,3,source.source,source.source,true,["a"])).toBeUndefined();
+  expect(M.completedPlayback(source,2,null,source.source,true,["a"])).toBeUndefined();
+  expect(M.completedPlayback(source,2,source.source,"https://wrong.invalid",true,["a"])).toBeUndefined();
+  expect(M.completedPlayback(source,2,source.source,source.source,false,["a"])).toBeUndefined();
+  const event=M.completedPlayback(source,2,source.source,source.source,true,["a","a"])!;
+  expect(event.charIds).toEqual(["a"]);
+  const requested=M.completedPlayback({...source,requestedByCharId:"b"},2,source.source,source.source,true,[])!;
+  expect(requested.charIds).toEqual(["b"]);
+  const fetchSpy=vi.spyOn(globalThis,"fetch");
+  const analyze=vi.spyOn(audio,"describeAudioWithAudioApi");
+  try{
+    await M.rememberCompletedPlayback(event);
+    await M.rememberCompletedPlayback(event);
+    expect(await M.recentCompletedSongs("a",g)).toEqual([song]);
+    expect(await M.recentCompletedSongs("b",other)).toEqual([]);
+    expect(await context("a")).toBe(stable);
+    expect(await M.recentMusicContext("a")).toContain(song.name);
+    expect(await M.recentMusicContext("a")).not.toContain(source.source);
+    expect(await M.recentMusicContext("b")).toBe("");
+    expect(await S.recentCalls("a")).toEqual([]);
+    expect(await DB.getMessagesByCharId("a",true)).toEqual([]);
+    expect((await S.list("a")).items).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(analyze).not.toHaveBeenCalled();
+    expect((await P.listMusicChoices("a",g,song.name)).songs).toMatchObject([{id:song.id,origin:"user",label:"刚播放结束的歌曲"}]);
+    await expect(P.prepareMusic("b",other,song.id,false)).rejects.toThrow("歌曲不在可选来源");
+    await A.saveSongSoundRecord(song.id,JSON.stringify({songName:song.name,artists:song.artists,description:"柔和钢琴与人声",isTrial:true}));
+    const prepared=await P.prepareMusic("a",g,song.id,false);
+    expect(prepared.facts).toMatchObject({songId:song.id,description:"柔和钢琴与人声",isTrial:true});
+    expect(analyze).not.toHaveBeenCalled();
+    expect(await S.recentCalls("a")).toEqual([]);
+    expect((await S.list("a")).items).toEqual([]);
+    await commitMusicDecision(prepared,{songId:song.id,share:true,note:"想留下这首"},"recent-share");
+    expect((await S.list("a")).items[0]).toMatchObject({type:"music",music:{songId:song.id},text:"想留下这首"});
+    await S.setEnabled("a",false);
+    await S.setEnabled("a",true);
+    expect(await M.recentMusicContext("a")).toBe("");
+    await expect(P.prepareMusic("a",g,song.id,false)).rejects.toThrow("授权");
+    await M.rememberCompletedPlayback({...requested,at:Date.now()-91*60*1000});
+    expect(await M.recentMusicContext("b")).toBe("");
+  }finally{await A.deleteSongSoundRecord(song.id);}
+});

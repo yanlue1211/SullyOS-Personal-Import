@@ -17,6 +17,7 @@ import { getProxyWorkerUrl, DEFAULT_PROXY_WORKER, PROXY_WORKER_CHANGED_EVENT, is
 import type { PostProcessMusicHooks } from '../utils/applyAssistantPostProcessing';
 import { resolveRefToDataUrl } from '../utils/blobRef';
 import { makeDebugLogger } from '../utils/devDebug';
+import { completedPlayback, rememberCompletedPlayback, type PlaybackSource } from '../features/yiyu/musicCompletion';
 
 /* ───────────── 类型 ───────────── */
 export type MusicQuality = 'standard' | 'higher' | 'exhigh' | 'lossless' | 'hires';
@@ -725,6 +726,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const endedHandlerRef = useRef<() => void>(() => {});
   const failedHandlerRef = useRef<(error?:any) => void>(() => {});
   const activeAudioSourceRef = useRef<string | null>(null);
+  const completedSourceRef = useRef<PlaybackSource>();
   const playAttemptRef = useRef(0);
   const networkRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const failedSongsRef = useRef(new Set<number>());
@@ -746,7 +748,15 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if(a.error && activeAudioSourceRef.current && a.src === activeAudioSourceRef.current)
         failedHandlerRef.current(a.error);
     };
-    const onEnd = () => { endedHandlerRef.current(); };
+    const onEnd = () => {
+      try {
+        const source=completedSourceRef.current;
+        const partners=source && previousSongRef.current?.id===source.song.id ? listeningTogetherRef.current : [];
+        const event=completedPlayback(source,playAttemptRef.current,activeAudioSourceRef.current,a.src,a.ended,partners);
+        if(event)void rememberCompletedPlayback(event).catch(()=>{});
+      }catch{/* the optional Yiyu link must never block next track */}
+      endedHandlerRef.current();
+    };
 
     a.addEventListener('play', onPlay);
     a.addEventListener('pause', onPause);
@@ -797,6 +807,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if(error?.name==='AbortError' || code===1)return;
       if(error?.name==='NotAllowedError'){setPlaying(false);setLoadingSong(false);toast('请点击播放以继续音乐','info');return;}
       handled=true;
+      completedSourceRef.current=undefined;
       const reason=String(error?.message || '');
       const serviceFailure = error?.name==='TypeError'
         || /(?:Failed to fetch|NetworkError|network error|timed? ?out|timeout|HTTP 5[0-9][0-9]|HTTP 429|upstream fetch failed|all sources)/i.test(reason);
@@ -858,6 +869,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     // not call the handler for the newly selected track.
     failedHandlerRef.current=()=>{};
     activeAudioSourceRef.current=null;
+    completedSourceRef.current=undefined;
     if(audioRef.current){
       const a=audioRef.current, previous=a.src;
       a.pause();
@@ -902,6 +914,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if(song.remoteAudioUrl && new URL(song.remoteAudioUrl).protocol!=='https:')throw Error('歌曲链接需要使用 HTTPS');
         a.src = song.remoteAudioUrl || URL.createObjectURL(blob!);
         activeAudioSourceRef.current = a.src;
+        completedSourceRef.current={song:{...song},source:a.src,attempt,requestedByCharId:opts.requestedByCharId};
         failedHandlerRef.current=failed;
         a.play().catch(failed);
 
@@ -995,6 +1008,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const a = audioRef.current!;
       a.src = url.replace(/^http:\/\//i, 'https://');
       activeAudioSourceRef.current = a.src;
+      completedSourceRef.current={song:{...song},source:a.src,attempt,requestedByCharId:opts.requestedByCharId};
       failedHandlerRef.current=failed;
       a.play().catch(failed);
       // 媒体会话（锁屏 / 通知栏）

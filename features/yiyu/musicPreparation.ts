@@ -10,6 +10,7 @@ import { loadMusicCfgStandalone, musicApi } from "../../context/MusicContext";
 import { getSpaceContext, reserveCall, finishCall } from "./storage";
 import { validMusicReference, type MusicReference } from "./schema";
 import type { CloudMusicPage } from "./musicCloud";
+import { recentCompletedSongs } from "./musicCompletion";
 
 interface Candidate {
   song: Song;
@@ -56,7 +57,7 @@ async function requireSpace(charId: string, generation: string) {
   return char;
 }
 
-async function candidates(char: CharacterProfile, forUser = false): Promise<Candidate[]> {
+async function candidates(char: CharacterProfile, forUser = false, generation?: string): Promise<Candidate[]> {
   const out: Candidate[] = [];
   const append = (songs: Song[], origin: Candidate["origin"], label: string) => {
     for (const song of songs) out.push({song, origin, label: typeof label === "string" ? label.slice(0, 300) : ""});
@@ -68,6 +69,8 @@ async function candidates(char: CharacterProfile, forUser = false): Promise<Cand
   // authorized their personal playlists as a Yiyu source; no need for each
   // character to copy the songs into a separate playlist first.
   if (forUser || char.musicProfile?.canReadUserMusic !== false) {
+    if (!forUser && generation!==undefined)
+      append(await recentCompletedSongs(char.id,generation), "user", "刚播放结束的歌曲");
     for (const list of await readPersonalPlaylists())
       append(list.songs, "user", list.title);
     for (const source of await listListenSources(char, "User"))
@@ -80,7 +83,7 @@ export async function listMusicChoices(charId: string, generation: string, query
   if (!Number.isSafeInteger(offset) || offset < 0 || typeof query !== "string" || query.length > 200) throw Error("歌曲目录参数无效");
   const char = await requireSpace(charId, generation);
   const term = query.trim().toLocaleLowerCase();
-  const matches = (await candidates(char)).filter(({song, label}) =>
+  const matches = (await candidates(char,false,generation)).filter(({song, label}) =>
     !term || [song.name, song.artists, label].some(v => v.toLocaleLowerCase().includes(term)));
   const live = await requireSpace(charId, generation);
   if (char.musicProfile?.canReadUserMusic !== false && live.musicProfile?.canReadUserMusic === false)
@@ -140,7 +143,7 @@ export async function prepareMusic(charId: string, generation: string, choice: n
   if (typeof choice === "number" ? !Number.isSafeInteger(choice) || choice === 0 :
       typeof choice !== "string" || !choice.trim() || choice.length > 300) throw Error("歌曲选择无效");
   const char = await requireSpace(charId, generation);
-  const pool = await candidates(char);
+  const pool = await candidates(char,false,generation);
   const normalize = (s: string) => s.trim().toLocaleLowerCase();
   const matchesTitle = (c: Candidate) => [c.song.name, c.song.name + " — " + c.song.artists, c.song.name + " - " + c.song.artists].some(v => normalize(v) === normalize(String(choice)));
   let matches = typeof choice === "number" ? pool.filter(c => c.song.id === choice) : pool.filter(matchesTitle);
