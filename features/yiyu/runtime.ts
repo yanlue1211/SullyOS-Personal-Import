@@ -15,6 +15,7 @@ import { getScheduleDateKey } from "../../utils/scheduleTime";
 import { getSpace, reserveCall, finishCall } from "./storage";
 import { readAction, perform, commitMusicDecision } from "./activities";
 import type { PreparedMusic } from "./musicPreparation";
+import type { CloudMusicPage } from "./musicCloud";
 const RULES =
   "你正在自己的一隅继续一次已主动选择的空间活动，不是在回复User。根据本轮真实工具结果，自由决定是否继续。可以结束，不需要感想、不打卡。只输出<一隅结束/>或一个完整<一隅>JSON动作</一隅>；动作：browse翻目录（可附view=current/history、cursor、query），read附ids读取，leave附items数组（type为text/photo/video/doodle/object/voice，voice是想说的台词（最多1800字符），先保存文字，User点播时才产生语音，不宣称已录音，text正文，title可空），pin/unpin/archive/display/collect/uncollect附id整理。一次最多留下5件或读取4件。未打开的User内容只给ID/类型/时间，不得猜正文；实际read后才知道。照片视频物件为虚拟描述，不冒充已录制语音/清唱。doodle可附drawing绘制真实涂鸦：[{\"color\":\"#789477\",\"width\":3,\"points\":[[20,20],[80,80]]}]（整数坐标0至256，笔粗1至12，最多40笔、512点，text写画面描述）；不附则仅描述。空间操作完全静默，不发私聊、不向User播报。不输出代码或后台预约。";
 /** Optional tool continuation, bounded to two calls. Every extra request uses the space API and hard quota. */
@@ -29,10 +30,10 @@ export async function continueActivity(input: {
     BuildChatPayloadInput,
     "realtimeConfig" | "groups" | "emojis" | "categories"
   >;
-}): Promise<void> {
+}, selectedCloudPage?: CloudMusicPage): Promise<void> {
   const signal = input.signal || new AbortController().signal;
   let previous = input.result;
-  const intent = input.result as {action?: string; choice?: number | string; generation?: string; query?: string; offset?: number} | undefined;
+  const intent = input.result as {action?: string; choice?: number | string; generation?: string; query?: string; offset?: number; cloud?: boolean; playlistOffset?: number} | undefined;
   const musicIntent = intent?.action === "music" ? intent : undefined;
   const catalogIntent = intent?.action === "musicCatalog" ? intent : undefined;
   const musicFlow = musicIntent || catalogIntent;
@@ -65,7 +66,8 @@ export async function continueActivity(input: {
     const api = resolveDialogueApi(global, char, global.yiyuApi);
     if (!api.baseUrl || !api.model) throw Error("一隅API未配置完整");
     let prepared: PreparedMusic | undefined;
-    let catalog: Awaited<ReturnType<typeof import("./musicPreparation")["listMusicChoices"]>> | undefined;
+    let catalog: Awaited<ReturnType<typeof import("./musicPreparation")["listMusicChoices"]>> & {playlist?:string; nextPlaylist?:number} | undefined;
+    let cloudPage: CloudMusicPage | undefined = selectedCloudPage;
     // Claim the decision request before any potentially paid analysis. Replay
     // (including a failed or interrupted original request) never starts again.
     const musicCall = musicFlow ? await reserveCall(char.id, getScheduleDateKey(char), api.model,
@@ -75,12 +77,17 @@ export async function continueActivity(input: {
     try {
     if (musicIntent) {
       const {prepareMusic} = await import("./musicPreparation");
-      prepared = await prepareMusic(char.id, state.space.generation, musicIntent.choice!, true);
+      prepared = await prepareMusic(char.id, state.space.generation, musicIntent.choice!, true, cloudPage);
       signal.throwIfAborted();
       previous = prepared.facts;
     } else if (catalogIntent) {
       const {listMusicChoices} = await import("./musicPreparation");
-      catalog = await listMusicChoices(char.id, state.space.generation, catalogIntent.query, catalogIntent.offset);
+      if (catalogIntent.cloud) {
+        const {readCloudMusicPage}=await import("./musicCloud");
+        cloudPage=await readCloudMusicPage(char.id,state.space.generation,catalogIntent.query,catalogIntent.offset,catalogIntent.playlistOffset);
+        catalog={songs:cloudPage.songs.map(s=>({id:s.id,name:s.name,artists:s.artists,album:s.album,origin:"user" as const,label:cloudPage!.label})),
+          next:cloudPage.next,playlist:cloudPage.label,nextPlaylist:cloudPage.nextPlaylist};
+      } else catalog = await listMusicChoices(char.id, state.space.generation, catalogIntent.query, catalogIntent.offset);
       if (!catalog.songs.length) throw Error("没有可选歌曲");
       previous = catalog;
     }
@@ -119,6 +126,8 @@ export async function continueActivity(input: {
           ((prepared?.origin === "user" || catalog?.songs.some(s => s.origin === "user")) && live.musicProfile?.canReadUserMusic === false))
         throw Error("音乐活动授权已变化");
     }
+    await cloudPage?.assertAccess();
+    signal.throwIfAborted();
     call = call || await reserveCall(char.id, getScheduleDateKey(char), api.model, state.space.generation);
       const data = await safeFetchJson(
         api.baseUrl.replace(/\/+$/, "") + "/chat/completions",
@@ -158,6 +167,7 @@ export async function continueActivity(input: {
       if (["length", "max_tokens"].includes(data?.choices?.[0]?.finish_reason))
         throw Error("空间动作输出被截断");
       const raw = extractContent(data).trim();
+      await cloudPage?.assertAccess();
       if (catalog) {
         const choice = JSON.parse(raw)?.songId;
         if (choice !== null && !catalog.songs.some(s => s.id === choice))
@@ -165,7 +175,7 @@ export async function continueActivity(input: {
         await finishCall(char.id, call.id, "success", undefined, usage);
         call = undefined;
         if (choice !== null) await continueActivity({...input,
-          result:{action:"music",choice,generation:state.space.generation}});
+          result:{action:"music",choice,generation:state.space.generation}},cloudPage);
         return;
       }
       if (prepared) {
