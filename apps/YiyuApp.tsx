@@ -39,6 +39,7 @@ import {
   type Design,
   type FrameTheme,
   type Item,
+  MAX_RESPONSE_TEXT, MAX_ITEM_RESPONSES,
 } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
 import { generateDesign } from "../features/yiyu/creation";
@@ -101,6 +102,10 @@ export default function YiyuApp() {
     [type, setType] = useState<ContentType>("text"),
     [selected, setSelected] = useState<Item>(),
     [actionSheet, setActionSheet] = useState(false),
+    [actionMode,setActionMode]=useState<"menu"|"edit"|"delete"|"respond">("menu"),
+    [editTitle,setEditTitle]=useState(""),
+    [editText,setEditText]=useState(""),
+    [sceneTick,setSceneTick]=useState(0),
     [collected, setCollected] = useState(false),
     [versions, setVersions] = useState<
       Awaited<ReturnType<typeof S.versionPage>>["versions"]
@@ -114,6 +119,8 @@ export default function YiyuApp() {
   const [activities, setActivities] = useState<
     Awaited<ReturnType<typeof S.recentActivities>>
   >([]);
+  const cabinetPress = useRef<{id:string;at:number;x:number;y:number}|null>(null);
+  const cabinetSuppress = useRef(false);
   const previewGuard = useRef({ at: 0, revision: 0 });
   useEffect(() => {
     if (panel === "preview")
@@ -253,7 +260,7 @@ export default function YiyuApp() {
       epoch.current++;
     };
   }, [charId, panel, query, filter, snapshot, themedView]);
-  const openItem = (id: string) => {
+  const openItem = (id: string, actions = false) => {
     void operate(async () => {
       const owner = charId,
         i = await S.getItem(owner, id),
@@ -261,10 +268,35 @@ export default function YiyuApp() {
       if (scope.current !== owner) return;
       setSelected(i);
       setCollected(f);
-      if (current?.sceneCapacity && (panel === "space" || themedView)) setActionSheet(true);
+      setActionMode("menu");
+      if (actions || (current?.sceneCapacity && (panel === "space" || themedView))) setActionSheet(true);
       else {setDetailFrom(panel);setPanel("detail");}
     });
   };
+  const openActions = (id:string) => openItem(id,true);
+  const generation = snapshot?.space?.generation;
+  const saveItemAction = (mode:"edit"|"delete"|"respond") => {
+    if (!selected || !generation) return;
+    const item=selected, owner=charId;
+    void operate(async()=>{
+      if(mode==="delete"){
+        await S.deleteItem(owner,item,generation);
+        if(scope.current!==owner)return;
+        setSelected(undefined);setActionSheet(false);
+        if(panel==="detail")setPanel(detailFrom);
+      }else{
+        const updated=mode==="edit"?await S.editItem(owner,item,generation,{title:editTitle,text:editText}):
+          await S.respondItem(owner,item,generation,editText,crypto.randomUUID());
+        if(scope.current!==owner)return;
+        setSelected(updated);setActionMode("menu");
+      }
+      setSceneTick(n=>n+1);
+    });
+  };
+  const responses = (item:Item) => item.responses?.length ? <details className="yy-responses" key={item.id}>
+    <summary>回应 · {item.responses.length}</summary>
+    {item.responses.map(r=><div className="yy-response" key={r.id} data-author={r.author}><small>{r.author==="user"?"你":char?.name||"角色"} · {new Date(r.at).toLocaleString()}</small><p>{r.text}</p></div>)}
+  </details>:null;
   const manage = () => {
     setActionSheet(false);
     if(panel==="leave")controller.current?.abort();
@@ -391,12 +423,13 @@ export default function YiyuApp() {
           {current && charId ? (
             <>
               <YiyuRunner
-                key={charId + snapshot?.version?.id + panel}
+                key={charId + snapshot?.version?.id + panel + sceneTick}
                 charId={charId}
                 charName={char?.name}
                 design={current}
                 view={themedView ? (panel === "history" ? "all" : panel as S.View) : "current"}
                 onItem={openItem}
+                onAction={openActions}
                 onView={openView}
                 onError={setError}
               />
@@ -631,6 +664,7 @@ export default function YiyuApp() {
                                 archive: "归档",
                                 display: "重新展示",
                                 collect: "角色收藏",
+                                respond: "角色回应",
                                 uncollect: "取消收藏",
                               } as Record<string, string>
                             )[a.action] || a.action}
@@ -908,7 +942,13 @@ export default function YiyuApp() {
                 const icon=i.type==="music"?"♫":i.type==="voice"||i.type==="singing"?"▷":i.type==="photo"||i.type==="video"?"▧":i.type==="lyrics"?"♪":i.type==="doodle"?"✎":null;
                 return <React.Fragment key={i.id}>
                 {date!==prev&&<h3 className="yy-cabinet-date"><CalendarBlank size={17}/>{date}</h3>}
-                <button className={"yy-item yy-cabinet-item yy-kind-"+i.type} onClick={()=>openItem(i.id)}>
+                <button className={"yy-item yy-cabinet-item yy-kind-"+i.type}
+                  onPointerDown={e=>{cabinetSuppress.current=false;cabinetPress.current={id:i.id,at:performance.now(),x:e.clientX,y:e.clientY};}}
+                  onPointerMove={e=>{const press=cabinetPress.current;if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>8)cabinetPress.current=null;}}
+                  onPointerCancel={()=>{cabinetPress.current=null;}}
+                  onPointerUp={()=>{const press=cabinetPress.current;cabinetPress.current=null;if(press?.id===i.id&&performance.now()-press.at>=350){cabinetSuppress.current=true;openActions(i.id);}}}
+                  onContextMenu={e=>{e.preventDefault();}}
+                  onClick={()=>{if(cabinetSuppress.current){cabinetSuppress.current=false;return;}openItem(i.id);}}>
                   <span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
                   <span className="yy-cabinet-copy">
                     <small>{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
@@ -947,28 +987,45 @@ export default function YiyuApp() {
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
               <div className="yy-detail">{selected.text}</div>
-              <div className="yy-actions">
-                {btn(collected ? "取消私人收藏" : "私人收藏", () => {
-                  void operate(async () => {
-                    await S.favorite(charId, selected.id, !collected);
-                    setCollected(!collected);
-                  });
-                })}
-              </div>
+              {responses(selected)}
+              <div className="yy-actions">{btn("操作",()=>{setActionMode("menu");setActionSheet(true);})}</div>
             </>
           )}
         </main>
       )}
-      {actionSheet && selected && <div className="yy-sheet-shade" role="dialog" aria-modal="true" aria-label="媒体与我的收藏">
+      {actionSheet && selected && <div className="yy-sheet-shade" role="dialog" aria-modal="true" aria-label="物件操作">
         <button className="yy-sheet-dismiss" aria-label="关闭操作" onClick={()=>setActionSheet(false)} />
         <div className="yy-sheet-card">
           <div className="yy-sheet-head"><strong>{selected.title || labels[selected.type]}</strong>{btn("关闭",()=>setActionSheet(false))}</div>
-          {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
-          {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
-          {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-          {btn(collected ? "取消我的收藏" : "加入我的收藏",()=>void operate(async()=>{
-            await S.favorite(charId,selected.id,!collected);setCollected(!collected);
-          }))}
+          {error&&<p role="alert" className="yy-sheet-error">{error}</p>}
+          {actionMode==="menu"&&<>
+            {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
+            {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
+            {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
+            <div className="yy-detail">{selected.text}</div>
+            {responses(selected)}
+            <div className="yy-item-actions">
+              {btn(collected?"取消收藏":"收藏物件",()=>void operate(async()=>{
+                await S.favorite(charId,selected.id,!collected,generation);setCollected(!collected);
+              }),!generation)}
+              {selected.author==="user"&&btn("编辑",()=>{setEditTitle(selected.title);setEditText(selected.text);setActionMode("edit");})}
+              {btn("回应",()=>{setEditText("");setActionMode("respond");},(selected.responses?.length||0)>=MAX_ITEM_RESPONSES)}
+              {btn("删除",()=>setActionMode("delete"))}
+            </div>
+          </>}
+          {actionMode==="edit"&&<div className="yy-item-editor">
+            <label>标题<input value={editTitle} maxLength={300} onChange={e=>setEditTitle(e.target.value)}/></label>
+            <label>正文<textarea value={editText} maxLength={16000} readOnly={selected.type==="photo"||selected.type==="voice"} onChange={e=>setEditText(e.target.value)}/></label>
+            <div className="yy-item-actions">{btn("取消",()=>setActionMode("menu"))}{btn("保存修改",()=>saveItemAction("edit"),!editText.trim()||!generation)}</div>
+          </div>}
+          {actionMode==="respond"&&<div className="yy-item-editor">
+            <label>回应<textarea value={editText} maxLength={MAX_RESPONSE_TEXT} onChange={e=>setEditText(e.target.value)} placeholder="留下一句话…"/></label>
+            <div className="yy-item-actions">{btn("取消",()=>setActionMode("menu"))}{btn("保存回应",()=>saveItemAction("respond"),!editText.trim()||!generation)}</div>
+          </div>}
+          {actionMode==="delete"&&<div className="yy-item-editor">
+            <p>删除此物件及其回应、私人收藏和一隅专属媒体？已发生的聊天与记忆不会被改写。</p>
+            <div className="yy-item-actions">{btn("取消",()=>setActionMode("menu"))}{btn("确认删除",()=>saveItemAction("delete"),!generation)}</div>
+          </div>}
         </div>
       </div>}
       <nav className="yy-bar" aria-label="一隅基础功能">

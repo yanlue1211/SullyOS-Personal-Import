@@ -80,7 +80,9 @@ for (const width of [320, 390]) {
     );
     assert.equal(await page.locator(".yy-item").count(), 40);
     await page.locator(".yy-item").first().click();
-    await page.getByRole("button", { name: "私人收藏", exact: true }).click();
+    await page.getByRole("button", { name: "操作", exact: true }).click();
+    await page.getByRole("button", { name: "收藏物件", exact: true }).click();
+    await page.getByRole("dialog",{name:"物件操作"}).getByRole("button",{name:"关闭",exact:true}).click();
     await page.getByRole("button", { name: "收藏", exact: true }).click();
     await page.locator(".yy-item").waitFor();
     assert.equal(await page.locator(".yy-item").count(), 1);
@@ -210,10 +212,13 @@ for (const width of [320, 390]) {
     await page.mouse.move(beforeDrag.x+beforeDrag.width/2+13,beforeDrag.y+beforeDrag.height/2+12,{steps:4});
     await page.mouse.up();
     const moved=await draggable.boundingBox(); assert.ok(moved&&moved.x>beforeDrag.x+5&&moved.y>beforeDrag.y+5);
-    assert.equal(await page.getByRole("dialog",{name:"媒体与我的收藏"}).count(),0);
+    assert.equal(await page.getByRole("dialog",{name:"物件操作"}).count(),0);
+    await page.mouse.move(moved.x+moved.width/2,moved.y+moved.height/2);
+    await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
+    await page.getByRole("dialog",{name:"物件操作"}).getByRole("button",{name:"关闭",exact:true}).click();
     await draggable.click();
     await page.frameLocator("iframe").getByRole("button",{name:"展开操作"}).click();
-    await page.getByRole("dialog",{name:"媒体与我的收藏"}).getByRole("button",{name:"关闭",exact:true}).click();
+    await page.getByRole("dialog",{name:"物件操作"}).getByRole("button",{name:"关闭",exact:true}).click();
     await page.getByRole("button",{name:"历史",exact:true}).click();
     await page.locator(".yy-cabinet .yy-item").first().waitFor();
     assert.equal(await page.locator("iframe").count(),0);
@@ -221,7 +226,7 @@ for (const width of [320, 390]) {
     await page.waitForFunction(()=>document.querySelectorAll(".yy-cabinet .yy-kind-text").length>0&&document.querySelectorAll(".yy-cabinet .yy-item:not(.yy-kind-text)").length===0);
     await page.getByRole("button",{name:"全部",exact:true}).click();
     await page.locator(".yy-cabinet .yy-item").first().click();
-    await page.getByRole("button",{name:/私人收藏/}).waitFor();
+    await page.getByRole("button",{name:"操作",exact:true}).waitFor();
     await page.getByRole("button",{name:"返回",exact:true}).click();
     await page.locator(".yy-cabinet .yy-item").first().waitFor();
     await page.getByRole("button",{name:"收藏",exact:true}).click();

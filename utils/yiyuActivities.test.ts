@@ -1026,3 +1026,36 @@ it("原播放器结束联动仅为参与角色的临时提示，真实选歌后�
     expect(await M.recentMusicContext("b")).toBe("");
   }finally{await A.deleteSongSoundRecord(song.id);}
 });
+
+it("双向回应仅实际read后知情，原文与私人收藏保留，跨角色与失效代次拒绝",async()=>{
+  const generation=(await S.getSpace("a")).space!.generation;
+  const item=await S.leave("a",{type:"text",text:"给你的纸条",requestId:"reply-seed"});
+  await S.favorite("a",item.id,true);
+  await expect(perform("a",{action:"respond",id:item.id,text:"提前回应"},"early",generation)).rejects.toThrow();
+  await perform("a",{action:"read",ids:[item.id]},"read-reply",generation);
+  await perform("a",{action:"respond",id:item.id,text:"收到啦"},"char-reply",generation);
+  await perform("a",{action:"respond",id:item.id,text:"重复"},"char-reply",generation);
+  const current=await S.getItem("a",item.id);
+  expect(current.responses?.map(r=>r.text)).toEqual(["收到啦"]);
+  const replied=await S.respondItem("a",current,generation,"给你的回应","user-reply");
+  expect(replied.responses?.[1].discoveredAt).toBeUndefined();
+  await expect(S.respondItem("b",replied,generation,"跨角色","cross")).rejects.toThrow();
+  await expect(perform("a",{action:"respond",id:item.id,text:"不能猜"},"unread",generation)).rejects.toThrow();
+  const browsed=await perform("a",{action:"browse"},"browse-reply",generation);
+  expect(JSON.stringify(browsed)).toContain("hasUnreadResponses");
+  expect(JSON.stringify(browsed)).not.toContain("给你的回应");
+  const read=await perform("a",{action:"read",ids:[item.id]},"read-response",generation);
+  expect(JSON.stringify(read)).toContain("给你的回应");
+  expect((await S.getItem("a",item.id)).responses?.[1].discoveredAt).toBeTruthy();
+  const edited=await S.editItem("a",await S.getItem("a",item.id),generation,{title:"新标题",text:"改过的纸条"});
+  expect(edited.discoveredAt).toBeUndefined();
+  expect(edited.responses).toHaveLength(2);
+  expect(await S.isFavorite("a",item.id)).toBe(true);
+  const backup=await exportBackup(await openDB());
+  expect(validateBackup(backup).some(r=>r.kind==="item"&&r.id===item.id&&r.responses?.length===2)).toBe(true);
+  await expect(S.deleteItem("a",current,generation)).rejects.toThrow();
+  await S.deleteItem("a",edited,generation);
+  expect((await S.list("a",{view:"favorites"})).items).toHaveLength(0);
+  await expect(S.getItem("a",item.id)).rejects.toThrow();
+  expect(()=>readAction({action:"respond",id:item.id,text:"x".repeat(401)})).toThrow();
+});

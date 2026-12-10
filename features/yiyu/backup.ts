@@ -5,6 +5,7 @@ import {
   readDesign,
   TYPES,
   validMusicReference,
+  validResponses,
   type Row,
   type Space,
 } from "./schema";
@@ -83,6 +84,8 @@ export function validateBackup(value: unknown): Row[] {
         throw Error("一隅草稿无效");
     } else if (r.kind === "item") {
       if (
+        (r.responses !== undefined && !validResponses(r.responses)) ||
+        (r.editedAt !== undefined && (!Number.isFinite(r.editedAt) || r.editedAt < 0)) ||
         (r.wasPinned !== undefined && typeof r.wasPinned !== "boolean") ||
         (r.discoveredAt !== undefined &&
           (!Number.isFinite(r.discoveredAt) || r.discoveredAt < 0)) ||
@@ -113,6 +116,7 @@ export function validateBackup(value: unknown): Row[] {
         ![
           "leave",
           "musicDecision",
+          "respond",
           "browse",
           "read",
           "pin",

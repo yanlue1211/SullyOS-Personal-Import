@@ -6,6 +6,7 @@ export const METHODS = [
   "getSpace",
   "list",
   "openItem",
+  "openActions",
   "openView",
   "reportError",
   "reportReady",

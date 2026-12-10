@@ -78,6 +78,27 @@ export function validMusicReference(value: unknown): value is MusicReference {
     (v.source === "netease" ? v.songId > 0 && v.fingerprint === undefined :
       v.source === "library" && typeof v.fingerprint === "string" && /^[a-f0-9]{64}$/.test(v.fingerprint));
 }
+export const MAX_ITEM_RESPONSES = 20;
+export const MAX_RESPONSE_TEXT = 400;
+export interface ItemResponse {
+  id: string;
+  author: "user" | "char";
+  at: number;
+  text: string;
+  discoveredAt?: number;
+}
+export function validResponses(value: unknown): value is ItemResponse[] {
+  if (!Array.isArray(value) || value.length > MAX_ITEM_RESPONSES) return false;
+  const ids = new Set<string>();
+  return value.every(v => {
+    if (!v || typeof v !== "object" || !Object.keys(v).every(k => ["id","author","at","text","discoveredAt"].includes(k)) ||
+        typeof v.id !== "string" || !v.id || v.id.length > 1000 || ids.has(v.id) ||
+        !["user","char"].includes(v.author) || !Number.isFinite(v.at) || v.at < 0 ||
+        typeof v.text !== "string" || !v.text.trim() || v.text.length > MAX_RESPONSE_TEXT ||
+        (v.discoveredAt !== undefined && (v.author !== "user" || !Number.isFinite(v.discoveredAt) || v.discoveredAt < 0))) return false;
+    ids.add(v.id); return true;
+  });
+}
 export interface Item {
   id: string;
   charId: string;
@@ -96,6 +117,8 @@ export interface Item {
   wasPinned?: boolean;
   music?: MusicReference;
   drawing?: DoodleDrawing;
+  responses?: ItemResponse[];
+  editedAt?: number;
 }
 /** Private user data is never part of a character projection. */
 export interface Favorite {
@@ -202,7 +225,7 @@ export const defaultDesign: Design = {
   description: "暂时留白的小空间，放下随手留下的日常。",
   html: '<main><div class="light"></div><h1>随手留下</h1><p>一些零碎，慢慢留在这里。</p><section id="items"></section><p id="empty">这里还留着空白。</p></main>',
   css: "html,body{background:#f8f4e9;color:#625e4f}main{padding:24px 20px;position:relative;min-height:100%;overflow:hidden}h1{font:500 26px serif;position:relative}p{font-size:14px;line-height:1.8}.light{position:absolute;inset:-80px -50px auto auto;width:230px;height:230px;background:radial-gradient(ellipse,#dce4bd88,transparent 70%)}section{display:grid;gap:15px;margin-top:25px}button{background:#fffdf8;border:1px solid #e5e4d5;color:inherit;padding:18px;text-align:left;border-radius:4px 16px 16px 16px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 12px #746c4808}small{display:block;color:#8a9071;margin-bottom:8px}@media(prefers-reduced-motion:reduce){*{animation:none!important}}",
-  js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l,document.createTextNode(i.title||i.text));b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
+  js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l,document.createTextNode(i.title||i.text));b.setAttribute("data-yy-item",i.id);b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
 };
 
 /** Built-in pairs use the same palette in the trusted shell and isolated interior.

@@ -10,6 +10,7 @@ import {
   type Activity,
   type MusicReference,
   validMusicReference,
+  MAX_ITEM_RESPONSES, MAX_RESPONSE_TEXT,
 } from "./schema";
 import { archiveOverflow, sceneCapacity } from "./storage";
 import type { CharacterProfile } from "../../types";
@@ -28,6 +29,7 @@ export type Action =
       query?: string;
     }
   | { action: "read"; ids: string[] }
+  | { action: "respond"; id: string; text: string }
   | {
       action: "pin" | "unpin" | "archive" | "display" | "collect" | "uncollect";
       id: string;
@@ -82,6 +84,12 @@ export function readAction(value: unknown): Action {
         ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
     });
     return { action: "leave", items };
+  }
+  if (v.action === "respond") {
+    if (typeof v.id !== "string" || !v.id || v.id.length > 1000 ||
+        typeof v.text !== "string" || !v.text.trim() || v.text.length > MAX_RESPONSE_TEXT)
+      throw Error("回应格式无效");
+    return {action:"respond",id:v.id,text:v.text.trim()};
   }
   if (v.action === "read") {
     if (
@@ -267,6 +275,7 @@ async function performAction(
               at: i.at,
               author: i.author,
               ...(known ? { title: i.title, text: i.text.slice(0, 200) } : {}),
+              ...((i.responses || []).some(r=>r.author==="user"&&!r.discoveredAt) ? {hasUnreadResponses:true} : {}),
             });
           if (items.length >= 20 || scanned >= 300)
             return resolve({ action: "browse", items, cursor: [i.at, i.id] });
@@ -282,9 +291,12 @@ async function performAction(
     } else if (action.action === "read") {
       const rows: Item[] = [];
       for (const id of action.ids) rows.push(await own(id));
-      for (const row of rows)
-        if (row.author === "user")
-          s.put({ ...row, discoveredAt: row.discoveredAt || at });
+      for (const row of rows) {
+        const unread = row.responses?.some(r=>r.author==="user"&&!r.discoveredAt);
+        if (row.author === "user" || unread)
+          s.put({...row,...(row.author==="user"?{discoveredAt:row.discoveredAt||at}:{}),
+            ...(unread?{responses:row.responses!.map(r=>r.author==="user"?{...r,discoveredAt:r.discoveredAt||at}:r)}:{})});
+      }
       response = {
         action: "read",
         items: rows.map((i) => ({
@@ -294,6 +306,7 @@ async function performAction(
           title: i.title,
           text: i.text,
           ...(i.type === "doodle" && validDoodle(i.drawing) ? {hasDrawing: true} : {}),
+          ...(i.responses?.length ? {responses:i.responses.map(r=>({author:r.author,text:r.text,at:r.at}))}:{}),
         })),
       };
       text =
@@ -307,10 +320,19 @@ async function performAction(
               (i.title || "") +
               (i.type === "doodle" && validDoodle(i.drawing) ? "（涂鸦的文字描述）" : "") +
               "\n" +
-              i.text,
+              i.text + (i.responses?.length ? "\n回应：\n"+i.responses.map(r=>(r.author==="user"?"User":char.name)+"："+r.text).join("\n") : ""),
           )
           .join("\n\n");
-      if (rows.some((i) => i.author === "user")) notice = "pending";
+      if (rows.some((i) => i.author === "user" || i.responses?.some(r=>r.author==="user"&&!r.discoveredAt))) notice = "pending";
+    } else if (action.action === "respond") {
+      const row = await own(action.id), replies = row.responses || [];
+      if ((row.author === "user" && !row.discoveredAt) || replies.some(r=>r.author==="user"&&!r.discoveredAt))
+        throw Error("请先实际打开并读完这件内容及新回应");
+      if (row.author !== "user" && !replies.some(r=>r.author==="user")) throw Error("没有可回应的User内容");
+      if (replies.length >= MAX_ITEM_RESPONSES) throw Error("此物件的回应已满");
+      s.put({...row,responses:[...replies,{id:"char:"+id,author:"char",at,text:action.text}]});
+      response = {action:"respond",id:row.id};
+      text = char.name + "在一隅回应了「" + (row.title||row.text.slice(0,100)) + "」：\n" + action.text;
     } else {
       const row = await own(action.id);
       if (row.author === "user" && !row.discoveredAt)

@@ -1,4 +1,5 @@
 import { validDoodle, type DoodleDrawing } from "./doodle";
+import { ownedMediaKey, matchingMedia } from "./mediaContract";
 import { openDB, clearStaleMemoryMirror } from "../../utils/db";
 import {
   YIYU_STORE as TABLE,
@@ -14,6 +15,8 @@ import {
   type Favorite,
   type Call,
   TYPES,
+  MAX_ITEM_RESPONSES, MAX_RESPONSE_TEXT,
+  type ItemResponse,
   type ContentType,
 } from "./schema";
 const sid = (id: string) => "space:" + id;
@@ -299,8 +302,10 @@ export async function favorite(
   charId: string,
   itemId: string,
   enabled: boolean,
+  expectedGeneration?: string,
 ) {
   return transact(charId, true, async (s) => {
+    if (expectedGeneration !== undefined && (await spaceIn(s,charId)).generation !== expectedGeneration) throw Error("空间已变化，请重新打开");
     const i = await result<Row | undefined>(s.get(itemId));
     if (i?.charId !== charId || i.kind !== "item") throw Error("内容不存在");
     const id = "favorite:" + itemId;
@@ -316,11 +321,62 @@ export async function favorite(
   });
 }
 export async function isFavorite(charId: string, itemId: string) {
-  return transact(
-    charId,
-    false,
-    async (s) => !!(await result(s.get("favorite:" + itemId))),
-  );
+  return transact(charId, false, async s => {
+    const i = await result<Row | undefined>(s.get(itemId));
+    if (i?.kind !== "item" || i.charId !== charId) throw Error("内容不存在");
+    return !!(await result(s.get("favorite:" + itemId)));
+  });
+}
+/** Host-only operations; no role knowledge or extra API call is created by a User edit/reply. */
+async function checkItemChange(s: IDBObjectStore, charId: string, expected: Item, generation: string) {
+  const sp = await spaceIn(s,charId);
+  if (!sp.current || sp.generation !== generation) throw Error("空间已变化，请重新打开");
+  const row = await result<Row | undefined>(s.get(expected.id));
+  if (row?.kind !== "item" || row.charId !== charId || row.author !== expected.author ||
+      row.at !== expected.at || row.title !== expected.title || row.text !== expected.text ||
+      row.editedAt !== expected.editedAt || (row.responses?.length || 0) !== (expected.responses?.length || 0))
+    throw Error("内容已变化，请重新打开");
+  return row;
+}
+export async function editItem(charId: string, expected: Item, generation: string, input: {title:string;text:string}) {
+  if (typeof input.title !== "string" || input.title.length > 300 || typeof input.text !== "string" ||
+      !input.text.trim() || input.text.length > 16000) throw Error("编辑内容格式无效");
+  return transact(charId,true,async s => {
+    const row = await checkItemChange(s,charId,expected,generation);
+    if (row.author !== "user") throw Error("只能编辑自己留下的内容");
+    if ((row.type === "photo" || row.type === "voice") && input.text !== row.text)
+      throw Error("原图描述及录音转写不可改写，请保留真实媒体文字");
+    if (row.title === input.title && row.text === input.text) return row;
+    const next = {...row,title:input.title,text:input.text,editedAt:Math.max(Date.now(),(row.editedAt||0)+1)};
+    delete next.discoveredAt;
+    s.put(next); return next;
+  });
+}
+export async function respondItem(charId: string, expected: Item, generation: string, text: string, requestId: string) {
+  if (typeof text !== "string" || !text.trim() || text.length > MAX_RESPONSE_TEXT || !requestId || requestId.length > 80)
+    throw Error("回应格式无效");
+  return transact(charId,true,async s => {
+    const row = await checkItemChange(s,charId,expected,generation);
+    const replies = row.responses || [];
+    if (replies.some(r=>r.id === "user:"+requestId)) return row;
+    if (replies.length >= MAX_ITEM_RESPONSES) throw Error("此物件的回应已满");
+    const reply: ItemResponse = {id:"user:"+requestId,author:"user",at:Date.now(),text:text.trim()};
+    const next = {...row,responses:[...replies,reply]};
+    s.put(next); return next;
+  });
+}
+export async function deleteItem(charId: string, expected: Item, generation: string) {
+  return transact(charId,true,async s => {
+    const row = await checkItemChange(s,charId,expected,generation);
+    const assets = s.transaction.objectStore("assets"), key = ownedMediaKey(charId,row.id);
+    const owned = await result(assets.get(key));
+    if (owned) {
+      if (!matchingMedia(row,owned.data)) throw Error("媒体归属无法确认，未删除任何内容");
+      await result(assets.delete(key));
+    }
+    await result(s.delete("favorite:"+row.id));
+    await result(s.delete(row.id));
+  },true);
 }
 export async function sceneCapacity(s: IDBObjectStore, charId: string) {
   const sp = await spaceIn(s, charId);

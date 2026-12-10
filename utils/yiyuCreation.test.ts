@@ -126,6 +126,11 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "禁止把同一句自动折成两行",
     "错落不等于重叠",
     "长按移动仅是可选的临时查看辅助",
+    "海洋点太阳/月亮切换昼夜",
+    "书桌点抽屉把手拉开/推回",
+    "草原可点天空与地面",
+    "data-yy-item",
+    "默认折叠",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});
