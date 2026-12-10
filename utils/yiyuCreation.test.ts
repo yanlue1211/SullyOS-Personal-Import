@@ -106,6 +106,9 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "禁止在中央场景重复展示",
     "不添加内容数量、统计徽标、陈列或归档规则",
     "20至50个中文字",
+    "实体场景应保持合理固定比例",
+    "手机正文预览建议13至16px",
+    "不将未显示的当前条目冒充已归档",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual(defaultDesign);
