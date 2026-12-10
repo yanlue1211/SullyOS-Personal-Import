@@ -280,6 +280,30 @@ for (const width of [320, 390]) {
     await page.getByRole("button",{name:"上一页",exact:true}).click();
     await page.getByRole("button",{name:"上一页",exact:true}).waitFor({state:"detached"});
     await page.getByRole("button",{name:"小隅",exact:true}).click();
+    // Actual file selection auto-recognizes once, stores original, renders only trusted thumbnail.
+    let photoRequests=0;
+    await page.route("https://vision.yiyu.invalid/v1/chat/completions",async route=>{
+      photoRequests++;
+      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({choices:[{message:{content:"照片上的字：测试图片文字"}}],usage:{prompt_tokens:12,completion_tokens:6,total_tokens:18}})});
+    });
+    const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=120;c.height=60;const ctx=c.getContext("2d");ctx.fillStyle="#728ac9";ctx.fillRect(0,0,120,60);return c.toDataURL("image/png").split(",")[1]});
+    await page.getByRole("button",{name:"留下",exact:true}).click();
+    await page.getByLabel("类型",{exact:true}).selectOption("photo");
+    await page.locator('input[type="file"][accept^="image/"]').setInputFiles({name:"sample.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+    await page.waitForFunction(()=>document.querySelector('textarea[aria-label="留下的内容"]')?.value==="照片上的字：测试图片文字");
+    assert.equal(photoRequests,1);
+    await page.getByRole("button",{name:"放在这里",exact:true}).click();
+    const thumb=page.frameLocator('iframe[title="一隅个人空间"]').locator('img[data-yy-photo-ready="true"]');
+    await thumb.first().waitFor();
+    assert.equal(await thumb.first().evaluate(i=>i.naturalWidth/i.naturalHeight),2);
+    await page.getByRole("button",{name:"我的留言",exact:true}).click();
+    await page.getByRole("button",{name:"兼容列表",exact:true}).click();
+    await page.locator(".yy-photo-preview").first().waitFor();
+    await page.locator(".yy-cabinet-item").filter({hasText:"测试图片文字"}).first().click();
+    await page.locator(".yy-owned-media img").waitFor();
+    await page.getByText("照片上的字：测试图片文字",{exact:false}).last().waitFor();
+    assert.equal(photoRequests,1);
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
     await page.getByLabel("当前角色").focus();
     assert.equal(await page.getByLabel("当前角色").evaluate(e=>getComputedStyle(e).outlineStyle),"none");
     await page.getByLabel("当前角色").selectOption("yiyu-b");

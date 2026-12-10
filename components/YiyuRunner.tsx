@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { buildDocument, readRpc, YIYU_SANDBOX } from "../features/yiyu/runner";
 import { type Design, type Item } from "../features/yiyu/schema";
+import { readPhotoPreview } from "../features/yiyu/photoPreview";
 import { list, getItem, type View } from "../features/yiyu/storage";
 export default function YiyuRunner({
   charId,
@@ -44,6 +45,8 @@ export default function YiyuRunner({
     let port: MessagePort | undefined;
     let queue = Promise.resolve();
     let last = 0;
+    const photoIds=new Set<string>();
+    const photos=new Map<string,string|undefined>();
     const session = crypto.randomUUID();
     const stop = () => {
       active = false;
@@ -114,6 +117,24 @@ export default function YiyuRunner({
                     query: a.query,
                     limit: a.limit,
                   });
+              if(!preview){
+                for(const i of (value as {items:Item[]}).items){
+                  if(i.charId===charId&&i.author==="user"&&i.type==="photo"){
+                    if(photoIds.size>=60&&!photoIds.has(i.id))photoIds.delete(photoIds.values().next().value!);
+                    photoIds.add(i.id);
+                  }
+                }
+              }
+            } else if (r.method==="photoPreview") {
+              const id=r.args[0];
+              if(preview||typeof id!=="string"||!photoIds.has(id))throw Error("图片不在已读取的当前角色列表");
+              if(!photos.has(id)){
+                if(photos.size>=60)throw Error("本次图片预览达到上限");
+                const i=await getItem(charId,id);
+                if(i.author!=="user"||i.type!=="photo")throw Error("不是真实User图片留言");
+                photos.set(id,await readPhotoPreview(charId,id).catch(()=>undefined));
+              }
+              value=photos.get(id)||null;
             } else if (r.method === "openItem" || r.method === "openActions") {
               if (preview) throw Error("预览不打开私人内容");
               if (typeof r.args[0] !== "string") throw Error("内容ID无效");

@@ -7,6 +7,7 @@ export const METHODS = [
   "list",
   "openItem",
   "openActions",
+  "photoPreview", // trusted renderer only; never forwarded from theme worker
   "openView",
   "reportError",
   "reportReady",

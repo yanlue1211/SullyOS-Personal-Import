@@ -12,7 +12,7 @@ import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
 import YiyuMusicPlayer from "../components/YiyuMusicPlayer";
-import {YiyuOwnedMedia,YiyuMediaManager} from "../components/YiyuOwnedMedia";
+import {YiyuOwnedMedia,YiyuMediaManager,YiyuPhotoPreview} from "../components/YiyuOwnedMedia";
 import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
 import {usableBlob} from "../features/yiyu/mediaContract";
 import {describePhoto} from "../features/yiyu/mediaRequests";
@@ -112,6 +112,7 @@ export default function YiyuApp() {
     >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
   const [photoFile,setPhotoFile]=useState<File>();
+  const [photoRecognizing,setPhotoRecognizing]=useState(false);
   const [drawing,setDrawing]=useState<DoodleDrawing>([]);
   const [versionCursor, setVersionCursor] = useState<[number, string]>();
   const [usage, setUsage] =
@@ -340,6 +341,23 @@ export default function YiyuApp() {
         if(scope.current===owner){setCalls(c);setActivities(a);}
       }
       await refresh(owner);
+    });
+  };
+  const recognizePhoto=(blob:File)=>{
+    const owner=charId,generation=snapshot?.space?.generation;
+    if(!generation){setError("空间未就绪");return;}
+    void operate(async()=>{
+      const ac=new AbortController();controller.current?.abort();controller.current=ac;
+      setPhotoRecognizing(true);
+      try{
+        const description=await describePhoto(owner,generation,blob,os.apiConfig,ac.signal);
+        if(alive.current&&scope.current===owner&&!ac.signal.aborted)setText(description);
+      }catch(e){
+        if(!ac.signal.aborted)throw e;
+      }finally{
+        if(controller.current===ac)controller.current=undefined;
+        if(alive.current)setPhotoRecognizing(false);
+      }
     });
   };
   const saveFile = () => {
@@ -894,31 +912,26 @@ export default function YiyuApp() {
               <p>{char?.name || "角色"}主动查看时才会知道你留下了什么。</p>
               <label>类型
                 <select aria-label="类型" value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setDrawing([]);setText("")}}>
-                  {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":labels[t]}</option>)}
+                  {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":t==="photo"?"图片留言":labels[t]}</option>)}
                 </select>
               </label>
-              {type==="photo"&&<label>原图（可选，不压缩）
+              {type==="photo"&&<label>原图（选择后自动识图，不压缩原文件）
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" disabled={busy} onChange={e=>{
                   const chosen=e.target.files?.[0];setText("");
                   if(chosen&&!usableBlob("photo",chosen)){setError("图片格式不支持或超过32 MB");e.target.value="";setPhotoFile(undefined);return}
-                  setPhotoFile(chosen);setError("");
+                  setPhotoFile(chosen);setError("");if(chosen)recognizePhoto(chosen);
                 }}/>
                 {photoFile&&<small>{photoFile.name} · {(photoFile.size/1048576).toFixed(2)} MB</small>}
-                <small>可手填实际图片描述，也可主动使用原识图API。原图不会自动压缩。</small>
+                <small>选图即使用原识图API（1次额外额度），失败可手填或手动重试。识图单次限8 MB；原图保存限32 MB。</small>
               </label>}
-              {type==="photo"&&photoFile&&btn("使用识图 API（计1次额外额度）",()=>void operate(async()=>{
-                const owner=charId,generation=snapshot?.space?.generation,blob=photoFile;
-                if(!generation)throw Error("空间未就绪");
-                const ac=new AbortController();controller.current?.abort();controller.current=ac;
-                const description=await describePhoto(owner,generation,blob,os.apiConfig,ac.signal);
-                if(alive.current&&scope.current===owner&&!ac.signal.aborted)setText(description);
-              }))}
+              {photoRecognizing&&<p role="status">正在识别图片与文字…</p>}
+              {type==="photo"&&photoFile&&!photoRecognizing&&!text.trim()&&btn("重新识图（计1次额外额度）",()=>recognizePhoto(photoFile))}
               <label>标题（可不填）<input value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} maxLength={300}/></label>
               {type==="voice" ? (snapshot?.space?.enabled&&snapshot.space.generation&&current ?
                 <YiyuVoiceRecorder key={charId+":"+snapshot.space.generation} charId={charId} generation={snapshot.space.generation} title={title} api={os.apiConfig} onSaved={()=>{setText("");setTitle("");setPanel("space")}}/>
                 :<p>请先开启空间并完成首次美化。</p>) : <>
                 {type==="doodle"&&<YiyuDoodleEditor value={drawing} onChange={setDrawing} disabled={busy}/>}
-                <label>{type==="photo"&&photoFile?"实际图片描述":type==="doodle"?("涂鸦描述（"+(char?.name || "角色")+"实际读取时可知）"):"内容"}
+                <label>{type==="photo"&&photoFile?"图片识别结果（可修改）":type==="doodle"?("涂鸦描述（"+(char?.name || "角色")+"实际读取时可知）"):"内容"}
                   <textarea aria-label="留下的内容" value={text} disabled={busy} onChange={e=>setText(e.target.value)} maxLength={16000}/>
                 </label>
                 {btn("放在这里",()=>void operate(async()=>{
@@ -979,7 +992,7 @@ export default function YiyuApp() {
                   onPointerUp={()=>{const press=cabinetPress.current;cabinetPress.current=null;if(press?.id===i.id&&performance.now()-press.at>=350){cabinetSuppress.current=true;openActions(i.id);}}}
                   onContextMenu={e=>{e.preventDefault();}}
                   onClick={()=>{if(cabinetSuppress.current){cabinetSuppress.current=false;return;}openItem(i.id);}}>
-                  <span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
+                  {i.type==="photo"&&i.author==="user"&&<YiyuPhotoPreview item={i}/>}<span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
                   <span className="yy-cabinet-copy">
                     <small>{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
                     {i.title&&<strong>{i.title}</strong>}
@@ -1022,7 +1035,7 @@ export default function YiyuApp() {
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-              <div className="yy-detail">{selected.text}</div>
+              <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
               {responses(selected)}
               <div className="yy-actions">{btn("操作",()=>{setActionMode("menu");setActionSheet(true);})}</div>
             </>
@@ -1038,7 +1051,7 @@ export default function YiyuApp() {
             {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
             {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
             {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-            <div className="yy-detail">{selected.text}</div>
+            <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
             {responses(selected)}
             <div className="yy-item-actions">
               {btn(collected?"取消收藏":"收藏物件",()=>void operate(async()=>{
