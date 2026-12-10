@@ -139,7 +139,9 @@ export async function generateDesign(input: {
       data?.choices?.[0]?.finish_reason === "max_tokens"
     )
       throw Error("美化代码被输出长度截断，未覆盖原版本");
-    const design = parseDesign(extractContent(data));
+    const parsed = parseDesign(extractContent(data));
+    const previousFrame = (snapshot.draft?.design || snapshot.version?.design)?.frameTheme;
+    const design = previousFrame ? { ...parsed, frameTheme: previousFrame } : parsed;
     const draft = await saveDraft(
       char.id,
       design,

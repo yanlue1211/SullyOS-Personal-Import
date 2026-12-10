@@ -25,10 +25,15 @@ import { resolveDialogueApi } from "../utils/characterApi";
 import {
   YIYU_CHANGED,
   defaultDesign,
+  builtinDesign,
+  FRAME_THEMES,
+  FRAME_NAMES,
+  frameTheme,
   importDesign,
   portableDesign,
   type ContentType,
   type Design,
+  type FrameTheme,
   type Item,
 } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
@@ -54,6 +59,23 @@ type Panel =
   | "search"
   | "detail"
   | S.View;
+function FrameMotif({ theme, className }: { theme: FrameTheme; className: string }) {
+  return <svg className={className} viewBox="0 0 120 80" fill="none" aria-hidden="true" focusable="false">
+    {theme === "yellow" ? <>
+      <path d="M60 8l8 24 25 1-20 15 7 24-20-15-20 15 7-24-20-15 25-1z" fill="currentColor" fillOpacity=".16" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+      <path d="M12 20v14m-7-7h14M106 49v16m-8-8h16M23 61v8m-4-4h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+      <path d="M8 55Q43 80 110 18" stroke="currentColor" strokeDasharray="3 5" strokeOpacity=".55"/>
+    </> : theme === "blue" ? <>
+      <path d="M4 58q14-12 28 0t28 0 28 0 28 0M4 69q14-12 28 0t28 0 28 0 28 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <path d="M60 49C37 49 20 32 31 22q7-7 15 0c0-18 28-18 28 0q8-7 15 0c11 10-6 27-29 27Z" fill="currentColor" fillOpacity=".12" stroke="currentColor" strokeWidth="1.6"/>
+      <path d="M60 49 39 26m21 23V15m0 34 21-23" stroke="currentColor" strokeOpacity=".55" strokeWidth="1.4"/>
+      <circle cx="99" cy="9" r="4" stroke="currentColor"/><circle cx="17" cy="39" r="3" stroke="currentColor"/>
+    </> : <>
+      <path d="M32 73Q70 50 87 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <path d="M66 43Q38 46 32 19Q60 18 66 43ZM78 29Q76 7 103 3Q104 24 78 29ZM51 59Q26 64 15 43Q40 37 51 59ZM56 55Q63 32 90 37Q83 60 56 55Z" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round"/>
+    </>}
+  </svg>;
+}
 export default function YiyuApp() {
   const os = useOS(),
     [charId, setCharId] = useState(""),
@@ -103,6 +125,7 @@ export default function YiyuApp() {
   scope.current = charId;
   const char = os.characters.find((c) => c.id === charId),
     current = snapshot?.version?.design;
+  const theme = frameTheme((panel === "preview" ? design : current)?.frameTheme);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -282,8 +305,21 @@ export default function YiyuApp() {
       {label}
     </button>
   );
+  const previewBuiltin = (selectedTheme: FrameTheme) => {
+    void operate(async () => {
+      const owner = charId, space = snapshot?.space;
+      if (!space) throw Error("空间未就绪，请重新打开装修");
+      const next = builtinDesign(selectedTheme);
+      await S.saveDraft(owner, next, space.revision, snapshot?.draft?.at || 0, space.generation);
+      if (scope.current !== owner) return;
+      await refresh(owner);
+      setDesign(next);
+      setPanel("preview");
+    });
+  };
   return (
-    <div className={"yy-app" + (immersive ? " yy-immersive" : "")}>
+    <div className={"yy-app" + (immersive ? " yy-immersive" : "")} data-frame-theme={theme}>
+      <FrameMotif theme={theme} className="yy-shell-motif" />
       <header className="yy-header">
         <button aria-label="返回" onClick={back}>
           <ArrowLeft size={23} />
@@ -352,6 +388,7 @@ export default function YiyuApp() {
             </>
           ) : (
             <div className="yy-empty">
+              <FrameMotif theme={theme} className="yy-empty-motif" />
               <p>
                 {char
                   ? "这里还没有正式美化。先接入，再让TA设计自己的空间。"
@@ -361,7 +398,8 @@ export default function YiyuApp() {
                 btn("接入与美化", () => {
                   void operate(async () => {
                     await S.connect(charId);
-                    await refresh(charId);
+                    const v = await refresh(charId);
+                    setDesign(v.draft?.design || v.version?.design || defaultDesign);
                     setPanel("design");
                   });
                 })}
@@ -369,11 +407,12 @@ export default function YiyuApp() {
           )}
         </main>
       ) : (
-        <main className="yy-panel">
+        <main key={panel} className={"yy-panel yy-panel--" + panel}>
           {panel === "manage" && (
             <>
+              <section className="yy-card yy-overview">
               <h2>空间管理</h2>
-              <p>
+              <p className="yy-intro">
                 当前为本地体验版：角色可在私聊、见面与真实时间陪伴中使用一隅。
                 关闭网页后不会自主活动；后台预约、前后台共享额度及清唱暂未开放。
                 支持真实歌曲、User原图与录音、Char语音点播和涂鸦；虚拟照片及旧描述仍可保留。
@@ -415,23 +454,26 @@ export default function YiyuApp() {
                         setImmersive(true);
                       })}
                   </div>
-                  <p>
+                  <div className="yy-notes"><p>
                     关闭接入会保留空间、美化与历史。私人查看和收藏不会通知角色。
                   </p>
                   <p>
                     清唱沿用「写歌 → 海绵音乐」里为当前角色绑定的专属音色，
                     不在这里重复绑定。真实清唱尚未开放。
-                  </p>
-                  <BackgroundApiEditor
+                  </p></div></>
+              )}</section>
+              {char && <>
+                  <div className="yy-api-card"><BackgroundApiEditor
                     title="一隅独立API"
                     help="空间创作的额外请求使用此配置；配置失败不回退。留空跟随角色API。"
                     value={os.apiConfig.yiyuApi}
                     inheritedApi={resolveDialogueApi(os.apiConfig, char)}
                     presets={os.apiPresets}
                     onSave={(v) => os.updateApiConfig({ yiyuApi: v })}
-                  />
+                  /></div>
                   {snapshot?.space && (
                     <>
+                      <section className="yy-card yy-limits"><h2>请求与展示上限</h2>
                       <label>
                         每日额外模型请求硬上限（失败也计数）
                         <input
@@ -488,7 +530,8 @@ export default function YiyuApp() {
                           />
                         </label>
                       ))}
-                      <h3>存储管理</h3>
+                      </section>
+                      <section className="yy-card yy-storage"><h3>存储管理</h3>
                       {btn("计算空间占用", () => {
                         void operate(async () => {
                           const owner = charId,
@@ -514,8 +557,9 @@ export default function YiyuApp() {
                           {!usage.ownerItemTypes.some(entry => entry.count > 0) && <p>暂无内容记录。</p>}
                         </div>
                       )}
+                      </section>
                       <YiyuMediaManager key={charId} charId={charId}/>
-                      <h3>美化历史版本</h3>
+                      <section className="yy-card yy-history"><h3>美化历史版本</h3>
                       {versions.map((v) => (
                         <div className="yy-actions" key={v.id}>
                           <span>
@@ -549,7 +593,7 @@ export default function YiyuApp() {
                             }
                           });
                         })}
-                      <h3>活动与调用记录</h3>
+                      </section><section className="yy-card yy-history"><h3>活动与调用记录</h3>
                       {activities.map((a) => (
                         <details key={a.id}>
                           <summary>
@@ -594,16 +638,15 @@ export default function YiyuApp() {
                         ))
                       ) : (
                         <p>还没有额外模型调用。</p>
-                      )}
+                      )}</section>
                     </>
                   )}
-                </>
-              )}
+                </>}
             </>
           )}
           {panel === "design" && (
             <>
-              <h2>让空间长成TA的样子</h2>
+              <section className="yy-card yy-design-card"><h2>让空间长成TA的样子</h2>
               <p>
                 可以交给TA自由设计，也可以写下你们讨论过的方向。生成后先预览草稿。
               </p>
@@ -649,6 +692,10 @@ export default function YiyuApp() {
                   });
                 })}
               </div>
+              </section>
+              <section className="yy-card yy-presets"><h3>内置美化</h3><p>外框与空间一起换装，先预览再采用。</p>
+                <div className="yy-theme-grid">{FRAME_THEMES.map(t => <button key={t} type="button" className="yy-theme-option" data-preset={t} disabled={busy || !snapshot?.space} onClick={() => previewBuiltin(t)}><FrameMotif theme={t} className="yy-swatch-motif"/><span>{FRAME_NAMES[t]}</span></button>)}</div>
+              </section>
               <input
                 ref={file}
                 type="file"
@@ -670,6 +717,7 @@ export default function YiyuApp() {
               />
               <details>
                 <summary>手动修改代码</summary>
+                <label>外框主题<select aria-label="外框主题" value={frameTheme(design.frameTheme)} onChange={e=>setDesign({...design,frameTheme:frameTheme(e.target.value)})}>{FRAME_THEMES.map(t=><option key={t} value={t}>{FRAME_NAMES[t]}</option>)}</select></label>
                 <label>
                   空间名称
                   <input

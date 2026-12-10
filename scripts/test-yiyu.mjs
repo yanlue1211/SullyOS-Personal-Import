@@ -94,13 +94,19 @@ for (const width of [320, 390]) {
     assert.equal(await page.locator(".yy-item").count(), 1);
     await page.getByRole("button", { name: "系统管理" }).click();
     await page.getByRole("button", { name: "美化与装修" }).click();
-    await page.getByRole("button", { name: "恢复默认美化为草稿" }).click();
+    await page.getByRole("button", { name: "拾星", exact: true }).click();
+    await page.locator('.yy-app[data-frame-theme="yellow"]').waitFor();
+    await page.getByRole("button", { name: "继续修改" }).click();
+    await page.locator('.yy-app[data-frame-theme="green"]').waitFor();
+    await page.getByRole("button", { name: "浅海", exact: true }).click();
+    await page.locator('.yy-app[data-frame-theme="blue"]').waitFor();
     await page.getByRole("heading", { name: "一隅 · 草稿预览" }).waitFor();
     assert.equal(
       await page.frameLocator("iframe").locator("#items button").count(),
       0,
     );
     await page.getByRole("button", { name: "保存为正式美化" }).click();
+    await page.locator('.yy-app[data-frame-theme="blue"]').waitFor();
     await page.frameLocator("iframe").getByRole("heading").waitFor();
     await page
       .frameLocator("iframe")
@@ -180,6 +186,7 @@ for (const width of [320, 390]) {
       .getByText("这里还没有正式美化。先接入，再让TA设计自己的空间。")
       .waitFor();
     assert.equal(await page.locator("iframe").count(), 0);
+    await page.locator('.yy-app[data-frame-theme="green"]').waitFor();
     assert.deepEqual(errors, []);
     console.log(
       `PASS ${width}px: frame, archive pagination, private favorites, placement, search, preview, publish, switching, overflow, silent activities, explicit-read notice, storage, startup observation`,

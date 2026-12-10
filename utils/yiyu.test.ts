@@ -6,6 +6,8 @@ import {
   complete,
   result,
   defaultDesign,
+  builtinDesign,
+  frameTheme,
   portableDesign,
   importDesign,
   type Row,
@@ -176,6 +178,31 @@ describe("一隅独立空间", () => {
     expect(parseDesign(raw)).toEqual(defaultDesign);
     expect(() => parseDesign(raw.slice(0, -8))).toThrow();
     expect(() => parseDesign(raw + "<yiyu-name>重复</yiyu-name>")).toThrow();
+  });
+  it("内置外框与内景随草稿、发布、导出、回退及备份绑定，旧包仍可读取", async () => {
+    await init();
+    await init("b");
+    const original = await S.getSpace("a");
+    const item = await leave(1);
+    const yellow = builtinDesign("yellow");
+    expect(yellow.css).toContain("#fff8e9");
+    expect(importDesign(portableDesign(yellow))).toEqual(yellow);
+    expect(frameTheme(importDesign(portableDesign(defaultDesign)).frameTheme)).toBe("green");
+    expect(frameTheme("arbitrary css")).toBe("green");
+    const draft = await S.saveDraft("a", yellow);
+    expect((await S.getSpace("a")).version!.design.frameTheme).toBeUndefined();
+    await S.publish("a", original.space!.revision, draft.at);
+    expect((await S.getSpace("a")).version!.design.frameTheme).toBe("yellow");
+    expect((await S.getSpace("b")).version!.design.frameTheme).toBeUndefined();
+    const db = await openDB(), rows = await exportBackup(db);
+    validateBackup(rows);
+    expect(rows.some(r => r.kind === "version" && r.charId === "a" && r.design.frameTheme === "yellow")).toBe(true);
+    const blue = builtinDesign("blue");
+    expect(blue.css).toContain("#eef7ff");
+    expect(importDesign(portableDesign(blue))).toEqual(blue);
+    await S.rollback("a", original.version!.id, (await S.getSpace("a")).space!.revision);
+    expect(frameTheme((await S.getSpace("a")).version!.design.frameTheme)).toBe("green");
+    expect((await S.list("a")).items[0].id).toBe(item.id);
   });
   it("完整与流式文字备份保留代码、内容、收藏、版本和调用额度", async () => {
     await init();
