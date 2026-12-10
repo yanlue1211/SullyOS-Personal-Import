@@ -106,9 +106,12 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "禁止在中央场景重复展示",
     "不添加内容数量、统计徽标、陈列或归档规则",
     "20至50个中文字",
-    "实体场景应保持合理固定比例",
+    "实体场景必须恰好填入宿主预留的中央视口",
     "手机正文预览建议13至16px",
-    "不将未显示的当前条目冒充已归档",
+    "不虚构归档或修改数据",
+    "固定至多2件",
+    "charFavorites",
+    "点击条目必须在同一主题内实现展开",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});

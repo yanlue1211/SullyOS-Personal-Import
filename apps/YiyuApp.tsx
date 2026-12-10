@@ -94,6 +94,7 @@ export default function YiyuApp() {
     [title, setTitle] = useState(""),
     [type, setType] = useState<ContentType>("text"),
     [selected, setSelected] = useState<Item>(),
+    [actionSheet, setActionSheet] = useState(false),
     [collected, setCollected] = useState(false),
     [versions, setVersions] = useState<
       Awaited<ReturnType<typeof S.versionPage>>["versions"]
@@ -188,6 +189,7 @@ export default function YiyuApp() {
     }
   };
   const back = () => {
+    if (actionSheet) {setActionSheet(false);return;}
     if (immersive) {
       setImmersive(false);
       return;
@@ -200,13 +202,14 @@ export default function YiyuApp() {
     os.closeApp();
   };
   useLocalBackHandler(() => {
-    if (immersive || panel !== "space") {
+    if (actionSheet || immersive || panel !== "space") {
       back();
       return true;
     }
     return false;
   }, 60);
   const openView = (view: S.View | "search") => {
+    setActionSheet(false);
     setPanel(view === "all" ? "history" : view === "current" && current?.sceneCapacity ? "space" : view);
     setQuery("");
     setItems([]);
@@ -247,10 +250,12 @@ export default function YiyuApp() {
       if (scope.current !== owner) return;
       setSelected(i);
       setCollected(f);
-      setPanel("detail");
+      if (current?.sceneCapacity && (panel === "space" || themedView)) setActionSheet(true);
+      else setPanel("detail");
     });
   };
   const manage = () => {
+    setActionSheet(false);
     if(panel==="leave")controller.current?.abort();
     setPanel("manage");
     void operate(async () => {
@@ -289,6 +294,7 @@ export default function YiyuApp() {
     setPanel("space");
     setItems([]);
     setSelected(undefined);
+    setActionSheet(false);
     setPhotoFile(undefined);
     setDrawing([]);
     setUsage(undefined);
@@ -396,8 +402,8 @@ export default function YiyuApp() {
               <FrameMotif theme={theme} className="yy-empty-motif" />
               <p>
                 {char
-                  ? "这里还没有正式美化。先接入，再让TA设计自己的空间。"
-                  : "选一位Char，进入TA的一隅。"}
+                  ? "这里还没有正式美化。先接入，再让"+char.name+"设计自己的空间。"
+                  : "选一位角色，进入自己的小角落。"}
               </p>
               {char &&
                 btn("接入与美化", () => {
@@ -518,12 +524,12 @@ export default function YiyuApp() {
                             min={key === "dailyActivityLimit" ? 0 : 1}
                             max={
                               key === "pinLimit"
-                                ? 50
+                                ? (current?.sceneCapacity ? Math.min(2,current.sceneCapacity) : 50)
                                 : key === "displayLimit"
-                                  ? 100
+                                  ? (current?.sceneCapacity ?? 100)
                                   : 200
                             }
-                            value={snapshot.space![key] ?? 20}
+                            value={current?.sceneCapacity && key !== "dailyActivityLimit" ? Math.min(snapshot.space![key] ?? 20,key==="pinLimit"?Math.min(2,current.sceneCapacity):current.sceneCapacity) : snapshot.space![key] ?? 20}
                             disabled={busy}
                             onChange={(e) => {
                               const n = Number(e.target.value);
@@ -651,18 +657,18 @@ export default function YiyuApp() {
           )}
           {panel === "design" && (
             <>
-              <section className="yy-card yy-design-card"><h2>让空间长成TA的样子</h2>
+              <section className="yy-card yy-design-card"><h2>让空间长成{char?.name || "角色"}的样子</h2>
               <p>
-                可以交给TA自由设计，也可以写下你们讨论过的方向。生成后先预览草稿。
+                可以交给{char?.name || "角色"}自由设计，也可以写下你们讨论过的方向。生成后先预览草稿。
               </p>
               <textarea
                 aria-label="美化方向"
-                placeholder="可留空，交给TA决定"
+                placeholder={"可留空，交给"+(char?.name || "角色")+"决定"}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
               />
               <div className="yy-actions">
-                {btn(busy ? "正在创作…" : "请TA设计", () => {
+                {btn(busy ? "正在创作…" : "请"+(char?.name || "角色")+"设计", () => {
                   void operate(async () => {
                     const owner = charId;
                     const abort = new AbortController();
@@ -780,6 +786,7 @@ export default function YiyuApp() {
                 <YiyuRunner
                   charId={charId}
                   design={design}
+                  charName={char?.name}
                   preview
                   onItem={() => {}}
                   onView={() => {}}
@@ -807,7 +814,7 @@ export default function YiyuApp() {
           {panel === "leave" && (
             <>
               <h2>留下一点东西</h2>
-              <p>TA主动查看时才会知道你留下了什么。</p>
+              <p>{char?.name || "角色"}主动查看时才会知道你留下了什么。</p>
               <label>类型
                 <select aria-label="类型" value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setDrawing([]);setText("")}}>
                   {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":labels[t]}</option>)}
@@ -834,7 +841,7 @@ export default function YiyuApp() {
                 <YiyuVoiceRecorder key={charId+":"+snapshot.space.generation} charId={charId} generation={snapshot.space.generation} title={title} api={os.apiConfig} onSaved={()=>{setText("");setTitle("");setPanel("space")}}/>
                 :<p>请先开启空间并完成首次美化。</p>) : <>
                 {type==="doodle"&&<YiyuDoodleEditor value={drawing} onChange={setDrawing} disabled={busy}/>}
-                <label>{type==="photo"&&photoFile?"实际图片描述":type==="doodle"?"涂鸦描述（TA实际读取时可知）":"内容"}
+                <label>{type==="photo"&&photoFile?"实际图片描述":type==="doodle"?("涂鸦描述（"+(char?.name || "角色")+"实际读取时可知）"):"内容"}
                   <textarea aria-label="留下的内容" value={text} disabled={busy} onChange={e=>setText(e.target.value)} maxLength={16000}/>
                 </label>
                 {btn("放在这里",()=>void operate(async()=>{
@@ -930,6 +937,18 @@ export default function YiyuApp() {
           )}
         </main>
       )}
+      {actionSheet && selected && <div className="yy-sheet-shade" role="dialog" aria-modal="true" aria-label="媒体与我的收藏">
+        <button className="yy-sheet-dismiss" aria-label="关闭操作" onClick={()=>setActionSheet(false)} />
+        <div className="yy-sheet-card">
+          <div className="yy-sheet-head"><strong>{selected.title || labels[selected.type]}</strong>{btn("关闭",()=>setActionSheet(false))}</div>
+          {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
+          {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
+          {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
+          {btn(collected ? "取消我的收藏" : "加入我的收藏",()=>void operate(async()=>{
+            await S.favorite(charId,selected.id,!collected);setCollected(!collected);
+          }))}
+        </div>
+      </div>}
       <nav className="yy-bar" aria-label="一隅基础功能">
         {[
           {
@@ -946,7 +965,7 @@ export default function YiyuApp() {
             action: () => setPanel("leave"),
           },
         ].map(({ label, icon: Icon, action }) => (
-          <button key={label} disabled={!current || busy} onClick={action}>
+          <button key={label} disabled={!current || busy} onClick={()=>{setActionSheet(false);action();}}>
             <Icon size={23} />
             {label}
           </button>

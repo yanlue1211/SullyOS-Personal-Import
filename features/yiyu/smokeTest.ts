@@ -76,7 +76,7 @@ export function smokeTest(
           }
           value = true;
         } else if (r.method === "getSpace")
-          value = { name: design.name, description: design.description };
+          value = { name: design.name, description: design.description, view:"current", capacity:design.sceneCapacity ?? 20, charName:"" };
         else if (r.method === "list") value = { items: [] };
         else {
           port?.postMessage({
