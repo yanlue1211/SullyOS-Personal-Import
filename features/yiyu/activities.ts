@@ -35,9 +35,9 @@ export type Action =
 /** A lyric is a few actual short lines, not four paragraphs. Keep the original line breaks in storage. */
 function validLyricExcerpt(text: string) {
   const lines = text.split(/\r\n|\n|\r/).map(line=>line.trim()).filter(Boolean);
-  return lines.length >= 1 && lines.length <= 4 &&
+  return lines.length >= 1 && lines.length <= 8 &&
     lines.every(line=>Array.from(line).length <= 16) &&
-    lines.reduce((sum,line)=>sum+Array.from(line).length,0) <= 48;
+    lines.reduce((sum,line)=>sum+Array.from(line).length,0) <= 96;
 }
 export function readAction(value: unknown): Action {
   const v = value as any;

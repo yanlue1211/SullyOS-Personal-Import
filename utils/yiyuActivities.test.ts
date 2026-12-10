@@ -57,11 +57,11 @@ it("长文字保留原文与简短标题；歌词仅允许少量新内容，不�
   expect(result.items[0].title).toBeTruthy();
   expect(result.items[1].title).toBe("");
   expect(result.items[2].title).toBe("今日小事");
-  expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:"一\n二\n三\n四\n五"}]})).toThrow();
+  expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:"一\n二\n三\n四\n五\n六\n七\n八\n九"}]})).toThrow();
   expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:"词".repeat(17)}]})).toThrow();
-  const fourLines = Array(4).fill("词".repeat(12)).join("\n");
-  expect(readAction({action:"leave",items:[{type:"lyrics",text:fourLines}]})).toMatchObject({items:[{text:fourLines}]});
-  expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:fourLines+"词"}]})).toThrow();
+  const eightLines = Array(8).fill("词".repeat(12)).join("\n");
+  expect(readAction({action:"leave",items:[{type:"lyrics",text:eightLines}]})).toMatchObject({items:[{text:eightLines}]});
+  expect(()=>readAction({action:"leave",items:[{type:"lyrics",text:eightLines+"词"}]})).toThrow();
   await perform("a",result,"typed-preview");
   expect((await S.list("a",{view:"all"})).items.some(i=>i.type==="lyrics"&&i.text==="第一句\n第二句\n第三句\n第四句")).toBe(true);
   expect(await context("a")).toContain("超过80字或4行");
