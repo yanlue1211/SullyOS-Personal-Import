@@ -25,7 +25,10 @@ export default function YiyuRunner({
     bind = useRef<() => void>(),
     callbacks = useRef({ onItem, onView, onError });
   callbacks.current = { onItem, onView, onError };
-  const [doc, setDoc] = useState(""),
+  // IndexedDB refreshes return new objects even for the same published design.
+  // Do not tear down a live worker or race its MessageChannel on those refreshes.
+  const designKey = JSON.stringify(design);
+  const [doc, setDoc] = useState<{ html: string; session: string }>(),
     [stopped, setStopped] = useState(false);
   useEffect(() => {
     let active = true,
@@ -134,24 +137,25 @@ export default function YiyuRunner({
       ]);
     };
     setStopped(false);
-    setDoc(buildDocument(design, session));
+    setDoc({ html: buildDocument(design, session), session });
     return () => {
       stop();
       bind.current = undefined;
     };
-  }, [charId, design, preview, view, charName]);
+  }, [charId, designKey, preview, view, charName]);
   return stopped ? (
     <p role="status">这套美化已停止运行，可从管理菜单切换版本。</p>
-  ) : (
+  ) : doc ? (
     <iframe
+      key={doc.session}
       ref={ref}
       title={preview ? "一隅美化预览" : "一隅个人空间"}
       sandbox={YIYU_SANDBOX}
       referrerPolicy="no-referrer"
       allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
-      srcDoc={doc}
+      srcDoc={doc.html}
       onLoad={() => bind.current?.()}
       className="yy-frame"
     />
-  );
+  ) : null;
 }
