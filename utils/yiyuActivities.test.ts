@@ -827,3 +827,53 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     await A.deleteSongSoundRecord(song.id);
   }
 });
+
+it("真实涂鸦仅允许有界数字笔迹，角色与User保存和备份保留原图形；不泄露未读正文或把图形代码写入记忆", async () => {
+  const {validDoodle,doodleSvg}=await import("../features/yiyu/doodle");
+  const drawing=[{color:"#789477",width:3,points:[[20,20],[80,80]]}];
+  expect(validDoodle(drawing)).toBe(true);
+  expect(doodleSvg(drawing)).toContain('points="20,20 80,80"');
+  for(const bad of [
+    '<svg onload="alert(1)"/>',
+    [{color:"url(https://example.invalid/x)",width:3,points:[[20,20]]}],
+    [{color:"#789477",width:3,points:[[257,20]]}],
+    [{color:"#789477",width:3,points:[[20,20]],onload:"alert(1)"}],
+    [{color:"#789477",width:3,points:Array.from({length:513},()=>[20,20])}],
+  ]){
+    expect(validDoodle(bad)).toBe(false);
+    expect(()=>readAction({action:"leave",items:[{type:"doodle",text:"画",drawing:bad}]})).toThrow();
+    expect(()=>doodleSvg(bad)).toThrow();
+  }
+  expect(()=>readAction({action:"leave",items:[{type:"text",text:"画",drawing}]})).toThrow();
+  const user=await S.leave("a",{type:"doodle",text:"一棵树的手绘",requestId:"user-doodle",drawing: drawing as any});
+  expect((await DB.getMessagesByCharId("a")).length).toBe(0);
+  const directory=await perform("a",{action:"browse"},"browse-doodle");
+  expect(JSON.stringify(directory)).not.toContain("一棵树的手绘");
+  expect(JSON.stringify(directory)).not.toContain("#789477");
+  expect(await pendingNotices()).toEqual([]);
+  const read=await perform("a",{action:"read",ids:[user.id]},"read-doodle");
+  expect(JSON.stringify(read)).toContain("一棵树的手绘");
+  expect(JSON.stringify(read)).toContain('"hasDrawing":true');
+  expect(JSON.stringify(read)).not.toContain("#789477");
+  expect(await pendingNotices()).toHaveLength(1);
+  await perform("a",{action:"leave",items:[{type:"doodle",text:"我画了一颗星",drawing}]},"char-doodle");
+  await perform("a",{action:"leave",items:[{type:"doodle",text:"我画了一颗星",drawing}]},"char-doodle");
+  const items=(await S.list("a")).items;
+  expect(items.filter(i=>i.type==="doodle")).toHaveLength(2);
+  expect(items.find(i=>i.author==="char")?.drawing).toEqual(drawing);
+  const messages=await DB.getMessagesByCharId("a");
+  expect(messages.map(m=>m.content).join("\n")).toContain("画了一张涂鸦");
+  expect(messages.map(m=>m.content).join("\n")).not.toContain("#789477");
+  expect(messages.every(m=>!isVisibleChatMessage(m))).toBe(true);
+  const old=await S.leave("a",{type:"doodle",text:"旧虚拟涂鸦",requestId:"old-doodle"});
+  expect(old.drawing).toBeUndefined();
+  const db=await openDB(), backup=await exportBackup(db);
+  const clone=JSON.parse(JSON.stringify(backup));
+  expect(()=>validateBackup(clone)).not.toThrow();
+  const broken=JSON.parse(JSON.stringify(backup));
+  broken.find((r:any)=>r.id===user.id).drawing=[{color:"#789477",width:3,points:[[20,20]],href:"https://example.invalid"}];
+  expect(()=>validateBackup(broken)).toThrow();
+  await restoreBackup(db,clone);
+  expect((await S.getItem("a",user.id)).drawing).toEqual(drawing);
+  await expect(S.getItem("b",user.id)).rejects.toThrow();
+});

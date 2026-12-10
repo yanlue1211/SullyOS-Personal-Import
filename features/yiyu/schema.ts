@@ -1,4 +1,5 @@
 import { assertCode, type WorkroomCode } from "../workroom/schema";
+import type { DoodleDrawing } from "./doodle";
 export const YIYU_STORE = "yiyu_records";
 export const YIYU_CHANGED = "yiyu-changed";
 export const TYPES = [
@@ -73,6 +74,7 @@ export interface Item {
   discoveredAt?: number;
   charCollected?: boolean;
   music?: MusicReference;
+  drawing?: DoodleDrawing;
 }
 /** Private user data is never part of a character projection. */
 export interface Favorite {

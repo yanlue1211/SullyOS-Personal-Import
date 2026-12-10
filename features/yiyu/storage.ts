@@ -1,3 +1,4 @@
+import { validDoodle, type DoodleDrawing } from "./doodle";
 import { openDB, clearStaleMemoryMirror } from "../../utils/db";
 import {
   YIYU_STORE as TABLE,
@@ -342,7 +343,7 @@ export async function archiveOverflow(
     };
   });
 }
-/** Phase one exposes User placement only. Character writes are added with the atomic event bridge. */
+/** User placement; optional validated doodle is stored with its description. */
 export async function leave(
   charId: string,
   input: {
@@ -350,10 +351,13 @@ export async function leave(
     title?: string;
     text: string;
     requestId: string;
+    drawing?: DoodleDrawing;
+    expectedGeneration?: string;
   },
 ) {
   if (
     !TYPES.includes(input.type) ||
+    (input.drawing !== undefined && (input.type !== "doodle" || !validDoodle(input.drawing))) ||
     typeof input.text !== "string" ||
     !input.text.trim() ||
     input.text.length > 16000 ||
@@ -366,6 +370,8 @@ export async function leave(
   return transact(charId, true, async (s) => {
     const sp = await spaceIn(s, charId);
     if (!sp.current) throw Error("请先完成首次美化");
+    if (input.expectedGeneration !== undefined && input.expectedGeneration !== sp.generation)
+      throw Error("原空间已失效，请重新打开");
     const id = "item:" + charId + ":" + input.requestId,
       old = await result<Item | undefined>(s.get(id));
     if (old) return old;
@@ -382,6 +388,7 @@ export async function leave(
       archived: false,
       shelf: "current",
       requestId: input.requestId,
+      ...(input.drawing !== undefined ? { drawing: input.drawing } : {}),
     };
     s.put(i);
     await archiveOverflow(s, charId, sp.displayLimit);
