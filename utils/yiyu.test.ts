@@ -322,3 +322,17 @@ it("清空活动调用管理展示保留额度、活动幂等、通知与备份�
   await S.transact("a",true,async s=>{s.put({...later,at:cutoff+1});});
   expect((await S.recentCalls("a")).map(c=>c.id)).toEqual([later.id]);
 });
+
+it("自定义整理柜代码随版本及备份保存，不限预设，拒绝半份或临时资源",async()=>{
+  const art={css:".cloud{border-radius:60%}",js:"function renderObject(i,c){return document.createElement('div')} function renderDetail(i,c){return document.createElement('div')}"};
+  const d={...defaultDesign,cabinetArt:art};
+  expect(importDesign(portableDesign(d)).cabinetArt).toEqual(art);
+  const raw=["name","description","html","css","js"].map(k=>"<yiyu-"+k+">"+defaultDesign[k as keyof typeof defaultDesign]+"</yiyu-"+k+">").join("");
+  expect(parseDesign(raw+"<yiyu-cabinet-css>"+art.css+"</yiyu-cabinet-css><yiyu-cabinet-js>"+art.js+"</yiyu-cabinet-js>").cabinetArt).toEqual(art);
+  expect(()=>parseDesign(raw+"<yiyu-cabinet-css>x</yiyu-cabinet-css>")).toThrow();
+  expect(()=>portableDesign({...d,cabinetArt:{...art,css:"blob:private"}})).toThrow();
+  await init();
+  const v=await S.saveDraft("a",d);await S.publish("a",(await S.getSpace("a")).space!.revision,v.at);
+  expect((await S.getSpace("a")).version!.design.cabinetArt).toEqual(art);
+  expect(validateBackup(await exportBackup(await openDB())).some(r=>r.kind==="version"&&r.design.cabinetArt?.css===art.css)).toBe(true);
+});

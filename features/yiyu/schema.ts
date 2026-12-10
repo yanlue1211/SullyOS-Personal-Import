@@ -30,7 +30,10 @@ export function cabinetMotif(design?: Pick<Design,"name"|"frameTheme"|"cabinetMo
   if (/海洋|海边|海底|贝壳|海岸/.test(name)) return "shell";
   return design?.frameTheme==="blue"?"shell":design?.frameTheme==="yellow"?"star":design?.frameTheme==="green"?"leaf":"paper";
 }
+export interface CabinetArt { css: string; js: string }
 export interface Design extends WorkroomCode {
+  /** Optional custom renderer, isolated exactly like the scene; legacy motif is fallback only. */
+  cabinetArt?: CabinetArt;
   cabinetMotif?: CabinetMotif;
   frameTheme?: FrameTheme;
   /** Optional version-bound total display cap and themed navigation. */
@@ -202,6 +205,13 @@ export function readDesign(value: unknown): Design {
   if (v.sceneCapacity !== undefined && (!Number.isSafeInteger(v.sceneCapacity) || v.sceneCapacity < 1 || v.sceneCapacity > 6)) throw Error("场景展示容量须为1至6");
   if(v.cabinetMotif !== undefined && !CABINET_MOTIFS.includes(v.cabinetMotif)) throw Error("整理柜物件样式无效");
   assertCode(v);
+  if(v.cabinetArt !== undefined){
+    const a=v.cabinetArt;
+    if(!a || typeof a!=="object" || Array.isArray(a) || Object.keys(a).some(k=>k!=="css"&&k!=="js") ||
+       typeof a.css!=="string" || a.css.length>40000 || typeof a.js!=="string" || !a.js.trim() || a.js.length>60000)
+      throw Error("整理柜自定义物件代码无效");
+    assertCode({html:"",css:a.css,js:a.js});
+  }
   return {
     name: v.name.trim(),
     description: v.description.trim(),
@@ -211,6 +221,7 @@ export function readDesign(value: unknown): Design {
     ...(v.frameTheme === undefined ? {} : { frameTheme: frameTheme(v.frameTheme) }),
     ...(v.sceneCapacity === undefined ? {} : { sceneCapacity: v.sceneCapacity }),
     ...(v.cabinetMotif === undefined ? {} : { cabinetMotif:v.cabinetMotif }),
+    ...(v.cabinetArt === undefined ? {} : { cabinetArt:{css:v.cabinetArt.css,js:v.cabinetArt.js} }),
   };
 }
 export function portableDesign(design: Design) {

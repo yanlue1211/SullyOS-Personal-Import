@@ -244,6 +244,33 @@ for (const width of [320, 390]) {
     const resetBox=await resetCard.boundingBox();
     assert.ok(resetBox&&Math.abs(resetBox.x-beforeDrag.x)<3&&Math.abs(resetBox.y-beforeDrag.y)<3);
 
+    // Custom cabinet is a single isolated, host-filtered page with its own object and detail design.
+    await page.evaluate(async()=>{
+      const {S,defaultDesign}=window.yiyuQA,sp=await S.getSpace("yiyu-a");
+      const d=await S.saveDraft("yiyu-a",{...defaultDesign,name:"云朵整理柜",cabinetArt:{
+        css:".cloud{border-radius:60%;background:#dceefa;padding:15px;min-height:52px}",
+        js:"function renderObject(i,c){const e=document.createElement('div');e.className='cloud';e.textContent=i.title||i.text.slice(0,25);return e}function renderDetail(i,c){const e=document.createElement('div');e.className='cloud-expanded';e.textContent=i.text;return e}"
+      }});
+      await S.publish("yiyu-a",sp.space.revision,d.at);
+    });
+    await page.getByRole("heading",{name:"云朵整理柜",exact:true}).waitFor();
+    await page.getByRole("button",{name:"历史",exact:true}).click();
+    const cloud=page.frameLocator('iframe[title="一隅整理柜物件"]');
+    await cloud.locator(".cloud").first().waitFor();
+    assert.equal(await cloud.locator("button.cabinet-object").count(),20);
+    assert.ok(await cloud.locator(".cabinet-day").count()>0);
+    await cloud.locator("button.cabinet-object").first().click();
+    await cloud.locator(".cloud-expanded").waitFor();
+    await cloud.getByRole("button",{name:"收起",exact:true}).click();
+    const obj=cloud.locator("button.cabinet-object").first(), ob=await obj.boundingBox();assert.ok(ob);
+    await page.mouse.move(ob.x+ob.width/2,ob.y+ob.height/2);await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
+    await page.getByRole("dialog",{name:"物件操作"}).getByRole("button",{name:"关闭",exact:true}).click();
+    await page.getByRole("button",{name:"下一页",exact:true}).click();
+    await page.getByRole("button",{name:"上一页",exact:true}).waitFor();
+    await cloud.locator(".cloud").first().waitFor();
+    await page.getByRole("button",{name:"上一页",exact:true}).click();
+    await page.getByRole("button",{name:"上一页",exact:true}).waitFor({state:"detached"});
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
     await page.getByLabel("当前角色").focus();
     assert.equal(await page.getByLabel("当前角色").evaluate(e=>getComputedStyle(e).outlineStyle),"none");
     await page.getByLabel("当前角色").selectOption("yiyu-b");

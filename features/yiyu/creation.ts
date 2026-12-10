@@ -36,7 +36,9 @@ export function parseDesign(raw: string): Design {
   if (layouts.length > 1 || (layouts.length === 1 && !/^[1-6]$/.test(layouts[0][1].trim()))) throw Error("美化展示容量无效");
   const motifs = [...raw.matchAll(/<yiyu-cabinet>([\s\S]*?)<\/yiyu-cabinet>/g)];
   if(motifs.length>1) throw Error("整理柜样式重复");
-  return readDesign({...v, ...(layouts.length ? {sceneCapacity:Number(layouts[0][1].trim())} : {}), ...(motifs.length ? {cabinetMotif:motifs[0][1].trim()} : {})});
+  const art = ["css","js"].map(k=>[...raw.matchAll(new RegExp("<yiyu-cabinet-"+k+">([\\\\s\\\\S]*?)</yiyu-cabinet-"+k+">","g"))]);
+  if(art.some(a=>a.length>1) || art[0].length!==art[1].length)throw Error("整理柜物件代码不完整");
+  return readDesign({...v, ...(art[0].length?{cabinetArt:{css:art[0][0][1],js:art[1][0][1]}}:{}), ...(layouts.length ? {sceneCapacity:Number(layouts[0][1].trim())} : {}), ...(motifs.length ? {cabinetMotif:motifs[0][1].trim()} : {})});
 }
 const locks = new Set<string>();
 export async function generateDesign(input: {
@@ -114,7 +116,7 @@ export async function generateDesign(input: {
             {
               role: "system",
               content:
-                "本轮为一隅美化创作，仅输出规定的yiyu标签（整理柜样式标签可选），禁止聊天控制格式。",
+                "本轮为一隅美化创作，仅输出规定的yiyu标签（整理柜自定义CSS/JS成对输出，旧样式标签仅兼容），禁止聊天控制格式。",
             },
             {
               role: "user",

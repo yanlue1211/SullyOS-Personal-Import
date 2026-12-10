@@ -42,6 +42,7 @@ import {
 } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
 import { generateDesign } from "../features/yiyu/creation";
+import { cabinetDesign, cabinetSamples } from "../features/yiyu/cabinet";
 import "./YiyuApp.css";
 const labels: Record<ContentType, string> = {
   text: "文字",
@@ -118,15 +119,20 @@ export default function YiyuApp() {
   const [activities, setActivities] = useState<
     Awaited<ReturnType<typeof S.recentActivities>>
   >([]);
+  const [cabinetFallback,setCabinetFallback]=useState("");
+  const [cabinetTrail,setCabinetTrail]=useState<([number,string]|undefined)[]>([undefined]);
+  const [cabinetPreview,setCabinetPreview]=useState(false);
   const cabinetPress = useRef<{id:string;at:number;x:number;y:number}|null>(null);
   const cabinetSuppress = useRef(false);
   const previewGuard = useRef({ at: 0, revision: 0 });
   useEffect(() => {
-    if (panel === "preview")
+    if (panel === "preview") {
+      setCabinetPreview(false);
       previewGuard.current = {
         at: snapshot?.draft?.at || 0,
         revision: snapshot?.space?.revision || 0,
       };
+    }
   }, [panel]);
   const alive = useRef(true),
     scope = useRef(charId),
@@ -140,6 +146,8 @@ export default function YiyuApp() {
     current = snapshot?.version?.design;
   const themedView = false; // History and collections are trusted, scrollable cabinet views.
   const motif = cabinetMotif(current);
+  const cabinetKey=JSON.stringify([charId,snapshot?.version?.id,panel,query,filter]);
+  const customCabinet=!!current?.cabinetArt&&cabinetFallback!==cabinetKey;
   const isCabinet = ["current","history","favorites","charFavorites","mine","search"].includes(panel);
   const collectionView = panel === "favorites" || panel === "charFavorites";
   const theme = frameTheme((panel === "preview" ? design : current)?.frameTheme);
@@ -239,6 +247,7 @@ export default function YiyuApp() {
     )
       return;
     const token = ++epoch.current;
+    setCabinetTrail([undefined]);
     setItems([]);
     setCursor(undefined);
     void S.list(charId, {
@@ -789,7 +798,7 @@ export default function YiyuApp() {
               />
               <details>
                 <summary>手动修改代码</summary>
-                <label>整理柜物件<select aria-label="整理柜物件" value={cabinetMotif(design)} onChange={e=>setDesign({...design,cabinetMotif:e.target.value as CabinetMotif})}>{CABINET_MOTIFS.map(t=><option key={t} value={t}>{CABINET_NAMES[t]}</option>)}</select></label>
+                <label>旧包兼容物件<select aria-label="整理柜物件" value={cabinetMotif(design)} onChange={e=>setDesign({...design,cabinetMotif:e.target.value as CabinetMotif})}>{CABINET_MOTIFS.map(t=><option key={t} value={t}>{CABINET_NAMES[t]}</option>)}</select></label>
                 <label>外框主题<select aria-label="外框主题" value={frameTheme(design.frameTheme)} onChange={e=>setDesign({...design,frameTheme:frameTheme(e.target.value)})}>{FRAME_THEMES.map(t=><option key={t} value={t}>{FRAME_NAMES[t]}</option>)}</select></label>
                 <label>
                   空间名称
@@ -821,6 +830,9 @@ export default function YiyuApp() {
                     />
                   </label>
                 ))}
+                <label>整理柜自定义CSS<textarea spellCheck={false} value={design.cabinetArt?.css||""} onChange={e=>setDesign({...design,cabinetArt:{css:e.target.value,js:design.cabinetArt?.js||""}})}/></label>
+                <label>整理柜自定义JS<textarea spellCheck={false} value={design.cabinetArt?.js||""} onChange={e=>setDesign({...design,cabinetArt:{css:design.cabinetArt?.css||"",js:e.target.value}})}/></label>
+                {design.cabinetArt&&btn("移除自定义整理柜代码",()=>setDesign({...design,cabinetArt:undefined}))}
                 {btn("保存草稿并预览", () => {
                   void operate(async () => {
                     await S.saveDraft(charId, design);
@@ -844,10 +856,13 @@ export default function YiyuApp() {
                 </p>
               )}
               <p>{design.description}</p>
-              <div style={{ height: "min(65vh,600px)", minHeight: 280 }}>
+              {design.cabinetArt&&<div className="yy-actions">{btn("主页预览",()=>setCabinetPreview(false),!cabinetPreview)}{btn("整理柜预览",()=>setCabinetPreview(true),cabinetPreview)}</div>}
+              <div style={{ height: "min(65vh,600px)", minHeight: 280 }}> 
                 <YiyuRunner
                   charId={charId}
-                  design={design}
+                  key={cabinetPreview?"cabinet":"scene"}
+                  design={cabinetPreview&&design.cabinetArt?cabinetDesign(design):design}
+                  cabinetPage={cabinetPreview&&design.cabinetArt?cabinetSamples():undefined}
                   charName={char?.name}
                   preview
                   onItem={() => {}}
@@ -950,7 +965,7 @@ export default function YiyuApp() {
                 {(["", "text", "photo", "voice", "music", "lyrics", "doodle", "object", "video", "singing"] as const).map(t=>
                   <button key={t} type="button" aria-pressed={filter===t} onClick={()=>setFilter(t)}>{t?labels[t]:"全部"}</button>)}
               </div>
-              <div className="yy-cabinet-shelf">
+              {customCabinet&&current&&items.length>0?<><div className="yy-custom-cabinet"><YiyuRunner key={cabinetKey} charId={charId} charName={char?.name} design={cabinetDesign(current)} cabinetPage={items} onItem={openActions} onAction={openActions} onView={()=>{}} onError={()=>setCabinetFallback(cabinetKey)}/></div><div className="yy-actions">{btn("兼容列表",()=>setCabinetFallback(cabinetKey))}</div></>:<div className="yy-cabinet-shelf">
               {items.map((i,n) => {
                 const date=new Date(i.at).toLocaleDateString();
                 const prev=n>0?new Date(items[n-1].at).toLocaleDateString():"";
@@ -974,10 +989,15 @@ export default function YiyuApp() {
                 </button>
                 </React.Fragment>;
               })}
-              </div>
+              </div>}
               {!items.length && !cursor && <p>这里还没有内容。</p>}
+              {customCabinet&&cabinetTrail.length>1&&btn("上一页",()=>void operate(async()=>{
+                const token=epoch.current, trail=cabinetTrail.slice(0,-1);
+                const v=await S.list(charId,{view:panel==="search"||panel==="history"?"all":panel as S.View,type:filter||undefined,query:["search","history","favorites","charFavorites"].includes(panel)?query:undefined,cursor:trail[trail.length-1]});
+                if(token===epoch.current){setItems(v.items);setCursor(v.cursor);setCabinetTrail(trail);}
+              }))}
               {cursor &&
-                btn("继续加载", () => {
+                btn(customCabinet?"下一页":"继续加载", () => {
                   void operate(async () => {
                     const token = epoch.current,
                       v = await S.list(charId, {
@@ -987,7 +1007,8 @@ export default function YiyuApp() {
                         cursor,
                       });
                     if (token === epoch.current) {
-                      setItems((prev) => [...prev, ...v.items]);
+                      if(customCabinet){setItems(v.items);setCabinetTrail(t=>[...t,cursor]);}
+                      else setItems((prev) => [...prev, ...v.items]);
                       setCursor(v.cursor);
                     }
                   });
