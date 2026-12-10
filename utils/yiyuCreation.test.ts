@@ -131,6 +131,9 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "草原可点天空与地面",
     "data-yy-item",
     "默认折叠",
+    "renderObject(item,ctx)",
+    "renderDetail(item,ctx)",
+    "以后归档/收藏不调用模型",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});

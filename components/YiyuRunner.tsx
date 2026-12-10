@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { buildDocument, readRpc, YIYU_SANDBOX } from "../features/yiyu/runner";
-import { type Design } from "../features/yiyu/schema";
+import { type Design, type Item } from "../features/yiyu/schema";
+import { readPhotoPreview } from "../features/yiyu/photoPreview";
 import { list, getItem, type View } from "../features/yiyu/storage";
 export default function YiyuRunner({
   charId,
@@ -8,6 +9,7 @@ export default function YiyuRunner({
   preview = false,
   view = "current",
   charName = "",
+  cabinetPage,
   onItem,
   onAction,
   onView,
@@ -18,6 +20,8 @@ export default function YiyuRunner({
   preview?: boolean;
   view?: View;
   charName?: string;
+  /** A host-selected page, including synthetic preview rows only. */
+  cabinetPage?: Item[];
   onItem: (id: string) => void;
   onAction?: (id: string) => void;
   onView: (view: View) => void;
@@ -30,6 +34,7 @@ export default function YiyuRunner({
   // IndexedDB refreshes return new objects even for the same published design.
   // Do not tear down a live worker or race its MessageChannel on those refreshes.
   const designKey = JSON.stringify(design);
+  const cabinetKey = cabinetPage === undefined ? "" : JSON.stringify(cabinetPage);
   const [doc, setDoc] = useState<{ html: string; session: string }>(),
     [stopped, setStopped] = useState(false);
   useEffect(() => {
@@ -40,6 +45,8 @@ export default function YiyuRunner({
     let port: MessagePort | undefined;
     let queue = Promise.resolve();
     let last = 0;
+    const photoIds=new Set<string>();
+    const photos=new Map<string,string|undefined>();
     const session = crypto.randomUUID();
     const stop = () => {
       active = false;
@@ -100,7 +107,9 @@ export default function YiyuRunner({
                   (!Number.isInteger(a.limit) || a.limit < 1 || a.limit > 30))
               )
                 throw Error("列表参数无效");
-              value = preview
+              value = cabinetPage !== undefined
+                ? {items:cabinetPage.filter(i=>preview||i.charId===charId).slice(0,20)}
+                : preview
                 ? { items: [] }
                 : await list(charId, {
                     view: a.view,
@@ -108,14 +117,33 @@ export default function YiyuRunner({
                     query: a.query,
                     limit: a.limit,
                   });
+              if(!preview){
+                for(const i of (value as {items:Item[]}).items){
+                  if(i.charId===charId&&i.author==="user"&&i.type==="photo"){
+                    if(photoIds.size>=60&&!photoIds.has(i.id))photoIds.delete(photoIds.values().next().value!);
+                    photoIds.add(i.id);
+                  }
+                }
+              }
+            } else if (r.method==="photoPreview") {
+              const id=r.args[0];
+              if(preview||typeof id!=="string"||!photoIds.has(id))throw Error("图片不在已读取的当前角色列表");
+              if(!photos.has(id)){
+                if(photos.size>=60)throw Error("本次图片预览达到上限");
+                const i=await getItem(charId,id);
+                if(i.author!=="user"||i.type!=="photo")throw Error("不是真实User图片留言");
+                photos.set(id,await readPhotoPreview(charId,id).catch(()=>undefined));
+              }
+              value=photos.get(id)||null;
             } else if (r.method === "openItem" || r.method === "openActions") {
               if (preview) throw Error("预览不打开私人内容");
               if (typeof r.args[0] !== "string") throw Error("内容ID无效");
+              if(cabinetPage!==undefined&&!cabinetPage.some(i=>i.charId===charId&&i.id===r.args[0]))throw Error("不在当前整理柜页");
               await getItem(charId, r.args[0]);
               if (active) (r.method === "openActions" ? callbacks.current.onAction || callbacks.current.onItem : callbacks.current.onItem)(r.args[0]);
               value = true;
             } else {
-              if (preview) throw Error("预览不打开私人内容");
+              if (preview || cabinetPage!==undefined) throw Error("此视图不执行导航");
               if (
                 !["current", "history", "all", "favorites", "charFavorites", "mine"].includes(r.args[0])
               )
@@ -144,14 +172,14 @@ export default function YiyuRunner({
       stop();
       bind.current = undefined;
     };
-  }, [charId, designKey, preview, view, charName]);
+  }, [charId, designKey, preview, view, charName,cabinetKey]);
   return stopped ? (
     <p role="status">这套美化已停止运行，可从管理菜单切换版本。</p>
   ) : doc ? (
     <iframe
       key={doc.session}
       ref={ref}
-      title={preview ? "一隅美化预览" : "一隅个人空间"}
+      title={cabinetPage!==undefined?"一隅整理柜物件":preview ? "一隅美化预览" : "一隅个人空间"}
       sandbox={YIYU_SANDBOX}
       referrerPolicy="no-referrer"
       allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"

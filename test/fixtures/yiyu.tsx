@@ -62,7 +62,7 @@ function Fixture() {
         {
           characters,
           closeApp: () => {},
-          apiConfig: { baseUrl: "", apiKey: "", model: "" },
+          apiConfig: { baseUrl: "", apiKey: "", model: "",visionApi:{enabled:true,baseUrl:"https://vision.yiyu.invalid/v1",apiKey:"fixture-only",model:"fixture-vision"} },
           apiPresets: [],
           updateApiConfig: () => {},
           userProfile: { name: "测试用户" },

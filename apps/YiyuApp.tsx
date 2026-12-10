@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  DotsThree,
   CalendarBlank,
   Star,
   Feather,
@@ -13,7 +12,7 @@ import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
 import YiyuMusicPlayer from "../components/YiyuMusicPlayer";
-import {YiyuOwnedMedia,YiyuMediaManager} from "../components/YiyuOwnedMedia";
+import {YiyuOwnedMedia,YiyuMediaManager,YiyuPhotoPreview} from "../components/YiyuOwnedMedia";
 import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
 import {usableBlob} from "../features/yiyu/mediaContract";
 import {describePhoto} from "../features/yiyu/mediaRequests";
@@ -43,6 +42,7 @@ import {
 } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
 import { generateDesign } from "../features/yiyu/creation";
+import { cabinetDesign, cabinetSamples } from "../features/yiyu/cabinet";
 import "./YiyuApp.css";
 const labels: Record<ContentType, string> = {
   text: "文字",
@@ -112,6 +112,7 @@ export default function YiyuApp() {
     >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
   const [photoFile,setPhotoFile]=useState<File>();
+  const [photoRecognizing,setPhotoRecognizing]=useState(false);
   const [drawing,setDrawing]=useState<DoodleDrawing>([]);
   const [versionCursor, setVersionCursor] = useState<[number, string]>();
   const [usage, setUsage] =
@@ -119,15 +120,20 @@ export default function YiyuApp() {
   const [activities, setActivities] = useState<
     Awaited<ReturnType<typeof S.recentActivities>>
   >([]);
+  const [cabinetFallback,setCabinetFallback]=useState("");
+  const [cabinetTrail,setCabinetTrail]=useState<([number,string]|undefined)[]>([undefined]);
+  const [cabinetPreview,setCabinetPreview]=useState(false);
   const cabinetPress = useRef<{id:string;at:number;x:number;y:number}|null>(null);
   const cabinetSuppress = useRef(false);
   const previewGuard = useRef({ at: 0, revision: 0 });
   useEffect(() => {
-    if (panel === "preview")
+    if (panel === "preview") {
+      setCabinetPreview(false);
       previewGuard.current = {
         at: snapshot?.draft?.at || 0,
         revision: snapshot?.space?.revision || 0,
       };
+    }
   }, [panel]);
   const alive = useRef(true),
     scope = useRef(charId),
@@ -141,6 +147,8 @@ export default function YiyuApp() {
     current = snapshot?.version?.design;
   const themedView = false; // History and collections are trusted, scrollable cabinet views.
   const motif = cabinetMotif(current);
+  const cabinetKey=JSON.stringify([charId,snapshot?.version?.id,panel,query,filter]);
+  const customCabinet=!!current?.cabinetArt&&cabinetFallback!==cabinetKey;
   const isCabinet = ["current","history","favorites","charFavorites","mine","search"].includes(panel);
   const collectionView = panel === "favorites" || panel === "charFavorites";
   const theme = frameTheme((panel === "preview" ? design : current)?.frameTheme);
@@ -240,6 +248,7 @@ export default function YiyuApp() {
     )
       return;
     const token = ++epoch.current;
+    setCabinetTrail([undefined]);
     setItems([]);
     setCursor(undefined);
     void S.list(charId, {
@@ -317,6 +326,40 @@ export default function YiyuApp() {
       }
     });
   };
+  const clearManagement = (kind:"versions"|"records") => {
+    const owner=charId, sp=snapshot?.space;
+    if(!sp||busy)return;
+    if(!window.confirm(kind==="versions"?"清空其他历史美化版本？当前美化与未发布草稿保留，清空后不能回退到已删除版本。":"清空当前角色的活动与调用显示记录？已发生的记忆、待读通知及当日额度不受影响。"))return;
+    void operate(async()=>{
+      if(kind==="versions"){
+        await S.clearVersions(owner,sp.generation,sp.revision);
+        const v=await S.versionPage(owner);
+        if(scope.current===owner){setVersions(v.versions);setVersionCursor(v.cursor);}
+      }else{
+        await S.clearActivityRecords(owner,sp.generation);
+        const [c,a]=await Promise.all([S.recentCalls(owner),S.recentActivities(owner)]);
+        if(scope.current===owner){setCalls(c);setActivities(a);}
+      }
+      await refresh(owner);
+    });
+  };
+  const recognizePhoto=(blob:File)=>{
+    const owner=charId,generation=snapshot?.space?.generation;
+    if(!generation){setError("空间未就绪");return;}
+    void operate(async()=>{
+      const ac=new AbortController();controller.current?.abort();controller.current=ac;
+      setPhotoRecognizing(true);
+      try{
+        const description=await describePhoto(owner,generation,blob,os.apiConfig,ac.signal);
+        if(alive.current&&scope.current===owner&&!ac.signal.aborted)setText(description);
+      }catch(e){
+        if(!ac.signal.aborted)throw e;
+      }finally{
+        if(controller.current===ac)controller.current=undefined;
+        if(alive.current)setPhotoRecognizing(false);
+      }
+    });
+  };
   const saveFile = () => {
     if (!current) return;
     const b = new Blob([JSON.stringify(portableDesign(current), null, 2)], {
@@ -371,7 +414,6 @@ export default function YiyuApp() {
   };
   return (
     <div className={"yy-app" + (immersive ? " yy-immersive" : "")} data-frame-theme={theme}>
-      <FrameMotif theme={theme} className="yy-shell-motif" />
       <header className="yy-header">
         <button aria-label="返回" onClick={back}>
           <ArrowLeft size={23} />
@@ -380,8 +422,8 @@ export default function YiyuApp() {
           <h1>一隅</h1>
           <p>把零碎的小生活，慢慢留在这里</p>
         </div>
-        <button aria-label="系统管理" onClick={manage}>
-          <DotsThree size={27} />
+        <button className="yy-theme-settings" aria-label="系统管理" onClick={manage}>
+          <FrameMotif theme={theme} className="yy-settings-motif" />
         </button>
       </header>
       <section className="yy-person">
@@ -615,7 +657,7 @@ export default function YiyuApp() {
                       )}
                       </section>
                       <YiyuMediaManager key={charId} charId={charId}/>
-                      <section className="yy-card yy-history"><h3>美化历史版本</h3>
+                      <section className="yy-card yy-history"><div className="yy-history-head"><h3>美化历史版本</h3>{btn("清空",()=>clearManagement("versions"),!versionCursor&&!versions.some(v=>v.id!==snapshot.space?.current))}</div>
                       {versions.map((v) => (
                         <div className="yy-actions" key={v.id}>
                           <span>
@@ -649,7 +691,7 @@ export default function YiyuApp() {
                             }
                           });
                         })}
-                      </section><section className="yy-card yy-history"><h3>活动与调用记录</h3>
+                      </section><section className="yy-card yy-history"><div className="yy-history-head"><h3>活动与调用记录</h3>{btn("清空",()=>clearManagement("records"),!activities.length&&!calls.length)}</div>
                       {activities.map((a) => (
                         <details key={a.id}>
                           <summary>
@@ -774,7 +816,7 @@ export default function YiyuApp() {
               />
               <details>
                 <summary>手动修改代码</summary>
-                <label>整理柜物件<select aria-label="整理柜物件" value={cabinetMotif(design)} onChange={e=>setDesign({...design,cabinetMotif:e.target.value as CabinetMotif})}>{CABINET_MOTIFS.map(t=><option key={t} value={t}>{CABINET_NAMES[t]}</option>)}</select></label>
+                <label>旧包兼容物件<select aria-label="整理柜物件" value={cabinetMotif(design)} onChange={e=>setDesign({...design,cabinetMotif:e.target.value as CabinetMotif})}>{CABINET_MOTIFS.map(t=><option key={t} value={t}>{CABINET_NAMES[t]}</option>)}</select></label>
                 <label>外框主题<select aria-label="外框主题" value={frameTheme(design.frameTheme)} onChange={e=>setDesign({...design,frameTheme:frameTheme(e.target.value)})}>{FRAME_THEMES.map(t=><option key={t} value={t}>{FRAME_NAMES[t]}</option>)}</select></label>
                 <label>
                   空间名称
@@ -806,6 +848,9 @@ export default function YiyuApp() {
                     />
                   </label>
                 ))}
+                <label>整理柜自定义CSS<textarea spellCheck={false} value={design.cabinetArt?.css||""} onChange={e=>setDesign({...design,cabinetArt:{css:e.target.value,js:design.cabinetArt?.js||""}})}/></label>
+                <label>整理柜自定义JS<textarea spellCheck={false} value={design.cabinetArt?.js||""} onChange={e=>setDesign({...design,cabinetArt:{css:design.cabinetArt?.css||"",js:e.target.value}})}/></label>
+                {design.cabinetArt&&btn("移除自定义整理柜代码",()=>setDesign({...design,cabinetArt:undefined}))}
                 {btn("保存草稿并预览", () => {
                   void operate(async () => {
                     await S.saveDraft(charId, design);
@@ -829,10 +874,13 @@ export default function YiyuApp() {
                 </p>
               )}
               <p>{design.description}</p>
-              <div style={{ height: "min(65vh,600px)", minHeight: 280 }}>
+              {design.cabinetArt&&<div className="yy-actions">{btn("主页预览",()=>setCabinetPreview(false),!cabinetPreview)}{btn("整理柜预览",()=>setCabinetPreview(true),cabinetPreview)}</div>}
+              <div style={{ height: "min(65vh,600px)", minHeight: 280 }}> 
                 <YiyuRunner
                   charId={charId}
-                  design={design}
+                  key={cabinetPreview?"cabinet":"scene"}
+                  design={cabinetPreview&&design.cabinetArt?cabinetDesign(design):design}
+                  cabinetPage={cabinetPreview&&design.cabinetArt?cabinetSamples():undefined}
                   charName={char?.name}
                   preview
                   onItem={() => {}}
@@ -864,31 +912,26 @@ export default function YiyuApp() {
               <p>{char?.name || "角色"}主动查看时才会知道你留下了什么。</p>
               <label>类型
                 <select aria-label="类型" value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setDrawing([]);setText("")}}>
-                  {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":labels[t]}</option>)}
+                  {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":t==="photo"?"图片留言":labels[t]}</option>)}
                 </select>
               </label>
-              {type==="photo"&&<label>原图（可选，不压缩）
+              {type==="photo"&&<label>原图（选择后自动识图，不压缩原文件）
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" disabled={busy} onChange={e=>{
                   const chosen=e.target.files?.[0];setText("");
                   if(chosen&&!usableBlob("photo",chosen)){setError("图片格式不支持或超过32 MB");e.target.value="";setPhotoFile(undefined);return}
-                  setPhotoFile(chosen);setError("");
+                  setPhotoFile(chosen);setError("");if(chosen)recognizePhoto(chosen);
                 }}/>
                 {photoFile&&<small>{photoFile.name} · {(photoFile.size/1048576).toFixed(2)} MB</small>}
-                <small>可手填实际图片描述，也可主动使用原识图API。原图不会自动压缩。</small>
+                <small>选图即使用原识图API（1次额外额度），失败可手填或手动重试。识图单次限8 MB；原图保存限32 MB。</small>
               </label>}
-              {type==="photo"&&photoFile&&btn("使用识图 API（计1次额外额度）",()=>void operate(async()=>{
-                const owner=charId,generation=snapshot?.space?.generation,blob=photoFile;
-                if(!generation)throw Error("空间未就绪");
-                const ac=new AbortController();controller.current?.abort();controller.current=ac;
-                const description=await describePhoto(owner,generation,blob,os.apiConfig,ac.signal);
-                if(alive.current&&scope.current===owner&&!ac.signal.aborted)setText(description);
-              }))}
+              {photoRecognizing&&<p role="status">正在识别图片与文字…</p>}
+              {type==="photo"&&photoFile&&!photoRecognizing&&!text.trim()&&btn("重新识图（计1次额外额度）",()=>recognizePhoto(photoFile))}
               <label>标题（可不填）<input value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} maxLength={300}/></label>
               {type==="voice" ? (snapshot?.space?.enabled&&snapshot.space.generation&&current ?
                 <YiyuVoiceRecorder key={charId+":"+snapshot.space.generation} charId={charId} generation={snapshot.space.generation} title={title} api={os.apiConfig} onSaved={()=>{setText("");setTitle("");setPanel("space")}}/>
                 :<p>请先开启空间并完成首次美化。</p>) : <>
                 {type==="doodle"&&<YiyuDoodleEditor value={drawing} onChange={setDrawing} disabled={busy}/>}
-                <label>{type==="photo"&&photoFile?"实际图片描述":type==="doodle"?("涂鸦描述（"+(char?.name || "角色")+"实际读取时可知）"):"内容"}
+                <label>{type==="photo"&&photoFile?"图片识别结果（可修改）":type==="doodle"?("涂鸦描述（"+(char?.name || "角色")+"实际读取时可知）"):"内容"}
                   <textarea aria-label="留下的内容" value={text} disabled={busy} onChange={e=>setText(e.target.value)} maxLength={16000}/>
                 </label>
                 {btn("放在这里",()=>void operate(async()=>{
@@ -935,7 +978,7 @@ export default function YiyuApp() {
                 {(["", "text", "photo", "voice", "music", "lyrics", "doodle", "object", "video", "singing"] as const).map(t=>
                   <button key={t} type="button" aria-pressed={filter===t} onClick={()=>setFilter(t)}>{t?labels[t]:"全部"}</button>)}
               </div>
-              <div className="yy-cabinet-shelf">
+              {customCabinet&&current&&items.length>0?<><div className="yy-custom-cabinet"><YiyuRunner key={cabinetKey} charId={charId} charName={char?.name} design={cabinetDesign(current)} cabinetPage={items} onItem={openActions} onAction={openActions} onView={()=>{}} onError={()=>setCabinetFallback(cabinetKey)}/></div><div className="yy-actions">{btn("兼容列表",()=>setCabinetFallback(cabinetKey))}</div></>:<div className="yy-cabinet-shelf">
               {items.map((i,n) => {
                 const date=new Date(i.at).toLocaleDateString();
                 const prev=n>0?new Date(items[n-1].at).toLocaleDateString():"";
@@ -949,7 +992,7 @@ export default function YiyuApp() {
                   onPointerUp={()=>{const press=cabinetPress.current;cabinetPress.current=null;if(press?.id===i.id&&performance.now()-press.at>=350){cabinetSuppress.current=true;openActions(i.id);}}}
                   onContextMenu={e=>{e.preventDefault();}}
                   onClick={()=>{if(cabinetSuppress.current){cabinetSuppress.current=false;return;}openItem(i.id);}}>
-                  <span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
+                  {i.type==="photo"&&i.author==="user"&&<YiyuPhotoPreview item={i}/>}<span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
                   <span className="yy-cabinet-copy">
                     <small>{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
                     {i.title&&<strong>{i.title}</strong>}
@@ -959,10 +1002,15 @@ export default function YiyuApp() {
                 </button>
                 </React.Fragment>;
               })}
-              </div>
+              </div>}
               {!items.length && !cursor && <p>这里还没有内容。</p>}
+              {customCabinet&&cabinetTrail.length>1&&btn("上一页",()=>void operate(async()=>{
+                const token=epoch.current, trail=cabinetTrail.slice(0,-1);
+                const v=await S.list(charId,{view:panel==="search"||panel==="history"?"all":panel as S.View,type:filter||undefined,query:["search","history","favorites","charFavorites"].includes(panel)?query:undefined,cursor:trail[trail.length-1]});
+                if(token===epoch.current){setItems(v.items);setCursor(v.cursor);setCabinetTrail(trail);}
+              }))}
               {cursor &&
-                btn("继续加载", () => {
+                btn(customCabinet?"下一页":"继续加载", () => {
                   void operate(async () => {
                     const token = epoch.current,
                       v = await S.list(charId, {
@@ -972,7 +1020,8 @@ export default function YiyuApp() {
                         cursor,
                       });
                     if (token === epoch.current) {
-                      setItems((prev) => [...prev, ...v.items]);
+                      if(customCabinet){setItems(v.items);setCabinetTrail(t=>[...t,cursor]);}
+                      else setItems((prev) => [...prev, ...v.items]);
                       setCursor(v.cursor);
                     }
                   });
@@ -986,7 +1035,7 @@ export default function YiyuApp() {
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-              <div className="yy-detail">{selected.text}</div>
+              <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
               {responses(selected)}
               <div className="yy-actions">{btn("操作",()=>{setActionMode("menu");setActionSheet(true);})}</div>
             </>
@@ -1002,7 +1051,7 @@ export default function YiyuApp() {
             {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
             {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
             {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-            <div className="yy-detail">{selected.text}</div>
+            <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
             {responses(selected)}
             <div className="yy-item-actions">
               {btn(collected?"取消收藏":"收藏物件",()=>void operate(async()=>{

@@ -5,6 +5,25 @@ function startYiyuRenderer(config) {
   const style = document.getElementById('yy-style');
   let port, sequence = 0, alive = true, heartbeat = performance.now();
   const pending = new Map(), waiting = [];
+  // Bounded thumbnails stay in the trusted renderer, never in worker DOM or RPC responses.
+  const photoPreviews=new Map();
+  function fillPhotos(){
+    for(const img of root.querySelectorAll('img[data-yy-photo]')){
+      const id=img.getAttribute('data-yy-photo');
+      if(!id||id.length>1000)continue;
+      const apply=data=>{
+        if(!alive||!img.isConnected||img.getAttribute('data-yy-photo')!==id)return;
+        if(typeof data==='string'&&data.length<=200000&&data.startsWith('data:image/jpeg;base64,')&&/^[a-zA-Z0-9+/=]+$/.test(data.slice('data:image/jpeg;base64,'.length))){
+          img.src=data;img.setAttribute('data-yy-photo-ready','true');
+        }else{img.removeAttribute('data-yy-photo-ready');img.removeAttribute('src');}
+      };
+      if(!photoPreviews.has(id)){
+        if(photoPreviews.size>=60)continue;
+        photoPreviews.set(id,rpc('photoPreview',[id]).catch(()=>null));
+      }
+      void photoPreviews.get(id).then(apply);
+    }
+  }
   // Presentation-only drag state. Never reaches the theme worker or database.
   const dragPositions = new Map();
   let drag = null, dragTimer = 0, suppressClick = false;
@@ -141,6 +160,7 @@ function startYiyuRenderer(config) {
       const out = svg ? document.createElementNS(svgNS, tag) : document.createElement(tag);
       for (const a of node.attributes) {
         const name = a.name.toLowerCase(), value = a.value;
+        if (name === 'data-yy-photo-ready') continue;
         if (name.startsWith('on') || /^(?:srcdoc|srcset|ping|action|formaction|form|target|download|nonce|is|autofocus|xmlns|xmlns:xlink)$/.test(name)) continue;
         if (/^(?:href|xlink:href|src)$/.test(name)) {
           if (!(svg && /^(?:href|xlink:href)$/.test(name) && /^#[a-zA-Z_][\w:.-]*$/.test(value)) &&
@@ -179,6 +199,7 @@ function startYiyuRenderer(config) {
           .map(n => [n.getAttribute('data-yy-node'), n.scrollTop, n.scrollLeft]);
         root.replaceChildren(next);
         restoreDrag();
+        fillPhotos();
         const find = id => [...root.querySelectorAll('[data-yy-node]')].find(n => n.getAttribute('data-yy-node') === id);
         for (const [id, top, left] of positions) { const n = find(id); if (n) { n.scrollTop = top; n.scrollLeft = left; } }
         if (focusId) { const n = find(focusId); n?.focus({ preventScroll: true }); if (selection && n?.setSelectionRange) { try { n.setSelectionRange(...selection); } catch {} } }

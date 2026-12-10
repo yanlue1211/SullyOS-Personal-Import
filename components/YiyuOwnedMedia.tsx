@@ -3,6 +3,7 @@ import * as M from "../features/yiyu/mediaRetention";
 import {MAX_OWNED_ROLE_BYTES} from "../features/yiyu/mediaContract";
 import type {Item} from "../features/yiyu/schema";
 import type {APIConfig} from "../types";
+import {readPhotoPreview} from "../features/yiyu/photoPreview";
 import {generateOwnedSpeech} from "../features/yiyu/voicePlayback";
 
 const size=(n:number)=>n>=1048576?(n/1048576).toFixed(1)+" MB":(n/1024).toFixed(1)+" KB";
@@ -40,6 +41,17 @@ export function YiyuOwnedMedia({item,api}:{item:Item;api:APIConfig}){
   if(error)return <p role="status">{error}</p>;
   if(!url)return <small>{item.type==="photo"?"虚拟照片 · 保留描述":"仅保留录音文字"}</small>;
   return <div className="yy-owned-media">{item.type==="photo"?<img src={url} alt={item.text} onError={()=>setError("原图无法显示，仍保留描述")}/>:<audio src={url} controls preload="none" onError={()=>setError("录音无法播放，仍保留文字")}/>}</div>;
+}
+
+/** Compatible host list uses the same bounded preview, no original byte duplication. */
+export function YiyuPhotoPreview({item}:{item:Item}){
+  const [src,setSrc]=useState("");
+  useEffect(()=>{
+    let live=true;setSrc("");
+    if(item.type==="photo"&&item.author==="user")void readPhotoPreview(item.charId,item.id).then(v=>{if(live)setSrc(v||"")}).catch(()=>{});
+    return()=>{live=false};
+  },[item.charId,item.id]);
+  return src?<img className="yy-photo-preview" src={src} alt="图片留言" loading="lazy"/>:null;
 }
 
 type Page=Awaited<ReturnType<typeof M.listOwnedMediaForCleanup>>;

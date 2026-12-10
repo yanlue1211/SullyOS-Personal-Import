@@ -65,6 +65,7 @@ export function validateBackup(value: unknown): Row[] {
           r.dailyActivityLimit > 200)
       )
         throw Error("一隅活动额度无效");
+      if (r.recordsClearedAt !== undefined && (!Number.isSafeInteger(r.recordsClearedAt) || r.recordsClearedAt < 0)) throw Error("一隅记录清空时间无效");
       spaces.set(r.charId, r);
     } else if (r.kind === "version" || r.kind === "draft") {
       readDesign(r.design);

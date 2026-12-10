@@ -30,7 +30,10 @@ export function cabinetMotif(design?: Pick<Design,"name"|"frameTheme"|"cabinetMo
   if (/海洋|海边|海底|贝壳|海岸/.test(name)) return "shell";
   return design?.frameTheme==="blue"?"shell":design?.frameTheme==="yellow"?"star":design?.frameTheme==="green"?"leaf":"paper";
 }
+export interface CabinetArt { css: string; js: string }
 export interface Design extends WorkroomCode {
+  /** Optional custom renderer, isolated exactly like the scene; legacy motif is fallback only. */
+  cabinetArt?: CabinetArt;
   cabinetMotif?: CabinetMotif;
   frameTheme?: FrameTheme;
   /** Optional version-bound total display cap and themed navigation. */
@@ -51,6 +54,8 @@ export interface Space {
   pinLimit: number;
   dailyLlmLimit?: number;
   dailyActivityLimit?: number;
+  /** Management display only; retained records still enforce quotas and idempotency. */
+  recordsClearedAt?: number;
 }
 export interface Version {
   id: string;
@@ -200,6 +205,13 @@ export function readDesign(value: unknown): Design {
   if (v.sceneCapacity !== undefined && (!Number.isSafeInteger(v.sceneCapacity) || v.sceneCapacity < 1 || v.sceneCapacity > 6)) throw Error("场景展示容量须为1至6");
   if(v.cabinetMotif !== undefined && !CABINET_MOTIFS.includes(v.cabinetMotif)) throw Error("整理柜物件样式无效");
   assertCode(v);
+  if(v.cabinetArt !== undefined){
+    const a=v.cabinetArt;
+    if(!a || typeof a!=="object" || Array.isArray(a) || Object.keys(a).some(k=>k!=="css"&&k!=="js") ||
+       typeof a.css!=="string" || a.css.length>40000 || typeof a.js!=="string" || !a.js.trim() || a.js.length>60000)
+      throw Error("整理柜自定义物件代码无效");
+    assertCode({html:"",css:a.css,js:a.js});
+  }
   return {
     name: v.name.trim(),
     description: v.description.trim(),
@@ -209,6 +221,7 @@ export function readDesign(value: unknown): Design {
     ...(v.frameTheme === undefined ? {} : { frameTheme: frameTheme(v.frameTheme) }),
     ...(v.sceneCapacity === undefined ? {} : { sceneCapacity: v.sceneCapacity }),
     ...(v.cabinetMotif === undefined ? {} : { cabinetMotif:v.cabinetMotif }),
+    ...(v.cabinetArt === undefined ? {} : { cabinetArt:{css:v.cabinetArt.css,js:v.cabinetArt.js} }),
   };
 }
 export function portableDesign(design: Design) {
@@ -224,8 +237,8 @@ export const defaultDesign: Design = {
   name: "一隅",
   description: "暂时留白的小空间，放下随手留下的日常。",
   html: '<main><div class="light"></div><h1>随手留下</h1><p>一些零碎，慢慢留在这里。</p><section id="items"></section><p id="empty">这里还留着空白。</p></main>',
-  css: "html,body{background:#f8f4e9;color:#625e4f}main{padding:24px 20px;position:relative;min-height:100%;overflow:hidden}h1{font:500 26px serif;position:relative}p{font-size:14px;line-height:1.8}.light{position:absolute;inset:-80px -50px auto auto;width:230px;height:230px;background:radial-gradient(ellipse,#dce4bd88,transparent 70%)}section{display:grid;gap:15px;margin-top:25px}button{background:#fffdf8;border:1px solid #e5e4d5;color:inherit;padding:18px;text-align:left;border-radius:4px 16px 16px 16px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 12px #746c4808}small{display:block;color:#8a9071;margin-bottom:8px}@media(prefers-reduced-motion:reduce){*{animation:none!important}}",
-  js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l,document.createTextNode(i.title||i.text));b.setAttribute("data-yy-item",i.id);b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
+  css: "html,body{background:#f8f4e9;color:#625e4f}main{padding:24px 20px;position:relative;min-height:100%;overflow:hidden}h1{font:500 26px serif;position:relative}p{font-size:14px;line-height:1.8}.light{position:absolute;inset:-80px -50px auto auto;width:230px;height:230px;background:radial-gradient(ellipse,#dce4bd88,transparent 70%)}section{display:grid;gap:15px;margin-top:25px}button{background:#fffdf8;border:1px solid #e5e4d5;color:inherit;padding:18px;text-align:left;border-radius:4px 16px 16px 16px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 12px #746c4808}small{display:block;color:#8a9071;margin-bottom:8px}img[data-yy-photo]{display:none;max-width:100%;height:auto;max-height:180px;object-fit:contain}img[data-yy-photo-ready]{display:block}img[data-yy-photo-ready]+span{display:none}@media(prefers-reduced-motion:reduce){*{animation:none!important}}",
+  js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l);if(i.type==="photo"&&i.author==="user"){const img=document.createElement("img");img.setAttribute("data-yy-photo",i.id);img.alt="图片留言";b.append(img);const t=document.createElement("span");t.textContent=i.title||i.text;b.append(t)}else b.append(document.createTextNode(i.title||i.text));b.setAttribute("data-yy-item",i.id);b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
 };
 
 /** Built-in pairs use the same palette in the trusted shell and isolated interior.

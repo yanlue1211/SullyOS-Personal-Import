@@ -574,18 +574,45 @@ export async function setLimit(charId: string, limit: number) {
     s.put({ ...sp, dailyLlmLimit: limit, revision: sp.revision + 1 });
   });
 }
+/** Delete only rollback versions for this generation; keep the active design and draft. */
+export async function clearVersions(charId: string, generation: string, revision: number) {
+  return transact(charId,true,async s=>{
+    const sp=await spaceIn(s,charId);
+    if(sp.generation!==generation || sp.revision!==revision) throw Error("空间已变化，请重新打开");
+    await new Promise<void>((resolve,reject)=>{
+      const r=s.index("kindTime").openCursor(IDBKeyRange.bound([charId,"version",0,""],[charId,"version",Number.MAX_SAFE_INTEGER,"\uffff"]));
+      r.onerror=()=>reject(r.error);
+      r.onsuccess=()=>{
+        const c=r.result;
+        if(!c)return resolve();
+        if(c.primaryKey!==sp.current)c.delete();
+        c.continue();
+      };
+    });
+    s.put({...sp,revision:sp.revision+1});
+  });
+}
+/** Clear the management feed without resetting quota/idempotency, pending notices or historical chat. */
+export async function clearActivityRecords(charId:string,generation:string) {
+  return transact(charId,true,async s=>{
+    const sp=await spaceIn(s,charId);
+    if(sp.generation!==generation)throw Error("空间已变化，请重新打开");
+    s.put({...sp,recordsClearedAt:Math.max(sp.recordsClearedAt??0,Date.now())});
+  });
+}
 export async function recentCalls(charId: string) {
   return transact(
     charId,
     false,
-    async (s) =>
-      new Promise<Call[]>((resolve, reject) => {
+    async (s) => {
+      const cutoff=(await spaceIn(s,charId)).recordsClearedAt;
+      return new Promise<Call[]>((resolve, reject) => {
         const items: Call[] = [];
         const r = s
           .index("kindTime")
           .openCursor(
             IDBKeyRange.bound(
-              [charId, "call", 0, ""],
+              [charId, "call", cutoff??0, cutoff===undefined?"":"\uffff"],
               [charId, "call", Number.MAX_SAFE_INTEGER, "\uffff"],
             ),
             "prev",
@@ -597,7 +624,8 @@ export async function recentCalls(charId: string) {
           items.push(c.value);
           c.continue();
         };
-      }),
+      });
+    },
   );
 }
 
@@ -735,14 +763,15 @@ export async function recentActivities(charId: string) {
   return transact(
     charId,
     false,
-    async (s) =>
-      new Promise<import("./schema").Activity[]>((resolve, reject) => {
+    async (s) => {
+      const cutoff=(await spaceIn(s,charId)).recordsClearedAt;
+      return new Promise<import("./schema").Activity[]>((resolve, reject) => {
         const rows: import("./schema").Activity[] = [];
         const r = s
           .index("kindTime")
           .openCursor(
             IDBKeyRange.bound(
-              [charId, "activity", 0, ""],
+              [charId, "activity", cutoff??0, cutoff===undefined?"":"\uffff"],
               [charId, "activity", Number.MAX_SAFE_INTEGER, "\uffff"],
             ),
             "prev",
@@ -754,7 +783,8 @@ export async function recentActivities(charId: string) {
           rows.push(c.value);
           c.continue();
         };
-      }),
+      });
+    },
   );
 }
 

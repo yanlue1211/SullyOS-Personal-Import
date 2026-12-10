@@ -25,7 +25,8 @@ for (const width of [320, 390]) {
     await page.waitForFunction(() => window.yiyuQA?.ready);
     await page.getByLabel("当前角色").selectOption("yiyu-a");
     const frame = page.frameLocator('iframe[title="一隅个人空间"]');
-    await frame.getByRole("heading").waitFor();
+    try { await frame.getByRole("heading").waitFor(); }
+    catch(e){ console.error("initial theme diagnostic",errors,await page.locator(".yy-stage").innerText().catch(()=>""),await frame.locator("body").innerText({timeout:1000}).catch(()=>""));throw e; }
     await frame.locator("#items button").first().waitFor();
     assert.equal(await frame.locator("#items button").count(), 20);
     assert.ok(
@@ -170,6 +171,8 @@ for (const width of [320, 390]) {
     await page.getByText("手绘测试",{exact:true}).click();
     await page.getByLabel("真实涂鸦").locator("polyline").waitFor();
     await page.getByRole("button", { name: "系统管理" }).click();
+    assert.equal(await page.locator(".yy-theme-settings svg").count(),1);
+    assert.equal(await page.getByRole("button",{name:"清空",exact:true}).count(),2);
     await page.getByRole("button", { name: "计算空间占用" }).click();
     await page.getByText(/按文字与代码序列化大小计算/).waitFor();
     const reports = await page.evaluate(async () => {
@@ -242,6 +245,69 @@ for (const width of [320, 390]) {
     const resetBox=await resetCard.boundingBox();
     assert.ok(resetBox&&Math.abs(resetBox.x-beforeDrag.x)<3&&Math.abs(resetBox.y-beforeDrag.y)<3);
 
+    // Custom cabinet is a single isolated, host-filtered page with its own object and detail design.
+    await page.evaluate(async()=>{
+      const {S,defaultDesign}=window.yiyuQA,sp=await S.getSpace("yiyu-a");
+      const d=await S.saveDraft("yiyu-a",{...defaultDesign,name:"云朵整理柜",cabinetArt:{
+        css:".cloud{border-radius:60%;background:#dceefa;padding:15px;min-height:52px}",
+        js:"function renderObject(i,c){const e=document.createElement('div');e.className='cloud';e.textContent=i.title||i.text.slice(0,25);return e}function renderDetail(i,c){const e=document.createElement('div');e.className='cloud-expanded';e.textContent=i.text;return e}"
+      }});
+      await S.publish("yiyu-a",sp.space.revision,d.at);
+    });
+    await page.getByRole("heading",{name:"云朵整理柜",exact:true}).waitFor();
+    await page.getByRole("button",{name:"历史",exact:true}).click();
+    const cloud=page.frameLocator('iframe[title="一隅整理柜物件"]');
+    await cloud.locator(".cloud").first().waitFor();
+    assert.equal(await cloud.locator("button.cabinet-object").count(),20);
+    assert.ok(await cloud.locator(".cabinet-day").count()>0);
+    await cloud.locator("button.cabinet-object").first().click();
+    await cloud.locator(".cloud-expanded").waitFor();
+    await cloud.getByRole("button",{name:"收起",exact:true}).click();
+    // Theme events cross the worker/renderer bridge; clicking close does not
+    // synchronously remove the overlay. Wait for its real rendered state.
+    await cloud.locator("#cabinet-detail").waitFor({state:"hidden"});
+    const obj=cloud.locator("button.cabinet-object").first();
+    await obj.scrollIntoViewIfNeeded();
+    await obj.click({trial:true});
+    const ob=await obj.boundingBox();assert.ok(ob);
+    await page.mouse.move(ob.x+ob.width/2,ob.y+ob.height/2);
+    await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
+    const cabinetActions=page.getByRole("dialog",{name:"物件操作"});
+    await cabinetActions.waitFor();
+    await cabinetActions.getByRole("button",{name:"关闭",exact:true}).click();
+    await page.getByRole("button",{name:"下一页",exact:true}).click();
+    await page.getByRole("button",{name:"上一页",exact:true}).waitFor();
+    await cloud.locator(".cloud").first().waitFor();
+    await page.getByRole("button",{name:"上一页",exact:true}).click();
+    await page.getByRole("button",{name:"上一页",exact:true}).waitFor({state:"detached"});
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
+    // Actual file selection auto-recognizes once, stores original, renders only trusted thumbnail.
+    let photoRequests=0;
+    await page.route("https://vision.yiyu.invalid/v1/chat/completions",async route=>{
+      const headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"*"};
+      if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
+      photoRequests++;
+      await route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({choices:[{message:{content:"照片上的字：测试图片文字"}}],usage:{prompt_tokens:12,completion_tokens:6,total_tokens:18}})});
+    });
+    const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=120;c.height=60;const ctx=c.getContext("2d");ctx.fillStyle="#728ac9";ctx.fillRect(0,0,120,60);return c.toDataURL("image/png").split(",")[1]});
+    await page.getByRole("button",{name:"留下",exact:true}).click();
+    await page.getByLabel("类型",{exact:true}).selectOption("photo");
+    await page.locator('input[type="file"][accept^="image/"]').setInputFiles({name:"sample.png",mimeType:"image/png",buffer:Buffer.from(png,"base64")});
+    await page.waitForFunction(()=>document.querySelector('textarea[aria-label="留下的内容"]')?.value==="照片上的字：测试图片文字");
+    assert.equal(photoRequests,1);
+    await page.getByRole("button",{name:"放在这里",exact:true}).click();
+    const thumb=page.frameLocator('iframe[title="一隅个人空间"]').locator('img[data-yy-photo-ready="true"]');
+    await thumb.first().waitFor();
+    await thumb.first().evaluate(i=>i.decode());
+    assert.equal(await thumb.first().evaluate(i=>i.naturalWidth/i.naturalHeight),2);
+    await page.getByRole("button",{name:"我的留言",exact:true}).click();
+    await page.getByRole("button",{name:"兼容列表",exact:true}).click();
+    await page.locator(".yy-photo-preview").first().waitFor();
+    await page.locator(".yy-cabinet-item").filter({hasText:"测试图片文字"}).first().click();
+    await page.locator(".yy-owned-media img").waitFor();
+    await page.getByText("照片上的字：测试图片文字",{exact:false}).last().waitFor();
+    assert.equal(photoRequests,1);
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
     await page.getByLabel("当前角色").focus();
     assert.equal(await page.getByLabel("当前角色").evaluate(e=>getComputedStyle(e).outlineStyle),"none");
     await page.getByLabel("当前角色").selectOption("yiyu-b");
