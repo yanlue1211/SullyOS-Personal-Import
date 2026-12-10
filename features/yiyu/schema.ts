@@ -51,6 +51,8 @@ export interface Space {
   pinLimit: number;
   dailyLlmLimit?: number;
   dailyActivityLimit?: number;
+  /** Management display only; retained records still enforce quotas and idempotency. */
+  recordsClearedAt?: number;
 }
 export interface Version {
   id: string;

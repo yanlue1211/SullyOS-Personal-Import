@@ -280,3 +280,45 @@ describe("一隅独立空间", () => {
     ).toBeDefined();
   });
 });
+
+it("清空其他美化只保留当前及草稿，拒绝过期代次，不触碰内容收藏与其他角色",async()=>{
+  await init("a");await init("b");
+  const first=(await S.getSpace("a")).version!;
+  const next=await S.saveDraft("a",{...defaultDesign,name:"第二版"});
+  await S.publish("a",(await S.getSpace("a")).space!.revision,next.at);
+  const draft=await S.saveDraft("a",{...defaultDesign,name:"未发布"});
+  const i=await leave(999);await S.favorite("a",i.id,true);
+  const sp=(await S.getSpace("a")).space!;
+  await expect(S.clearVersions("a","stale",sp.revision)).rejects.toThrow();
+  await S.clearVersions("a",sp.generation,sp.revision);
+  expect((await S.versionPage("a")).versions.map(v=>v.id)).toEqual([sp.current]);
+  expect((await S.getSpace("a")).draft?.at).toBe(draft.at);
+  expect((await S.versionPage("b")).versions).toHaveLength(1);
+  expect((await S.list("a",{view:"favorites"})).items[0].id).toBe(i.id);
+  await expect(S.rollback("a",first.id,(await S.getSpace("a")).space!.revision)).rejects.toThrow();
+});
+it("清空活动调用管理展示保留额度、活动幂等、通知与备份，后续记录继续出现",async()=>{
+  await init("a");await init("b");
+  const {perform,pendingNotices}=await import("../features/yiyu/activities");
+  const {getScheduleDateKey}=await import("./scheduleTime");
+  const day=getScheduleDateKey((await DB.getCharacter("a"))!);
+  const sp=(await S.getSpace("a")).space!;
+  await S.setLimit("a",1);await S.setSpaceLimits("a",{dailyActivityLimit:1});
+  const i=await leave(1000);
+  const read={action:"read",ids:[i.id]};await perform("a",read,"read-clear",sp.generation);
+  const call=await S.reserveCall("a",day,"m",sp.generation);
+  await S.reserveCall("b",day,"other");
+  await S.clearActivityRecords("a",sp.generation);
+  await S.finishCall("a",call.id,"success");
+  expect(await S.recentCalls("a")).toEqual([]);expect(await S.recentActivities("a")).toEqual([]);
+  expect(await S.recentCalls("b")).toHaveLength(1);
+  expect((await pendingNotices()).some(n=>n.charId==="a")).toBe(true);
+  expect((await perform("a",read,"read-clear",sp.generation)).replayed).toBe(true);
+  await expect(S.reserveCall("a",day,"m")).rejects.toThrow("额度");
+  await expect(perform("a",{action:"browse"},"fresh",sp.generation)).rejects.toThrow("额度");
+  const backup=await exportBackup(await openDB());expect(validateBackup(backup).some(r=>r.kind==="space"&&r.charId==="a"&&r.recordsClearedAt!==undefined)).toBe(true);
+  await S.setLimit("a",2);const later=await S.reserveCall("a",day,"new");
+  const cutoff=(await S.getSpace("a")).space!.recordsClearedAt!;
+  await S.transact("a",true,async s=>{s.put({...later,at:cutoff+1});});
+  expect((await S.recentCalls("a")).map(c=>c.id)).toEqual([later.id]);
+});

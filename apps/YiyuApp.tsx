@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
-  DotsThree,
   CalendarBlank,
   Star,
   Feather,
@@ -317,6 +316,23 @@ export default function YiyuApp() {
       }
     });
   };
+  const clearManagement = (kind:"versions"|"records") => {
+    const owner=charId, sp=snapshot?.space;
+    if(!sp||busy)return;
+    if(!window.confirm(kind==="versions"?"清空其他历史美化版本？当前美化与未发布草稿保留，清空后不能回退到已删除版本。":"清空当前角色的活动与调用显示记录？已发生的记忆、待读通知及当日额度不受影响。"))return;
+    void operate(async()=>{
+      if(kind==="versions"){
+        await S.clearVersions(owner,sp.generation,sp.revision);
+        const v=await S.versionPage(owner);
+        if(scope.current===owner){setVersions(v.versions);setVersionCursor(v.cursor);}
+      }else{
+        await S.clearActivityRecords(owner,sp.generation);
+        const [c,a]=await Promise.all([S.recentCalls(owner),S.recentActivities(owner)]);
+        if(scope.current===owner){setCalls(c);setActivities(a);}
+      }
+      await refresh(owner);
+    });
+  };
   const saveFile = () => {
     if (!current) return;
     const b = new Blob([JSON.stringify(portableDesign(current), null, 2)], {
@@ -371,7 +387,6 @@ export default function YiyuApp() {
   };
   return (
     <div className={"yy-app" + (immersive ? " yy-immersive" : "")} data-frame-theme={theme}>
-      <FrameMotif theme={theme} className="yy-shell-motif" />
       <header className="yy-header">
         <button aria-label="返回" onClick={back}>
           <ArrowLeft size={23} />
@@ -380,8 +395,8 @@ export default function YiyuApp() {
           <h1>一隅</h1>
           <p>把零碎的小生活，慢慢留在这里</p>
         </div>
-        <button aria-label="系统管理" onClick={manage}>
-          <DotsThree size={27} />
+        <button className="yy-theme-settings" aria-label="系统管理" onClick={manage}>
+          <FrameMotif theme={theme} className="yy-settings-motif" />
         </button>
       </header>
       <section className="yy-person">
@@ -615,7 +630,7 @@ export default function YiyuApp() {
                       )}
                       </section>
                       <YiyuMediaManager key={charId} charId={charId}/>
-                      <section className="yy-card yy-history"><h3>美化历史版本</h3>
+                      <section className="yy-card yy-history"><div className="yy-history-head"><h3>美化历史版本</h3>{btn("清空",()=>clearManagement("versions"),!versionCursor&&!versions.some(v=>v.id!==snapshot.space?.current))}</div>
                       {versions.map((v) => (
                         <div className="yy-actions" key={v.id}>
                           <span>
@@ -649,7 +664,7 @@ export default function YiyuApp() {
                             }
                           });
                         })}
-                      </section><section className="yy-card yy-history"><h3>活动与调用记录</h3>
+                      </section><section className="yy-card yy-history"><div className="yy-history-head"><h3>活动与调用记录</h3>{btn("清空",()=>clearManagement("records"),!activities.length&&!calls.length)}</div>
                       {activities.map((a) => (
                         <details key={a.id}>
                           <summary>

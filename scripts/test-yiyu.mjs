@@ -170,6 +170,8 @@ for (const width of [320, 390]) {
     await page.getByText("手绘测试",{exact:true}).click();
     await page.getByLabel("真实涂鸦").locator("polyline").waitFor();
     await page.getByRole("button", { name: "系统管理" }).click();
+    assert.equal(await page.locator(".yy-theme-settings svg").count(),1);
+    assert.equal(await page.getByRole("button",{name:"清空",exact:true}).count(),2);
     await page.getByRole("button", { name: "计算空间占用" }).click();
     await page.getByText(/按文字与代码序列化大小计算/).waitFor();
     const reports = await page.evaluate(async () => {
