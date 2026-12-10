@@ -32,7 +32,9 @@ export function parseDesign(raw: string): Design {
     if (matches.length !== 1) throw Error("美化输出不完整，请保留原版本后重试");
     v[tag] = matches[0][1];
   }
-  return readDesign(v);
+  const layouts = [...raw.matchAll(/<yiyu-layout>([\s\S]*?)<\/yiyu-layout>/g)];
+  if (layouts.length > 1 || (layouts.length === 1 && !/^[1-6]$/.test(layouts[0][1].trim()))) throw Error("美化展示容量无效");
+  return readDesign({...v, ...(layouts.length ? {sceneCapacity:Number(layouts[0][1].trim())} : {})});
 }
 const locks = new Set<string>();
 export async function generateDesign(input: {
@@ -110,7 +112,7 @@ export async function generateDesign(input: {
             {
               role: "system",
               content:
-                "本轮为一隅美化创作，仅输出五个yiyu标签，禁止聊天控制格式。",
+                "本轮为一隅美化创作，仅输出六个yiyu标签，禁止聊天控制格式。",
             },
             {
               role: "user",
@@ -140,6 +142,7 @@ export async function generateDesign(input: {
     )
       throw Error("美化代码被输出长度截断，未覆盖原版本");
     const parsed = parseDesign(extractContent(data));
+    if (parsed.sceneCapacity === undefined) throw Error("新美化缺少展示容量标签，未覆盖原版本");
     const previousFrame = (snapshot.draft?.design || snapshot.version?.design)?.frameTheme;
     const design = previousFrame ? { ...parsed, frameTheme: previousFrame } : parsed;
     const draft = await saveDraft(

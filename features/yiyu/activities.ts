@@ -11,7 +11,7 @@ import {
   type MusicReference,
   validMusicReference,
 } from "./schema";
-import { archiveOverflow } from "./storage";
+import { archiveOverflow, sceneCapacity } from "./storage";
 import type { CharacterProfile } from "../../types";
 import type { PreparedMusic } from "./musicPreparation";
 import { validDoodle, type DoodleDrawing } from "./doodle";
@@ -309,16 +309,20 @@ async function performAction(
         const current = await result<Item[]>(
           s.index("shelfTime").getAll(range(charId), 151),
         );
-        if (
-          !row.pinned &&
-          current.filter((i) => i.pinned).length >= sp.pinLimit
-        )
+        const cap = await sceneCapacity(s,charId);
+        const fixed = current.filter(i=>i.pinned && i.id!==row.id);
+        if (!row.pinned && cap === undefined && fixed.length >= sp.pinLimit)
           throw Error("固定展示额度已满");
+        if (!row.pinned && cap !== undefined) {
+          const keep = Math.min(sp.pinLimit,2,cap)-1;
+          for (const i of fixed.slice(0,Math.max(0,fixed.length-keep)))
+            s.put({...i,pinned:false,archived:true,shelf:"history",wasPinned:true});
+        }
         next = { ...next, pinned: true, archived: false, shelf: "current" };
       }
-      if (action.action === "unpin") next.pinned = false;
+      if (action.action === "unpin") { next.pinned = false; delete next.wasPinned; }
       if (action.action === "archive")
-        next = { ...next, pinned: false, archived: true, shelf: "history" };
+        next = { ...next, pinned: false, archived: true, shelf: "history", ...(row.pinned ? {wasPinned:true} : {}) };
       if (action.action === "display")
         next = { ...next, archived: false, shelf: "current" };
       if (action.action === "collect") next.charCollected = true;

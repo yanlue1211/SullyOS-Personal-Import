@@ -13,7 +13,7 @@ const raw = () =>
       (k) =>
         `<yiyu-${k}>${defaultDesign[k as keyof typeof defaultDesign]}</yiyu-${k}>`,
     )
-    .join("");
+    .join("") + "<yiyu-layout>6</yiyu-layout>";
 const api = {
   baseUrl: "https://main.invalid/v1",
   apiKey: "main-key",
@@ -111,7 +111,7 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "不将未显示的当前条目冒充已归档",
   ])
     expect(context).toContain(marker);
-  expect((await S.getSpace("a")).draft?.design).toEqual(defaultDesign);
+  expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});
   expect((await S.getSpace("a")).space?.current).toBeNull();
   expect((await S.recentCalls("a"))[0].status).toBe("success");
   expect(api.model).toBe("main");

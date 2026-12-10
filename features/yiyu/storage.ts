@@ -172,6 +172,7 @@ export async function publish(
     s.put(v);
     s.put({ ...sp, current: v.id, revision: sp.revision + 1, enabled: true });
     s.delete(draft.id);
+    await archiveOverflow(s, charId, sp.displayLimit);
     messageId = await designHistory(s, charId, v, sp.revision + 1, sp.current ? "已重新布置" : "已布置好");
     return v;
   }, true);
@@ -203,11 +204,12 @@ export async function rollback(
       throw Error("版本已变化或不存在");
     if (sp.current === v.id) return;
     s.put({ ...sp, current: v.id, revision: sp.revision + 1 });
+    await archiveOverflow(s, charId, sp.displayLimit);
     messageId = await designHistory(s, charId, v, sp.revision + 1, "已恢复此前的布置");
   }, true);
   designHistoryCommitted(charId, messageId);
 }
-export type View = "current" | "history" | "favorites" | "mine" | "all";
+export type View = "current" | "history" | "favorites" | "charFavorites" | "mine" | "all";
 export interface Page {
   items: Item[];
   cursor?: [number, string];
@@ -257,6 +259,7 @@ export async function list(
             ? i.archived
             : view === "mine"
               ? i.author === "user"
+              : view === "charFavorites" ? !!(i.charCollected || i.pinned || i.wasPinned)
               : view === "favorites" || view === "all"
                 ? true
                 : !i.archived) &&
@@ -316,11 +319,36 @@ export async function isFavorite(charId: string, itemId: string) {
     async (s) => !!(await result(s.get("favorite:" + itemId))),
   );
 }
+export async function sceneCapacity(s: IDBObjectStore, charId: string) {
+  const sp = await spaceIn(s, charId);
+  const v = sp.current ? await result<Version | undefined>(s.get(sp.current)) : undefined;
+  const n = v?.charId === charId && v.kind === "version" ? v.design.sceneCapacity : undefined;
+  return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= 6 ? n : undefined;
+}
 export async function archiveOverflow(
   s: IDBObjectStore,
   charId: string,
   limit: number,
 ) {
+  const cap = await sceneCapacity(s, charId);
+  if (cap !== undefined) {
+    const sp = await spaceIn(s,charId);
+    const pinCap = Math.min(sp.pinLimit,2,cap);
+    const rows = await result<Item[]>(s.index("shelfTime").getAll(
+      IDBKeyRange.bound([charId, "current", 0, ""], [charId, "current", Number.MAX_SAFE_INTEGER, "\uffff"])
+    ));
+    const ordered = rows.reverse().sort((a,b) => Number(b.pinned) - Number(a.pinned));
+    let total = 0, ordinary = 0, fixed = 0;
+    for (const i of ordered) {
+      if (total < cap && (i.pinned ? fixed < pinCap : ordinary < limit)) {
+        total++;
+        if (i.pinned) fixed++; else ordinary++;
+      } else {
+        s.put({...i, pinned:false, archived:true, shelf:"history", ...(i.pinned ? {wasPinned:true} : {})});
+      }
+    }
+    return;
+  }
   let count = 0;
   return new Promise<void>((resolve, reject) => {
     const r = s
@@ -550,7 +578,7 @@ export async function setSpaceLimits(
           ),
       );
     if (
-      values.pinLimit !== undefined &&
+      (await sceneCapacity(s,charId)) === undefined && values.pinLimit !== undefined &&
       current.filter((i) => i.pinned).length > values.pinLimit
     )
       throw Error("现有固定内容超过新上限，请先让TA取消固定");

@@ -84,6 +84,25 @@ describe("一隅独立空间", () => {
       defaultDesign.name,
     );
   });
+  it("场景容量真实归档并保留两类收藏", async () => {
+    await init();
+    for(let n=0;n<9;n++) await leave(n);
+    const old = await S.getSpace("a"), all = (await S.list("a",{view:"all"})).items;
+    await S.favorite("a",all[0].id,true);
+    await S.transact("a",true,async s=>{s.put({...all[8],pinned:true,charCollected:true});});
+    const d = await S.saveDraft("a",{...defaultDesign,sceneCapacity:6});
+    await S.publish("a",old.space!.revision,d.at);
+    expect((await S.list("a")).items).toHaveLength(6);
+    expect((await S.list("a",{view:"history"})).items).toHaveLength(3);
+    await leave(20);
+    expect((await S.list("a")).items).toHaveLength(6);
+    expect((await S.list("a",{view:"all"})).items).toHaveLength(10);
+    expect((await S.list("a",{view:"favorites"})).items.map(i=>i.id)).toEqual([all[0].id]);
+    expect((await S.list("a",{view:"charFavorites"})).items.map(i=>i.id)).toEqual([all[8].id]);
+    expect(importDesign(portableDesign(d.design)).sceneCapacity).toBe(6);
+    expect(()=>importDesign({...portableDesign(d.design),design:{...d.design,sceneCapacity:7}})).toThrow();
+    expect(parseDesign(["name","description","html","css","js"].map(k=>"<yiyu-"+k+">"+defaultDesign[k as keyof typeof defaultDesign]+"</yiyu-"+k+">").join("")+"<yiyu-layout>6</yiyu-layout>").sceneCapacity).toBe(6);
+  });
   it("自动归档保留历史、幂等提交及跨角色隔离", async () => {
     await init();
     await init("b");

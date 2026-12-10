@@ -76,9 +76,9 @@ for (const width of [320, 390]) {
     assert.equal(await page.locator(".yy-item").count(), 20);
     await page.getByRole("button", { name: "继续加载" }).click();
     await page.waitForFunction(
-      () => document.querySelectorAll(".yy-item").length === 25,
+      () => document.querySelectorAll(".yy-item").length === 40,
     );
-    assert.equal(await page.locator(".yy-item").count(), 25);
+    assert.equal(await page.locator(".yy-item").count(), 40);
     await page.locator(".yy-item").first().click();
     await page.getByRole("button", { name: "私人收藏", exact: true }).click();
     await page.getByRole("button", { name: "收藏", exact: true }).click();
@@ -88,7 +88,7 @@ for (const width of [320, 390]) {
     await page.getByLabel("留下的内容").fill("新留下的一张纸条");
     await page.getByRole("button", { name: "放在这里" }).click();
     await page.frameLocator("iframe").getByRole("heading").waitFor();
-    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page.getByRole("button", { name: "历史", exact: true }).click();
     await page.getByLabel("搜索空间", { exact: true }).fill("新留下");
     await page.locator(".yy-item").waitFor();
     assert.equal(await page.locator(".yy-item").count(), 1);

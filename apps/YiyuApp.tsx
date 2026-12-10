@@ -6,7 +6,7 @@ import {
   Star,
   Feather,
   ChatText,
-  MagnifyingGlass,
+  House,
 } from "@phosphor-icons/react";
 import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
@@ -125,6 +125,8 @@ export default function YiyuApp() {
   scope.current = charId;
   const char = os.characters.find((c) => c.id === charId),
     current = snapshot?.version?.design;
+  const themedView = !!current?.sceneCapacity && ["history", "all", "favorites", "charFavorites", "mine", "current"].includes(panel);
+  const collectionView = panel === "favorites" || panel === "charFavorites";
   const theme = frameTheme((panel === "preview" ? design : current)?.frameTheme);
   useEffect(() => {
     alive.current = true;
@@ -205,7 +207,7 @@ export default function YiyuApp() {
     return false;
   }, 60);
   const openView = (view: S.View | "search") => {
-    setPanel(view);
+    setPanel(view === "all" ? "history" : view === "current" && current?.sceneCapacity ? "space" : view);
     setQuery("");
     setItems([]);
     setCursor(undefined);
@@ -213,16 +215,16 @@ export default function YiyuApp() {
   useEffect(() => {
     if (
       !charId ||
-      !snapshot?.space ||
-      !["current", "history", "favorites", "mine", "search"].includes(panel)
+      !snapshot?.space || themedView ||
+      !["current", "history", "favorites", "charFavorites", "mine", "search"].includes(panel)
     )
       return;
     const token = ++epoch.current;
     setItems([]);
     setCursor(undefined);
     void S.list(charId, {
-      view: panel === "search" ? "all" : (panel as S.View),
-      query: panel === "search" ? query : undefined,
+      view: panel === "search" || panel === "history" ? "all" : (panel as S.View),
+      query: ["search", "history", "favorites", "charFavorites"].includes(panel) ? query : undefined,
     })
       .then((v) => {
         if (alive.current && token === epoch.current) {
@@ -236,7 +238,7 @@ export default function YiyuApp() {
     return () => {
       epoch.current++;
     };
-  }, [charId, panel, query, snapshot?.space?.revision]);
+  }, [charId, panel, query, snapshot?.space?.revision, themedView]);
   const openItem = (id: string) => {
     void operate(async () => {
       const owner = charId,
@@ -353,7 +355,7 @@ export default function YiyuApp() {
         </select>
         <div className="yy-description">
           <h2>{current?.name || "等待命名的空间"}</h2>
-          <p>{current?.description || "让TA把喜欢的日常，留在自己的角落。"}</p>
+          <p>{current?.description || (char ? "让"+char.name+"把喜欢的日常留在自己的角落。" : "把喜欢的日常，留在自己的角落。")}</p>
         </div>
       </section>
       {error && (
@@ -365,14 +367,17 @@ export default function YiyuApp() {
           </button>
         </div>
       )}
-      {panel === "space" ? (
-        <main className="yy-stage">
+      {collectionView && <div className="yy-collection-tabs" aria-label="收藏分类">{btn("我的收藏",()=>openView("favorites"),panel==="favorites")}{btn((char?.name || "角色")+"的收藏",()=>openView("charFavorites"),panel==="charFavorites")}</div>}
+      {panel === "space" || themedView ? (
+        <main className={"yy-stage" + (current?.sceneCapacity ? " yy-stage--bounded" : "")}>
           {current && charId ? (
             <>
               <YiyuRunner
-                key={charId + snapshot?.version?.id}
+                key={charId + snapshot?.version?.id + panel}
                 charId={charId}
+                charName={char?.name}
                 design={current}
+                view={themedView ? (panel === "history" ? "all" : panel as S.View) : "current"}
                 onItem={openItem}
                 onView={openView}
                 onError={setError}
@@ -473,7 +478,7 @@ export default function YiyuApp() {
                   /></div>
                   {snapshot?.space && (
                     <>
-                      <section className="yy-card yy-limits"><h2>请求与展示上限</h2>
+                      <section className="yy-card yy-limits"><h2>请求与展示上限</h2>{current?.sceneCapacity && <p>当前美化最多同时展示 {current.sceneCapacity} 件（含至多2件固定）。超额自动收进历史。</p>}
                       <label>
                         每日额外模型请求硬上限（失败也计数）
                         <input
@@ -846,7 +851,7 @@ export default function YiyuApp() {
               </>}
             </>
           )}
-          {["current", "history", "favorites", "mine", "search"].includes(
+          {["current", "history", "favorites", "charFavorites", "mine", "search"].includes(
             panel,
           ) && (
             <>
@@ -856,14 +861,15 @@ export default function YiyuApp() {
                     {
                       current: "当前展示",
                       history: "历史归档",
-                      favorites: "私人收藏",
+                      favorites: "我的收藏",
+                      charFavorites: (char?.name || "角色") + "的收藏",
                       mine: "我的留言",
                       search: "搜索空间",
                     } as Record<string, string>
                   )[panel]
                 }
               </h2>
-              {panel === "search" && (
+              {["search", "history", "favorites", "charFavorites"].includes(panel) && (
                 <input
                   aria-label="搜索空间"
                   value={query}
@@ -878,8 +884,8 @@ export default function YiyuApp() {
                   onClick={() => openItem(i.id)}
                 >
                   <small>
-                    {i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} ·{" "}
-                    {i.author === "user" ? "你留下的" : "TA留下的"} ·{" "}
+                    {(i.pinned || i.wasPinned || i.charCollected) && "★ · "}{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} ·{" "}
+                    {i.author === "user" ? "你留下的" : (char?.name || "角色")+"留下的"} ·{" "}
                     {new Date(i.at).toLocaleDateString()}
                   </small>
                   {i.title && <strong>{i.title}</strong>}
@@ -892,8 +898,8 @@ export default function YiyuApp() {
                   void operate(async () => {
                     const token = epoch.current,
                       v = await S.list(charId, {
-                        view: panel === "search" ? "all" : (panel as S.View),
-                        query: panel === "search" ? query : undefined,
+                        view: panel === "search" || panel === "history" ? "all" : (panel as S.View),
+                        query: ["search", "history", "favorites", "charFavorites"].includes(panel) ? query : undefined,
                         cursor,
                       });
                     if (token === epoch.current) {
@@ -932,12 +938,12 @@ export default function YiyuApp() {
             action: () => openView("history"),
           },
           { label: "收藏", icon: Star, action: () => openView("favorites") },
-          { label: "留下", icon: Feather, action: () => setPanel("leave") },
+          { label: "小隅", icon: House, action: () => { if(panel==="leave")controller.current?.abort(); setPanel("space"); setImmersive(false); } },
           { label: "我的留言", icon: ChatText, action: () => openView("mine") },
           {
-            label: "搜索",
-            icon: MagnifyingGlass,
-            action: () => openView("search"),
+            label: "留下",
+            icon: Feather,
+            action: () => setPanel("leave"),
           },
         ].map(({ label, icon: Icon, action }) => (
           <button key={label} disabled={!current || busy} onClick={action}>
