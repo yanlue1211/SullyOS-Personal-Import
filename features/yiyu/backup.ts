@@ -83,6 +83,7 @@ export function validateBackup(value: unknown): Row[] {
         throw Error("一隅草稿无效");
     } else if (r.kind === "item") {
       if (
+        (r.wasPinned !== undefined && typeof r.wasPinned !== "boolean") ||
         (r.discoveredAt !== undefined &&
           (!Number.isFinite(r.discoveredAt) || r.discoveredAt < 0)) ||
         (r.charCollected !== undefined &&

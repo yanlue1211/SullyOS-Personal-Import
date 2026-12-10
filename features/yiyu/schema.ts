@@ -22,6 +22,8 @@ export function frameTheme(value: unknown): FrameTheme {
 }
 export interface Design extends WorkroomCode {
   frameTheme?: FrameTheme;
+  /** Optional version-bound total display cap and themed navigation. */
+  sceneCapacity?: number;
   name: string;
   description: string;
 }
@@ -80,6 +82,7 @@ export interface Item {
   requestId: string;
   discoveredAt?: number;
   charCollected?: boolean;
+  wasPinned?: boolean;
   music?: MusicReference;
   drawing?: DoodleDrawing;
 }
@@ -160,6 +163,7 @@ export function readDesign(value: unknown): Design {
     v.description.length > 1000
   )
     throw Error("请填写空间名称与简介");
+  if (v.sceneCapacity !== undefined && (!Number.isSafeInteger(v.sceneCapacity) || v.sceneCapacity < 1 || v.sceneCapacity > 6)) throw Error("场景展示容量须为1至6");
   assertCode(v);
   return {
     name: v.name.trim(),
@@ -168,6 +172,7 @@ export function readDesign(value: unknown): Design {
     css: v.css,
     js: v.js,
     ...(v.frameTheme === undefined ? {} : { frameTheme: frameTheme(v.frameTheme) }),
+    ...(v.sceneCapacity === undefined ? {} : { sceneCapacity: v.sceneCapacity }),
   };
 }
 export function portableDesign(design: Design) {

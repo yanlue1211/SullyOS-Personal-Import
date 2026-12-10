@@ -13,7 +13,7 @@ const raw = () =>
       (k) =>
         `<yiyu-${k}>${defaultDesign[k as keyof typeof defaultDesign]}</yiyu-${k}>`,
     )
-    .join("");
+    .join("") + "<yiyu-layout>6</yiyu-layout>";
 const api = {
   baseUrl: "https://main.invalid/v1",
   apiKey: "main-key",
@@ -103,9 +103,18 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "世界书全文标记",
     "讨论过一片海的历史标记",
     "原管线记忆召回标记",
+    "禁止在中央场景重复展示",
+    "不添加内容数量、统计徽标、陈列或归档规则",
+    "20至50个中文字",
+    "实体场景必须恰好填入宿主预留的中央视口",
+    "手机正文预览建议13至16px",
+    "不虚构归档或修改数据",
+    "固定至多2件",
+    "charFavorites",
+    "点击条目必须在同一主题内实现展开",
   ])
     expect(context).toContain(marker);
-  expect((await S.getSpace("a")).draft?.design).toEqual(defaultDesign);
+  expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});
   expect((await S.getSpace("a")).space?.current).toBeNull();
   expect((await S.recentCalls("a"))[0].status).toBe("success");
   expect(api.model).toBe("main");

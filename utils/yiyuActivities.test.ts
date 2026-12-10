@@ -49,6 +49,24 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const tag = (v: unknown) => "<一隅>" + JSON.stringify(v) + "</一隅>";
+it("新主题固定最多两件，第三件自动归档旧固定，收藏和原文保留",async()=>{
+  const d=await S.saveDraft("a",{...defaultDesign,sceneCapacity:3});
+  await S.publish("a",(await S.getSpace("a")).space!.revision,d.at);
+  await perform("a",{action:"leave",items:[{type:"text",text:"第一张"},{type:"text",text:"第二张"},{type:"text",text:"第三张"}]},"seed-fixed");
+  const items=(await S.list("a")).items;
+  for(const [n,item] of items.entries()) await perform("a",{action:"pin",id:item.id},"fixed-"+n);
+  const current=(await S.list("a")).items, history=(await S.list("a",{view:"history"})).items;
+  expect(current.filter(i=>i.pinned)).toHaveLength(2);
+  expect(history).toHaveLength(1);
+  expect(history[0].wasPinned).toBe(true);
+  expect(history[0].pinned).toBe(false);
+  expect((await S.list("a",{view:"charFavorites"})).items).toHaveLength(3);
+  expect((await S.list("a",{view:"favorites"})).items).toHaveLength(0);
+  await S.favorite("a",history[0].id,true);
+  expect((await S.list("a",{view:"favorites"})).items.map(i=>i.id)).toEqual([history[0].id]);
+  expect((await S.list("a",{view:"all"})).items).toHaveLength(3);
+  expect((await S.list("b",{view:"charFavorites"})).items).toHaveLength(0);
+});
 it("常驻空间提示只读已发布版本，草稿不影响缓存前缀，关闭时不读取版本", async () => {
   const before = await context("a");
   const original = (await S.getSpace("a")).version!;

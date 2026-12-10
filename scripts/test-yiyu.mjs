@@ -76,9 +76,9 @@ for (const width of [320, 390]) {
     assert.equal(await page.locator(".yy-item").count(), 20);
     await page.getByRole("button", { name: "继续加载" }).click();
     await page.waitForFunction(
-      () => document.querySelectorAll(".yy-item").length === 25,
+      () => document.querySelectorAll(".yy-item").length === 40,
     );
-    assert.equal(await page.locator(".yy-item").count(), 25);
+    assert.equal(await page.locator(".yy-item").count(), 40);
     await page.locator(".yy-item").first().click();
     await page.getByRole("button", { name: "私人收藏", exact: true }).click();
     await page.getByRole("button", { name: "收藏", exact: true }).click();
@@ -88,9 +88,9 @@ for (const width of [320, 390]) {
     await page.getByLabel("留下的内容").fill("新留下的一张纸条");
     await page.getByRole("button", { name: "放在这里" }).click();
     await page.frameLocator("iframe").getByRole("heading").waitFor();
-    await page.getByRole("button", { name: "搜索", exact: true }).click();
+    await page.getByRole("button", { name: "历史", exact: true }).click();
     await page.getByLabel("搜索空间", { exact: true }).fill("新留下");
-    await page.locator(".yy-item").waitFor();
+    await page.waitForFunction(()=>document.querySelectorAll(".yy-item").length===1 && document.querySelector(".yy-item")?.textContent.includes("新留下"));
     assert.equal(await page.locator(".yy-item").count(), 1);
     await page.getByRole("button", { name: "系统管理" }).click();
     await page.getByRole("button", { name: "美化与装修" }).click();
@@ -181,9 +181,40 @@ for (const width of [320, 390]) {
     });
     assert.equal(reports.good.errors.length, 0);
     assert.ok(reports.bad.errors.some((s) => s.includes("启动错误示例")));
+    await page.evaluate(async()=>{
+      const {S,defaultDesign}=window.yiyuQA;
+      const sp=await S.getSpace("yiyu-a");
+      const d=await S.saveDraft("yiyu-a",{...defaultDesign,sceneCapacity:6,
+        name:"有界主题验收",
+        html:'<main><h1 id="view"></h1><section id="items"></section><button id="action" type="button">展开操作</button></main>',
+        css:'html,body,#yy-root,main{width:100%;height:100%;margin:0;overflow:hidden}section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}button{min-height:40px}',
+        js:'(async()=>{const sp=await yiyu.getSpace();document.querySelector("#view").textContent=sp.view+" · "+sp.charName;const p=await yiyu.list({view:sp.view,limit:6});for(const i of p.items){const b=document.createElement("button");b.textContent=i.title||i.text;b.onclick=()=>{document.querySelector("#action").onclick=()=>yiyu.openItem(i.id)};document.querySelector("#items").append(b)}})()'
+      });
+      await S.publish("yiyu-a",sp.space.revision,d.at);
+    });
+    // Wait for the published version to reach the actual host, not just IndexedDB.
+    await page.getByRole("heading",{name:"有界主题验收",exact:true}).waitFor();
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
+    try {
+      await page.frameLocator("iframe").locator("#view").filter({hasText:"current · 测试角色一个长名字"}).waitFor();
+    } catch (e) {
+      console.error("theme startup diagnostic",await page.locator(".yy-stage").innerText().catch(()=>""),await page.locator(".yy-error").allTextContents(),await page.frameLocator("iframe").locator("body").innerText({timeout:1000}).catch(()=>""),errors);
+      throw e;
+    }
+    await page.waitForFunction(async()=> (await window.yiyuQA.S.list("yiyu-a")).items.length===6);
+    await page.getByRole("button",{name:"历史",exact:true}).click();
+    await page.frameLocator("iframe").getByText("all · 测试角色一个长名字",{exact:true}).waitFor();
+    await page.frameLocator("iframe").locator("#items button").first().click();
+    await page.frameLocator("iframe").getByRole("button",{name:"展开操作"}).click();
+    await page.getByRole("dialog",{name:"媒体与我的收藏"}).waitFor();
+    await page.getByRole("dialog",{name:"媒体与我的收藏"}).getByRole("button",{name:"关闭",exact:true}).click();
+    await page.getByRole("button",{name:"收藏",exact:true}).click();
+    await page.frameLocator("iframe").getByText("favorites · 测试角色一个长名字",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"测试角色一个长名字的收藏",exact:true}).click();
+    await page.frameLocator("iframe").getByText("charFavorites · 测试角色一个长名字",{exact:true}).waitFor();
     await page.getByLabel("当前角色").selectOption("yiyu-b");
     await page
-      .getByText("这里还没有正式美化。先接入，再让TA设计自己的空间。")
+      .getByText("这里还没有正式美化。先接入，再让另一个角色设计自己的空间。")
       .waitFor();
     assert.equal(await page.locator("iframe").count(), 0);
     await page.locator('.yy-app[data-frame-theme="green"]').waitFor();

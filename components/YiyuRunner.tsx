@@ -6,6 +6,8 @@ export default function YiyuRunner({
   charId,
   design,
   preview = false,
+  view = "current",
+  charName = "",
   onItem,
   onView,
   onError,
@@ -13,6 +15,8 @@ export default function YiyuRunner({
   charId: string;
   design: Design;
   preview?: boolean;
+  view?: View;
+  charName?: string;
   onItem: (id: string) => void;
   onView: (view: View) => void;
   onError?: (error: string) => void;
@@ -21,7 +25,10 @@ export default function YiyuRunner({
     bind = useRef<() => void>(),
     callbacks = useRef({ onItem, onView, onError });
   callbacks.current = { onItem, onView, onError };
-  const [doc, setDoc] = useState(""),
+  // IndexedDB refreshes return new objects even for the same published design.
+  // Do not tear down a live worker or race its MessageChannel on those refreshes.
+  const designKey = JSON.stringify(design);
+  const [doc, setDoc] = useState<{ html: string; session: string }>(),
     [stopped, setStopped] = useState(false);
   useEffect(() => {
     let active = true,
@@ -74,11 +81,11 @@ export default function YiyuRunner({
               value = true;
             } else if (r.method === "reportReady") value = true;
             else if (r.method === "getSpace")
-              value = { name: design.name, description: design.description };
+              value = { name: design.name, description: design.description, view, capacity: design.sceneCapacity ?? 20, charName };
             else if (r.method === "list") {
               const a = r.args[0] || {};
               if (
-                !["current", "history", "favorites", "mine"].includes(
+                !["current", "history", "all", "favorites", "charFavorites", "mine"].includes(
                   a.view || "current",
                 ) ||
                 (a.cursor !== undefined &&
@@ -108,7 +115,7 @@ export default function YiyuRunner({
             } else {
               if (preview) throw Error("预览不打开私人内容");
               if (
-                !["current", "history", "favorites", "mine"].includes(r.args[0])
+                !["current", "history", "all", "favorites", "charFavorites", "mine"].includes(r.args[0])
               )
                 throw Error("入口无效");
               if (active) callbacks.current.onView(r.args[0]);
@@ -130,24 +137,25 @@ export default function YiyuRunner({
       ]);
     };
     setStopped(false);
-    setDoc(buildDocument(design, session));
+    setDoc({ html: buildDocument(design, session), session });
     return () => {
       stop();
       bind.current = undefined;
     };
-  }, [charId, design, preview]);
+  }, [charId, designKey, preview, view, charName]);
   return stopped ? (
     <p role="status">这套美化已停止运行，可从管理菜单切换版本。</p>
-  ) : (
+  ) : doc ? (
     <iframe
+      key={doc.session}
       ref={ref}
       title={preview ? "一隅美化预览" : "一隅个人空间"}
       sandbox={YIYU_SANDBOX}
       referrerPolicy="no-referrer"
       allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
-      srcDoc={doc}
+      srcDoc={doc.html}
       onLoad={() => bind.current?.()}
       className="yy-frame"
     />
-  );
+  ) : null;
 }
