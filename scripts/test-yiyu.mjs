@@ -144,7 +144,8 @@ for (const width of [320, 390]) {
     await page.getByRole("button", { name: "知道了", exact: true }).click();
     await page.getByLabel("一隅读取提示").waitFor({ state: "detached" });
     await page.getByRole("button", { name: "留下", exact: true }).click();
-    await page.getByLabel("类型", {exact:true}).selectOption("doodle");
+    await page.getByRole("heading", {name:"留下一点东西"}).waitFor();
+    await page.getByRole("combobox", {name:"类型",exact:true}).selectOption("doodle");
     const drawing=page.getByLabel("涂鸦画板");
     await drawing.scrollIntoViewIfNeeded();
     const box=await drawing.boundingBox();
@@ -156,6 +157,7 @@ for (const width of [320, 390]) {
     assert.equal(await drawing.locator("polyline").count(),1);
     await page.getByLabel("留下的内容").fill("手绘测试");
     await page.getByRole("button",{name:"放在这里"}).click();
+    await page.frameLocator("iframe").getByRole("heading").waitFor();
     await page.getByRole("button",{name:"我的留言"}).click();
     await page.getByText("手绘测试",{exact:true}).click();
     await page.getByLabel("真实涂鸦").locator("polyline").waitFor();

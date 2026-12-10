@@ -375,8 +375,8 @@ export default function YiyuApp() {
               <h2>空间管理</h2>
               <p>
                 当前为本地体验版：角色可在私聊、见面与真实时间陪伴中使用一隅。
-                关闭网页后不会自主活动；后台预约、共享额度、真实音乐、语音及清唱暂未开放。
-                媒体类型目前仅保存文字描述。已有内容会保留，后续升级需兼容本地记录。
+                关闭网页后不会自主活动；后台预约、前后台共享额度及清唱暂未开放。
+                支持真实歌曲、User原图与录音、Char语音点播和涂鸦；虚拟照片及旧描述仍可保留。
               </p>
               {!char ? (
                 <p>请先选择角色。</p>
@@ -756,7 +756,7 @@ export default function YiyuApp() {
               <h2>留下一点东西</h2>
               <p>TA主动查看时才会知道你留下了什么。</p>
               <label>类型
-                <select value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setDrawing([]);setText("")}}>
+                <select aria-label="类型" value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setDrawing([]);setText("")}}>
                   {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":labels[t]}</option>)}
                 </select>
               </label>
