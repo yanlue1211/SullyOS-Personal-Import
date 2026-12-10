@@ -32,6 +32,13 @@ export type Action =
       action: "pin" | "unpin" | "archive" | "display" | "collect" | "uncollect";
       id: string;
     };
+/** A lyric is a few actual short lines, not four paragraphs. Keep the original line breaks in storage. */
+function validLyricExcerpt(text: string) {
+  const lines = text.split(/\r\n|\n|\r/).map(line=>line.trim()).filter(Boolean);
+  return lines.length >= 1 && lines.length <= 4 &&
+    lines.every(line=>Array.from(line).length <= 16) &&
+    lines.reduce((sum,line)=>sum+Array.from(line).length,0) <= 48;
+}
 export function readAction(value: unknown): Action {
   const v = value as any;
   if (!v || typeof v !== "object" || Array.isArray(v))
@@ -62,7 +69,7 @@ export function readAction(value: unknown): Action {
         !i.text.trim() ||
         i.text.length > 16000 ||
         (i.type === "voice" && i.text.length > 1800) ||
-        (i.type === "lyrics" && (Array.from(i.text).length > 120 || i.text.split(/\r?\n/).filter((line:string)=>line.trim()).length > 4)) ||
+        (i.type === "lyrics" && !validLyricExcerpt(i.text)) ||
         (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))

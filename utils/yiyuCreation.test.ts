@@ -116,6 +116,10 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "data-yy-drag-zone",
     "内部仅展示真实history归档",
     "不能被底部落款盖住或截成半行",
+    "按实际歌词的短句逐行换行",
+    "总计不超过48字",
+    "错落不等于重叠",
+    "长按移动仅是可选的临时查看辅助",
   ])
     expect(context).toContain(marker);
   expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});

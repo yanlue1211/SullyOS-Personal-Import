@@ -224,6 +224,14 @@ for (const width of [320, 390]) {
     await page.frameLocator("iframe").getByText("favorites · 测试角色一个长名字",{exact:true}).waitFor();
     await page.getByRole("button",{name:"测试角色一个长名字的收藏",exact:true}).click();
     await page.frameLocator("iframe").getByText("charFavorites · 测试角色一个长名字",{exact:true}).waitFor();
+    // Returning to the scene starts a fresh arrangement, not persisted User edits.
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
+    await page.frameLocator("iframe").getByText("current · 测试角色一个长名字",{exact:true}).waitFor();
+    const resetCard=page.frameLocator("iframe").locator("#items button").first();
+    await resetCard.waitFor();
+    const resetBox=await resetCard.boundingBox();
+    assert.ok(resetBox&&Math.abs(resetBox.x-beforeDrag.x)<3&&Math.abs(resetBox.y-beforeDrag.y)<3);
+
     await page.getByLabel("当前角色").selectOption("yiyu-b");
     await page
       .getByText("这里还没有正式美化。先接入，再让另一个角色设计自己的空间。")
