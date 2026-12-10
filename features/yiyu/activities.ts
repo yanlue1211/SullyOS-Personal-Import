@@ -14,11 +14,12 @@ import {
 import { archiveOverflow } from "./storage";
 import type { CharacterProfile } from "../../types";
 import type { PreparedMusic } from "./musicPreparation";
+import { validDoodle, type DoodleDrawing } from "./doodle";
 type TrustedMusicAction = { action: "musicDecision"; share: boolean; note: string; title: string; reference: MusicReference; origin: "char" | "user"; isTrial: boolean };
 export type Action =
   | {
       action: "leave";
-      items: Array<{ type: Item["type"]; title?: string; text: string }>;
+      items: Array<{ type: Item["type"]; title?: string; text: string; drawing?: DoodleDrawing }>;
     }
   | {
       action: "browse";
@@ -61,11 +62,13 @@ export function readAction(value: unknown): Action {
         !i.text.trim() ||
         i.text.length > 16000 ||
         (i.type === "voice" && i.text.length > 1800) ||
+        (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
         throw Error("一隅内容格式无效或媒体类型尚未支持");
-      return { type: i.type, text: i.text, title: i.title || "" };
+      return { type: i.type, text: i.text, title: i.title || "",
+        ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
     });
     return { action: "leave", items };
   }
@@ -203,6 +206,7 @@ async function performAction(
         archived: false,
         shelf: "current",
         requestId: requestId + ":" + n,
+        ...(v.drawing !== undefined ? { drawing: v.drawing } : {}),
       }));
       for (const item of items) s.put(item);
       await archiveOverflow(s, charId, sp.displayLimit);
@@ -213,7 +217,7 @@ async function performAction(
       text =
         char.name +
         "在自己的一隅留下了：\n" +
-        items.map((i) => (i.type === "voice" ? "想说的话（保留文字）：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+        items.map((i) => (i.type === "voice" ? "想说的话（保留文字）：\n" : i.type === "doodle" && i.drawing ? "画了一张涂鸦：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
     } else if (action.action === "browse") {
       const shelf = action.view || "current",
         query = (action.query || "").toLocaleLowerCase();
@@ -278,6 +282,7 @@ async function performAction(
           author: i.author,
           title: i.title,
           text: i.text,
+          ...(i.type === "doodle" && validDoodle(i.drawing) ? {hasDrawing: true} : {}),
         })),
       };
       text =
@@ -289,6 +294,7 @@ async function performAction(
               (i.author === "user" ? "User留下的" : "自己留下的") +
               " " +
               (i.title || "") +
+              (i.type === "doodle" && validDoodle(i.drawing) ? "（涂鸦的文字描述）" : "") +
               "\n" +
               i.text,
           )

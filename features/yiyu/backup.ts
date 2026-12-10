@@ -8,6 +8,7 @@ import {
   type Row,
   type Space,
 } from "./schema";
+import { validDoodle } from "./doodle";
 import {
   createV2ArrayFieldWriter,
   type ZipFileWriter,
@@ -87,6 +88,7 @@ export function validateBackup(value: unknown): Row[] {
         (r.charCollected !== undefined &&
           typeof r.charCollected !== "boolean") ||
         (r.music !== undefined && (r.type !== "music" || !validMusicReference(r.music))) ||
+        (r.drawing !== undefined && (r.type !== "doodle" || !validDoodle(r.drawing))) ||
         !TYPES.includes(r.type) ||
         !["user", "char"].includes(r.author) ||
         typeof r.text !== "string" ||

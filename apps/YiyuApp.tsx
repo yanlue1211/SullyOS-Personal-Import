@@ -18,6 +18,8 @@ import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
 import {usableBlob} from "../features/yiyu/mediaContract";
 import {describePhoto} from "../features/yiyu/mediaRequests";
 import YiyuVoiceRecorder from "../components/YiyuVoiceRecorder";
+import { YiyuDoodleEditor, YiyuDoodleView } from "../components/YiyuDoodle";
+import type { DoodleDrawing } from "../features/yiyu/doodle";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
 import { resolveDialogueApi } from "../utils/characterApi";
 import {
@@ -40,7 +42,7 @@ const labels: Record<ContentType, string> = {
   lyrics: "歌词",
   voice: "语音描述",
   singing: "清唱描述",
-  doodle: "涂鸦描述",
+  doodle: "涂鸦",
   object: "小物件",
 };
 type Panel =
@@ -76,6 +78,7 @@ export default function YiyuApp() {
     >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
   const [photoFile,setPhotoFile]=useState<File>();
+  const [drawing,setDrawing]=useState<DoodleDrawing>([]);
   const [versionCursor, setVersionCursor] = useState<[number, string]>();
   const [usage, setUsage] =
     useState<Awaited<ReturnType<typeof S.storageUsage>>>();
@@ -262,6 +265,7 @@ export default function YiyuApp() {
     setItems([]);
     setSelected(undefined);
     setPhotoFile(undefined);
+    setDrawing([]);
     setUsage(undefined);
     setError("");
     setImmersive(false);
@@ -371,8 +375,8 @@ export default function YiyuApp() {
               <h2>空间管理</h2>
               <p>
                 当前为本地体验版：角色可在私聊、见面与真实时间陪伴中使用一隅。
-                关闭网页后不会自主活动；后台预约、共享额度、真实音乐、语音及清唱暂未开放。
-                媒体类型目前仅保存文字描述。已有内容会保留，后续升级需兼容本地记录。
+                关闭网页后不会自主活动；后台预约、前后台共享额度及清唱暂未开放。
+                支持真实歌曲、User原图与录音、Char语音点播和涂鸦；虚拟照片及旧描述仍可保留。
               </p>
               {!char ? (
                 <p>请先选择角色。</p>
@@ -752,7 +756,7 @@ export default function YiyuApp() {
               <h2>留下一点东西</h2>
               <p>TA主动查看时才会知道你留下了什么。</p>
               <label>类型
-                <select value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setText("")}}>
+                <select aria-label="类型" value={type} disabled={busy} onChange={e=>{controller.current?.abort();setType(e.target.value as ContentType);setPhotoFile(undefined);setDrawing([]);setText("")}}>
                   {(["text","photo","voice","video","object","doodle"] as ContentType[]).map(t=><option key={t} value={t}>{t==="voice"?"录音留言":labels[t]}</option>)}
                 </select>
               </label>
@@ -776,15 +780,20 @@ export default function YiyuApp() {
               {type==="voice" ? (snapshot?.space?.enabled&&snapshot.space.generation&&current ?
                 <YiyuVoiceRecorder key={charId+":"+snapshot.space.generation} charId={charId} generation={snapshot.space.generation} title={title} api={os.apiConfig} onSaved={()=>{setText("");setTitle("");setPanel("space")}}/>
                 :<p>请先开启空间并完成首次美化。</p>) : <>
-                <label>{type==="photo"&&photoFile?"实际图片描述":"内容"}
+                {type==="doodle"&&<YiyuDoodleEditor value={drawing} onChange={setDrawing} disabled={busy}/>}
+                <label>{type==="photo"&&photoFile?"实际图片描述":type==="doodle"?"涂鸦描述（TA实际读取时可知）":"内容"}
                   <textarea aria-label="留下的内容" value={text} disabled={busy} onChange={e=>setText(e.target.value)} maxLength={16000}/>
                 </label>
                 {btn("放在这里",()=>void operate(async()=>{
                   if(type==="photo"&&photoFile){
                     if(!snapshot?.space?.generation)throw Error("请重新打开空间");
                     await leaveOwnedPhoto(charId,{title,text,requestId:requestId.current,blob:photoFile,generation:snapshot.space.generation});
-                  }else await S.leave(charId,{type,title,text,requestId:requestId.current});
-                  requestId.current=crypto.randomUUID();setText("");setTitle("");setPhotoFile(undefined);setPanel("space");
+                  }else {
+                    if(type==="doodle"&&drawing.length&&!snapshot?.space?.generation)throw Error("请重新打开空间");
+                    await S.leave(charId,{type,title,text,requestId:requestId.current,
+                      ...(type==="doodle"&&drawing.length?{drawing,expectedGeneration:snapshot?.space?.generation}:{})});
+                  }
+                  requestId.current=crypto.randomUUID();setText("");setTitle("");setPhotoFile(undefined);setDrawing([]);setPanel("space");
                 }),!current||!text.trim())}
               </>}
             </>
@@ -821,7 +830,7 @@ export default function YiyuApp() {
                   onClick={() => openItem(i.id)}
                 >
                   <small>
-                    {labels[i.type]} ·{" "}
+                    {i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} ·{" "}
                     {i.author === "user" ? "你留下的" : "TA留下的"} ·{" "}
                     {new Date(i.at).toLocaleDateString()}
                   </small>
@@ -849,10 +858,11 @@ export default function YiyuApp() {
           )}
           {panel === "detail" && selected && (
             <>
-              <h2>{selected.title || labels[selected.type]}</h2>
+              <h2>{selected.title || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
+              {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
               <div className="yy-detail">{selected.text}</div>
               <div className="yy-actions">
                 {btn(collected ? "取消私人收藏" : "私人收藏", () => {

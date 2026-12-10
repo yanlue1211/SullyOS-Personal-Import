@@ -9,7 +9,7 @@ export const CREATION_PROMPT = `【一隅·个人空间创作】
 只使用下述已经实现的异步接口window.yiyu：
 - await yiyu.getSpace() → {name,description}。
 - await yiyu.list({view:'current'|'history'|'favorites'|'mine',limit:1到30,cursor:可选上页cursor,query:可选搜索词}) → {items,cursor?}；cursor存在说明可继续加载。搜索稀疏时可能本页为空但仍有cursor，不要因此中止翻页。
-- item字段：id,type,author('user'|'char'),at(毫秒),title(可空),text,pinned,archived。type为text/photo/video/music/lyrics/voice/singing/doodle/object。当前阶段各类型提供文字描述；有真实媒体播放能力后将由宿主详情负责，不虚构播放链接。
+- item字段：id,type,author('user'|'char'),at(毫秒),title(可空),text,pinned,archived。type为text/photo/video/music/lyrics/voice/singing/doodle/object。真实音乐、语音、原图和涂鸦由宿主详情负责；doodle可含可选drawing（笔迹数组，每笔color、width、points，0至256画布坐标），可用安全SVG绘制或点击打开宿主详情；没有drawing时仅为描述。不虚构链接或媒体。
 - await yiyu.openItem(item.id) → 宿主打开内容详情，负责私人收藏等操作。
 - await yiyu.openView('current'|'history'|'favorites'|'mine') → 打开宿主可靠入口。
 接口身份由宿主绑定，不能指定其他角色。美化内可提供历史、收藏、我的留言等主题化入口；系统底栏同时保留。收藏属于用户私人数据，代码不能把私人收藏转交角色，不调用模型、不写数据库、不保存私人内容副本。
