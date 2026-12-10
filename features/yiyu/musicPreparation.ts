@@ -9,6 +9,7 @@ import { assertAudioDescription, fetchSongLyrics } from "../../utils/audioApi";
 import { loadMusicCfgStandalone, musicApi } from "../../context/MusicContext";
 import { getSpaceContext, reserveCall, finishCall } from "./storage";
 import { validMusicReference, type MusicReference } from "./schema";
+import type { CloudMusicPage } from "./musicCloud";
 
 interface Candidate {
   song: Song;
@@ -135,7 +136,7 @@ function validFacts(description: string) {
 /** Phase one: select an existing exact ID, reuse the shared sound archive,
  * or fill it via the existing analyzer. No share/subjective text is committed.
  * Phase two must receive facts and make an independent decision. */
-export async function prepareMusic(charId: string, generation: string, choice: number | string, withLyrics = true): Promise<PreparedMusic> {
+export async function prepareMusic(charId: string, generation: string, choice: number | string, withLyrics = true, cloudPage?: CloudMusicPage): Promise<PreparedMusic> {
   if (typeof choice === "number" ? !Number.isSafeInteger(choice) || choice === 0 :
       typeof choice !== "string" || !choice.trim() || choice.length > 300) throw Error("歌曲选择无效");
   const char = await requireSpace(charId, generation);
@@ -143,9 +144,17 @@ export async function prepareMusic(charId: string, generation: string, choice: n
   const normalize = (s: string) => s.trim().toLocaleLowerCase();
   const matchesTitle = (c: Candidate) => [c.song.name, c.song.name + " — " + c.song.artists, c.song.name + " - " + c.song.artists].some(v => normalize(v) === normalize(String(choice)));
   let matches = typeof choice === "number" ? pool.filter(c => c.song.id === choice) : pool.filter(matchesTitle);
+  if (cloudPage) {
+    if (cloudPage.charId !== charId || cloudPage.generation !== generation || typeof choice !== "number")
+      throw Error("云歌单选择授权无效");
+    await cloudPage.assertAccess();
+    matches = cloudPage.songs.filter(song=>song.id===choice &&
+      !pool.some(p=>p.song.id===song.id && identity(p.song)!==identity(song)))
+      .map(song=>({song,origin:"user",label:cloudPage.label}));
+  }
   // A known song absent from authorized local sources can be selected from
   // actual public search results. Never turn an arbitrary model ID into a URL.
-  if (typeof choice === "string" && matches.length === 0) {
+  if (!cloudPage && typeof choice === "string" && matches.length === 0) {
     const found = await musicApi.search(loadMusicCfgStandalone(), choice.replace(/\s+[-—]\s+/g, " "));
     if (!Array.isArray(found?.result?.songs)) throw Error("歌曲搜索没有返回有效结果");
     const online: Candidate[] = found.result.songs.slice(0,30).map((row: any) => ({
@@ -162,6 +171,7 @@ export async function prepareMusic(charId: string, generation: string, choice: n
   if (!candidate) throw Error("歌曲不在可选来源或版本不明确");
   const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
   const requireAccess = async () => {
+    await cloudPage?.assertAccess();
     const live = await requireSpace(charId, generation);
     if (candidate.origin === "user" && live.musicProfile?.canReadUserMusic === false)
       throw Error("用户音乐读取权限已变化");

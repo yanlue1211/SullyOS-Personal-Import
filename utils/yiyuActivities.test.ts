@@ -877,3 +877,61 @@ it("真实涂鸦仅允许有界数字笔迹，角色与User保存和备份保留
   expect((await S.getItem("a",user.id)).drawing).toEqual(drawing);
   await expect(S.getItem("b",user.id)).rejects.toThrow();
 });
+
+
+it("未导入网易云歌单只按明确云目录动作读当前账号的真实页，选歌后权限仍有效才分享", async () => {
+  vi.stubGlobal("window",{dispatchEvent:vi.fn()});
+  const {musicApi}=await import("../context/MusicContext");
+  const {readCloudMusicPage}=await import("../features/yiyu/musicCloud");
+  const {prepareMusic}=await import("../features/yiyu/musicPreparation");
+  const {continueActivity}=await import("../features/yiyu/runtime");
+  const archive=await import("../features/personal/songArchive/storage");
+  const audio=await import("./audioApi");
+  const key="sully_music_cfg_v1",old=localStorage.getItem(key);
+  const apiKey="os_api_config",oldApi=localStorage.getItem(apiKey);
+  const songId=918230088;
+  const cfg={cookie:"test-private-cookie",workerUrl:"https://music.invalid",quality:"exhigh"};
+  const generation=(await S.getSpace("a")).space!.generation;
+  try {
+    localStorage.setItem(key,JSON.stringify(cfg));localStorage.removeItem(apiKey);
+    const raw=vi.spyOn(musicApi,"_raw").mockImplementation(async (_cfg,path,body)=>{
+      expect(_cfg.cookie).toBe(cfg.cookie);
+      if(path==="/login/status")return {data:{profile:{userId:77}}};
+      if(path==="/user/playlist"){expect(body.uid).toBe(77);return {playlist:[{id:88,name:"晚风歌单",trackCount:31},{id:89,name:"其他歌单",trackCount:2}]};}
+      if(path==="/playlist/track/all"){expect(body).toEqual({id:88,limit:30,offset:0});return {songs:[{id:songId,name:"云端歌曲",ar:[{name:"云歌手"}],al:{name:"云专辑"},dt:180000}]};}
+      throw Error("unexpected music endpoint");
+    });
+    const page=await readCloudMusicPage("a",generation,"晚风",0,0);
+    expect(page.songs.map(s=>s.id)).toEqual([songId]);expect(raw).toHaveBeenCalledTimes(3);
+    await expect(prepareMusic("a",generation,songId+1,false,page)).rejects.toThrow("歌曲不在可选来源");
+    localStorage.setItem(key,JSON.stringify({...cfg,cookie:"other-cookie"}));
+    await expect(page.assertAccess()).rejects.toThrow("授权");
+    localStorage.setItem(key,JSON.stringify(cfg));
+    await archive.saveSongSoundRecord(songId,JSON.stringify({songName:"云端歌曲",artists:"云歌手",description:"轻柔的钢琴和人声",isTrial:false}));
+    vi.spyOn(audio,"fetchSongLyrics").mockResolvedValue("歌词");
+    const analyze=vi.spyOn(audio,"describeAudioWithAudioApi");
+    const action=await consume(tag({spaceGeneration:generation,action:"musicCatalog",cloud:true,query:"晚风"}),"a","cloud");
+    const bodies:string[]=[];const answers=[{songId},{songId,share:true,note:"想把这首留下来"}];
+    vi.spyOn(globalThis,"fetch").mockImplementation(async(url,init)=>{
+      expect(String(url)).toBe("https://space.invalid/v1/chat/completions");
+      bodies.push(String(init?.body));
+      return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(answers.shift())},finish_reason:"stop"}]}),{status:200});
+    });
+    await continueActivity({charId:"a",requestId:"cloud",result:action.result,api:{baseUrl:"https://space.invalid/v1",apiKey:"key",model:"test"} as any,user:{name:"User"} as any});
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toContain("晚风歌单");expect(bodies[1]).toContain("轻柔的钢琴");
+    expect(bodies.join("\n")).not.toContain(cfg.cookie);
+    expect(analyze).not.toHaveBeenCalled();
+    expect((await S.list("a")).items[0]).toMatchObject({type:"music",music:{songId},text:"想把这首留下来"});
+    expect(raw).toHaveBeenCalledTimes(6);
+    await S.setEnabled("a",false);
+    await expect(page.assertAccess()).rejects.toThrow("授权");
+    const before=raw.mock.calls.length;
+    await expect(readCloudMusicPage("a",generation,"晚风")).rejects.toThrow("授权");
+    expect(raw).toHaveBeenCalledTimes(before);
+  } finally {
+    if(old===null)localStorage.removeItem(key);else localStorage.setItem(key,old);
+    if(oldApi===null)localStorage.removeItem(apiKey);else localStorage.setItem(apiKey,oldApi);
+    await archive.deleteSongSoundRecord(songId);
+  }
+});
