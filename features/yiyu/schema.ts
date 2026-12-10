@@ -20,7 +20,18 @@ export const FRAME_NAMES: Record<FrameTheme, string> = { green: "春叶", yellow
 export function frameTheme(value: unknown): FrameTheme {
   return FRAME_THEMES.includes(value as FrameTheme) ? value as FrameTheme : "green";
 }
+export const CABINET_MOTIFS = ["paper","shell","leaf","star","ticket","bottle"] as const;
+export type CabinetMotif = (typeof CABINET_MOTIFS)[number];
+export const CABINET_NAMES: Record<CabinetMotif,string> = {paper:"纸条",shell:"贝壳",leaf:"叶片",star:"星星",ticket:"票根",bottle:"小瓶"};
+export function cabinetMotif(design?: Pick<Design,"name"|"frameTheme"|"cabinetMotif">): CabinetMotif {
+  if (design?.cabinetMotif && CABINET_MOTIFS.includes(design.cabinetMotif)) return design.cabinetMotif;
+  const name=design?.name||"";
+  if (/冰箱|便签|纸条|信笺|手帐/.test(name)) return "paper";
+  if (/海洋|海边|海底|贝壳|海岸/.test(name)) return "shell";
+  return design?.frameTheme==="blue"?"shell":design?.frameTheme==="yellow"?"star":design?.frameTheme==="green"?"leaf":"paper";
+}
 export interface Design extends WorkroomCode {
+  cabinetMotif?: CabinetMotif;
   frameTheme?: FrameTheme;
   /** Optional version-bound total display cap and themed navigation. */
   sceneCapacity?: number;
@@ -67,6 +78,27 @@ export function validMusicReference(value: unknown): value is MusicReference {
     (v.source === "netease" ? v.songId > 0 && v.fingerprint === undefined :
       v.source === "library" && typeof v.fingerprint === "string" && /^[a-f0-9]{64}$/.test(v.fingerprint));
 }
+export const MAX_ITEM_RESPONSES = 20;
+export const MAX_RESPONSE_TEXT = 400;
+export interface ItemResponse {
+  id: string;
+  author: "user" | "char";
+  at: number;
+  text: string;
+  discoveredAt?: number;
+}
+export function validResponses(value: unknown): value is ItemResponse[] {
+  if (!Array.isArray(value) || value.length > MAX_ITEM_RESPONSES) return false;
+  const ids = new Set<string>();
+  return value.every(v => {
+    if (!v || typeof v !== "object" || !Object.keys(v).every(k => ["id","author","at","text","discoveredAt"].includes(k)) ||
+        typeof v.id !== "string" || !v.id || v.id.length > 1000 || ids.has(v.id) ||
+        !["user","char"].includes(v.author) || !Number.isFinite(v.at) || v.at < 0 ||
+        typeof v.text !== "string" || !v.text.trim() || v.text.length > MAX_RESPONSE_TEXT ||
+        (v.discoveredAt !== undefined && (v.author !== "user" || !Number.isFinite(v.discoveredAt) || v.discoveredAt < 0))) return false;
+    ids.add(v.id); return true;
+  });
+}
 export interface Item {
   id: string;
   charId: string;
@@ -85,6 +117,8 @@ export interface Item {
   wasPinned?: boolean;
   music?: MusicReference;
   drawing?: DoodleDrawing;
+  responses?: ItemResponse[];
+  editedAt?: number;
 }
 /** Private user data is never part of a character projection. */
 export interface Favorite {
@@ -164,6 +198,7 @@ export function readDesign(value: unknown): Design {
   )
     throw Error("请填写空间名称与简介");
   if (v.sceneCapacity !== undefined && (!Number.isSafeInteger(v.sceneCapacity) || v.sceneCapacity < 1 || v.sceneCapacity > 6)) throw Error("场景展示容量须为1至6");
+  if(v.cabinetMotif !== undefined && !CABINET_MOTIFS.includes(v.cabinetMotif)) throw Error("整理柜物件样式无效");
   assertCode(v);
   return {
     name: v.name.trim(),
@@ -173,6 +208,7 @@ export function readDesign(value: unknown): Design {
     js: v.js,
     ...(v.frameTheme === undefined ? {} : { frameTheme: frameTheme(v.frameTheme) }),
     ...(v.sceneCapacity === undefined ? {} : { sceneCapacity: v.sceneCapacity }),
+    ...(v.cabinetMotif === undefined ? {} : { cabinetMotif:v.cabinetMotif }),
   };
 }
 export function portableDesign(design: Design) {
@@ -189,7 +225,7 @@ export const defaultDesign: Design = {
   description: "暂时留白的小空间，放下随手留下的日常。",
   html: '<main><div class="light"></div><h1>随手留下</h1><p>一些零碎，慢慢留在这里。</p><section id="items"></section><p id="empty">这里还留着空白。</p></main>',
   css: "html,body{background:#f8f4e9;color:#625e4f}main{padding:24px 20px;position:relative;min-height:100%;overflow:hidden}h1{font:500 26px serif;position:relative}p{font-size:14px;line-height:1.8}.light{position:absolute;inset:-80px -50px auto auto;width:230px;height:230px;background:radial-gradient(ellipse,#dce4bd88,transparent 70%)}section{display:grid;gap:15px;margin-top:25px}button{background:#fffdf8;border:1px solid #e5e4d5;color:inherit;padding:18px;text-align:left;border-radius:4px 16px 16px 16px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 12px #746c4808}small{display:block;color:#8a9071;margin-bottom:8px}@media(prefers-reduced-motion:reduce){*{animation:none!important}}",
-  js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l,document.createTextNode(i.title||i.text));b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
+  js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l,document.createTextNode(i.title||i.text));b.setAttribute("data-yy-item",i.id);b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
 };
 
 /** Built-in pairs use the same palette in the trusted shell and isolated interior.

@@ -8,6 +8,7 @@ import {
   defaultDesign,
   builtinDesign,
   frameTheme,
+  cabinetMotif,
   portableDesign,
   importDesign,
   type Row,
@@ -102,6 +103,17 @@ describe("一隅独立空间", () => {
     expect(importDesign(portableDesign(d.design)).sceneCapacity).toBe(6);
     expect(()=>importDesign({...portableDesign(d.design),design:{...d.design,sceneCapacity:7}})).toThrow();
     expect(parseDesign(["name","description","html","css","js"].map(k=>"<yiyu-"+k+">"+defaultDesign[k as keyof typeof defaultDesign]+"</yiyu-"+k+">").join("")+"<yiyu-layout>6</yiyu-layout>").sceneCapacity).toBe(6);
+  });
+  it("整理柜物件独立保存、旧包回退与类型筛选跨页兼容",async()=>{
+    await init();
+    const i=await leave(1);
+    await S.leave("a",{type:"photo",text:"虚拟照片描述",requestId:"photo-cabinet"});
+    expect((await S.list("a",{view:"all",type:"text"})).items.map(x=>x.id)).toEqual([i.id]);
+    expect(cabinetMotif({name:"冰箱",frameTheme:"yellow"})).toBe("paper");
+    expect(cabinetMotif({name:"海洋",frameTheme:"green"})).toBe("shell");
+    expect(importDesign(portableDesign({...defaultDesign,cabinetMotif:"shell"})).cabinetMotif).toBe("shell");
+    expect(()=>importDesign({...portableDesign(defaultDesign),design:{...defaultDesign,cabinetMotif:"arbitrary-css"}})).toThrow();
+    expect(parseDesign(["name","description","html","css","js"].map(k=>"<yiyu-"+k+">"+defaultDesign[k as keyof typeof defaultDesign]+"</yiyu-"+k+">").join("")+"<yiyu-cabinet>shell</yiyu-cabinet>").cabinetMotif).toBe("shell");
   });
   it("自动归档保留历史、幂等提交及跨角色隔离", async () => {
     await init();

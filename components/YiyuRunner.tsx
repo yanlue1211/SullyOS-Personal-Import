@@ -9,6 +9,7 @@ export default function YiyuRunner({
   view = "current",
   charName = "",
   onItem,
+  onAction,
   onView,
   onError,
 }: {
@@ -18,13 +19,14 @@ export default function YiyuRunner({
   view?: View;
   charName?: string;
   onItem: (id: string) => void;
+  onAction?: (id: string) => void;
   onView: (view: View) => void;
   onError?: (error: string) => void;
 }) {
   const ref = useRef<HTMLIFrameElement>(null),
     bind = useRef<() => void>(),
-    callbacks = useRef({ onItem, onView, onError });
-  callbacks.current = { onItem, onView, onError };
+    callbacks = useRef({ onItem, onAction, onView, onError });
+  callbacks.current = { onItem, onAction, onView, onError };
   // IndexedDB refreshes return new objects even for the same published design.
   // Do not tear down a live worker or race its MessageChannel on those refreshes.
   const designKey = JSON.stringify(design);
@@ -106,11 +108,11 @@ export default function YiyuRunner({
                     query: a.query,
                     limit: a.limit,
                   });
-            } else if (r.method === "openItem") {
+            } else if (r.method === "openItem" || r.method === "openActions") {
               if (preview) throw Error("预览不打开私人内容");
               if (typeof r.args[0] !== "string") throw Error("内容ID无效");
               await getItem(charId, r.args[0]);
-              if (active) callbacks.current.onItem(r.args[0]);
+              if (active) (r.method === "openActions" ? callbacks.current.onAction || callbacks.current.onItem : callbacks.current.onItem)(r.args[0]);
               value = true;
             } else {
               if (preview) throw Error("预览不打开私人内容");

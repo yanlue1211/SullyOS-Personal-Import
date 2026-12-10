@@ -9,6 +9,7 @@ function startYiyuRenderer(config) {
   const dragPositions = new Map();
   let drag = null, dragTimer = 0, suppressClick = false;
   const dragSelector = 'button[data-yy-drag]';
+  const itemSelector = 'button[data-yy-item],button[data-yy-drag]';
   const dragNode = key => Array.from(root.querySelectorAll(dragSelector)).find(n => n.getAttribute('data-yy-drag') === key);
   const dragZone = node => node?.closest('[data-yy-drag-zone]');
   const clamp = (n, lo, hi) => Math.min(Math.max(n,lo),Math.max(lo,hi));
@@ -44,14 +45,16 @@ function startYiyuRenderer(config) {
   root.addEventListener('pointerdown', e => {
     if (!alive || !e.isPrimary || e.button !== 0) return;
     endDrag(); suppressClick = false;
-    const n = e.target.closest?.(dragSelector), zone = dragZone(n);
-    if (!n || !zone) return;
-    const key = n.getAttribute('data-yy-drag');
-    if (!key || key.length > 1000 || !zone.clientWidth || !zone.clientHeight) return;
+    const n = e.target.closest?.(itemSelector), zone = dragZone(n);
+    if (!n) return;
+    const key = n.getAttribute('data-yy-drag') || n.getAttribute('data-yy-item');
+    const itemId = n.getAttribute('data-yy-item') || key;
+    if (!key || key.length > 1000 || !itemId || itemId.length > 1000) return;
+    const movable = !!(n.hasAttribute('data-yy-drag') && zone?.clientWidth && zone?.clientHeight);
     const pos = dragPositions.get(key) || {x:0,y:0};
-    drag = {key,pointer:e.pointerId,x:e.clientX,y:e.clientY,pos,active:false};
+    drag = {key,itemId,movable,pointer:e.pointerId,x:e.clientX,y:e.clientY,pos,active:false,moved:false};
     dragTimer = setTimeout(() => {
-      if (!drag || !dragNode(key)) return;
+      if (!drag || !n.isConnected) return;
       drag.active = true;
       try { root.setPointerCapture(drag.pointer); } catch { endDrag(); }
     },350);
@@ -60,6 +63,9 @@ function startYiyuRenderer(config) {
     const d=drag;
     if (!d || e.pointerId !== d.pointer) return;
     if (!d.active) { if (Math.hypot(e.clientX-d.x,e.clientY-d.y)>8) endDrag(); return; }
+    if (!d.moved && Math.hypot(e.clientX-d.x,e.clientY-d.y)<=8) return;
+    d.moved=true;
+    if (!d.movable) return;
     const n=dragNode(d.key), z=dragZone(n)?.getBoundingClientRect();
     if (!n || !z?.width || !z.height) { endDrag(); return; }
     e.preventDefault();
@@ -69,9 +75,16 @@ function startYiyuRenderer(config) {
       dragPositions.set(d.key,pos);
     }
   },true);
-  for (const type of ['pointerup','pointercancel','lostpointercapture']) root.addEventListener(type,e=>{if(drag?.pointer===e.pointerId)endDrag();},true);
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) root.addEventListener(type,e=>{
+    const d=drag;
+    if(d?.pointer!==e.pointerId)return;
+    const open=type==='pointerup'&&d.active&&!d.moved;
+    endDrag();
+    if(d.active){e.preventDefault();e.stopImmediatePropagation();}
+    if(open)void rpc('openActions',[d.itemId]).catch(err=>report(err.message));
+  },true);
   root.addEventListener('click',e=>{if(suppressClick){suppressClick=false;e.preventDefault();e.stopImmediatePropagation();}},true);
-  root.addEventListener('contextmenu',e=>{if(e.target.closest?.(dragSelector))e.preventDefault();});
+  root.addEventListener('contextmenu',e=>{if(e.target.closest?.(itemSelector))e.preventDefault();});
   const rpc = (method, args = []) => new Promise((resolve, reject) => {
     if (!alive || pending.size >= 30) return reject(Error('空间请求不可用'));
     const id = String(++sequence);
