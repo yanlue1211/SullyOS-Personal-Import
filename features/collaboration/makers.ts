@@ -10,7 +10,8 @@ import type {
 import { JOURNAL_CSS_SCOPE_HINT, JOURNAL_CSS_SCOPE_REGEX, JOURNAL_CUSTOM_CSS_SELECTOR_GROUPS } from '../../utils/journalAppearance';
 import { SCHEDULE_CSS_SCOPE_HINT, SCHEDULE_CSS_SCOPE_REGEX, SCHEDULE_CUSTOM_CSS_SELECTOR_GROUPS } from '../../utils/scheduleAppearance';
 import { validateScopedCss } from '../../utils/scopedCss';
-import { parseStandardWorldbook, WORLDBOOK_POSITION_LABELS } from '../../utils/worldbook';
+import { parseStandardWorldbook, SULLY_WORLDBOOK_FORMAT, WORLDBOOK_POSITION_LABELS } from '../../utils/worldbook';
+import { WORLDBOOK_SCENE_CATEGORIES, WORLDBOOK_SCENE_NONE_TEXT, type WorldbookSceneCategory } from '../../utils/worldbookScenes';
 import type {
   CollaborationAttachment,
   CollaborationInstallableArtifact,
@@ -42,6 +43,18 @@ ${schema}
 
 横线后必须是严格 JSON，不能写注释、不能省略双引号。不要把内部块格式解释给用户。
 ${notes}`;
+
+const worldbookSceneCatalog: readonly WorldbookSceneCategory[] = WORLDBOOK_SCENE_CATEGORIES;
+const worldbookSceneGuide = worldbookSceneCatalog.map(category =>
+  category.label + ' ' + category.id + '：' + category.subs.map(sub =>
+    sub.label + ' ' + sub.id + (sub.appManaged ? '（由应用内手动选书）' : '')).join('、')).join('\n');
+const worldbookSceneLabels = new Map(worldbookSceneCatalog.flatMap(category =>
+  [[category.id, category.label] as const, ...category.subs.map(sub =>
+    [sub.id, sub.label + (sub.appManaged ? '（应用内手动选书）' : '')] as const)]));
+const describeWorldbookScenes = (scenes: Worldbook['scenes']): string =>
+  scenes == null ? '全部场景（见面·剧情仍在应用内勾选）' :
+  scenes.length === 0 ? WORLDBOOK_SCENE_NONE_TEXT :
+  scenes.map(token => worldbookSceneLabels.get(token) ?? ('未识别：' + token)).join('、');
 
 const bubbleSchema = `{
   "name": "主题名",
@@ -141,10 +154,10 @@ const ALL_COLLABORATION_MAKERS: CollaborationMakerDefinition[] = [
       "order": 100, "position": 1, "disable": false,
       "probability": 100, "useProbability": false,
       "depth": 4, "role": null, "scanDepth": 4,
-      "caseSensitive": false, "matchWholeWords": false
+      "caseSensitive": false, "matchWholeWords": false, "scenes": null
     }
   }
-}`, '一个作品块代表一本世界书：category 下可放多个 entries，结构对齐 SillyTavern 世界书。position：0角色设定前、1角色设定后、2作者注释顶部、3作者注释底部、4聊天记录指定深度、5示例消息前、6示例消息后；只有 position=4 时 role 才使用 0/System、1/User、2/Assistant。常驻条目 constant=true 且 key=[]；关键词条目 constant=false 并填写 key。'),
+}`, '一个作品块代表一本世界书：category 下可放多个 entries，结构对齐 SillyTavern 世界书。position：0角色设定前、1角色设定后、2作者注释顶部、3作者注释底部、4聊天记录指定深度、5示例消息前、6示例消息后；只有 position=4 时 role 才使用 0/System、1/User、2/Assistant。常驻条目 constant=true 且 key=[]；关键词条目 constant=false 并填写 key。糯米机支持每条独立的 scenes 字段：缺失/null 为所有常规场景，[] 为关闭所有常规场景，数组填写下列准确令牌（不是中文名）。分类令牌包含全部该类子场景。见面·剧情由 App 手动勾选，不由此字段强制开启或关闭。按用户要求设置每条；修订时保留未要求改动的原场景，不要丢掉 scenes。不要把私聊专用规则扩展到记忆整理等场景。有效令牌：\n' + worldbookSceneGuide),
   },
 ];
 
@@ -333,7 +346,7 @@ export const installableToWorldbooks = (artifact: CollaborationInstallableArtifa
   const category = typeof payload.category === 'string' && payload.category.trim()
     ? payload.category.trim().slice(0, 50)
     : artifact.title.trim().slice(0, 50) || '协同制作';
-  return parseStandardWorldbook(JSON.stringify({ entries: normalizedEntries }), category, now).map(newGlobalWorldbook);
+  return parseStandardWorldbook(JSON.stringify({ format: SULLY_WORLDBOOK_FORMAT, version: 1, worldbook: { entries: normalizedEntries } }), category, now).map(newGlobalWorldbook);
 };
 
 /** @deprecated Prefer installableToWorldbooks; retained for older single-entry callers. */
@@ -370,7 +383,7 @@ export const buildInstallablePreviewDocument = (artifact: CollaborationInstallab
     const rows = books.map(book => {
       const mode = book.constant ? '常驻' : `触发：${escapeHtml((book.key || []).join('、') || '未设置')}`;
       const position = WORLDBOOK_POSITION_LABELS[book.position ?? 1];
-      return `<article style="padding:18px 0;border-top:1px solid #dfe4ec"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">${escapeHtml(book.title)}</b><span style="font-size:10px;padding:3px 7px;border-radius:999px;background:#e8f5ee;color:#17734a">${mode}</span></div><div style="margin-top:7px;font-size:11px;color:#758096">${escapeHtml(position)} · 顺序 ${book.order ?? 100}</div><p style="margin:10px 0 0;white-space:pre-wrap;font-size:13px;line-height:1.65;color:#44506a">${escapeHtml(book.content)}</p></article>`;
+      return `<article style="padding:18px 0;border-top:1px solid #dfe4ec"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">${escapeHtml(book.title)}</b><span style="font-size:10px;padding:3px 7px;border-radius:999px;background:#e8f5ee;color:#17734a">${mode}</span></div><div style="margin-top:7px;font-size:11px;color:#758096">${escapeHtml(position)} · 顺序 ${book.order ?? 100}</div><div style="margin-top:5px;font-size:11px;color:#17734a;overflow-wrap:anywhere">生效场景：${escapeHtml(describeWorldbookScenes(book.scenes))}</div><p style="margin:10px 0 0;white-space:pre-wrap;font-size:13px;line-height:1.65;color:#44506a">${escapeHtml(book.content)}</p></article>`;
     }).join('');
     return `${common}<main class="phone" style="padding:46px 22px"><div class="label">SILLYTAVERN WORLDBOOK</div><h1 style="margin:9px 0 4px;font-size:25px">${category}</h1><p style="margin:0 0 24px;color:#8791a5;font-size:12px">${books.length} 个条目 · 将作为同一分类保存</p><section style="background:white;padding:0 18px;border-radius:22px">${rows || '<p style="padding:24px;color:#9aa3b3">没有可预览的有效条目</p>'}</section></main></body></html>`;
   }

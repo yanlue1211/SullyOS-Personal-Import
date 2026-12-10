@@ -8,8 +8,8 @@ import {moon} from '../features/yueqi/runtime';
 import {generate} from '../features/yueqi/generate';
 import {startStt} from '../utils/speechToText';
 class FakeAudio {src:string;paused=true;volume=1;playbackRate=1;currentTime=0;onended:(()=>void)|null=null;ontimeupdate:(()=>void)|null=null;onerror:(()=>void)|null=null;constructor(src=''){this.src=src;}async play(){this.paused=false;}pause(){this.paused=true;}removeAttribute(){this.src='';}load(){}}
-beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('Audio',FakeAudio);vi.stubGlobal('requestAnimationFrame',(fn:any)=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});moon.session=newSession('a','night',{status:'ready',clips:[{id:'one',turnId:'first',text:'第一句',audio:'data:test'}],turns:[{id:'first',role:'assistant',text:'第一句',at:0,source:'automatic',played:false}]});moon.configure({api:{},user:{},context:{groups:[],emojis:[],categories:[]}} as any);moon.busy=false;moon.handsFree=false;});
-afterEach(async()=>{await moon.end();vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();});
+beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('Audio',FakeAudio);vi.stubGlobal('requestAnimationFrame',(fn:any)=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});moon.session=newSession('a','night',{status:'ready',clips:[{id:'one',turnId:'first',text:'第一句',audio:'data:test'}],turns:[{id:'first',role:'assistant',text:'第一句',at:0,source:'automatic',played:false}]});moon.configure({api:{},user:{},context:{groups:[],emojis:[],categories:[]}} as any);moon.busy=false;moon.handsFree=false;moon.pauseMusic();moon.music=null;moon.setMusicStop(0);(moon as any).musicStopped=false;});
+afterEach(async()=>{await moon.end();moon.pauseMusic();moon.music=null;moon.setMusicStop(0);vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();});
 it('角色播放期间无法录音，按序播放结束才允许接话',async()=>{await moon.play();await moon.record();expect(startStt).not.toHaveBeenCalled();const first=moon.voice!;first.onended!(new Event('ended'));await Promise.resolve();await Promise.resolve();await moon.record();expect(moon.session?.cursor).toBe(1);expect(moon.session?.turns[0].played).toBe(true);expect(startStt).toHaveBeenCalledTimes(1);});
 it('暂停和继续复用当前音频，不再调用生成',async()=>{await moon.play();const audio=moon.voice;moon.pause();await moon.play();expect(moon.voice).toBe(audio);expect(generate).not.toHaveBeenCalled();});
 it('同一时刻禁止第二个回复，不重复加入用户消息',async()=>{await moon.play();moon.voice!.onended!(new Event('ended'));await Promise.resolve();await Promise.resolve();let resolve!:(value:string)=>void;vi.mocked(generate).mockImplementation(()=>new Promise(r=>{resolve=r;}));const first=moon.send('我想听海的声音');await Promise.resolve();await Promise.resolve();await expect(moon.send('又一句')).rejects.toThrow('正在准备回复');resolve('海风很轻。');await first;expect(moon.session?.turns.filter(t=>t.role==='user')).toHaveLength(1);});
@@ -58,4 +58,38 @@ it('finishing a hands-free moon turn keeps the feature enabled and forwards visi
  options.progress?.({state:'pausing',remainingMs:1200});expect(moon.captureProgress?.state).toBe('pausing');
  await moon.record();expect(finish).toHaveBeenCalledOnce();expect(cancel).not.toHaveBeenCalled();expect(moon.handsFree).toBe(true);
  moon.stopListening();expect(moon.captureProgress).toBeUndefined();
+});
+
+it('story completion fades and stops music even when animation frames never run',async()=>{
+ moon.session!.mode='story';
+ const bg=new FakeAudio('music') as any;await bg.play();bg.volume=.35;moon.music=bg;moon.musicAfter='stop';
+ await moon.play();moon.voice!.onended!(new Event('ended'));
+ await vi.advanceTimersByTimeAsync(900);expect(bg.volume).toBeLessThan(.35);expect(bg.paused).toBe(false);
+ await vi.advanceTimersByTimeAsync(1000);expect(bg.volume).toBe(0);expect(bg.paused).toBe(true);
+});
+it('replayed historical audio uses the same stop-after-voice option',async()=>{
+ moon.session!.status='ended';
+ const bg=new FakeAudio('music') as any;await bg.play();moon.music=bg;moon.musicAfter='stop';
+ await moon.play();moon.voice!.onended!(new Event('ended'));
+ await vi.advanceTimersByTimeAsync(1900);expect(bg.paused).toBe(true);
+});
+it('keeps music playing if continue was explicitly selected',async()=>{
+ moon.session!.mode='story';
+ const bg=new FakeAudio('music') as any;await bg.play();moon.music=bg;moon.musicAfter='continue';
+ await moon.play();moon.voice!.onended!(new Event('ended'));
+ await vi.advanceTimersByTimeAsync(1900);expect(bg.paused).toBe(false);expect(bg.volume).toBeCloseTo(moon.musicVolume);
+ moon.musicAfter='stop';
+});
+it('independent stop deadline catches up and prevents auto-resume',async()=>{
+ const bg=new FakeAudio('music') as any;await bg.play();moon.music=bg;moon.musicAfter='stop';
+ moon.setMusicStop(1);vi.setSystemTime(Date.now()+61000);
+ (moon as any).checkMusicClock();await vi.advanceTimersByTimeAsync(1900);
+ expect(bg.paused).toBe(true);expect(bg.volume).toBe(0);
+ await moon.play();expect(bg.paused).toBe(true);
+});
+it('a stopped or replaced music source cannot be changed by an old fade',async()=>{
+ const bg=new FakeAudio('old') as any;await bg.play();moon.music=bg;moon.musicAfter='stop';
+ await moon.end();moon.pauseMusic();
+ const next=new FakeAudio('new') as any;await next.play();next.volume=.5;moon.music=next;
+ await vi.advanceTimersByTimeAsync(3000);expect(next.paused).toBe(false);expect(next.volume).toBe(.5);
 });

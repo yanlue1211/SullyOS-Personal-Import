@@ -26,7 +26,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Library, worldbook, personal protections and Worker regression
-        run: pnpm vitest run utils/worldbook.test.ts utils/worldbookScenes.test.ts utils/worldbookSceneSummary.test.ts utils/worldbookGroupUI.test.ts utils/worldbookPersistence.test.ts utils/worldbookScope.test.ts utils/globalWorldbookUI.test.tsx utils/contextWorldbook.test.ts utils/contextPipeline.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/library.test.ts utils/personalWorldbookScenes.test.ts utils/characterCard.test.ts utils/characterStats.test.ts utils/backupRoundtrip.test.ts utils/messageVoiceStorage.test.ts utils/contentFavorites.test.ts utils/activeMsgClient.test.ts worker/amsg/src/index.test.ts
+        run: pnpm vitest run utils/collaborationMakers.test.ts utils/worldbook.test.ts utils/worldbookScenes.test.ts utils/worldbookSceneSummary.test.ts utils/worldbookGroupUI.test.ts utils/worldbookPersistence.test.ts utils/worldbookScope.test.ts utils/globalWorldbookUI.test.tsx utils/contextWorldbook.test.ts utils/contextPipeline.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/library.test.ts utils/personalWorldbookScenes.test.ts utils/characterCard.test.ts utils/characterStats.test.ts utils/backupRoundtrip.test.ts utils/messageVoiceStorage.test.ts utils/contentFavorites.test.ts utils/activeMsgClient.test.ts worker/amsg/src/index.test.ts
       - run: pnpm build
       - run: node scripts/amsg2-e2e-harness.mjs
       - name: Browser dependencies

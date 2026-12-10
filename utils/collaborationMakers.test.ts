@@ -6,7 +6,10 @@ import {
   installableToWorldbooks,
   parseInstallableArtifactBlocks,
   validateInstallableArtifact,
+  materializeInstallableArtifact,
 } from '../features/collaboration/makers';
+import { parseStandardWorldbook, serializeSullyWorldbook, toMountedWorldbook } from './worldbook';
+import { isWorldbookSceneAllowed } from './worldbookScenes';
 
 describe('collaboration installable makers', () => {
   it('whitebox defaults to core content while accepting optional card styles',()=>{
@@ -99,6 +102,35 @@ title: 夜航日记
     });
     expect(books).toHaveLength(1);
     expect(books[0]).toMatchObject({ category: '旧分类', title: '旧条目', content: '旧格式正文', constant: true, position: 1 });
+  });
+
+  it('preserves per-entry native scenes through maker parsing, storage, mount and export', async () => {
+    const payload = { category:'场景测试', entries:{
+      '0': {uid:0,comment:'私聊',content:'测试',constant:true,scenes:['chat.private','future.scene']},
+      '1': {uid:1,comment:'仅应用',content:'测试',constant:true,scenes:[]},
+      '2': {uid:2,comment:'旧条目',content:'测试',constant:true},
+      '3': {uid:3,comment:'全开',content:'测试',constant:true,scenes:null},
+    }};
+    const parsed = parseInstallableArtifactBlocks('答复\n```sully-artifact\nkind: worldbook\ntitle: 场景测试\n---\n'+JSON.stringify(payload)+'\n```');
+    expect(parsed.artifacts).toHaveLength(1);
+    const {blob}=materializeInstallableArtifact(parsed.artifacts[0]);
+    const artifact=JSON.parse(await blob.text());
+    const books=installableToWorldbooks(artifact);
+    expect(books.map(b=>b.scenes)).toEqual([['chat.private','future.scene'],[],undefined,undefined]);
+    expect(books.every(b=>b.scope==='global'&&!b.globalEnabled)).toBe(true);
+    const mounted=books.map(toMountedWorldbook);
+    expect(mounted.map(b=>b.scenes)).toEqual(books.map(b=>b.scenes));
+    expect(isWorldbookSceneAllowed(mounted[0],'chat.private')).toBe(true);
+    expect(isWorldbookSceneAllowed(mounted[0],'memory.summary')).toBe(false);
+    expect(isWorldbookSceneAllowed(mounted[1],'apps.storyTheater')).toBe(true);
+    expect(parseStandardWorldbook(serializeSullyWorldbook(books),'重导').map(b=>b.scenes)).toEqual(books.map(b=>b.scenes));
+    expect(parseStandardWorldbook(JSON.stringify({entries:payload.entries}),'酒馆')[0].scenes).toBeUndefined();
+    const preview=buildInstallablePreviewDocument(artifact);
+    expect(preview).toContain('生效场景：私聊、未识别：future.scene');
+    expect(preview).toContain('仅应用内勾选时生效');
+    expect(preview).toContain('全部场景');
+    expect(COLLABORATION_MAKER_MAP.worldbook.prompt).toContain('memory.summary');
+    expect(COLLABORATION_MAKER_MAP.worldbook.prompt).toContain('apps.yiyu');
   });
 
   it('covers every user-facing maker in the registry', () => {

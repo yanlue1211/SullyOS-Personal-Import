@@ -6,9 +6,9 @@ vi.mock('./db',()=>({DB:{getAssetRaw:vi.fn(async()=>null)}}));
 import {MusicProvider,useMusic,musicApi,type Song} from '../context/MusicContext';
 import {cachedCall,clearAll} from './musicCache';
 class AudioMock extends EventTarget {
- src='';paused=true;preload='';currentTime=0;duration=100;error:any=null;
+ src='';paused=true;preload='';currentTime=0;duration=100;error:any=null;ended=false;seeking=false;readyState=4;
  play=vi.fn(async()=>{this.paused=false;this.dispatchEvent(new Event('play'));});
- pause(){this.paused=true;}removeAttribute(){this.src='';}load(){this.error=null;}
+ pause(){this.paused=true;this.dispatchEvent(new Event('pause'));}removeAttribute(){this.src='';this.currentTime=0;this.ended=false;}load(){this.error=null;}
 }
 let music:ReturnType<typeof useMusic>,audio:AudioMock,root:ReturnType<typeof createRoot>,host:HTMLDivElement;
 function Probe(){music=useMusic();return null;}
@@ -159,4 +159,50 @@ it('late URL responses cannot replace a newly selected song',async()=>{
  let first!:Promise<void>;await act(async()=>{first=music.playSong(songs[0],{replaceQueue:songs,startIdx:0});});
  await act(async()=>{await music.playSong(songs[1]);release({data:[{url:'https://cdn.test/old'}]});await first;});
  expect(music.current?.id).toBe(2);expect(audio.src).toBe('https://cdn.test/2');
+});
+
+it('plays immediately without waiting for a blocked lyrics request',async()=>{
+ let release!:(v:any)=>void;
+ vi.mocked(musicApi.lyric).mockImplementationOnce(()=>new Promise(r=>release=r));
+ await act(async()=>{await music.playSong(songs[0],{replaceQueue:songs,startIdx:0});});
+ expect(audio.src).toBe('https://cdn.test/1');expect(music.playing).toBe(true);
+ await act(async()=>{await music.playSong(songs[1]);release({lrc:{lyric:'[00:01]old'}});});
+ expect(music.current?.id).toBe(2);expect(music.lyric).toEqual([]);
+});
+it('recovers an unexpected pause once, but never resumes an explicit pause',async()=>{
+ vi.useFakeTimers();
+ await act(async()=>{await music.playSong(songs[0],{replaceQueue:songs,startIdx:0});});
+ audio.currentTime=30;
+ await act(async()=>{audio.pause();await vi.advanceTimersByTimeAsync(2000);});
+ expect(audio.play).toHaveBeenCalledTimes(2);expect(audio.currentTime).toBe(30);
+ await act(async()=>{music.togglePlay();await vi.advanceTimersByTimeAsync(12000);});
+ expect(audio.paused).toBe(true);expect(audio.play).toHaveBeenCalledTimes(2);
+});
+it('recovers an end without its event without skipping twice on a late event',async()=>{
+ vi.useFakeTimers();
+ await act(async()=>{await music.playSong(songs[0],{replaceQueue:songs,startIdx:0});});
+ await act(async()=>{audio.currentTime=100;audio.pause();await vi.advanceTimersByTimeAsync(2000);});
+ expect(music.current?.id).toBe(2);
+ await act(async()=>{audio.dispatchEvent(new Event('ended'));await vi.advanceTimersByTimeAsync(2000);});
+ expect(music.current?.id).toBe(2);expect(musicApi.songUrl).toHaveBeenCalledTimes(2);
+});
+it('ordinary ended events still advance the queue',async()=>{
+ await act(async()=>{await music.playSong(songs[0],{replaceQueue:songs,startIdx:0});});
+ await act(async()=>{audio.currentTime=100;audio.ended=true;audio.pause();audio.dispatchEvent(new Event('ended'));});
+ expect(music.current?.id).toBe(2);
+});
+it('autoplay denial does not trigger watchdog retries',async()=>{
+ vi.useFakeTimers();audio.play.mockRejectedValueOnce(new DOMException('gesture required','NotAllowedError'));
+ await act(async()=>{await music.playSong(songs[0],{replaceQueue:songs,startIdx:0});await vi.advanceTimersByTimeAsync(30000);});
+ expect(audio.play).toHaveBeenCalledTimes(1);expect(music.current?.id).toBe(1);
+});
+it('a stalled remote track uses the bounded existing network retry',async()=>{
+ vi.useFakeTimers();vi.mocked(musicApi.songUrlFresh).mockResolvedValueOnce({data:[{url:'https://cdn.test/recovered'}]});
+ await act(async()=>{await music.playSong(songs[0],{replaceQueue:songs,startIdx:0});});
+ audio.readyState=2;
+ await act(async()=>{await vi.advanceTimersByTimeAsync(20000);});
+ expect(musicApi.songUrlFresh).not.toHaveBeenCalled();
+ audio.readyState=4;
+ await act(async()=>{await vi.advanceTimersByTimeAsync(3000);});
+ expect(musicApi.songUrlFresh).toHaveBeenCalledTimes(1);expect(music.current?.id).toBe(1);
 });
