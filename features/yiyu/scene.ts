@@ -1,5 +1,6 @@
 import type { CharacterProfile } from '../../types';
 import { context, consume } from './bridge';
+import { recentMusicContext } from './musicCompletion';
 /** Real-time story participants only. Fictional scenes and rerolls cannot make
  * irreversible real-life changes. The same gate controls prompt AND execution. */
 export async function sceneContext(actors: Pick<CharacterProfile, 'id' | 'name'>[], enabled: boolean) {
@@ -7,7 +8,7 @@ export async function sceneContext(actors: Pick<CharacterProfile, 'id' | 'name'>
   const unique = [...new Map(actors.map(actor => [actor.id, actor])).values()];
   const blocks = await Promise.all(unique.map(async actor => {
     const value = await context(actor.id);
-    return value ? `当前参与者：${actor.name}（charId=${JSON.stringify(actor.id)}）\n${value}` : '';
+    return value ? `当前参与者：${actor.name}（charId=${JSON.stringify(actor.id)}）\n${value}` + await recentMusicContext(actor.id) : '';
   }));
   const content = blocks.filter(Boolean).join('\n');
   return content ? content + '\n一轮至多一个一隅动作；多人场景必须在JSON中明确charId，只能操作对应角色自己的空间。空间动作静默，不在剧情里提前编造读取结果。' : '';

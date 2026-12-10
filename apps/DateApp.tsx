@@ -554,6 +554,8 @@ const DateApp: React.FC = () => {
         insertInPersonScheduleContext(messages, scheduling.prompt);
         insertInPersonScheduleContext(messages, await sceneWishPrompt([char]));
         insertInPersonScheduleContext(messages, await yiyuContext(char.id));
+        const {recentMusicContext}=await import('../features/yiyu/musicCompletion');
+        insertInPersonScheduleContext(messages, await recentMusicContext(char.id));
         const rawContent = await callLLM(messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85);
         const cleanDateContent = await applyInPersonSchedules(rawContent, scheduling, {
             userProfile, groups, realtimeConfig, apiConfig, updateCharacter,

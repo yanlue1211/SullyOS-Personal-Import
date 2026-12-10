@@ -440,6 +440,8 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     if (!input.appPrompt && !input.timelyByWorker) {
         const { context: yiyuContext } = await import('../features/yiyu/bridge');
         systemPrompt += await yiyuContext(char.id);
+        const { recentMusicContext } = await import('../features/yiyu/musicCompletion');
+        volatileTail += await recentMusicContext(char.id);
     }
     if (!input.appPrompt && !input.timelyByWorker) {
         const { wishContext } = await import('../features/starwish/bridge');
