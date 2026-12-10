@@ -13,7 +13,7 @@ function startYiyuRenderer(config) {
       if(!id||id.length>1000)continue;
       const apply=data=>{
         if(!alive||!img.isConnected||img.getAttribute('data-yy-photo')!==id)return;
-        if(typeof data==='string'&&data.length<=200000&&/^data:image\\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(data)){
+        if(typeof data==='string'&&data.length<=200000&&data.startsWith('data:image/jpeg;base64,')&&/^[a-zA-Z0-9+/=]+$/.test(data.slice('data:image/jpeg;base64,'.length))){
           img.src=data;img.setAttribute('data-yy-photo-ready','true');
         }else{img.removeAttribute('data-yy-photo-ready');img.removeAttribute('src');}
       };

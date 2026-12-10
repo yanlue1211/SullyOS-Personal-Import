@@ -1,4 +1,5 @@
 import { beforeEach, describe, it, expect } from "vitest";
+import rendererSource from "../features/yiyu/renderBootstrap.js?raw";
 import { DB, openDB } from "./db";
 import * as S from "../features/yiyu/storage";
 import {
@@ -335,4 +336,8 @@ it("自定义整理柜代码随版本及备份保存，不限预设，拒绝半�
   const v=await S.saveDraft("a",d);await S.publish("a",(await S.getSpace("a")).space!.revision,v.at);
   expect((await S.getSpace("a")).version!.design.cabinetArt).toEqual(art);
   expect(validateBackup(await exportBackup(await openDB())).some(r=>r.kind==="version"&&r.design.cabinetArt?.css===art.css)).toBe(true);
+});
+
+it("可信渲染器完整脚本可解析，避免raw资源绕过构建语法检查",()=>{
+  expect(()=>new Function(rendererSource)).not.toThrow();
 });

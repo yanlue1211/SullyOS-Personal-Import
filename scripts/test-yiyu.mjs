@@ -25,7 +25,8 @@ for (const width of [320, 390]) {
     await page.waitForFunction(() => window.yiyuQA?.ready);
     await page.getByLabel("当前角色").selectOption("yiyu-a");
     const frame = page.frameLocator('iframe[title="一隅个人空间"]');
-    await frame.getByRole("heading").waitFor();
+    try { await frame.getByRole("heading").waitFor(); }
+    catch(e){ console.error("initial theme diagnostic",errors,await page.locator(".yy-stage").innerText().catch(()=>""),await frame.locator("body").innerText({timeout:1000}).catch(()=>""));throw e; }
     await frame.locator("#items button").first().waitFor();
     assert.equal(await frame.locator("#items button").count(), 20);
     assert.ok(
@@ -283,8 +284,10 @@ for (const width of [320, 390]) {
     // Actual file selection auto-recognizes once, stores original, renders only trusted thumbnail.
     let photoRequests=0;
     await page.route("https://vision.yiyu.invalid/v1/chat/completions",async route=>{
+      const headers={"access-control-allow-origin":"*","access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"*"};
+      if(route.request().method()==="OPTIONS"){await route.fulfill({status:204,headers});return;}
       photoRequests++;
-      await route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({choices:[{message:{content:"照片上的字：测试图片文字"}}],usage:{prompt_tokens:12,completion_tokens:6,total_tokens:18}})});
+      await route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({choices:[{message:{content:"照片上的字：测试图片文字"}}],usage:{prompt_tokens:12,completion_tokens:6,total_tokens:18}})});
     });
     const png=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=120;c.height=60;const ctx=c.getContext("2d");ctx.fillStyle="#728ac9";ctx.fillRect(0,0,120,60);return c.toDataURL("image/png").split(",")[1]});
     await page.getByRole("button",{name:"留下",exact:true}).click();
@@ -295,6 +298,7 @@ for (const width of [320, 390]) {
     await page.getByRole("button",{name:"放在这里",exact:true}).click();
     const thumb=page.frameLocator('iframe[title="一隅个人空间"]').locator('img[data-yy-photo-ready="true"]');
     await thumb.first().waitFor();
+    await thumb.first().evaluate(i=>i.decode());
     assert.equal(await thumb.first().evaluate(i=>i.naturalWidth/i.naturalHeight),2);
     await page.getByRole("button",{name:"我的留言",exact:true}).click();
     await page.getByRole("button",{name:"兼容列表",exact:true}).click();
