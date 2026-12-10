@@ -14,7 +14,14 @@ export const TYPES = [
   "object",
 ] as const;
 export type ContentType = (typeof TYPES)[number];
+export const FRAME_THEMES = ["green", "yellow", "blue"] as const;
+export type FrameTheme = (typeof FRAME_THEMES)[number];
+export const FRAME_NAMES: Record<FrameTheme, string> = { green: "春叶", yellow: "拾星", blue: "浅海" };
+export function frameTheme(value: unknown): FrameTheme {
+  return FRAME_THEMES.includes(value as FrameTheme) ? value as FrameTheme : "green";
+}
 export interface Design extends WorkroomCode {
+  frameTheme?: FrameTheme;
   name: string;
   description: string;
 }
@@ -160,6 +167,7 @@ export function readDesign(value: unknown): Design {
     html: v.html,
     css: v.css,
     js: v.js,
+    ...(v.frameTheme === undefined ? {} : { frameTheme: frameTheme(v.frameTheme) }),
   };
 }
 export function portableDesign(design: Design) {
@@ -178,3 +186,23 @@ export const defaultDesign: Design = {
   css: "html,body{background:#f8f4e9;color:#625e4f}main{padding:24px 20px;position:relative;min-height:100%;overflow:hidden}h1{font:500 26px serif;position:relative}p{font-size:14px;line-height:1.8}.light{position:absolute;inset:-80px -50px auto auto;width:230px;height:230px;background:radial-gradient(ellipse,#dce4bd88,transparent 70%)}section{display:grid;gap:15px;margin-top:25px}button{background:#fffdf8;border:1px solid #e5e4d5;color:inherit;padding:18px;text-align:left;border-radius:4px 16px 16px 16px;font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;box-shadow:0 3px 12px #746c4808}small{display:block;color:#8a9071;margin-bottom:8px}@media(prefers-reduced-motion:reduce){*{animation:none!important}}",
   js: '(async()=>{const p=await yiyu.list({view:"current"});document.querySelector("#empty").hidden=p.items.length>0;for(const i of p.items){const b=document.createElement("button");const l=document.createElement("small");l.textContent=i.author==="user"?"你留下的":"随手留下";b.append(l,document.createTextNode(i.title||i.text));b.onclick=()=>yiyu.openItem(i.id);document.querySelector("#items").append(b);}})().catch(e=>{document.querySelector("#empty").textContent=e.message})',
 };
+
+/** Built-in pairs use the same palette in the trusted shell and isolated interior.
+ * Existing custom designs are never rewritten automatically. */
+export function builtinDesign(theme: FrameTheme): Design {
+  const palettes = {
+    green: ["#f1f8f3", "#284d3c", "#cdebd6", "#fbfefa", "#d4e7dc", "#47765d"],
+    yellow: ["#fff8e9", "#63471f", "#ffe7a3", "#fffdf5", "#eeddb4", "#8b662c"],
+    blue: ["#eef7ff", "#234d68", "#cde7fa", "#f8fcff", "#cbdff0", "#41779a"],
+  } as const;
+  const [paper,ink,light,card,border,muted] = palettes[theme];
+  const motif = theme === "yellow" ? "✦ · ✧ · ✦" : theme === "blue" ? "﹏ · ﹏ · ﹏" : "❧ · ❧";
+  return {
+    ...defaultDesign, frameTheme: theme,
+    css: defaultDesign.css
+      .replace("#f8f4e9",paper).replace("#625e4f",ink)
+      .replace("#dce4bd88",light+"aa").replace("#fffdf8",card)
+      .replace("#e5e4d5",border).replace("#8a9071",muted)
+      + "main:after{content:'"+motif+"';display:block;color:"+muted+";text-align:center;margin:32px 0 12px;letter-spacing:4px}button{border-radius:16px}h1{letter-spacing:.06em}",
+  };
+}
