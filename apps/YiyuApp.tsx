@@ -29,6 +29,10 @@ import {
   FRAME_THEMES,
   FRAME_NAMES,
   frameTheme,
+  cabinetMotif,
+  CABINET_MOTIFS,
+  CABINET_NAMES,
+  type CabinetMotif,
   importDesign,
   portableDesign,
   type ContentType,
@@ -85,6 +89,8 @@ export default function YiyuApp() {
     [items, setItems] = useState<Item[]>([]),
     [cursor, setCursor] = useState<[number, string]>(),
     [query, setQuery] = useState(""),
+    [filter, setFilter] = useState<ContentType | "">(""),
+    [detailFrom,setDetailFrom]=useState<Panel>("space"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [immersive, setImmersive] = useState(false),
@@ -126,7 +132,9 @@ export default function YiyuApp() {
   scope.current = charId;
   const char = os.characters.find((c) => c.id === charId),
     current = snapshot?.version?.design;
-  const themedView = !!current?.sceneCapacity && ["history", "all", "favorites", "charFavorites", "mine", "current"].includes(panel);
+  const themedView = false; // History and collections are trusted, scrollable cabinet views.
+  const motif = cabinetMotif(current);
+  const isCabinet = ["current","history","favorites","charFavorites","mine","search"].includes(panel);
   const collectionView = panel === "favorites" || panel === "charFavorites";
   const theme = frameTheme((panel === "preview" ? design : current)?.frameTheme);
   useEffect(() => {
@@ -194,6 +202,7 @@ export default function YiyuApp() {
       setImmersive(false);
       return;
     }
+    if (panel === "detail") {setPanel(detailFrom);return;}
     if (panel !== "space") {
       if(panel==="leave")controller.current?.abort();
       setPanel("space");
@@ -212,6 +221,7 @@ export default function YiyuApp() {
     setActionSheet(false);
     setPanel(view === "all" ? "history" : view === "current" && current?.sceneCapacity ? "space" : view);
     setQuery("");
+    setFilter("");
     setItems([]);
     setCursor(undefined);
   };
@@ -227,6 +237,7 @@ export default function YiyuApp() {
     setCursor(undefined);
     void S.list(charId, {
       view: panel === "search" || panel === "history" ? "all" : (panel as S.View),
+      type: filter || undefined,
       query: ["search", "history", "favorites", "charFavorites"].includes(panel) ? query : undefined,
     })
       .then((v) => {
@@ -241,7 +252,7 @@ export default function YiyuApp() {
     return () => {
       epoch.current++;
     };
-  }, [charId, panel, query, snapshot?.space?.revision, themedView]);
+  }, [charId, panel, query, filter, snapshot, themedView]);
   const openItem = (id: string) => {
     void operate(async () => {
       const owner = charId,
@@ -251,7 +262,7 @@ export default function YiyuApp() {
       setSelected(i);
       setCollected(f);
       if (current?.sceneCapacity && (panel === "space" || themedView)) setActionSheet(true);
-      else setPanel("detail");
+      else {setDetailFrom(panel);setPanel("detail");}
     });
   };
   const manage = () => {
@@ -293,6 +304,7 @@ export default function YiyuApp() {
     setSnapshot(undefined);
     setPanel("space");
     setItems([]);
+    setFilter("");setQuery("");
     setSelected(undefined);
     setActionSheet(false);
     setPhotoFile(undefined);
@@ -350,7 +362,7 @@ export default function YiyuApp() {
           aria-label="当前角色"
           value={charId}
           disabled={busy}
-          onChange={(e) => choose(e.target.value)}
+          onChange={(e) => {choose(e.target.value);e.currentTarget.blur();}}
         >
           <option value="">选择角色</option>
           {os.characters.map((c) => (
@@ -418,7 +430,7 @@ export default function YiyuApp() {
           )}
         </main>
       ) : (
-        <main key={panel} className={"yy-panel yy-panel--" + panel}>
+        <main key={panel} className={"yy-panel yy-panel--" + panel + (isCabinet?" yy-cabinet":"")} data-cabinet-motif={motif}>
           {panel === "manage" && (
             <>
               <section className="yy-card yy-overview">
@@ -728,6 +740,7 @@ export default function YiyuApp() {
               />
               <details>
                 <summary>手动修改代码</summary>
+                <label>整理柜物件<select aria-label="整理柜物件" value={cabinetMotif(design)} onChange={e=>setDesign({...design,cabinetMotif:e.target.value as CabinetMotif})}>{CABINET_MOTIFS.map(t=><option key={t} value={t}>{CABINET_NAMES[t]}</option>)}</select></label>
                 <label>外框主题<select aria-label="外框主题" value={frameTheme(design.frameTheme)} onChange={e=>setDesign({...design,frameTheme:frameTheme(e.target.value)})}>{FRAME_THEMES.map(t=><option key={t} value={t}>{FRAME_NAMES[t]}</option>)}</select></label>
                 <label>
                   空间名称
@@ -884,21 +897,29 @@ export default function YiyuApp() {
                   placeholder="搜索空间内容"
                 />
               )}
-              {items.map((i) => (
-                <button
-                  className="yy-item"
-                  key={i.id}
-                  onClick={() => openItem(i.id)}
-                >
-                  <small>
-                    {(i.pinned || i.wasPinned || i.charCollected) && "★ · "}{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} ·{" "}
-                    {i.author === "user" ? "你留下的" : (char?.name || "角色")+"留下的"} ·{" "}
-                    {new Date(i.at).toLocaleDateString()}
-                  </small>
-                  {i.title && <strong>{i.title}</strong>}
-                  <p>{i.text}</p>
+              <div className="yy-cabinet-filters" aria-label="内容类型筛选">
+                {(["", "text", "photo", "voice", "music", "lyrics", "doodle", "object", "video", "singing"] as const).map(t=>
+                  <button key={t} type="button" aria-pressed={filter===t} onClick={()=>setFilter(t)}>{t?labels[t]:"全部"}</button>)}
+              </div>
+              <div className="yy-cabinet-shelf">
+              {items.map((i,n) => {
+                const date=new Date(i.at).toLocaleDateString();
+                const prev=n>0?new Date(items[n-1].at).toLocaleDateString():"";
+                const icon=i.type==="music"?"♫":i.type==="voice"||i.type==="singing"?"▷":i.type==="photo"||i.type==="video"?"▧":i.type==="lyrics"?"♪":i.type==="doodle"?"✎":null;
+                return <React.Fragment key={i.id}>
+                {date!==prev&&<h3 className="yy-cabinet-date"><CalendarBlank size={17}/>{date}</h3>}
+                <button className={"yy-item yy-cabinet-item yy-kind-"+i.type} onClick={()=>openItem(i.id)}>
+                  <span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
+                  <span className="yy-cabinet-copy">
+                    <small>{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
+                    {i.title&&<strong>{i.title}</strong>}
+                    <p>{i.text}</p>
+                  </span>
+                  {(i.pinned||i.wasPinned||i.charCollected)&&<Star weight="fill" size={16} className="yy-cabinet-star"/>}
                 </button>
-              ))}
+                </React.Fragment>;
+              })}
+              </div>
               {!items.length && !cursor && <p>这里还没有内容。</p>}
               {cursor &&
                 btn("继续加载", () => {
@@ -906,6 +927,7 @@ export default function YiyuApp() {
                     const token = epoch.current,
                       v = await S.list(charId, {
                         view: panel === "search" || panel === "history" ? "all" : (panel as S.View),
+                        type: filter || undefined,
                         query: ["search", "history", "favorites", "charFavorites"].includes(panel) ? query : undefined,
                         cursor,
                       });
@@ -965,7 +987,7 @@ export default function YiyuApp() {
             action: () => setPanel("leave"),
           },
         ].map(({ label, icon: Icon, action }) => (
-          <button key={label} disabled={!current || busy} onClick={()=>{setActionSheet(false);action();}}>
+          <button key={label} aria-current={(label==="历史"&&panel==="history")||(label==="收藏"&&collectionView)||(label==="小隅"&&panel==="space")||(label==="我的留言"&&panel==="mine")||(label==="留下"&&panel==="leave")?"page":undefined} disabled={!current || busy} onClick={()=>{setActionSheet(false);action();}}>
             <Icon size={23} />
             {label}
           </button>

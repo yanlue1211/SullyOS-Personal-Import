@@ -14,6 +14,7 @@ import {
   type Favorite,
   type Call,
   TYPES,
+  type ContentType,
 } from "./schema";
 const sid = (id: string) => "space:" + id;
 export async function transact<T>(
@@ -219,6 +220,7 @@ export async function list(
   charId: string,
   options: {
     view?: View;
+    type?: ContentType;
     cursor?: [number, string];
     query?: string;
     limit?: number;
@@ -263,6 +265,7 @@ export async function list(
               : view === "favorites" || view === "all"
                 ? true
                 : !i.archived) &&
+          (!options.type || i.type === options.type) &&
           (!query ||
             (i.title + "\n" + i.text).toLocaleLowerCase().includes(query));
         const next = () => {

@@ -20,7 +20,18 @@ export const FRAME_NAMES: Record<FrameTheme, string> = { green: "春叶", yellow
 export function frameTheme(value: unknown): FrameTheme {
   return FRAME_THEMES.includes(value as FrameTheme) ? value as FrameTheme : "green";
 }
+export const CABINET_MOTIFS = ["paper","shell","leaf","star","ticket","bottle"] as const;
+export type CabinetMotif = (typeof CABINET_MOTIFS)[number];
+export const CABINET_NAMES: Record<CabinetMotif,string> = {paper:"纸条",shell:"贝壳",leaf:"叶片",star:"星星",ticket:"票根",bottle:"小瓶"};
+export function cabinetMotif(design?: Pick<Design,"name"|"frameTheme"|"cabinetMotif">): CabinetMotif {
+  if (design?.cabinetMotif && CABINET_MOTIFS.includes(design.cabinetMotif)) return design.cabinetMotif;
+  const name=design?.name||"";
+  if (/冰箱|便签|纸条|信笺|手帐/.test(name)) return "paper";
+  if (/海洋|海边|海底|贝壳|海岸/.test(name)) return "shell";
+  return design?.frameTheme==="blue"?"shell":design?.frameTheme==="yellow"?"star":design?.frameTheme==="green"?"leaf":"paper";
+}
 export interface Design extends WorkroomCode {
+  cabinetMotif?: CabinetMotif;
   frameTheme?: FrameTheme;
   /** Optional version-bound total display cap and themed navigation. */
   sceneCapacity?: number;
@@ -164,6 +175,7 @@ export function readDesign(value: unknown): Design {
   )
     throw Error("请填写空间名称与简介");
   if (v.sceneCapacity !== undefined && (!Number.isSafeInteger(v.sceneCapacity) || v.sceneCapacity < 1 || v.sceneCapacity > 6)) throw Error("场景展示容量须为1至6");
+  if(v.cabinetMotif !== undefined && !CABINET_MOTIFS.includes(v.cabinetMotif)) throw Error("整理柜物件样式无效");
   assertCode(v);
   return {
     name: v.name.trim(),
@@ -173,6 +185,7 @@ export function readDesign(value: unknown): Design {
     js: v.js,
     ...(v.frameTheme === undefined ? {} : { frameTheme: frameTheme(v.frameTheme) }),
     ...(v.sceneCapacity === undefined ? {} : { sceneCapacity: v.sceneCapacity }),
+    ...(v.cabinetMotif === undefined ? {} : { cabinetMotif:v.cabinetMotif }),
   };
 }
 export function portableDesign(design: Design) {
