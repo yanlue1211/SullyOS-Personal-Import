@@ -1,4 +1,5 @@
 import {createYiyuStore,YIYU_STORE} from '../features/yiyu/schema';
+import {isOwnedMediaKey, ownedMediaRange, clearOrdinaryAssets, validOwnedMediaRow} from '../features/yiyu/mediaContract';
 import {exportBackup as exportYiyu,validateBackup as validateYiyu,restoreBackup as restoreYiyu} from '../features/yiyu/backup';
 import {parseState as parseRelationshipState, deleteCharReferences as deleteRelationshipChar, readerCharIds as relationshipReaders} from '../features/interweave/model';
 import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
@@ -732,6 +733,7 @@ export const DB = {
       transaction.onabort = () => reject(transaction.error || new Error('角色删除失败'));
     });
     transaction.objectStore(STORE_CHARACTERS).delete(id);
+    transaction.objectStore(STORE_ASSETS).delete(ownedMediaRange(id));
     for (const name of [...WORKROOM_STORES, YIYU_STORE]) {
       const store = transaction.objectStore(name);
       const request = store.index('charId').openCursor(IDBKeyRange.only(id));
@@ -4794,7 +4796,7 @@ export const DB = {
 
       const clearStore = async (storeName: string) => {
           await withStore(storeName, store => {
-              store.clear();
+              if(storeName===STORE_ASSETS)clearOrdinaryAssets(store);else store.clear();
           });
       };
 
@@ -4828,7 +4830,7 @@ export const DB = {
               if (mediaOnly && storeName === STORE_MESSAGES) {
                   await restoreMessageMedia(db, chunk);
               } else await withStore(storeName, store => {
-                  if (clearOnCommit) store.clear();
+                  if (clearOnCommit) {if(storeName===STORE_ASSETS)clearOrdinaryAssets(store);else store.clear();}
                   chunk.forEach(item => store.put(storeName === 'memory_links' ? compactMemoryLink(item) : item));
               });
               clearOnCommit = false;
@@ -4957,9 +4959,16 @@ export const DB = {
       }, data.emojiCategories?.length || 0);
       await runSection('系统资源', data.assets !== undefined, async () => {
           await loaded(data.assets);
+          const ownedMedia = (data.assets || []).filter(a => isOwnedMediaKey(a?.id));
+          if (!ownedMedia.every(validOwnedMediaRow)) throw Error('一隅媒体备份格式无效');
+          const ordinary = (data.assets || []).filter(a => !isOwnedMediaKey(a?.id));
           if (mediaOnly) {
-              await mergeStore(STORE_ASSETS, (data.assets || []).filter(a => !isTextOnlyActivityAsset(a.id)), '系统资源', true);
-          } else await clearAndAdd(STORE_ASSETS, data.assets || [], '系统资源', true);
+              await mergeStore(STORE_ASSETS, ordinary.filter(a => !isTextOnlyActivityAsset(a.id)), '系统资源', true);
+          } else await clearAndAdd(STORE_ASSETS, ordinary, '系统资源', true);
+          if(ownedMedia.length){
+              const {restoreOwnedMediaRows}=await import('../features/yiyu/mediaRetention');
+              await restoreOwnedMediaRows(db,ownedMedia);
+          }
           data.assets = undefined as any;
       }, data.assets?.length || 0);
       // 独立的个人音迹档案随完整备份恢复。旧备份没有此字段，不清空现有档案。

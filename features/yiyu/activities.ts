@@ -8,9 +8,13 @@ import {
   type Space,
   type Item,
   type Activity,
+  type MusicReference,
+  validMusicReference,
 } from "./schema";
 import { archiveOverflow } from "./storage";
 import type { CharacterProfile } from "../../types";
+import type { PreparedMusic } from "./musicPreparation";
+type TrustedMusicAction = { action: "musicDecision"; share: boolean; note: string; title: string; reference: MusicReference; origin: "char" | "user"; isTrial: boolean };
 export type Action =
   | {
       action: "leave";
@@ -52,10 +56,11 @@ export function readAction(value: unknown): Action {
     const items = v.items.map((i: any) => {
       if (
         !i ||
-        !["text", "photo", "video", "doodle", "object"].includes(i.type) ||
+        !["text", "photo", "video", "doodle", "object", "voice"].includes(i.type) ||
         typeof i.text !== "string" ||
         !i.text.trim() ||
         i.text.length > 16000 ||
+        (i.type === "voice" && i.text.length > 1800) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
@@ -97,7 +102,30 @@ export async function perform(
   requestId: string,
   expectedGeneration?: string,
 ) {
-  const action = readAction(input);
+  return performAction(charId, readAction(input), requestId, expectedGeneration);
+}
+
+/** The raw model action parser cannot create a real music item.
+ * Only the trusted continuation, after preparation, can commit this decision. */
+export async function commitMusicDecision(prepared: PreparedMusic, value: unknown, requestId: string) {
+  const { readMusicDecision } = await import("./musicPreparation");
+  const decision = readMusicDecision(prepared, value);
+  if (!validMusicReference(prepared.reference) || prepared.reference.songId !== decision.songId ||
+      !prepared.facts.title.trim() || prepared.facts.title.length > 300)
+    throw Error("已理解歌曲的引用无效");
+  return performAction(prepared.charId, {
+    action: "musicDecision", share: decision.share, note: decision.note,
+    title: prepared.facts.title, reference: prepared.reference, origin: prepared.origin,
+    isTrial: prepared.facts.isTrial,
+  }, requestId, prepared.generation);
+}
+
+async function performAction(
+  charId: string,
+  action: Action | TrustedMusicAction,
+  requestId: string,
+  expectedGeneration?: string,
+) {
   if (!requestId || requestId.length > 80) throw Error("活动幂等标记无效");
   const db = await openDB(),
     tx = db.transaction(
@@ -142,7 +170,26 @@ export async function perform(
         throw Error("内容不存在或不属于当前空间");
       return row;
     };
-    if (action.action === "leave") {
+    if (action.action === "musicDecision") {
+      if (action.origin === "user" && char.musicProfile?.canReadUserMusic === false)
+        throw Error("用户音乐读取权限已变化");
+      const item: Item = {
+        id: "item:" + id + ":0", charId, kind: "item", at, type: "music",
+        title: action.title, text: action.note, author: "char", pinned: false,
+        archived: false, shelf: "current", requestId: requestId + ":0",
+        music: action.reference,
+      };
+      if (action.share) {
+        s.put(item);
+        await archiveOverflow(s, charId, sp.displayLimit);
+      }
+      response = { action: "musicDecision", shared: action.share,
+        songId: action.reference.songId, ...(action.share ? {itemId: item.id} : {}) };
+      text = char.name + (action.share ? "在自己的一隅分享了歌曲" : "了解了歌曲") +
+        "《" + action.title + "》" + (action.reference.artists ? " — " + action.reference.artists : "") +
+        (action.isTrial ? "（仅了解试听片段）" : "") +
+        (action.share && action.note ? "\n留下的话：" + action.note : "");
+    } else if (action.action === "leave") {
       const items: Item[] = action.items.map((v, n) => ({
         id: "item:" + id + ":" + n,
         charId,
@@ -166,7 +213,7 @@ export async function perform(
       text =
         char.name +
         "在自己的一隅留下了：\n" +
-        items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+        items.map((i) => (i.type === "voice" ? "想说的话（保留文字）：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
     } else if (action.action === "browse") {
       const shelf = action.view || "current",
         query = (action.query || "").toLocaleLowerCase();
