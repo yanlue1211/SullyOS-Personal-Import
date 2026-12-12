@@ -1,3 +1,4 @@
+import TaskPlayer from './TaskPlayer';
 import React,{useState,useEffect,useRef} from 'react';
 import {usePersonalPlaylists} from '../../hooks/usePersonalPlaylists';
 import {cover,coverSource,takes,forget} from '../../features/songwriting/cover';
@@ -8,6 +9,7 @@ import {shareOrDownloadBlob} from '../../utils/shareExport';
 type Props={characters:{name:string;id:string}[];back:()=>void;colors:Record<'primary'|'bg'|'text'|'soft'|'muted',string>};
 export default function CoverStudio({characters,back,colors:c}:Props){
   const {playlists,ready,error}=usePersonalPlaylists();
+  const [reset,setReset]=useState(0);
   const [list,setList]=useState(''),[track,setTrack]=useState(''),[artist,setArtist]=useState('');
   const songs=playlists.find(p=>p.id===list)?.songs||[];
   const song=songs.find(s=>String(s.id)===track),char=characters.find(x=>x.id===artist);
@@ -32,7 +34,7 @@ export default function CoverStudio({characters,back,colors:c}:Props){
   return <div className="h-full flex flex-col" style={{background:c.bg,color:c.text,paddingTop:'var(--safe-top)'}}>
     <header className="flex items-center justify-between p-4">
       <button onClick={back} className="text-sm">‹ 手帖</button><strong>翻唱</strong>
-      <button disabled={busy} className="text-xs" onClick={()=>{setPreview(undefined);setLink({id:'',url:''});setMessage('已清理试听和链接，原歌单及任务保留')}}>清理缓存</button>
+      <button disabled={busy} className="text-xs" onClick={()=>{setReset(n=>n+1);setPreview(undefined);setLink({id:'',url:''});setMessage('已清理试听和链接，原歌单及任务保留')}}>清理缓存</button>
     </header>
     <main className="overflow-y-auto flex-1 px-4 pb-16 space-y-4">
       <section className="rounded-3xl p-4 space-y-3" style={{background:c.soft}}>
@@ -66,6 +68,7 @@ export default function CoverStudio({characters,back,colors:c}:Props){
       {history.map(row=><article className="p-4 rounded-2xl space-y-2 break-words" key={row.key} style={{background:c.soft}}>
         <strong>{row.title} · {row.artist}</strong>
         <div className="text-xs">{new Date(row.at).toLocaleString()} · {row.id||'未收到编号，请先核对海绵任务，勿重复提交'}</div>
+        {row.id&&<TaskPlayer id={row.id} reset={reset}/>}
         <div className="flex gap-2 flex-wrap">
           {row.id&&<>
             <button className={btn} disabled={busy} onClick={()=>run(async()=>{
@@ -80,7 +83,7 @@ export default function CoverStudio({characters,back,colors:c}:Props){
           </>}
           <button className={btn} disabled={busy} onClick={()=>{if(confirm('仅移除本机记录，原曲和海绵任务仍保留。请先记下任务号，重新翻唱会再次扣费。'))void run(async()=>{await forget(row);return '已移除本机记录'})}}>移除记录</button>
         </div>
-        {row.id&&link.id===row.id&&<><audio controls className="w-full" preload="none" src={link.url}/><a className="text-xs underline" target="_blank" rel="noreferrer" href={link.url} download>打开临时下载链接</a></>}
+        {row.id&&link.id===row.id&&<><a className="text-xs underline" target="_blank" rel="noreferrer" href={link.url} download>打开临时下载链接</a></>}
       </article>)}
     </main>
   </div>

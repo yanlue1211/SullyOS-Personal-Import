@@ -22,6 +22,7 @@ on:
       - 'test/fixtures/yiyu*'
       - 'test/fixtures/cover.tsx'
       - 'components/song/CoverStudio.tsx'
+      - 'components/song/TaskPlayer.tsx'
       - 'features/songwriting/cover.ts'
       - 'components/YiyuSinging.tsx'
       - 'utils/db.ts'
