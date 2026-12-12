@@ -28,7 +28,11 @@ export async function toggleBookings(char:CharacterProfile,enable:boolean){
   if(enable){
     const s=await session(sp,true);
     const reply=await s.request('job',{operation:'connectBookings',previous:sp.lastBookingGeneration,zone,generation:sp.generation,
-      name:version.design.name,description:version.design.description});
+      name:version.design.name,description:version.design.description}).catch((err:unknown)=>{
+      if(err instanceof Error&&err.message.includes('云端额度读写未确认'))
+        throw Error('预约未开启。请在主动消息 2.0 设置中检查 Worker，更新至 2026-12-13.1 或更高版本后重试。若已更新，请核对角色云端状态。');
+      throw err;
+    });
     if(!reply?.ready)throw Error('Worker 未支持一隅预约');
     background={zone,source:s.sourceId,owner:s.ownerGeneration};
   }

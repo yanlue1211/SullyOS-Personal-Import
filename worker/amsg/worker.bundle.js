@@ -15386,6 +15386,7 @@ async function ownedYiyuPort(args, env, upstream2) {
   return {
     async get(name) {
       const data = await call("client-state?namespace=" + encodeURIComponent(namespace) + "&key=" + encodeURIComponent(name), "GET");
+      if (data?.undecryptable?.length) throw Error("\u4E00\u9685\u4E91\u7AEF\u8BB0\u5F55\u65E0\u6CD5\u89E3\u5BC6\uFF0C\u672A\u8986\u76D6\u539F\u6570\u636E");
       if (!Array.isArray(data?.entries)) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
       const rows = data.entries.filter((r) => r.key === name);
       if (rows.length > 1) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BB0\u5F55\u51B2\u7A81");
@@ -15403,6 +15404,7 @@ async function ownedYiyuPort(args, env, upstream2) {
         namespace,
         key: name,
         value: text3,
+        updatedAt: Date.now(),
         owner: { type: "character", id: args.charId },
         kind: name.startsWith("quota") ? "yiyu-quota" : "yiyu-space",
         ownerGeneration: args.ownerGeneration
@@ -20665,7 +20667,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-12.1";
+var AMSG_BUNDLE_VERSION = "2026-12-13.1";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {

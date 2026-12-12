@@ -29,7 +29,7 @@ export default function YiyuRunner({
   onView: (view: View) => void;
   onError?: (error: string) => void;
 }) {
-  const [slot,setSlot]=useState<{item:Item;right:number;top:number;session:string}>();
+  const [slot,setSlot]=useState<{item:Item;press:number;session:string;port:MessagePort}>();
   const ref = useRef<HTMLIFrameElement>(null),
     bind = useRef<() => void>(),
     callbacks = useRef({ onItem, onAction, onView, onError });
@@ -69,18 +69,16 @@ export default function YiyuRunner({
       port = channel.port1;
       port.onmessage = (e) => {
         if (!active) return;
-        if(!preview&&e.data&&'mediaLayout' in Object(e.data)){
-          const box=e.data.mediaLayout,seq=++layout;
-          const frame=ref.current;
-          if(!frame||!box||!listed.has(box.id)||!Number.isFinite(box.top)||!Number.isFinite(box.right)||
-             box.top<20||box.top>frame.clientHeight-20||frame.clientWidth<180){setSlot(undefined);return}
-          const right=Math.max(3,Math.min(frame.clientWidth-180,box.right));
-          void getItem(charId,box.id).then(item=>{
-            if(!active||seq!==layout)return;
-            setSlot(cardKind(item)?{item,session,top:box.top,right}:undefined);
-          }).catch(()=>{if(active&&seq===layout)setSlot(undefined)});
+        // This port belongs only to the trusted iframe renderer, never to theme JS.
+        if(!preview&&typeof e.data?.mediaPress==='string'){
+          const id=e.data.mediaPress,press=++layout;
+          if(!listed.has(id))return;
+          void getItem(charId,id).then(item=>{
+            if(active&&press===layout&&cardKind(item))setSlot({item,press,session,port:channel.port1});
+          }).catch(()=>{if(active)callbacks.current.onError?.('作品已变化，请重新打开')});
           return;
         }
+        if(e.data?.mediaClosed===true){layout++;setSlot(undefined);return}
         const r = readRpc(e.data);
         if (!r || Number(r.id) <= last) {
           stop();
@@ -211,9 +209,8 @@ export default function YiyuRunner({
       className="yy-frame"
     />
     {!preview&&slot&&slot.session===doc.session&&slot.item.charId===charId&&
-      <div style={{position:'absolute',top:slot.top,right:slot.right,width:180,zIndex:3}}>
-        <YiyuCardPlayer key={slot.item.id} item={slot.item} compact open={()=>onItem(slot.item.id)}/>
-      </div>}
+      <YiyuCardPlayer key={slot.item.id} item={slot.item} press={slot.press}
+        notify={(state,label)=>slot.port.postMessage({mediaState:{id:slot.item.id,state,label}})}/>}
     </>
   ) : null;
 }

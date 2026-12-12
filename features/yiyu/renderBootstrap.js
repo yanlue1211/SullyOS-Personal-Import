@@ -116,6 +116,7 @@ function startYiyuRenderer(config) {
     if (e.source !== parent || e.data?.yiyuSession !== config.session || !e.ports[0] || port) return;
     port = e.ports[0];
     port.onmessage = e => {
+      if(e.data?.mediaState){if(e.data.mediaState.id===activeId){current=e.data.mediaState;paint()}return}
       const p = pending.get(e.data?.id);
       if (!p) return;
       pending.delete(e.data.id); clearTimeout(p.timer);
@@ -179,24 +180,38 @@ function startYiyuRenderer(config) {
     for (const child of template.content.childNodes) fragment.append(copy(child));
     return fragment;
   }
-  // Only report layout. The isolated theme cannot request playback or spend.
+  // Theme scripts can draw buttons, but only a real click in this trusted
+  // document can cross the private MessagePort. No geometry or floating UI.
   const listed=new Map();
-  let prev='',scheduled=false;
+  let current,activeId;
   const norm=s=>String(s||'').replace(/\s+/g,'');
-  function locate(){
-    scheduled=false;
-    if(!alive||!port||!listed.size)return;
-    let slot=null;
-    const buttons=root.querySelectorAll('button,[data-yy-play],[role=button]');
-    for(const el of buttons){
-      const key=el.getAttribute('data-yy-play');
-      if(!key&&!/^(?:[▶▷♫♪►]?打开播放|播放歌曲)$/.test(norm(el.textContent)))continue;
-      const rect=el.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
-      if(rect.width<20||rect.height<14||x<0||x>innerWidth||y<22||y>innerHeight-22||
-         !el.contains(document.elementFromPoint(x,y)))continue;
-      let id=key;
-      if(!id){
-        // Legacy fridge cards expose just the title and note beside 打开播放.
+  const byButton=new WeakMap();
+  function paint(){
+    let present=false;
+    for(const el of root.querySelectorAll('button[data-yy-play]')){
+      const id=byButton.get(el),item=listed.get(id);
+      if(!item)continue;
+      if(id===activeId)present=true;
+      const info=current?.id===id?current:{state:'idle',label:item.label};
+      el.setAttribute('data-yy-state',info.state);
+      el.setAttribute('aria-label',info.label);
+      el.setAttribute('aria-pressed',String(info.state==='playing'));
+      el.title=info.label;
+      const status=el.nextElementSibling;
+      if(status?.hasAttribute('data-yy-feedback')){
+        status.textContent=['loading','error'].includes(info.state)?info.label:info.label.includes('首次消耗')?'首次耗积分':'';
+        status.hidden=!status.textContent;
+      }
+    }
+    if(activeId&&!present){activeId=current=undefined;port?.postMessage({mediaClosed:true})}
+  }
+  function decorate(){
+    if(!listed.size)return;
+    for(const el of root.querySelectorAll('button')){
+      if(byButton.has(el))continue;
+      let id=el.getAttribute('data-yy-play');
+      const legacy=!id&&/^(?:[▶▷♫♪►]?打开播放|播放歌曲)$/.test(norm(el.textContent));
+      if(legacy){
         for(let box=el.parentElement;box&&box!==root;box=box.parentElement){
           const text=norm(box.innerText);
           if(!text||text.length>18000)continue;
@@ -207,20 +222,46 @@ function startYiyuRenderer(config) {
         }
       }
       if(!listed.has(id))continue;
-      slot={id,right:Math.round(innerWidth-rect.right),top:Math.round(y)};
-      break;
+      el.setAttribute('data-yy-play',id);
+      byButton.set(el,id);
+      if(legacy||el.id==='cabinet-media'){
+        el.setAttribute('data-yy-star','');
+        el.textContent='★';
+        const detail=document.createElement('button');
+        detail.setAttribute('data-yy-details',id);
+        detail.setAttribute('data-yy-more','');
+        detail.setAttribute('aria-label','作品详情');
+        detail.textContent='•••';
+        el.after(detail);
+      }
+      const status=document.createElement('small');
+      status.setAttribute('data-yy-feedback','');
+      status.setAttribute('role','status');
+      status.hidden=true;
+      el.after(status);
     }
-    const signature=JSON.stringify(slot);
-    if(signature!==prev){prev=signature;port.postMessage({mediaLayout:slot})}
+    paint();
   }
-  function schedule(){if(!scheduled&&listed.size){scheduled=true;requestAnimationFrame(locate)}}
-  window.addEventListener('scroll',schedule,true);
-  window.addEventListener('resize',schedule);
-  root.addEventListener('transitionend',schedule);
-  root.addEventListener('animationend',schedule);
-  new ResizeObserver(schedule).observe(root);
-  // CSS stays within this opaque frame; CSP blocks all external resource URLs.
-  style.textContent = config.design.css;
+  root.addEventListener('click',e=>{
+    const el=e.target.closest?.('button[data-yy-play],button[data-yy-details]');
+    if(!el||!alive||!port)return;
+    const id=byButton.get(el),detail=el.getAttribute('data-yy-details');
+    if(!listed.has(id||detail))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(!e.isTrusted||el.disabled)return;
+    if(!id){void rpc('openActions',[detail]).catch(err=>report(err.message));return}
+    if(current?.id===id&&current.state==='loading')return;
+    activeId=id;
+    port.postMessage({mediaPress:id});
+  },true);
+  style.textContent=config.design.css+`
+    #yy-root button:is([data-yy-star],[data-yy-more]){display:inline-grid!important;place-items:center!important;vertical-align:middle!important;min-width:44px!important;min-height:44px!important;padding:0!important;margin:0!important;border:none!important;background:transparent!important;box-shadow:none!important;line-height:1!important}
+    #yy-root button[data-yy-star]{font-size:34px!important;color:#ffe9a0!important;-webkit-text-stroke:1px #b27b27;text-shadow:0 2px 3px #91600924;transition:color .25s,transform .25s}
+    #yy-root button[data-yy-star][data-yy-state=playing]{color:#efa316!important;transform:rotate(12deg) scale(1.09);text-shadow:0 0 12px #ffbe34}
+    #yy-root button[data-yy-star][data-yy-state=loading]{color:#f5bd53!important;transform:rotate(30deg)}
+    #yy-root button[data-yy-more]{color:inherit!important;font-size:14px!important;letter-spacing:2px}
+    #yy-root [data-yy-feedback]:not([hidden]){font:12px/1.4 sans-serif;overflow-wrap:anywhere;max-width:100%}
+  `;
   let burst = 0, burstAt = performance.now(), renders = 0;
   worker.onmessage = async ({ data: m }) => {
     if (!alive || !m || typeof m !== 'object') return;
@@ -239,7 +280,7 @@ function startYiyuRenderer(config) {
           .map(n => [n.getAttribute('data-yy-node'), n.scrollTop, n.scrollLeft]);
         root.replaceChildren(next);
         restoreDrag();
-        fillPhotos();schedule();
+        fillPhotos();decorate();
         const find = id => [...root.querySelectorAll('[data-yy-node]')].find(n => n.getAttribute('data-yy-node') === id);
         for (const [id, top, left] of positions) { const n = find(id); if (n) { n.scrollTop = top; n.scrollLeft = left; } }
         if (focusId) { const n = find(focusId); n?.focus({ preventScroll: true }); if (selection && n?.setSelectionRange) { try { n.setSelectionRange(...selection); } catch {} } }
@@ -254,9 +295,10 @@ function startYiyuRenderer(config) {
             delete i.singingTask;delete i.singingPending;
             if(!i.music&&!i.score&&!hasTask)continue;
             if(listed.size>=100&&!listed.has(i.id))listed.delete(listed.keys().next().value);
-            listed.set(i.id,{id:i.id,title:norm(i.title),note:norm(i.text).slice(0,60)});
+            const label=hasTask?'播放作品':i.performance||i.score?(i.performance?.mode==='cover'?'播放翻唱':'播放清唱')+' · 首次消耗积分':'播放原曲';
+            listed.set(i.id,{id:i.id,label,title:norm(i.title),note:norm(i.text).slice(0,60)});
           }
-          schedule();
+          decorate();
         }
         if (alive) worker.postMessage({ kind: 'result', id: m.id, ok: true, value }); }
       catch (e) { if (alive) worker.postMessage({ kind: 'result', id: m.id, ok: false, error: String(e.message || e) }); }
