@@ -1,9 +1,10 @@
 import { buildDocument, YIYU_SANDBOX, readRpc } from "./runner";
-import type { Design } from "./schema";
+import type { Design, Item } from "./schema";
 /** Empty-data startup observation, never a claim that all interactions or visual quality were verified. */
 export function smokeTest(
   design: Design,
   signal: AbortSignal,
+  sampleItems?: Item[],
 ): Promise<{ at: number; errors: string[]; notes: string }> {
   signal.throwIfAborted();
   if (typeof document === "undefined")
@@ -32,7 +33,7 @@ export function smokeTest(
         at: Date.now(),
         errors: errors.slice(0, 20),
         notes: ready
-          ? "空数据启动观察完成；不代表全部交互或视觉效果已验收。"
+          ? (sampleItems ? "合成物件启动观察完成；不代表全部交互或视觉效果已验收。" : "空数据启动观察完成；不代表全部交互或视觉效果已验收。")
           : "尚未完成启动观察。",
       });
     };
@@ -77,7 +78,8 @@ export function smokeTest(
           value = true;
         } else if (r.method === "getSpace")
           value = { name: design.name, description: design.description, view:"current", capacity:design.sceneCapacity ?? 20, charName:"" };
-        else if (r.method === "list") value = { items: [] };
+        else if (r.method === "list") value = { items: sampleItems || [] };
+        else if (r.method === "photoPreview") value = null;
         else {
           port?.postMessage({
             id: r.id,

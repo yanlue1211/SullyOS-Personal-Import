@@ -1059,3 +1059,41 @@ it("双向回应仅实际read后知情，原文与私人收藏保留，跨角色
   await expect(S.getItem("a",item.id)).rejects.toThrow();
   expect(()=>readAction({action:"respond",id:item.id,text:"x".repeat(401)})).toThrow();
 });
+
+it("重读不再弹，新增回应和修改后首次阅读仍提示",async()=>{
+ const note=await S.leave("a",{type:"text",text:"初稿",requestId:"note"});
+ const gen=(await S.getSpace("a")).space!.generation;
+ const read=async(id:string)=>{await perform("a",{action:"read",ids:[note.id]},id);return pendingNotices()};
+ await dismissNotice((await read("first"))[0].id);
+ expect(await read("again")).toHaveLength(0);
+ const next=await S.respondItem("a",note,gen,"补充","r");
+ await dismissNotice((await read("reply"))[0].id);
+ expect(await read("again2")).toHaveLength(0);
+ await S.editItem("a",next,gen,{title:"",text:"修改"});
+ expect(await read("edited")).toHaveLength(1);
+});
+it("按需画画与续作只发一次，保留原画，拒绝过时版本和跨角色",async()=>{
+ const {continueActivity}=await import("../features/yiyu/runtime");
+ const {doodleSvg}=await import("../features/yiyu/doodle");
+ const spaceGeneration=(await S.getSpace("a")).space!.generation;
+ const stroke={shape:"ellipse",points:[[10,10],[80,80]],color:"#112233",fill:"#ffeeaa",width:2,sketch:true,opacity:.8};
+ const bodies:string[]=[];
+ vi.stubGlobal("fetch",vi.fn(async(_,init)=>{bodies.push(init.body);return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({text:"一只小狗",drawing:[stroke]})}}]}))}));
+ const args={charId:"a",user:{name:"我"} as any,api:{baseUrl:"https://example.invalid",model:"test",apiKey:"test"},turn:{user:"耳朵不一样"}};
+ const action=await consume("好呀"+tag({spaceGeneration,action:"draw",idea:"画小狗"}),"a","draw");
+ expect(action.text).toBe("好呀");
+ const input={...args,requestId:"draw",result:action.result};
+ await continueActivity(input);
+ await expect(continueActivity(input)).rejects.toThrow("不重复");
+ expect(bodies).toHaveLength(1);
+ for(const marker of ["耳朵不一样","画小狗","ellipse"])expect(bodies[0]).toContain(marker);
+ const item=(await S.list("a")).items[0];
+ expect(doodleSvg(item.drawing)).toContain("<ellipse");
+ await continueActivity({...args,requestId:"more",result:{action:"revise",id:item.id,idea:"加帽子",generation:spaceGeneration}});
+ const next=await S.getItem("a",item.id);
+ expect(next.revisions?.[0].drawing).toEqual(item.drawing);
+ expect(next.drawing).toHaveLength(2);
+ for(const id of ["a","b"])await expect(perform(id,{action:"revise",version:item.at,id:item.id,text:"过时",drawing:[stroke]},"bad")).rejects.toThrow();
+ validateBackup(await exportBackup(await openDB()));
+ console.log("常驻字符",(await context("a")).length);
+});

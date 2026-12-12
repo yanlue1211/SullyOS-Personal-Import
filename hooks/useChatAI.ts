@@ -2032,6 +2032,7 @@ export const useChatAI = ({
                 groups,
                 contextMsgs,
                 fullMessages,
+                yiyuMemory: payload.amsgPreparedRecall?.memory,
                 initialData: data,
                 historyMsgCount,
                 mcdInheritMeta,

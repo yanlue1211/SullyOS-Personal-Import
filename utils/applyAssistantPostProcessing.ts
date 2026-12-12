@@ -504,6 +504,7 @@ export interface PostProcessCtx {
     contextMsgs: Message[];
     /** 发给 API 的完整 messages 数组 — 2nd-pass LLM 调用要带上 */
     fullMessages: any[];
+    yiyuMemory?: string;
     /** 第一次 API 调用的原始响应, 后续 2nd-pass 会覆盖它 (复制旧实现的局部变量行为) */
     initialData: any;
     /** historyMsgCount — 给 updateTokenUsage 用 */
@@ -614,8 +615,8 @@ export async function applyAssistantPostProcessing(
     if(rawAiContent.includes('<一隅')) {
         const {consume}=await import('../features/yiyu/bridge');
         const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>hooks.addToast('一隅：'+message,'info')));
-        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
-            try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,result:yiyu.result,api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
+        if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
+            try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,result:yiyu.result,turn:{memory:ctx.yiyuMemory,user:contextMsgs.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
             catch(error){hooks.addToast('一隅后续活动未完成，已经成功的操作已保留：'+(error instanceof Error?error.message:String(error)),'info');}
         }
         rawAiContent=yiyu.text;

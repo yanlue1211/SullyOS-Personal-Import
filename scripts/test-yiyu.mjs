@@ -128,6 +128,8 @@ for (const width of [320, 390]) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await page.getByRole("button",{name:"小隅",exact:true}).click();
+    await frame.locator("#items button").first().waitFor();
     await page.evaluate(() =>
       window.yiyuQA.perform(
         "yiyu-a",
@@ -136,6 +138,7 @@ for (const width of [320, 390]) {
       ),
     );
     assert.equal(await page.getByLabel("一隅读取提示").count(), 0);
+    await frame.getByText("角色静默留下",{exact:false}).first().waitFor();
     const userId = await page.evaluate(async () => {
       const p = await window.yiyuQA.S.list("yiyu-a", { view: "mine" });
       return p.items[0].id;
@@ -308,6 +311,9 @@ for (const width of [320, 390]) {
     await page.getByText("照片上的字：测试图片文字",{exact:false}).last().waitFor();
     assert.equal(photoRequests,1);
     await page.getByRole("button",{name:"小隅",exact:true}).click();
+    await page.getByRole("button",{name:"留下",exact:true}).click();
+    await page.getByLabel("类型",{exact:true}).selectOption("text");
+    await page.getByLabel("留下的内容").fill("A的未发纸条");
     await page.getByLabel("当前角色").focus();
     assert.equal(await page.getByLabel("当前角色").evaluate(e=>getComputedStyle(e).outlineStyle),"none");
     await page.getByLabel("当前角色").selectOption("yiyu-b");
@@ -316,6 +322,12 @@ for (const width of [320, 390]) {
       .waitFor();
     assert.equal(await page.locator("iframe").count(), 0);
     await page.locator('.yy-app[data-frame-theme="green"]').waitFor();
+    await page.evaluate(async()=>{const {S,defaultDesign}=window.yiyuQA;await S.connect("yiyu-b");const d=await S.saveDraft("yiyu-b",defaultDesign);await S.publish("yiyu-b",1,d.at);});
+    for(const [id,expected] of [["yiyu-b",""],["yiyu-a","A的未发纸条"]]){
+      if(expected)await page.getByLabel("当前角色").selectOption(id);
+      await page.getByRole("button",{name:"留下",exact:true}).click();
+      assert.equal(await page.getByLabel("留下的内容").inputValue(),expected);
+    }
     assert.deepEqual(errors, []);
     console.log(
       `PASS ${width}px: frame, archive pagination, private favorites, placement, search, preview, publish, switching, overflow, silent activities, explicit-read notice, storage, startup observation`,

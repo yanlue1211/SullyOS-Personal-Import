@@ -1,13 +1,13 @@
 import type { Design, Item } from "./schema";
 /** A single bounded page in the existing sandbox, not arbitrary CSS/JS in React.
  * The host chooses all rows, navigation and permissions. Theme only draws nodes. */
-export function cabinetDesign(design:Design):Design {
+export function cabinetDesign(design:Design,check=false):Design {
   const art=design.cabinetArt;
   if(!art)throw Error("缺少整理柜自定义美化");
   return {name:design.name,description:design.description,frameTheme:design.frameTheme,
     html:'<main id="cabinet-scroll"><section id="cabinet-rows"></section></main><section id="cabinet-detail" hidden><div class="cabinet-detail-card"><button id="cabinet-close" type="button">收起</button><div id="cabinet-art"></div><div id="cabinet-original"></div><button id="cabinet-media" type="button">操作</button></div></section>',
     css:art.css+"\n"+CABINET_LAYOUT,
-    js:art.js+"\n;"+CABINET_BOOT
+    js:art.js+"\n;"+cabinetBoot(check)
   };
 }
 const CABINET_LAYOUT = `
@@ -26,7 +26,7 @@ button.cabinet-object{position:relative!important;display:block!important;width:
 #cabinet-original details{margin:8px 0!important}
 .cabinet-fallback{display:block;padding:12px;background:#fffdf8;border:1px solid #dcd4c7;border-radius:8px;color:#514b42;overflow-wrap:anywhere;white-space:pre-wrap}
 `;
-const CABINET_BOOT = `
+function cabinetBoot(check:boolean){return `
 (async function(){
  const $=s=>document.querySelector(s);
  const node=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e};
@@ -39,7 +39,7 @@ const CABINET_BOOT = `
    try {const f=mode==='detail'?renderDetail:renderObject, e=f(i,context(i,mode));
       if(!e||e.nodeType!==1||e.tagName==='BUTTON')throw Error('物件需返回普通DOM元素');
       return e;
-   }catch(e){return fallback(i,mode);}
+   }catch(e){${check?"throw e;":"return fallback(i,mode);"}}
  }
  function expand(i){
    const body=$('#cabinet-art'), original=$('#cabinet-original');clear(body);clear(original);
@@ -63,10 +63,11 @@ const CABINET_BOOT = `
    const date=new Date(i.at).toLocaleDateString();
    if(date!==day){day=date;const h=node('h3',date);h.className='cabinet-day';root.append(h);}
    const b=node('button');b.type='button';b.className='cabinet-object';b.setAttribute('data-yy-item',i.id);b.setAttribute('data-type',i.type);b.setAttribute('aria-label',i.title||String(i.text||'').slice(0,60)||'物件');
+   ${check?"art(i,'detail');":""}
    b.append(art(i,'object'));b.onclick=()=>expand(i);root.append(b);
  }
 })().catch(e=>{document.querySelector('#cabinet-rows').textContent='暂时无法展示，请切换兼容列表';throw e});
-`;
+`;}
 export function cabinetSamples():Item[]{
  const base={charId:"preview",kind:"item" as const,author:"char" as const,at:Date.UTC(2026,0,1),pinned:false,archived:true,shelf:"history" as const,requestId:"preview"};
  return [{...base,id:"sample-one",type:"text",title:"",text:"今天也有好天气",wasPinned:true,responses:[{id:"sample-reply",author:"user",at:base.at,text:"收到啦"}]},
