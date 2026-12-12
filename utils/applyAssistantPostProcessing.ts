@@ -621,6 +621,22 @@ export async function applyAssistantPostProcessing(
         }
         rawAiContent=yiyu.text;
         hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
+        // A silent activity must not consume a direct message. Never repeat the action.
+        if(!takeLifeStatus(rawAiContent).body.replace(/<心声>[\s\S]*?<\/心声>/g,'').trim()
+            && !ctx.isProactive && !skipSecondPassLLM && !mcdInheritMeta?.awayMessage
+            && mcdInheritMeta?.source!=='active_msg_2' && !(yiyu.result as any)?.replayed
+            && fullMessages.length && contextMsgs.at(-1)?.role==='user'){
+            const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{
+                method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
+                body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,
+                    {role:'system',content:'刚才只有空间动作，User还没收到聊天回复。只用自然的聊天正文回应最后一条消息，不输出动作、标签、心声或操作说明，不声称已录好或发送。'}],
+                    max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})
+            },0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'一隅动作后补答'}));
+            hooks.updateTokenUsage?.(continued,historyMsgCount,'yiyu-reply');
+            const answer=splitInlineThinking(extractContent(continued)).content.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g,'').trim();
+            if(!answer||/<|\[\[/.test(answer))throw Error('一隅操作已处理，未收到有效的聊天正文');
+            rawAiContent=[rawAiContent,answer].filter(Boolean).join('\n');
+        }
         if(!rawAiContent.trim())return;
     }
     if(rawAiContent.includes('<星愿瓶')){
