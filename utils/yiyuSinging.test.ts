@@ -1,7 +1,8 @@
 import {it,beforeEach,expect,vi} from 'vitest';
 import {openDB} from './db';
 import {complete,YIYU_STORE,defaultDesign,result} from '../features/yiyu/schema';
-import {validGuide,guideWave,phraseWindow} from '../features/yiyu/guide';
+import {excerpt,timeline,stamp,performanceChoice} from '../features/yiyu/performance';
+import {validGuide,guideWave} from '../features/yiyu/guide';
 import {prepare,submit,query,trial} from '../features/yiyu/singing';
 import {connect,publish,saveDraft,transact,getItem,setEnabled} from '../features/yiyu/storage';
 import {exportBackup,validateBackup} from '../features/yiyu/backup';
@@ -20,11 +21,27 @@ beforeEach(async()=>{
 });
 it('按时间轴选择完整乐句，可跨30秒，不猜末句',()=>{
  const lrc='[offset:100]\n[00:01.10][00:31.10]第一句\n[00:15.100]第二句\n[00:35.10]结尾';
- expect(phraseWindow(lrc,0,40).end).toBe(35);
- expect(phraseWindow(lrc,0,40,30)).toEqual({start:1,end:31,lyrics:'第一句\n第二句'});
- expect(phraseWindow(lrc,2,40)).toMatchObject({start:15,end:35});
- expect(()=>phraseWindow(lrc,32,40)).toThrow();
- expect(()=>phraseWindow('无时间戳',0,40)).toThrow();
+ const rows=timeline(lrc);
+ expect(excerpt(rows,1,3,40)).toEqual({start:1,end:35,lyrics:'第一句\n第二句\n第一句'});
+ expect(excerpt(rows,2,3,40)).toMatchObject({start:15,end:35});
+ expect(()=>excerpt(rows,4,4,40)).toThrow();
+ expect(timeline('无时间戳')).toEqual([]);
+});
+it('只允许同一连续区间，不能拼句、越过空白或把全曲当成清唱',async()=>{
+ const rows=timeline('[00:02]主歌\n[00:05]\n[00:12]副歌甲\n[00:16]副歌乙\n[00:20]');
+ const hash=await stamp(rows);
+ const choose=(v:any,trial=false)=>performanceChoice(v,rows,hash,trial,'歌词');
+ expect(choose({first:3,last:4})).toEqual({mode:'humming',first:3,last:4,stamp:hash});
+ expect(excerpt(rows,3,4).lyrics).toBe('副歌甲\n副歌乙');
+ expect(choose('cover')).toEqual({mode:'cover'});
+ for(const v of [[1,3],{first:1,last:3},{first:3,last:3,lyrics:'拼接'},{first:3,last:2}])expect(()=>choose(v)).toThrow();
+ expect(()=>choose('cover',true)).toThrow();
+ expect(()=>excerpt(timeline('[00:01]甲\n[00:04]乙\n[00:09]'),1,2)).toThrow();
+ expect(()=>excerpt(timeline('[00:01]甲\n[00:55]乙'),1,1)).toThrow();
+ expect(()=>excerpt(timeline('[00:01]甲\n[Chorus]\n[00:04]乙\n[00:08]丙'),1,2)).toThrow();
+ expect(timeline('[00:01]甲\n[00:01]乙')).toEqual([]);
+ const synced=timeline('甲\n乙\n丙',{lyricTimingMode:'synced',lyricLineTimings:[1,4,7]});
+ expect(excerpt(synced,1,2)).toEqual({start:1,end:7,lyrics:'甲\n乙'});
 });
 it('音轨格式、最长时长和延音检查',async()=>{
  const wav=guideWave('12345'.repeat(20)),v=new DataView(await wav.arrayBuffer());
@@ -79,6 +96,13 @@ it('从完整音迹解码并只编码所选乐句',async()=>{
    expect(start).toHaveBeenCalledWith(0,5,5);
    expect(clip.lyrics).toBe('乙');
    expect(clip.blob.size).toBe(480044);
+   const mark=await stamp(timeline('[00:01]甲\n[00:05]乙\n[00:10]丙'));
+   const choose=(stamp:string)=>transact('a',true,async s=>{s.put({id:'picked',kind:'item',author:'char',charId:'a',type:'music',music:{source:'netease',songId:42},performance:{mode:'humming',first:1,last:2,stamp}})});
+   await choose(mark);
+   expect(await prepare('a','picked',39)).toMatchObject({lyrics:'甲\n乙',start:1,end:10});
+   await choose('0'.repeat(64));
+   await expect(prepare('a','picked')).rejects.toThrow('时间轴已变化');
+   expect(start).toHaveBeenCalledTimes(2);
  }finally{vi.unstubAllGlobals();vi.doUnmock('../features/yiyu/musicPlayback');vi.doUnmock('../context/MusicContext');vi.doUnmock('./shareExport')}
 });
 it('整曲用二进制，五分钟边界和原始歌词可用',async()=>{
@@ -109,4 +133,20 @@ it('翻唱只存任务，拒绝重发，清理记录不触碰原曲',async()=>{
  expect(JSON.stringify(row)).not.toMatch(/audioBase64|歌词|fake-token|mock-cookie/);
  await forget(row);
  expect(takes()).not.toContainEqual(row);
+});
+
+it('整首走伴奏翻唱，忽略播放位置；只提交一次，试听版不提交',async()=>{
+ const loadMusicArchive=vi.fn().mockResolvedValueOnce({isTrial:true}).mockResolvedValue({isTrial:false});
+ vi.doMock('../features/yiyu/musicPlayback',()=>({loadMusicArchive,loadMusicPlayback:vi.fn()}));
+ vi.doMock('../features/songwriting/cover',()=>({coverPrompt:'保留原曲伴奏',coverSource:async()=>({lyrics:'完整歌词',blob:guideWave('1234'),duration:1.2})}));
+ try{
+   await transact('a',true,async s=>{s.put({id:'full',kind:'item',author:'char',charId:'a',title:'曲目',type:'music',music:{source:'netease',songId:42},performance:{mode:'cover'}})});
+   await expect(prepare('a','full')).rejects.toThrow('完整音迹');
+   const clip=await prepare('a','full',98);
+   expect(clip).toMatchObject({cover:true,start:0,lyrics:'完整歌词'});
+   h.api.mockResolvedValueOnce({songTaskId:'covered'});
+   await submit(clip,true);
+   expect(h.api.mock.calls[0][2]).toMatchObject({prompt:'保留原曲伴奏',lyrics:'完整歌词'});
+   expect(h.api).toHaveBeenCalledTimes(1);
+ }finally{vi.doUnmock('../features/yiyu/musicPlayback');vi.doUnmock('../features/songwriting/cover')}
 });

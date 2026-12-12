@@ -128,6 +128,7 @@ export interface Item {
   singingTask?:string;
   score?:string;
   music?: MusicReference;
+  performance?:import('./performance').Performance;
   drawing?: DoodleDrawing;
   revisions?: {at:number;text:string;drawing?:DoodleDrawing}[];
   responses?: ItemResponse[];

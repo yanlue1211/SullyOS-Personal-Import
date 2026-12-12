@@ -1,5 +1,6 @@
 import {encodeMonoWav} from '../personal/chatMedia/recording';
-import {guideWave,phraseWindow,validGuide} from './guide';
+import {excerpt,stamp,timeline} from './performance';
+import {guideWave,validGuide} from './guide';
 import {getItem,getSpaceContext,transact,spaceIn} from './storage';
 import {result,type Item} from './schema';
 import {getScheduleDateKey} from '../../utils/scheduleTime';
@@ -7,9 +8,9 @@ import {loadVoiceClone} from '../songwriting/voiceClone';
 import {haimianCall} from '../songwriting/production';
 import {fetchSongFile} from '../songwriting/download';
 
-export const prompt='使用所选音色，生成一段自然的中文清唱。按照参考音频中的主旋律和节奏逐句唱给定歌词。仅保留单人歌声，不加入伴奏、鼓点、乐器、和声或其他人声。不改词，不加前奏和尾奏。唱完最后一句就结束。';
+export const prompt='使用所选音色，自然清唱，只唱所给的连续翻唱片段，像随口哼唱一样自然。不要扩写成完整歌曲，不跳段或重复副歌。按照参考音频中的主旋律和节奏逐句唱给定歌词。仅保留单人歌声，不加入伴奏、鼓点、乐器、和声或其他人声。不改词，不加前奏和尾奏。唱完最后一句就结束。';
 export const trial={text:'阳台上有只小麻雀\n歪着脑袋等我唱完\n我才刚刚唱到一半\n它就抢着唱下一段',score:'12353532--0012356565--0035653212--0012353211--00'};
-const identity=(item:Item)=>JSON.stringify([item.id,item.charId,item.at,item.type,item.text,item.music,item.score]);
+const identity=(item:Item)=>JSON.stringify([item.id,item.charId,item.at,item.type,item.text,item.music,item.performance,item.score]);
 export async function voiceFor(charId:string){
   const voice=await loadVoiceClone(charId);
   if(voice?.state!=='ready'||!/^\d+$/.test(voice.id))throw Error('请先在写歌里为当前角色绑定可用的海绵音色');
@@ -27,16 +28,28 @@ async function songPhrase(item:Item,position:number,limit:number){
   if(!item.music)throw Error('歌曲不存在');
   const archive=await loadMusicArchive(item.charId,item.id);
   if(!archive||archive.isTrial)throw Error('需要完整音迹，试听片段暂不裁剪');
-  const lrc=item.music.source==='netease'?(await musicApi.lyric(loadMusicCfgStandalone(),item.music.songId))?.lrc?.lyric:
-    (await (await import('./musicPreparation')).resolveLibraryRecording(item.charId,item.music)).localLyrics;
-  if(!lrc)throw Error('缺少原始时间轴歌词');
+  const library=item.music.source==='library'?(await (await import('./musicPreparation')).resolveLibraryRecording(item.charId,item.music)):undefined;
+  const plan=item.performance;
+  if(plan?.mode==='cover'){
+    const {coverSource}=await import('../songwriting/cover');
+    const file=await coverSource(library||{id:item.music.songId,name:item.title,artists:item.music.artists,album:item.music.album,albumPic:'',duration:0,fee:0});
+    return {lyrics:file.lyrics,blob:file.blob,start:0,end:file.duration};
+  }
+  const lrc=library?library.localLyrics:(await musicApi.lyric(loadMusicCfgStandalone(),item.music.songId))?.lrc?.lyric;
+  const rows=timeline(lrc||'',library);
+  if(!rows.length)throw Error('没有可靠的逐句时间轴，暂不清唱');
+  if(plan&&await stamp(rows)!==plan.stamp)throw Error('歌词时间轴已变化，无法确认原选段');
   const source=await loadMusicPlayback(item.charId,item.id);
   try{
     const blob=await fetchBlobForShare(source.url,'audio/mpeg');
     if(!blob.size||blob.size>32*1024*1024)throw Error('音频为空或超过32MB');
     const decoder=new OfflineAudioContext(1,1,48000);
     const audio=await decoder.decodeAudioData(await blob.arrayBuffer());
-    const phrase=phraseWindow(lrc,position,audio.duration,limit);
+    const first=plan?.first??(rows.findIndex(r=>r.at>=position&&r.words)+1);
+    const fallback=rows.findIndex((r,i)=>i>=first&&(r.boundary||!r.words||r.at-rows[i-1].at>20));
+    let last=plan?.last??Math.min(first+limit-1,rows.length-1,fallback<0?rows.length:fallback);
+    if(!plan&&first>0&&last>first&&!rows.some((r,i)=>r.words&&(i<first-1||i>=last)))last--;
+    const phrase=excerpt(rows,first,last,audio.duration);
     const renderer=new OfflineAudioContext(1,Math.floor((phrase.end-phrase.start)*48000),48000);
     const node=renderer.createBufferSource();
     node.buffer=audio;node.connect(renderer.destination);node.start(0,phrase.start,phrase.end-phrase.start);
@@ -44,7 +57,7 @@ async function songPhrase(item:Item,position:number,limit:number){
     return {...phrase,blob:encodeMonoWav(clip.getChannelData(0),48000)};
   }finally{if(source.revoke)URL.revokeObjectURL(source.url);}
 }
-export async function prepare(charId:string,itemId?:string,position=0,limit=300){
+export async function prepare(charId:string,itemId?:string,position=0,limit=2){
   const space=await getSpaceContext(charId);
   if(!space)throw Error('请先开启一隅');
   const voice=await voiceFor(charId);
@@ -56,7 +69,7 @@ export async function prepare(charId:string,itemId?:string,position=0,limit=300)
     return {lyrics:item?.text??trial.text,blob:guideWave(score),start:0,end:score.length*.3};
   })();
   if(!clip.lyrics.trim()||clip.lyrics.length>5000||clip.blob.size>28800044)throw Error('片段或歌词超长');
-  return {...clip,charId,itemId,voice,generation:space.generation,identity:item&&identity(item),score:item?item.score:trial.score};
+  return {...clip,cover:item?.performance?.mode==="cover",charId,itemId,voice,generation:space.generation,identity:item&&identity(item),score:item?item.score:trial.score};
 }
 export type Sample=Awaited<ReturnType<typeof prepare>>;
 export function authTask(id:unknown):id is string{return typeof id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(id)}
@@ -65,7 +78,7 @@ export async function submit(sample:Sample,confirmed:boolean){
   const {charId,itemId,lyrics,blob,generation}=sample;
   const auth=credentials();
   const payload=await referenceBody(blob,{voiceId:sample.voice,
-    lyrics,prompt:prompt+(sample.score?'电子导唱仅标示人声，请用歌声替换。C大调，100 BPM，每格八分音符，0休止，-延音。简谱：'+sample.score:''),genre:'Custom',title:'一隅 · 清唱'});
+    lyrics,prompt:sample.cover?(await import('../songwriting/cover')).coverPrompt:prompt+(sample.score?'电子导唱仅标示人声，请用歌声替换。C大调，100 BPM，每格八分音符，0休止，-延音。简谱：'+sample.score:''),genre:'Custom',title:sample.cover?'一隅 · 翻唱':'一隅 · 清唱'});
   const voiceId=await voiceFor(charId);
   if(voiceId!==sample.voice)throw Error('专属音色已变化，请重新选段');
   const marker=crypto.randomUUID();
@@ -76,7 +89,7 @@ export async function submit(sample:Sample,confirmed:boolean){
     const day=getScheduleDateKey(char);
     if(!sp.enabled||!sp.current||sp.generation!==generation||!row||row.charId!==charId||
       (row.kind==='item'&&identity(row)!==sample.identity)||row.singingTask)throw Error('空间、歌曲或任务已变化');
-    if(sp.singingDay===day)throw Error('今天已提交过清唱，请先核对海绵任务');
+    if(sp.singingDay===day)throw Error('今天已提交过清唱或翻唱，请先核对海绵任务');
     s.put({...sp,singingDay:day,singingMarker:marker,revision:sp.revision+1});
   });
   const data=await haimianCall('/music/reference-sing',auth,payload);

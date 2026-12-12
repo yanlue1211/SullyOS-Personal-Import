@@ -986,7 +986,7 @@ export default function YiyuApp() {
                   onClick={()=>{if(cabinetSuppress.current){cabinetSuppress.current=false;return;}openItem(i.id);}}>
                   {i.type==="photo"&&i.author==="user"&&<YiyuPhotoPreview item={i}/>}<span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
                   <span className="yy-cabinet-copy">
-                    <small>{i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
+                    <small>{i.performance?.mode==="cover"?"翻唱":i.performance?"清唱":i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
                     {i.title&&<strong>{i.title}</strong>}
                     <p>{i.text}</p>
                   </span>
