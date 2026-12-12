@@ -72,9 +72,9 @@ export const normalizeChatApiUrl = (baseUrl: string, apiType?: LlmApiType): stri
  *            （memoryPalaceConfig.lightLLM），跟上面三份都不是同一个——它现在是全局
  *            一份配置，但照旧按角色存一行：删角色时跟着一起清，将来真做成分角色也不用动。
  */
-export type LlmCredentialPurpose = 'chat' | 'instant' | 'emotion' | 'memory' | 'gen:schedule' | 'gen:persona-sim' | 'gen:dream';
+export type LlmCredentialPurpose = 'chat' | 'instant' | 'emotion' | 'memory' | 'gen:schedule' | 'gen:persona-sim' | 'gen:dream' | 'yiyu';
 
-export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = ['chat', 'instant', 'emotion', 'memory', 'gen:schedule', 'gen:persona-sim', 'gen:dream'];
+export const ALL_CREDENTIAL_PURPOSES: readonly LlmCredentialPurpose[] = ['chat', 'instant', 'emotion', 'memory', 'gen:schedule', 'gen:persona-sim', 'gen:dream', 'yiyu'];
 
 /** 角色名下某个用途的 credId。上游只当它是不透明字符串（1–128 字符、不含控制字符）。 */
 export const charCredId = (charId: string, purpose: LlmCredentialPurpose): string =>
@@ -88,7 +88,7 @@ export const charCredIds = (charId: string): string[] =>
 export const parseCharCredId = (
   credId: string,
 ): { charId: string; purpose: LlmCredentialPurpose } | null => {
-  const m = /^char:(.+)\/(chat|instant|emotion|memory|gen:schedule|gen:persona-sim|gen:dream)$/.exec(credId || '');
+  const m = /^char:(.+)\/(chat|instant|emotion|memory|gen:schedule|gen:persona-sim|gen:dream|yiyu)$/.exec(credId || '');
   return m ? { charId: m[1], purpose: m[2] as LlmCredentialPurpose } : null;
 };
 

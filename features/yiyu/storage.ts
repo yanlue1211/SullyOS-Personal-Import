@@ -89,6 +89,7 @@ export async function getSpaceContext(charId: string) {
       return undefined;
     return {
       generation: space.generation,
+      canBook: !!space.background && !space.background.pending,
       name: version.design.name,
       description: version.design.description,
     };
@@ -189,10 +190,12 @@ export async function publish(
 export async function setEnabled(charId: string, enabled: boolean) {
   return transact(charId, true, async (s) => {
     const sp = await spaceIn(s, charId);
+    if (!enabled && sp.background?.pending) throw Error("请先同步或取消后台预约");
     if (enabled && !sp.current) throw Error("请先完成首次美化");
     s.put({
       ...sp,
       enabled,
+      background: enabled ? sp.background : undefined,
       generation: enabled ? sp.generation : crypto.randomUUID(),
       revision: sp.revision + 1,
     });

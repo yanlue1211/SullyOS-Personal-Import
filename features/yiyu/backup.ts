@@ -35,6 +35,11 @@ export function validateBackup(value: unknown): Row[] {
       throw Error("一隅记录无效");
     ids.add(r.id);
     if (r.kind === "space") {
+      const b=r.background,p=b?.pending;
+      if(b!==undefined&&(!b||typeof b.source!=="string"||!/^[a-f0-9]{64}$/.test(b.source)||
+        !Number.isSafeInteger(b.owner)||b.owner<0||typeof b.zone!=="string"||!b.zone||
+        (p!==undefined&&(!p||!/^booking:[a-f0-9]{64}$/.test(p.call)||!Number.isSafeInteger(p.due)||
+          !/^\d{4}-\d{2}-\d{2}$/.test(p.day)||!/^[a-f0-9-]{36}$/i.test(p.id)))))throw Error("后台预约记录无效");
       if (
         r.id !== "space:" + r.charId ||
         typeof r.generation !== "string" ||

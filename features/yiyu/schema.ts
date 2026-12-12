@@ -52,6 +52,8 @@ export interface Space {
   current: string | null;
   displayLimit: number;
   pinLimit: number;
+  lastBookingGeneration?:string;
+  background?: {source:string;owner:number;zone:string;pending?:{id:string;due:number;day:string;call:string}};
   dailyLlmLimit?: number;
   dailyActivityLimit?: number;
   /** Management display only; retained records still enforce quotas and idempotency. */
