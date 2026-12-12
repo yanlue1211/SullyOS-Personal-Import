@@ -126,6 +126,7 @@ export interface Item {
   charCollected?: boolean;
   wasPinned?: boolean;
   singingTask?:string;
+  singingPending?:string;
   score?:string;
   music?: MusicReference;
   performance?:import('./performance').Performance;

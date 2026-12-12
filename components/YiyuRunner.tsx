@@ -3,6 +3,8 @@ import { buildDocument, readRpc, YIYU_SANDBOX } from "../features/yiyu/runner";
 import { type Design, type Item } from "../features/yiyu/schema";
 import { readPhotoPreview } from "../features/yiyu/photoPreview";
 import { list, getItem, type View } from "../features/yiyu/storage";
+import YiyuCardPlayer from './YiyuCardPlayer';
+import {cardKind} from '../features/yiyu/cardPlayback';
 export default function YiyuRunner({
   charId,
   design,
@@ -27,6 +29,7 @@ export default function YiyuRunner({
   onView: (view: View) => void;
   onError?: (error: string) => void;
 }) {
+  const [slot,setSlot]=useState<{item:Item;right:number;top:number;session:string}>();
   const ref = useRef<HTMLIFrameElement>(null),
     bind = useRef<() => void>(),
     callbacks = useRef({ onItem, onAction, onView, onError });
@@ -45,6 +48,9 @@ export default function YiyuRunner({
     let port: MessagePort | undefined;
     let queue = Promise.resolve();
     let last = 0;
+    const listed=new Set<string>();
+    let layout=0;
+    setSlot(undefined);
     const photoIds=new Set<string>();
     const photos=new Map<string,string|undefined>();
     const session = crypto.randomUUID();
@@ -63,6 +69,18 @@ export default function YiyuRunner({
       port = channel.port1;
       port.onmessage = (e) => {
         if (!active) return;
+        if(!preview&&e.data&&'mediaLayout' in Object(e.data)){
+          const box=e.data.mediaLayout,seq=++layout;
+          const frame=ref.current;
+          if(!frame||!box||!listed.has(box.id)||!Number.isFinite(box.top)||!Number.isFinite(box.right)||
+             box.top<20||box.top>frame.clientHeight-20||frame.clientWidth<180){setSlot(undefined);return}
+          const right=Math.max(3,Math.min(frame.clientWidth-180,box.right));
+          void getItem(charId,box.id).then(item=>{
+            if(!active||seq!==layout)return;
+            setSlot(cardKind(item)?{item,session,top:box.top,right}:undefined);
+          }).catch(()=>{if(active&&seq===layout)setSlot(undefined)});
+          return;
+        }
         const r = readRpc(e.data);
         if (!r || Number(r.id) <= last) {
           stop();
@@ -119,6 +137,10 @@ export default function YiyuRunner({
                   });
               if(!preview){
                 for(const i of (value as {items:Item[]}).items){
+                  if(i.charId===charId&&cardKind(i)){
+                    if(listed.size>=100&&!listed.has(i.id))listed.delete(listed.values().next().value!);
+                    listed.add(i.id);
+                  }
                   if(i.charId===charId&&i.author==="user"&&i.type==="photo"){
                     if(photoIds.size>=60&&!photoIds.has(i.id))photoIds.delete(photoIds.values().next().value!);
                     photoIds.add(i.id);
@@ -176,6 +198,7 @@ export default function YiyuRunner({
   return stopped ? (
     <p role="status">这套美化已停止运行，可从管理菜单切换版本。</p>
   ) : doc ? (
+    <>
     <iframe
       key={doc.session}
       ref={ref}
@@ -187,5 +210,10 @@ export default function YiyuRunner({
       onLoad={() => bind.current?.()}
       className="yy-frame"
     />
+    {!preview&&slot&&slot.session===doc.session&&slot.item.charId===charId&&
+      <div style={{position:'absolute',top:slot.top,right:slot.right,width:180,zIndex:3}}>
+        <YiyuCardPlayer key={slot.item.id} item={slot.item} compact open={()=>onItem(slot.item.id)}/>
+      </div>}
+    </>
   ) : null;
 }

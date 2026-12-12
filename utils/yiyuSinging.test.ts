@@ -156,3 +156,16 @@ it('整首走伴奏翻唱，忽略播放位置；只提交一次，试听版不�
    expect(h.api).toHaveBeenCalledTimes(1);
  }finally{vi.doUnmock('../features/yiyu/musicPlayback');vi.doUnmock('../features/songwriting/cover')}
 });
+it('作品点播只生成一次，清理后重新取回不扣费',async()=>{
+ const {playCard}=await import('../features/yiyu/cardPlayback');
+ await perform('a',{action:'leave',items:[{type:'singing',...trial}]},'direct');
+ const item=await transact('a',false,async s=>(await result<any[]>(s.getAll())).find(x=>x.kind==='item'));
+ h.api.mockResolvedValueOnce({songTaskId:'take'}).mockResolvedValue({state:'complete'});
+ h.file.mockResolvedValue({blob:new Blob(['sound'])});
+ const ids:string[]=[];
+ const run=()=>playCard(item,()=>true,()=>{},id=>ids.push(id));
+ for(let i=0;i<2;i++)URL.revokeObjectURL((await run()).url);
+ expect(ids).toEqual(['take','take']);
+ expect(h.api.mock.calls.map(c=>c[0])).toEqual(['/music/reference-sing','/music/original-status','/music/original-status']);
+ expect(h.file).toHaveBeenCalledTimes(2);
+});
