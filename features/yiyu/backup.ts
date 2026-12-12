@@ -35,6 +35,7 @@ export function validateBackup(value: unknown): Row[] {
       r.at < 0
     )
       throw Error("一隅记录无效");
+    if(r.singingPending!==undefined&&(r.kind!=="item"||r.author!=="char"||typeof r.singingPending!=="string"||!/^[a-f0-9-]{36}$/.test(r.singingPending)))throw Error("演唱提交标记无效");
     if(r.singingTask!==undefined&&(!["space","item"].includes(r.kind)||typeof r.singingTask!=="string"||!/^[a-zA-Z0-9_-]{1,80}$/.test(r.singingTask)))throw Error("清唱任务编号无效");
     if(r.score!==undefined&&(r.kind!=="item"||r.type!=="singing"||r.author!=="char"||!validGuide(r.score)))throw Error("清唱旋律无效");
     ids.add(r.id);

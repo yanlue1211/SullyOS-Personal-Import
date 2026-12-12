@@ -1080,3 +1080,19 @@ it('starwish chat postprocessing displays speech before read card with life stat
  try{await applyAssistantPostProcessing('我要抽了\n<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>\n<生活状态>{"text":"正在拆星星"}</生活状态>',ctx);expect(spy).toHaveBeenCalledTimes(1);const rows=(await DB.getRecentMessagesByCharId(id,50)).slice(-3);expect(rows.map(m=>m.type)).toEqual(['text','starwish_card','text']);expect(rows[0].content).toBe('我要抽了');expect(rows[1].content).toContain('真实纸条');expect(rows[2].content).toBe('原来是这句话！');expect((await DB.getCharacter(id))?.lifeStatus?.text).toBe('正在拆星星');expect((await readState(id)).bottles[0].stars.filter(s=>s.openedAt)).toHaveLength(1);const visible=(ctx.hooks.setMessages as any).mock.calls.flatMap((call:any[])=>Array.isArray(call[0])?[call[0]]:[]);expect(visible.some((msgs:any[])=>msgs.slice(-2).map(m=>m.type).join(',')==='text,starwish_card')).toBe(true);
  }finally{spy.mockRestore();}
 },20000);
+
+it('一隅选歌保留先说的回复，只有动作才补答一次，主动消息保持静默',async()=>{
+    const request=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>Response.json({choices:[{message:{content:'想听哪一段呀？'}}]}));
+    try{
+        for(const mode of ['lead','silent','proactive']){
+            const id='song-'+mode;
+            const ctx=makeCtx(id,[{...quotedUserMsg,charId:id}]);
+            ctx.fullMessages=[{role:'user',content:'唱两句吧'}];
+            ctx.isProactive=mode==='proactive';
+            await applyAssistantPostProcessing((mode==='lead'?'行呀':'')+'<一隅>{"action":"music","song":"测试","spaceGeneration":"expired"}</一隅>',ctx);
+            const texts=(await DB.getRecentMessagesByCharId(id,20)).filter(m=>m.role==='assistant').map(m=>m.content);
+            expect(texts).toEqual(mode==='lead'?['行呀']:mode==='silent'?['想听哪一段呀？']:[]);
+        }
+        expect(request).toHaveBeenCalledTimes(1);
+    }finally{request.mockRestore()}
+});

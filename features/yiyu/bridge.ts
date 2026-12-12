@@ -19,9 +19,9 @@ export async function context(charId: string) {
     "：" +
     snapshot.description +
     (snapshot.canBook?"\n想晚些回来创作时可用action=book，minutes填5至1440的整数，idea写想法。只预约一次，不必预约。":"") +
-    '\n想去才去，不打卡。动作格式：<一隅>{"spaceGeneration":"' +
+    '\n聊天里冒出一句想记给自己的话、突然想哼的歌、眼前有趣的小东西，都可以主动顺手留下，不用等User提起。想去才去，不打卡。动作格式：<一隅>{"spaceGeneration":"' +
     snapshot.generation +
-    '","action":"leave","items":[{"type":"text","text":"内容"}]}</一隅>。复制spaceGeneration，每轮最多一个动作，静默执行，成功才算发生。leave可随聊天留1至5件，text文字（超过80字或4行附简短title）、photo/video/object虚拟描述、voice台词≤1800字（点播才出声）、lyrics原创短歌词或短摘录（换行分句，≤8行，每行≤16字，共≤96字，不复制整首）。清唱是随口哼的片段，一两句、一段副歌或更长一点都可以，唱完整句再停，可以跨主副歌，不唱整首。翻唱已有歌曲先用music选歌，读音迹后选连续片段或带伴奏的完整翻唱。仅自编小调可留type=singing，text写原创片段，score写对应简谱（1到7为音高，0休止，-延音，每格八分音符，100 BPM），先留旋律草稿，不声称已录音。画画用action=draw加idea，续作自己原件用revise加id和idea。browse翻目录可附view=current/history、cursor、query；read加ids数组读1至4件及回应。hasUnreadResponses仅提示新回应，实际read后才知道User内容，才可respond加id和text≤400字。User浏览、私人收藏不可见。pin/unpin/archive/display/collect/uncollect加id整理。music加准确songId或song找歌，musicCatalog加可选query选歌，cloud:true查授权云歌单。播放结束不等于听完整首。翻读、选歌仅出动作，不预写感想，不必分享或回应。\n'
+    '","action":"leave","items":[{"type":"text","text":"内容"}]}</一隅>。复制spaceGeneration，每轮最多一个动作，静默执行，成功才算发生。leave可随聊天留1至5件，text文字（超过80字或4行附简短title）、photo/video/object虚拟描述、voice台词≤1800字（点播才出声）、lyrics原创短歌词或短摘录（换行分句，≤8行，每行≤16字，共≤96字，不复制整首）。清唱是随口哼的片段，一两句、一段副歌或更长一点都可以，唱完整句再停，可以跨主副歌，不唱整首。翻唱已有歌曲先用music选歌，读音迹后选连续片段或带伴奏的完整翻唱。仅自编小调可留type=singing，text写原创片段，score写对应简谱（1到7为音高，0休止，-延音，每格八分音符，100 BPM），先留旋律草稿，不声称已录音。画画用action=draw加idea，续作自己原件用revise加id和idea。browse翻目录可附view=current/history、cursor、query；read加ids数组读1至4件及回应。hasUnreadResponses仅提示新回应，实际read后才知道User内容，才可respond加id和text≤400字。User浏览、私人收藏不可见。pin/unpin/archive/display/collect/uncollect加id整理。music加准确songId或song找歌，musicCatalog加可选query选歌，cloud:true查授权云歌单。播放结束不等于听完整首。翻读仅出动作。私聊中选歌或留作品时先自然回应User，再把动作附在末尾。不要预写听后感或声称录制完成。\n'
   );
 }
 /** Strip control text before visible dialogue. Local actions never require an extra model call. */
@@ -35,11 +35,13 @@ export async function consume(
   const text = raw.replace(/<一隅\s*>[\s\S]*?(?:<\/一隅\s*>|$)/g, "").trim();
   if (!raw.includes("<一隅")) return { text: raw };
   let reading = false;
+  let lead = "";
   try {
     if (matches.length !== 1 || /<一隅/.test(text))
       throw Error("一轮只允许一个完整的一隅动作");
     const input = JSON.parse(matches[0][1]);
     reading = ["browse", "read", "music", "musicCatalog"].includes(input.action);
+    if (input.action==="music" || input.action==="musicCatalog") lead=raw.slice(0,matches[0].index).trim();
     if (typeof input.spaceGeneration !== "string")
       throw Error("空间动作缺少当前授权标记");
     if(input.action==="book"){
@@ -63,7 +65,7 @@ export async function consume(
         throw Error("歌曲目录参数无效");
       const snapshot = await getSpaceContext(charId);
       if (!snapshot || snapshot.generation !== input.spaceGeneration) throw Error("空间活动授权已过期");
-      return {text:"", result:{action:"musicCatalog", query, offset, generation:snapshot.generation, ...(cloud?{cloud,playlistOffset}:{})}};
+      return {text:lead, result:{action:"musicCatalog", query, offset, generation:snapshot.generation, ...(cloud?{cloud,playlistOffset}:{})}};
     }
     if (input.action === "music") {
       const choice = input.songId ?? input.song;
@@ -74,7 +76,7 @@ export async function consume(
       if (!snapshot || snapshot.generation !== input.spaceGeneration) throw Error("空间活动授权已过期");
       // Intent only: never analyze or write a share before the caller's
       // continuation and scene gates have authorized this activity.
-      return {text: "", result: {action:"music", choice, generation: snapshot.generation}};
+      return {text: lead, result: {action:"music", choice, generation: snapshot.generation}};
     }
     const result = await perform(
       charId,
@@ -88,6 +90,6 @@ export async function consume(
     };
   } catch (e) {
     onFailure?.(e instanceof Error ? e.message : "一隅操作失败");
-    return { text: reading ? "" : text };
+    return { text: reading ? lead : text };
   }
 }

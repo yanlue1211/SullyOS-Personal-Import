@@ -1,3 +1,4 @@
+import YiyuCardPlayer from '../components/YiyuCardPlayer';
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -1025,7 +1026,7 @@ export default function YiyuApp() {
               <h2>{selected.title || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
-              {selected.type==="singing"&&selected.score&&<YiyuSinging key={selected.id} charId={selected.charId} itemId={selected.id} task={selected.singingTask}/>}
+              {selected.type==="singing"&&selected.score&&<YiyuCardPlayer key={selected.id} item={selected}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
               <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
@@ -1042,7 +1043,7 @@ export default function YiyuApp() {
           {error&&<p role="alert" className="yy-sheet-error">{error}</p>}
           {actionMode==="menu"&&<>
             {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
-            {selected.type==="singing"&&selected.score&&<YiyuSinging key={selected.id} charId={selected.charId} itemId={selected.id} task={selected.singingTask}/>}
+            {selected.type==="singing"&&selected.score&&<YiyuCardPlayer key={selected.id} item={selected}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
             {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
             <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>

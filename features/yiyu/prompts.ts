@@ -14,6 +14,7 @@ export const CREATION_PROMPT = `【一隅·个人空间创作】
 - await yiyu.getSpace() → {name,description,view,capacity,charName}；view为current/all/favorites/charFavorites/mine，capacity为主页布局容量。启动时据view呈现对应主题页面。
 - await yiyu.list({view:'current'|'history'|'all'|'favorites'|'charFavorites'|'mine',limit:1到30,cursor:可选上页cursor,query:可选搜索词}) → {items,cursor?}；cursor存在说明可继续加载。搜索稀疏时可能本页为空但仍有cursor，不要因此中止翻页。
 - item字段：id,type,author('user'|'char'),at(毫秒),title(可空),text,pinned,wasPinned(曾固定),charCollected(角色收藏),archived，responses（可选，数组，每项author、at、text），仅用于展开后的折叠回应区域。type为text/photo/video/music/lyrics/voice/singing/doodle/object。真实音乐、语音、原图和涂鸦由宿主详情负责；真实User图片的缩略图可通过上述声明式img[data-yy-photo]显示，不新增主题API；doodle可含可选drawing（笔迹数组，每笔color、width、points，0至256画布坐标），可用安全SVG绘制或点击打开宿主详情；没有drawing时仅为描述。不虚构链接或媒体。
+- 音乐或清唱展开卡片底部留出宽180高48像素的播放按钮，button 设置 data-yy-play 为 item.id，文字“打开播放”，点击兼容 yiyu.openItem(item.id)。真实播放由宿主接管。
 - await yiyu.openItem(item.id) → 宿主打开真实内容详情或操作层，供旧包兼容及真实媒体播放。
 - await yiyu.openView('current'|'history'|'all'|'favorites'|'charFavorites'|'mine') → 打开宿主可靠入口。
 接口身份由宿主绑定，不能指定其他角色。美化内可提供历史、收藏、我的留言等主题化入口；系统底栏同时保留。收藏属于用户私人数据，代码不能把私人收藏转交角色，不调用模型、不写数据库、不保存私人内容副本。

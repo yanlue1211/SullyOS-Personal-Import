@@ -202,3 +202,15 @@ it('starwish open with life status saves normal lead-in before card and returns 
  await consumeWishActions(raw,id,'ordered-status');expect((await DB.getRecentMessagesByCharId(id,50)).filter(m=>m.metadata?.starwishLeadIn==='char:ordered-status')).toHaveLength(2);
  const fail=await consumeWishActions('不要显示\n'+tag+'<星愿瓶>'+JSON.stringify({action:'open',bottleId:'missing',count:1})+'</星愿瓶>',id,'invalid-status');expect(fail.privateAction).toBe(true);expect(fail.text).toBe('');
 });
+
+it('根据可写容量给出建瓶或写入提示，不暴露用户的私密瓶',async()=>{
+ const id='wish-guide-test';
+ await DB.saveCharacter({id,name:'角色'} as any);
+ await perform(id,'user',{action:'settings',enabled:true});
+ await perform(id,'user',{action:'create',kind:'gift',name:'我的暗号',shape:'star',palette:'night',capacity:5});
+ const empty=(await wishContext(id)).dynamic;
+ expect(empty).not.toContain('我的暗号');
+ expect(empty).toContain('"action":"create"');
+ await perform(id,'user',{action:'create',kind:'shared',name:'我们',shape:'star',palette:'night',capacity:5});
+ expect((await wishContext(id)).dynamic).toContain('"action":"write"');
+});

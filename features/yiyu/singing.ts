@@ -73,7 +73,7 @@ export async function prepare(charId:string,itemId?:string,position=0,limit=2){
 }
 export type Sample=Awaited<ReturnType<typeof prepare>>;
 export function authTask(id:unknown):id is string{return typeof id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(id)}
-export async function submit(sample:Sample,confirmed:boolean){
+export async function submit(sample:Sample,confirmed:boolean,current=()=>true){
   if(!confirmed)throw Error('未确认上传和积分消费');
   const {charId,itemId,lyrics,blob,generation}=sample;
   const auth=credentials();
@@ -89,6 +89,9 @@ export async function submit(sample:Sample,confirmed:boolean){
     const day=getScheduleDateKey(char);
     if(!sp.enabled||!sp.current||sp.generation!==generation||!row||row.charId!==charId||
       (row.kind==='item'&&identity(row)!==sample.identity)||row.singingTask)throw Error('空间、歌曲或任务已变化');
+    if(!current())throw Error('播放已取消');
+    if(row.kind==='item'&&row.singingPending)throw Error('上次提交结果待核对，请查看海绵任务');
+    if(row.kind==='item')s.put({...row,singingPending:marker});
     if(sp.singingDay===day)throw Error('今天已提交过清唱或翻唱，请先核对海绵任务');
     s.put({...sp,singingDay:day,singingMarker:marker,revision:sp.revision+1});
   });
@@ -100,16 +103,23 @@ export async function submit(sample:Sample,confirmed:boolean){
     const row=itemId?await result<Item|undefined>(s.get(itemId)):sp;
     if(sp.generation!==generation||sp.singingMarker!==marker||!row||row.charId!==charId||
       (row.kind==='item'&&identity(row)!==sample.identity)||row.singingTask)throw Error('原曲记录已变化');
-    s.put({...row,singingTask:id});
+    const saved={...row,singingTask:id};
+    if(saved.kind==='item')delete saved.singingPending;
+    s.put(saved);
   }).catch(()=>{throw Error('已提交，保存失败，请记下任务号 '+id)});
   return {id,credit:data.deductedCredit};
 }
-export async function query(songTaskId:string){
+export async function query(songTaskId:string,progress?:(text:string)=>void,current=()=>true){
   if(!authTask(songTaskId))throw Error('任务编号无效');
   const auth=credentials();
   const state=await haimianCall('/music/original-status',auth,{songTaskId});
   if(state.state==='failed')throw Error('海绵生成失败，请到官网查看任务');
-  if(state.state!=='complete')return;
+  if(!current())throw Error('播放已取消');
+  if(state.state!=='complete'){
+    progress?.('演唱中'+(Number.isFinite(state.progress)?' '+Math.floor(state.progress)+'%':'…'));
+    return;
+  }
+  progress?.('下载中…');
   return fetchSongFile(songTaskId,auth);
 }
 
