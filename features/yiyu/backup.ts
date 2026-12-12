@@ -85,6 +85,9 @@ export function validateBackup(value: unknown): Row[] {
         throw Error("一隅草稿无效");
     } else if (r.kind === "item") {
       if (
+        (r.revisions !== undefined && (r.author!=="char" || !Array.isArray(r.revisions) || r.revisions.length>20 ||
+          r.revisions.some((v:any)=>!v||!Number.isSafeInteger(v.at)||typeof v.text!=="string"||v.text.length>16000||
+            (v.drawing!==undefined&&(r.type!=="doodle"||!validDoodle(v.drawing)))))) ||
         (r.responses !== undefined && !validResponses(r.responses)) ||
         (r.editedAt !== undefined && (!Number.isFinite(r.editedAt) || r.editedAt < 0)) ||
         (r.wasPinned !== undefined && typeof r.wasPinned !== "boolean") ||
@@ -116,7 +119,7 @@ export function validateBackup(value: unknown): Row[] {
         !/^\d{4}-\d{2}-\d{2}$/.test(r.activityDay) ||
         ![
           "leave",
-          "musicDecision",
+          "musicDecision", "revise",
           "respond",
           "browse",
           "read",

@@ -87,7 +87,7 @@ export function YiyuDoodleView({ drawing, title }: { drawing: unknown; title: st
     finally{setBusy(false);}
   };
   return <section>
-    <svg viewBox="0 0 256 256" aria-label="真实涂鸦" role="img" style={canvasStyle}><Strokes drawing={drawing}/></svg>
+    {drawing.some(s=>Object.keys(s).length>3)?<img alt="真实涂鸦" aria-label="真实涂鸦" style={canvasStyle} src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(doodleSvg(drawing))}/>:<svg viewBox="0 0 256 256" aria-label="真实涂鸦" role="img" style={canvasStyle}><Strokes drawing={drawing}/></svg>}
     <button type="button" disabled={busy} onClick={()=>void download()}>下载涂鸦</button>
     {status&&<p role="status">{status}</p>}
   </section>;

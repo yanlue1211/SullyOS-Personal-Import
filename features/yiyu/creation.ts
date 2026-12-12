@@ -21,6 +21,7 @@ import {
   saveDraftReport,
 } from "./storage";
 import { CREATION_PROMPT } from "./prompts";
+import { cabinetDesign, cabinetSamples } from "./cabinet";
 export function parseDesign(raw: string): Design {
   const v: Record<string, string> = {};
   for (const tag of ["name", "description", "html", "css", "js"]) {
@@ -158,7 +159,11 @@ export async function generateDesign(input: {
     );
     if (typeof document !== "undefined") {
       const { smokeTest } = await import("./smokeTest");
-      const report = await smokeTest(design, input.signal);
+      const home = await smokeTest(design, input.signal);
+      const cabinet = design.cabinetArt ? await smokeTest(cabinetDesign(design,true), input.signal, cabinetSamples()) : undefined;
+      const report = {...home,
+        errors:[...home.errors.map(e=>"主页："+e),...(cabinet?.errors.map(e=>"整理柜："+e)||[])].slice(0,20).map(e=>e.slice(0,2000)),
+        notes:"主页："+home.notes+(cabinet?" 整理柜："+cabinet.notes:"")};
       input.signal.throwIfAborted();
       await saveDraftReport(char.id, draft.at, report);
     }

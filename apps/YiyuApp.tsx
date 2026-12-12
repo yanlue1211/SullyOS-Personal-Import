@@ -11,6 +11,7 @@ import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
+import YiyuLimitsEditor from "../components/YiyuLimitsEditor";
 import YiyuMusicPlayer from "../components/YiyuMusicPlayer";
 import {YiyuOwnedMedia,YiyuMediaManager,YiyuPhotoPreview} from "../components/YiyuOwnedMedia";
 import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
@@ -111,6 +112,8 @@ export default function YiyuApp() {
       Awaited<ReturnType<typeof S.versionPage>>["versions"]
     >([]),
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
+  // Unsaved material belongs to its role for this App session; never share a form across roles.
+  const leaveDrafts = useRef(new Map<string, {text:string; title:string; type:ContentType; photoFile?:File; drawing:DoodleDrawing; instructions:string; requestId:string}>());
   const [photoFile,setPhotoFile]=useState<File>();
   const [photoRecognizing,setPhotoRecognizing]=useState(false);
   const [drawing,setDrawing]=useState<DoodleDrawing>([]);
@@ -197,6 +200,20 @@ export default function YiyuApp() {
       channel?.close();
     };
   }, [charId]);
+  useEffect(()=>{
+    if(!charId||panel!=="space")return;
+    let timer:number;
+    const update=(id:string)=>{
+      if(id!==charId)return;
+      clearTimeout(timer);
+      timer=window.setTimeout(()=>setSceneTick(n=>n+1),120);
+    };
+    const local=(e:Event)=>update((e as CustomEvent).detail);
+    const channel=typeof BroadcastChannel!=="undefined"?new BroadcastChannel("yiyu-items"):undefined;
+    if(channel)channel.onmessage=e=>update(e.data);
+    window.addEventListener("yiyu-items",local);
+    return ()=>{clearTimeout(timer);channel?.close();window.removeEventListener("yiyu-items",local);};
+  },[charId,panel]);
   const operate = async (fn: () => Promise<void>) => {
     if (running.current) return;
     running.current = true;
@@ -299,12 +316,16 @@ export default function YiyuApp() {
         if(scope.current!==owner)return;
         setSelected(updated);setActionMode("menu");
       }
-      setSceneTick(n=>n+1);
     });
   };
   const responses = (item:Item) => item.responses?.length ? <details className="yy-responses" key={item.id}>
     <summary>回应 · {item.responses.length}</summary>
     {item.responses.map(r=><div className="yy-response" key={r.id} data-author={r.author}><small>{r.author==="user"?"你":char?.name||"角色"} · {new Date(r.at).toLocaleString()}</small><p>{r.text}</p></div>)}
+  </details>:null;
+  const earlier=(item:Item)=>item.revisions?.length?<details className="yy-responses">
+    <summary>历次创作 · {item.revisions.length}</summary>
+    {item.revisions.map(v=><article key={v.at}><small>{new Date(v.at).toLocaleString()}</small>
+      {v.drawing&&<YiyuDoodleView drawing={v.drawing} title={item.title}/>}<p style={{whiteSpace:"pre-wrap"}}>{v.text}</p></article>)}
   </details>:null;
   const manage = () => {
     setActionSheet(false);
@@ -373,6 +394,8 @@ export default function YiyuApp() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const choose = (id: string) => {
+    if (charId) leaveDrafts.current.set(charId, {text,title,type,photoFile,drawing,instructions,requestId:requestId.current});
+    const draft = leaveDrafts.current.get(id);
     controller.current?.abort();
     epoch.current++;
     setCharId(id);
@@ -382,12 +405,16 @@ export default function YiyuApp() {
     setFilter("");setQuery("");
     setSelected(undefined);
     setActionSheet(false);
-    setPhotoFile(undefined);
-    setDrawing([]);
+    setText(draft?.text || "");
+    setTitle(draft?.title || "");
+    setType(draft?.type || "text");
+    setPhotoFile(draft?.photoFile);
+    setDrawing(draft?.drawing || []);
+    setInstructions(draft?.instructions || "");
     setUsage(undefined);
     setError("");
     setImmersive(false);
-    requestId.current = crypto.randomUUID();
+    requestId.current = draft?.requestId || crypto.randomUUID();
   };
   const previewDraft = () => {
     if (snapshot?.draft) {
@@ -571,64 +598,12 @@ export default function YiyuApp() {
                   /></div>
                   {snapshot?.space && (
                     <>
-                      <section className="yy-card yy-limits"><h2>请求与展示上限</h2>{current?.sceneCapacity && <p>当前美化最多同时展示 {current.sceneCapacity} 件（含至多2件固定）。超额自动收进历史。</p>}
-                      <label>
-                        每日额外模型请求硬上限（失败也计数）
-                        <input
-                          aria-label="每日模型上限"
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={snapshot.space.dailyLlmLimit ?? 5}
-                          disabled={busy}
-                          onChange={(e) => {
-                            const value = Number(e.target.value);
-                            void operate(async () => {
-                              await S.setLimit(charId, value);
-                              await refresh(charId);
-                            });
-                          }}
-                        />
-                      </label>
-                      <h3>展示与活动上限</h3>
-                      {(
-                        [
-                          "displayLimit",
-                          "pinLimit",
-                          "dailyActivityLimit",
-                        ] as const
-                      ).map((key) => (
-                        <label key={key}>
-                          {
-                            {
-                              displayLimit: "普通内容展示数量",
-                              pinLimit: "固定展示数量上限",
-                              dailyActivityLimit: "每日空间活动硬上限",
-                            }[key]
-                          }
-                          <input
-                            type="number"
-                            min={key === "dailyActivityLimit" ? 0 : 1}
-                            max={
-                              key === "pinLimit"
-                                ? (current?.sceneCapacity ? Math.min(2,current.sceneCapacity) : 50)
-                                : key === "displayLimit"
-                                  ? (current?.sceneCapacity ?? 100)
-                                  : 200
-                            }
-                            value={current?.sceneCapacity && key !== "dailyActivityLimit" ? Math.min(snapshot.space![key] ?? 20,key==="pinLimit"?Math.min(2,current.sceneCapacity):current.sceneCapacity) : snapshot.space![key] ?? 20}
-                            disabled={busy}
-                            onChange={(e) => {
-                              const n = Number(e.target.value);
-                              void operate(async () => {
-                                await S.setSpaceLimits(charId, { [key]: n });
-                                await refresh(charId);
-                              });
-                            }}
-                          />
-                        </label>
-                      ))}
-                      </section>
+                      <YiyuLimitsEditor key={charId} space={snapshot.space} capacity={current?.sceneCapacity} busy={busy} onSave={async values=>{
+                        const owner=charId;
+                        let failure:unknown;
+                        await operate(async()=>{try{await S.setSpaceLimits(owner,values);await refresh(owner);}catch(e){failure=e;throw e;}});
+                        if(failure)throw failure;
+                      }}/>
                       <section className="yy-card yy-storage"><h3>存储管理</h3>
                       {btn("计算空间占用", () => {
                         void operate(async () => {
@@ -1036,7 +1011,7 @@ export default function YiyuApp() {
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
               <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
-              {responses(selected)}
+              {earlier(selected)}{responses(selected)}
               <div className="yy-actions">{btn("操作",()=>{setActionMode("menu");setActionSheet(true);})}</div>
             </>
           )}
@@ -1052,7 +1027,7 @@ export default function YiyuApp() {
             {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
             {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
             <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
-            {responses(selected)}
+            {earlier(selected)}{responses(selected)}
             <div className="yy-item-actions">
               {btn(collected?"取消收藏":"收藏物件",()=>void operate(async()=>{
                 await S.favorite(charId,selected.id,!collected,generation);setCollected(!collected);

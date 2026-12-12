@@ -1,3 +1,4 @@
+import {announceItems} from "./schema";
 import { validDoodle, type DoodleDrawing } from "./doodle";
 import { ownedMediaKey, matchingMedia } from "./mediaContract";
 import { openDB, clearStaleMemoryMirror } from "../../utils/db";
@@ -25,6 +26,7 @@ export async function transact<T>(
   write: boolean,
   fn: (s: IDBObjectStore) => Promise<T>,
   withHistory = false,
+  itemsChanged = false,
 ): Promise<T> {
   const db = await openDB(),
     tx = db.transaction(
@@ -38,6 +40,7 @@ export async function transact<T>(
       throw Error("角色已不存在");
     const value = await fn(tx.objectStore(TABLE));
     await done;
+    if(write&&itemsChanged)announceItems(charId);
     if (write && typeof window !== "undefined") {
       window.dispatchEvent(new Event(YIYU_CHANGED));
       if (typeof BroadcastChannel !== "undefined") {
@@ -350,7 +353,7 @@ export async function editItem(charId: string, expected: Item, generation: strin
     const next = {...row,title:input.title,text:input.text,editedAt:Math.max(Date.now(),(row.editedAt||0)+1)};
     delete next.discoveredAt;
     s.put(next); return next;
-  });
+  }, false, true);
 }
 export async function respondItem(charId: string, expected: Item, generation: string, text: string, requestId: string) {
   if (typeof text !== "string" || !text.trim() || text.length > MAX_RESPONSE_TEXT || !requestId || requestId.length > 80)
@@ -363,7 +366,7 @@ export async function respondItem(charId: string, expected: Item, generation: st
     const reply: ItemResponse = {id:"user:"+requestId,author:"user",at:Date.now(),text:text.trim()};
     const next = {...row,responses:[...replies,reply]};
     s.put(next); return next;
-  });
+  }, false, true);
 }
 export async function deleteItem(charId: string, expected: Item, generation: string) {
   return transact(charId,true,async s => {
@@ -376,7 +379,7 @@ export async function deleteItem(charId: string, expected: Item, generation: str
     }
     await result(s.delete("favorite:"+row.id));
     await result(s.delete(row.id));
-  },true);
+  }, true, true);
 }
 export async function sceneCapacity(s: IDBObjectStore, charId: string) {
   const sp = await spaceIn(s, charId);
@@ -480,7 +483,7 @@ export async function leave(
     s.put(i);
     await archiveOverflow(s, charId, sp.displayLimit);
     return i;
-  });
+  }, false, true);
 }
 export async function versions(charId: string) {
   return transact(charId, false, async (s) => {
@@ -635,18 +638,20 @@ export async function setSpaceLimits(
     displayLimit?: number;
     pinLimit?: number;
     dailyActivityLimit?: number;
+    dailyLlmLimit?: number;
   },
 ) {
   for (const [key, max] of [
     ["displayLimit", 100],
     ["pinLimit", 50],
     ["dailyActivityLimit", 200],
+    ["dailyLlmLimit", 100],
   ] as const) {
     const v = values[key];
     if (
       v !== undefined &&
       (!Number.isSafeInteger(v) ||
-        v < (key === "dailyActivityLimit" ? 0 : 1) ||
+        v < (key === "dailyActivityLimit" || key === "dailyLlmLimit" ? 0 : 1) ||
         v > max)
     )
       throw Error("空间上限格式无效");
@@ -672,7 +677,7 @@ export async function setSpaceLimits(
     const next = { ...sp, ...values, revision: sp.revision + 1 };
     s.put(next);
     await archiveOverflow(s, charId, next.displayLimit);
-  });
+  }, false, true);
 }
 /** Text/code serialization size, separate from browser compressed storage estimate and shared media. */
 export async function storageUsage(charId: string) {

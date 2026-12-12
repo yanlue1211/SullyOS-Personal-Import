@@ -1,3 +1,4 @@
+import {announceItems} from "./schema";
 import { openDB, clearStaleMemoryMirror } from "../../utils/db";
 import { getScheduleDateKey } from "../../utils/scheduleTime";
 import {
@@ -29,6 +30,7 @@ export type Action =
       query?: string;
     }
   | { action: "read"; ids: string[] }
+  | {action:"revise";id:string;version:number;text:string;drawing?:DoodleDrawing}
   | { action: "respond"; id: string; text: string }
   | {
       action: "pin" | "unpin" | "archive" | "display" | "collect" | "uncollect";
@@ -84,6 +86,12 @@ export function readAction(value: unknown): Action {
         ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
     });
     return { action: "leave", items };
+  }
+  if(v.action==="revise"){
+    if(typeof v.id!=="string"||!v.id||v.id.length>1000||!Number.isSafeInteger(v.version)||
+       typeof v.text!=="string"||!v.text.trim()||v.text.length>16000||
+       (v.drawing!==undefined&&!validDoodle(v.drawing)))throw Error("续作格式错误");
+    return {action:"revise",id:v.id,version:v.version,text:v.text,drawing:v.drawing};
   }
   if (v.action === "respond") {
     if (typeof v.id !== "string" || !v.id || v.id.length > 1000 ||
@@ -323,7 +331,21 @@ async function performAction(
               i.text + (i.responses?.length ? "\n回应：\n"+i.responses.map(r=>(r.author==="user"?"User":char.name)+"："+r.text).join("\n") : ""),
           )
           .join("\n\n");
-      if (rows.some((i) => i.author === "user" || i.responses?.some(r=>r.author==="user"&&!r.discoveredAt))) notice = "pending";
+      if (rows.some((i) => (i.author === "user" && !i.discoveredAt) || i.responses?.some(r=>r.author==="user"&&!r.discoveredAt))) notice = "pending";
+    } else if(action.action==="revise"){
+      const row=await own(action.id), revisions=row.revisions||[];
+      if(row.author!=="char"||!["text","lyrics","photo","doodle","object","video"].includes(row.type)||
+        action.version!==(row.editedAt??row.at)||revisions.length>=20||
+        (row.type==="lyrics"&&!validLyricExcerpt(action.text))||
+        (row.type==="doodle"?!action.drawing:!!action.drawing))throw Error("无法续作或原件已变化");
+      const drawing=action.drawing?[...(row.drawing||[]),...action.drawing]:undefined;
+      if(drawing&&!validDoodle(drawing))throw Error("画板已满");
+      if(!drawing&&action.text===row.text)throw Error("续作内容未变化");
+      const version=row.editedAt??row.at;
+      s.put({...row,text:action.text,drawing,editedAt:Math.max(at,version+1),
+        revisions:[...revisions,{at:version,text:row.text,drawing:row.drawing}]});
+      response={action:"revise",id:row.id};
+      text=char.name+"在一隅继续创作了「"+(row.title||row.text.slice(0,60))+"」："+action.text;
     } else if (action.action === "respond") {
       const row = await own(action.id), replies = row.responses || [];
       if ((row.author === "user" && !row.discoveredAt) || replies.some(r=>r.author==="user"&&!r.discoveredAt))
@@ -411,6 +433,9 @@ async function performAction(
         localStorage.removeItem(key);
     } catch {}
     if (typeof window !== "undefined") {
+      if(!["browse","read"].includes(action.action) && (action.action!=="musicDecision"||action.share)){
+        announceItems(charId);
+      }
       window.dispatchEvent(new Event(YIYU_CHANGED));
       if (typeof BroadcastChannel !== "undefined") {
         const c = new BroadcastChannel(YIYU_CHANGED);

@@ -122,6 +122,7 @@ export interface Item {
   wasPinned?: boolean;
   music?: MusicReference;
   drawing?: DoodleDrawing;
+  revisions?: {at:number;text:string;drawing?:DoodleDrawing}[];
   responses?: ItemResponse[];
   editedAt?: number;
 }
@@ -259,4 +260,15 @@ export function builtinDesign(theme: FrameTheme): Design {
       .replace("#e5e4d5",border).replace("#8a9071",muted)
       + "main:after{content:'"+motif+"';display:block;color:"+muted+";text-align:center;margin:32px 0 12px;letter-spacing:4px}button{border-radius:16px}h1{letter-spacing:.06em}",
   };
+}
+
+export function announceItems(charId:string){
+  if(typeof window==="undefined")return;
+  try{
+    window.dispatchEvent(new CustomEvent("yiyu-items",{detail:charId}));
+    if(typeof BroadcastChannel!=="undefined"){
+      const channel=new BroadcastChannel("yiyu-items");
+      channel.postMessage(charId);channel.close();
+    }
+  }catch{/* The transaction already committed. */}
 }

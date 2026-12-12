@@ -1,3 +1,4 @@
+import {announceItems} from "./schema";
 import { openDB } from "../../utils/db";
 import { YIYU_STORE, YIYU_CHANGED, result, complete, type Item, type Space } from "./schema";
 import {archiveOverflow} from "./storage";
@@ -203,6 +204,7 @@ export async function listOwnedMediaForCleanup(charId:string, after?:string) {
 }
 
 function announce(charId:string){
+  announceItems(charId);
   if(typeof window==="undefined")return;
   try{
     window.dispatchEvent(new Event(YIYU_CHANGED));
