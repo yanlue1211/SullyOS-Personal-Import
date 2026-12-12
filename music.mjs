@@ -1,4 +1,4 @@
-import { uploadVoice } from './voice.mjs';
+import { uploadVoice, uploadAudio } from './voice.mjs';
 // Existing-voice adapter. Fixed official endpoints; no captured credentials or IDs.
 const META = { app_name: 'goat', app_name_cn: '海绵音乐', aid: '588628', app_id: '588628', region: 'CN', language: 'zh', app_version: '1.0.0.1723', channel: 'online', device_platform: 'web' };
 const numeric = value => typeof value === 'string' && /^\d{1,24}$/.test(value);
@@ -70,7 +70,7 @@ export async function musicOperation(action, input, cookie, upstreamFetch = fetc
     const d = await api('/jd/api/v1/generate/voice/info/' + input.voiceId);
     return {voiceId:input.voiceId,state:d.status===2?'ready':d.status===3?'failed':'processing'};
   }
-  if (action === 'original') {
+  if (action === 'original' || action === 'reference-sing') {
     const invalidField = input.confirmSpend !== true ? 'confirmation'
       : !numeric(input.voiceId) || !Number.isSafeInteger(Number(input.voiceId)) ? 'voice'
       : typeof input.lyrics !== 'string' || !input.lyrics.trim() || input.lyrics.length > 5000 ? 'lyrics'
@@ -78,10 +78,21 @@ export async function musicOperation(action, input, cookie, upstreamFetch = fetc
       : typeof input.title !== 'string' || input.title.length > 100 ? 'title'
       : !['Pop','Folk','Rock','R&B','Electronic','Jazz','Custom'].includes(input.genre) ? 'genre' : null;
     if (invalidField) { const error = new Error('invalid_input'); error.field = invalidField; throw error; }
+    let reference;
+    if(action==='reference-sing'){
+      const vid=await uploadAudio(input,api,upstreamFetch,true);
+      const imported=await api('/jd/api/v1/generate/import_music/by_vid',{},{
+        vid,title:'一隅片段.wav',source_type:6
+      });
+      const item=imported.item;
+      if(item?.import_task_status!==2||!taskId(item.import_id)||
+         !Number.isFinite(item.duration)||item.duration<=0||item.duration>31)fail('upstream_invalid_response');
+      reference=[{item:{item_id:item.import_id,item_type:4}}];
+    }
     const d = await api('/jd/api/v1/generate/music', {}, {
       prompt: input.prompt + (input.genre === 'Custom' ? '' : '，' + ({Pop:'流行',Folk:'民谣',Rock:'摇滚','R&B':'R&B',Electronic:'电子',Jazz:'爵士'}[input.genre])), lyrics: input.lyrics.replace(/\r\n?/g, '\n'),
       is_original_prompt: true, voice_id: Number(input.voiceId),
-      task_type: 1, biz_type: 0, batch_size: 1,
+      task_type: 1, biz_type: reference?7:0, batch_size: 1, ...(reference?{source_item:reference}:{}),
       title: input.title || '糯米原创测试',
     });
     const tasks = Array.isArray(d.tasks) ? d.tasks : [];
@@ -164,7 +175,7 @@ export async function handleMusic(request, env, upstreamFetch = fetch) {
   if (u.search) return reply({ error: 'route_not_found' }, 404);
   if (request.method === 'GET' && u.pathname === '/music') return new Response(MUSIC_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src https://*.haimianyinyue.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" } });
   const action = u.pathname.split('/')[2];
-  if (!['prepare', 'generate', 'status', 'download', 'original', 'original-status', 'original-download', 'original-file', 'voice-upload', 'voice-status'].includes(action) || u.pathname !== '/music/' + action) return reply({ error: 'route_not_found' }, 404);
+  if (!['prepare', 'generate', 'status', 'download', 'original', 'reference-sing', 'original-status', 'original-download', 'original-file', 'voice-upload', 'voice-status'].includes(action) || u.pathname !== '/music/' + action) return reply({ error: 'route_not_found' }, 404);
   if (request.method === 'OPTIONS') return new Response(null,{status:204,headers:{...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{}),'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization, X-Haimian-Cookie, Content-Type','Access-Control-Max-Age':'600'}});
   if (request.method !== 'POST') return reply({ error: 'method_not_allowed' }, 405);
   if (typeof env.AUTH_TOKEN !== 'string' || env.AUTH_TOKEN.length < 32) return reply({ error: 'configure_AUTH_TOKEN_secret_first' }, 503);
@@ -172,7 +183,7 @@ export async function handleMusic(request, env, upstreamFetch = fetch) {
   const cookie = request.headers.get('X-Haimian-Cookie') || '';
   if (!cookie.trim() || cookie.length > 16000 || /[\r\n\x00]/.test(cookie)) return reply({ error: 'invalid_cookie' }, 400);
   try {
-    const input = JSON.parse(await boundedText(request.body, action === 'voice-upload' ? 11300000 : 48000));
+    const input = JSON.parse(await boundedText(request.body, action === 'reference-sing' ? 4000000 : action === 'voice-upload' ? 11300000 : 48000));
     if (!input || typeof input !== 'object' || Array.isArray(input)) fail('invalid_input');
     const result = await musicOperation(action, input, cookie, upstreamFetch);
     if (result instanceof Response) { const headers = new Headers(result.headers); if (origin) { headers.set('Access-Control-Allow-Origin', origin); headers.set('Vary', 'Origin'); } headers.set('X-Music-Download-Version', '1'); return new Response(result.body, { status: result.status, headers }); }

@@ -42,10 +42,17 @@ export function voiceUploadUrl(hostValue, uriValue) {
  }
  return target.origin + '/upload/v1/' + uri;
 }
-export async function uploadVoice(input, api, upstreamFetch) {
+export async function uploadAudio(input, api, upstreamFetch, reference=false) {
  if(input.confirmUpload!==true || typeof input.audioBase64!=='string' || input.audioBase64.length>11200000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.audioBase64) || typeof input.lyrics!=='string' || !input.lyrics.trim() || input.lyrics.length>3000)throw Error('invalid_input');
  let bytes;try{bytes=Uint8Array.from(atob(input.audioBase64),c=>c.charCodeAt(0))}catch{throw Error('invalid_input')}
  if(bytes.length<1000 || bytes.length>8*1024*1024)throw Error('invalid_input');
+ if(reference){
+  const view=new DataView(bytes.buffer),tag=i=>String.fromCharCode(...bytes.subarray(i,i+4));
+  if(bytes.length>44+48000*2*30||tag(0)!=='RIFF'||tag(8)!=='WAVE'||tag(12)!=='fmt '||
+    view.getUint32(4,true)!==bytes.length-8||view.getUint32(16,true)!==16||view.getUint16(20,true)!==1||
+    view.getUint16(22,true)!==1||view.getUint32(24,true)!==48000||view.getUint16(34,true)!==16||
+    tag(36)!=='data'||view.getUint32(40,true)!==bytes.length-44)throw Error('invalid_input');
+ }
  const token=await api('/jd/api/v1/video/get_auth_token',{},{});
  if(!token.access_key||!token.secret_key||!token.auth_token)throw Error('upstream_invalid_response');
  async function vod(method,params,body='') {const r=await signedVod(method,params,body,token);const d=await jsonResponse(await upstreamFetch(r.url,r.options));if(d.ResponseMetadata?.Error)throw Error('upstream_http_error');return d.Result;}
@@ -58,6 +65,10 @@ export async function uploadVoice(input, api, upstreamFetch) {
  const committed=await vod('POST',{Action:'CommitUploadInner',Version:'2020-11-19',SpaceName:'jd_video_play'},JSON.stringify({SessionKey:node.SessionKey,Functions:[{name:'GetMeta'}]}));
  const vid=committed?.Results?.[0]?.Vid;
  if(typeof vid!=='string'||!vid)throw Error('upstream_invalid_response');
+ return vid;
+}
+export async function uploadVoice(input,api,upstreamFetch){
+ const vid=await uploadAudio(input,api,upstreamFetch);
  // Match successful browser recording source=0, not the tutorial's adaptation source=2.
  const d=await api('/jd/api/v1/generate/voice/register',{}, {lyrics:input.lyrics,vid,source:0});
  if(!Number.isSafeInteger(d.voice_id))throw Error('upstream_invalid_response');
