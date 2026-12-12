@@ -96,3 +96,30 @@ test('original file refreshes URL and streams audio without CDN credentials',asy
  });
  assert.equal(await r.text(),'ID3audio');assert.equal(calls.length,3);
 });
+test('one clipped reference uses import ID, existing voice, and exactly one spend',async()=>{
+ const b=Buffer.alloc(96044);b.write('RIFF');b.write('WAVEfmt ',8);b.write('data',36);
+ for(const [i,v] of [[4,b.length-8],[16,16],[24,48000],[40,b.length-44]])b.writeUInt32LE(v,i);
+ b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt16LE(16,34);
+ const input={audioBase64:b.toString('base64'),confirmSpend:true,confirmUpload:true,lyrics:'测试',voiceId:'42',title:'测试',genre:'Custom',prompt:'无伴奏清唱'};
+ let calls=0,generated=0,ready=false;
+ const io=async(url,o)=>{
+  calls++;
+  const u=new URL(url),ok=data=>Response.json({status_code:0,data});
+  if(u.hostname!=='www.haimian.com')assert.equal(o.headers.Cookie,undefined);
+  if(u.pathname.endsWith('get_auth_token'))return ok({access_key:'fake',secret_key:'fake',auth_token:'fake'});
+  if(u.searchParams.get('Action')==='ApplyUploadInner')return Response.json({Result:{InnerUploadAddress:{UploadNodes:[{SessionKey:'session',UploadHost:'tos-test.snssdk.com',StoreInfos:[{StoreUri:'test/audio',Auth:'fake'}]}]}}});
+  if(u.hostname==='tos-test.snssdk.com')return Response.json({code:2000});
+  if(u.searchParams.get('Action')==='CommitUploadInner')return Response.json({Result:{Results:[{Vid:'video'}]}});
+  const body=JSON.parse(o.body);
+  if(u.pathname.endsWith('/by_vid')){
+   assert.equal(body.source_type,6);assert.equal(body.vid,'video');return ok({item:{import_task_status:ready?2:1,import_id:'import1',duration:1}});
+  }
+  assert.ok(u.pathname.endsWith('/generate/music'));
+  assert.deepEqual(body.source_item,[{item:{item_id:'import1',item_type:4}}]);assert.equal(body.voice_id,42);assert.equal(body.biz_type,7);
+  generated++;return ok({tasks:[{task_id:'one'}]});
+ };
+ const run=(patch={})=>musicOperation('reference-sing',{...input,...patch},cookie,io);
+ await assert.rejects(run({confirmSpend:false}));await assert.rejects(run({confirmUpload:false}));await assert.rejects(run({audioBase64:Buffer.alloc(1000).toString('base64')}));assert.equal(calls,0);
+ await assert.rejects(run(),/upstream_invalid_response/);assert.equal(generated,0);
+ ready=true;assert.equal((await run()).songTaskId,'one');assert.equal(generated,1);
+});
