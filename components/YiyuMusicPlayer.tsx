@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { loadMusicPlayback, loadMusicArchive, downloadMusicItem } from "../features/yiyu/musicPlayback";
+import YiyuSinging from "./YiyuSinging";
 import type { Item } from "../features/yiyu/schema";
 
 /** Private playback inside the trusted host. No playback URL crosses the
@@ -81,6 +82,7 @@ export default function YiyuMusicPlayer({item}: {item: Item}) {
       <button type="button" disabled={extraBusy} onClick={() => void showArchive()}>{archiveOpen ? "收起音迹" : "查看音迹"}</button>
       <button type="button" disabled={extraBusy || busy} onClick={() => void download()}>下载歌曲</button>
     </div>
+    {(source||item.singingTask)&&item.author==="char"&&<YiyuSinging key={item.id} charId={item.charId} itemId={item.id} task={item.singingTask} position={()=>{audio.current?.pause();return audio.current?.currentTime||0}}/>}
     {archiveOpen && <div className="yy-detail"><small>{archive?.isTrial ? "音迹 · 仅试听片段" : "音迹 · 共享歌曲分析"}</small>{archive ? <p style={{whiteSpace:"pre-wrap"}}>{archive.description}</p> : <p>目前没有音迹存档，不会自动分析。</p>}</div>}
     {status && <p role="status">{status}</p>}
     {error && <p role="status">{error}</p>}

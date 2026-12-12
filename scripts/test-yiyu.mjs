@@ -96,6 +96,35 @@ for (const width of [320, 390]) {
     await page.waitForFunction(()=>document.querySelectorAll(".yy-item").length===1 && document.querySelector(".yy-item")?.textContent.includes("新留下"));
     assert.equal(await page.locator(".yy-item").count(), 1);
     await page.getByRole("button", { name: "系统管理" }).click();
+    await page.getByRole("button",{name:"开启后台预约"}).waitFor();
+    await page.evaluate(async()=>{
+      await window.yiyuQA.DB.saveAssetRaw("songwriting:haimian-voice:yiyu-a",{id:"42",state:"ready"});
+      localStorage.setItem("songwriting:haimian-credentials:v1",JSON.stringify({token:"fake-only",cookie:"fixture"}));
+    });
+    let charges=0;
+    await page.route("https://nuomi-haimian.yanlue.workers.dev/**",async route=>{
+      const path=new URL(route.request().url()).pathname;
+      if(path!=="/music/reference-sing")return route.abort();
+      const body=route.request().postDataJSON();
+      assert.equal(body.voiceId,"42");
+      assert.ok(body.confirmSpend&&body.confirmUpload);
+      const wav=Buffer.from(body.audioBase64,"base64");
+      assert.equal(wav.readUInt32LE(24),48000);
+      assert.ok(wav.length<=2880044);
+      charges++;
+      return route.fulfill({json:{songTaskId:"fixture-id",deductedCredit:5}});
+    });
+    await page.getByRole("button",{name:/试听清唱测试曲/}).click();
+    await page.getByLabel("参考音频").waitFor();
+    assert.equal(charges,0);
+    const submit=page.getByRole("button",{name:/用专属音色清唱/});
+    page.once("dialog",dialog=>dialog.dismiss());
+    await submit.click();
+    assert.equal(charges,0);
+    page.once("dialog",dialog=>dialog.accept());
+    await submit.click();
+    await page.getByRole("button",{name:"查询并加载清唱"}).waitFor();
+    assert.equal(charges,1);
     await page.getByRole("button", { name: "美化与装修" }).click();
     await page.getByRole("button", { name: "拾星", exact: true }).click();
     await page.locator('.yy-app[data-frame-theme="yellow"]').waitFor();

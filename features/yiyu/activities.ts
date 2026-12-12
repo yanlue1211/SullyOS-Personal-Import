@@ -16,12 +16,13 @@ import {
 import { archiveOverflow, sceneCapacity } from "./storage";
 import type { CharacterProfile } from "../../types";
 import type { PreparedMusic } from "./musicPreparation";
+import {validGuide} from "./guide";
 import { validDoodle, type DoodleDrawing } from "./doodle";
 type TrustedMusicAction = { action: "musicDecision"; share: boolean; note: string; title: string; reference: MusicReference; origin: "char" | "user"; isTrial: boolean };
 export type Action =
   | {
       action: "leave";
-      items: Array<{ type: Item["type"]; title?: string; text: string; drawing?: DoodleDrawing }>;
+      items: Array<{ type: Item["type"]; title?: string; text: string; score?:string; drawing?: DoodleDrawing }>;
     }
   | {
       action: "browse";
@@ -68,11 +69,12 @@ export function readAction(value: unknown): Action {
     const items = v.items.map((i: any) => {
       if (
         !i ||
-        !["text", "photo", "video", "doodle", "object", "voice", "lyrics"].includes(i.type) ||
+        !["text", "photo", "video", "doodle", "object", "voice", "lyrics","singing"].includes(i.type) ||
         typeof i.text !== "string" ||
         !i.text.trim() ||
         i.text.length > 16000 ||
         (i.type === "voice" && i.text.length > 1800) ||
+        (i.type==="singing" ? !validGuide(i.score)||!validLyricExcerpt(i.text) : i.score!==undefined) ||
         (i.type === "lyrics" && !validLyricExcerpt(i.text)) ||
         (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&
@@ -83,6 +85,7 @@ export function readAction(value: unknown): Action {
       const long = i.type === "text" && (Array.from(i.text).length > 80 || i.text.split(/\r?\n/).length > 4);
       const title = i.title?.trim() || (long ? Array.from(i.text.trim().replace(/\s+/g," ")).slice(0,18).join("")+"…" : "");
       return { type: i.type, text: i.text, title,
+        ...(i.score?{score:i.score}:{}),
         ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
     });
     return { action: "leave", items };
@@ -247,6 +250,7 @@ async function performAction(
         archived: false,
         shelf: "current",
         requestId: requestId + ":" + n,
+        ...(v.score?{score:v.score}:{}),
         ...(v.drawing !== undefined ? { drawing: v.drawing } : {}),
       }));
       for (const item of items) s.put(item);
@@ -258,7 +262,7 @@ async function performAction(
       text =
         char.name +
         "在自己的一隅留下了：\n" +
-        items.map((i) => (i.type === "voice" ? "想说的话（保留文字）：\n" : i.type === "doodle" && i.drawing ? "画了一张涂鸦：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+        items.map((i) => (i.type==="singing"?"写了一段清唱草稿（未录制）：\n":i.type === "voice" ? "想说的话（保留文字）：\n" : i.type === "doodle" && i.drawing ? "画了一张涂鸦：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
     } else if (action.action === "browse") {
       const shelf = action.view || "current",
         query = (action.query || "").toLocaleLowerCase();

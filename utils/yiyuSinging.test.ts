@@ -1,0 +1,82 @@
+import {it,beforeEach,expect,vi} from 'vitest';
+import {openDB} from './db';
+import {complete,YIYU_STORE,defaultDesign,result} from '../features/yiyu/schema';
+import {validGuide,guideWave,phraseWindow} from '../features/yiyu/guide';
+import {prepare,submit,query,trial} from '../features/yiyu/singing';
+import {connect,publish,saveDraft,transact,getItem,setEnabled} from '../features/yiyu/storage';
+import {exportBackup,validateBackup} from '../features/yiyu/backup';
+import {perform} from '../features/yiyu/activities';
+const h=vi.hoisted(()=>({voice:vi.fn(),api:vi.fn(),file:vi.fn()}));
+vi.mock('../features/songwriting/voiceClone',()=>({loadVoiceClone:h.voice}));
+vi.mock('../features/songwriting/production',()=>({haimianCall:h.api}));
+vi.mock('../features/songwriting/download',()=>({fetchSongFile:h.file}));
+beforeEach(async()=>{
+ vi.resetAllMocks();h.voice.mockResolvedValue({id:'42',state:'ready'});
+ const db=await openDB(),tx=db.transaction([YIYU_STORE,'characters','messages','assets'],'readwrite'),done=complete(tx);
+ for(const name of [YIYU_STORE,'characters','messages','assets'])tx.objectStore(name).clear();
+ tx.objectStore('characters').put({id:'a',name:'角色A'});await done;
+ await connect('a');const draft=await saveDraft('a',defaultDesign);await publish('a',1,draft.at);
+ localStorage.setItem('songwriting:haimian-credentials:v1',JSON.stringify({token:'fake-token',cookie:'mock-cookie'}));
+});
+it('按时间轴选择完整乐句，最长30秒，不猜末句',()=>{
+ const lrc='[offset:100]\n[00:01.10][00:31.10]第一句\n[00:15.100]第二句\n[00:35.10]结尾';
+ expect(phraseWindow(lrc,0,40)).toEqual({start:1,end:31,lyrics:'第一句\n第二句'});
+ expect(phraseWindow(lrc,2,40)).toMatchObject({start:15,end:35});
+ expect(()=>phraseWindow(lrc,32,40)).toThrow();
+ expect(()=>phraseWindow('无时间戳',0,40)).toThrow();
+});
+it('音轨格式、最长时长和延音检查',async()=>{
+ const wav=guideWave('12345'.repeat(20)),v=new DataView(await wav.arrayBuffer());
+ expect(wav.size).toBe(2880044);
+ expect([v.getUint16(20,true),v.getUint16(22,true),v.getUint32(24,true),v.getUint16(34,true)]).toEqual([1,1,48000,16]);
+ for(const s of ['0---2345','00000000','1'.repeat(101),'12345678'])expect(validGuide(s)).toBe(false);
+});
+it('专属音色、确认和当日预占，刷新后可查原任务',async()=>{
+ await perform('a',{action:'leave',items:[{type:'singing',...trial}]},'s');
+ const item=await transact('a',false,async s=>(await result<any[]>(s.getAll())).find(x=>x.kind==='item'));
+ const sample=await prepare('a',item.id);
+ expect(sample.score).toBe(trial.score);
+ await expect(submit(sample,false)).rejects.toThrow('未确认');
+ expect(h.api).not.toHaveBeenCalled();
+ h.api.mockResolvedValueOnce({songTaskId:'song1',deductedCredit:5}).mockResolvedValueOnce({state:'complete'});
+ h.file.mockResolvedValueOnce({blob:new Blob(['fake']),extension:'mp3'});
+ const results=await Promise.allSettled([submit(sample,true),submit(sample,true)]);
+ expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+ expect(h.api).toHaveBeenCalledTimes(1);
+ expect(h.api.mock.calls[0][2]).toMatchObject({voiceId:'42',prompt:expect.stringContaining('清唱'),confirmUpload:true,confirmSpend:true,lyrics:trial.text});
+ expect((await getItem('a',item.id)).singingTask).toBe('song1');
+ expect((await query('song1'))?.extension).toBe('mp3');
+ expect(h.api.mock.calls.map(x=>x[0])).toEqual(['/music/reference-sing','/music/original-status']);
+ const rows=validateBackup(await exportBackup(await openDB()));
+ expect(JSON.stringify(rows)).not.toMatch(/fake-token|mock-cookie|audioBase64/);
+});
+it('不回退音色，不执行关闭空间的请求，超时后不重复生成',async()=>{
+ h.voice.mockResolvedValueOnce(null);await expect(prepare('a')).rejects.toThrow('音色');
+ const sample=await prepare('a');
+ h.voice.mockResolvedValueOnce({state:'ready',id:'73'});
+ await expect(submit(sample,true)).rejects.toThrow('音色');
+ h.api.mockRejectedValueOnce(Error('timeout'));
+ await expect(submit(sample,true)).rejects.toThrow('timeout');
+ await expect(submit(sample,true)).rejects.toThrow('今天');
+ await setEnabled('a',false);await expect(submit(sample,true)).rejects.toThrow('变化');
+ expect(h.api).toHaveBeenCalledTimes(1);
+});
+it('从完整音迹解码并只编码所选乐句',async()=>{
+ vi.doMock('../features/yiyu/musicPlayback',()=>({loadMusicArchive:async()=>({isTrial:false}),loadMusicPlayback:async()=>({url:'blob:test'})}));
+ vi.doMock('../context/MusicContext',()=>({loadMusicCfgStandalone:()=>({}),musicApi:{lyric:async()=>({lrc:{lyric:'[00:01]甲\n[00:05]乙\n[00:10]丙'}})}}));
+ vi.doMock('./shareExport',()=>({fetchBlobForShare:async()=>new Blob(['music'])}));
+ const start=vi.fn();
+ vi.stubGlobal('OfflineAudioContext',class {
+   constructor(_:number,public frames:number){}
+   async decodeAudioData(){return {duration:45}}
+   createBufferSource(){return {connect(){},start}}
+   async startRendering(){return {getChannelData:()=>new Float32Array(this.frames)}}
+ });
+ try{
+   await transact('a',true,async s=>{s.put({id:'clip',kind:'item',author:'char',charId:'a',type:'music',music:{source:'netease',songId:42}})});
+   const clip=await prepare('a','clip',3);
+   expect(start).toHaveBeenCalledWith(0,5,5);
+   expect(clip.lyrics).toBe('乙');
+   expect(clip.blob.size).toBe(480044);
+ }finally{vi.unstubAllGlobals();vi.doUnmock('../features/yiyu/musicPlayback');vi.doUnmock('../context/MusicContext');vi.doUnmock('./shareExport')}
+});
