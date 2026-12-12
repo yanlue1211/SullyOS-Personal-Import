@@ -26,7 +26,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm vitest run utils/chatInputInteraction.test.ts utils/emojiLibrary.personal.test.ts utils/emojiHealth.test.ts utils/emojiExport.test.ts utils/chatPrompts.emojiVisibility.test.ts utils/groupChat/dispatch.test.ts utils/stickerVisionImage.test.ts utils/backupRoundtrip.test.ts utils/personalChatMedia.test.ts utils/personalCallMedia.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
-      - run: pnpm build
+      - run: bash scripts/prepare-pr-browser.sh
       - name: Sticker library mobile Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/sticker-browser"
