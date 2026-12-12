@@ -37,6 +37,25 @@ export default function YiyuNotice() {
       channel?.close();
     };
   }, []);
+  const characterIds=JSON.stringify(os.characters.map(c=>c.id));
+  useEffect(()=>{
+    let stopped=false;
+    const collect=async()=>{
+      if(document.hidden)return;
+      const {transact}=await import("../../features/yiyu/storage");
+      const {result}=await import("../../features/yiyu/schema");
+      for(const id of JSON.parse(characterIds)){
+        if(stopped)return;
+        try{
+          const due=await transact(id,false,async s=>(await result<any>(s.get("space:"+id)))?.background?.pending?.due);
+          if(due&&Date.now()>=due)await (await import("../../features/yiyu/background")).syncBooking(id);
+        }catch{/* Retry only receipt retrieval on foreground. */}
+      }
+    };
+    void collect();
+    document.addEventListener("visibilitychange",collect);
+    return ()=>{stopped=true;document.removeEventListener("visibilitychange",collect)};
+  },[characterIds]);
   const row = rows[0];
   if (!row) return null;
   const name = os.characters.find((c) => c.id === row.charId)?.name || "TA";

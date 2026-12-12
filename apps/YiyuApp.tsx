@@ -538,14 +538,28 @@ export default function YiyuApp() {
               <section className="yy-card yy-overview">
               <h2>空间管理</h2>
               <p className="yy-intro">
-                当前为本地体验版：角色可在私聊、见面与真实时间陪伴中使用一隅。
-                关闭网页后不会自主活动；后台预约、前后台共享额度及清唱暂未开放。
+                角色可在私聊、见面与真实时间陪伴中使用一隅。
+                开启后台预约后，关掉网页也可以留下作品。
                 支持真实歌曲、User原图与录音、Char语音点播和涂鸦；虚拟照片及旧描述仍可保留。
               </p>
               {!char ? (
                 <p>请先选择角色。</p>
               ) : (
                 <>
+                  {snapshot?.space?.enabled && current && <section className="yy-intro">
+                    <strong>后台预约 · {snapshot.space.background ? "已开启" : "未开启"}</strong>
+                    <p>通过你的主动消息 2.0 Worker，上传预约时的角色上下文和一隅 API 凭据。每天最多一次，预占执行日一次活动和一次模型调用。允许什么都不留，不发送聊天通知。</p>
+                    {snapshot.space.background?.pending ? <>
+                      <p>预约时间（本机） {new Date(snapshot.space.background.pending.due).toLocaleString()}</p>
+                      <div className="yy-actions">{[false,true].map(cancel=><React.Fragment key={String(cancel)}>{btn(cancel?"取消预约":"同步作品",()=>void operate(async()=>{
+                        const {syncBooking}=await import("../features/yiyu/background");
+                        await syncBooking(charId,cancel,snapshot.space?.background?.pending?.id);await refresh(charId);
+                      }))}</React.Fragment>)}</div>
+                    </> : btn(snapshot.space.background?"关闭后台预约":"开启后台预约",()=>void operate(async()=>{
+                      const {toggleBookings}=await import("../features/yiyu/background");
+                      await toggleBookings(char,!snapshot.space?.background);await refresh(charId);
+                    }))}
+                  </section>}
                   <div className="yy-actions">
                     {btn(snapshot?.space ? "美化与装修" : "接入空间", () => {
                       void operate(async () => {

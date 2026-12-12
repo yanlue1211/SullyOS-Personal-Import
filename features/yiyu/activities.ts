@@ -150,11 +150,17 @@ export async function commitMusicDecision(prepared: PreparedMusic, value: unknow
   }, requestId, prepared.generation);
 }
 
+export async function receiveCreation(charId:string,generation:string,id:string,at:number,input:unknown){
+  const action=readAction(input);
+  if(action.action!=="leave"||!Number.isSafeInteger(at)||at<=0)throw Error("预约作品格式无效");
+  return performAction(charId,action,"background:"+id,generation,{id,at});
+}
 async function performAction(
   charId: string,
   action: Action | TrustedMusicAction,
   requestId: string,
   expectedGeneration?: string,
+  booking?: {id:string;at:number},
 ) {
   if (!requestId || requestId.length > 80) throw Error("活动幂等标记无效");
   const db = await openDB(),
@@ -184,13 +190,21 @@ async function performAction(
       await done;
       return { ...(old.result as Record<string, unknown>), replayed: true };
     }
-    const day = getScheduleDateKey(char),
+    const reserved=sp.background?.pending;
+    if(booking){
+      if(!reserved||reserved.id!==booking.id)throw Error("预约不匹配");
+      const call=await result<any>(s.get(reserved.call));
+      if(call?.kind!=="call"||call.charId!==charId||call.activityDay!==reserved.day)throw Error("缺少预约额度");
+      delete call.activityDay;
+      s.put(call);
+    }
+    const day = booking ? reserved!.day : getScheduleDateKey(char),
       used = await result(
         s.index("activityDay").count(IDBKeyRange.only([charId, day])),
       );
-    if (used >= (sp.dailyActivityLimit ?? 20))
+    if (!booking && used >= (sp.dailyActivityLimit ?? 20))
       throw Error("今日一隅活动额度已用完");
-    const at = Date.now();
+    const at = booking?.at ?? Date.now();
     let response: unknown,
       text = "",
       notice: Activity["notice"];

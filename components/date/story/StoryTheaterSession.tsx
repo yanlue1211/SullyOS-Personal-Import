@@ -842,7 +842,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
             const yiyu=await consumeYiyuScene(rawContent,actors,`story:${entry.id}:${userMessageId||'opening'}`,yiyuEnabled,message=>addToast('一隅：'+message,'info'));
             if('result' in yiyu&&yiyu.result&&userMessageId)await DB.updateMessageMetadata(userMessageId,previous=>({...previous,yiyuTurnHandled:true}));
-            if('result' in yiyu&&yiyu.result&&'charId' in yiyu&&yiyu.charId&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise'].includes((yiyu.result as any).action)){
+            if('result' in yiyu&&yiyu.result&&'charId' in yiyu&&yiyu.charId&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)){
                 try{const {continueActivity}=await import('../../../features/yiyu/runtime');await continueActivity({charId:yiyu.charId,requestId:`story:${entry.id}:${userMessageId||'opening'}`,result:yiyu.result,turn:{user:history.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis:[],categories:[]}});}catch(error){addToast('一隅后续活动未完成，已成功的操作已保留','info');}
             }
             const wish=takeSceneWishAction(yiyu.text,actors,promptEntry.writesToCharacterMemory&&!isReroll);
