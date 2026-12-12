@@ -50,7 +50,7 @@ const endpoint = 'https://nuomi-haimian.yanlue.workers.dev';
 export async function haimianCall(path: string, credentials: HaimianCredentials, data?: object) {
     if (!credentials.token.trim() || !credentials.cookie.trim())
         throw Error('请先填写海绵连接密钥与 Cookie');
-    const response = await fetch(endpoint + path, { method: 'POST', headers: { Authorization: 'Bearer ' + credentials.token, 'X-Haimian-Cookie': credentials.cookie, ...(data ? { 'Content-Type': 'application/json' } : {}) }, ...(data ? { body: JSON.stringify(data) } : {}), cache: 'no-store', signal: AbortSignal.timeout(90000) });
+    const response = await fetch(endpoint + path, { method: 'POST', headers: { Authorization: 'Bearer ' + credentials.token, 'X-Haimian-Cookie': credentials.cookie, ...(data ? { 'Content-Type': data instanceof Blob?'application/octet-stream':'application/json' } : {}) }, ...(data ? { body: data instanceof Blob?data:JSON.stringify(data) } : {}), cache: 'no-store', signal: AbortSignal.timeout(data instanceof Blob?240000:90000) });
     const result = await response.json();
     if (!response.ok || result.error)
         throw Error([result.error, result.businessCode, result.businessHint, result.note].filter(Boolean).join(' · ') || '海绵请求失败');

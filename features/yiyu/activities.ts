@@ -74,7 +74,7 @@ export function readAction(value: unknown): Action {
         !i.text.trim() ||
         i.text.length > 16000 ||
         (i.type === "voice" && i.text.length > 1800) ||
-        (i.type==="singing" ? !validGuide(i.score)||!validLyricExcerpt(i.text) : i.score!==undefined) ||
+        (i.type==="singing" ? !validGuide(i.score)||i.text.length>5000 : i.score!==undefined) ||
         (i.type === "lyrics" && !validLyricExcerpt(i.text)) ||
         (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&

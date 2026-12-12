@@ -18,9 +18,10 @@ beforeEach(async()=>{
  await connect('a');const draft=await saveDraft('a',defaultDesign);await publish('a',1,draft.at);
  localStorage.setItem('songwriting:haimian-credentials:v1',JSON.stringify({token:'fake-token',cookie:'mock-cookie'}));
 });
-it('按时间轴选择完整乐句，最长30秒，不猜末句',()=>{
+it('按时间轴选择完整乐句，可跨30秒，不猜末句',()=>{
  const lrc='[offset:100]\n[00:01.10][00:31.10]第一句\n[00:15.100]第二句\n[00:35.10]结尾';
- expect(phraseWindow(lrc,0,40)).toEqual({start:1,end:31,lyrics:'第一句\n第二句'});
+ expect(phraseWindow(lrc,0,40).end).toBe(35);
+ expect(phraseWindow(lrc,0,40,30)).toEqual({start:1,end:31,lyrics:'第一句\n第二句'});
  expect(phraseWindow(lrc,2,40)).toMatchObject({start:15,end:35});
  expect(()=>phraseWindow(lrc,32,40)).toThrow();
  expect(()=>phraseWindow('无时间戳',0,40)).toThrow();
@@ -29,7 +30,7 @@ it('音轨格式、最长时长和延音检查',async()=>{
  const wav=guideWave('12345'.repeat(20)),v=new DataView(await wav.arrayBuffer());
  expect(wav.size).toBe(2880044);
  expect([v.getUint16(20,true),v.getUint16(22,true),v.getUint32(24,true),v.getUint16(34,true)]).toEqual([1,1,48000,16]);
- for(const s of ['0---2345','00000000','1'.repeat(101),'12345678'])expect(validGuide(s)).toBe(false);
+ for(const s of ['0---2345','00000000','1'.repeat(1001),'12345678'])expect(validGuide(s)).toBe(false);
 });
 it('专属音色、确认和当日预占，刷新后可查原任务',async()=>{
  await perform('a',{action:'leave',items:[{type:'singing',...trial}]},'s');
@@ -79,4 +80,33 @@ it('从完整音迹解码并只编码所选乐句',async()=>{
    expect(clip.lyrics).toBe('乙');
    expect(clip.blob.size).toBe(480044);
  }finally{vi.unstubAllGlobals();vi.doUnmock('../features/yiyu/musicPlayback');vi.doUnmock('../context/MusicContext');vi.doUnmock('./shareExport')}
+});
+it('整曲用二进制，五分钟边界和原始歌词可用',async()=>{
+ const {referenceBody}=await import('../features/yiyu/singing');
+ expect(validGuide('1')).toBe(true);
+ expect(validGuide('12345'.repeat(200))).toBe(true);
+ expect(validGuide('1'.repeat(1001))).toBe(false);
+ const clip=new Blob([new Uint8Array(28800044)]);
+ vi.stubGlobal('fetch',async()=>Response.json({binary:1}));
+ try{
+   const body=await referenceBody(clip,{lyrics:'你好'}) as Blob;
+   const n=new DataView(await body.slice(0,4).arrayBuffer()).getUint32(0);
+   expect(JSON.parse(await body.slice(4,4+n).text())).toMatchObject({lyrics:'你好',confirmUpload:true,confirmSpend:true});
+   expect(body.size).toBe(clip.size+n+4);
+   await expect(referenceBody(new Blob([clip,'x']),{})).rejects.toThrow('5分钟');
+ }finally{vi.unstubAllGlobals()}
+});
+it('翻唱只存任务，拒绝重发，清理记录不触碰原曲',async()=>{
+ const {cover,takes,forget,plainLyrics}=await import('../features/songwriting/cover');
+ expect(plainLyrics('[ar:test]\n[00:01.01]歌词')).toBe('歌词');
+ const args=[{id:32,name:'歌'} as any,{id:'a',name:'角色'},guideWave('1234'),'歌词'] as const;
+ h.api.mockResolvedValueOnce({songTaskId:'cover123'});
+ await cover(...args);
+ await expect(cover(...args)).rejects.toThrow('已有翻唱');
+ expect(h.api).toHaveBeenCalledTimes(1);
+ expect(h.api.mock.calls[0][2].prompt).toContain('伴奏');
+ const row=takes().find(t=>t.id==='cover123')!;
+ expect(JSON.stringify(row)).not.toMatch(/audioBase64|歌词|fake-token|mock-cookie/);
+ await forget(row);
+ expect(takes()).not.toContainEqual(row);
 });

@@ -10,17 +10,17 @@ import {fetchSongFile} from '../songwriting/download';
 export const prompt='使用所选音色，生成一段自然的中文清唱。按照参考音频中的主旋律和节奏逐句唱给定歌词。仅保留单人歌声，不加入伴奏、鼓点、乐器、和声或其他人声。不改词，不加前奏和尾奏。唱完最后一句就结束。';
 export const trial={text:'阳台上有只小麻雀\n歪着脑袋等我唱完\n我才刚刚唱到一半\n它就抢着唱下一段',score:'12353532--0012356565--0035653212--0012353211--00'};
 const identity=(item:Item)=>JSON.stringify([item.id,item.charId,item.at,item.type,item.text,item.music,item.score]);
-async function voiceFor(charId:string){
+export async function voiceFor(charId:string){
   const voice=await loadVoiceClone(charId);
   if(voice?.state!=='ready'||!/^\d+$/.test(voice.id))throw Error('请先在写歌里为当前角色绑定可用的海绵音色');
   return voice.id;
 }
-function credentials(){
+export function credentials(){
   const saved=JSON.parse(localStorage.getItem('songwriting:haimian-credentials:v1')||'null');
   if(!saved?.cookie?.trim()||!saved?.token?.trim())throw Error('请先在写歌里保存海绵连接凭证');
   return {token:saved.token,cookie:saved.cookie};
 }
-async function songPhrase(item:Item,position:number){
+async function songPhrase(item:Item,position:number,limit:number){
   const {loadMusicArchive,loadMusicPlayback}=await import('./musicPlayback');
   const {musicApi,loadMusicCfgStandalone}=await import('../../context/MusicContext');
   const {fetchBlobForShare}=await import('../../utils/shareExport');
@@ -36,7 +36,7 @@ async function songPhrase(item:Item,position:number){
     if(!blob.size||blob.size>32*1024*1024)throw Error('音频为空或超过32MB');
     const decoder=new OfflineAudioContext(1,1,48000);
     const audio=await decoder.decodeAudioData(await blob.arrayBuffer());
-    const phrase=phraseWindow(lrc,position,audio.duration);
+    const phrase=phraseWindow(lrc,position,audio.duration,limit);
     const renderer=new OfflineAudioContext(1,Math.floor((phrase.end-phrase.start)*48000),48000);
     const node=renderer.createBufferSource();
     node.buffer=audio;node.connect(renderer.destination);node.start(0,phrase.start,phrase.end-phrase.start);
@@ -44,18 +44,18 @@ async function songPhrase(item:Item,position:number){
     return {...phrase,blob:encodeMonoWav(clip.getChannelData(0),48000)};
   }finally{if(source.revoke)URL.revokeObjectURL(source.url);}
 }
-export async function prepare(charId:string,itemId?:string,position=0){
+export async function prepare(charId:string,itemId?:string,position=0,limit=300){
   const space=await getSpaceContext(charId);
   if(!space)throw Error('请先开启一隅');
   const voice=await voiceFor(charId);
   const item=itemId?await getItem(charId,itemId):undefined;
   if(item&&item.author!=='char')throw Error('仅支持角色作品');
-  const clip=item?.music?await songPhrase(item,position):(()=>{
+  const clip=item?.music?await songPhrase(item,position,limit):(()=>{
     const score=item?item.score:trial.score;
     if(!validGuide(score)||item&&item.type!=='singing')throw Error('缺少旋律');
     return {lyrics:item?.text??trial.text,blob:guideWave(score),start:0,end:score.length*.3};
   })();
-  if(!clip.lyrics.trim()||clip.lyrics.length>3000||clip.blob.size>2880044)throw Error('片段或歌词超长');
+  if(!clip.lyrics.trim()||clip.lyrics.length>5000||clip.blob.size>28800044)throw Error('片段或歌词超长');
   return {...clip,charId,itemId,voice,generation:space.generation,identity:item&&identity(item),score:item?item.score:trial.score};
 }
 export type Sample=Awaited<ReturnType<typeof prepare>>;
@@ -64,10 +64,8 @@ export async function submit(sample:Sample,confirmed:boolean){
   if(!confirmed)throw Error('未确认上传和积分消费');
   const {charId,itemId,lyrics,blob,generation}=sample;
   const auth=credentials();
-  const bytes=new Uint8Array(await blob.arrayBuffer());
-  let raw='';
-  for(let n=0;n<bytes.length;n+=16384)raw+=String.fromCharCode(...bytes.subarray(n,n+16384));
-  const audioBase64=btoa(raw);
+  const payload=await referenceBody(blob,{voiceId:sample.voice,
+    lyrics,prompt:prompt+(sample.score?'电子导唱仅标示人声，请用歌声替换。C大调，100 BPM，每格八分音符，0休止，-延音。简谱：'+sample.score:''),genre:'Custom',title:'一隅 · 清唱'});
   const voiceId=await voiceFor(charId);
   if(voiceId!==sample.voice)throw Error('专属音色已变化，请重新选段');
   const marker=crypto.randomUUID();
@@ -81,8 +79,7 @@ export async function submit(sample:Sample,confirmed:boolean){
     if(sp.singingDay===day)throw Error('今天已提交过清唱，请先核对海绵任务');
     s.put({...sp,singingDay:day,singingMarker:marker,revision:sp.revision+1});
   });
-  const data=await haimianCall('/music/reference-sing',auth,{confirmUpload:true,confirmSpend:true,audioBase64,voiceId,
-    lyrics,prompt:prompt+(sample.score?'电子导唱仅标示人声，请用歌声替换。C大调，100 BPM，每格八分音符，0休止，-延音。简谱：'+sample.score:''),genre:'Custom',title:'一隅 · 清唱'});
+  const data=await haimianCall('/music/reference-sing',auth,payload);
   const id=data.songTaskId;
   if(!authTask(id))throw Error('任务编号未确认，请先核对海绵任务');
   await transact(charId,true,async s=>{
@@ -101,4 +98,28 @@ export async function query(songTaskId:string){
   if(state.state==='failed')throw Error('海绵生成失败，请到官网查看任务');
   if(state.state!=='complete')return;
   return fetchSongFile(songTaskId,auth);
+}
+
+export async function referenceBody(blob:Blob,fields:Record<string,unknown>){
+  if(!blob.size||blob.size>28800044)throw Error('参考音频最多5分钟');
+  const meta={...fields,confirmUpload:true,confirmSpend:true};
+  if(blob.size>2880044){
+    const caps=await fetch('https://nuomi-haimian.yanlue.workers.dev/music/reference-limits',{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    if(!caps.ok||(await caps.json()).binary!==1)throw Error('海绵服务还未支持长音频，本次未提交');
+    const header=new TextEncoder().encode(JSON.stringify(meta));
+    const size=new DataView(new ArrayBuffer(4));
+    size.setUint32(0,header.length);
+    return new Blob([size.buffer,header,blob],{type:'application/octet-stream'});
+  }
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  let raw='';
+  for(let n=0;n<bytes.length;n+=16384)raw+=String.fromCharCode(...bytes.subarray(n,n+16384));
+  const audioBase64=btoa(raw);
+  return {...meta,audioBase64};
+}
+export async function freshLink(songTaskId:string){
+  if(!authTask(songTaskId))throw Error('任务编号无效');
+  const data=await haimianCall('/music/original-download',credentials(),{songTaskId});
+  if(!/^https:\/\//.test(data.mediaUrl))throw Error('暂无有效链接');
+  return String(data.mediaUrl);
 }

@@ -101,9 +101,29 @@ for (const width of [320, 390]) {
       await window.yiyuQA.DB.saveAssetRaw("songwriting:haimian-voice:yiyu-a",{id:"42",state:"ready"});
       localStorage.setItem("songwriting:haimian-credentials:v1",JSON.stringify({token:"fake-only",cookie:"fixture"}));
     });
-    let charges=0;
+    let charges=0,downloads=0;
+    const resultWav=Buffer.alloc(96000*8+44);
+    resultWav.write('RIFF');resultWav.write('WAVEfmt ',8);resultWav.write('data',36);
+    for(const [off,v] of [[4,resultWav.length-8],[16,16],[24,48000],[28,96000],[40,resultWav.length-44]])resultWav.writeUInt32LE(v,off);
+    for(const [off,v] of [[20,1],[22,1],[32,2],[34,16]])resultWav.writeUInt16LE(v,off);
+    async function replay(clearLabel){
+      const before=downloads;
+      const player=page.getByRole('group',{name:'成品播放器'});
+      await player.getByRole('button',{name:'播放成品'}).click();
+      await player.getByRole('button',{name:'暂停成品'}).waitFor();
+      assert.equal(downloads,before+1);
+      await page.getByRole('button',{name:clearLabel,exact:true}).click();
+      await player.getByRole('button',{name:'播放成品'}).waitFor();
+      assert.equal(await player.locator('audio').getAttribute('src'),null);
+      assert.equal(downloads,before+1);
+      await player.getByRole('button',{name:'播放成品'}).click();
+      await player.getByRole('button',{name:'暂停成品'}).waitFor();
+      assert.equal(downloads,before+2);
+    }
     await page.route("https://nuomi-haimian.yanlue.workers.dev/**",async route=>{
       const path=new URL(route.request().url()).pathname;
+      if(path.endsWith('original-status'))return route.fulfill({json:{state:'complete'}});
+      if(path.endsWith('original-file')){downloads++;return route.fulfill({contentType:'audio/wav',body:resultWav})}
       if(path!=="/music/reference-sing")return route.abort();
       const body=route.request().postDataJSON();
       assert.equal(body.voiceId,"42");
@@ -123,7 +143,7 @@ for (const width of [320, 390]) {
     assert.equal(charges,0);
     page.once("dialog",dialog=>dialog.accept());
     await submit.click();
-    await page.getByRole("button",{name:"查询并加载清唱"}).waitFor();
+    await replay('清理音频缓存');
     assert.equal(charges,1);
     await page.getByRole("button", { name: "美化与装修" }).click();
     await page.getByRole("button", { name: "拾星", exact: true }).click();
@@ -357,6 +377,38 @@ for (const width of [320, 390]) {
       await page.getByRole("button",{name:"留下",exact:true}).click();
       assert.equal(await page.getByLabel("留下的内容").inputValue(),expected);
     }
+    await page.route("https://nuomi-haimian.yanlue.workers.dev/**",async route=>{
+      const request=route.request(),path=new URL(request.url()).pathname;
+      if(path.endsWith('original-file')){downloads++;return route.fulfill({contentType:'audio/wav',body:resultWav})}
+      if(path.endsWith("reference-limits"))return route.fulfill({json:{seconds:300,binary:1}});
+      if(path.endsWith("original-status"))return route.fulfill({json:{state:"complete"}});
+      if(path.endsWith("original-download"))return route.fulfill({json:{mediaUrl:"https://example.invalid/test.mp3"}});
+      if(!path.endsWith("reference-sing"))return route.abort();
+      const bytes=request.postDataBuffer();
+      const pos=bytes.readUInt32BE()+4;
+      const data=JSON.parse(bytes.subarray(4,pos).toString());
+      assert.equal(data.voiceId,"42");
+      assert.ok(data.confirmSpend&&data.confirmUpload&&data.prompt.includes("伴奏"));
+      assert.equal(bytes.length-pos,36*96000+44);
+      charges++;
+      return route.fulfill({json:{songTaskId:"fixture-cover"}});
+    });
+    await page.evaluate(async()=>{await (await import('/test/fixtures/cover.tsx')).mount()});
+    await page.getByLabel('我的歌单').selectOption('one');
+    await page.getByLabel('原曲').selectOption('17');
+    await page.getByLabel('翻唱角色').selectOption('yiyu-a');
+    await page.getByText('载入原曲与歌词').click();
+    await page.locator('audio').waitFor();
+    assert.equal(await page.getByLabel('翻唱歌词').inputValue(),'测试歌词');
+    assert.equal(charges,1);
+    page.once('dialog',d=>d.accept());
+    await page.getByText(/确认翻唱/).click();
+    await page.getByText('查询并获取链接').click();
+    await page.getByText('打开临时下载链接').waitFor();
+    await replay('清理缓存');
+    await page.getByText('查询并获取链接').click();
+    await page.getByText('打开临时下载链接').waitFor();
+    assert.equal(charges,2);
     assert.deepEqual(errors, []);
     console.log(
       `PASS ${width}px: frame, archive pagination, private favorites, placement, search, preview, publish, switching, overflow, silent activities, explicit-read notice, storage, startup observation`,
