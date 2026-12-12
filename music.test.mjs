@@ -123,3 +123,17 @@ test('one clipped reference uses import ID, existing voice, and exactly one spen
  await assert.rejects(run(),/upstream_invalid_response/);assert.equal(generated,0);
  ready=true;assert.equal((await run()).songTaskId,'one');assert.equal(generated,1);
 });
+test('binary five minute WAV reaches upload, overflow and missing confirmation do not',async()=>{
+ let calls=0;
+ async function send(seconds,confirmSpend=true){
+  const wav=Buffer.alloc(44+96000*seconds);wav.write('RIFF');wav.write('WAVEfmt ',8);wav.write('data',36);
+  for(const [i,v] of [[4,wav.length-8],[16,16],[24,48000],[40,wav.length-44]])wav.writeUInt32LE(v,i);
+  wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt16LE(16,34);
+  const meta=Buffer.from(JSON.stringify({lyrics:'歌',voiceId:'42',prompt:'翻唱',genre:'Custom',title:'歌',confirmSpend,confirmUpload:true}));
+  const len=Buffer.alloc(4);len.writeUInt32BE(meta.length);
+  const body=Buffer.concat([len,meta,wav]);
+  return handleMusic(new Request('https://example.org/music/reference-sing',{method:'POST',headers:{Authorization:'Bearer '+env.AUTH_TOKEN,'X-Haimian-Cookie':cookie,'Content-Type':'application/octet-stream','Content-Length':String(body.length)},body}),env,async()=>{calls++;return Response.json({status_code:0,data:{}})});
+ }
+ await send(301);await send(31,false);assert.equal(calls,0);
+ await send(300);assert.equal(calls,1);
+});

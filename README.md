@@ -11,3 +11,4 @@
 源码已按真实成功抓包适配，实际 Worker 生成/音色上传仍需联调。测试通过不等于部署或真实生成成功。真实 HAR、录音、Cookie、动态令牌与个人 ID 禁止提交仓库。
 
 2026-12-12 · 一隅清唱测试。POST /music/reference-sing 仅接受主动确认上传、确认积分消费、最长30秒的单声道48kHz PCM16参考片段。复用VOD上传，按11月29日单轨实测使用source_type 6和biz_type 7，不创建音色。导入未完成不调用生成，失败不重试。复用original-status与original-download。40项离线测试通过。是否无伴奏以真实输出为准。部署与真实请求另验，回退6d5be111。
+补充：长音频使用 application/octet-stream，4 字节大端 JSON 长度、UTF-8 元数据、48kHz 16bit 单声道 WAV，最长 300 秒。GET /music/reference-limits 查询能力。
