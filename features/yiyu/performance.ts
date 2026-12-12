@@ -1,7 +1,7 @@
 import type {Song} from '../../context/MusicContext';
 
 export type Performance={mode:'cover'}|{mode:'humming';first:number;last:number;stamp:string};
-export type Line={at:number;words:string;boundary?:boolean};
+export type Line={at:number;words:string};
 export function validPerformance(p:any):p is Performance{
   return p?.mode==='cover'?Object.keys(p).length===1:p?.mode==='humming'&&Object.keys(p).length===4&&
     Number.isSafeInteger(p.first)&&p.first>=1&&Number.isSafeInteger(p.last)&&p.last>=p.first&&p.last<=1000&&
@@ -11,14 +11,11 @@ export function timeline(raw:string,song?:Pick<Song,'lyricLineTimings'|'lyricTim
   if(!raw||raw.length>200000)return [];
   const offset=Number(raw.match(/\[offset:([+-]?\d+)\]/i)?.[1]||0)/1000;
   const lines=raw.split(/\r?\n/);
-  let boundary=false;
   let rows=lines.flatMap(line=>{
-    if(/\[(?:verse|chorus|pre[- ]?chorus|bridge|intro|outro|主歌|副歌|间奏|桥段)[^\]]*\]/i.test(line))boundary=true;
     const words=line.replace(/\[[^\]]*\]/g,'').trim();
     const parsed=Array.from(line.matchAll(/\[(\d{1,3}):([0-5]\d)(?:[.:](\d{1,3}))?\]/g),m=>({
-      at:Math.round((Number(m[1])*60+Number(m[2])+Number('0.'+(m[3]||0))-offset)*1000)/1000,words,...(boundary?{boundary:true}:{})
+      at:Math.round((Number(m[1])*60+Number(m[2])+Number('0.'+(m[3]||0))-offset)*1000)/1000,words
     }));
-    if(parsed.length)boundary=false;
     return parsed;
   }).filter(x=>x.at>=0).sort((a,b)=>a.at-b.at);
   if(!rows.length&&song?.lyricTimingMode==='synced'){
@@ -35,11 +32,18 @@ export async function stamp(rows:Line[]){
 export function excerpt(rows:Line[],first:number,last:number,duration=Infinity){
   if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<1||last<first||last>=rows.length)
     throw Error('需要连续歌词和明确的结束时间');
+  // LRC lines are timestamps, not necessarily whole sentences. Include clearly linked clauses.
+  const joins=(left:string)=>/[,，、：:]$/.test(left);
+  while(first>1&&joins(rows[first-2].words))first--;
+  while(joins(rows[last-1].words)){
+    if(!rows[last]?.words||last+1>=rows.length)throw Error('后半句没有可靠的结束时间，请换一句');
+    last++;
+  }
   const picked=rows.slice(first-1,last),start=picked[0].at,end=rows[last].at;
-  if(picked.some((r,i)=>!r.words||(i>0&&r.boundary)||rows[first+i].at-r.at>20)||end>duration||end-start<0.3||end-start>300)
-    throw Error('选段跨过空白、长间奏或无效时间轴');
+  if(!picked[0].words||!picked[picked.length-1].words||end>duration||end-start<0.3||end-start>300)
+    throw Error('无法按完整乐句裁剪，请换一个起止位置');
   if(!rows.some((r,i)=>r.words&&(i<first-1||i>=last)))throw Error('整首请选带伴奏翻唱');
-  return {start,end,lyrics:picked.map(r=>r.words).join('\n')};
+  return {start,end,lyrics:picked.map(r=>r.words).filter(Boolean).join('\n')};
 }
 export function performanceChoice(value:unknown,rows:Line[],fingerprint:string,trial:boolean,lyrics?:string):Performance|undefined{
   if(value===undefined||value===null)return;

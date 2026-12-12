@@ -813,7 +813,7 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain("低声人声与柔和吉他");
     expect(bodies[0]).toContain("1 实际歌词测试材料");
-    expect(bodies[0]).toContain("同一段连贯的乐句");
+    expect(bodies[0]).toContain("从一句开头唱到自然收尾");
     expect(bodies[0]).not.toContain("不应提前保存");
     expect(analysis).not.toHaveBeenCalled();
     await expect(continueActivity(input)).rejects.toThrow("不重复请求");

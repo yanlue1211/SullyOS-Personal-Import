@@ -215,7 +215,7 @@ export async function prepareMusic(charId: string, generation: string, choice: n
       : await analyze();
     const raw = withLyrics ? await fetchSongLyrics(song, loadMusicCfgStandalone(),true) : "";
     const rows=timeline(raw,song);
-    const numbered=rows.map((r,i)=>r.words?((r.boundary||i>0&&r.at-rows[i-1].at>20?"【新段】":"")+(i+1)+" "+r.words):"").filter(Boolean).join("\n");
+    const numbered=rows.map((r,i)=>r.words?(i+1)+" "+r.words:"").filter(Boolean).join("\n");
     const timing=!record.isTrial&&numbered&&numbered.length<=12000?{rows,fingerprint:await stamp(rows)}:undefined;
     const lyrics=timing?numbered:raw.replace(/\[[^\]]*\]/g,"").trim();
     await requireAccess();

@@ -8,7 +8,7 @@ import {loadVoiceClone} from '../songwriting/voiceClone';
 import {haimianCall} from '../songwriting/production';
 import {fetchSongFile} from '../songwriting/download';
 
-export const prompt='使用所选音色，自然清唱，只唱所给的连续翻唱片段，像随口哼唱一样自然。不要扩写成完整歌曲，不跳段或重复副歌。按照参考音频中的主旋律和节奏逐句唱给定歌词。仅保留单人歌声，不加入伴奏、鼓点、乐器、和声或其他人声。不改词，不加前奏和尾奏。唱完最后一句就结束。';
+export const prompt='使用所选音色，自然清唱，只唱所给的连续翻唱片段，像随口哼唱一样自然。不要扩写成完整歌曲，从第一句开头唱到最后一个字自然收音，保留尾音，不跳句，不重复副歌。按照参考音频中的主旋律和节奏逐句唱给定歌词。仅保留单人歌声，不加入伴奏、鼓点、乐器、和声或其他人声。不改词，不加前奏和尾奏。唱完最后一句就结束。';
 export const trial={text:'阳台上有只小麻雀\n歪着脑袋等我唱完\n我才刚刚唱到一半\n它就抢着唱下一段',score:'12353532--0012356565--0035653212--0012353211--00'};
 const identity=(item:Item)=>JSON.stringify([item.id,item.charId,item.at,item.type,item.text,item.music,item.performance,item.score]);
 export async function voiceFor(charId:string){
@@ -46,7 +46,7 @@ async function songPhrase(item:Item,position:number,limit:number){
     const decoder=new OfflineAudioContext(1,1,48000);
     const audio=await decoder.decodeAudioData(await blob.arrayBuffer());
     const first=plan?.first??(rows.findIndex(r=>r.at>=position&&r.words)+1);
-    const fallback=rows.findIndex((r,i)=>i>=first&&(r.boundary||!r.words||r.at-rows[i-1].at>20));
+    const fallback=rows.findIndex((r,i)=>i>=first&&(!r.words));
     let last=plan?.last??Math.min(first+limit-1,rows.length-1,fallback<0?rows.length:fallback);
     if(!plan&&first>0&&last>first&&!rows.some((r,i)=>r.words&&(i<first-1||i>=last)))last--;
     const phrase=excerpt(rows,first,last,audio.duration);

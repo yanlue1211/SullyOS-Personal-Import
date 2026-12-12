@@ -27,18 +27,21 @@ it('按时间轴选择完整乐句，可跨30秒，不猜末句',()=>{
  expect(()=>excerpt(rows,4,4,40)).toThrow();
  expect(timeline('无时间戳')).toEqual([]);
 });
-it('只允许同一连续区间，不能拼句、越过空白或把全曲当成清唱',async()=>{
+it('只允许同一连续区间，可以跨段，不能拼句或把全曲当成清唱',async()=>{
  const rows=timeline('[00:02]主歌\n[00:05]\n[00:12]副歌甲\n[00:16]副歌乙\n[00:20]');
  const hash=await stamp(rows);
  const choose=(v:any,trial=false)=>performanceChoice(v,rows,hash,trial,'歌词');
  expect(choose({first:3,last:4})).toEqual({mode:'humming',first:3,last:4,stamp:hash});
  expect(excerpt(rows,3,4).lyrics).toBe('副歌甲\n副歌乙');
  expect(choose('cover')).toEqual({mode:'cover'});
- for(const v of [[1,3],{first:1,last:3},{first:3,last:3,lyrics:'拼接'},{first:3,last:2}])expect(()=>choose(v)).toThrow();
+ for(const v of [[1,3],{first:1,last:2},{first:3,last:3,lyrics:'拼接'},{first:3,last:2}])expect(()=>choose(v)).toThrow();
  expect(()=>choose('cover',true)).toThrow();
  expect(()=>excerpt(timeline('[00:01]甲\n[00:04]乙\n[00:09]'),1,2)).toThrow();
- expect(()=>excerpt(timeline('[00:01]甲\n[00:55]乙'),1,1)).toThrow();
- expect(()=>excerpt(timeline('[00:01]甲\n[Chorus]\n[00:04]乙\n[00:08]丙'),1,2)).toThrow();
+ expect(excerpt(rows,1,3).lyrics).toBe('主歌\n副歌甲');
+ const linked=timeline('[00:01]如果明天有空，\n[Chorus]\n[00:04]就一起去看海。\n[00:08]下一句');
+ for(const i of [1,2])expect(excerpt(linked,i,i)).toEqual({start:1,end:8,lyrics:'如果明天有空，\n就一起去看海。'});
+ expect(()=>excerpt(linked,1,2,6)).toThrow();
+ expect(()=>excerpt(linked.slice(0,2),1,1)).toThrow();
  expect(timeline('[00:01]甲\n[00:01]乙')).toEqual([]);
  const synced=timeline('甲\n乙\n丙',{lyricTimingMode:'synced',lyricLineTimings:[1,4,7]});
  expect(excerpt(synced,1,2)).toEqual({start:1,end:7,lyrics:'甲\n乙'});
