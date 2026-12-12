@@ -12,6 +12,7 @@ import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import TokenImg from "../components/os/TokenImg";
 import YiyuRunner from "../components/YiyuRunner";
 import YiyuLimitsEditor from "../components/YiyuLimitsEditor";
+import YiyuSinging from "../components/YiyuSinging";
 import YiyuMusicPlayer from "../components/YiyuMusicPlayer";
 import {YiyuOwnedMedia,YiyuMediaManager,YiyuPhotoPreview} from "../components/YiyuOwnedMedia";
 import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
@@ -52,7 +53,7 @@ const labels: Record<ContentType, string> = {
   music: "音乐描述",
   lyrics: "歌词",
   voice: "语音描述",
-  singing: "清唱描述",
+  singing: "清唱",
   doodle: "涂鸦",
   object: "小物件",
 };
@@ -598,8 +599,10 @@ export default function YiyuApp() {
                   </p>
                   <p>
                     清唱沿用「写歌 → 海绵音乐」里为当前角色绑定的专属音色，
-                    不在这里重复绑定。真实清唱尚未开放。
-                  </p></div></>
+                    可以先试听，确认后才上传和扣分。每个角色每天最多一次。
+                  </p>
+                  {snapshot?.space?.enabled&&<YiyuSinging key={charId} charId={charId} task={snapshot.space.singingTask}/>}
+                  </div></>
               )}</section>
               {char && <>
                   <div className="yy-api-card"><BackgroundApiEditor
@@ -1022,6 +1025,7 @@ export default function YiyuApp() {
               <h2>{selected.title || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
+              {selected.type==="singing"&&selected.score&&<YiyuSinging key={selected.id} charId={selected.charId} itemId={selected.id} task={selected.singingTask}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
               {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
               <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
@@ -1038,7 +1042,8 @@ export default function YiyuApp() {
           {error&&<p role="alert" className="yy-sheet-error">{error}</p>}
           {actionMode==="menu"&&<>
             {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
-            {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
+            {selected.type==="singing"&&selected.score&&<YiyuSinging key={selected.id} charId={selected.charId} itemId={selected.id} task={selected.singingTask}/>}
+              {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
             {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
             <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
             {earlier(selected)}{responses(selected)}

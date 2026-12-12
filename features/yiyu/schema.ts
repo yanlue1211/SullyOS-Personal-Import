@@ -52,6 +52,9 @@ export interface Space {
   current: string | null;
   displayLimit: number;
   pinLimit: number;
+  singingDay?:string;
+  singingMarker?:string;
+  singingTask?:string;
   lastBookingGeneration?:string;
   background?: {source:string;owner:number;zone:string;pending?:{id:string;due:number;day:string;call:string}};
   dailyLlmLimit?: number;
@@ -122,6 +125,8 @@ export interface Item {
   discoveredAt?: number;
   charCollected?: boolean;
   wasPinned?: boolean;
+  singingTask?:string;
+  score?:string;
   music?: MusicReference;
   drawing?: DoodleDrawing;
   revisions?: {at:number;text:string;drawing?:DoodleDrawing}[];
