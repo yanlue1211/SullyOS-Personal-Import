@@ -4,6 +4,8 @@ import {shareOrDownloadBlob} from "../utils/shareExport";
 
 type Props={charId:string; itemId?:string; task?:string; position?:()=>number};
 export default function YiyuSinging({charId,itemId,task,position}:Props){
+  const [limit,setLimit]=useState(300);
+  const [link,setLink]=useState("");
   const [sample,setSample]=useState<Sample>();
   const [id,setId]=useState(task);
   const [media,setMedia]=useState<{blob:Blob;extension:string}>();
@@ -30,10 +32,13 @@ export default function YiyuSinging({charId,itemId,task,position}:Props){
     finally{if(current())setBusy(false)}
   }
   return <section className="yy-music">
+    {position&&!id&&<label>选段长度 <select disabled={busy} value={limit} onChange={e=>{setLimit(Number(e.target.value));setSample(undefined)}}>
+      {[15,30,60,120,180,300].map(v=><option key={v} value={v}>最多 {v} 秒</option>)}
+    </select></label>}
     {!id&&<button type="button" disabled={busy} onClick={()=>{
       const at=position?.()||0;
       void run(async(api,current)=>{
-        const clip=await api.prepare(charId,itemId,at);
+        const clip=await api.prepare(charId,itemId,at,limit);
         if(current())setSample(clip);
       });
     }}>{position?"从当前进度选清唱片段":itemId?"试听角色写的旋律":"试听清唱测试曲 · 小麻雀"}</button>}
@@ -54,6 +59,9 @@ export default function YiyuSinging({charId,itemId,task,position}:Props){
         if(current()){setMedia(file);setMessage(file?"请试听确认清唱效果":"仍在生成，稍后可再次查询")}
       })}>{media?"重新获取成品":"查询并加载清唱"}</button>
     </>}
+    {id&&<button disabled={busy} onClick={()=>void run(async(api,current)=>{const next=await api.freshLink(id);if(current())setLink(next)})}>获取下载链接</button>}
+    {link&&<a href={link} target="_blank" rel="noreferrer" download>打开临时下载链接</a>}
+    {(sample||media||link)&&<button disabled={busy} onClick={()=>{setMedia(undefined);setSample(undefined);setLink("");setMessage("已释放试听和成品，保留任务")}}>清理音频缓存</button>}
     {media&&<button type="button" disabled={busy} onClick={()=>void run(async()=>{
       await shareOrDownloadBlob({blob:media.blob,fileName:"一隅清唱."+media.extension,shareTitle:"一隅清唱",nativeChunked:true});
     })}>下载清唱</button>}

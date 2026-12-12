@@ -189,6 +189,7 @@ const SongwritingApp: React.FC = () => {
     const { closeApp, openApp, songs, addSong, updateSong, deleteSong, characters, apiConfig, addToast, userProfile, characterGroups } = useOS();
     const { addLocalSong, removeLocalSong, localAlbumSongs, playSong, current: currentMusicSong, markRegenerating } = useMusic();
 
+    const [showCovers,setShowCovers]=useState(false);
     const [studioTheme,setStudioTheme] = useState<StudioTheme>('moon-sheep');
     useEffect(()=>{let active=true;void DB.getAssetRaw('songwriting:theme').then(t=>{if(active&&(t==='moon-sheep'||t==='ocean-dog'))setStudioTheme(t);}).catch(()=>{});return()=>{active=false;};},[]);
     const changeStudioTheme=(t:StudioTheme)=>{setStudioTheme(t);void DB.saveAssetRaw('songwriting:theme',t).catch(()=>addToast('主题保存失败，请重试','error'));};
@@ -2130,6 +2131,7 @@ const SongwritingApp: React.FC = () => {
     // ==================== RENDER ====================
 
     // --- Shelf View ---
+    if(view==='shelf'&&showCovers)return <React.Suspense fallback={<div>正在打开翻唱…</div>}><CoverStudio colors={MusicC} characters={characters} back={()=>setShowCovers(false)}/></React.Suspense>;
     if (view === 'shelf') {
         // A Haimian full-song result is a finished audio work even if its lyrics were not separately finalized.
         // Keep the original lyric status intact, only change the bookshelf grouping.
@@ -2185,6 +2187,9 @@ const SongwritingApp: React.FC = () => {
                         <div><div className="text-[8px] tracking-[.2em]" style={{color:MusicC.muted}}>{studioTheme==='moon-sheep'?'MOONWOOL / 月光织词':'TIDELINES / 潮汐来信'}</div><p className="text-[15px] leading-7 my-2" style={{color:MusicC.text,fontFamily:'Georgia, "Noto Serif SC", serif'}}>{studioTheme==='moon-sheep'?'月光替你收好，未唱完的心事':'把心事写成歌，寄往蓝色海岸'}</p><ThemeSwitch theme={studioTheme} onChange={changeStudioTheme}/></div>
                         <StudioMascot theme={studioTheme}/>
                     </div>
+                    <button onClick={()=>setShowCovers(true)} className="w-full flex items-center justify-between rounded-2xl px-5 py-4 text-left active:scale-[.98]" style={{background:MusicC.soft,color:MusicC.text}}>
+                        <strong>♫　翻唱</strong><span className="text-xs">从我的歌单选曲　›</span>
+                    </button>
                     {songs.length === 0 && (
                         <div className="flex flex-col items-center justify-center py-20 text-center px-8">
                             <div className="w-20 h-[2px] bg-stone-300/60 mb-8" />
@@ -3275,3 +3280,5 @@ const SongwritingApp: React.FC = () => {
 export default SongwritingApp;
 import { useAppShortcut } from '../utils/appShortcutLaunch';
 import { AppID as ShortcutAppID } from '../types';
+
+const CoverStudio=React.lazy(()=>import('../components/song/CoverStudio'));
