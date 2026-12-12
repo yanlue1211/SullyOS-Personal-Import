@@ -26,7 +26,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm vitest run utils/vrWorld/feedAnnotationsUi.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/worldbookPersistence.test.ts utils/worldbookDeletion.test.ts utils/worldbookScope.test.ts utils/worldbookGroupUI.test.ts utils/globalWorldbookUI.test.tsx utils/personalChatMedia.test.ts utils/personalCallMedia.test.ts utils/backupRoundtrip.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
-      - run: pnpm build
+      - run: bash scripts/prepare-pr-browser.sh
       - name: Mobile reading Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/batch4-browser"

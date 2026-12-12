@@ -26,7 +26,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm vitest run utils/avatarFrameWardrobe.test.ts utils/beautyWardrobe.test.ts utils/decorationLibrary.test.ts utils/beautyShare.test.ts utils/decorationWorkshop.test.ts utils/wardrobeUsage.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/personalCallMedia.test.ts utils/personalChatMedia.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
-      - run: pnpm build
+      - run: bash scripts/prepare-pr-browser.sh
       - name: Mobile wardrobe Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/batch3-browser"

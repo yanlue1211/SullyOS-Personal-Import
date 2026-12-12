@@ -27,7 +27,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: node --test scripts/phone-shell-hook-order.test.mjs
       - run: pnpm vitest run utils/appPreload.test.ts utils/meetingAppearance.test.ts utils/dateBackgroundBlobRef.test.ts utils/dateSettingsLayout.test.ts utils/dateEntryFlow.test.ts utils/galleryBatchDelete.test.ts utils/stabilityHookOrder.test.ts scripts/startup-recovery.test.ts utils/backupRoundtrip.test.ts utils/personalCallMedia.test.ts utils/personalChatMedia.test.ts utils/dateSprites.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
-      - run: pnpm build
+      - run: bash scripts/prepare-pr-browser.sh
       - name: Mobile and real startup Chromium
         run: |
           mkdir -p "$RUNNER_TEMP/batch2-browser"
