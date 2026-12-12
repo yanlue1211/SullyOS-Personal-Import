@@ -1,3 +1,4 @@
+import {validPerformance} from "./performance";
 import {
   YIYU_STORE as TABLE,
   result,
@@ -103,6 +104,7 @@ export function validateBackup(value: unknown): Row[] {
           (!Number.isFinite(r.discoveredAt) || r.discoveredAt < 0)) ||
         (r.charCollected !== undefined &&
           typeof r.charCollected !== "boolean") ||
+        (r.performance!==undefined&&(!r.music||r.author!=="char"||!validPerformance(r.performance))) ||
         (r.music !== undefined && (r.type !== "music" || !validMusicReference(r.music))) ||
         (r.drawing !== undefined && (r.type !== "doodle" || !validDoodle(r.drawing))) ||
         !TYPES.includes(r.type) ||

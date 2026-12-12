@@ -4,6 +4,7 @@ import {encodeMonoWav} from '../personal/chatMedia/recording';
 import {authTask,credentials,referenceBody,voiceFor} from '../yiyu/singing';
 import {haimianCall} from './production';
 
+export const coverPrompt='使用所选专属音色独唱，按照参考原曲逐句翻唱。保留原曲伴奏、结构、节奏、调性和人声旋律，用所选音色替换原唱，按给定歌词演唱。';
 export function plainLyrics(text:string){
   return text.split(/\r?\n/).map(line=>line.replace(/\[(?:\d+:\d+[^\]]*|[a-z]+:[^\]]*)\]/gi,'').trim()).filter(Boolean).join('\n');
 }
@@ -59,7 +60,7 @@ export async function cover(song:Song,char:{id:string;name:string},blob:Blob,lyr
   lyrics=lyrics.trim();
   if(!lyrics||lyrics.length>5000)throw Error('请填写1至5000字歌词');
   const payload=await referenceBody(blob,{voiceId,lyrics,genre:'Custom',title:(song.name+' · '+char.name+'翻唱').slice(0,100),
-    prompt:'使用所选专属音色独唱，按照参考原曲逐句翻唱。保留原曲伴奏、结构、节奏、调性和人声旋律，用所选音色替换原唱，按给定歌词演唱。'});
+    prompt:coverPrompt});
   const key=prefix+JSON.stringify([char.id,song.id]);
   const submit=async()=>{
     if(localStorage.getItem(key))throw Error('已有翻唱记录，请先核对下方任务');

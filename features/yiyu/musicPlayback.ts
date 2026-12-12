@@ -24,6 +24,7 @@ export async function loadMusicPlayback(charId: string, itemId: string): Promise
   if (item.music.source === "netease") {
     const res = await musicApi.songUrlFresh(loadMusicCfgStandalone(), item.music.songId);
     const row = res?.data?.find((entry: any) => entry?.id === item.music!.songId);
+    if(item.performance&&row?.freeTrialInfo)throw Error("当前仅有试听音源，无法演唱");
     url = httpsUrl(row?.url);
   } else {
     const song = await resolveLibraryRecording(charId, item.music);

@@ -18,7 +18,7 @@ import type { CharacterProfile } from "../../types";
 import type { PreparedMusic } from "./musicPreparation";
 import {validGuide} from "./guide";
 import { validDoodle, type DoodleDrawing } from "./doodle";
-type TrustedMusicAction = { action: "musicDecision"; share: boolean; note: string; title: string; reference: MusicReference; origin: "char" | "user"; isTrial: boolean };
+type TrustedMusicAction = { performance?:Item["performance"]; action: "musicDecision"; share: boolean; note: string; title: string; reference: MusicReference; origin: "char" | "user"; isTrial: boolean };
 export type Action =
   | {
       action: "leave";
@@ -149,7 +149,7 @@ export async function commitMusicDecision(prepared: PreparedMusic, value: unknow
   return performAction(prepared.charId, {
     action: "musicDecision", share: decision.share, note: decision.note,
     title: prepared.facts.title, reference: prepared.reference, origin: prepared.origin,
-    isTrial: prepared.facts.isTrial,
+    isTrial: prepared.facts.isTrial, performance:decision.performance,
   }, requestId, prepared.generation);
 }
 
@@ -224,7 +224,7 @@ async function performAction(
         id: "item:" + id + ":0", charId, kind: "item", at, type: "music",
         title: action.title, text: action.note, author: "char", pinned: false,
         archived: false, shelf: "current", requestId: requestId + ":0",
-        music: action.reference,
+        music: action.reference, ...(action.performance?{performance:action.performance}:{}),
       };
       if (action.share) {
         s.put(item);
@@ -232,7 +232,7 @@ async function performAction(
       }
       response = { action: "musicDecision", shared: action.share,
         songId: action.reference.songId, ...(action.share ? {itemId: item.id} : {}) };
-      text = char.name + (action.share ? "在自己的一隅分享了歌曲" : "了解了歌曲") +
+      text = char.name + (action.share ? action.performance?.mode==="cover"?"在一隅选了想带伴奏翻唱的歌":action.performance?"在一隅选了想随口哼唱的片段":"在自己的一隅分享了歌曲" : "了解了歌曲") +
         "《" + action.title + "》" + (action.reference.artists ? " — " + action.reference.artists : "") +
         (action.isTrial ? "（仅了解试听片段）" : "") +
         (action.share && action.note ? "\n留下的话：" + action.note : "");
@@ -331,6 +331,7 @@ async function performAction(
           author: i.author,
           title: i.title,
           text: i.text,
+          ...(i.performance?{演唱选择:i.performance.mode==="cover"?"带伴奏整首翻唱":"连续清唱片段"}:{}),
           ...(i.type === "doodle" && validDoodle(i.drawing) ? {hasDrawing: true} : {}),
           ...(i.responses?.length ? {responses:i.responses.map(r=>({author:r.author,text:r.text,at:r.at}))}:{}),
         })),

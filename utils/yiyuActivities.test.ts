@@ -794,7 +794,7 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     localStorage.removeItem("os_api_config");
     await DB.saveAsset(key,JSON.stringify([{id:"user-music",title:"User收藏歌单",songs:[song]}]));
     await A.saveSongSoundRecord(song.id,JSON.stringify({songName:song.name,artists:song.artists,description:"合成测试：低声人声与柔和吉他",isTrial:false}));
-    vi.spyOn(audio,"fetchSongLyrics").mockResolvedValue("实际歌词测试材料");
+    vi.spyOn(audio,"fetchSongLyrics").mockResolvedValue("[00:01]实际歌词测试材料\n[00:05]同一段下一句\n[00:10]下一段");
     const analysis = vi.spyOn(audio,"describeAudioWithAudioApi");
     const generation = (await S.getSpace("a")).space!.generation;
     const selection = await consume(tag({spaceGeneration:generation,action:"music",song:song.name,note:"不应提前保存"}),"a","direct");
@@ -802,7 +802,7 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     expect(selection.result).toMatchObject({action:"music",generation});
     expect((await S.list("a")).items).toHaveLength(0);
     const bodies: string[] = [];
-    let answers = [{songId:song.id,share:true,note:"听过以后才留下的话"}] as any[];
+    let answers = [{songId:song.id,share:true,performance:{first:1,last:2},note:"听过以后才留下的话"}] as any[];
     vi.spyOn(globalThis,"fetch").mockImplementation(async (url,init) => {
       expect(String(url)).toBe("https://space.invalid/v1/chat/completions");
       bodies.push(String(init?.body));
@@ -812,13 +812,14 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     await continueActivity(input);
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain("低声人声与柔和吉他");
-    expect(bodies[0]).toContain("实际歌词测试材料");
+    expect(bodies[0]).toContain("1 实际歌词测试材料");
+    expect(bodies[0]).toContain("从一句开头唱到自然收尾");
     expect(bodies[0]).not.toContain("不应提前保存");
     expect(analysis).not.toHaveBeenCalled();
     await expect(continueActivity(input)).rejects.toThrow("不重复请求");
     expect(bodies).toHaveLength(1);
     const item = (await S.list("a")).items[0];
-    expect(item).toMatchObject({type:"music",text:"听过以后才留下的话",music:{songId:song.id}});
+    expect(item).toMatchObject({type:"music",performance:{mode:"humming",first:1,last:2},text:"听过以后才留下的话",music:{songId:song.id}});
     const original = await DB.getMessagesByCharId("a",true);
     const address = vi.spyOn(musicApi,"songUrlFresh").mockResolvedValue({data:[{id:song.id,url:"https://music.invalid/song.mp3"}]});
     expect(await loadMusicPlayback("a",item.id)).toEqual({url:"https://music.invalid/song.mp3",revoke:false});

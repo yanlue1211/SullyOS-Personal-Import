@@ -402,11 +402,12 @@ export const lrcToPlainLyrics = (lrc?: string | null): string => (lrc || '')
   .filter(line => line && !/^(作词|作曲|编曲|制作人|混音|母带|录音)\s*[:：]/.test(line))
   .join('\n');
 
-export async function fetchSongLyrics(song: Song, cfg: MusicCfg): Promise<string> {
+export async function fetchSongLyrics(song: Song, cfg: MusicCfg, rawTimeline=false): Promise<string> {
+  if (rawTimeline && song.local) return song.localLyrics || "";
   if (song.local) return (song.localLyrics || '').split(/\r?\n/).filter(l => l.trim() && !/^\[[^\]]+\]$/.test(l.trim())).join('\n');
   try {
     const res = await musicApi.lyric(cfg, song.id);
-    return lrcToPlainLyrics(res?.lrc?.lyric);
+    return rawTimeline ? (res?.lrc?.lyric || "") : lrcToPlainLyrics(res?.lrc?.lyric);
   } catch { return ''; }
 }
 

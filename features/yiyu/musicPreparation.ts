@@ -12,6 +12,7 @@ import { validMusicReference, type MusicReference } from "./schema";
 import type { CloudMusicPage } from "./musicCloud";
 import { recentCompletedSongs } from "./musicCompletion";
 
+import {timeline,stamp,performanceChoice,type Line} from "./performance";
 interface Candidate {
   song: Song;
   origin: "char" | "user";
@@ -116,6 +117,7 @@ export interface PreparedMusic {
   song: Song;
   origin: "char" | "user";
   reference: MusicReference;
+  timing?: {rows:Line[];fingerprint:string};
   facts: {songId: number; title: string; artists: string; description: string; isTrial: boolean; lyrics?: string};
 }
 
@@ -211,11 +213,15 @@ export async function prepareMusic(charId: string, generation: string, choice: n
     const record = typeof navigator !== "undefined" && navigator.locks?.request
       ? await navigator.locks.request("yiyu-song-analysis:" + song.id, analyze)
       : await analyze();
-    const lyrics = withLyrics ? await fetchSongLyrics(song, loadMusicCfgStandalone()) : "";
+    const raw = withLyrics ? await fetchSongLyrics(song, loadMusicCfgStandalone(),true) : "";
+    const rows=timeline(raw,song);
+    const numbered=rows.map((r,i)=>r.words?(i+1)+" "+r.words:"").filter(Boolean).join("\n");
+    const timing=!record.isTrial&&numbered&&numbered.length<=12000?{rows,fingerprint:await stamp(rows)}:undefined;
+    const lyrics=timing?numbered:raw.replace(/\[[^\]]*\]/g,"").trim();
     await requireAccess();
     const reference = await musicReference(song);
     await requireAccess();
-    return {charId, generation, song, origin: candidate.origin, reference, facts: {
+    return {charId, generation, song, origin: candidate.origin, reference, timing, facts: {
       songId: song.id, title: song.name, artists: song.artists,
       description: record.description, isTrial: record.isTrial,
       ...(lyrics.trim() ? {lyrics: lyrics.slice(0, 12000)} : {}),
@@ -230,11 +236,12 @@ export async function prepareMusic(charId: string, generation: string, choice: n
  * It cannot substitute another song or inject its own audio metadata.
  * The trusted continuation alone may commit the parsed decision. */
 export function readMusicDecision(prepared: PreparedMusic, value: unknown) {
-  const v = value as {share?: unknown; note?: unknown; songId?: unknown} | null;
+  const v = value as {share?: unknown; note?: unknown; performance?:unknown; songId?: unknown} | null;
   if (!v || typeof v.share !== "boolean" || v.songId !== prepared.facts.songId ||
       (v.note !== undefined && (typeof v.note !== "string" || v.note.length > 16000)))
     throw Error("歌曲分享决定无效");
-  return {share: v.share, note: v.share && typeof v.note === "string" ? v.note.trim() : "", songId: prepared.facts.songId};
+  const performance=v.share?performanceChoice(v.performance,prepared.timing?.rows||[],prepared.timing?.fingerprint||'',prepared.facts.isTrial,prepared.facts.lyrics):undefined;
+  return {...(performance?{performance}:{}),share: v.share, note: v.share && typeof v.note === "string" ? v.note.trim() : "", songId: prepared.facts.songId};
 }
 
 /** User-initiated playback: resolve a persisted reference from the actual library.
