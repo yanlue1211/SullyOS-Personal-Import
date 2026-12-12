@@ -179,6 +179,46 @@ function startYiyuRenderer(config) {
     for (const child of template.content.childNodes) fragment.append(copy(child));
     return fragment;
   }
+  // Only report layout. The isolated theme cannot request playback or spend.
+  const listed=new Map();
+  let prev='',scheduled=false;
+  const norm=s=>String(s||'').replace(/\s+/g,'');
+  function locate(){
+    scheduled=false;
+    if(!alive||!port||!listed.size)return;
+    let slot=null;
+    const buttons=root.querySelectorAll('button,[data-yy-play],[role=button]');
+    for(const el of buttons){
+      const key=el.getAttribute('data-yy-play');
+      if(!key&&!/^(?:[▶▷♫♪►]?打开播放|播放歌曲)$/.test(norm(el.textContent)))continue;
+      const rect=el.getBoundingClientRect(),x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+      if(rect.width<20||rect.height<14||x<0||x>innerWidth||y<22||y>innerHeight-22||
+         !el.contains(document.elementFromPoint(x,y)))continue;
+      let id=key;
+      if(!id){
+        // Legacy fridge cards expose just the title and note beside 打开播放.
+        for(let box=el.parentElement;box&&box!==root;box=box.parentElement){
+          const text=norm(box.innerText);
+          if(!text||text.length>18000)continue;
+          let matches=[...listed.values()].filter(i=>i.title?text.includes(i.title):i.note&&text.includes(i.note));
+          if(matches.length>1)matches=matches.filter(i=>i.note&&text.includes(i.note));
+          if(matches.length===1){id=matches[0].id;break}
+          if(matches.length>1)break;
+        }
+      }
+      if(!listed.has(id))continue;
+      slot={id,right:Math.round(innerWidth-rect.right),top:Math.round(y)};
+      break;
+    }
+    const signature=JSON.stringify(slot);
+    if(signature!==prev){prev=signature;port.postMessage({mediaLayout:slot})}
+  }
+  function schedule(){if(!scheduled&&listed.size){scheduled=true;requestAnimationFrame(locate)}}
+  window.addEventListener('scroll',schedule,true);
+  window.addEventListener('resize',schedule);
+  root.addEventListener('transitionend',schedule);
+  root.addEventListener('animationend',schedule);
+  new ResizeObserver(schedule).observe(root);
   // CSS stays within this opaque frame; CSP blocks all external resource URLs.
   style.textContent = config.design.css;
   let burst = 0, burstAt = performance.now(), renders = 0;
@@ -199,7 +239,7 @@ function startYiyuRenderer(config) {
           .map(n => [n.getAttribute('data-yy-node'), n.scrollTop, n.scrollLeft]);
         root.replaceChildren(next);
         restoreDrag();
-        fillPhotos();
+        fillPhotos();schedule();
         const find = id => [...root.querySelectorAll('[data-yy-node]')].find(n => n.getAttribute('data-yy-node') === id);
         for (const [id, top, left] of positions) { const n = find(id); if (n) { n.scrollTop = top; n.scrollLeft = left; } }
         if (focusId) { const n = find(focusId); n?.focus({ preventScroll: true }); if (selection && n?.setSelectionRange) { try { n.setSelectionRange(...selection); } catch {} } }
@@ -207,7 +247,18 @@ function startYiyuRenderer(config) {
     } else if (m.kind === 'rpc') {
       if (!Number.isSafeInteger(m.id) || m.id < 1 || !['getSpace', 'list', 'openItem', 'openView'].includes(m.method) ||
           !Array.isArray(m.args) || m.args.length > 1 || JSON.stringify(m).length > 4000) return stop('美化接口格式无效');
-      try { const value = await rpc(m.method, m.args); if (alive) worker.postMessage({ kind: 'result', id: m.id, ok: true, value }); }
+      try { const value = await rpc(m.method, m.args);
+        if(m.method==='list'&&Array.isArray(value?.items)){
+          for(const i of value.items){
+            const hasTask=!!i.singingTask;
+            delete i.singingTask;delete i.singingPending;
+            if(!i.music&&!i.score&&!hasTask)continue;
+            if(listed.size>=100&&!listed.has(i.id))listed.delete(listed.keys().next().value);
+            listed.set(i.id,{id:i.id,title:norm(i.title),note:norm(i.text).slice(0,60)});
+          }
+          schedule();
+        }
+        if (alive) worker.postMessage({ kind: 'result', id: m.id, ok: true, value }); }
       catch (e) { if (alive) worker.postMessage({ kind: 'result', id: m.id, ok: false, error: String(e.message || e) }); }
     } else if (m.kind === 'error') report(m.message);
     else if (m.kind === 'ready') { void rpc('reportReady').catch(() => {}); }

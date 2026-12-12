@@ -797,6 +797,8 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
     vi.spyOn(audio,"fetchSongLyrics").mockResolvedValue("[00:01]实际歌词测试材料\n[00:05]同一段下一句\n[00:10]下一段");
     const analysis = vi.spyOn(audio,"describeAudioWithAudioApi");
     const generation = (await S.getSpace("a")).space!.generation;
+    const withLead=await consume("好呀"+tag({spaceGeneration:generation,action:"music",song:song.name})+"不应提前展示","a","lead");
+    expect(withLead.text).toBe("好呀");
     const selection = await consume(tag({spaceGeneration:generation,action:"music",song:song.name,note:"不应提前保存"}),"a","direct");
     expect(selection.text).toBe("");
     expect(selection.result).toMatchObject({action:"music",generation});

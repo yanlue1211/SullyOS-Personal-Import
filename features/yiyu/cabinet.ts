@@ -54,6 +54,8 @@ function cabinetBoot(check:boolean){return `
      for(const r of i.responses){const e=node('div');e.append(node('small',(r.author==='user'?'你':sp.charName||'角色')+' · '+new Date(r.at).toLocaleString()),node('p',r.text));replies.append(e);}
      original.append(replies);
    }
+   if(i.music||i.score||i.singingTask)$('#cabinet-media').setAttribute('data-yy-play',i.id);
+   else $('#cabinet-media').removeAttribute('data-yy-play');
    $('#cabinet-media').onclick=()=>yiyu.openItem(i.id).catch(()=>{});
    detail.removeAttribute('hidden');
  }

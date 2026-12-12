@@ -384,6 +384,7 @@ for (const width of [320, 390]) {
       if(path.endsWith("original-status"))return route.fulfill({json:{state:"complete"}});
       if(path.endsWith("original-download"))return route.fulfill({json:{mediaUrl:"https://example.invalid/test.mp3"}});
       if(!path.endsWith("reference-sing"))return route.abort();
+      if(charges>=2)return route.fallback();
       const bytes=request.postDataBuffer();
       const pos=bytes.readUInt32BE()+4;
       const data=JSON.parse(bytes.subarray(4,pos).toString());
@@ -409,6 +410,20 @@ for (const width of [320, 390]) {
     await page.getByText('查询并获取链接').click();
     await page.getByText('打开临时下载链接').waitFor();
     assert.equal(charges,2);
+    await page.evaluate(async()=>{await (await import('/test/fixtures/direct.tsx')).mount()});
+    const direct=page.getByRole('button',{name:/播放清唱/});
+    await direct.evaluate(button=>button.click());
+    await page.waitForTimeout(100);
+    assert.equal(charges,2);
+    await direct.click();
+    await page.getByRole('button',{name:'暂停作品'}).waitFor();
+    assert.equal(charges,3);
+    const before=downloads;
+    await page.evaluate(()=>window.dispatchEvent(new CustomEvent('songwriting:active-task-player')));
+    await direct.click();
+    await page.getByRole('button',{name:'暂停作品'}).waitFor();
+    assert.equal(downloads,before+1);
+    assert.equal(charges,3);
     assert.deepEqual(errors, []);
     console.log(
       `PASS ${width}px: frame, archive pagination, private favorites, placement, search, preview, publish, switching, overflow, silent activities, explicit-read notice, storage, startup observation`,

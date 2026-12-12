@@ -1,7 +1,15 @@
 import {takeLifeStatus} from '../../utils/characterLifeStatus';
-import { ACTION_GUIDE, KNOWLEDGE, dynamicContext, prepareOpenLeadIn, type Action } from './model';
+import { canWrite, ACTION_GUIDE, KNOWLEDGE, dynamicContext, prepareOpenLeadIn, type Action } from './model';
 import { perform, readState } from './storage';
-export async function wishContext(charId:string){const state=await readState(charId);return state.enabled?{stable:'\n'+KNOWLEDGE+'\n'+ACTION_GUIDE+'\n',dynamic:'\n【星愿瓶当前状态】\n'+dynamicContext(state)}:{stable:'',dynamic:''};}
+export async function wishContext(charId:string){
+ const state=await readState(charId);
+ if(!state.enabled)return {stable:'',dynamic:''};
+ const writable=state.bottles.some(b=>canWrite(b,'char'));
+ const hint=writable
+   ? '选符合心意且canWrite大于0的瓶子，按实际id填写：<星愿瓶>{"action":"write","bottleId":"瓶子id","texts":["写给对方的话"]}</星愿瓶>。'
+   : '现在没有可写的瓶子。想开始积攒时可以自主建瓶，例如<星愿瓶>{"action":"create","name":"自取瓶名","kind":"shared","capacity":30,"shape":"star","palette":"night"}</星愿瓶>。';
+ return {stable:'\n'+KNOWLEDGE+'\n'+ACTION_GUIDE+'\n',dynamic:'\n【星愿瓶当前状态】\n'+dynamicContext(state)+'\n聊到想一起做的小事、想让对方以后拆到的一句话，或刚有了只有你们懂的笑点，都可以主动折颗星星，不用等User提醒。正常回话，纸条正文留到拆时再读。'+hint+'\n'};
+}
 export async function consumeWishActions(raw:string,charId:string,turnId:string,onFailure?:(text:string)=>void):Promise<{text:string;result?:string;privateAction?:boolean}>{
  const bodies:string[]=[];const text=raw.replace(/<星愿瓶\s*>([\s\S]*?)(?:<\/星愿瓶\s*>|$)/g,(_,body)=>{bodies.push(body);return '';}).trim();if(!bodies.length)return {text};
  try{if(bodies.length!==1)throw Error('一轮只执行一个星愿瓶动作');const state=await readState(charId);if(!state.enabled)return {text};const action=JSON.parse(bodies[0]) as Action;
