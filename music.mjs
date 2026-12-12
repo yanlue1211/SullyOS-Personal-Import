@@ -86,7 +86,7 @@ export async function musicOperation(action, input, cookie, upstreamFetch = fetc
       });
       const item=imported.item;
       if(item?.import_task_status!==2||!taskId(item.import_id)||
-         !Number.isFinite(item.duration)||item.duration<=0||item.duration>31)fail('upstream_invalid_response');
+         !Number.isFinite(item.duration)||item.duration<=0||item.duration>301)fail('upstream_invalid_response');
       reference=[{item:{item_id:item.import_id,item_type:4}}];
     }
     const d = await api('/jd/api/v1/generate/music', {}, {
@@ -168,12 +168,30 @@ export async function musicOperation(action, input, cookie, upstreamFetch = fetc
   }
   fail('route_not_found');
 }
+// Big-endian metadata size, UTF-8 JSON, then canonical PCM WAV. Bound memory before parsing.
+async function readReference(request){
+  const size=Number(request.headers.get('Content-Length'));
+  if(!Number.isSafeInteger(size)||size<1004||size>28800044+48004||!request.body)fail('payload_too_large');
+  const bytes=new Uint8Array(size),reader=request.body.getReader();
+  let pos=0;
+  while(true){
+    const {done,value}=await reader.read();
+    if(done)break;
+    if(pos+value.length>size){await reader.cancel();fail('payload_too_large')}
+    bytes.set(value,pos);pos+=value.length;
+  }
+  const len=new DataView(bytes.buffer).getUint32(0);
+  if(pos!==size||len>48000||len+4>=size)fail('invalid_input');
+  const meta=JSON.parse(new TextDecoder().decode(bytes.subarray(4,4+len)));
+  return {...meta,wav:bytes.subarray(4+len)};
+}
 export async function handleMusic(request, env, upstreamFetch = fetch) {
   const u = new URL(request.url); const origin = request.headers.get('Origin');
   const reply = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Voice-Upload-Version':'4', 'X-Music-Download-Version':'1', ...(origin ? {'Access-Control-Allow-Origin': origin, 'Vary':'Origin'} : {}) } });
   if (origin && origin !== u.origin && origin !== (env.APP_ORIGIN || 'https://yanlue1211.github.io')) return reply({ error: 'origin_denied' }, 403);
   if (u.search) return reply({ error: 'route_not_found' }, 404);
   if (request.method === 'GET' && u.pathname === '/music') return new Response(MUSIC_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src https://*.haimianyinyue.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" } });
+  if(request.method==='GET'&&u.pathname==='/music/reference-limits')return reply({seconds:300,binary:1});
   const action = u.pathname.split('/')[2];
   if (!['prepare', 'generate', 'status', 'download', 'original', 'reference-sing', 'original-status', 'original-download', 'original-file', 'voice-upload', 'voice-status'].includes(action) || u.pathname !== '/music/' + action) return reply({ error: 'route_not_found' }, 404);
   if (request.method === 'OPTIONS') return new Response(null,{status:204,headers:{...(origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin'}:{}),'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Authorization, X-Haimian-Cookie, Content-Type','Access-Control-Max-Age':'600'}});
@@ -183,7 +201,8 @@ export async function handleMusic(request, env, upstreamFetch = fetch) {
   const cookie = request.headers.get('X-Haimian-Cookie') || '';
   if (!cookie.trim() || cookie.length > 16000 || /[\r\n\x00]/.test(cookie)) return reply({ error: 'invalid_cookie' }, 400);
   try {
-    const input = JSON.parse(await boundedText(request.body, action === 'reference-sing' ? 4000000 : action === 'voice-upload' ? 11300000 : 48000));
+    const input = action==='reference-sing'&&request.headers.get('Content-Type')==='application/octet-stream'
+      ? await readReference(request) : JSON.parse(await boundedText(request.body, action === 'reference-sing' ? 4000000 : action === 'voice-upload' ? 11300000 : 48000));
     if (!input || typeof input !== 'object' || Array.isArray(input)) fail('invalid_input');
     const result = await musicOperation(action, input, cookie, upstreamFetch);
     if (result instanceof Response) { const headers = new Headers(result.headers); if (origin) { headers.set('Access-Control-Allow-Origin', origin); headers.set('Vary', 'Origin'); } headers.set('X-Music-Download-Version', '1'); return new Response(result.body, { status: result.status, headers }); }

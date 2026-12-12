@@ -19,7 +19,9 @@ export async function signedVod(method, params, body, token, now = new Date()) {
  if(method==='POST')headers['Content-Type']='text/plain;charset=UTF-8';
  return {url:'https://vod.bytedanceapi.com/?'+query,options:{method,headers,redirect:'manual',signal:AbortSignal.timeout(30000),...(method==='POST'?{body}:{})}};
 }
-export function crc32(bytes) { let c=0xffffffff; for(const b of bytes){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return ((c^0xffffffff)>>>0).toString(16).padStart(8,'0'); }
+export function crc32(bytes) { let c=0xffffffff; const table=new Uint32Array(256);
+ for(let n=0;n<256;n++){let v=n;for(let i=0;i<8;i++)v=(v>>>1)^((v&1)?0xedb88320:0);table[n]=v;}
+ for(let i=0;i<bytes.length;i++)c=table[(c^bytes[i])&255]^(c>>>8);return ((c^0xffffffff)>>>0).toString(16).padStart(8,'0'); }
 async function jsonResponse(response) {
  if(!response.ok)throw Error('upstream_http_error');
  // Upload responses must stay bounded too.
@@ -43,12 +45,17 @@ export function voiceUploadUrl(hostValue, uriValue) {
  return target.origin + '/upload/v1/' + uri;
 }
 export async function uploadAudio(input, api, upstreamFetch, reference=false) {
- if(input.confirmUpload!==true || typeof input.audioBase64!=='string' || input.audioBase64.length>11200000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(input.audioBase64) || typeof input.lyrics!=='string' || !input.lyrics.trim() || input.lyrics.length>3000)throw Error('invalid_input');
- let bytes;try{bytes=Uint8Array.from(atob(input.audioBase64),c=>c.charCodeAt(0))}catch{throw Error('invalid_input')}
- if(bytes.length<1000 || bytes.length>8*1024*1024)throw Error('invalid_input');
+ if(input.confirmUpload!==true||typeof input.lyrics!=='string'||!input.lyrics.trim()||input.lyrics.length>(reference?5000:3000))throw Error('invalid_input');
+ let bytes;
+ if(reference && input.wav instanceof Uint8Array)bytes=input.wav;
+ else{
+  if(typeof input.audioBase64!=='string'||input.audioBase64.length>11200000||!/^[A-Za-z0-9+/]+={0,2}$/.test(input.audioBase64))throw Error('invalid_input');
+  try{bytes=Uint8Array.from(atob(input.audioBase64),c=>c.charCodeAt(0))}catch{throw Error('invalid_input')}
+ }
+ if(bytes.length<1000||(!reference&&bytes.length>8*1024*1024))throw Error('invalid_input');
  if(reference){
-  const view=new DataView(bytes.buffer),tag=i=>String.fromCharCode(...bytes.subarray(i,i+4));
-  if(bytes.length>44+48000*2*30||tag(0)!=='RIFF'||tag(8)!=='WAVE'||tag(12)!=='fmt '||
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length),tag=i=>String.fromCharCode(...bytes.subarray(i,i+4));
+  if(bytes.length>44+48000*2*300||bytes.length%2||tag(0)!=='RIFF'||tag(8)!=='WAVE'||tag(12)!=='fmt '||
     view.getUint32(4,true)!==bytes.length-8||view.getUint32(16,true)!==16||view.getUint16(20,true)!==1||
     view.getUint16(22,true)!==1||view.getUint32(24,true)!==48000||view.getUint16(34,true)!==16||
     tag(36)!=='data'||view.getUint32(40,true)!==bytes.length-44)throw Error('invalid_input');
