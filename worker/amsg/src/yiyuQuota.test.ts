@@ -87,14 +87,15 @@ async function encryptedSetup(){
   }
   const envelope:any=await req.json();expect(JSON.stringify(envelope)).not.toContain('quota-config-v1');
   const body:any=await decryptPayload(envelope,cipherKey);expect(body.entries).toHaveLength(1);
-  const e=body.entries[0];expect(e.owner).toEqual({type:'character',id:charId});expect(e.kind).toBe('yiyu-quota');
+  const e=body.entries[0];expect(e.owner).toEqual({type:'character',id:charId});expect(e.kind).toBe(e.key.startsWith('quota')?'yiyu-quota':'yiyu-space');
+  if(!Number.isSafeInteger(e.updatedAt)||e.updatedAt<=0)return Response.json({success:true,data:{upserted:0,rejected:[{code:'INVALID_STATE_UPDATED_AT'}]}});
   if(retired||e.ownerGeneration!==ownerGen)return Response.json({success:true,data:{upserted:0,rejected:[{reason:'OWNER_RETIRED'}]}});
   const m=rows.get(e.namespace)||new Map();m.set(e.key,e.value);rows.set(e.namespace,m);
   return Response.json({success:true,data:{upserted:1,skipped:0,deleted:0}});
  }};
  const ctx=queue();env.INSTANT_TICK={idFromName:(v:string)=>v,get:(name:string)=>{expect(name).toContain(userId);expect(name).toContain(charId);return {yiyuQuota:(args:any)=>withYiyuQuota(ctx,env,upstream,args,now)};}};
  const run=(command:QuotaCommand)=>withYiyuQuota(ctx,env,upstream,{userId,charId,ownerGeneration:0,command},now);
- return {env,rows,run,retire:()=>{retired=true;},restore:()=>{retired=false;ownerGen++;}};
+ return {env,upstream,ctx,rows,run,retire:()=>{retired=true;},restore:()=>{retired=false;ownerGen++;}};
 }
 it('concurrent foreground/background reserves share the exact same serialized, encrypted, owner-stamped bucket',async()=>{
  const {run,rows}=await encryptedSetup();await run(config({llm:3}));
@@ -143,4 +144,15 @@ it('bounded gzip transport works and rejects a decompression bomb before the quo
  expect(good.status).toBe(200);expect((await good.json() as any).data.execute).toBe(true);
  const bad=await handleYiyuQuota(await make({padding:'x'.repeat(100000)}),env,json);expect(bad.status).toBe(409);
  expect((await run({operation:'inspect'}) as any).used.llm).toBe(1);
+});
+
+it('connectBookings writes valid encrypted SDK entries for both space and quota, then reconnects',async()=>{
+ const {env,ctx,upstream,rows}=await encryptedSetup();
+ const {withYiyuJobs}=await import('./yiyuJobs');
+ const command={operation:'connectBookings',generation:gen,name:'冰箱',description:'日常',zone:'Asia/Shanghai'};
+ const connect=()=>withYiyuJobs(ctx,env,upstream,{userId,charId,ownerGeneration:0,command},now);
+ await expect(connect()).resolves.toMatchObject({ready:true});
+ expect(rows.get(quotaNamespace(charId))?.has(QUOTA_CONFIG)).toBe(true);
+ expect(rows.get(quotaNamespace(charId))?.has('space-root-v1')).toBe(true);
+ await expect(connect()).resolves.toMatchObject({ready:true});
 });

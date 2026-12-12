@@ -12,8 +12,8 @@ export async function mount(){
     shelf:'current',author:'char',type:'singing',title:'窗边',text:'今天阳光很好',score:'12345671'})});
   const root=document.createElement('div');
   document.body.replaceChildren(root);
-  const design={...defaultDesign,html:'<section>窗边<button>打开播放</button></section>',
-    css:'section{padding:30px}button{float:right;padding:10px}',js:'(async()=>{await yiyu.list({view:"current"})})()'};
+  const design={...defaultDesign,html:'<section>窗边<button>打开播放</button></section><button data-yy-play="item:direct" class="record">♫</button>' ,
+    css:'section{padding:30px}button{padding:10px}section{animation:lift .7s both}@keyframes lift{from{transform:translateY(60px);opacity:.3}to{transform:none;opacity:1}}.record[data-yy-state=playing]{color:rgb(100, 30, 40)}',js:'(async()=>{await yiyu.list({view:"current"})})()'};
   createRoot(root).render(<div className="yy-app"><div className="yy-stage" style={{height:400,flex:'none'}}>
     <YiyuRunner charId={charId} design={design} onItem={()=>{}} onView={()=>{}}/>
   </div></div>);

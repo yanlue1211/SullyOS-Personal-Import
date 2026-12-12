@@ -25,6 +25,7 @@ export async function ownedYiyuPort(args: YiyuQuotaArgs, env: QuotaEnv, upstream
   return {
     async get(name) {
       const data: any = await call('client-state?namespace=' + encodeURIComponent(namespace) + '&key=' + encodeURIComponent(name), 'GET');
+      if (data?.undecryptable?.length) throw Error('一隅云端记录无法解密，未覆盖原数据');
       if (!Array.isArray(data?.entries)) throw Error('云端额度读取不完整，未执行请求');
       const rows = data.entries.filter((r: any) => r.key === name);
       if (rows.length > 1) throw Error('云端额度记录冲突');
@@ -35,7 +36,7 @@ export async function ownedYiyuPort(args: YiyuQuotaArgs, env: QuotaEnv, upstream
       const text = JSON.stringify(value);
       // Bound every logical quota/content row; the SDK owns encryption and chunking.
       if (new TextEncoder().encode(text).length > 512000) throw Error('额度账本超过单次安全预算，未执行请求');
-      const data: any = await call('client-state', 'PUT', { entries: [{ namespace, key: name, value: text,
+      const data: any = await call('client-state', 'PUT', { entries: [{ namespace, key: name, value: text, updatedAt: Date.now(),
         owner: { type: 'character', id: args.charId }, kind: name.startsWith('quota') ? 'yiyu-quota' : 'yiyu-space', ownerGeneration: args.ownerGeneration }] });
       if (data?.upserted !== 1 || data?.skipped || data?.deleted || data?.rejected?.length || data?.unknown) throw Error('额度预留未确认，未执行请求');
     },
