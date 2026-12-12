@@ -8,7 +8,7 @@ import {loadVoiceClone} from '../songwriting/voiceClone';
 import {haimianCall} from '../songwriting/production';
 import {fetchSongFile} from '../songwriting/download';
 
-export const prompt='使用所选音色，自然清唱，只唱所给的连续翻唱片段，像随口哼唱一样自然。不要扩写成完整歌曲，从第一句开头唱到最后一个字自然收音，保留尾音，不跳句，不重复副歌。按照参考音频中的主旋律和节奏逐句唱给定歌词。仅保留单人歌声，不加入伴奏、鼓点、乐器、和声或其他人声。不改词，不加前奏和尾奏。唱完最后一句就结束。';
+export const prompt="使用指定专属音色进行自然的日常清唱，像平时拿起手机随手录下的一段歌声。单人、近距离、干净的人声，轻松自然，保留真实的呼吸、换气和声音细节。采用干声或极轻微的自然空间混响，不使用明显混音、叠录、和声、回声、重度修音或录音棚式音效，不添加伴奏、鼓点、乐器或其他人声。按照参考音频的主旋律、节奏与给定歌词演唱，以当前专属音色的自然音域发声；原唱与当前音色的性别或音域不同时，允许适当移调或调整八度，不模仿原唱声线、不强行压低或拔高嗓音。只唱指定连续片段，从第一句开头唱到最后一个字自然收音，保留尾音，不跳句、不改词、不重复副歌、不扩写成完整歌曲，不加前奏和尾奏，唱完最后一句就结束。";
 export const trial={text:'阳台上有只小麻雀\n歪着脑袋等我唱完\n我才刚刚唱到一半\n它就抢着唱下一段',score:'12353532--0012356565--0035653212--0012353211--00'};
 const identity=(item:Item)=>JSON.stringify([item.id,item.charId,item.at,item.type,item.text,item.music,item.performance,item.score]);
 export async function voiceFor(charId:string){

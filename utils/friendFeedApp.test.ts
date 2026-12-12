@@ -245,10 +245,12 @@ it('automatically restores my own posts on entry and retries a failed read witho
     const fetcher=vi.fn().mockResolvedValueOnce(Response.json({error:'我的微博暂时不可读取'},{status:502})).mockImplementation(async()=>Response.json({session,posts:[own],nextPage:null}));vi.stubGlobal('fetch',fetcher);
     const host=await render(React.createElement(React.StrictMode,null,React.createElement(FriendFeedApp)));await click(host,'我的主页');
     await vi.waitFor(async()=>{await act(async()=>{});expect(host.textContent).toContain('我的微博暂时不可读取');});
-    await click(host,'刷新我的微博');expect(host.textContent).toContain('找回我的真实微博');
+    await click(host,'刷新我的微博');
+    // The sync status can finish before the parent subscription reloads IndexedDB and renders the post.
+    await vi.waitFor(async()=>{await act(async()=>{});expect(host.textContent).toContain('找回我的真实微博');});
     const scroll=host.querySelector('.friend-feed-scroll')!;
     await act(async()=>{for(const [type,y] of [['touchstart',0],['touchmove',120],['touchend',120]] as const){const e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:[{clientX:0,clientY:y}]});scroll.dispatchEvent(e);}await new Promise(r=>setTimeout(r,25));});
-    expect(fetcher).toHaveBeenCalledTimes(3);expect(host.textContent).toContain('找回我的真实微博');
+    await vi.waitFor(async()=>{await act(async()=>{});expect(fetcher).toHaveBeenCalledTimes(3);expect(host.textContent).toContain('找回我的真实微博');});
     expect(fetcher.mock.calls.every(([,o])=>JSON.parse(o.body).action==='posts')).toBe(true);expect(refreshFriendFeed).not.toHaveBeenCalled();
 });
 it('reads original comments after StrictMode remounts and opens their authors on the original site',async()=>{
