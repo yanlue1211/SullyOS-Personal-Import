@@ -136,3 +136,25 @@ it('preserves cached V6.27 history prefix across 12 growing rounds and changing 
         previous = current;
     }
 });
+
+it.each([true,false])('keeps the starwish receipt out of the native stable system and historical checkpoints (history=%s)',async(enabled)=>{
+ const {insertStorySceneWishContext}=await import('../features/starwish/sceneAction');
+ const r=compile(1,preset(enabled));
+ const plain=appendStoryUserTurn(r.messages,'继续',r.assistantPrefill,true);
+ const pending=appendStoryUserTurn(r.messages,'继续',r.assistantPrefill,true);
+ const receipt='【刚完成的现场拆阅 · 本轮承接】浅粉色纸条唯一原文';
+ insertStorySceneWishContext(pending,receipt,pending.length-1);
+ if(pending.at(-1)?.role!=='user')pending.push({role:'user',content:'请按以上要求继续本轮剧情。'});
+ const a=toAnthropicRequest({model:'claude-opus-5-5',messages:plain}),b=toAnthropicRequest({model:'claude-opus-5-5',messages:pending});
+ const flat=(n:any)=>n.messages.flatMap((m:any)=>m.content);
+ const strip=(x:any)=>{const {cache_control,...rest}=x;return rest;};
+ expect(JSON.stringify(b.system)).not.toContain(receipt);
+ expect(JSON.stringify(b.messages)).toContain(receipt);
+ const blocks=flat(b),end=blocks.findLastIndex((x:any)=>x.cache_control);
+ expect(JSON.stringify(blocks.slice(0,end+1))).not.toContain(receipt);
+ if(enabled){
+  expect(b.system).toEqual(a.system);
+  const old=flat(a),last=old.findLastIndex((x:any)=>x.cache_control);
+  expect(blocks.slice(0,last+1).map(strip)).toEqual(old.slice(0,last+1).map(strip));
+ }
+});
