@@ -48,3 +48,17 @@ it('sends each later photo through the latest handler so a reply quote is not re
     expect(first).toHaveBeenCalledTimes(1);
     expect(latest).toHaveBeenCalledWith(expect.objectContaining({ name: 'b.png' }));
 });
+
+it('stops dispatching the remaining photos when the active conversation changes', async () => {
+    const ref = React.createRef<HTMLInputElement>();
+    let finish!: () => void;
+    const first = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const next = vi.fn();
+    await act(async () => root.render(React.createElement(AlbumPhotoPicker, { key: 'a', inputRef: ref, onImageSelect: first })));
+    Object.defineProperty(ref.current!, 'files', { value: [photo('a.png'), photo('b.png')] });
+    await act(async () => { ref.current!.dispatchEvent(new Event('change', { bubbles: true })); });
+    await act(async () => root.render(React.createElement(AlbumPhotoPicker, { key: 'b', inputRef: ref, onImageSelect: next })));
+    await act(async () => finish());
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+});
