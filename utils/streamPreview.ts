@@ -55,6 +55,7 @@ export function computeStreamPreviewBubbles(fullText: string): string[] {
     // Share the exact parser with final persistence: multiple explicit thought
     // blocks on the same line cannot expose their trailing lines in preview.
     fullText = takeLifeStatus(splitInlineThinking(fullText).content).body;
+    if (/\[\[\s*SONG_LOOKUP\s*[:：]/i.test(fullText)) return [];
     if (fullText.includes(AMSG_FIRE_SCHEDULE_TOOL)) {
         fullText = stripFireScheduleTextCalls(fullText);
         // Hold unfinished, standalone calls while their arguments are still streaming.

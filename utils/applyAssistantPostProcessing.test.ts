@@ -1096,3 +1096,30 @@ it('一隅选歌保留先说的回复，只有动作才补答一次，主动消�
         expect(request).toHaveBeenCalledTimes(1);
     }finally{request.mockRestore()}
 });
+
+it('song lookup chat postprocessing shows the real archive before one continuation and suppresses repeat playback/search',async()=>{
+ const id='lookup-chat-order-'+Date.now();await DB.saveCharacter({id,name:'测试角色'} as any);
+ const lookup=await import('../features/personal/songArchive/lookup'),store=await import('../features/personal/songArchive/storage'),safe=await import('./safeApi');
+ await lookup.setSongLookupEnabled(true);
+ const songId=9123455;
+ await store.saveSongSoundRecord(songId,JSON.stringify({songName:'卡片顺序测试歌曲',artists:'歌手',description:'真实声音描述',isTrial:false}));
+ const ctx=makeCtx(id,[{...quotedUserMsg,charId:id,content:'想听卡片顺序测试歌曲'}]);ctx.instantRender=true;
+ ctx.fullMessages=[{role:'system',content:'固定角色'},{role:'user',content:'想听卡片顺序测试歌曲'},{role:'system',content:lookup.SONG_LOOKUP_GUIDE}];
+ const spy=vi.spyOn(safe,'safeFetchJson').mockImplementation(async(_url,options)=>{
+  const body=JSON.parse(String(options?.body));
+  expect(body.messages.slice(0,ctx.fullMessages.length)).toEqual(ctx.fullMessages);
+  expect(body.messages.at(-1).content).toContain('真实声音描述');
+  const rows=await DB.getMessagesByCharId(id,true);expect(rows.map(m=>m.metadata?.source)).toEqual(['song-archive-recall']);
+  expect((ctx.hooks.setMessages as any).mock.calls.some((call:any[])=>call[0].some((m:any)=>m.metadata?.source==='song-archive-recall'))).toBe(true);
+  return {choices:[{message:{content:'这首很有意思。[[SONG_LOOKUP:另一首]][[LISTEN_SONG:另一首]]'},finish_reason:'stop'}]};
+ });
+ try{
+  await applyAssistantPostProcessing('先查一下\n[[SONG_LOOKUP:卡片顺序测试歌曲 | 歌手]]',ctx);
+  const rows=await DB.getMessagesByCharId(id,true);
+  expect(rows.map(m=>m.role)).toEqual(['system','assistant']);
+  expect(rows[1].content).toBe('这首很有意思。');expect(spy).toHaveBeenCalledTimes(1);
+  const disabled=makeCtx(id,[]);disabled.instantRender=true;disabled.skipSecondPassLLM=true;disabled.fullMessages=ctx.fullMessages;
+  await applyAssistantPostProcessing('普通回复[[SONG_LOOKUP:另一首]]',disabled);
+  expect(spy).toHaveBeenCalledTimes(1);
+ }finally{spy.mockRestore();await lookup.setSongLookupEnabled(false);await store.deleteSongSoundRecord(songId);}
+},20000);

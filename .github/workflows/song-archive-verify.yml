@@ -5,6 +5,11 @@ on:
       - 'apps/SongArchiveApp.tsx'
       - 'features/personal/songArchive/**'
       - 'utils/songArchiveReanalysis.test.ts'
+      - 'utils/songLookup.test.ts'
+      - 'utils/songSearch.ts'
+      - 'utils/songListening.ts'
+      - 'utils/chatRequestPayload.ts'
+      - 'utils/applyAssistantPostProcessing.ts'
       - 'scripts/song-archive-browser-check.mjs'
       - 'test/fixtures/song-archive.*'
       - '.github/workflows/song-archive-verify.yml'
@@ -30,7 +35,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/songArchiveReanalysis.test.ts utils/songAudioTransport.test.ts utils/personalBackupAudit.test.ts utils/novelStream.test.ts utils/novelNarration.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/songLookup.test.ts utils/songSearch.test.ts utils/songArchiveKeywords.test.ts utils/chatRequestPayload.test.ts utils/streamPreview.test.ts utils/songArchiveReanalysis.test.ts utils/songAudioTransport.test.ts utils/personalBackupAudit.test.ts utils/novelStream.test.ts utils/novelNarration.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm vitest run utils/applyAssistantPostProcessing.test.ts -t 'song lookup chat postprocessing' --maxWorkers=2 --minWorkers=1
       - run: pnpm build
       - name: Verify mobile batch deletion
         run: |

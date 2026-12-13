@@ -1,4 +1,5 @@
 import { songKeywordsEnabled, setSongKeywordsEnabled } from '../features/personal/songArchive/keywords';
+import {songLookupEnabled,setSongLookupEnabled} from '../features/personal/songArchive/lookup';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, MagnifyingGlass, MusicNotes, ArrowClockwise, PencilSimple, Trash, Check, X, FloppyDisk } from '@phosphor-icons/react';
 import { useOS } from '../context/OSContext';
@@ -18,6 +19,26 @@ const SongArchiveApp: React.FC = () => {
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [rows, setRows] = useState<SongSoundRecord[]>([]);
   const [keywords, setKeywords] = useState(false);
+  const [lookup,setLookup]=useState(false);
+  const [lookupReady,setLookupReady]=useState(false);
+  const [lookupSaving,setLookupSaving]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    void songLookupEnabled().then(value=>{
+      if(active){setLookup(value);setLookupReady(true);}
+    }).catch(()=>{if(active)setNotice('歌曲检索开关读取失败，请重新打开音迹。');});
+    return ()=>{active=false;};
+  },[]);
+  const changeLookup=async(value:boolean)=>{
+    if(!lookupReady||lookupSaving)return;
+    // Immediate controlled-input feedback; block competing changes until the
+    // durable preference is saved, restoring the previous value on failure.
+    const previous=lookup;
+    setLookup(value);setLookupSaving(true);
+    try{await setSongLookupEnabled(value);}
+    catch{setLookup(previous);setNotice('开关保存失败，请重试');}
+    finally{setLookupSaving(false);}
+  };
   useEffect(() => { void songKeywordsEnabled().then(setKeywords).catch(() => {}); }, []);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<number | null>(null);
@@ -134,6 +155,10 @@ const SongArchiveApp: React.FC = () => {
       {!active && <label className="mx-5 mt-4 rounded-2xl border border-[#e8ddd1] bg-white/80 p-4 flex items-start gap-3 text-sm">
         <input type="checkbox" checked={keywords} onChange={async e => { const value = e.target.checked; try { await setSongKeywordsEnabled(value); setKeywords(value); } catch { setNotice('开关保存失败，请重试'); } }}/>
         <span>聊天关键词关联<small className="block mt-1 text-xs leading-relaxed text-[#978579]">歌手全名：补充已存歌名；歌名：补充已保存的歌曲详情。只匹配本轮聊天文字，不读取人设、世界书或记忆。命中后保留详情卡片；总结前不重复弹同一张。</small></span>
+      </label>}
+      {!active && <label className="mx-5 mt-2 rounded-2xl border border-[#e8ddd1] bg-white/80 p-4 flex items-start gap-3 text-sm">
+        <input type="checkbox" checked={lookup} disabled={!lookupReady||lookupSaving} onChange={e=>void changeLookup(e.currentTarget.checked)}/>
+        <span>允许角色主动搜索并识别歌曲<small className="block mt-1 text-xs leading-relaxed text-[#978579]">仅普通本地私聊，每轮最多一首。已有音迹直接复用；新歌曲使用已配置的音频 API（可能付费），识别完成弹出音迹卡，再生成聊天回复。不自动点播。云端即时对话、主动消息及其他场景暂不接入。</small></span>
       </label>}
       {notice && <div role="status" className="mx-4 mt-3 p-3 rounded-xl bg-[#fff1dd] text-[#87613e] text-xs leading-relaxed">{notice}</div>}
 

@@ -8,6 +8,25 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://127.0.0.1:5183/test/fixtures/song-archive.html');
+    const lookup = page.getByRole('checkbox', {name: /允许角色主动搜索并识别歌曲/});
+    await lookup.waitFor();
+    assert.equal(await lookup.isChecked(), false);
+    await lookup.check();
+    await page.waitForFunction(async () => await window.archiveTest.DB.getAsset('personal-song-archive-lookup-v1') === 'true');
+    // Reopen and verify actual persisted UI state, not just an optimistic tick.
+    await page.reload();
+    await page.waitForFunction(() => {
+      const input = Array.from(document.querySelectorAll('input[type=checkbox]')).find(el=>el.closest('label')?.textContent.includes('允许角色主动搜索并识别歌曲'));
+      return input?.checked && !input.disabled;
+    });
+    assert.equal(await lookup.isChecked(), true);
+    await lookup.uncheck();
+    await page.waitForFunction(async () => await window.archiveTest.DB.getAsset('personal-song-archive-lookup-v1') === 'false');
+    await page.waitForFunction(() => {
+      const input = Array.from(document.querySelectorAll('input[type=checkbox]')).find(el=>el.closest('label')?.textContent.includes('允许角色主动搜索并识别歌曲'));
+      return input && !input.checked && !input.disabled;
+    });
+    assert.equal(await lookup.isChecked(), false);
     await page.getByRole('button', {name: '批量选择', exact: true}).click();
     await page.getByPlaceholder('搜索歌曲名称或歌手').fill('首');
     await page.getByRole('button', {name: '全选当前结果'}).click();
