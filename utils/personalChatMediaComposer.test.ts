@@ -20,13 +20,26 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   activeRecorder = undefined; stopTrack = vi.fn(); onSend.mockClear();
   vi.stubGlobal('MediaRecorder', FakeRecorder);
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: stopTrack }] })) } });
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn(async () => ({ getAudioTracks: () => [{ readyState: 'live', muted: false }], getTracks: () => [{ stop: stopTrack }] })) } });
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:preview') });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 describe('hold-to-record composer', () => {
+  it('releases an idle recorder without sending or transcribing', async () => {
+    vi.useFakeTimers({toFake:['setInterval','clearInterval','performance']});
+    try {
+      const onRecognize = vi.fn();
+      await act(async () => root.render(React.createElement(Composer, { conversationId: 'a', onSend, onRecognize })));
+      await press('keydown');
+      await act(async () => vi.advanceTimersByTime(3150));
+      expect(stopTrack).toHaveBeenCalled();
+      expect(host.textContent).toContain('没有开始收音');
+      expect(onRecognize).not.toHaveBeenCalled();
+      expect(onSend).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
   it('records while held and produces a preview on release', async () => {
     await act(async () => root.render(React.createElement(Composer, { conversationId: 'a', onSend })));
     await press('keydown'); expect(activeRecorder?.state).toBe('recording');
@@ -46,7 +59,7 @@ describe('hold-to-record composer', () => {
     navigator.mediaDevices.getUserMedia = vi.fn(() => new Promise<MediaStream>(resolve => { grant = resolve; }));
     await act(async () => root.render(React.createElement(Composer, { conversationId: 'a', onSend })));
     await press('keydown'); await press('keyup');
-    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    await act(async () => grant({ getAudioTracks: () => [{ readyState: 'live', muted: false }], getTracks: () => [{ stop: stopTrack }] }));
     expect(stopTrack).toHaveBeenCalled(); expect(activeRecorder).toBeUndefined();
   });
   it('releases permission granted after the composer unmounts', async () => {
@@ -54,7 +67,7 @@ describe('hold-to-record composer', () => {
     navigator.mediaDevices.getUserMedia = vi.fn(() => new Promise<MediaStream>(resolve => { grant = resolve; }));
     await act(async () => root.render(React.createElement(Composer, { conversationId: 'a', onSend })));
     await press('keydown'); await act(async () => root.render(null));
-    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    await act(async () => grant({ getAudioTracks: () => [{ readyState: 'live', muted: false }], getTracks: () => [{ stop: stopTrack }] }));
     expect(stopTrack).toHaveBeenCalled();
   });
   it('switches to virtual voice on a right swipe and back on a left swipe', async () => {
