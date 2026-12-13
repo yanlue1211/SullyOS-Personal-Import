@@ -64,13 +64,14 @@ describe('日程跟随角色时区（用户在中国 / 角色在纽约）', () =
         expect(getScheduleDateKey(nyChar, INSTANT)).toBe('2026-07-26');
     });
 
-    it('喂给模型的日程注入说的是「晨间画草稿」，不是「睡前刷画集」', () => {
+    it('个人版轻量日程按顺序展示全天计划', () => {
         process.env.TZ = 'Asia/Shanghai';
         const charNow = getScheduleWallClock(nyChar, INSTANT);
         const injected = ContextBuilder.buildScheduleInjection(schedule, undefined, charNow);
 
         expect(injected).toContain('晨间画草稿');
-        expect(injected).not.toContain('睡前刷画集');
+        expect(injected).toContain('睡前刷画集');
+        expect(injected.indexOf('晨间画草稿')).toBeLessThan(injected.indexOf('睡前刷画集'));
     });
 
     it('意识流选 morning 段，不是 evening 段', () => {
@@ -78,7 +79,7 @@ describe('日程跟随角色时区（用户在中国 / 角色在纽约）', () =
         const charNow = getScheduleWallClock(nyChar, INSTANT);
 
         expect(getFlowNarrativeKey(charNow.getHours())).toBe('morning');
-        expect(ContextBuilder.buildScheduleInjection(schedule, undefined, charNow)).toContain('咖啡还没喝完');
+        expect(ContextBuilder.buildScheduleInjection(schedule, undefined, charNow)).not.toContain('咖啡还没喝完');
     });
 
     it('没开自定义时区的角色仍跟随设备时间', () => {

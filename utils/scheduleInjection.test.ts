@@ -8,5 +8,5 @@ describe('daily initial plan context',()=>{
  it('does not inject pre-generated emotions as the new per-turn inner voice',()=>{const out=buildScheduleInjection(schedule,'另一个旧独白');expect(out).not.toContain('预先写好');expect(out).not.toContain('旧的夜间');expect(out).not.toContain('另一个旧独白');});
  it('honors disabled clock awareness while preserving activities',()=>{const out=buildScheduleInjection(schedule,undefined,at(14),{includeClock:false});expect(out).toContain('晨跑');expect(out).not.toContain('07:00');expect(out).not.toContain('13:00');expect(out).not.toContain('22:00');});
  it('does not inject an empty schedule',()=>{expect(buildScheduleInjection(null)).toBe('');expect(buildScheduleInjection({slots:[]})).toBe('');});
- it('keeps original slot lookup available to music and home consumers',()=>{expect(resolveScheduleSlots(schedule,at(14)).current?.activity).toBe('写稿');expect(getFlowNarrativeKey(1)).toBe('morning');expect(getFlowNarrativeKey(13)).toBe('afternoon');expect(getFlowNarrativeKey(21)).toBe('evening');});
+ it('keeps original slot lookup available to music and home consumers',()=>{expect(resolveScheduleSlots(schedule,at(14)).current?.activity).toBe('写稿');expect(getFlowNarrativeKey(1)).toBe('preDawn');expect(getFlowNarrativeKey(13)).toBe('afternoon');expect(getFlowNarrativeKey(21)).toBe('evening');});
 });

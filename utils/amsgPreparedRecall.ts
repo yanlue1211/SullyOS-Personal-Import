@@ -21,7 +21,7 @@ export function amsgRecallInputKey(char: CharacterProfile, messages: Message[], 
 
 export function formatAmsgRecalledHistory(memory: string): string {
   if (!memory.trim()) return '';
-  const datedMemory = memory.replace(
+  const datedMemory = memory.replace(/(\d{4}年\d{1,2}月\d{1,2}日至(?:\d{4}年)?(?:\d{1,2}月)?\d{1,2}日)（(?:距今约\d+～\d+天|约\d+～\d+天后|(?:今天|\d+天前)至(?:今天|\d+天后))）/g, '$1').replace(
     /(\d{4}年\d{1,2}月\d{1,2}日)（(?:今天|距今约\d+天|约\d+天后)）/g,
     '$1',
   );
