@@ -28,7 +28,7 @@ function startYiyuRenderer(config) {
   const dragPositions = new Map();
   let drag = null, dragTimer = 0, suppressClick = false;
   const dragSelector = 'button[data-yy-drag]';
-  const itemSelector = 'button[data-yy-item],button[data-yy-drag]';
+  const itemSelector = '[data-yy-item],button[data-yy-drag]';
   const dragNode = key => Array.from(root.querySelectorAll(dragSelector)).find(n => n.getAttribute('data-yy-drag') === key);
   const dragZone = node => node?.closest('[data-yy-drag-zone]');
   const clamp = (n, lo, hi) => Math.min(Math.max(n,lo),Math.max(lo,hi));
@@ -64,7 +64,22 @@ function startYiyuRenderer(config) {
   root.addEventListener('pointerdown', e => {
     if (!alive || !e.isPrimary || e.button !== 0) return;
     endDrag(); suppressClick = false;
-    const n = e.target.closest?.(itemSelector), zone = dragZone(n);
+    if(e.target.closest?.('input,textarea,select'))return;
+    let n=e.target.closest?.(itemSelector);
+    if(!n){
+      // Legacy expanded cards: infer only a unique, previously listed object.
+      for(let box=e.target;box&&box!==root;box=box.parentElement){
+        if(box.querySelectorAll('[data-yy-item],button[data-yy-drag]').length>1)break;
+        const buttons=box.querySelectorAll('button[data-yy-play]');
+        if(buttons.length===1&&byButton.has(buttons[0])&&box.querySelectorAll('button').length<=4){n=box;n.setAttribute('data-yy-item',byButton.get(buttons[0]));break}
+        const text=norm(box.innerText);
+        if(!text||text.length>18000)continue;
+        const matches=[...known.values()].filter(i=>i.note&&text.includes(i.note)&&(!i.title||text.includes(i.title)));
+        if(matches.length===1){n=box;n.setAttribute('data-yy-item',matches[0].id);break}
+        if(matches.length>1)break;
+      }
+    }
+    const zone=dragZone(n);
     if (!n) return;
     const key = n.getAttribute('data-yy-drag') || n.getAttribute('data-yy-item');
     const itemId = n.getAttribute('data-yy-item') || key;
@@ -182,7 +197,7 @@ function startYiyuRenderer(config) {
   }
   // Theme scripts can draw buttons, but only a real click in this trusted
   // document can cross the private MessagePort. No geometry or floating UI.
-  const listed=new Map();
+  const listed=new Map(),known=new Map();
   let current,activeId;
   const norm=s=>String(s||'').replace(/\s+/g,'');
   const byButton=new WeakMap();
@@ -249,7 +264,7 @@ function startYiyuRenderer(config) {
     if(!listed.has(id||detail))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(!e.isTrusted||el.disabled)return;
-    if(!id){void rpc('openActions',[detail]).catch(err=>report(err.message));return}
+    if(!id){void rpc('openItem',[detail]).catch(err=>report(err.message));return}
     if(current?.id===id&&current.state==='loading')return;
     activeId=id;
     port.postMessage({mediaPress:id});
@@ -291,6 +306,8 @@ function startYiyuRenderer(config) {
       try { const value = await rpc(m.method, m.args);
         if(m.method==='list'&&Array.isArray(value?.items)){
           for(const i of value.items){
+            if(known.size>=100&&!known.has(i.id))known.delete(known.keys().next().value);
+            known.set(i.id,{id:i.id,title:norm(i.title),note:norm(i.text).slice(0,100)});
             const hasTask=!!i.singingTask;
             delete i.singingTask;delete i.singingPending;
             if(!i.music&&!i.score&&!hasTask)continue;

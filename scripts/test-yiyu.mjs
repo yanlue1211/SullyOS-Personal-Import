@@ -326,6 +326,11 @@ for (const width of [320, 390]) {
     await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
     const cabinetActions=page.getByRole("dialog",{name:"物件操作"});
     await cabinetActions.waitFor();
+    await cabinetActions.getByRole("button",{name:"编辑",exact:true}).click();
+    await cabinetActions.getByLabel("正文").waitFor();
+    await cabinetActions.getByRole("button",{name:"取消",exact:true}).click();
+    await cabinetActions.getByRole("button",{name:"分享",exact:true}).click();
+    await cabinetActions.getByRole("button",{name:"复制文字"}).waitFor();
     await cabinetActions.getByRole("button",{name:"关闭",exact:true}).click();
     await page.getByRole("button",{name:"下一页",exact:true}).click();
     await page.getByRole("button",{name:"上一页",exact:true}).waitFor();
@@ -419,6 +424,12 @@ for (const width of [320, 390]) {
     assert.equal(await page.locator('.yy-song-inline').count(),0);
     await direct.evaluate(button=>button.click());
     await page.waitForTimeout(100);
+    assert.equal(charges,2);
+    await frame.locator('section').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    const expanded=await frame.locator('section').boundingBox();assert.ok(expanded);
+    await page.mouse.move(expanded.x+10,expanded.y+10);
+    await page.mouse.down();await page.waitForTimeout(450);await page.mouse.up();
+    await page.waitForFunction(()=>document.querySelector('[data-action="item:direct"]'));
     assert.equal(charges,2);
     await direct.click();
     await frame.locator('[data-yy-star][data-yy-state=playing]').waitFor();
