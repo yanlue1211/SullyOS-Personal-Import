@@ -30,11 +30,11 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
  const character=characters.find(c=>c.id===owner);
  const profile:CharMusicProfile=character?.musicProfile||{bio:'',genreTags:[],signatureArtists:[],playlists:character?[]:userPlaylists,likedSongIds:[],recentPlays:[],initializedAt:Date.now(),updatedAt:Date.now()};
  const selected=profile.playlists.find(p=>p.id===playlist);
- const save=(next:CharMusicProfile)=>{if(character)updateCharacter(character.id,{musicProfile:{...next,updatedAt:Date.now()}});else void savePersonalPlaylistEdits(profile.playlists,next.playlists).catch(()=>addToast('歌单保存失败','error'));};
- const add=(song:Song)=>{
+ const save=async(next:CharMusicProfile)=>{try{if(character)await updateCharacter(character.id,{musicProfile:{...next,updatedAt:Date.now()}});else await savePersonalPlaylistEdits(profile.playlists,next.playlists);return true}catch{addToast('歌单保存失败','error');return false}};
+ const add=async(song:Song)=>{
   if(!selected)return;
   if(mergePlaylistSongs(selected.songs,[song]).length===selected.songs.length){addToast('这首歌已经在歌单里','info');return;}
-  save({...profile,playlists:profile.playlists.map(p=>p.id===selected.id?{...p,songs:mergePlaylistSongs(p.songs,[{...song,source:'user' as const,addedAt:Date.now()}]),updatedAt:Date.now()}:p)});
+  if(await save({...profile,playlists:profile.playlists.map(p=>p.id===selected.id?{...p,songs:mergePlaylistSongs(p.songs,[{...song,source:'user' as const,addedAt:Date.now()}]),updatedAt:Date.now()}:p)}))
   addToast('已加入歌单','success');
  };
  const importSong=async()=>{
@@ -47,7 +47,7 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
    else await DB.saveAssetRaw(key,{blob:audio,mimeType:audio?.type||'audio/mpeg'});
    const albumPic=coverFile?await putImageBlob(coverFile):cover.trim();
    const song:Song={id:-(Date.now()*1000+Math.floor(Math.random()*1000)),name:title.trim(),artists:artist.trim()||'未知歌手',album:'导入的歌曲',albumPic,duration:0,fee:0,local:true,localAssetKey:source==='file'?key:undefined,remoteAudioUrl:remote||undefined,localMimeType:audio?.type||'audio/mpeg',localLyrics:timed.length?timed.map(l=>l.text).join('\n'):lyrics.trim(),lyricLineTimings:timed.length?timed.map(l=>l.t):undefined,lyricTimingMode:timed.length?'synced':'plain'};
-   addLocalSong(song);if(selected)add(song);setTitle('');setArtist('');setLyrics('');setCover('');setCoverFile(null);setAudio(null);setAudioUrl('');addToast('歌曲已保存','success');
+   addLocalSong(song);if(selected)await add(song);setTitle('');setArtist('');setLyrics('');setCover('');setCoverFile(null);setAudio(null);setAudioUrl('');addToast('歌曲已保存','success');
   }catch(e){addToast('导入失败：'+String(e),'error');}finally{setBusy(false);}
  };
  const attachLyrics=async(song:Song,file?:File)=>{
@@ -67,14 +67,14 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
   const same=(s:Song)=>s.id===song.id||!!song.remoteAudioUrl&&s.remoteAudioUrl===song.remoteAudioUrl||!!song.localAssetKey&&s.localAssetKey===song.localAssetKey;
   const patch=<T extends Song>(s:T):T=>same(s)&&(overwrite||!s.localLyrics?.trim())?{...s,...fields}:s;
   await updatePersonalPlaylists(lists=>lists.map(p=>({...p,songs:p.songs.map(patch)})));
-  for(const c of characters){if(!c.musicProfile?.playlists.some(p=>p.songs.some(same)))continue;
+  if(characters.some(c=>c.musicProfile?.playlists.some(p=>p.songs.some(same)))&&confirm('同时同步到角色歌单中的这首歌？'))for(const c of characters){if(!c.musicProfile?.playlists.some(p=>p.songs.some(same)))continue;
    updateCharacter(c.id,latest=>latest.musicProfile?{musicProfile:{...latest.musicProfile,playlists:latest.musicProfile.playlists.map(p=>({...p,songs:p.songs.map(patch)})),updatedAt:Date.now()}}:{});
   }
   patchSongLyrics(song,fields,overwrite);return true;
  };
  const input='w-full min-w-0 rounded-xl border p-2 text-sm bg-white';
  const button='shrink-0 whitespace-nowrap rounded-xl border px-3 py-2 text-sm bg-white disabled:opacity-40';
- const choices=[...new Map([...localAlbumSongs,...(current?[current]:[]),...found].map(s=>[s.id,s])).values()];
+ const choices=[...new Map([...localAlbumSongs,...(selected?found:[])].map(s=>[s.id,s])).values()];
  const companions=(listeningTogetherWith||[]).flatMap(id=>{const c=characters.find(c=>c.id===id);return c?[{id:c.id,name:c.name,avatar:c.avatar}]:[];});
  const titles={songs:'本地音乐',import:'导入歌曲',playlists:'歌单管理',lyrics:'歌词管理'};
  return <div role="dialog" aria-modal="true" aria-label="音乐管理" className="music-library absolute inset-0 z-50 flex flex-col overflow-hidden" style={{background:`linear-gradient(180deg,#ffffff 0%,${C.bg} 50%,${C.bgDeep} 100%)`,color:C.text}}>
@@ -101,7 +101,7 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
     <select aria-label="选择歌单" className={input} value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">选择歌单</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>{p.title}（{p.songs.length}）</option>)}</select>
     {selected&&<><button className={button} disabled={!playlistName.trim()} onClick={()=>{save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,title:playlistName.trim(),updatedAt:Date.now()}:p)});setPlaylistName('');}}>用上方名称改名</button>
     <button className={button} onClick={()=>{if(!window.confirm(`删除歌单「${selected.title}」？歌曲文件会保留。`))return;save({...profile,playlists:profile.playlists.filter(p=>p.id!==playlist)});setPlaylist('');}}>删除歌单</button>
-    {selected.songs.map((s,index)=><div key={s.id} className="flex items-center gap-2 text-sm"><div className="flex-1 min-w-0">{!character?<PlaylistSongButton song={s} onPlay={()=>playSong(s,{alsoSetQueue:true,replaceQueue:selected.songs,startIdx:index})} onRemove={()=>save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,songs:p.songs.filter(x=>x.id!==s.id),updatedAt:Date.now()}:p)})}/>:<button onClick={()=>playSong(s,{alsoSetQueue:true,replaceQueue:selected.songs,startIdx:index})}>{s.name} · {s.artists}</button>}</div>{lyricControl(s)}<button className={button} onClick={()=>save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,songs:p.songs.filter(x=>x.id!==s.id),updatedAt:Date.now()}:p)})}>移出</button></div>)}</>}
+    {selected.songs.map((s,index)=><PlaylistSongButton key={s.id} song={s} onPlay={()=>playSong(s,{alsoSetQueue:true,replaceQueue:selected.songs,startIdx:index})} onRemove={()=>save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,songs:p.songs.filter(x=>x.id!==s.id),updatedAt:Date.now()}:p)})}/> )}</>}
    </section>}</div>
    {panel==='import'&&ready&&<select aria-label="导入目标歌单" className={input} value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">{character?'请选择角色歌单':'仅加入我的曲库'}</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>}
    </div>
@@ -110,8 +110,8 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
    <section className="space-y-2 mt-4"><h2 className="text-sm font-bold">导入歌词文件</h2>{lyricSongs.map(song=><div key={song.id} className="music-library-track flex items-center gap-2"><span className="flex-1 min-w-0 truncate text-sm">{song.name}</span>{lyricControl(song)}</div>)}</section>
    </div>
    <div hidden={panel!=='import'}>
-   <BulkSongImport readDetail={id=>musicApi._raw(cfg,'/song/detail',{ids:id})} onConfirm={async songs=>{
-    if(character&&!selected)throw Error('请先为角色选择歌单');
+   <BulkSongImport key={owner} destination={<label className="text-sm">保存到<select className={input} aria-label="导入目标" value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">仅我的曲库</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>我的曲库 ＋ {character?.name||'我的歌单'} · {p.title}</option>)}</select></label>} readDetail={id=>musicApi._raw(cfg,'/song/detail',{ids:id})} onConfirm={async songs=>{
+    if(mergePlaylistSongs(localAlbumSongs,songs).length<mergePlaylistSongs(localAlbumSongs,[]).length+songs.length)throw Error('存在重复歌曲，请移除重复项后确认。已入库的歌可从三个点加入歌单。');
     if(selected){
       const next=profile.playlists.map(p=>p.id===selected.id?{...p,songs:mergePlaylistSongs(p.songs,songs.map(song=>({...song,source:'user' as const,addedAt:Date.now()}))),updatedAt:Date.now()}:p);
       if(character)await Promise.resolve(updateCharacter(character.id,{musicProfile:{...profile,playlists:next,updatedAt:Date.now()}}));
@@ -120,7 +120,7 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
     songs.forEach(song=>addLocalSong(song));
     addToast(`已导入 ${songs.length} 首歌曲`,'success');
    }}/>
-   <section className="rounded-2xl bg-white/60 p-3 space-y-2"><h2 className="text-sm font-bold">导入歌曲{selected?' · '+selected.title:''}</h2>
+<details><summary className="text-sm p-3">更多导入方式 · 本地文件与单曲</summary>   <section className="rounded-2xl bg-white/60 p-3 space-y-2"><h2 className="text-sm font-bold">导入歌曲{selected?' · '+selected.title:''}</h2>
     <div className="flex gap-2"><button className={button} aria-pressed={source==='url'} onClick={()=>setSource('url')}>链接导入</button><button className={button} aria-pressed={source==='file'} onClick={()=>setSource('file')}>文件导入</button></div>
     {source==='url'?<><input aria-label="歌曲音频链接" className={input} value={audioUrl} onChange={e=>setAudioUrl(e.target.value)} placeholder="https://…/歌曲.mp3"/><p className="text-xs opacity-60">只保存链接，在线播放，不下载到本地歌曲缓存。</p></>:<input aria-label="歌曲文件" type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f){setAudio(f);if(!title)setTitle(f.name.replace(/\.[^.]+$/,''));}}}/>}{source==='file'&&audio&&<p className="text-xs">{audio.name}</p>}
     <input aria-label="歌名" className={input} value={title} onChange={e=>setTitle(e.target.value)} placeholder="歌名" maxLength={200}/>
@@ -132,12 +132,12 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
     <label className="block text-xs">导入歌词文件<input type="file" accept=".lrc,.txt,text/plain" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>200000){addToast('歌词文件过大','error');return;}try{setLyrics(await f.text());}catch{addToast('歌词读取失败','error');}}}/></label>
     <p className="text-xs opacity-60">LRC 按时间定位当前句。纯文字仅作全曲参考，可在播放页手动对轴。</p>
     <button className={button} disabled={!ready||busy||(source==='file'?!audio:!audioUrl.trim())||!title.trim()||!!character&&!selected} onClick={()=>void importSong()}>{busy?'保存中…':selected?'导入并加入此歌单':'导入到本地歌曲'}</button>
-   </section>
+   </section></details>
    </div>
-   <section hidden={panel!=='songs'} className="music-library-tracks space-y-2"><h2 className="text-sm font-bold">{selected?'往歌单添加歌曲':'本地歌曲'}</h2>
+   <section hidden={panel!=='songs'} className="music-library-tracks space-y-2"><h2 className="text-sm font-bold">{selected?'往歌单添加歌曲':'本地歌曲'}</h2>{selected&&<button className={button} onClick={()=>{setPlaylist('');setFound([]);setQuery('');setOwner('')}}>退出添加 · {selected.title}</button>}
     {selected&&<form className="flex gap-2" onSubmit={async e=>{e.preventDefault();if(busy||!query.trim())return;setBusy(true);try{const r=await musicApi.search(cfg,query.trim());setFound((r?.result?.songs||[]).map((s:any)=>({id:s.id,name:s.name,artists:(s.ar||s.artists||[]).map((a:any)=>a.name).join(' / '),album:s.al?.name||s.album?.name||'',albumPic:s.al?.picUrl||s.album?.picUrl||'',duration:(s.dt||s.duration||0)/1000,fee:s.fee||0})));}catch(e){addToast('搜索失败：'+String(e),'error');}finally{setBusy(false);}}}><input aria-label="搜索添加歌曲" className={input} value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索歌曲"/><button className={button} disabled={busy}>搜索</button></form>}
     {!choices.length&&<div className="music-library-empty"><Sparkle size={24}/><p>把喜欢的歌放进来</p><button className="music-library-empty-import" onClick={()=>setPanel('import')}>导入歌曲</button></div>}
-    {choices.map((s,index)=><div key={s.id} className="music-library-track flex gap-2 items-center" data-active={current?.id===s.id}><span className="music-library-track-index">{current?.id===s.id&&playing?'♫':String(index+1).padStart(2,'0')}</span><button aria-label={'播放 '+s.name} className="flex-1 min-w-0 text-left text-sm" onClick={()=>playSong(s,{alsoSetQueue:true,replaceQueue:choices,startIdx:choices.findIndex(x=>x.id===s.id)})}>{s.name}<small className="block opacity-60">{s.artists}</small></button><button aria-label={'管理歌词 '+s.name} className="music-library-more" onClick={()=>setPanel('lyrics')}>···</button>{selected&&<button className={button} disabled={selected.songs.some(x=>x.id===s.id)} onClick={()=>add(s)}>加入</button>}</div>)}
+    {choices.map((s,index)=><div key={s.id} className="music-library-track flex gap-2 items-center" data-active={current?.id===s.id}><span className="music-library-track-index">{current?.id===s.id&&playing?'♫':String(index+1).padStart(2,'0')}</span><div className="flex-1 min-w-0"><PlaylistSongButton song={s} onPlay={()=>playSong(s,{alsoSetQueue:true,replaceQueue:choices,startIdx:index})}/></div>{selected&&<button className={button} disabled={mergePlaylistSongs(selected.songs,[s]).length<=selected.songs.length} onClick={()=>add(s)}>加入</button>}</div>)}
    </section>
   </main>
   {current&&onOpenPlayer&&<MiniPlayer name={current.name} artists={current.artists} albumPic={current.albumPic} playing={playing} onTap={onOpenPlayer} onPrev={prevSong} onToggle={togglePlay} onNext={nextSong} userAvatar={userProfile?.avatar} userName={userProfile?.name} companions={companions} onKickCompanion={removeListeningPartner}/>}
