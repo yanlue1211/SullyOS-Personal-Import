@@ -42,7 +42,8 @@ it('searches exact requested singer, reuses shared analysis, and labels preview 
  const analysis=vi.spyOn(listening,'getOrAnalyzeSongSound').mockImplementation(async(song,_force,before)=>{
   await before?.();const value=JSON.stringify({songName:song.name,artists:song.artists,description:'试听声音描述',isTrial:true});await saveSongSoundRecord(song.id,value);return value;
  });
- expect((await lookupSongForChat('同名检索测试曲',charId)).status).toBe('ambiguous');expect(analysis).not.toHaveBeenCalled();
+ const ambiguous=await lookupSongForChat('同名检索测试曲',charId);
+ expect(ambiguous.status).toBe('ambiguous');expect(ambiguous.content).toContain('其他歌手');expect(ambiguous.content).toContain('目标歌手');expect(ambiguous.content).toContain('2 组不同演唱者');expect(analysis).not.toHaveBeenCalled();
  const found=await lookupSongForChat('同名检索测试曲 | 目标歌手',charId);
  expect(found.status).toBe('found');expect(found.content).toContain('试听片段');expect(analysis).toHaveBeenCalledTimes(1);expect(analysis.mock.calls[0][0].id).toBe(id);
  expect((await lookupSongForChat('同名检索测试曲 | 目标歌手',charId)).status).toBe('found');expect(analysis).toHaveBeenCalledTimes(1);expect(search).toHaveBeenCalledTimes(2);
@@ -54,4 +55,34 @@ it('uses imported link song before network, and failures create no false card',a
  const search=vi.spyOn(musicApi,'search'),analysis=vi.spyOn(listening,'getOrAnalyzeSongSound').mockRejectedValue(Error('network'));
  expect((await lookupSongForChat('直链测试曲 | 歌手',charId)).status).toBe('failed');expect(analysis.mock.calls[0][0]).toMatchObject({id:-9123403,remoteAudioUrl:'https://example.invalid/song.mp3'});
  expect(search).not.toHaveBeenCalled();expect(await DB.getMessagesByCharId(charId,true)).toHaveLength(0);
+});
+
+it('selects own version from real candidates even when a cover is already archived; only chosen song is analyzed',async()=>{
+ await setSongLookupEnabled(true);
+ const charId='lookup-own-version',ownId=9123490,coverId=9123491;
+ await saveSongSoundRecord(coverId,JSON.stringify({songName:'自己的测试歌',artists:'翻唱歌手',description:'翻唱声音',isTrial:false}));
+ vi.spyOn(music,'loadLocalAlbumStandalone').mockReturnValue([]);
+ vi.spyOn(musicApi,'search').mockResolvedValue({result:{songs:[{id:coverId,name:'自己的测试歌',ar:[{name:'翻唱歌手'}]},{id:ownId,name:'自己的测试歌',ar:[{name:'本人歌手'}]},{id:9123492,name:'自己的测试歌',ar:[{name:'本人歌手'}]}]}});
+ vi.spyOn(listening,'isSongListeningAvailable').mockReturnValue(true);
+ const analysis=vi.spyOn(listening,'getOrAnalyzeSongSound').mockImplementation(async(song,_force,before)=>{
+  await before?.();const value=JSON.stringify({songName:song.name,artists:song.artists,description:'本人声音',isTrial:false});await saveSongSoundRecord(song.id,value);return value;
+ });
+ const choose=vi.fn(async(catalog:string)=>{
+  expect(catalog).toContain('3 个歌曲版本');expect(catalog).toContain('2 组不同演唱者');
+  expect(catalog).toContain('"序号":1,"歌名":"自己的测试歌","歌手":"本人歌手"');
+  expect(catalog).toContain('翻唱歌手');expect(analysis).not.toHaveBeenCalled();return 'SELECT: 1';
+ });
+ const found=await lookupSongForChat('自己的测试歌',charId,undefined,{preferredArtist:'本人歌手',choose});
+ expect(found.status).toBe('found');expect(found.content).toContain('本人声音');expect(found.content).not.toContain('翻唱声音');
+ expect(choose).toHaveBeenCalledTimes(1);expect(analysis).toHaveBeenCalledTimes(1);expect(analysis.mock.calls[0][0].id).toBe(ownId);
+});
+it.each(['ASK','SELECT: 99','SELECT: 1\nSELECT: 2'])('asks with actual names and no audio when choice is %s',async answer=>{
+ await setSongLookupEnabled(true);
+ const charId='lookup-ask-'+answer;
+ vi.spyOn(music,'loadLocalAlbumStandalone').mockReturnValue([]);
+ vi.spyOn(musicApi,'search').mockResolvedValue({result:{songs:[{id:9123493,name:'待确认测试歌',ar:[{name:'甲歌手'}]},{id:9123494,name:'待确认测试歌',ar:[{name:'乙歌手'}]}]}});
+ const analysis=vi.spyOn(listening,'getOrAnalyzeSongSound');
+ const result=await lookupSongForChat('待确认测试歌',charId,undefined,{choose:async()=>answer});
+ expect(result.status).toBe('ambiguous');expect(result.content).toContain('甲歌手');expect(result.content).toContain('乙歌手');
+ expect(analysis).not.toHaveBeenCalled();expect(await DB.getMessagesByCharId(charId,true)).toHaveLength(0);
 });
