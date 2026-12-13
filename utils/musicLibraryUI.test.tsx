@@ -29,14 +29,14 @@ it('starts the selected playlist as a full queue, retaining remote audio source 
  m.chars[0].musicProfile={bio:'',genreTags:[],signatureArtists:[],playlists:[{id:'p',title:'歌单',songs}],likedSongIds:[],recentPlays:[],updatedAt:1};
  const owner=host.querySelector('[aria-label="管理音乐账号"]') as HTMLSelectElement;await act(async()=>{owner.value='a';owner.dispatchEvent(new Event('change',{bubbles:true}));});
  const pl=host.querySelector('[aria-label="选择歌单"]') as HTMLSelectElement;await act(async()=>{pl.value='p';pl.dispatchEvent(new Event('change',{bubbles:true}));});
- await click('B · 歌手');expect(m.play).toHaveBeenCalledWith(songs[1],{alsoSetQueue:true,replaceQueue:songs,startIdx:1});
+ await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="播放 B"]')!.click());expect(m.play).toHaveBeenCalledWith(songs[1],{alsoSetQueue:true,replaceQueue:songs,startIdx:1});
 });
 it('bulk confirmation supports per-song removal and only commits the confirmed rows',async()=>{
  await fill('批量歌曲链接','https://cdn.test/a.mp3\nhttps://cdn.test/b.mp3');await click('识别链接');
  expect(m.add).not.toHaveBeenCalled();
  const remove=host.querySelector('[aria-label="移除待导入歌曲 1"]') as HTMLButtonElement;await act(async()=>remove.click());
- await fill('第1首歌名','保留的歌');await fill('第1首歌手','歌手乙');await click('确认导入');
- expect(m.add).toHaveBeenCalledTimes(1);expect(m.add).toHaveBeenCalledWith(expect.objectContaining({name:'保留的歌',artists:'歌手乙',remoteAudioUrl:'https://cdn.test/b.mp3'}));
+ await fill('编辑歌词','[00:02.000]第一行');await fill('第1首歌名','保留的歌');await fill('第1首歌手','歌手乙');await click('确认导入');
+ expect(m.add).toHaveBeenCalledTimes(1);expect(m.add).toHaveBeenCalledWith(expect.objectContaining({name:'保留的歌',lyricLineTimings:[2],localLyrics:'第一行',artists:'歌手乙',remoteAudioUrl:'https://cdn.test/b.mp3'}));
 });
 
 it('opens the author-style library first and keeps import fields behind its entry',async()=>{

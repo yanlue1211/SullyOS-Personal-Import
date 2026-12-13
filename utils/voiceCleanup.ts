@@ -1,3 +1,4 @@
+import {settingsMedia,type SettingsPlan} from '../features/yiyu/settingsMedia';
 import {DB,openDB} from './db';
 import {BLOBREF_PREFIX} from './blobRef';
 import {reclaimUnreferencedVoiceBlobs} from './voiceBlobBatchCleanup';
@@ -7,7 +8,7 @@ import {currentMaintenanceHolder,tryAcquireMaintenanceLock,releaseMaintenanceLoc
 // Manually saved voice favorites have a dedicated audio row and must survive bulk cleanup.
 const voiceId=(id:string)=>['tts_','voice_msg_','companion-startup-voice:','companion-touch-voice:','yueqi:audio:'].some(prefix=>id.startsWith(prefix));
 const bytes=(value:any):number=>value instanceof Blob?value.size:value?.blob instanceof Blob?value.blob.size:typeof value==='string'&&value.startsWith('data:audio/')?Math.floor((value.length-value.indexOf(',')-1)*.75):0;
-export interface VoiceCleanupPlan {assets:{store:'assets'|'blob_assets';id:string;bytes:number}[];recordings:UserRecording[];inlineSessions:string[];looseAudio:{id:string;ref:string;bytes:number}[];estimatedBytes:number;}
+export interface VoiceCleanupPlan {yiyu?:SettingsPlan;assets:{store:'assets'|'blob_assets';id:string;bytes:number}[];recordings:UserRecording[];inlineSessions:string[];looseAudio:{id:string;ref:string;bytes:number}[];estimatedBytes:number;}
 /** Bounded pages; speech IDs only. Music, BGM and image assets are not MIME-wide deletion targets. */
 export async function inspectAllVoices():Promise<VoiceCleanupPlan>{
  const result:VoiceCleanupPlan={assets:[],recordings:await listUserRecordings(undefined,true),inlineSessions:[],looseAudio:[],estimatedBytes:0};
@@ -15,7 +16,9 @@ export async function inspectAllVoices():Promise<VoiceCleanupPlan>{
  for(const store of ['assets','blob_assets'] as const){
   let after:IDBValidKey|null=null;
   for(;;){const page=await DB.getStoreRowsPage(store,after,20);
-   for(const row of page.rows){
+   for(const value of page.rows){
+    if(!value||typeof value!=='object'||!('id' in value)||typeof value.id!=='string')continue;
+    const row=value as {id:string;blob?:Blob;data?:{favorite?:boolean;audioKey?:string;blob?:Blob;remoteUrl?:string;url?:string;audio?:unknown;clips?:{audio?:unknown}[]}};
     if(store==='blob_assets'&&!voiceId(row.id)&&!row.id.startsWith('voice_favorite_audio_')&&!recordingRefs.has(BLOBREF_PREFIX+row.id)&&row.blob instanceof Blob&&row.blob.type.startsWith('audio/'))result.looseAudio.push({id:row.id,ref:BLOBREF_PREFIX+row.id,bytes:row.blob.size});
     if(voiceId(row.id)&&row.data?.favorite!==true&&(!row.id.startsWith('voice_msg_')||row.data?.audioKey||row.data?.blob||row.data?.remoteUrl||row.data?.url||row.data?.audio))result.assets.push({store,id:row.id,bytes:bytes(store==='assets'?row.data:row.blob)});
     if(store==='assets'&&row.id.startsWith('yueqi:session:')&&Array.isArray(row.data?.clips)){
@@ -28,6 +31,7 @@ export async function inspectAllVoices():Promise<VoiceCleanupPlan>{
  }
  result.estimatedBytes+=result.assets.reduce((n,row)=>n+row.bytes,0)+[...new Map(result.recordings.map(r=>[r.ref,r.bytes])).values()].reduce((a,b)=>a+b,0);
  // Loose audio is reclaimed only after the complete reference check; do not overpromise its size.
+ result.yiyu=await settingsMedia('voice');result.estimatedBytes+=result.yiyu.bytes;
  return result;
 }
 export async function clearAllVoices(plan:VoiceCleanupPlan,onProgress?:(label:string)=>void){
@@ -96,5 +100,6 @@ export async function clearAllVoices(plan:VoiceCleanupPlan,onProgress?:(label:st
   }finally{releaseMaintenanceLock();}
  }
  onProgress?.('语音清理完成，正在更新存储信息…');
- return {files:files+recordings.cleared,freedBytes:freedBytes+recordings.freedBytes,retainedFiles:recordings.retainedFiles+retainedLoose};
+ const extra=plan.yiyu?await settingsMedia('voice',undefined,plan.yiyu):undefined;
+ return {files:files+recordings.cleared+(extra?.targets.length||0),freedBytes:freedBytes+(extra?.bytes||0)+recordings.freedBytes,retainedFiles:recordings.retainedFiles+retainedLoose};
 }

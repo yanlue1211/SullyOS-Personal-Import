@@ -37,10 +37,11 @@ try{
   await page.getByLabel('选择歌单').selectOption('netease-12');
   await page.getByLabel('选择歌单').locator('option',{hasText:'原有网易歌单（125）'}).waitFor({state:'attached'});
   await page.getByRole('button',{name:'打开歌曲导入',exact:true}).click();
+  await page.locator('summary').filter({hasText:'更多导入方式'}).click();
   await page.getByLabel('歌曲音频链接').fill('https://cdn.test/private-song.mp3');await page.getByLabel('歌名',{exact:true}).fill('自己导入的歌');await page.getByRole('button',{name:'导入并加入此歌单',exact:true}).click();
   await page.getByLabel('选择歌单').locator('option',{hasText:'（126）'}).waitFor({state:'attached'});
   await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'返回',exact:true}).click();
-  await page.getByLabel('搜索添加歌曲').fill('搜索加歌');await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'搜索',exact:true}).click();await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'播放 搜索加歌',exact:true}).waitFor();await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'播放 搜索加歌',exact:true}).locator('..').getByRole('button',{name:'加入',exact:true}).click();
+  await page.getByLabel('搜索添加歌曲').fill('搜索加歌');await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'搜索',exact:true}).click();await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'播放 搜索加歌',exact:true}).waitFor();await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'播放 搜索加歌',exact:true}).locator('xpath=ancestor::div[contains(@class, "music-library-track")][1]').getByRole('button',{name:'加入',exact:true}).click();
   await page.getByLabel('选择歌单').locator('option',{hasText:'（127）'}).waitFor({state:'attached'});
   await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'返回',exact:true}).click();
   await page.getByRole('button',{name:'展开歌单 原有网易歌单'}).click();await revealImportedSong();await page.getByRole('button',{name:'播放 搜索加歌',exact:true}).waitFor();

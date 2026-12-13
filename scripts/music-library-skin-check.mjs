@@ -27,6 +27,15 @@ try {
   await dialog.getByRole('button',{name:'返回',exact:true}).click();
   await page.locator('.music-library-tracks button').filter({hasText:'我命名的第二首'}).waitFor();
   if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Library overflow');
+  await page.getByRole('button',{name:'更多操作 我命名的第二首'}).click();
+  const menu=page.getByRole('dialog',{name:'歌曲操作'});
+  const box=await menu.boundingBox();
+  if(!box||Math.abs(box.y+box.height/2-422)>4||box.width>width)throw Error('歌曲菜单没有在屏幕内居中');
+  await page.screenshot({path:`test-results/music-library/menu-${width}.png`});
+  await menu.getByText('编辑歌曲与歌词').click();
+  await menu.getByLabel('编辑歌词').waitFor();
+  await menu.getByLabel('关闭').click();
+  await menu.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'歌词管理',exact:true}).click();
   await page.getByLabel('导入歌词 我命名的第二首').locator('..').waitFor();
   await page.screenshot({path:`test-results/music-library/lyrics-${width}.png`});

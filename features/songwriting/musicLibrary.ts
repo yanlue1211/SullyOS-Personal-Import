@@ -5,7 +5,7 @@ export async function addProducedSong(input: { taskId: string; title: string; ch
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input.taskId)));
     const id = -digest.slice(0, 6).reduce((n, b) => n * 256 + b, 0) - 1;
     const key = 'songwriting:haimian-audio:' + input.taskId;
-    await DB.saveAssetRaw(key, { blob: input.blob, mimeType: input.blob.type });
+    await DB.saveAssetRaw(key, { version:crypto.randomUUID(), blob: input.blob, mimeType: input.blob.type });
     const song: Song = { id, name: input.title || '未命名歌曲', artists: input.artist, album: '一起写的歌', albumPic: '', duration: 0, fee: 0, local: true, localAssetKey: key, localMimeType: input.blob.type, customAuthorCharIds: [input.charId], localLyrics: input.lyrics };
     await updatePersonalPlaylists(lists => {
         const previous = lists.find(p => p.id === 'songwriting-produced'); const now = Date.now();
