@@ -1100,3 +1100,23 @@ it("按需画画与续作只发一次，保留原画，拒绝过时版本和跨�
  validateBackup(await exportBackup(await openDB()));
  console.log("常驻字符",(await context("a")).length);
 });
+
+it('角色编辑按物件同步私聊分享、目录、阅读与同批原记录，不污染其他消息',async()=>{
+ const gen=(await S.getSpace('a')).space!.generation;
+ const made:any=await perform('a',{action:'leave',items:[{type:'text',title:'甲',text:'保留这句'},{type:'text',title:'乙',text:'旧说法'}]},'edit-batch',gen);
+ const item=await S.getItem('a',made.items[1].id);
+ await perform('a',{action:'read',ids:[made.items[0].id,item.id]},'read-batch',gen);
+ await perform('a',{action:'browse'},'browse-batch',gen);
+ await S.shareItem('a',item,gen);
+ await DB.saveMessage({charId:'a',role:'user',type:'text',content:'旧说法'});
+ const updated=await S.editItem('a',item,gen,{title:'新标题',text:'修订内容'});
+ const messages=await DB.getRecentMessagesByCharId('a',30);
+ const linked=messages.filter(m=>m.content!=='旧说法');
+ expect(linked).toHaveLength(4);
+ for(const m of linked){expect(m.content).toContain('修订内容');expect(m.content).not.toContain('旧说法')}
+ expect(messages.some(m=>m.content==='旧说法')).toBe(true);
+ expect(linked.filter(m=>m.content.includes('保留这句'))).toHaveLength(3);
+ expect(updated.author).toBe('char');
+ await expect(S.editItem('a',item,gen,{title:'旧',text:'回退'})).rejects.toThrow();
+ await expect(S.shareItem('b',updated,gen)).rejects.toThrow();
+});

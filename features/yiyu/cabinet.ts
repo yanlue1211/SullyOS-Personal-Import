@@ -45,6 +45,7 @@ function cabinetBoot(check:boolean){return `
    const body=$('#cabinet-art'), original=$('#cabinet-original');clear(body);clear(original);
    body.append(art(i,'detail'));
    // A reliable original is always available, even when custom art omits it.
+   $('#cabinet-detail').setAttribute('data-yy-item',i.id);
    const source=node('details');source.append(node('summary','完整原文'));
    if(i.title)source.append(node('strong',i.title));
    source.append(node('p',i.text||''),node('small',context(i,'detail').author+' · '+new Date(i.at).toLocaleString()));
