@@ -151,13 +151,11 @@ try {
   const track=music.getByRole('button',{name:'播放 留下的歌曲',exact:true});
   await track.waitFor();
   assert.equal(await music.getByRole('button',{name:'播放 one',exact:true}).count(),0);
-  const box=await track.boundingBox();
-  await music.mouse.move(box.x+box.width/2,box.y+box.height/2);
-  await music.mouse.down();
+  await music.getByRole('button',{name:'更多操作 留下的歌曲',exact:true}).click();
   await music.getByRole('dialog',{name:'歌曲操作'}).waitFor();
-  await music.mouse.up();
   assert.equal(await music.locator('[data-play-count]').getAttribute('data-play-count'),'0');
-  await music.getByRole('button',{name:'删除歌曲',exact:true}).click();
+  music.once('dialog',d=>d.accept());
+  await music.getByRole('button',{name:'移出当前歌单',exact:true}).click();
   await track.waitFor({state:'hidden'});
   await music.reload();
   await music.getByRole('button',{name:'展开歌单 测试歌单'}).click();

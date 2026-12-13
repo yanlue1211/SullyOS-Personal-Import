@@ -1,3 +1,4 @@
+import {musicAsset} from '../utils/downloadableMusic';
 /**
  * 全局音乐播放上下文
  *
@@ -389,7 +390,7 @@ interface MusicContextType {
 
   // 播放队列 / 当前曲
   queue: Song[];
-  setQueue: (next: Song[]) => void;
+  setQueue: (next: Song[],selectFirst?:boolean) => void;
   idx: number;
   current: Song | null;
 
@@ -531,7 +532,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setRegeneratingStatus(status);
   }, []);
 
-  const setQueue = useCallback((next: Song[]) => {
+  const setQueue = useCallback((next: Song[],selectFirst=false) => {
+    if(selectFirst&&next.length)setIdx(0);
     setQueueState(next);
   }, []);
 
@@ -570,7 +572,8 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [tlyric, setTlyric] = useState<LyricLine[]>([]);
   // Refresh imported lyrics without restarting audio or changing playback progress.
   useEffect(() => {
-    if (!current?.local || !current.localLyrics || !current.lyricTimingMode) return;
+    if (!current?.lyricTimingMode) return;
+    if (!current.localLyrics) { if(current.local){setLyric([]);setTlyric([]);}return; }
     const lines = current.localLyrics.split(/\r?\n/).map(text=>text.trim()).filter(Boolean);
     setLyric(lines.map((text,i)=>({text,t:current.lyricTimingMode==='synced' ? current.lyricLineTimings?.[i] ?? 0 : 0})));
     setTlyric([]);
@@ -1013,7 +1016,7 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ── Local-source branch ── 本地生成的歌（写歌 App 出歌）从 IndexedDB 取 blob
       if (song.local && (song.localAssetKey || song.remoteAudioUrl)) {
         const a = audioRef.current!;
-        const entry = song.localAssetKey ? await DB.getAssetRaw(song.localAssetKey).catch(() => null) as
+        const entry = song.localAssetKey ? await musicAsset(song.localAssetKey).catch(() => null) as
           | { blob?: Blob; mimeType?: string }
           | Blob
           | null : null;
@@ -1098,7 +1101,10 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       // Do not wait for the lyrics endpoint before starting audio.
-      void musicApi.lyric(cfgRef.current, song.id).then(lyricRes => {
+      if(song.localLyrics?.trim()){
+        setLyric(song.localLyrics.split(/\r?\n/).filter(x=>x.trim()).map((text,i)=>({text,t:song.lyricLineTimings?.[i]??0})));setTlyric([]);
+      }else void musicApi.lyric(cfgRef.current, song.id).then(lyricRes => {
+        if(queueRef.current[idxRef.current]?.localLyrics?.trim())return;
         if(attempt!==playAttemptRef.current || !lyricRes)return;
         setLyric(parseLyric(lyricRes?.lrc?.lyric || ''));
         setTlyric(parseLyric(lyricRes?.tlyric?.lyric || ''));
@@ -1178,6 +1184,19 @@ export const MusicProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [nextSong]);
 
+  useEffect(()=>{
+    const release=()=>{
+      const audio=audioRef.current;
+      if(!audio)return;
+      requestPause();playAttemptRef.current++;
+      const src=audio.getAttribute('src');
+      activeAudioSourceRef.current=null;completedSourceRef.current=undefined;
+      audio.removeAttribute('src');audio.load();
+      if(src?.startsWith('blob:'))URL.revokeObjectURL(src);
+    };
+    window.addEventListener('music:release-downloads',release);
+    return ()=>window.removeEventListener('music:release-downloads',release);
+  },[requestPause]);
   const togglePlay = useCallback(() => {
     const a = audioRef.current; if (!a) return;
     // 刷新后 audio 元素是新创建的、尚未设置 src；此时按播放键应根据持久化的队列按需加载当前曲目

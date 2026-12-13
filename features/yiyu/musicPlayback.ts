@@ -1,3 +1,4 @@
+import {musicAsset} from '../../utils/downloadableMusic';
 import { DB } from "../../utils/db";
 import { loadMusicCfgStandalone, musicApi } from "../../context/MusicContext";
 import { getItem } from "./storage";
@@ -30,7 +31,7 @@ export async function loadMusicPlayback(charId: string, itemId: string): Promise
     const song = await resolveLibraryRecording(charId, item.music);
     if (song.remoteAudioUrl) url = httpsUrl(song.remoteAudioUrl);
     else if (song.localAssetKey) {
-      const entry = await DB.getAssetRaw(song.localAssetKey);
+      const entry = await musicAsset(song.localAssetKey);
       const value = entry instanceof Blob ? entry : entry?.blob;
       if (!(value instanceof Blob) || !value.size) throw Error("原始歌曲文件已不存在");
       blob = value;

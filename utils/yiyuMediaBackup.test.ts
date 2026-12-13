@@ -276,3 +276,25 @@ it("音乐与独占媒体共存：同一额外调用硬限、备份引用及清�
     vi.unstubAllGlobals();
   }
 });
+
+it('设置清理复核扫描后的收藏，保留识别文字和转写，按角色和类型隔离',async()=>{
+ const {settingsMedia}=await import('../features/yiyu/settingsMedia');
+ const generation=(await S.getSpace(a)).space!.generation;
+ const blob=new Blob([Uint8Array.from([137,80,78,71,13,10,26,10,1,2,3])],{type:'image/png'});
+ const image=await M.leaveOwnedPhoto(a,{generation,title:'照片',blob,text:'原图识别文字',requestId:'pic'});
+ const {encodeWavFromFloat32}=await import('./speechToText');
+ const voice=await M.leaveRecordedVoice(a,{generation,title:'录音',text:'转写',requestId:'voice',blob:encodeWavFromFloat32(new Float32Array(16000),16000,16000)});
+ expect((await settingsMedia('photo',b)).bytes).toBe(0);
+ for(const item of [image,voice]){
+  const kind=item===image?'photo':'voice';
+  const plan=await settingsMedia(kind);
+  expect(plan.targets).toHaveLength(1);
+  await S.favorite(a,item.id,true);
+  expect((await settingsMedia(kind,undefined,plan)).bytes).toBe(0);
+  expect((await settingsMedia(kind)).targets).toHaveLength(0);
+  expect(await M.readOwnedMedia(a,item.id)).toBeDefined();
+  await S.favorite(a,item.id,false);
+  expect((await settingsMedia(kind,undefined,plan)).bytes).toBeGreaterThan(0);
+  expect(await S.getItem(a,item.id)).toEqual(item);
+ }
+});

@@ -1,3 +1,4 @@
+import {musicAsset} from './downloadableMusic';
 import { MUSIC_RECOGNITION_PROMPT } from '../features/personal/songArchive/recognitionPrompt';
 import { loadEnabledVoiceReference } from '../features/personal/chatMedia/voiceReference';
 import { RECORDING_TRANSCRIPT_SYSTEM, parseRecordingRecognition, recordingContext, type RecordingRecognition } from '../features/personal/chatMedia/transcript';
@@ -211,7 +212,7 @@ export async function fetchSongAudio(song: Song, cfg: MusicCfg, quality: AudioAp
     return {blob,nameHint:song.remoteAudioUrl.split('?')[0],isTrial:false};
   }
   if (song.local && song.localAssetKey) {
-    const entry = await DB.getAssetRaw(song.localAssetKey).catch(() => null) as { blob?: Blob } | Blob | null;
+    const entry = await musicAsset(song.localAssetKey).catch(() => null) as { blob?: Blob } | Blob | null;
     const blob = entry instanceof Blob ? entry : (entry?.blob instanceof Blob ? entry.blob : null);
     if (!blob) throw new Error('本地歌曲文件丢失');
     if (blob.size > MAX_AUDIO_BYTES) throw new Error('这首本地歌的文件太大，没法发给音频模型');

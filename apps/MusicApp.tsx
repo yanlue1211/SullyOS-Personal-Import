@@ -1,3 +1,4 @@
+import {musicAsset} from '../utils/downloadableMusic';
 import ShareSongPanel from './music/ShareSongPanel';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -48,7 +49,7 @@ const MusicApp: React.FC = () => {
   const downloadCurrentLocal = useCallback(async () => {
     if (!current?.local || !current.localAssetKey) return;
     try {
-      const entry = await DB.getAssetRaw(current.localAssetKey).catch(() => null) as
+      const entry = await musicAsset(current.localAssetKey).catch(() => null) as
         | { blob?: Blob; mimeType?: string }
         | Blob
         | null;

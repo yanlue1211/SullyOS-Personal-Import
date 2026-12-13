@@ -1,3 +1,4 @@
+import {musicAsset} from '../../utils/downloadableMusic';
 import {loadMusicCfgStandalone,musicApi,type Song} from '../../context/MusicContext';
 import {DB} from '../../utils/db';
 import {encodeMonoWav} from '../personal/chatMedia/recording';
@@ -11,7 +12,7 @@ export function plainLyrics(text:string){
 export async function coverSource(song:Song){
   let url=song.remoteAudioUrl,blob:Blob|undefined,lyrics=song.localLyrics||'';
   if(!url&&song.localAssetKey){
-    const raw=await DB.getAssetRaw(song.localAssetKey);
+    const raw=await musicAsset(song.localAssetKey);
     blob=raw instanceof Blob?raw:raw?.blob;
   }else if(!url&&!song.local&&song.id>0){
     const cfg=loadMusicCfgStandalone();

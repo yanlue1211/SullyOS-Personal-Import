@@ -51,6 +51,7 @@ try{
   await context.route('https://cdn.jsdelivr.net/gh/yanlue1211/yan@main/xiangsisuo.mp3', fulfillSmokeAudio);const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.goto('http://127.0.0.1:4179/test/fixtures/personal-library.html');
   await page.getByLabel('打开歌曲导入').click();
+  await page.locator('summary').filter({hasText:'更多导入方式'}).click();
   await page.getByLabel('歌曲音频链接').fill('https://cdn.jsdelivr.net/gh/yanlue1211/yan@main/xiangsisuo.mp3');await page.getByLabel('歌名',{exact:true}).fill('相思锁');await page.getByLabel('歌曲歌词').fill('[00:10.50]第一句\n[00:20.20]第二句');
   await page.getByRole('button',{name:'导入到本地歌曲',exact:true}).click();
   await page.getByRole('dialog',{name:'音乐管理'}).getByRole('button',{name:'返回',exact:true}).click();

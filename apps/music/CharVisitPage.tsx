@@ -1,3 +1,4 @@
+import PlaylistSongButton from './PlaylistSongButton';
 /**
  * Char 拜访页 — 访问某个角色的网易云风格"小号主页"
  *
@@ -72,7 +73,7 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
   const [expandedPl, setExpandedPl] = useState<string | null>(null);
   const [fillingPl, setFillingPl] = useState<string | null>(null);
 
-  // 选择模式：长按或点「选择」进入，可勾选多首歌一起删
+  // 选择模式：点「选择」进入，可勾选多首歌一起删
   const [selectingPl, setSelectingPl] = useState<string | null>(null);
   const [selectedSongIds, setSelectedSongIds] = useState<Set<number>>(new Set());
 
@@ -92,39 +93,6 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
       return next;
     });
   };
-
-  // 长按检测：按住约 0.5s 触发；手指/鼠标移动超过阈值视为滚动，取消长按
-  const lpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lpFired = useRef(false);
-  const lpStart = useRef<{ x: number; y: number } | null>(null);
-  const clearLongPress = () => {
-    if (lpTimer.current) { clearTimeout(lpTimer.current); lpTimer.current = null; }
-    lpStart.current = null;
-  };
-  // 组件卸载时清掉可能还挂着的长按定时器，别让 setTimeout 落到已卸载的组件上
-  useEffect(() => () => { if (lpTimer.current) clearTimeout(lpTimer.current); }, []);
-  const songPressHandlers = (pl: CharPlaylist, song: CharPlaylistSong) => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      lpFired.current = false; // 每次按下先清零：上次长按若没收到 click，别让 true 卡住吞掉这次点击
-      clearLongPress();        // 清掉上一次残留的定时器和起点坐标
-      if (selectingPl) return; // 已在选择模式，不需要长按
-      lpStart.current = { x: e.clientX, y: e.clientY };
-      lpTimer.current = setTimeout(() => {
-        lpFired.current = true;
-        enterSelectMode(pl.id, song.id);
-      }, 500);
-    },
-    onPointerMove: (e: React.PointerEvent) => {
-      if (!lpStart.current) return;
-      if (Math.abs(e.clientX - lpStart.current.x) > 10 || Math.abs(e.clientY - lpStart.current.y) > 10) {
-        clearLongPress();
-      }
-    },
-    onPointerUp: clearLongPress,
-    onPointerLeave: clearLongPress,
-    onPointerCancel: clearLongPress,
-    onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); }, // 移动端长按不弹系统菜单
-  });
 
   const profile = char?.musicProfile;
   const initialized = !!(char && CharMusicPersona.isInitialized(char));
@@ -567,15 +535,15 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
                               {pl.songs.map((s, i) => {
                                 const selecting = selectingPl === pl.id;
                                 const checked = selectedSongIds.has(s.id);
+                                if(!selecting)return <PlaylistSongButton key={s.id} song={s} onPlay={()=>playPlaylistSong(pl,s)} onRemove={()=>updateCharacter(char!.id,latest=>latest.musicProfile?{musicProfile:{...latest.musicProfile,playlists:removeSongsFromPlaylist(latest.musicProfile.playlists,pl.id,new Set([s.id]),Date.now())}}:{})}/>;
                                 return (
                                   <button
                                     key={s.id}
                                     onClick={() => {
-                                      if (lpFired.current) { lpFired.current = false; return; } // 长按已触发，吞掉这次 click
                                       if (selecting) { toggleSelected(s.id); return; }
                                       playPlaylistSong(pl, s);
                                     }}
-                                    {...songPressHandlers(pl, s)}
+
                                     className="w-full flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-white/40 transition-colors text-left select-none"
                                     style={{ WebkitTouchCallout: 'none' }}
                                   >
