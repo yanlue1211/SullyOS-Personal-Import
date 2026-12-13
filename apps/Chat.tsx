@@ -58,7 +58,7 @@ import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCss';
 import TokenImg from '../components/os/TokenImg';
 import { generateDailyScheduleForChar, isScheduleFeatureOn } from '../utils/scheduleGenerator';
-import { getDailyScheduleForChar } from '../utils/dailySchedule';
+import { editDailyScheduleSlot, getDailyScheduleForChar } from '../utils/dailySchedule';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { resolveCharTimeZone } from '../utils/timezone';
 import { generateSlotTheater } from '../utils/theaterGenerator';
@@ -2415,9 +2415,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 用户把「健身」改成「在家养病」，角色晚上还说「刚从健身房回来」就穿帮了。
     const handleScheduleEdit = async (index: number, slot: ScheduleSlot) => {
         if (!scheduleData) return;
-        const newSlots = [...scheduleData.slots];
-        newSlots[index] = slot;
-        const updated = { ...scheduleData, slots: newSlots };
+        const updated = editDailyScheduleSlot(scheduleData, index, slot);
         setScheduleData(updated);
         await DB.saveDailySchedule(updated);
         markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });

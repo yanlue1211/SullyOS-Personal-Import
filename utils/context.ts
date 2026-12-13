@@ -303,7 +303,7 @@ export const ContextBuilder = {
             /** 为见面等入口显式传入用户，才读取本轮位置和节假日。 */
             user?: UserProfile;
             timeOptions?: {
-                lastInteractionTs?: number; skipTimeAwareness?: boolean; conversational?: boolean; includeUserClock?: boolean; userName?: string;
+                lastInteractionTs?: number; skipTimeAwareness?: boolean; preserveRecallDates?: boolean; conversational?: boolean; includeUserClock?: boolean; userName?: string;
                 includeUserLocation?: boolean; userHolidays?: UserHolidayConfig; skipUserHoliday?: boolean;
             };
         },
@@ -312,7 +312,7 @@ export const ContextBuilder = {
 
         if (char.memoryPalaceEnabled) {
             const rawMpContext = char.memoryPalaceInjection || options?.memoryPalaceContext;
-            const mpContext = rawMpContext && options?.timeOptions?.skipTimeAwareness
+            const mpContext = rawMpContext && options?.timeOptions?.skipTimeAwareness && !options.timeOptions.preserveRecallDates
                 ? stripMemoryPalaceDateStamps(rawMpContext) : rawMpContext;
             if (mpContext && mpContext.trim()) {
                 context += `${mpContext}\n\n`;

@@ -403,7 +403,7 @@ export const ChatPrompts = {
             scheduleSnapshot: schedulePromise,
             // conversational：私聊是真的有人在这个点跟角色说话，时间块才补那句语境框定
             // （见 ContextBuilder.buildTimeAwarenessBlock）。生成器类调用不给，默认就没有。
-            timeOptions: { skipTimeAwareness: forFirePack || timelyByWorker, conversational: true, includeUserClock: promptOptions?.includeUserClock, userName: userProfile.name },
+            timeOptions: { skipTimeAwareness: forFirePack || timelyByWorker, preserveRecallDates: timelyByWorker && !forFirePack, conversational: true, includeUserClock: promptOptions?.includeUserClock, userName: userProfile.name },
         }));
 
         // ── 并发发起所有独立的异步取数（网络 + IndexedDB），下面按原顺序拼接 ──

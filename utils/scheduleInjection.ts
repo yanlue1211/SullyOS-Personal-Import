@@ -39,15 +39,14 @@ export interface ScheduleInjectionOptions {
     includeClock?: boolean;
 }
 
-/** 意识流独白按一天三档取：早 / 午 / 晚。 */
-export function getFlowNarrativeKey(hour: number): 'morning' | 'afternoon' | 'evening' {
+/** 凌晨独立于早晨，旧日程不借用早晨独白。 */
+export function getFlowNarrativeKey(hour: number): 'preDawn' | 'morning' | 'afternoon' | 'evening' {
+    if (hour < 5) return 'preDawn';
     if (hour < 12) return 'morning';
     if (hour < 18) return 'afternoon';
     return 'evening';
 }
 
-/** 几点之前算「还在前一夜里」。凌晨 0-5 点属于昨晚的尾巴，不是今天的早晨。 */
-const PRE_DAWN_END_HOUR = 5;
 
 /** 当前时刻落在哪一条日程上，以及紧接着的下一条。都可能为 null（表还没开始 / 表是空的）。 */
 export const resolveScheduleSlots = (

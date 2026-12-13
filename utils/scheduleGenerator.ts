@@ -380,7 +380,7 @@ export async function landDailyScheduleResponse(data:any,char:CharacterProfile,c
         let flowNarrative: Record<string, string> | undefined;
         if (parsed.flowNarrative && typeof parsed.flowNarrative === 'object') {
             flowNarrative = {};
-            for (const key of ['morning', 'afternoon', 'evening']) {
+            for (const key of ['preDawn', 'morning', 'afternoon', 'evening']) {
                 if (typeof parsed.flowNarrative[key] === 'string' && parsed.flowNarrative[key].trim()) {
                     flowNarrative[key] = parsed.flowNarrative[key].trim();
                 }
