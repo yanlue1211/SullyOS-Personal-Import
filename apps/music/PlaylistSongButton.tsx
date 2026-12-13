@@ -13,8 +13,19 @@ import {C} from './MusicUI';
 const contains=(list:PersonalPlaylist,song:Song)=>list.songs.some(s=>mergePlaylistSongs([s],[song]).length===1);
 export default function PlaylistSongButton({song,onPlay,onRemove}:{song:Song;onPlay:()=>void;onRemove?:()=>void}){
  const [open,setOpen]=useState(false);
+ const down=React.useRef<{at:number;x:number;y:number}>();
+ const moved=React.useRef(false);
  return <div className="flex items-center gap-2 min-w-0 w-full">
- <button type="button" className="flex flex-1 items-center gap-3 min-w-0 py-2 text-left" aria-label={'播放 '+song.name} onClick={onPlay}>
+ <button type="button" className="flex flex-1 items-center gap-3 min-w-0 py-2 text-left" aria-label={'播放 '+song.name} onPointerDown={e=>{down.current={at:Date.now(),x:e.clientX,y:e.clientY};moved.current=false}}
+ onPointerMove={e=>{const start=down.current;if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)moved.current=true}}
+ onPointerCancel={()=>{down.current=undefined;moved.current=true}}
+ onContextMenu={e=>{e.preventDefault();moved.current=true}}
+ onClick={e=>{
+  const held=down.current&&Date.now()-down.current.at>=550;
+  down.current=undefined;
+  if(e.detail>0&&(held||moved.current))return;
+  onPlay();
+ }}>
  <MusicCover value={song.albumPic} loading="lazy" className="rounded-xl w-11 h-11 object-cover shrink-0"/>
  <span className="min-w-0"><span className="block truncate text-sm" style={{color:C.text}}>{song.name}</span><small className="block truncate text-xs" style={{color:C.muted}}>{song.artists}</small></span></button>
  <button type="button" aria-label={'更多操作 '+song.name} className="w-11 h-11 shrink-0 rounded-full text-lg tracking-widest" style={{color:C.muted}} onClick={()=>setOpen(true)}>···</button>
