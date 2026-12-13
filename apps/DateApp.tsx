@@ -1,5 +1,5 @@
 import {context as yiyuContext,consume as consumeYiyu} from '../features/yiyu/bridge';
-import {sceneWishPrompt,takeSceneWishAction} from '../features/starwish/sceneAction';
+import {datePendingSceneWishPrompt,sceneWishPrompt,takeSceneWishAction} from '../features/starwish/sceneAction';
 import { dateSessionOverrides, resolveDateSessionCharacter, dateSessionDefaultPatch } from '../utils/dateSessionOverrides';
 import { extractDateActionChoices } from '../utils/dateActionChoices';
 import { isOracleControl, saveOracleControl } from '../features/experience/oracle';
@@ -556,6 +556,7 @@ const DateApp: React.FC = () => {
         insertInPersonScheduleContext(messages, await yiyuContext(char.id));
         const {recentMusicContext}=await import('../features/yiyu/musicCompletion');
         insertInPersonScheduleContext(messages, await recentMusicContext(char.id));
+        insertInPersonScheduleContext(messages, await datePendingSceneWishPrompt({scopeId:char.id,source:'date',dateEncounterId:currentEncounterId},[char]));
         const rawContent = await callLLM(messages, resolveDialogueApi(apiConfig, char).temperature ?? 0.85);
         const cleanDateContent = await applyInPersonSchedules(rawContent, scheduling, {
             userProfile, groups, realtimeConfig, apiConfig, updateCharacter,
@@ -666,6 +667,7 @@ const DateApp: React.FC = () => {
             variant: 'reroll',
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });
+        insertInPersonScheduleContext(messages, await datePendingSceneWishPrompt({scopeId:char.id,source:'date',dateEncounterId:currentEncounterId},[char],lastMsg.id));
         // Reroll 略调高温度求多样性，但绝不低于用户配置的基线。
         const rawContent = await callLLM(messages, Math.max(resolveDialogueApi(apiConfig, char).temperature ?? 0.85, 0.9));
         const sarPlan = getSARModuleRuntimePlan(char, userProfile);

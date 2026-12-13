@@ -194,3 +194,16 @@ describe('actual DateApp scheduling assembly', () => {
         expect(JSON.stringify(cachedHistory(native(a)))).not.toContain('见面实时状态');
     });
 });
+
+it('keeps transient starwish receipts out of the native cached prefix before, during and after reading',async()=>{
+ const {insertInPersonScheduleContext}=await import('./inPersonPromptContext');
+ const before=await build('send'),during=await build('send'),after=await build('send');
+ const receipt='【刚完成的现场拆阅 · 本轮承接】浅粉色纸条唯一原文';
+ insertInPersonScheduleContext(during.messages,receipt);
+ expect(text(during)).toContain(receipt);
+ expect(native(during).system).toEqual(native(before).system);
+ expect(cachedHistory(native(during))).toEqual(cachedHistory(native(before)));
+ expect(cachedHistory(native(after))).toEqual(cachedHistory(native(before)));
+ expect(JSON.stringify(cachedHistory(native(during)))).not.toContain(receipt);
+ expect(text(after)).not.toContain(receipt);
+});

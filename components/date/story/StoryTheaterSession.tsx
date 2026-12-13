@@ -1,7 +1,7 @@
 import {sceneContext as yiyuSceneContext,consumeScene as consumeYiyuScene} from '../../../features/yiyu/scene';
 import {loadGroupRelationshipContext} from '../../../features/interweave/request';
 import AutoSceneStars from '../../../features/starwish/AutoSceneStars';
-import {sceneWishPrompt,takeSceneWishAction} from '../../../features/starwish/sceneAction';
+import {insertStorySceneWishContext,pendingSceneWishPrompt,sceneWishPrompt,takeSceneWishAction} from '../../../features/starwish/sceneAction';
 import {buildStoryCharacterContextParts} from '../../../utils/storyTheaterContextParts';
 import { prepareInPersonScheduling, applyInPersonSchedules } from '../../../utils/inPersonScheduling';
 import { beginStoryMeeting, endStoryMeeting } from '../../../utils/storyMeetingLock';
@@ -748,7 +748,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const affinityAwarenessReminder = affinityInputs.map(item => buildStoryAffinityAwarenessReminder(item, item.characterName || '当前角色')).filter(Boolean).join('\n\n');
             const identityGuard = buildStoryIdentityGuard(effectivePreset.document, promptIdentityName, actors.map(actor => actor.name));
             const oracleBlock=await oracleContext(threadId);
-            const wishPrompt=promptEntry.writesToCharacterMemory&&!isReroll?await sceneWishPrompt(actors):'';
+            const wishCatalog=promptEntry.writesToCharacterMemory&&!isReroll?await sceneWishPrompt(actors):'';
+            const wishReceipt=promptEntry.writesToCharacterMemory?pendingSceneWishPrompt(history,{scopeId:threadId,source:'story_theater',theaterId:entry.id},actors):'';
+            const wishPrompt=[wishCatalog,wishReceipt].filter(Boolean).join('\n\n');
             const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
             const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
@@ -787,7 +789,6 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     ...(multiAffinityGuide ? [{ role: 'system' as const, content: multiAffinityGuide }] : []),
                     ...(affinityEnabled ? [{ role: 'system' as const, content: RELATIONSHIP_TEXTURE_GUIDE }] : []),
                     ...(affinityAwarenessReminder ? [{ role: 'system' as const, content: affinityAwarenessReminder }] : []),
-                    ...(wishPrompt?[{role:'system' as const,content:wishPrompt}]:[]),
                     ...(yiyuPrompt?[{role:'system' as const,content:yiyuPrompt}]:[]),
                     ...(oracleBlock?[{role:'system' as const,content:oracleBlock}]:[]),
                     ...(scheduling.prompt ? [{role:'system' as const, content:scheduling.prompt}] : []),
@@ -798,6 +799,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     const assembled = appendStoryUserTurn(payloadBeforeTurn, modelInput, compiled.assistantPrefill, promptEntry.forceUserLastMessage === true);
                     const pendingIndex = compiled.assistantPrefill && !promptEntry.forceUserLastMessage ? assembled.length - 2 : assembled.length - 1;
                     assembled[pendingIndex] = pendingTurn;
+                    insertStorySceneWishContext(assembled,wishPrompt,pendingIndex);
                     return assembled;
 
                     },
