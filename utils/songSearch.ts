@@ -16,7 +16,8 @@ export async function searchNeteaseSongCandidates(query: string): Promise<Song[]
   const matches: Song[] = [];
   for (const raw of songs) {
     if (!Number.isSafeInteger(raw?.id) || raw.id <= 0 || typeof raw.name !== 'string') continue;
-    const artists = (raw.ar || raw.artists || []).map((a: {name?: string}) => a.name || '').filter(Boolean);
+    const rawArtists = raw.ar || raw.artists;
+    const artists: string[] = Array.isArray(rawArtists) ? rawArtists.map(a => typeof a?.name === 'string' ? a.name : '').filter(Boolean) : [];
     if (normalizeSongIdentity(raw.name) !== normalizeSongIdentity(title)) continue;
     if (artist && !artists.some((name: string) => normalizeSongIdentity(name) === normalizeSongIdentity(artist))) continue;
     matches.push({

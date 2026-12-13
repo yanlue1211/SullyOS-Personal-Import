@@ -629,7 +629,7 @@ export async function applyAssistantPostProcessing(
                 if(result.status==='failed')hooks.addToast('音迹检索或识别失败，未生成新分析卡片','info');
                 const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{
                     method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
-                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,{role:'system',content:'本轮歌曲检索真实结果：\n'+result.content+'\n检索已结束；这是声音资料或明确的失败状态，并非正在播放。自然回应User刚才的话，不重复搜索、不输出新的工具或动作。已有的回复格式要求仍然有效。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:api.effectiveApi.temperature??.8,stream:false})
+                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,{role:'system',content:'本轮歌曲检索真实结果：\n'+result.content+'\n检索已结束；这是声音资料或明确的失败状态，并非正在播放。自然回应User刚才的话，不重复搜索、不输出新的工具或动作。已有的回复格式要求仍然有效。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})
                 },0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'音迹歌曲检索续答'}));
                 commerceResponseData=continued;
                 hooks.updateTokenUsage?.(continued,historyMsgCount,'song-lookup');

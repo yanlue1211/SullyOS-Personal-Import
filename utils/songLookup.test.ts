@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {DB} from './db';
-import {musicApi,loadLocalAlbumStandalone} from '../context/MusicContext';
+import {musicApi} from '../context/MusicContext';
 import * as music from '../context/MusicContext';
 import * as listening from './songListening';
 import {getSongSoundRecord,saveSongSoundRecord} from '../features/personal/songArchive/storage';
@@ -11,6 +11,7 @@ it('only parses one completed lookup; no repeated action or speculative preview'
  expect(parseSongLookupDirective('先找一下 [[SONG_LOOKUP:歌 | 歌手]]')).toMatchObject({requested:true,query:'歌 | 歌手',text:'先找一下'});
  expect(parseSongLookupDirective('[[SONG_LOOKUP:歌]][[SONG_LOOKUP:另一首]]').query).toBeUndefined();
  expect(parseSongLookupDirective('[[SONG_LOOKUP:歌').query).toBeUndefined();
+ expect(parseSongLookupDirective('<心声>[[SONG_LOOKUP:歌]]</心声>').query).toBeUndefined();
  expect(songLookupReplyText('好听。[[SONG_LOOKUP:另一首]][[LISTEN_SONG:另一首]]')).toBe('好听。');
  expect(computeStreamPreviewBubbles('先找一下\n[[SONG_LOOKUP:歌]]')).toEqual([]);
 });

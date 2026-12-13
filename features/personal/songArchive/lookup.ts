@@ -14,7 +14,8 @@ const token=/\[\[\s*SONG_LOOKUP\s*[:：]/gi;
 export function parseSongLookupDirective(raw:string):{requested:boolean;query?:string;text:string}{
  const starts=[...raw.matchAll(token)];
  if(!starts.length)return {requested:false,text:raw};
- const matches=[...raw.matchAll(/\[\[\s*SONG_LOOKUP\s*[:：]\s*([^\]\r\n]+?)\s*\]\]/gi)];
+ const actionText=raw.replace(/<(心声|语音|字幕|翻译)\s*>[\s\S]*?(?:<\/\1\s*>|$)/g,'').replace(/\[html\][\s\S]*?(?:\[\/html\]|$)/gi,'');
+ const matches=[...actionText.matchAll(/\[\[\s*SONG_LOOKUP\s*[:：]\s*([^\]\r\n]+?)\s*\]\]/gi)];
  const query=matches.length===1&&starts.length===1?matches[0][1].trim():undefined;
  return {requested:true,query:query&&query.length<=200?query:undefined,text:raw.replace(/\[\[\s*SONG_LOOKUP\s*[:：][\s\S]*?(?:\]\]|$)/gi,'').trim()};
 }
@@ -28,7 +29,7 @@ export function songLookupReplyText(raw:string):string{
   .replace(/\[(?:ACTION\s*:|schedule_message\b|[记記][录錄]\s*[:：])[^\]\n]*\]/gi,'').trim();
 }
 type NamedSong={name:string;artists:string};
-const artistNames=(artists:string)=>artists.split(/\s*[/、,，;&＆]\s*/).map(normalizeSongIdentity).filter(Boolean).sort();
+const artistNames=(artists:string)=>String(artists||'').split(/\s*[/、,，;&＆]\s*/).map(normalizeSongIdentity).filter(Boolean).sort();
 const artistKey=(artists:string)=>artistNames(artists).join('|');
 const matches=(item:NamedSong,title:string,artist:string)=>normalizeSongIdentity(item.name)===normalizeSongIdentity(title)&&(!artist||artistNames(item.artists).includes(normalizeSongIdentity(artist)));
 const ambiguous=(items:NamedSong[],artist:string)=>!artist&&new Set(items.map(item=>artistKey(item.artists))).size>1;
