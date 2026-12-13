@@ -512,3 +512,22 @@ it.each([false,true])('song keyword archive stays exclusively in volatile tail b
   expect(block).toBeDefined();expect(block).not.toHaveProperty('cache_control');
  }finally{await setSongKeywordsEnabled(false);}
 });
+
+it('song lookup guide is opt-in and local private-chat only; Claude stable prefix is unchanged',async()=>{
+ const {setSongLookupEnabled,SONG_LOOKUP_GUIDE}=await import('../features/personal/songArchive/lookup');
+ const {toAnthropicRequest}=await import('./anthropicApi');
+ const input={...baseInput(),recallEntryPoint:'chat_app' as const};
+ await setSongLookupEnabled(false);
+ try{
+  const off=await buildChatRequestPayload(input);
+  await setSongLookupEnabled(true);
+  const on=await buildChatRequestPayload(input);
+  expect(on.fullMessages.find(m=>m.name==='sully_live_context')?.content).toContain(SONG_LOOKUP_GUIDE);
+  expect(off.fullMessages[0]).toEqual(on.fullMessages[0]);
+  const native=(p:typeof on)=>toAnthropicRequest({model:'claude-opus-4-6',messages:p.fullMessages});
+  const prefix=(p:typeof on)=>{const n=native(p);const blocks=n.messages.flatMap((m:any)=>m.content);const last=blocks.findLastIndex((x:any)=>x.cache_control);return {system:n.system,history:blocks.slice(0,last+1)}};
+  expect(prefix(on)).toEqual(prefix(off));
+  expect(joinMessages((await buildChatRequestPayload({...input,timelyByWorker:true})).fullMessages)).not.toContain(SONG_LOOKUP_GUIDE);
+  expect(joinMessages((await buildChatRequestPayload({...input,recallEntryPoint:'proactive_chat'})).fullMessages)).not.toContain(SONG_LOOKUP_GUIDE);
+ }finally{await setSongLookupEnabled(false);}
+});

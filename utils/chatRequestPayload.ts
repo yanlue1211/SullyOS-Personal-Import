@@ -501,6 +501,10 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     }
 
 
+    if (input.recallEntryPoint==='chat_app' && !input.appPrompt && !input.timelyByWorker && !input.homePhoneContext && !sarEnvelopeActive) {
+      const {songLookupEnabled,SONG_LOOKUP_GUIDE}=await import('../features/personal/songArchive/lookup');
+      if(await songLookupEnabled())volatileTail+='\n'+SONG_LOOKUP_GUIDE+'\n';
+    }
     if (!input.appPrompt && isChatConversationEntry(input.recallEntryPoint)) {
       try { volatileTail += await buildSongArchiveKeywordBlock(chronologicalHistory, char.id); }
       catch (error) { console.warn('[song-archive] 关键词档案读取失败', error); }

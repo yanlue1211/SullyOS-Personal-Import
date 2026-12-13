@@ -66,7 +66,7 @@ const stripBusinessTagsForBubble = (t: string): string =>
     .replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, '')
     .replace(/<造物间\s*>[\s\S]*?(?:<\/造物间\s*>|$)/g, '')
     .replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, '')
-    .replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, '')
+    .replace(/\[\[(?:ACTION|RECALL|SEARCH|SONG_LOOKUP|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END|MUSIC_ACTION)[:\s][\s\S]*?\]\]/g, '')
     // `[[记录:...]]` 整个命名空间 —— 历史渲染形态 (utils/transferFormat.ts:formatTransferRecord),
     // 模型复读历史会抄出来。能还原成动作的 (记录:TRANSFER) 在上游 chatParser / worker classifier
     // 已被消费; 走到这里的一律是纯 leak, 不进气泡。全角冒号一并容 (模型手写变体)。

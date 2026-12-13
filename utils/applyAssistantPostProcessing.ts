@@ -612,6 +612,32 @@ export async function applyAssistantPostProcessing(
     const firstTurnMessage = initialData?.choices?.[0]?.message || { content: rawAiContent };
     rawAiContent = splitInlineThinking(rawAiContent).content;
     let commerceResponseData = initialData;
+    // This private-chat text tool runs before any other side effects. A successful
+    // result is durable/visible before the single continuation; no speculative lead-in.
+    if (/\[\[\s*SONG_LOOKUP\s*[:：]/i.test(rawAiContent)) {
+        const {parseSongLookupDirective,hasSongLookupGuide,songLookupEnabled,lookupSongForChat,songLookupReplyText}=await import('../features/personal/songArchive/lookup');
+        const lookup=parseSongLookupDirective(rawAiContent);
+        rawAiContent=lookup.text;
+        const allowed=!ctx.isProactive&&!skipSecondPassLLM&&!mcdInheritMeta?.awayMessage&&!sarModuleSurface
+            &&hasSongLookupGuide(fullMessages)&&await songLookupEnabled();
+        if(allowed){
+            hooks.setSearchStatus?.('正在检索音迹…');
+            try{
+                const result=lookup.query?await replyStep(()=>lookupSongForChat(lookup.query!,char.id,ctx.replyRun?.signal))
+                    :{status:'missing',content:'本轮歌曲检索指令不明确，未执行检索。请自然确认一首具体歌曲，不要重复输出工具。'};
+                if(result.status==='found')hooks.setMessages(await replyStep(()=>hooks.loadRefreshMessages?.()??DB.getRecentMessagesByCharId(char.id,200)));
+                if(result.status==='failed')hooks.addToast('音迹检索或识别失败，未生成新分析卡片','info');
+                const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{
+                    method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
+                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,{role:'system',content:'本轮歌曲检索真实结果：\n'+result.content+'\n检索已结束；这是声音资料或明确的失败状态，并非正在播放。自然回应User刚才的话，不重复搜索、不输出新的工具或动作。已有的回复格式要求仍然有效。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:api.effectiveApi.temperature??.8,stream:false})
+                },0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'音迹歌曲检索续答'}));
+                commerceResponseData=continued;
+                hooks.updateTokenUsage?.(continued,historyMsgCount,'song-lookup');
+                rawAiContent=songLookupReplyText(extractContent(continued));
+                if(!rawAiContent)throw Error('音迹检索续答为空，已获得的音迹仍保留');
+            }finally{hooks.setSearchStatus?.('');}
+        }else if(!rawAiContent.trim())return;
+    }
     if(rawAiContent.includes('<一隅')) {
         const {consume}=await import('../features/yiyu/bridge');
         const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>hooks.addToast('一隅：'+message,'info')));

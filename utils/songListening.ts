@@ -97,6 +97,8 @@ export const getOrAnalyzeSongSound = (song: Song, force = false, beforeAnalysis?
       lyrics: lyrics.slice(0, 6000),
     } : undefined, beforeAnalysis ? { noRetry: true } : undefined);
     const previous = await getSongSoundRecord(song.id);
+    // A manual correction committed while a shared recognition was in flight wins.
+    if (!force && previous?.updatedBy === 'user') return JSON.stringify(previous);
     const record = {
       description,
       sourceKind: song.local || song.remoteAudioUrl || song.localAssetKey ? 'local' : 'netease',
