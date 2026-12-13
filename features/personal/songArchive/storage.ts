@@ -73,7 +73,7 @@ export const saveSongSoundRecord = async (
     updatedAt: Date.now(),
   };
   await DB.saveAsset(SOUND_ARCHIVE_PREFIX + songId, JSON.stringify(record));
-  window.dispatchEvent(new CustomEvent('personal-song-archive-updated', { detail: songId }));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('personal-song-archive-updated', { detail: songId }));
   return record;
 };
 
@@ -89,7 +89,7 @@ export const editSongSoundRecord = async (songId: number, description: string): 
 export const deleteSongSoundRecord = async (songId: number): Promise<void> => {
   await DB.deleteAsset(SOUND_ARCHIVE_PREFIX + songId);
   try { localStorage.removeItem(LEGACY_SOUND_PREFIX + songId); } catch { /* ignore */ }
-  window.dispatchEvent(new CustomEvent('personal-song-archive-updated', { detail: songId }));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('personal-song-archive-updated', { detail: songId }));
 };
 
 export const listSongSoundRecords = async (): Promise<SongSoundRecord[]> => {
