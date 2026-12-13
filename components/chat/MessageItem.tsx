@@ -3012,6 +3012,13 @@ const MessageItem = React.memo(({
         return commonLayout(<HtmlCard html={html} />);
     }
 
+    if(m.type==='text'&&m.role==='user'&&(m.metadata as any)?.yiyuShare&&m.content.startsWith('【一隅分享】')){
+        const [label,...lines]=m.content.split('\n');
+        return commonLayout(<div className="rounded-2xl px-4 py-3 bg-amber-50 text-stone-700 border border-amber-100">
+            <div className="text-xs mb-2 text-amber-800">{label}</div>
+            <div className="whitespace-pre-wrap break-words">{lines.join('\n')}</div>
+        </div>);
+    }
     if (m.type === 'friend_feed_share_card' && m.metadata?.friendFeedShare) {
         return commonLayout(<FriendFeedShareCard share={m.metadata.friendFeedShare}/>);
     }

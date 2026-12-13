@@ -105,7 +105,7 @@ export default function YiyuApp() {
     [type, setType] = useState<ContentType>("text"),
     [selected, setSelected] = useState<Item>(),
     [actionSheet, setActionSheet] = useState(false),
-    [actionMode,setActionMode]=useState<"menu"|"edit"|"delete"|"respond">("menu"),
+    [actionMode,setActionMode]=useState<"menu"|"edit"|"delete"|"respond"|"share"|"detail">("menu"),
     [editTitle,setEditTitle]=useState(""),
     [editText,setEditText]=useState(""),
     [sceneTick,setSceneTick]=useState(0),
@@ -231,7 +231,7 @@ export default function YiyuApp() {
     }
   };
   const back = () => {
-    if (actionSheet) {setActionSheet(false);return;}
+    if (actionSheet) {if(actionMode==="menu"||actionMode==="detail")setActionSheet(false);else setActionMode("menu");return;}
     if (immersive) {
       setImmersive(false);
       return;
@@ -296,7 +296,7 @@ export default function YiyuApp() {
       if (scope.current !== owner) return;
       setSelected(i);
       setCollected(f);
-      setActionMode("menu");
+      setActionMode(actions?"menu":"detail");
       if (actions || (current?.sceneCapacity && (panel === "space" || themedView))) setActionSheet(true);
       else {setDetailFrom(panel);setPanel("detail");}
     });
@@ -1036,30 +1036,49 @@ export default function YiyuApp() {
           )}
         </main>
       )}
-      {actionSheet && selected && <div className="yy-sheet-shade" role="dialog" aria-modal="true" aria-label="物件操作">
+      {actionSheet && selected && <div className="yy-sheet-shade" data-mode={actionMode} role="dialog" aria-modal="true" aria-label="物件操作">
         <button className="yy-sheet-dismiss" aria-label="关闭操作" onClick={()=>setActionSheet(false)} />
         <div className="yy-sheet-card">
           <div className="yy-sheet-head"><strong>{selected.title || labels[selected.type]}</strong>{btn("关闭",()=>setActionSheet(false))}</div>
           {error&&<p role="alert" className="yy-sheet-error">{error}</p>}
-          {actionMode==="menu"&&<>
+          {actionMode==="detail"&&<>
             {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
             {selected.type==="singing"&&selected.score&&<YiyuCardPlayer key={selected.id} item={selected}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
             {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
             <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
             {earlier(selected)}{responses(selected)}
-            <div className="yy-item-actions">
+          </>}
+          {(actionMode==="menu"||actionMode==="detail")&&<div className="yy-item-actions">
+              {actionMode==="menu"&&btn("查看详情",()=>setActionMode("detail"))}
               {btn(collected?"取消收藏":"收藏物件",()=>void operate(async()=>{
                 await S.favorite(charId,selected.id,!collected,generation);setCollected(!collected);
               }),!generation)}
-              {selected.author==="user"&&btn("编辑",()=>{setEditTitle(selected.title);setEditText(selected.text);setActionMode("edit");})}
+              {btn("编辑",()=>{setEditTitle(selected.title);setEditText(selected.text);setActionMode("edit");})}
               {btn("回应",()=>{setEditText("");setActionMode("respond");},(selected.responses?.length||0)>=MAX_ITEM_RESPONSES)}
+              {btn("分享",()=>setActionMode("share"))}
               {btn("删除",()=>setActionMode("delete"))}
+            </div>}
+          {actionMode==="share"&&<>
+            <div className="yy-detail">{selected.text}</div>
+            <small>只分享标题和文字，不包含回应、原始文件或私人收藏。</small>
+            <div className="yy-item-actions">
+              {btn("复制文字",()=>void operate(async()=>{
+                await navigator.clipboard.writeText([selected.title,selected.text].filter(Boolean).join("\n"));
+                os.addToast("已复制","success");setActionMode("menu");
+              }))}
+              {btn("发送到与"+(char?.name||"TA")+"的私聊",()=>void operate(async()=>{
+                if(!generation)return;
+                await S.shareItem(charId,selected,generation);
+                os.addToast("已分享到私聊","success");setActionSheet(false);
+              }),!generation)}
+              {btn("返回",()=>setActionMode("menu"))}
             </div>
           </>}
           {actionMode==="edit"&&<div className="yy-item-editor">
-            <label>标题<input value={editTitle} maxLength={300} onChange={e=>setEditTitle(e.target.value)}/></label>
-            <label>正文<textarea value={editText} maxLength={16000} readOnly={selected.type==="photo"||selected.type==="voice"} onChange={e=>setEditText(e.target.value)}/></label>
+            {selected.author==="char"&&<small>同步修改关联的聊天记录和分享卡。已提取的记忆和已生成的音频保持原样。</small>}
+            <label>{selected.music?"原曲名":"标题"}<input readOnly={!!selected.music} value={editTitle} maxLength={300} onChange={e=>setEditTitle(e.target.value)}/></label>
+            <label>正文<textarea value={editText} maxLength={16000} readOnly={selected.author==="user"&&(selected.type==="photo"||selected.type==="voice")} onChange={e=>setEditText(e.target.value)}/></label>
             <div className="yy-item-actions">{btn("取消",()=>setActionMode("menu"))}{btn("保存修改",()=>saveItemAction("edit"),!editText.trim()||!generation)}</div>
           </div>}
           {actionMode==="respond"&&<div className="yy-item-editor">

@@ -1,3 +1,4 @@
+import {syncItemEdit,shareId,shareText} from './editHistory';
 import {announceItems} from "./schema";
 import { validDoodle, type DoodleDrawing } from "./doodle";
 import { ownedMediaKey, matchingMedia } from "./mediaContract";
@@ -349,14 +350,29 @@ export async function editItem(charId: string, expected: Item, generation: strin
       !input.text.trim() || input.text.length > 16000) throw Error("编辑内容格式无效");
   return transact(charId,true,async s => {
     const row = await checkItemChange(s,charId,expected,generation);
-    if (row.author !== "user") throw Error("只能编辑自己留下的内容");
-    if ((row.type === "photo" || row.type === "voice") && input.text !== row.text)
+    if(row.music&&input.title!==row.title)throw Error("请保留原曲名称，可修改配文");
+    if(row.singingPending)throw Error("演唱提交中，请稍后修改");
+    if(row.type==="singing"&&input.text.length>5000)throw Error("清唱文字过长");
+    if(row.type==="voice"&&row.author==="char"&&input.text.length>1800)throw Error("语音文字过长");
+    if (row.author==="user" && (row.type === "photo" || row.type === "voice") && input.text !== row.text)
       throw Error("原图描述及录音转写不可改写，请保留真实媒体文字");
     if (row.title === input.title && row.text === input.text) return row;
     const next = {...row,title:input.title,text:input.text,editedAt:Math.max(Date.now(),(row.editedAt||0)+1)};
-    delete next.discoveredAt;
+    if(row.author==='user')delete next.discoveredAt;
+    await syncItemEdit(s,row,next);
     s.put(next); return next;
-  }, false, true);
+  }, true, true);
+}
+export async function shareItem(charId:string,expected:Item,generation:string){
+  return transact(charId,true,async s=>{
+    const row=await checkItemChange(s,charId,expected,generation);
+    const id=await result(s.transaction.objectStore('messages').add({
+      charId,role:'user',type:'text',content:shareText(row),timestamp:Date.now(),
+      metadata:{yiyuShare:row.id,deliveryId:shareId(row)}
+    }));
+    clearStaleMemoryMirror(s.transaction,charId,Number(id));
+    return id;
+  },true);
 }
 export async function respondItem(charId: string, expected: Item, generation: string, text: string, requestId: string) {
   if (typeof text !== "string" || !text.trim() || text.length > MAX_RESPONSE_TEXT || !requestId || requestId.length > 80)
