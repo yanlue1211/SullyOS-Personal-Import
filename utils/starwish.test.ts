@@ -10,6 +10,7 @@ import {cloudProjection,cloudWishGuide,runCloudWish,WISH_SNAPSHOT,WISH_JOURNAL} 
 import {DB,openDB} from './db';
 import {perform,readState,stateKey,commitAuthorityState} from '../features/starwish/storage';
 import {wishMessageText} from '../features/starwish/message';
+import {paperColorName,wishResultForModel} from '../features/starwish/paperColor';
 import {normalizeMessageContent} from './messageFormat';
 import {ChatPrompts} from './chatPrompts';
 import {consumeWishActions,wishContext,resolveWishTurn} from '../features/starwish/bridge';
@@ -43,7 +44,7 @@ describe('worker real action journal contract',()=>{
 it('keeps the full silhouette of every piled star inside all seven bottles',()=>{for(const path of Object.values(outlines)){const poly=outlinePolygon(path);for(const count of [1,23,52,85]){const positions=packStars(path,count);expect(positions.length).toBeGreaterThan(0);for(const p of positions){for(let n=0;n<12;n++){const a=n*Math.PI/6;expect(inside(poly,p.x+p.size/2+Math.cos(a)*p.size*.55,p.y+p.size/2+Math.sin(a)*p.size*.55)).toBe(true);}}}}});
 it('restores complete bottle originals and colors using the actual full backup/import path',async()=>{const current=await readState('a');const exported=await DB.exportFullData();expect(exported.assets?.find(a=>a.id===stateKey('a'))?.data).toBe(JSON.stringify(current));await DB.saveAsset(stateKey('a'),JSON.stringify(emptyState('a')));await DB.importFullData(exported as any);expect(await readState('a')).toEqual(current);});
 
-it('feeds actual opened text into only one continuation and never executes a nested action',async()=>{await DB.saveCharacter({id:'continuation',name:'C'} as any);await perform('continuation','user',{action:'settings',enabled:true});const b=await perform('continuation','user',{action:'create',name:'回顾',kind:'shared',capacity:10,shape:'star',palette:'grape'});await perform('continuation','user',{action:'write',bottleId:b.bottleId!,texts:['必须读取的真实原文']});let calls=0;const raw='<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';const result=await resolveWishTurn(raw,'continuation','read-first',async data=>{calls++;expect(data).toContain('必须读取的真实原文');return '我看到了。<星愿瓶>{"action":"create"}</星愿瓶>';});expect(result.text).toBe('我看到了。');expect(calls).toBe(1);expect((await readState('continuation')).bottles).toHaveLength(1);});
+it('feeds actual opened text into only one continuation and never executes a nested action',async()=>{await DB.saveCharacter({id:'continuation',name:'C'} as any);await perform('continuation','user',{action:'settings',enabled:true});const b=await perform('continuation','user',{action:'create',name:'回顾',kind:'shared',capacity:10,shape:'star',palette:'grape'});await perform('continuation','user',{action:'write',bottleId:b.bottleId!,texts:['必须读取的真实原文']});let calls=0;const raw='<星愿瓶>'+JSON.stringify({action:'open',bottleId:b.bottleId,count:1})+'</星愿瓶>';const result=await resolveWishTurn(raw,'continuation','read-first',async data=>{calls++;expect(data).toContain('必须读取的真实原文');expect(JSON.parse(data).stars[0]).toMatchObject({color:'#cbb3ee',colorName:'淡紫色'});return '我看到了。<星愿瓶>{"action":"create"}</星愿瓶>';});expect(result.text).toBe('我看到了。');expect(calls).toBe(1);expect((await readState('continuation')).bottles).toHaveLength(1);});
 
 function authorityFixture(){const data=new Map<string,any>();let queue=Promise.resolve();const ctx={storage:{get:async(k:string)=>data.get(k),put:async(k:string,v:string)=>{data.set(k,v);}},blockConcurrencyWhile:(work:()=>Promise<any>)=>{const task=queue.then(work);queue=task.catch(()=>{});return task;}};return {ctx,data,env:{AMSG_MASTER_KEY:'a'.repeat(64),AMSG_SERVER_TOKEN:'test-shared'}};}
 it('actual encrypted Durable Object serializes competing last-slot writes and duplicate retries',async()=>{const {ctx,data,env}=authorityFixture();const source=create('shared','user',1);await withWishStorage(ctx,env,{userId:'u',charId:'a',actor:'user',id:'enable',at:1,seed:source.s,action:{action:'settings',enabled:true}});const action:Action={action:'write',bottleId:source.id,texts:['最后一格']};const results=await Promise.allSettled([withWishStorage(ctx,env,{userId:'u',charId:'a',actor:'char',id:'background',at:2,action}),withWishStorage(ctx,env,{userId:'u',charId:'a',actor:'user',id:'foreground',at:3,action})]);expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);const before=await withWishStorage(ctx,env,{userId:'u',charId:'a'});expect(before.state.bottles[0].stars).toHaveLength(1);expect(JSON.stringify([...data.values()])).not.toContain('最后一格');const retry=await withWishStorage(ctx,env,{userId:'u',charId:'a',actor:'char',id:'background',at:5,action});expect(retry.state).toEqual(before.state);});
@@ -152,6 +153,8 @@ describe('starwish character-facing opened paper history',()=>{
   expect(projected).not.toContain('未拆秘密');
   expect(projected).toContain('瓶内共3颗，已拆2颗，未拆1颗');
   expect(projected).toContain('写于');
+  expect(projected).toContain('折纸颜色：淡紫色');
+  expect(projected).toContain('折纸颜色：粉紫色');
   expect(normalizeMessageContent(card,'C','用户')).toBe(projected);
   const history=ChatPrompts.buildMessageHistory(messages,100,{id,name:'C',contextLimit:100} as any,{name:'用户'} as any,[]).apiMessages;
   expect(history.filter(m=>typeof m.content==='string'&&m.content.includes('你拆开并读完了User写下的2颗纸星星'))).toHaveLength(1);
@@ -213,4 +216,22 @@ it('根据可写容量给出建瓶或写入提示，不暴露用户的私密瓶'
  expect(empty).toContain('"action":"create"');
  await perform(id,'user',{action:'create',kind:'shared',name:'我们',shape:'star',palette:'night',capacity:5});
  expect((await wishContext(id)).dynamic).toContain('"action":"write"');
+});
+
+
+it('describes original palette and custom colors without guessing missing or malformed legacy colors',()=>{
+ expect(paperColorName('#F8BDD2')).toBe('浅粉色');
+ expect(paperColorName('#123456')).toBe('深蓝色');
+ expect(paperColorName('#ffffff')).toBe('近白色');
+ expect(paperColorName(undefined)).toBeUndefined();
+ expect(paperColorName('bad')).toBeUndefined();
+ const {s,id}=create();
+ const written=step(s,'user',{action:'write',bottleId:id,texts:['原色纸条'],colors:['#f8bdd2']}).state;
+ const changed=step(written,'user',{action:'beautify',bottleId:id,palette:'soda',colors:['#a7d6f1']}).state;
+ const opened=step(changed,'char',{action:'open',bottleId:id,count:1});
+ const before=structuredClone(opened.result);
+ expect(JSON.parse(wishResultForModel(opened.result)).stars[0]).toMatchObject({text:'原色纸条',color:'#f8bdd2',colorName:'浅粉色'});
+ expect(opened.result).toEqual(before);
+ const reviewed=step(opened.state,'char',{action:'review',bottleId:id});
+ expect(JSON.parse(wishResultForModel(reviewed.result)).stars[0].colorName).toBe('浅粉色');
 });

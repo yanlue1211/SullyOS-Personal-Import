@@ -1,6 +1,7 @@
 import {takeLifeStatus} from '../../utils/characterLifeStatus';
 import { canWrite, ACTION_GUIDE, KNOWLEDGE, dynamicContext, prepareOpenLeadIn, type Action } from './model';
 import { perform, readState } from './storage';
+import {wishResultForModel} from './paperColor';
 export async function wishContext(charId:string){
  const state=await readState(charId);
  if(!state.enabled)return {stable:'',dynamic:''};
@@ -22,7 +23,7 @@ export async function consumeWishActions(raw:string,charId:string,turnId:string,
  if(action.action==='open')action.leadIn=prepareOpenLeadIn(lifeStatus!.body);
  const result=await perform(charId,'char',action,turnId);const privateAction=!result.public&&!['list','review'].includes(result.action);
  const remainder=lifeStatus?.text?'<生活状态>'+JSON.stringify({text:lifeStatus.text})+'</生活状态>':'';
- return {text:privateAction?'':result.leadIn?.length?remainder:text,result:JSON.stringify(result),privateAction};
+ return {text:privateAction?'':result.leadIn?.length?remainder:text,result:wishResultForModel(result),privateAction};
  }catch(e){const error=e instanceof Error?e.message:String(e);onFailure?.(error);return {text:'',result:JSON.stringify({error,executed:false}),privateAction:true};}
 }
 
