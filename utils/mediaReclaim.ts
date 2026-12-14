@@ -91,7 +91,17 @@ function readTextRefs(store: IDBObjectStore, mark: Mark, resume: () => void, fai
           try {
             inspect(mark, JSON.parse(text));
           } catch (e) {
-            if (/json/i.test(blob.type) || /\\u[0-9a-f]{4}/i.test(text)) throw e;
+            if (!(e instanceof SyntaxError)) throw e;
+            // Some assets contain plain text or multiple JSON records with a JSON MIME.
+            // Inspect escaped tokens even when the container is not one JSON value.
+            let decoded = text;
+            for (let pass = 0; pass < 4; pass++) {
+              const next = decoded.replace(/\\u([\da-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+              if (next === decoded) break;
+              inspect(mark, next);
+              decoded = next;
+            }
+            if (/\\u[\da-f]{4}/i.test(decoded)) throw e;
           }
         }
       } catch (e) {

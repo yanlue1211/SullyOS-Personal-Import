@@ -259,3 +259,67 @@ it('distinguishes binary Office documents from XML and checks UTF-16 references'
   expect(await svg.exists()).toBe(true);
   expect(await orphan.exists()).toBe(false);
 });
+
+it('keeps raw and escaped refs in malformed JSON without blocking other reclamation', async () => {
+  const a = await media(), b = await media(), free = await media();
+  const raw = '{"img":"' + a.url + '", "alt":"' + b.url.replace('blobref:', String.raw`\u0062lobref\u003a`) + '"';
+  await DB.saveAssetRaw('unclosed', new Blob([raw], {type:'application/json'}));
+  const plan = await scanArchivedMedia();
+  expect(plan.unreadable).toBe(0);
+  expect(plan.orphans?.map(f => f.id)).toEqual([free.id]);
+  await clearArchivedMedia(plan);
+  expect(await free.exists()).toBe(false);
+  expect(await a.exists()).toBe(true);
+  expect(await b.exists()).toBe(true);
+  expect(await (await DB.getAssetRaw('unclosed')).text()).toBe(raw);
+});
+
+async function storeMoments(...rows: any[]) {
+  const tx = (await openDB()).transaction('moments_records', 'readwrite');
+  for (const row of rows) tx.objectStore('moments_records').put(row);
+  await transactionDone(tx);
+}
+function moment(id: string, ref: string, frame = ref) {
+  return {id,kind:'post',owner:'user',name:'我',theme:'',visibility:{mode:'all',ids:[]},at:10,revision:1,text:'保留配文',likes:[{authorId:'A',name:'A'}],
+    comments:[],media:[{kind:frame===ref?'image':'video',virtual:false,description:'海边',ref,frames:[{image:frame,timeSeconds:0}]}]};
+}
+it('detaches recognized moments and seen frames, keeps descriptions and album owners', async () => {
+  const v = await media('video/mp4',1), frame = await media(), img = await media();
+  const p = moment('post:v',v.url,frame.url), q = moment('post:i',img.url);
+  await DB.saveGalleryImage(photo(img.url));
+  await DB.saveAsset('moments_media:'+frame.url,'海边');
+  await storeMoments(p,q,{id:'seen:A:post:v',kind:'seen',owner:'A',postId:p.id,at:12,projection:{...p,likes:[]},reaction:'开心'});
+  expect((await scanArchivedMedia('A')).moments).toEqual([]);
+  const plan = await scanArchivedMedia();
+  expect(plan.moments).toHaveLength(2);
+  expect((await clearArchivedMedia(plan)).momentCount).toBe(2);
+  expect(await Promise.all([v.exists(),frame.exists(),img.exists()])).toEqual([false,false,true]);
+  const {validMedia,emptyConfig}=await import('../features/moments/schema');
+  const rows = (await DB.getStoreRowsPage('moments_records',null,10)).rows as any[];
+  const {validateMomentsBackup}=await import('../features/moments/backup');
+  expect(validateMomentsBackup([emptyConfig(),...rows])).toHaveLength(4);
+  for (const row of rows) {
+    const post=row.projection || row;
+    expect(validMedia(post.media)).toBe(true);
+    expect(post.media[0]).toMatchObject({cleared:true,description:'海边',virtual:false});
+    expect(post.media[0].ref).toBeUndefined();
+    expect(post.media[0].frames).toBeUndefined();
+    expect(post.text).toBe('保留配文');
+    expect(post.likes).toEqual(row.projection?[]:p.likes);
+  }
+  expect((await scanArchivedMedia()).moments).toEqual([]);
+});
+it('skips unrecognized, virtual, newly favorited, edited and unconfirmed posts', async () => {
+  const a=await media(), b=await media(), c=await media(), d=await media();
+  const blank=moment('post:c',c.url), edit=moment('post:b',b.url);
+  blank.media[0].description=' ';
+  await storeMoments(moment('post:a',a.url),edit,blank,{...blank,id:'post:virtual',media:[{kind:'image',virtual:true,description:'虚拟'}]});
+  const plan=await scanArchivedMedia();
+  expect(plan.moments).toHaveLength(2);
+  await DB.saveGalleryImage(photo(a.url));
+  await saveGalleryImageContentFavorite(photo(a.url),'A');
+  await storeMoments({...edit,revision:2},moment('post:d',d.url));
+  expect((await clearArchivedMedia(plan)).momentCount).toBe(0);
+  expect(await Promise.all([a.exists(),b.exists(),c.exists(),d.exists()])).toEqual([true,true,true,true]);
+  expect((await scanArchivedMedia()).moments?.map(t=>t.id)).toEqual(['post:b','post:d']);
+});
