@@ -34,10 +34,11 @@ export function isArchivedMediaMessage(m:Message,char:CharacterProfile|undefined
 function archivedStory(m:Message,entry:any):boolean{return !m.groupId&&m.metadata?.source==='story_theater'&&m.metadata?.theaterArchived===true&&!m.metadata?.mediaCleared&&m.metadata?.theaterId===entry?.id&&Array.isArray(entry?.archives)&&entry.archives.some((a:any)=>Number.isFinite(a.fromMessageId)&&Number.isFinite(a.toMessageId)&&m.id>=a.fromMessageId&&m.id<=a.toMessageId&&(a.strategy==='summary'?typeof a.summary==='string'&&!!a.summary.trim():a.strategy==='vector'));}
 function signature(m:Message):string{const text=m.content+'\n'+JSON.stringify(m.metadata??null);let a=2166136261,b=2654435761;for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b^n,2246822519);}return `${text.length}:${a>>>0}:${b>>>0}`;}
 function candidate(m:Message):ArchivedMediaCandidate|undefined{
+ if(m.metadata?.visionPending || m.metadata?.mediaPending || m.metadata?.status==='pending')return;
  const card=archivedCard(m);
  if(card)return {id:m.id,charId:m.charId,kind:'image',signature:signature(m),refs:[...new Set(card.refs)],inlineBytes:0};
  if(m.type==='moments_card'||m.type==='friend_feed_share_card')return;
- if(m.metadata?.source!=='story_theater' && !(typeof m.metadata?.visionDescription==='string'&&m.metadata.visionDescription.trim()))return;
+
  const media=readRealMedia(m.metadata?.realMedia);if(!media&&m.type!=='image')return;if(!media&&(!m.content||(!isBlobRef(m.content)&&!m.content.startsWith('data:image/'))))return;
  const refs=new Set<string>();if(media){for(const ref of [media.originalRef,...media.frames.map(f=>f.image)])if(isBlobRef(ref))refs.add(ref);}else if(isBlobRef(m.content))refs.add(m.content);
  let inlineBytes=0;
@@ -66,7 +67,10 @@ export async function scanArchivedMedia(charId?:string,onProgress?:(label:string
    if(!plan||signature(row)!==plan.signature)return row;
    const card=archivedCard(row);
    if(card)return {...row,metadata:card.metadata};
-   const metadata={...row.metadata};delete metadata.realMedia;
+   const metadata={...row.metadata};
+  const understanding=metadata.realMedia?.understanding;
+  if(understanding)Object.assign(metadata,{archivedVideoUnderstanding:understanding});
+  delete metadata.realMedia;
    return {...row,metadata,content:row.type==='image'&&!row.metadata?.realMedia?'':row.content};
   }
   if(store===MOMENTS_STORE){
@@ -113,7 +117,10 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress
    await idbResult(tx.objectStore('messages').put({...m,metadata:card.metadata}));
    cleared++;clearedIds.push(m.id);continue;
   }
-  const metadata={...m.metadata,mediaCleared:{kind:current.kind,at:Date.now()}};delete metadata.realMedia;
+  const metadata:Record<string,any>={...m.metadata,mediaCleared:{kind:current.kind,at:Date.now()}};
+  const understanding=metadata.realMedia?.understanding;
+  if(understanding)Object.assign(metadata,{archivedVideoUnderstanding:understanding});
+  delete metadata.realMedia;
   const description=typeof metadata.visionDescription==='string'?metadata.visionDescription.trim():'';
   const content=current.kind==='video'?m.content+'\n【原视频与截帧已清理】':(readRealMedia(m.metadata?.realMedia)?m.content:'【历史图片】')+'\n【原图已清理】';
   await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;if(current.inlineBytes)releasedFiles++;

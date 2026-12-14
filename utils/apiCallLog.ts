@@ -1,3 +1,4 @@
+import {wireTurnSummary} from './currentTurn';
 /**
  * 全局 API 调用记录（给 设置 → API 调用记录 页面用）。
  *
@@ -157,6 +158,7 @@ export interface ApiRequestCaptureSection {
  * 普通 5 天日志仍然只存统计；这条记录永远覆盖上一条，避免原文长期堆积。
  */
 export interface ApiRequestCapture {
+    wireOrder?: string;
     version: 1;
     id: string;
     capturedAt: number;
@@ -973,6 +975,7 @@ export function formatApiRequestCaptureTxt(capture: ApiRequestCapture): string {
         `总 Token：${capture.totalTokens != null ? fmt(capture.totalTokens) : '—'}`,
         `请求体总字符（不是 Token）：${fmt(capture.totalChars)}`,
         `消息数：${capture.messageCount}`,
+        ...(capture.wireOrder?[`最终请求顺序：${capture.wireOrder}`]:[]),
         `分区数：${capture.sections.length}`,
         capture.binaryPlaceholders > 0
             ? `二进制占位：${capture.binaryPlaceholders} 个（图片/音频正文未保存，已保留原始长度）`
@@ -1277,4 +1280,15 @@ export function recordCompletedCloudApiCall(input: {
     } catch {
         // 同上
     }
+}
+
+/** The transport receives the final native body after provider conversion.
+ * Only supplement an already claimed one-shot capture. Never delay sending. */
+export function attachWireOrder(id:string,body:unknown):void {
+    const pending=captureSaveInFlight;
+    if(pending?.id!==id)return;
+    const wireOrder=wireTurnSummary(body);
+    if(!wireOrder)return;
+    void pending.promise.then(()=>import('./db')).then(({DB})=>DB.patchApiRequestCapture(id,{wireOrder}))
+        .then(updated=>{if(updated)emitCaptureChange('saved');}).catch(()=>{});
 }

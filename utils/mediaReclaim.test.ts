@@ -354,17 +354,18 @@ it('preserves archived card content through export and deduplicates gallery and 
   expect(formatMessageForPrompt(msg,'A','U')).toContain('海边日落');
   expect((await scanArchivedMedia()).rows).toHaveLength(0);
 });
-it('preserves unrecognized images, incomplete shares and a newly favorited card',async()=>{
+it('allows archived native images and partial shares while protecting pending and newly favorited cards',async()=>{
   const a=await media();
   await DB.saveMessage({charId:'A',role:'user',type:'image',content:a.url});
   const share={version:1,imagesEnabled:true,imageCount:1,imageRefs:[a.url]};
   const save=(s:any)=>DB.saveMessage({charId:'A',role:'user',type:'friend_feed_share_card',content:'分享',
     metadata:{friendFeedShare:s,visionDescription:'晚霞',visionRecognizedAt:1}});
-  await save({...share,warning:'缺图',imageCount:2});
+  await DB.saveMessage({charId:'A',role:'user',type:'image',content:a.url,metadata:{visionPending:true}});
+  await DB.saveMessage({charId:'A',role:'user',type:'friend_feed_share_card',content:'分享',metadata:{friendFeedShare:{...share,warning:'缺图',imageCount:9}}});
   const id=await save(share);
   await chat(a.url);
   const plan=await scanArchivedMedia();
-  expect(plan.rows).toHaveLength(2);
+  expect(plan.rows).toHaveLength(4);
   expect(plan.bytes).toBe(0);
   await DB.saveAssetRaw('content_favorites_index_v1',{items:[{kind:'chat',messageId:id}]});
   expect((await clearArchivedMedia(plan)).skipped).toBe(1);

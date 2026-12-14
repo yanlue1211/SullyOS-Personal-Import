@@ -371,7 +371,7 @@ export interface VisionApiConfig {
 }
 
 /** A complete dialogue endpoint, separate from TTS/vision configuration. */
-export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'apiType' | 'anthropicCacheMode'>;
+export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>;
 
 export type AudioApiSongQuality = 'standard' | 'exhigh' | 'lossless';
 export interface AudioApiConfig {
@@ -418,6 +418,8 @@ export interface APIConfig {
   companionVideoProvider?: CompanionVideoApiConfig['provider'];
   thinkingTranslationApi?: DialogueApiConfig;
   apiType?: 'openai' | 'anthropic' | 'gemini';
+  /** Opt in per dialogue channel; does not select a different provider. */
+  currentTurnCompat?: boolean;
   /** Per-channel Anthropic cache policy; old configurations use the optimized default. */
   anthropicCacheMode?: 'optimized' | 'full-write';
   /** 私聊单次生成上限；未设置沿用 8000，不改变历史范围。 */

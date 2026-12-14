@@ -715,6 +715,7 @@ export const useChatAI = ({
             if(momentsEnabled())await replyStep(async()=>{const {prepareMomentsQuery}=await import('../features/moments/bridge');await prepareMomentsQuery(char.id,contextMsgs);});
             const payload = await replyStep(async () => stageT('payload', buildChatRequestPayload({
                 scene: worldbookScene,
+                currentTurnCompat:effectiveApi.currentTurnCompat,
                 char: charForGen, userProfile, groups, emojis, categories,
                 homePhoneContext:homePhoneContext?.(),
                 historyMsgs: contextMsgs,

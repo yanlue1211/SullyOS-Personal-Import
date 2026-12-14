@@ -148,7 +148,7 @@ export default function CleanupManager({
           ))}
         </select>
         <p className="text-xs text-stone-500">
-          一隅会清理有识别文字的未收藏原图，保留识别文字。聊天只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。保留消息文字、画面描述和记忆总结，不清理表情包与相册。全部范围还会清理朋友圈已识别、未收藏的原图、视频和截帧，保留识别文字，并检查超过
+          一隅会清理有识别文字的未收藏原图，保留识别文字。聊天只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。原生读图无需另存识别结果，哔哔只清理当时附带的图片。保留消息文字、已有画面描述和记忆总结，不清理表情包与相册。全部范围还会清理朋友圈已识别、未收藏的原图、视频和截帧，保留识别文字，并检查超过
           72 小时、能确认无引用的残留图片和视频。
         </p>
         {busy ? (
@@ -166,7 +166,7 @@ export default function CleanupManager({
               ) : (
                 !scope && <>无引用残留 {residual.length} 个（{size(residual.reduce((n,f)=>n+f.bytes,0))}）。 </>
               )}
-              {!scope && <span className="block">共用及受保护图片／视频 {preview.protectedFiles} 个（{size(preview.protectedBytes||0)}）。可清理历史媒体 {size(preview.bytes + (photos?.bytes || 0))}，含已识别的朋友圈活动和哔哔分享配图。临时音乐缓存候选 {cache===undefined?'未核实':size(cache)}，由音乐清理单独验证下载地址，不计入本次释放。</span>}
+              {!scope && <span className="block">共用及受保护图片／视频 {preview.protectedFiles} 个（{size(preview.protectedBytes||0)}）。可清理历史媒体 {size(preview.bytes + (photos?.bytes || 0))}，含已识别的朋友圈活动和已归档的哔哔分享配图。临时音乐缓存候选 {cache===undefined?'未核实':size(cache)}，由音乐清理单独验证下载地址，不计入本次释放。</span>}
               预计释放 {size(preview.bytes + (photos?.bytes || 0) + residual.reduce((n, f) => n + f.bytes, 0))}
               ，共用文件保留，实际释放量以结果为准。
             </p>

@@ -1,3 +1,4 @@
+import {anchorCurrentTurn,pendingInputs} from './currentTurn';
 import { projectPrivateHistory } from './chatReadState';
 import { prepareStickerVisionImage } from './stickerVisionImage';
 import { buildLifeStatusContext, newestLifeStatus } from './characterLifeStatus';
@@ -64,6 +65,7 @@ export interface UserListeningContext {
 }
 
 export interface BuildChatPayloadInput {
+    currentTurnCompat?:boolean;
     /** Preview reads recall without updating access counts or receipts. */
     readOnlyRecall?: boolean;
     signal?: AbortSignal;
@@ -665,6 +667,12 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const visits=await homeVisitPrompt(char);
         if(visits)fullMessages.push({role:'system',content:visits});
         input.signal?.throwIfAborted();
+    }
+    if(input.currentTurnCompat && !input.appPrompt){
+        const inputs=pendingInputs(cleanedApiMessages);
+        const anchor=fullMessages[volatileTailIndex];
+        fullMessages=anchorCurrentTurn(fullMessages,inputs);
+        volatileTailIndex=fullMessages.indexOf(anchor);
     }
     // Dev 开关：多条 system 合并成开头一条，A/B 对照中转适配层对多 system 的计量行为。
     let finalMessages = fullMessages;

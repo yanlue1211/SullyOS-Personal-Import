@@ -1,3 +1,4 @@
+import {anchorCurrentTurn} from './currentTurn';
 import { buildDateExperienceBlock } from './dateTone';
 import { buildDateActionChoicesPrompt } from './dateActionChoices';
 import {realMediaContent} from '../features/experience/format';
@@ -769,6 +770,7 @@ ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单
         allMsgs: Message[];
         emojis: Emoji[];
         userText: string;
+        currentTurnCompat?:boolean;
         variant: 'send' | 'reroll';
         useVisionDescriptions?: boolean;
     }): Promise<{ messages: ApiMessage[] }> => {
@@ -816,6 +818,12 @@ ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单
         // depth=0 会在末条用户消息之后插入世界书，不能给数组最后一项追加 VN 指令。
         const pendingMessage = conversation[conversation.length - 1];
         const pendingIndex = messagesWithWorldbooks.indexOf(pendingMessage);
+        if(input.currentTurnCompat && pendingIndex>=0){
+            const instructions = buildDateInteractionPrinciples(char.name,userProfile?.name||'对方',false,usesHumanStyle(char));
+            const messages:ApiMessage[]=[{role:'system',content:systemPrompt},...messagesWithWorldbooks,
+                {role:'system',content:liveContext},{role:'system',content:note},{role:'system',content:instructions}];
+            return {messages:anchorCurrentTurn(messages,[pendingMessage])};
+        }
         const hasHistoryPrefix = (pendingIndex >= 0 ? messagesWithWorldbooks.slice(0, pendingIndex) : messagesWithWorldbooks)
             .some(message => message.role === 'user' || message.role === 'assistant');
         return {

@@ -595,6 +595,8 @@ const Settings: React.FC = () => {
   const [localKey, setLocalKey] = useState(apiConfig.apiKey);
   const [localUrl, setLocalUrl] = useState(apiConfig.baseUrl);
   const [localApiType, setLocalApiType] = useState<LlmApiType>(llmApiType(apiConfig));
+  const [localTurn,setLocalTurn]=useState(apiConfig.currentTurnCompat===true);
+  const [editTurn,setEditTurn]=useState(false);
   const [localAnthropicCacheMode, setLocalAnthropicCacheMode] = useState<'optimized' | 'full-write'>(apiConfig.anthropicCacheMode === 'full-write' ? 'full-write' : 'optimized');
   const [localModel, setLocalModel] = useState(String(apiConfig.model || ''));
   const [localStream, setLocalStream] = useState<boolean>(apiConfig.stream === true);
@@ -1137,13 +1139,14 @@ const Settings: React.FC = () => {
   useEffect(() => {
       setLocalUrl(apiConfig.baseUrl);
       setLocalApiType(llmApiType(apiConfig));
+      setLocalTurn(apiConfig.currentTurnCompat===true);
       setLocalAnthropicCacheMode(apiConfig.anthropicCacheMode === 'full-write' ? 'full-write' : 'optimized');
       setLocalKey(apiConfig.apiKey);
       setLocalModel(String(apiConfig.model || ''));
       setLocalStream(apiConfig.stream === true);
       setLocalMaxTokens(apiConfig.maxTokens ?? 8000);
       setLocalTemperature(typeof apiConfig.temperature === 'number' ? apiConfig.temperature : 0.85);
-  }, [apiConfig.baseUrl, apiConfig.apiKey, apiConfig.model, apiConfig.stream, apiConfig.temperature, apiConfig.maxTokens, apiConfig.apiType, apiConfig.anthropicCacheMode]);
+  }, [apiConfig.baseUrl, apiConfig.apiKey, apiConfig.model, apiConfig.stream, apiConfig.temperature, apiConfig.maxTokens, apiConfig.apiType, apiConfig.anthropicCacheMode, apiConfig.currentTurnCompat]);
 
   useEffect(() => {
       setLocalVisionEnabled(apiConfig.visionApi?.enabled === true);
@@ -1190,7 +1193,7 @@ const Settings: React.FC = () => {
   // 这样刷新、手改 URL、导入备份之后，界面上的「使用中」永远等于请求真的会发去哪。
   const activePresetId = useMemo(
       () => findActivePresetId(apiPresets, apiConfig),
-      [apiPresets, apiConfig.baseUrl, apiConfig.apiKey, apiConfig.model, apiConfig.apiType, apiConfig.anthropicCacheMode],
+      [apiPresets, apiConfig.baseUrl, apiConfig.apiKey, apiConfig.model, apiConfig.apiType, apiConfig.anthropicCacheMode, apiConfig.currentTurnCompat],
   );
 
   /**
@@ -1223,6 +1226,7 @@ const Settings: React.FC = () => {
       setEditPresetGroup(preset.group || '');
       setEditPresetUrl(preset.config.baseUrl || '');
       setEditPresetApiType(llmApiType(preset.config));
+      setEditTurn(isActive?localTurn:preset.config.currentTurnCompat===true);
       setEditPresetCacheMode(isActive ? localAnthropicCacheMode : (preset.config.anthropicCacheMode === 'full-write' ? 'full-write' : 'optimized'));
       setEditPresetKey(preset.config.apiKey || '');
       setEditPresetModel(preset.config.model || '');
@@ -1251,7 +1255,7 @@ const Settings: React.FC = () => {
           ...preset.config,
           baseUrl: normalizeLlmBaseUrl(normalizeApiBaseUrl(editPresetUrl), editPresetApiType),
           apiType: editPresetApiType,
-          anthropicCacheMode: editPresetCacheMode,
+          anthropicCacheMode: editPresetCacheMode, currentTurnCompat: editTurn,
           apiKey: normalizeApiCredential(editPresetKey),
           model: normalizeApiModel(editPresetModel),
           stream: editPresetStream,
@@ -1319,7 +1323,7 @@ const Settings: React.FC = () => {
       addApiPreset(newPresetName, {
         baseUrl: normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType),
         apiType: localApiType,
-        anthropicCacheMode: localAnthropicCacheMode,
+        currentTurnCompat: localTurn, anthropicCacheMode: localAnthropicCacheMode,
         apiKey: normalizeApiCredential(localKey),
         model: normalizeApiModel(localModel),
         stream: localStream,
@@ -1344,7 +1348,7 @@ const Settings: React.FC = () => {
       apiKey: normalizeApiCredential(localKey),
       baseUrl: normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType),
       apiType: localApiType,
-      anthropicCacheMode: localAnthropicCacheMode,
+      currentTurnCompat: localTurn, anthropicCacheMode: localAnthropicCacheMode,
       model: normalizeApiModel(modelOverride ?? localModel),
       stream: localStream,
       temperature: localTemperature,
@@ -2778,9 +2782,10 @@ const Settings: React.FC = () => {
 
             <div className="space-y-4">
                 <DialogueApiFields
-                    value={{ baseUrl: localUrl, apiKey: localKey, model: localModel, stream: localStream, temperature: localTemperature, maxTokens: localMaxTokens, apiType: localApiType, anthropicCacheMode: localAnthropicCacheMode }}
+                    value={{ baseUrl: localUrl, apiKey: localKey, model: localModel, stream: localStream, temperature: localTemperature, maxTokens: localMaxTokens, apiType: localApiType, currentTurnCompat: localTurn, anthropicCacheMode: localAnthropicCacheMode }}
                     onChange={patch => {
                         if (patch.apiType !== undefined) setLocalApiType(patch.apiType);
+                         if (patch.currentTurnCompat !== undefined) setLocalTurn(patch.currentTurnCompat);
                          if (patch.anthropicCacheMode !== undefined) setLocalAnthropicCacheMode(patch.anthropicCacheMode);
                         if (patch.baseUrl !== undefined) setLocalUrl(patch.baseUrl);
                         if (patch.apiKey !== undefined) setLocalKey(patch.apiKey);
@@ -4387,6 +4392,7 @@ const Settings: React.FC = () => {
                           className="w-full accent-primary mt-1"
                       />
                   </div>
+                  <label className="block text-xs text-slate-600"><input type="checkbox" className="mr-2 accent-primary" checked={editTurn} onChange={e=>setEditTurn(e.target.checked)}/>当前轮次兼容模式<span className="block mt-1 text-[10px] text-slate-400">经常重复回答上一轮时可开启。将本轮输入放到背景资料之后，剧情预填充转为说明。默认关闭。</span></label>
                   <label className="block text-[10px] text-slate-400">私聊最大生成 Token
                       <input type="number" min={1} step={1} value={editPresetMaxTokens} aria-label="预设最大生成 Token"
                           onChange={event => { const n = Number(event.target.value); if (Number.isSafeInteger(n) && n > 0) setEditPresetMaxTokens(n); }}
@@ -4398,7 +4404,7 @@ const Settings: React.FC = () => {
                   onClick={() => {
                       setEditPresetUrl(localUrl);
                       setEditPresetApiType(localApiType);
-                       setEditPresetCacheMode(localAnthropicCacheMode);
+                       setEditTurn(localTurn);setEditPresetCacheMode(localAnthropicCacheMode);
                       setEditPresetKey(localKey);
                       setEditPresetModel(localModel);
                       setEditPresetStream(localStream);

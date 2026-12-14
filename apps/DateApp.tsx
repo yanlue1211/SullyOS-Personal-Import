@@ -531,7 +531,12 @@ const DateApp: React.FC = () => {
         // Re-fetch messages. Since we saved the opening in handleEnterSession,
         // 'allMsgs' will now correctly contain: [History..., Opening, UserMsg]
         const allMsgs = await loadCharacterContextMessages(char);
-        const preparedAllMsgs = await materializeVisionDescriptions(allMsgs, apiConfig.visionApi);
+        // Concurrent events can land after the saved input. Only the actual
+        // pending id may be removed from history and re-appended by DatePrompts.
+        const pendingRow=allMsgs.find(m=>m.id===userMessageId) ?? (userMessageId ? await DB.getMessageById(userMessageId):null);
+        if(!pendingRow || pendingRow.role!=='user'|| pendingRow.charId!==char.id)throw Error('本轮见面输入已变化，请重新发送');
+        const ordered=[...allMsgs.filter(m=>m.id!==userMessageId),pendingRow];
+        const preparedAllMsgs = await materializeVisionDescriptions(ordered, apiConfig.visionApi);
 
         // Update local state for display
         if (encounterIdRef.current === currentEncounterId) await loadDateMessages();
@@ -546,6 +551,7 @@ const DateApp: React.FC = () => {
             allMsgs: preparedAllMsgs,
             emojis,
             userText: modelText,
+            currentTurnCompat:resolveDialogueApi(apiConfig,char).currentTurnCompat,
             variant: 'send',
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });
@@ -663,7 +669,8 @@ const DateApp: React.FC = () => {
             userProfile,
             allMsgs: trimHistoryThrough(preparedValidMsgs, lastUserMsg.id),
             emojis,
-            userText: lastUserMsg.content,
+            userText: lastUserMsg.metadata?.meetingContinue === true ? buildInPersonContinueInstruction(userProfile?.name,char.name) : lastUserMsg.content,
+            currentTurnCompat:resolveDialogueApi(apiConfig,char).currentTurnCompat,
             variant: 'reroll',
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });

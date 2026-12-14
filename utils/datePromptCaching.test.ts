@@ -207,3 +207,23 @@ it('keeps transient starwish receipts out of the native cached prefix before, du
  expect(JSON.stringify(cachedHistory(native(during)))).not.toContain(receipt);
  expect(text(after)).not.toContain(receipt);
 });
+
+it.each(['send','reroll'] as const)('places only the current date input last with compatibility (%s)',async variant=>{
+ const allMsgs=history(),last=allMsgs.at(-1)!;
+ const result=await DatePrompts.buildSessionPayload({char:makeChar(),userProfile:user,allMsgs,emojis:[],userText:last.content,variant,currentTurnCompat:true});
+ expect(result.messages.at(-1)?.content).toBe('【本轮输入】\n'+last.content);
+ expect(JSON.stringify(result.messages)).toContain('System Note');
+ expect(toAnthropicRequest({messages:result.messages,model:'claude'}).messages.at(-1).content.at(-1).text).toContain(last.content);
+});
+
+it('compat retains the fixed native prefix and past answers across date inputs',async()=>{
+ const buildTurn=async(content:string)=>{
+  const allMsgs=history();
+  allMsgs.at(-1)!.content=content;
+  return native(await DatePrompts.buildSessionPayload({char:makeChar(),userProfile:user,allMsgs,emojis:[],userText:content,variant:'send',currentTurnCompat:true}));
+ };
+ const a=await buildTurn('第一条待回复'),b=await buildTurn('第二条待回复');
+ expect(a.system).toEqual(b.system);
+ expect(cachedHistory(a)).toEqual(cachedHistory(b));
+ expect(JSON.stringify(b)).not.toContain('第一条待回复');
+});

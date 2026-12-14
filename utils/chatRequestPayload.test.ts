@@ -531,3 +531,15 @@ it('song lookup guide is opt-in and local private-chat only; Claude stable prefi
   expect(joinMessages((await buildChatRequestPayload({...input,recallEntryPoint:'proactive_chat'})).fullMessages)).not.toContain(SONG_LOOKUP_GUIDE);
  }finally{await setSongLookupEnabled(false);}
 });
+
+it.each([true,false])('keeps the last pending chat bubbles behind the live suffix (instant %s)',async timelyByWorker=>{
+ const input=baseInput();
+ const historyMsgs=['OPREV','ODONE','ONEW','OPHOTO'].map((content,i)=>({...input.historyMsgs[0],role:i===1?'assistant' as const:'user' as const,id:i+1,content}));
+ const payload=await buildChatRequestPayload({...input,historyMsgs,timelyByWorker,currentTurnCompat:true});
+ const wire=payload.fullMessages;
+ expect(wire.at(-2)?.content).toContain('【本轮输入】');
+ expect(wire.at(-2)?.content).toContain('ONEW');
+ expect(wire.at(-1)?.content).toContain('OPHOTO');
+ expect(wire[payload.volatileTailIndex].name).toBe('sully_live_context');
+ expect(wire.findIndex(m=>m.role==='assistant'&&m.content.includes('ODONE'))).toBeGreaterThan(0);
+});

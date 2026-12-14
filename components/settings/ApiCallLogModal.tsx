@@ -571,6 +571,7 @@ const OneShotCapturePanel: React.FC<{
                             <Field label="用途" value={capture.meta.purpose} />
                             <Field label="角色" value={capture.meta.charName} />
                             <div className="col-span-2"><Field label="模型" value={capture.model} mono wrap /></div>
+                            {capture.wireOrder && <div className="col-span-2"><Field label="最终请求顺序（仅结构）" value={capture.wireOrder} wrap /></div>}
                         </div>
                         <div className="mt-3 border-y border-emerald-100/80 py-3">
                             <div className="flex items-end justify-between gap-4">
