@@ -9,7 +9,13 @@ import { YIYU_STORE } from '../features/yiyu/schema';
 import { MOMENTS_STORE } from '../features/moments/schema';
 
 type Progress = (s: string) => void;
-type Mark = { uncertain?: boolean; tokens: Set<string>; favorite: Set<string> };
+type Mark = {
+  texts: Set<Blob>;
+  unreadable: number;
+  uncertain?: boolean;
+  tokens: Set<string>;
+  favorite: Set<string>;
+};
 export type MediaFile = { id: string; bytes: number; type: string };
 const table = 'blob_assets';
 const freshMs = 72 * 3600000;
@@ -43,7 +49,7 @@ function inspect(mark: Mark, value: unknown, seen = new WeakSet<object>()) {
   if (!value || typeof value !== 'object' || seen.has(value)) return;
   seen.add(value);
   if (value instanceof Blob) {
-    if (/json|^text\//i.test(value.type)) throw Error('存在未解析的文本文件，已停止回收');
+    if (/json|^text\/|xml/i.test(value.type) && value.size) mark.texts.add(value);
     return;
   }
   if (value instanceof Date || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return;
@@ -56,8 +62,68 @@ function inspect(mark: Mark, value: unknown, seen = new WeakSet<object>()) {
     inspect(mark, v, seen);
   }
 }
+// Blob reads resolve outside IndexedDB events. Only resume the cursor from
+// an active request, so a slow File read cannot commit a partial detach.
+function readTextRefs(store: IDBObjectStore, mark: Mark, resume: () => void, fail: (e: unknown) => void) {
+  const files = [...mark.texts];
+  mark.texts.clear();
+  let ready = false;
+  const deadline = Date.now() + 15000;
+  void (async () => {
+    for (const blob of files) {
+      if (ready) return;
+      try {
+        if (blob.size > 16 * 1024 * 1024) throw Error('large text');
+        const charset = blob.type.match(/charset\s*=\s*["']?([^;"'\s]+)/i)?.[1] || 'utf-8';
+        const bytes = await blob.arrayBuffer();
+        if (ready) return;
+        const text = new TextDecoder(charset, { fatal: true }).decode(bytes);
+        if (text.includes('\0')) throw Error('unknown encoding');
+        inspect(mark, text);
+        // Escaped JSON keys/values may contain a token invisible in raw text.
+        if (/json/i.test(blob.type) || /^\s*[\[{"]/.test(text)) {
+          try {
+            inspect(mark, JSON.parse(text));
+          } catch (e) {
+            if (/json/i.test(blob.type) || /\\u[0-9a-f]{4}/i.test(text)) throw e;
+          }
+        }
+      } catch {
+        mark.uncertain = true;
+        mark.unreadable++;
+      }
+    }
+  })().finally(() => {
+    ready = true;
+  });
+  const tick = () => {
+    try {
+      if (!ready && Date.now() >= deadline) {
+        ready = true;
+        mark.uncertain = true;
+        mark.unreadable++;
+      }
+      if (ready) {
+        resume();
+        return;
+      }
+      const ping = store.getKey('__media_text_read__');
+      ping.onsuccess = tick;
+      ping.onerror = () => fail(ping.error);
+    } catch (e) {
+      fail(e);
+    }
+  };
+  tick();
+}
 function storageRefs(mark: Mark) {
   visitPendingSafetyCharacters((character) => inspect(mark, character));
+  // A pending in-memory snapshot has no cursor to keep alive. Defer recovery.
+  if (mark.texts.size) {
+    mark.uncertain = true;
+    mark.unreadable += mark.texts.size;
+    mark.texts.clear();
+  }
   for (const area of [localStorage, ...(typeof sessionStorage === 'undefined' ? [] : [sessionStorage])]) {
     const count = area.length;
     for (let i = 0; i < count; i++) {
@@ -70,7 +136,7 @@ function storageRefs(mark: Mark) {
     if (count !== area.length) throw Error('本机引用正在变化，请重新扫描');
   }
 }
-function walk(store: IDBObjectStore, visit: (row: any, key: IDBValidKey) => void) {
+function walk(store: IDBObjectStore, mark: Mark, visit: (row: any, key: IDBValidKey) => void) {
   return new Promise<void>((resolve, reject) => {
     const request = store.openCursor();
     request.onerror = () => reject(request.error);
@@ -79,7 +145,8 @@ function walk(store: IDBObjectStore, visit: (row: any, key: IDBValidKey) => void
       if (!c) return resolve();
       try {
         visit(c.value, c.primaryKey);
-        c.continue();
+        if (mark.texts.size) readTextRefs(store, mark, () => c.continue(), reject);
+        else c.continue();
       } catch (e) {
         reject(e);
       }
@@ -91,7 +158,7 @@ async function scanStores(tx: IDBTransaction, mark: Mark, progress?: Progress, m
   for (const [i, name] of names.entries()) {
     if (main && name === table) continue;
     progress?.(`核对共享引用（${i + 1}/${names.length}）`);
-    await walk(tx.objectStore(name), (row, key) => {
+    await walk(tx.objectStore(name), mark, (row, key) => {
       inspect(mark, key);
       inspect(mark, row);
       if (main && name === 'assets' && key === CONTENT_FAVORITES_INDEX_ASSET_ID) {
@@ -111,7 +178,7 @@ async function scanStores(tx: IDBTransaction, mark: Mark, progress?: Progress, m
 }
 // Read other SullyOS databases without creating missing stores or upgrading them.
 export async function externalMediaRefs(main: IDBDatabase): Promise<Mark> {
-  const mark: Mark = { tokens: new Set(), favorite: new Set() };
+  const mark: Mark = { texts: new Set(), unreadable: 0, tokens: new Set(), favorite: new Set() };
   if (!indexedDB.databases) throw Error('浏览器无法枚举引用库，已暂停回收');
   for (const { name } of await indexedDB.databases()) {
     if (
@@ -177,10 +244,11 @@ export async function reviewMedia(
   const wanted = plan && new Map(plan.map((m) => [m.id, m]));
   const candidates = new Map<string, MediaFile>();
   const blobs = tx.objectStore(table);
-  await walk(blobs, (row, key) => {
+  await walk(blobs, mark, (row, key) => {
     const { id, blob, ...extra } = row;
     if (!/^(b_|img_)[a-zA-Z0-9_]+$/.test(id)) inspect(mark, key);
     inspect(mark, extra);
+    inspect(mark, blob);
     if (key !== id || typeof id !== 'string') throw Error('文件索引异常');
     const direct = detached.has('blobref:' + id);
     if (!direct && (!mature(id) || (wanted && !wanted.has(id)))) return;
@@ -224,7 +292,7 @@ export async function reviewMedia(
     progress?.('正在释放无引用图片与视频…');
     const count = mark.tokens.size;
     storageRefs(mark);
-    if (mark.tokens.size !== count) throw Error('引用已变化，请重新扫描');
+    if (mark.uncertain || mark.tokens.size !== count) throw Error('引用已变化，请重新扫描');
     for (const [index, f] of eligible.entries()) {
       if (index % 25 === 0 || index + 1 === eligible.length)
         progress?.(`正在回收媒体（${index + 1}/${eligible.length}）`);
@@ -233,9 +301,15 @@ export async function reviewMedia(
       if (!detached.has('blobref:' + f.id)) recovered++;
     }
     storageRefs(mark);
-    if (mark.tokens.size !== count) throw Error('引用已变化，请重新扫描');
+    if (mark.uncertain || mark.tokens.size !== count) throw Error('引用已变化，请重新扫描');
   }
-  return { eligible, freed, recovered, protectedCount: candidates.size - eligible.length };
+  return {
+    eligible,
+    freed,
+    recovered,
+    unreadable: mark.unreadable,
+    protectedCount: candidates.size - eligible.length,
+  };
 }
 async function inspectOrCollect(db: IDBDatabase, plan?: MediaFile[], progress?: Progress) {
   const mark = await externalMediaRefs(db);
@@ -245,7 +319,7 @@ async function inspectOrCollect(db: IDBDatabase, plan?: MediaFile[], progress?: 
   try {
     const result = await reviewMedia(tx, mark, plan, new Set(), progress);
     await done;
-    return result.eligible;
+    return { orphans: result.eligible, unreadable: result.unreadable };
   } catch (e) {
     try {
       tx.abort();

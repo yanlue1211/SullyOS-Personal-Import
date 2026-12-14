@@ -83,8 +83,9 @@ export default function CleanupManager({
       const out =
         preview.rows.length || preview.orphans?.length
           ? await clearArchivedMedia(preview, setProgress)
-          : { cleared: 0, recovered: 0, freedBytes: 0, skipped: 0, retainedFiles: 0 };
+          : { unreadable: 0, cleared: 0, recovered: 0, freedBytes: 0, skipped: 0, retainedFiles: 0 };
       committed = `已清理聊天及剧情附件 ${out.cleared} 条，回收无引用文件 ${out.recovered} 个，其他引用保护 ${out.retainedFiles} 个。`;
+      if (out.unreadable) committed += '部分文本无法核实，本轮已保留共享媒体文件。';
       setProgress('正在核对一隅收藏并清理原图…');
       const v = photos?.targets.length
         ? await settingsMedia('photo', scope || undefined, photos)
@@ -153,8 +154,14 @@ export default function CleanupManager({
             <p>
               一隅 {photos?.targets.length || 0} 张原图，归档 {preview.images} 张图片、{preview.videos}{' '}
               段视频，涉及 {preview.characters} 个角色／剧情空间。
-              {!scope && <>无引用残留 {residual.length} 个。 </>}预计最多释放{' '}
-              {size(preview.bytes + (photos?.bytes || 0) + residual.reduce((n, f) => n + f.bytes, 0))}
+              {preview.unreadable ? (
+                <span className="block text-amber-700">
+                  有 {preview.unreadable} 个文本文件无法完整核对，已暂停共享文件回收。仍可整理符合条件的附件。
+                </span>
+              ) : (
+                !scope && <>无引用残留 {residual.length} 个。 </>
+              )}
+              预计最多释放 {size(preview.bytes + (photos?.bytes || 0) + residual.reduce((n, f) => n + f.bytes, 0))}
               ，共用文件保留，实际释放量以结果为准。
             </p>
           )
