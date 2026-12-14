@@ -859,6 +859,7 @@ describe('离开后云端机会不依赖预约消息开关', () => {
       fired(await amsgHooks.onBeforeFire(ctx));
       await amsgFireSettled({
         scratch: ctx.scratch, writeState, status: item.status,
+        error: {code: "LLM_CALL_FAILED", llmStatus: 524, message: "https://secret.invalid sk-secret"},
         sentCount: item.sentCount, willRetry: item.willRetry, llmCalls: 1,
       } as any);
       const trace = writeState.mock.calls.flatMap(([, entries]) =>
@@ -867,6 +868,7 @@ describe('离开后云端机会不依赖预约消息开关', () => {
       expect(trace, item.status).toHaveLength(2);
       expect(JSON.parse(String(trace.at(-1)!.value)).entries[0]).toMatchObject({
         stage: item.expected, llmCalls: 1,
+        ...(item.status === "failed" ? {failure: {kind: "gateway", status: 524, retry: item.willRetry}} : {}),
       });
     }
   });

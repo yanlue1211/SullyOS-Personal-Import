@@ -1,3 +1,4 @@
+import { diagnoseAwayFailure } from '../../../utils/amsgAwayFailure';
 import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_TTL_DAYS, CLOUD_GEN_PURPOSE_META_KEY } from '../../../utils/amsgCloudGenJob';
 import { settleCloudGenFire } from './cloudGenFire';
 import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
@@ -568,6 +569,7 @@ interface FireStash {
   dailyCounted: boolean;
   /** 这次 fire 开始的时刻；日志条目的 startedAt（间隔的锚点）就是它。 */
   firedAt: number;
+  receivedOutputs?: number;
   /**
    * fire 开场时还没响的自排任务条数（pendingTasks + selfLog.tasks 里 source='character'
    * 且时间在未来的）。它们到点各会消耗一条连发额度，排程工具算「还能不能再排」要连它一起数。
@@ -1442,6 +1444,10 @@ export const amsgFireSettled = async (
     await writeAwayTrace(stash.readState, info.writeState, stash.charId, {
       id: `${stash.taskUuid || 'unknown'}@${stash.occurrenceMs}`,
       at: Date.now(), occurrenceMs: stash.occurrenceMs, stage,
+      ...(stage === 'failed' || stage === 'retrying' ? {
+        failure: diagnoseAwayFailure(info.error, Date.now() - stash.firedAt, info.willRetry,
+          !!stash.receivedOutputs && stash.receivedOutputs === info.llmCalls),
+      } : {}),
       ...(stash.awaySilenceReason ? { reason: stash.awaySilenceReason } : {}),
       ...(typeof info.llmCalls === 'number' && Number.isFinite(info.llmCalls)
         ? { llmCalls: Math.min(100, Math.max(0, Math.floor(info.llmCalls))) } : {}),
@@ -3095,6 +3101,7 @@ export const amsgHooks = {
     if (!stash) {
       throw new Error('AMSG2_FIRE_STASH_MISSING: onLLMOutput 读不到 ctx.scratch.fire，检查 amsg-server 是否仍共享 scratch');
     }
+    stash.receivedOutputs = (stash.receivedOutputs ?? 0) + 1;
     // Pure mutations finish inside the existing generation; only actual reads request a continuation.
     if(stash.wishActionCount)content=content.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g,'').trim();
     const wishBodies=Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));

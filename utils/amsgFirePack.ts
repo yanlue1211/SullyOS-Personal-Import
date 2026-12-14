@@ -1,3 +1,4 @@
+import { readAwayFailure, type AwayFailure } from './amsgAwayFailure';
 import { gzipAmsgUpload } from './amsgUploadGzip';
 /**
  * 主动消息 2.0「满血」fire_pack：前端拼好的 prompt 模板 + 时间槽位的渲染。
@@ -199,6 +200,7 @@ export const AMSG_AWAY_TRACE_KEY = 'away_trace_v1';
 export const AMSG_AWAY_TRACE_MAX = 12;
 export type AmsgAwayTraceStage = 'entered' | 'deferred' | 'skipped' | 'silent' | 'queued' | 'failed' | 'retrying';
 export interface AmsgAwayTraceEntry {
+  failure?: AwayFailure;
   id: string;
   at: number;
   occurrenceMs: number;
@@ -215,7 +217,8 @@ export const parseAmsgAwayTrace = (value: string | null | undefined): AmsgAwayTr
       && ['entered', 'deferred', 'skipped', 'silent', 'queued', 'failed', 'retrying'].includes(e.stage)
       && (e.reason === undefined || typeof e.reason === 'string' && /^[a-z-]{1,40}$/.test(e.reason))
       && (e.llmCalls === undefined || Number.isInteger(e.llmCalls) && e.llmCalls >= 0 && e.llmCalls <= 100)
-    ).slice(-AMSG_AWAY_TRACE_MAX);
+    ).slice(-AMSG_AWAY_TRACE_MAX).map(({failure, ...entry}: AmsgAwayTraceEntry) =>
+      failure ? {...entry, failure: readAwayFailure(failure)} : entry);
   } catch { return []; }
 };
 export const appendAmsgAwayTrace = (rows: AmsgAwayTraceEntry[], entry: AmsgAwayTraceEntry): string =>
