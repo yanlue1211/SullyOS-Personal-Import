@@ -861,17 +861,20 @@ async function resolveCharacterContext(input: CharacterContextInput) {
     const coreContext = typeof input.instructions === 'function'
         ? input.instructions(rawCoreContext)
         : [rawCoreContext, input.instructions].filter(Boolean).join('\n\n');
-    const globalWorldbookRemainder = formatWorldbookSection(entries.filter(entry=>'globalMount' in entry.book && entry.book.globalMount && entry.position!==4), '全局世界书 · 条件条目');
-    return { coreContext, sections, sharedWorldbookPrefix: '', globalWorldbookRemainder, relationshipContext };
+    // Reuse this resolution so probability and depth are applied exactly once.
+    const inline = entries.filter(entry => entry.position !== 4);
+    const onlyGlobal = inline.every(entry => 'globalMount' in entry.book && entry.book.globalMount);
+    const naturalWorldbookText = formatWorldbookSection(inline, onlyGlobal ? '全局世界书 · 条件条目' : '已挂载世界书');
+    return { coreContext, sections, sharedWorldbookPrefix: '', naturalWorldbookText, relationshipContext };
 }
 
 async function buildCharacterContext(input: CharacterContextInput) {
-    const { coreContext, sections, sharedWorldbookPrefix, globalWorldbookRemainder, relationshipContext } = await resolveCharacterContext(input);
+    const { coreContext, sections, sharedWorldbookPrefix, naturalWorldbookText, relationshipContext } = await resolveCharacterContext(input);
     const preparedHistory = input.history === undefined ? [] : injectWorldbookDepthEntries(input.history, sections.atDepth);
     return {
         coreContext,
         sharedWorldbookPrefix,
-        globalWorldbookRemainder,
+        naturalWorldbookText,
         relationshipContext,
         history: preparedHistory,
         messages: [{ role: 'system', content: coreContext }, ...preparedHistory],
