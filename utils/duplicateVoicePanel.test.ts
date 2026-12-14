@@ -19,6 +19,7 @@ it('requires confirmation and reports only fixed action and outcome values', asy
     vi.mocked(mergeDuplicateChatVoices).mockRejectedValueOnce(new Error('private-message-id')).mockResolvedValue({ count: 1, bytes: scan.bytes });
     try {
         await act(async () => root.render(React.createElement(StorageUsagePanel)));
+        for (const title of ["扫描并清理全部语音", "扫描并清理可下载音乐", "扫描并清理图片与视频"]) expect(button(title)).toBeDefined();
         expect(button('确认合并重复语音')).toBeUndefined();
         await act(async () => button('扫描重复语音')!.click());
         expect(mergeDuplicateChatVoices).not.toHaveBeenCalled();

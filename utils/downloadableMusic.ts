@@ -23,10 +23,11 @@ export async function inspectMusic(){
  }
  return rows;
 }
-export async function clearMusic(rows:Candidate[]){
+export async function clearMusic(rows:Candidate[],onProgress?:(label:string)=>void){
  const db=await openDB();
  let bytes=0,skipped=0;
- for(const {key,bytes:size,version} of rows){
+ for(const [index,{key,bytes:size,version}] of rows.entries()){
+  onProgress?.(`核对下载地址并清理（${index+1}/${rows.length}）`);
   const id=task(key);
   if(!id){skipped++;continue}
   try{
@@ -41,6 +42,7 @@ export async function clearMusic(rows:Candidate[]){
   }else skipped++;
   await done;
  }
+ onProgress?.('正在释放播放器缓存…');
  if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('songwriting:active-task-player',{detail:null}));
  if(typeof window!=='undefined')window.dispatchEvent(new Event('music:release-downloads'));
  return {bytes,skipped};

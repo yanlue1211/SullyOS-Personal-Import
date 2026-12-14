@@ -7,10 +7,8 @@ import SystemErrorDiagnosticDetails from '../components/SystemErrorDiagnosticDet
 import { ApiInput, ApiSecretInput } from '../components/settings/ApiInput';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import RescueArchiveDialog from '../components/settings/RescueArchiveDialog';
-import CleanupManager from '../features/experience/CleanupManager';
 import AudioApiFields from '../components/settings/AudioApiFields';
 import HaimianMusicSettings from '../components/settings/HaimianMusicSettings';
-import RecordingManager from '../features/personal/chatMedia/RecordingManager';
 import AudioApiTestButton from '../components/settings/AudioApiTestButton';
 import { readBackupPreferences, updateBackupPreferences } from '../utils/backupPreferences';
 import {CharacterWeatherCities} from '../components/settings/CharacterAwarenessSettings';
@@ -581,8 +579,6 @@ const Settings: React.FC = () => {
       exportConfirmation?.resolve(ok);
       setExportConfirmation(null);
   };
-  const [archivedMediaCleanupOpen,setArchivedMediaCleanupOpen]=useState(false);
-  const [recordingManagerOpen, setRecordingManagerOpen] = useState(false);
   const {
       apiConfig, updateApiConfig, closeApp, availableModels, setAvailableModels,
       theme, updateTheme, resetAppearance,
@@ -2712,12 +2708,6 @@ const Settings: React.FC = () => {
         </SettingsSection>
 
 
-        <SettingsSection title="图片与视频存储" icon={<span className="text-xl">🎬</span>}><button onClick={()=>setArchivedMediaCleanupOpen(true)} className="w-full rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">清理已归档的图片与视频 ›</button></SettingsSection>
-        {archivedMediaCleanupOpen&&<CleanupManager onClose={()=>setArchivedMediaCleanupOpen(false)}/>}
-        <SettingsSection title="录音存储" icon={<span className="text-xl">🎙</span>}>
-          <button type="button" onClick={() => setRecordingManagerOpen(true)} className="w-full flex items-center justify-between rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700"><span>管理用户录音</span><span className="text-slate-400">批量清理 ›</span></button>
-        </SettingsSection>
-        {recordingManagerOpen && <RecordingManager onClose={() => setRecordingManagerOpen(false)} onChanged={() => {}} />}
         {/* AI 连接设置区域 */}
         <SettingsSection
             title="API 配置"

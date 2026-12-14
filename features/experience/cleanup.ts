@@ -47,7 +47,7 @@ export async function scanArchivedMedia(charId?:string):Promise<ArchivedMediaPre
  return {rows,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
 }
 /** One DB transaction covers detach, complete reference scan and deletion, so failures roll back together. */
-export async function clearArchivedMedia(preview:ArchivedMediaPreview):Promise<{cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{
+export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress?:(label:string)=>void):Promise<{cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{
  if(!tryAcquireMaintenanceLock('归档图片与视频清理'))throw Error(`请等待「${currentMaintenanceHolder()}」完成`);
  try{
  const db=await openDB(),names=Array.from(db.objectStoreNames);
@@ -60,7 +60,10 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview):Promise<{
  const protectedMessages=new Set<number>();
  for(const char of owners.values())if(resolveContextRangeMode(char)==='manual'){const refs:Message[]=[];await new Promise<void>((resolve,reject)=>{const request=tx.objectStore('messages').index('charId').openCursor(IDBKeyRange.only(char.id),'prev');request.onsuccess=()=>{const cursor=request.result;if(!cursor||refs.length>=clampManualContextLimit(char.contextLimit)){resolve();return;}const row=cursor.value;if(!row.groupId)refs.push({id:row.id,timestamp:row.timestamp} as Message);cursor.continue();};request.onerror=()=>reject(request.error);});computeContextRangeSnapshot(refs,char,water.get(char.id)||0).messages.forEach(m=>protectedMessages.add(m.id));}
  const protectedItem=protectFavorites((await idbResult<any>(tx.objectStore("assets").get(CONTENT_FAVORITES_INDEX_ASSET_ID)))?.data);
+ let processed=0;
  for(const planned of new Map(preview.rows.map(r=>[r.id,r])).values()){
+  if(processed<20||processed%20===0||processed===preview.rows.length-1)onProgress?.(`复核并清理归档附件（${processed+1}/${preview.rows.length}）`);
+  processed++;
   const m=await idbResult<Message|undefined>(tx.objectStore('messages').get(planned.id));
   const story=m?.metadata?.source==='story_theater'?await idbResult<any>(tx.objectStore('story_theaters').get(m.metadata.theaterId)):undefined;
   if(!m||protectedItem(m)||protectedMessages.has(m.id)||m.charId!==planned.charId||!(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,story))||signature(m)!==planned.signature){skipped++;continue;}
@@ -70,10 +73,12 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview):Promise<{
   const content=current.kind==='video'?m.content+'\n【原视频与截帧已清理】':(readRealMedia(m.metadata?.realMedia)?m.content:'【历史图片】')+'\n【原图已清理】';
   await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;
  }
+ onProgress?.('正在检查共用文件引用…');
  const protectedRefs=new Set<string>();
  const inspect=(text:string)=>{const found=new Set<string>();collectBlobRefs(text,found);for(const ref of found)if(refs.has(ref))protectedRefs.add(ref);};
  for(const name of names.filter(n=>n!=='blob_assets'))await new Promise<void>((resolve,reject)=>{const request=tx.objectStore(name).openCursor();request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve();return;}try{inspect(JSON.stringify(cursor.value)||'');cursor.continue();}catch(e){reject(e);}};request.onerror=()=>reject(request.error);});
  for(let i=0;i<localStorage.length;i++)inspect(localStorage.getItem(localStorage.key(i)!)||'');
+ onProgress?.('正在释放未引用的附件…');
  for(const ref of refs){if(protectedRefs.has(ref)){retainedFiles++;continue;}const id=ref.slice('blobref:'.length),record=await idbResult<any>(tx.objectStore('blob_assets').get(id));if(record?.blob){await idbResult(tx.objectStore('blob_assets').delete(id));freedBytes+=record.blob.size;}}
  await done;
  }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
