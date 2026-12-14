@@ -24,7 +24,7 @@ import {idbResult,transactionDone} from '../workroom/schema';
 import {tryAcquireMaintenanceLock,currentMaintenanceHolder,releaseMaintenanceLock} from '../../utils/maintenanceLock';
 import {readRealMedia} from './format';
 export interface ArchivedMediaCandidate {id:number;charId:string;kind:'image'|'video';signature:string;refs:string[];inlineBytes:number}
-export interface ArchivedMediaPreview {unreadable?:number;orphans?:MediaFile[];rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
+export interface ArchivedMediaPreview {issue?:string;unreadable?:number;orphans?:MediaFile[];rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
 // Strictly below the hidden-original boundary AND no newer than the successful memory waterline.
 export function isArchivedMediaMessage(m:Message,char:CharacterProfile|undefined,hwm:number):boolean{return !!char&&!m.groupId&&Number.isFinite(hwm)&&hwm>0&&m.id<=hwm&&m.id<(char.hideBeforeMessageId||0)&&!m.metadata?.mediaCleared;}
 function archivedStory(m:Message,entry:any):boolean{return !m.groupId&&m.metadata?.source==='story_theater'&&m.metadata?.theaterArchived===true&&!m.metadata?.mediaCleared&&m.metadata?.theaterId===entry?.id&&Array.isArray(entry?.archives)&&entry.archives.some((a:any)=>Number.isFinite(a.fromMessageId)&&Number.isFinite(a.toMessageId)&&m.id>=a.fromMessageId&&m.id<=a.toMessageId&&(a.strategy==='summary'?typeof a.summary==='string'&&!!a.summary.trim():a.strategy==='vector'));}
@@ -44,8 +44,8 @@ export async function scanArchivedMedia(charId?:string,onProgress?:(label:string
  for(;;){const page=await DB.getStoreRowsPage('messages',after,100);for(const m of page.rows as Message[])if((!charId||m.charId===charId)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,stories.get(m.charId)))){const value=candidate(m);if(value&&!protectedItem(m))rows.push(value);}if(page.lastKey===null||page.rows.length<100)break;after=page.lastKey;}
  for(const char of chars){const protectedIds=await loadCharacterContextMessageIds(char,rows.filter(r=>r.charId===char.id));for(let i=rows.length-1;i>=0;i--)if(rows[i].charId===char.id&&protectedIds.has(rows[i].id))rows.splice(i,1);}
  const refs=new Set(rows.flatMap(r=>r.refs));let bytes=rows.reduce((n,r)=>n+r.inlineBytes,0);for(const ref of refs)bytes+=(await getBlobForRef(ref))?.size||0;
- const {orphans,unreadable}=charId?{orphans:[],unreadable:0}:await scanOrphanMedia(await openDB(),onProgress);
- return {rows,orphans,unreadable,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
+ const {orphans,unreadable,issue}=charId?{orphans:[],unreadable:0,issue:undefined}:await scanOrphanMedia(await openDB(),onProgress);
+ return {rows,orphans,unreadable,issue,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
 }
 /** One DB transaction covers detach, complete reference scan and deletion, so failures roll back together. */
 export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress?:(label:string)=>void):Promise<{unreadable:number;recovered:number;cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{

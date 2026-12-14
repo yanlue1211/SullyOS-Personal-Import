@@ -156,7 +156,7 @@ export default function CleanupManager({
               段视频，涉及 {preview.characters} 个角色／剧情空间。
               {preview.unreadable ? (
                 <span className="block text-amber-700">
-                  有 {preview.unreadable} 个文本文件无法完整核对，已暂停共享文件回收。仍可整理符合条件的附件。
+                  有 {preview.unreadable} 个文本文件无法完整核对，已暂停共享文件回收。仍可整理符合条件的附件。{preview.issue && <span className="block break-all">{preview.issue}</span>}
                 </span>
               ) : (
                 !scope && <>无引用残留 {residual.length} 个。 </>
