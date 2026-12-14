@@ -11,7 +11,7 @@ export interface FriendFeedShareSnapshot {
     images?:FriendFeedImage[];
     imageCards?:FriendImageCard[];
     comments:FriendComment[]; originalComments:WeiboOriginalComment[];
-    imageRefs:string[]; imageCount:number; imagesEnabled:boolean;
+    localImagesCleared?:boolean; imageRefs:string[]; imageCount:number; imagesEnabled:boolean;
     warning?:string;
 }
 /** Frozen public material, shared by the user; never assert that reading is posting. */

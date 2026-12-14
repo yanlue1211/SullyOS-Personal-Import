@@ -1,3 +1,4 @@
+import {inspectMusic} from '../../utils/downloadableMusic';
 import { settingsMedia, type SettingsPlan } from '../yiyu/settingsMedia';
 import CleanupProgress from '../../components/settings/CleanupProgress';
 import { formatBytes } from '../../utils/storageStats';
@@ -31,6 +32,7 @@ export default function CleanupManager({
       active = false;
     };
   }, []);
+  const [cache,setCache]=useState<number>();
   const [photos, setPhotos] = useState<SettingsPlan>();
   const os = useOS(),
     [scope, setScope] = useState(charId || ''),
@@ -54,8 +56,10 @@ export default function CleanupManager({
         if (active) setProgress(label);
       }),
       settingsMedia('photo', scope || undefined),
+      scope?undefined:inspectMusic().then(rows=>rows.reduce((n,r)=>n+r.bytes,0)).catch(()=>undefined),
     ])
-      .then(([p, v]) => {
+      .then(([p, v, musicBytes]) => {
+        if(active)setCache(musicBytes);
         if (active) {
           setPhotos(v);
           setPreview(p);
@@ -83,8 +87,8 @@ export default function CleanupManager({
       const out =
         preview.rows.length || preview.moments?.length || preview.orphans?.length
           ? await clearArchivedMedia(preview, setProgress)
-          : { momentCount: 0, unreadable: 0, cleared: 0, recovered: 0, freedBytes: 0, skipped: 0, retainedFiles: 0 };
-      committed = `已清理聊天及剧情附件 ${out.cleared} 条，朋友圈附件 ${out.momentCount} 个，回收无引用文件 ${out.recovered} 个，其他引用保护 ${out.retainedFiles} 个。`;
+          : { releasedFiles:0,momentCount: 0, unreadable: 0, cleared: 0, recovered: 0, freedBytes: 0, skipped: 0, retainedFiles: 0 };
+      committed = `已释放文件 ${out.releasedFiles} 个，清理聊天及剧情附件 ${out.cleared} 条，朋友圈附件 ${out.momentCount} 个，回收无引用文件 ${out.recovered} 个，其他引用保护 ${out.retainedFiles} 个。`;
       if (out.unreadable) committed += '部分文本无法核实，本轮已保留共享媒体文件。';
       setProgress('正在核对一隅收藏并清理原图…');
       const v = photos?.targets.length
@@ -160,9 +164,10 @@ export default function CleanupManager({
                   有 {preview.unreadable} 个文本文件无法完整核对，已暂停共享文件回收。仍可整理符合条件的附件。{preview.issue && <span className="block break-all">{preview.issue}</span>}
                 </span>
               ) : (
-                !scope && <>无引用残留 {residual.length} 个。 </>
+                !scope && <>无引用残留 {residual.length} 个（{size(residual.reduce((n,f)=>n+f.bytes,0))}）。 </>
               )}
-              预计最多释放 {size(preview.bytes + (photos?.bytes || 0) + residual.reduce((n, f) => n + f.bytes, 0))}
+              {!scope && <span className="block">共用及受保护图片／视频 {preview.protectedFiles} 个（{size(preview.protectedBytes||0)}）。可清理历史媒体 {size(preview.bytes + (photos?.bytes || 0))}，含已识别的朋友圈活动和哔哔分享配图。临时音乐缓存候选 {cache===undefined?'未核实':size(cache)}，由音乐清理单独验证下载地址，不计入本次释放。</span>}
+              预计释放 {size(preview.bytes + (photos?.bytes || 0) + residual.reduce((n, f) => n + f.bytes, 0))}
               ，共用文件保留，实际释放量以结果为准。
             </p>
           )
