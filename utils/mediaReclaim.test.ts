@@ -200,3 +200,45 @@ it('new album reference committed before the sweep pins the file', async () => {
   expect(result.recovered).toBe(0);
   expect(await f.exists()).toBe(true);
 });
+
+it('reads nested text and escaped JSON while reclaiming only the unused file', async () => {
+  const a = await media(),
+    b = await media(),
+    c = await media();
+  await DB.saveAssetRaw('text-asset', {
+    notes: [new Blob(['hello ' + a.url], { type: 'text/plain;charset=utf-8' })],
+  });
+  const json = JSON.stringify({ cover: b.url }).replace('blobref:', String.raw`\u0062lobref\u003a`);
+  await DB.putBlobAsset('custom-json', new Blob([json], { type: 'application/json' }));
+  const plan = await scanArchivedMedia();
+  expect(plan.unreadable).toBe(0);
+  expect(plan.orphans?.map((f) => f.id)).toEqual([c.id]);
+  expect((await clearArchivedMedia(plan)).recovered).toBe(1);
+  expect(await a.exists()).toBe(true);
+  expect(await b.exists()).toBe(true);
+  expect(await DB.getBlobAsset('custom-json')).toBeTruthy();
+});
+it('unrelated text allows real detach and late text references protect original files', async () => {
+  const f = await media(),
+    other = await media();
+  await chat(f.url);
+  await DB.saveAssetRaw('other-text', new Blob(['这是一份普通文本'], { type: 'text/plain' }));
+  const plan = await scanArchivedMedia();
+  await DB.saveAssetRaw('css', { style: new Blob(['url(' + other.url + ')'], { type: 'text/css' }) });
+  expect(await clearArchivedMedia(plan)).toMatchObject({ cleared: 1, recovered: 0, unreadable: 0 });
+  expect(await f.exists()).toBe(false);
+  expect(await other.exists()).toBe(true);
+});
+it('invalid text defers physical reclamation without blocking attachment previews', async () => {
+  const f = await media(),
+    other = await media();
+  const id = await chat(f.url);
+  await DB.saveAssetRaw('bad-text', new Blob([new Uint8Array([255, 254, 255])], { type: 'text/plain' }));
+  const plan = await scanArchivedMedia();
+  expect(plan.rows.map((r) => r.id)).toContain(id);
+  expect(plan.unreadable).toBe(1);
+  expect(plan.orphans).toEqual([]);
+  expect((await clearArchivedMedia(plan)).unreadable).toBe(1);
+  expect(await f.exists()).toBe(true);
+  expect(await other.exists()).toBe(true);
+});
