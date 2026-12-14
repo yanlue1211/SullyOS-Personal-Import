@@ -160,11 +160,14 @@ const sanitizeFavorite = (value: unknown): ContentFavorite | null => {
     return null;
 };
 
-const loadIndex = async (): Promise<ContentFavorite[]> => {
-    const raw = await DB.getAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID).catch(() => null) as Partial<ContentFavoritesIndex> | ContentFavorite[] | null;
+const loadIndex = async (strict = false): Promise<ContentFavorite[]> => {
+    const raw = await DB.getAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID).catch(e => { if (strict) throw e; return null; }) as Partial<ContentFavoritesIndex> | ContentFavorite[] | null;
     const items = Array.isArray(raw) ? raw : raw?.items;
+    if (strict && raw != null && !Array.isArray(items)) throw Error('收藏索引异常');
     if (!Array.isArray(items)) return [];
-    return items.map(sanitizeFavorite).filter((item): item is ContentFavorite => !!item);
+    const clean = items.map(sanitizeFavorite).filter((item): item is ContentFavorite => !!item);
+    if (strict && clean.length !== items.length) throw Error('收藏记录无法完整读取');
+    return clean;
 };
 
 const saveIndex = async (items: ContentFavorite[]): Promise<void> => {
@@ -300,6 +303,10 @@ export const saveGalleryImageContentFavorite = async (
 ): Promise<ImageContentFavorite> => withWriteLock(async () => {
     const now = Date.now();
     const current = await loadIndex();
+    if (image.url.startsWith('blobref:')) {
+        const live = await DB.getGalleryImageById(image.id);
+        if (live?.url !== image.url || live.charId !== image.charId) throw Error('相册照片已变化，请重新打开相册');
+    }
     const id = makeImageContentFavoriteId(image.url);
     const existing = current.find(item => item.id === id);
     const existingReferences = existing?.kind === 'image' ? existing.references : [];
@@ -387,8 +394,9 @@ const referenceMatchesDeletion = (
 const preserveImageFavoritesBeforeDeletion = async (
     source: 'chat' | 'gallery',
     intent: DeletionIntent<number | string>,
+    commit?: () => Promise<void>,
 ): Promise<void> => withWriteLock(async () => {
-    const current = await loadIndex();
+    const current = await loadIndex(source === 'gallery');
     let changed = false;
     const nextItems: ContentFavorite[] = [];
 
@@ -434,6 +442,7 @@ const preserveImageFavoritesBeforeDeletion = async (
         await saveIndex(nextItems);
         notifyChanged();
     }
+    await commit?.();
 });
 
 /** Called by DB deletion paths before removing original chat rows. */
@@ -444,7 +453,8 @@ export const preserveContentFavoritesBeforeMessageDeletion = async (
 /** Called by DB deletion paths before removing original gallery rows. */
 export const preserveContentFavoritesBeforeGalleryDeletion = async (
     intent: { ids?: string[]; charId?: string },
-): Promise<void> => preserveImageFavoritesBeforeDeletion('gallery', intent);
+    commit?: () => Promise<void>,
+): Promise<void> => preserveImageFavoritesBeforeDeletion('gallery', intent, commit);
 
 export const resolveContentFavorite = async (favorite: ContentFavorite): Promise<ResolvedContentFavorite> => {
     if (favorite.kind === 'chat') {

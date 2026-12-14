@@ -2381,29 +2381,34 @@ export const DB = {
       const unique = [...new Set(ids)];
       if (!unique.length) return;
       const { preserveContentFavoritesBeforeGalleryDeletion } = await import('./contentFavorites');
-      await preserveContentFavoritesBeforeGalleryDeletion({ ids: unique });
       const db = await openDB();
-      await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(STORE_GALLERY, 'readwrite');
-          unique.forEach(id => tx.objectStore(STORE_GALLERY).delete(id));
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error || new Error('批量删除失败'));
-      });
+      const urls: string[] = [];
+      await preserveContentFavoritesBeforeGalleryDeletion({ ids: unique }, () =>
+          new Promise<void>((resolve, reject) => {
+              const tx = db.transaction(STORE_GALLERY, 'readwrite');
+              const gallery = tx.objectStore(STORE_GALLERY);
+              for (const id of unique) {
+                  const read = gallery.get(id);
+                  read.onsuccess = () => {
+                      const url = read.result?.url;
+                      if (typeof url === 'string') urls.push(url);
+                  };
+                  gallery.delete(id);
+              }
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error);
+              tx.onabort = () => reject(tx.error || new Error('批量删除失败'));
+          })
+      );
+      // The gallery deletion already committed. A failed sweep leaves the files
+      // available to the next explicit all-scope scan.
+      if (urls.some(url => url.startsWith('blobref:'))) {
+          try { await (await import('./mediaReclaim')).reclaimGalleryMedia(db, urls); }
+          catch { console.warn('相册附件引用未核实，已保留文件'); }
+      }
   },
 
-  deleteGalleryImage: async (id: string): Promise<void> => {
-      const { preserveContentFavoritesBeforeGalleryDeletion } = await import('./contentFavorites');
-      await preserveContentFavoritesBeforeGalleryDeletion({ ids: [id] });
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          const transaction = db.transaction(STORE_GALLERY, 'readwrite');
-          transaction.objectStore(STORE_GALLERY).delete(id);
-          transaction.oncomplete = () => resolve();
-          transaction.onerror = () => reject(transaction.error);
-          transaction.onabort = () => reject(transaction.error || new Error('deleteGalleryImage aborted'));
-      });
-  },
+  deleteGalleryImage: async (id: string): Promise<void> => DB.deleteGalleryImages([id]),
 
   // --- XHS Stock Images ---
   getXhsStockImages: async (): Promise<XhsStockImage[]> => {

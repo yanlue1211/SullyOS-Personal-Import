@@ -267,7 +267,7 @@ const StorageUsagePanel: React.FC = () => {
             <MusicCleanupPanel onChanged={afterCleanup} />
             <div className="mt-4 mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-100 text-xs text-slate-600">
                 <strong>图片与视频</strong>
-                <p className="my-2 leading-relaxed">清理已归档的聊天和剧情附件，以及一隅有识别文字的原图。保留收藏、识别文字和相册。</p>
+                <p className="my-2 leading-relaxed">清理已归档的聊天和剧情附件、一隅有识别文字的原图和无引用残留。保留收藏、识别文字和相册。</p>
                 <button type="button" className="bg-white rounded-xl px-4 py-2 text-amber-800 font-bold"
                     onClick={() => setMediaOpen(true)}>扫描并清理图片与视频</button>
             </div>
