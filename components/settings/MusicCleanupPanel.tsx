@@ -14,7 +14,7 @@ export default function MusicCleanupPanel({onChanged}:{onChanged?:()=>void} = {}
   if(lock.current)return;
   lock.current=true;setBusy(true);show('');setProgress(rows?'正在准备清理…':'正在扫描可下载音乐…');
   try{
-   if(!rows){setRows(await inspectMusic());return}
+   if(!rows){setRetained([]);setExpanded(false);setRows(await inspectMusic());return}
    const {bytes,skipped,retained:remaining}=await clearMusic(rows,setProgress);
    show('已释放临时播放器，清理文件 '+formatBytes(bytes)+(skipped?'，保留 '+skipped+' 个下载地址未确认或已变化的文件。':''));
    setRetained(remaining);setExpanded(false);setRows(undefined);

@@ -36,3 +36,14 @@ it('keeps local, changed and expired music, retrieves only the finished task aft
  expect(await DB.getAssetRaw(edited.key)).not.toBeNull();
  expect(fetchFile).toHaveBeenCalledTimes(1);
 });
+
+it('rejects same-size replacement of a legacy file and allows a fresh confirmation',async()=>{
+ const key='songwriting:haimian-audio:expired';
+ await DB.saveAssetRaw(key,{blob:new Blob(['AAA'])});
+ const scan=async()=> (await clearMusic((await inspectMusic()).filter(r=>r.key===key))).retained[0];
+ const row=await scan();
+ await DB.saveAssetRaw(key,{blob:new Blob(['BBB'])});
+ expect(await forceClearMusic(row)).toBe(0);
+ expect(await (await DB.getAssetRaw(key)).blob.text()).toBe('BBB');
+ expect(await forceClearMusic(await scan())).toBe(3);
+});

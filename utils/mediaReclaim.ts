@@ -1,0 +1,177 @@
+import {createBlobStore,extractRefs} from '@rei-standard/blob-store';
+import {withAssetReferenceLock} from './assetReferenceLock';
+import {tryAcquireMaintenanceLock,releaseMaintenanceLock} from './maintenanceLock';
+import {REF_SOURCE_STORES} from './blobGc';
+import {CONTENT_FAVORITES_INDEX_ASSET_ID,imageFingerprint} from './contentFavorites';
+import {WORKROOM_STORES,transactionDone,idbResult} from '../features/workroom/schema';
+import {YIYU_STORE} from '../features/yiyu/schema';
+import {MOMENTS_STORE} from '../features/moments/schema';
+
+type Progress = (s:string)=>void;
+type Mark = {uncertain?:boolean;tokens:Set<string>; favorite:Set<string>};
+export type MediaFile = {id:string;bytes:number;type:string};
+const table='blob_assets';
+const freshMs=72*3600000;
+// Only SDK-generated IDs with a plausible creation time qualify for *unowned*
+// collection. img_ legacy IDs and other users of the mixed table stay untouched.
+function mature(id:string) {
+    const stamp=/^b_([a-z0-9]+)_[a-z0-9]+_[a-z0-9]{6}$/.exec(id);
+    const t=stamp?parseInt(stamp[1],36):NaN;
+    return t>=Date.UTC(2020,0,1)&&Date.now()-t>=freshMs;
+}
+function file(row:any):MediaFile|undefined {
+    if(typeof row?.id!=='string'||!/^b_[a-z0-9_]+$|^img_[A-Za-z0-9_]+$/.test(row.id)
+        ||!(row.blob instanceof Blob)||!row.blob.size||! /^(image|video)\//i.test(row.blob.type)
+        ||Object.keys(row).some(k=>k!=='blob'&&k!=='id'))return;
+    return {id:row.id,bytes:row.blob.size,type:row.blob.type};
+}
+function inspect(mark:Mark,value:unknown,seen=new WeakSet<object>()){
+    if(typeof value==='string'){
+        if(!value.includes('blobref')&&!value.includes('b_')&&!value.includes('img_'))return;
+        for(const token of extractRefs(value.replace(/blobref(?:%3a|\\u003a)/ig,'blobref:')))mark.tokens.add(token);
+        for(const m of value.matchAll(/(?:^|[^a-z0-9_])((?:b_[a-z0-9]{7,}_|img_)[A-Za-z0-9_]+)/gi))mark.tokens.add('blobref:'+m[1]);
+        return;
+    }
+    if(!value||typeof value!=='object'||seen.has(value))return;
+    seen.add(value);
+    if(value instanceof Blob){
+        if(/json|^text\//i.test(value.type))throw Error('存在未解析的文本文件，已停止回收');
+        return;
+    }
+    if(value instanceof Date||ArrayBuffer.isView(value)||value instanceof ArrayBuffer)return;
+    if(value instanceof Map||value instanceof Set){for(const v of value)inspect(mark,v,seen);return;}
+    for(const [k,v] of Object.entries(value)){inspect(mark,k,seen);inspect(mark,v,seen);}
+}
+function storageRefs(mark:Mark){
+    for(const area of [localStorage, ...(typeof sessionStorage==='undefined'?[]:[sessionStorage])]){
+        const count=area.length;
+        for(let i=0;i<count;i++){
+            const key=area.key(i),value=key===null?null:area.getItem(key);
+            if(value===null)throw Error('本机引用正在变化，请重新扫描');
+            inspect(mark,key);inspect(mark,value);
+        }
+        if(count!==area.length)throw Error('本机引用正在变化，请重新扫描');
+    }
+}
+function walk(store:IDBObjectStore,visit:(row:any,key:IDBValidKey)=>void) {
+    return new Promise<void>((resolve,reject)=>{
+        const request=store.openCursor();
+        request.onerror=()=>reject(request.error);
+        request.onsuccess=()=>{
+            const c=request.result;
+            if(!c)return resolve();
+            try{visit(c.value,c.primaryKey);c.continue();}catch(e){reject(e);}
+        };
+    });
+}
+async function scanStores(tx:IDBTransaction,mark:Mark,progress?:Progress,main=false){
+    const names=Array.from(tx.objectStoreNames);
+    for(const [i,name] of names.entries()){
+        if(main&&name===table)continue;
+        progress?.(`核对共享引用（${i+1}/${names.length}）`);
+        await walk(tx.objectStore(name),(row,key)=>{
+            inspect(mark,key);inspect(mark,row);
+            if(main&&name==='assets'&&key===CONTENT_FAVORITES_INDEX_ASSET_ID){
+                const items=Array.isArray(row.data)?row.data:row.data?.items;
+                if(!Array.isArray(items))throw Error('收藏索引无法核对');
+                for(const f of items)if(f.kind==='image'){
+                    if(!f.fingerprint){mark.uncertain=true;continue;}
+                    mark.favorite.add(f.fingerprint);
+                }
+            }
+        });
+    }
+}
+// Read other SullyOS databases without creating missing stores or upgrading them.
+export async function externalMediaRefs(main:IDBDatabase):Promise<Mark>{
+    const mark:Mark={tokens:new Set(),favorite:new Set()};
+    if(!indexedDB.databases)throw Error('浏览器无法枚举引用库，已暂停回收');
+    for(const {name} of await indexedDB.databases()){
+        if(!name||name===main.name||! /^(SullyOS_|AetherOS_Data__|ActiveMsg|AmsgReproduction|sully[-_])/i.test(name))continue;
+        const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+            const r=indexedDB.open(name);
+            r.onupgradeneeded=()=>r.transaction?.abort();
+            r.onerror=()=>reject(r.error);
+            r.onsuccess=()=>resolve(r.result);
+        });
+        try{
+            if(!db.objectStoreNames.length)continue;
+            const tx=db.transaction(Array.from(db.objectStoreNames),'readonly');
+            const done=transactionDone(tx);void done.catch(()=>{});
+            await scanStores(tx,mark);await done;
+        }finally{db.close();}
+    }
+    return mark;
+}
+export function mediaTransaction(db:IDBDatabase,mode:IDBTransactionMode){
+    for(const name of [...REF_SOURCE_STORES,...WORKROOM_STORES,YIYU_STORE,MOMENTS_STORE,'story_theaters','story_theater_presets',table])
+        if(!db.objectStoreNames.contains(name))throw Error('引用范围读取不完整，未回收文件');
+    return db.transaction(Array.from(db.objectStoreNames),mode);
+}
+// SDK mark/sweep produces a plan only. Never let its best-effort delete swallow
+// a transaction failure. Recheck all references inside the actual write transaction.
+export async function reviewMedia(tx:IDBTransaction,mark:Mark,plan?:MediaFile[],detached=new Set<string>(),progress?:Progress){
+    const wanted=plan&&new Map(plan.map(m=>[m.id,m]));
+    const candidates=new Map<string,MediaFile>();
+    const blobs=tx.objectStore(table);
+    await walk(blobs,(row,key)=>{
+        const {id,blob,...extra}=row;
+        inspect(mark,extra);
+        if(key!==id||typeof id!=='string')throw Error('文件索引异常');
+        const direct=detached.has('blobref:'+id);
+        if(!direct&&(!mature(id)||(wanted&&!wanted.has(id))))return;
+        const f=file(row),expected=wanted?.get(id);
+        if(!f||(!direct&&expected&&(expected.bytes!==f.bytes||expected.type!==f.type)))return;
+        candidates.set(id,f);
+    });
+    await scanStores(tx,mark,progress,true);
+    storageRefs(mark);
+    const eligible:MediaFile[]=[];
+    for(const id of candidates.keys())if(mark.uncertain||mark.favorite.has(imageFingerprint('blobref:'+id)))mark.tokens.add('blobref:'+id);
+    // Explicit detach retains its existing removal contract. Only the extra
+    // orphan/gallery path needs the SDK age fence and strict ID check above.
+    const planner=createBlobStore({prefix:'blobref:',adapter:{
+        get:async()=>null,put:async()=>{throw Error('只读规划');},
+        keys:async()=>[...candidates.keys()],
+        delete:async id=>{eligible.push(candidates.get(id)!);}
+    }});
+    const result=await planner.gc({refSources:mark.tokens,...(detached.size?{minAgeMs:0}:{})});
+    if(result.aborted)throw Error('无法确认文件引用，回收已中止');
+    let freed=0,recovered=0;
+    if(tx.mode==='readwrite'){
+        progress?.('正在释放无引用图片与视频…');
+        const count=mark.tokens.size;
+        storageRefs(mark);
+        if(mark.tokens.size!==count)throw Error('引用已变化，请重新扫描');
+        for(const f of eligible){
+            await idbResult(blobs.delete(f.id));
+            freed+=f.bytes;
+            if(!detached.has('blobref:'+f.id))recovered++;
+        }
+        storageRefs(mark);
+        if(mark.tokens.size!==count)throw Error('引用已变化，请重新扫描');
+    }
+    return {eligible,freed,recovered,protectedCount:candidates.size-eligible.length};
+}
+async function inspectOrCollect(db:IDBDatabase,plan?:MediaFile[],progress?:Progress){
+    const mark=await externalMediaRefs(db);
+    const tx=mediaTransaction(db,plan?'readwrite':'readonly');
+    const done=transactionDone(tx);void done.catch(()=>{});
+    try{
+        const result=await reviewMedia(tx,mark,plan,new Set(),progress);
+        await done;return result.eligible;
+    }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
+}
+export const scanOrphanMedia=(db:IDBDatabase,progress?:Progress)=>inspectOrCollect(db,undefined,progress);
+export async function reclaimGalleryMedia(db:IDBDatabase,urls:string[]){
+    const ids=new Set(urls.filter(url=>url.startsWith('blobref:')).map(url=>url.slice(8)).filter(mature));
+    if(!ids.size||!tryAcquireMaintenanceLock('相册附件回收'))return;
+    try{
+        await withAssetReferenceLock('exclusive',async()=>{
+            const tx=db.transaction(table);
+            const files=await Promise.all([...ids].map(async id=>file(await idbResult(tx.objectStore(table).get(id)))));
+            const plan=files.filter((f):f is MediaFile=>!!f);
+            if(plan.length)await inspectOrCollect(db,plan);
+        });
+    }finally{releaseMaintenanceLock();}
+}

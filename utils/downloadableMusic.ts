@@ -1,3 +1,4 @@
+import {hashBlob} from '@rei-standard/blob-store';
 import {DB,openDB} from './db';
 import {complete,result} from '../features/yiyu/schema';
 import {readPersonalPlaylists} from './personalMusicLibrary';
@@ -12,7 +13,7 @@ export async function musicAsset(key:string){
  const {blob}=await fetchSongFile(id,credentials());
  return {blob,mimeType:blob.type};
 }
-export type MusicCandidate={key:string;bytes:number;version?:string;title?:string};
+export type MusicCandidate={key:string;bytes:number;version?:string;title?:string;digest?:string};
 export type RetainedMusic=MusicCandidate & {reason:'link'|'changed'};
 export async function inspectMusic(){
  const db=await openDB(),store=db.transaction('assets').objectStore('assets');
@@ -34,10 +35,25 @@ export async function inspectMusic(){
   const data=await DB.getAssetRaw(key);
   if(data?.blob instanceof Blob&&data.blob.size&&!data.favorite){
    const title=typeof data.title==='string'&&data.title.trim()?data.title:titles.get(key);
-   rows.push({key,bytes:data.blob.size,version:data.version,...(title?{title}:{})});
+   const digest=data.version?undefined:await hashBlob(data.blob);
+   rows.push({key,bytes:data.blob.size,version:data.version,digest,...(typeof title==='string'&&title?{title}:{})});
   }
  }
  return rows;
+}
+// Old assets have no version. Keep the transaction active until the digest is
+// ready, and resume from an IDB event so a replacement cannot race the delete.
+function matchesLegacy(store:IDBObjectStore,row:MusicCandidate,blob:Blob){
+ return new Promise<boolean>((resolve,reject)=>{
+  let matches:boolean|undefined;
+  void hashBlob(blob).then(value=>{matches=value===row.digest},()=>{matches=false});
+  const hold=()=>{
+   const r=store.getKey(row.key);
+   r.onerror=()=>reject(r.error);
+   r.onsuccess=()=>{if(matches===undefined)hold();else resolve(matches)};
+  };
+  hold();
+ });
 }
 async function removeUnchanged(db:IDBDatabase,row:MusicCandidate){
  if(!task(row.key))return 0;
@@ -45,7 +61,8 @@ async function removeUnchanged(db:IDBDatabase,row:MusicCandidate){
  void done.catch(()=>{});
  const data=(await result(store.get(row.key)))?.data;
  let bytes=0;
- if(data?.blob instanceof Blob&&data.blob.size===row.bytes&&data.version===row.version&&!data.favorite){
+ if(data?.blob instanceof Blob&&data.blob.size===row.bytes&&data.version===row.version&&!data.favorite&&
+    (row.version||row.digest&&await matchesLegacy(store,row,data.blob))){
   await result(store.delete(row.key));bytes=row.bytes;
  }
  await done;
