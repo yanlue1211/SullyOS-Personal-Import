@@ -33,7 +33,7 @@ describe('independent per-character chat prompt preferences', () => {
   expect(full).toContain('HISTORY_SENTINEL'); expect(full).toContain('MEMORY_SENTINEL'); expect(full).toContain('ACTION:TRANSFER');
   expect(full).not.toContain('角色心声固定协议');
   if(humanStyleEnabled){expect(full).toContain('PERSONA_SENTINEL');expect(full).toContain('WORLDBOOK_SENTINEL');expect(full).toContain('人设转译锁');expect(full).toContain('生活多样性');expect(full).not.toContain('禁止无意义道谢');expect(full).not.toContain('日常陪伴不升华');expect(full).not.toContain('不是普通的笑，是……');}
-  else {expect(full).not.toContain('PERSONA_SENTINEL');expect(full).not.toContain('WORLDBOOK_SENTINEL');expect(full).not.toContain('最后，回到你自己');expect(full).not.toContain('日程 ·');expect(full).toContain('第一人称、现在时');}
+  else {expect(full).not.toContain('PERSONA_SENTINEL');expect(full.split('WORLDBOOK_SENTINEL')).toHaveLength(2);expect(full).not.toContain('最后，回到你自己');expect(full).not.toContain('日程 ·');expect(full).toContain('第一人称、现在时');}
  });
  it.each([true,false])('builds cloud template parts with heart independently %s', async innerVoiceEnabled => {
   const parts=await ChatPrompts.buildSystemPromptParts({id:'prefs-cloud',name:'a',humanStyleEnabled:false,innerVoiceEnabled} as any,{name:'u'} as any,[],[],[],[],undefined,undefined,undefined,undefined,undefined,undefined,{forFirePack:true});
@@ -121,4 +121,20 @@ it('imports the optional calibrations disabled and activates exactly the chosen 
  expect(off).not.toContain('禁止无意义道谢');
  for(const result of [off,on]){expect(result).toContain('生活多样性');expect(result).toContain('IM 碎片化聊天');expect(result).toContain('角色心声固定协议');expect(result).toContain('ACTION:TRANSFER');}
  expect(on).not.toContain('少用幼儿化哄劝和反复叮嘱');
+});
+
+it('keeps mixed worldbooks and depth in natural chat without bypassing filters', async () => {
+ const mountedWorldbooks = [
+  {content:'GLOBAL_ACTIVE',globalMount:true}, {content:'LOCAL_ACTIVE'},
+  {content:'LOCAL_DEPTH',position:4,depth:0,role:0},
+  {content:'LOCAL_DISABLED',disable:true}, {content:'LOCAL_OFF',bookDisabled:true},
+  {content:'LOCAL_OTHER',scenes:['offline']}, {content:'LOCAL_ZERO',useProbability:true,probability:0},
+  {content:'LOCAL_KEY',key:['never_trigger'],constant:false},
+ ].map(entry=>({id:entry.content,title:'书',constant:true,position:1,...entry}));
+ const char={id:'natural-books',name:'角色',humanStyleEnabled:false,mountedWorldbooks,systemPrompt:'NO_PERSONA'} as any;
+ const {fullMessages}=await buildChatRequestPayload({char,userProfile:{name:'用户'} as any,groups:[],emojis:[],categories:[],
+  historyMsgs:[{id:1,charId:char.id,role:'user',type:'text',content:'hello',timestamp:Date.now()}] as any,contextLimit:20});
+ const full=JSON.stringify(fullMessages);
+ for(const key of ['GLOBAL_ACTIVE','LOCAL_ACTIVE','LOCAL_DEPTH']) expect(full.split(key),key).toHaveLength(2);
+ expect(full).not.toMatch(/LOCAL_(DISABLED|OFF|OTHER|ZERO|KEY)|NO_PERSONA/);
 });

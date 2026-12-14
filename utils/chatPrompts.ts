@@ -381,13 +381,13 @@ export const ChatPrompts = {
         if (!forFirePack && !timelyByWorker && char.timeAwarenessEnabled !== false && config.userHolidays?.enabled) {
             await RealtimeContextManager.getUserHoliday(config, userProfile.name);
         }
-        const hasGlobalBooks = char.mountedWorldbooks?.some(book=>book.globalMount) === true;
-        const context = humanStyle || hasGlobalBooks ? await ContextBuilder.buildCharacterContext({
-            char: humanStyle ? char : {...char,mountedWorldbooks:char.mountedWorldbooks?.filter(book=>book.globalMount)}, user: userProfile, history: promptOptions?.history, scene: promptOptions?.scene ?? (forFirePack ? undefined : 'chat.private'),
+        const hasMountedBooks = !!char.mountedWorldbooks?.length;
+        const context = humanStyle || hasMountedBooks ? await ContextBuilder.buildCharacterContext({
+            char, user: userProfile, history: promptOptions?.history, scene: promptOptions?.scene ?? (forFirePack ? undefined : 'chat.private'),
             timeOptions: { worldbookMessages: currentMsgs, userHolidays: config.userHolidays, skipUserHoliday: forFirePack || timelyByWorker },
             layout: { deferVolatile: true },
-        }) : { coreContext: '', sharedWorldbookPrefix:'', globalWorldbookRemainder:'', history: promptOptions?.history || [] };
-        let baseSystemPrompt = humanStyle ? context.coreContext : (context.sharedWorldbookPrefix || '') + MINIMAL_THINKING_PROMPT + buildNaturalChatMemoryContext(char) + await loadRelationshipContext(char.id,{sharedOnly:/^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(promptOptions?.scene || '')}) + (context.globalWorldbookRemainder || '');
+        }) : { coreContext: '', sharedWorldbookPrefix:'', naturalWorldbookText:'', history: promptOptions?.history || [] };
+        let baseSystemPrompt = humanStyle ? context.coreContext : (context.sharedWorldbookPrefix || '') + MINIMAL_THINKING_PROMPT + buildNaturalChatMemoryContext(char) + await loadRelationshipContext(char.id,{sharedOnly:/^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(promptOptions?.scene || '')}) + (context.naturalWorldbookText || '');
         timings.buildCoreContext = Math.round(performance.now() - coreT0);
 
         // ── 易变状态段（volatileState）──
