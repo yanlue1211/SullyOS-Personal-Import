@@ -94,7 +94,7 @@ import { runWorldEpisode, rerollWorldCharBeat } from '../utils/worldHome/engine'
 import { migrateWorldDaySegs } from '../utils/worldHome/prompts';
 import { ChatParser } from '../utils/chatParser';
 import { safeFetchJson } from '../utils/safeApi';
-import { captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiCallAmbientContext, updateApiRequestCaptureUsage } from '../utils/apiCallLog';
+import { attachWireOrder, captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiCallAmbientContext, updateApiRequestCaptureUsage } from '../utils/apiCallLog';
 import { isUserLocationLookupUrl } from '../utils/userLocationPrivacy';
 import { isGlobalStreamEnabled, upgradeChatBodyToStream, assembleUpgradedResponse } from '../utils/streamUpgrade';
 import { rewriteStaleWorkerUrl } from '../utils/proxyWorker';
@@ -1394,9 +1394,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       ...currentCacheConfigs.apiPresets.map(preset => preset.config),
                   ],
               });
-              const nativeTransport: typeof fetch = fullWrite
-                  ? ((nativeResource, nativeInit) => originalFetch(nativeResource, withFullWriteNativeCache(nativeResource, nativeInit)))
-                  : originalFetch;
+              const nativeTransport: typeof fetch = (nativeResource,nativeInit) => {
+                  const finalInit=fullWrite?withFullWriteNativeCache(nativeResource,nativeInit):nativeInit;
+                  if(apiRequestCaptureId)attachWireOrder(apiRequestCaptureId,finalInit?.body);
+                  return originalFetch(nativeResource,finalInit);
+              };
               let response = await fetchLlm(sendArgs[0], sendArgs[1], nativeTransport, true);
 
               // /chat/completions 是可能已经开始计费的请求。拿到任何 HTTP 响应后都不在

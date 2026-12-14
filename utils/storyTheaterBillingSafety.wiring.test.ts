@@ -19,7 +19,8 @@ const sliceBetween = (source: string, startAnchor: string, endAnchor: string): s
 describe('story theater billing safety wiring', () => {
     it('uses a synchronous mutex instead of React state as the send guard', () => {
         const sendSource = sliceBetween(storySource, 'const send = useCallback', 'const archivedCount =');
-        const guard = sendSource.indexOf('if (sendLock.current || actors.length === 0) return;');
+        expect(storySource).toContain('const canStart = hasStoryTheaterParticipant(entry, characters);');
+        const guard = sendSource.indexOf('if (sendLock.current || !canStart || mediaPreparing) return;');
         const acquire = sendSource.indexOf('sendLock.current = true;');
         const release = sendSource.indexOf('sendLock.current = false;');
 
@@ -33,8 +34,11 @@ describe('story theater billing safety wiring', () => {
     it('does not silently issue a second physical chat completion request', () => {
         const interceptorSource = sliceBetween(osContextSource, 'const patchedFetch = async', 'window.fetch = patchedFetch;');
 
-        expect(interceptorSource.match(/await originalFetch\(/g) || []).toHaveLength(1);
-        expect(interceptorSource).toContain('await originalFetch(...sendArgs)');
+        expect(interceptorSource.match(/await fetchLlm\(/g) || []).toHaveLength(1);
+        expect(interceptorSource).toContain('await fetchLlm(sendArgs[0], sendArgs[1], nativeTransport, true)');
+        expect(interceptorSource.match(/originalFetch\(nativeResource,/g) || []).toHaveLength(1);
+        expect(interceptorSource).not.toContain('await originalFetch(...sendArgs)');
+        expect(storySource.match(/await callCompletion\(payload,/g) || []).toHaveLength(1);
         expect(interceptorSource).not.toContain('回退原请求重发');
     });
 
@@ -48,7 +52,9 @@ describe('story theater billing safety wiring', () => {
         expect(editorSource).toContain('默认关闭');
         expect(storySource).toContain('剧情请求被上游/网关断开');
         expect(interceptorSource).toContain('recentSuccessfulFetches.set(requestComparisonKey');
-        expect(interceptorSource).toContain('summarizeFetchRequestBody((sendArgs[1] as any)?.body)');
-        expect(interceptorSource).toContain('recentSuccessfulSameRequest: recentSuccess');
+        expect(interceptorSource).toContain('buildFetchFailureSystemLog({');
+        expect(interceptorSource).toContain('body: sendArgs[1]?.body');
+        expect(read('./networkFailureDiagnosis.ts')).toContain('requestSummary: summarizeFetchRequestBody(input.body)');
+        expect(interceptorSource).toContain('recentSuccessfulSameRequest: recentSuccessfulFetches.get(requestComparisonKey)');
     });
 });

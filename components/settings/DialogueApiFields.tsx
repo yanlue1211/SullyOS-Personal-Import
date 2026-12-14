@@ -72,6 +72,7 @@ export default function DialogueApiFields({ value, onChange, fetchModels, isLoad
                             <p className="text-[10px] text-slate-300 leading-relaxed">
                                 通常保持默认即可；如接口有输出额度或流式要求，可按服务商说明调整。
                             </p>
+                            <label className="block text-xs text-slate-600"><input type="checkbox" className="mr-2 accent-primary" checked={value.currentTurnCompat===true} onChange={e=>onChange({currentTurnCompat:e.target.checked})}/>当前轮次兼容模式<span className="block mt-1 text-[10px] text-slate-400">经常重复回答上一轮时可开启。将本轮输入放到背景资料之后，剧情预填充转为说明。默认关闭。</span></label>
                             <label className="block text-[10px] text-slate-400">
                                 私聊最大生成 Token（max_tokens）
                                 <input type="number" min={1} step={1} value={value.maxTokens ?? ''} placeholder="跟随全局，默认 8000"

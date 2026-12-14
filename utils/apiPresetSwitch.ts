@@ -23,12 +23,13 @@ import { normalizeLlmBaseUrl, llmApiType } from './llmEndpoint';
  * 把用户手调过的温度、流式开关顺手重置掉。
  */
 export type PresetSwitchPatch =
-  Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'maxTokens' | 'apiType' | 'anthropicCacheMode'>>;
+  Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'maxTokens' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>>;
 
 export function configFromPreset(preset: ApiPreset): PresetSwitchPatch {
   const patch: PresetSwitchPatch = {
     baseUrl: normalizeLlmBaseUrl(normalizeApiBaseUrl(preset.config.baseUrl), preset.config.apiType),
     apiType: preset.config.apiType,
+    currentTurnCompat: preset.config.currentTurnCompat === true,
     anthropicCacheMode: preset.config.anthropicCacheMode === 'full-write' ? 'full-write' : 'optimized',
     apiKey: normalizeApiCredential(preset.config.apiKey),
     model: normalizeApiModel(preset.config.model),
@@ -42,12 +43,13 @@ export function configFromPreset(preset: ApiPreset): PresetSwitchPatch {
 /** 接口类型及三件套一致才算同一预设；归一化后比较，避免末尾斜杠或空格造成假不一致。 */
 export function presetMatchesConfig(
   preset: ApiPreset,
-  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'apiType' | 'anthropicCacheMode'>,
+  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>,
 ): boolean {
   return llmApiType(preset.config) === llmApiType(config)
     && normalizeLlmBaseUrl(normalizeApiBaseUrl(preset.config.baseUrl), preset.config.apiType) === normalizeLlmBaseUrl(normalizeApiBaseUrl(config.baseUrl), config.apiType)
     && normalizeApiCredential(preset.config.apiKey) === normalizeApiCredential(config.apiKey)
     && normalizeApiModel(preset.config.model) === normalizeApiModel(config.model)
+    && (preset.config.currentTurnCompat===true)===(config.currentTurnCompat===true)
     && (preset.config.anthropicCacheMode === 'full-write') === (config.anthropicCacheMode === 'full-write');
 }
 
@@ -59,7 +61,7 @@ export function presetMatchesConfig(
  */
 export function presetDiffersFromConfig(
   preset: ApiPreset,
-  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'maxTokens' | 'anthropicCacheMode'>>,
+  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'maxTokens' | 'anthropicCacheMode' | 'currentTurnCompat'>>,
 ): boolean {
   if (!presetMatchesConfig(preset, config)) return true;
   if ((preset.config.maxTokens ?? 8000) !== (config.maxTokens ?? 8000)) return true;
@@ -77,7 +79,7 @@ export function presetDiffersFromConfig(
  */
 export function findActivePresetId(
   presets: ApiPreset[],
-  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'anthropicCacheMode'>,
+  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'anthropicCacheMode' | 'currentTurnCompat'>,
 ): string | null {
   if (!normalizeApiBaseUrl(config.baseUrl) && !normalizeApiModel(config.model)) return null;
   return presets.find(preset => presetMatchesConfig(preset, config))?.id ?? null;

@@ -1,3 +1,4 @@
+import {anchorCurrentTurn} from '../../../utils/currentTurn';
 import {sceneContext as yiyuSceneContext,consumeScene as consumeYiyuScene} from '../../../features/yiyu/scene';
 import {loadGroupRelationshipContext} from '../../../features/interweave/request';
 import AutoSceneStars from '../../../features/starwish/AutoSceneStars';
@@ -758,6 +759,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 ...message,
                 content: message.name==='sully_history_context'?message.content:'[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n' + message.content,
             }));
+            const forceLast=promptEntry.forceUserLastMessage===true || apiConfig.currentTurnCompat===true;
             const pendingTurn = { role: 'user' as const, content: modelInput };
             const scheduling = await prepareInPersonScheduling(actors, promptEntry.writesToCharacterMemory, !isReroll, meetingEncounters.current);
             let compiled!: ReturnType<typeof compileStoryPreset>;
@@ -796,15 +798,15 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     ...(isReroll ? [{ role: 'system' as const, content: STORY_REROLL_INSTRUCTION }] : []),
                 ];
                     // appendStoryUserTurn 保留预填充/兼容规则，再替换本轮消息为公共管线认识的引用。
-                    const assembled = appendStoryUserTurn(payloadBeforeTurn, modelInput, compiled.assistantPrefill, promptEntry.forceUserLastMessage === true);
-                    const pendingIndex = compiled.assistantPrefill && !promptEntry.forceUserLastMessage ? assembled.length - 2 : assembled.length - 1;
+                    const assembled = appendStoryUserTurn(payloadBeforeTurn, modelInput, compiled.assistantPrefill, forceLast);
+                    const pendingIndex = compiled.assistantPrefill && !forceLast ? assembled.length - 2 : assembled.length - 1;
                     assembled[pendingIndex] = pendingTurn;
                     insertStorySceneWishContext(assembled,wishPrompt,pendingIndex);
                     return assembled;
 
                     },
             });
-            if (promptEntry.forceUserLastMessage && payload[payload.length - 1]?.role !== 'user') {
+            if (!apiConfig.currentTurnCompat && promptEntry.forceUserLastMessage && payload[payload.length - 1]?.role !== 'user') {
                 payload.push({ role: 'user', content: '请按以上要求继续本轮剧情。' });
             }
             // Image evidence belongs ONLY to the user turn being answered.
@@ -815,6 +817,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             // Reroll: userMessageId is the previous user turn.
             // Retry: userMessageId is the pending user turn.
             // Continue/new text: do not reattach historical images.
+            const inputs:StoryApiMessage[]=[pendingTurn];
             const turnMedia = selectCurrentStoryMedia(current, userMessageId);
             if (turnMedia) {
                 const prepared = (await materializeVisionDescriptions([turnMedia], apiConfig.visionApi))[0];
@@ -822,8 +825,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     role: 'user',
                     content: realMediaContent(prepared, apiConfig.visionApi?.enabled === true),
                 };
-                const index = compiled.assistantPrefill && !promptEntry.forceUserLastMessage ? payload.length - 1 : payload.length;
+                const index = compiled.assistantPrefill && !forceLast ? payload.length - 1 : payload.length;
                 payload.splice(index, 0, evidence as any);
+                inputs.push(evidence as any);
+            }
+            if(apiConfig.currentTurnCompat){
+                const anchored=anchorCurrentTurn(payload as any[],inputs);
+                if(anchored!==payload)payload.splice(0,payload.length,...anchored);
             }
             let promptTokenCount = estimateStoryTokens(payload.map(message => `${message.role}\n${message.content}`).join('\n'));
             let promptTokenCountExact = false;

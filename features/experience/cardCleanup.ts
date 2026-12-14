@@ -2,16 +2,15 @@ import type {Message} from '../../types';
 import {validMedia} from '../moments/schema';
 import {isBlobRef} from '../../utils/blobRef';
 
-// Only frozen copies with retained descriptions. Never rewrite the source post.
+// Frozen snapshots only. Native vision uses the attached subset once. Never rewrite the source post.
 export function archivedCard(m:Message) {
  const md=m.metadata;
  if(!md || md.realMedia) return;
  if(m.type==='friend_feed_share_card'){
   const s=md.friendFeedShare;
-  if(s?.version!==1 || !s.imagesEnabled || s.warning || s.images?.length || s.imageCards?.length ||
-     !Array.isArray(s.imageRefs) || !s.imageRefs.length || s.imageRefs.length!==s.imageCount ||
-     s.imageCount>18 || !s.imageRefs.every(isBlobRef) || !md.visionRecognizedAt ||
-     typeof md.visionDescription!=='string' || !md.visionDescription.trim()) return;
+  if(s?.version!==1 || !s.imagesEnabled || s.images?.length || s.imageCards?.length ||
+     !Array.isArray(s.imageRefs) || !s.imageRefs.length || !Number.isSafeInteger(s.imageCount) || s.imageRefs.length>s.imageCount ||
+     s.imageRefs.length>18 || !s.imageRefs.every(isBlobRef)) return;
   return {refs:s.imageRefs as string[],metadata:{...md,friendFeedShare:{...s,imageRefs:[],localImagesCleared:true}}};
  }
  if(m.type!=='moments_card'|| !Array.isArray(md.momentsActivityParts))return;

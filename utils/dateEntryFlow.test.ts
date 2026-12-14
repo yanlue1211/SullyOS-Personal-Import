@@ -47,6 +47,7 @@ vi.mock('./safeApi', () => ({ safeResponseJson: vi.fn(async () => ({})), extract
 vi.mock('./db', () => ({ DB: {
     refreshWorldbookDeletions: vi.fn(async () => new Set<string>()),
     getAsset: vi.fn(async () => undefined),
+    getMessageById: vi.fn(async (id:number) => mocks.rows.find((row:any)=>row.id===id) ?? null),
     getRecentMessagesByCharIdAndSource: vi.fn(async () => mocks.rows),
     getEmojis: vi.fn(async () => []),
     saveMessage: vi.fn(async message => { mocks.rows.push({ ...message, id: mocks.rows.length + 1, timestamp: 1 }); return mocks.rows.length; }),
@@ -219,6 +220,7 @@ it('见面我谕只保存幕后记录，不触发API，带场次范围',async()=
  expect(mocks.fetch).not.toHaveBeenCalled();
  expect(mocks.rows.at(-1)).toMatchObject({role:'system',metadata:{source:'date',dateEncounterId:mocks.session.encounterId,oracle:message.metadata.oracle}});
  await act(async()=>mocks.session.onSendMessage('我吃一颗糖'));
+ expect(JSON.stringify(JSON.parse(mocks.fetch.mock.calls[0][1].body).messages).split('我吃一颗糖')).toHaveLength(2);
  expect(mocks.fetch).toHaveBeenCalledOnce();
 });
 

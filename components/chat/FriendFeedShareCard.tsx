@@ -26,7 +26,7 @@ export default function FriendFeedShareCard({share}:{share:FriendFeedShareSnapsh
         <div className="ff-share-card-expanded"><p>{share.text}</p>
             {share.source&&share.source.text!==share.text&&<p>{share.source.author}：{share.source.text}</p>}
             {share.source?.truncated&&<small>原平台目前只提供正文摘录。</small>}
-            {share.localImagesCleared?<small>本地配图已清理，已保留图片描述</small>:!!friendPostMediaCount(share)&&<FriendFeedImages images={friendPostImages(share)} imageCards={share.imageCards}/>}
+            {share.localImagesCleared?<small>本地配图已清理</small>:!!friendPostMediaCount(share)&&<FriendFeedImages images={friendPostImages(share)} imageCards={share.imageCards}/>}
             {!!share.comments.length&&<section><h4>本地讨论 · 分享时的全部评论</h4>{share.comments.map(c=><p key={c.id}><strong>{c.authorName}</strong> {c.text}{c.localReply&&<small>回复 {c.localReply.authorName}：{c.localReply.text}</small>}{c.sourceReply&&<small>回复 {c.sourceReply.authorName}：{c.sourceReply.text}</small>}</p>)}</section>}
             {!!share.originalComments.length&&<section><h4>微博原评论 · 最近 {share.originalComments.length} 条</h4>{share.originalComments.map(c=><p key={c.id}><strong>{c.authorName}</strong> {c.text}</p>)}</section>}
             {share.warning&&<small>{share.warning}</small>}
