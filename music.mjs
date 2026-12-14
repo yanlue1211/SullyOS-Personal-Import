@@ -102,15 +102,73 @@ export async function musicOperation(action, input, cookie, upstreamFetch = fetc
   }
   if (action === 'original-file') {
     const { mediaUrl } = await musicOperation('original-download', input, cookie, upstreamFetch);
-    // Fresh signed URL, fixed provider hosts only. Never forward account credentials to CDN.
-    const media = await upstreamFetch(mediaUrl, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(120000), headers: { Referer: 'https://www.haimian.com/', Origin: 'https://www.haimian.com' } });
-    const type = (media.headers.get('Content-Type') || '').split(';')[0].toLowerCase();
-    if (!media.ok || !media.body || !(type.startsWith('audio/') || type === 'application/octet-stream')) { await media.body?.cancel(); fail('upstream_http_error'); }
+    // Never treat a CDN partial response as a finished audio file.
+    // All follow-up requests are reads of the same signed URL, never generation retries.
     const limit = 64 * 1024 * 1024;
-    if (Number(media.headers.get('Content-Length')) > limit) { await media.body.cancel(); fail('payload_too_large'); }
-    let size = 0;
-    const stream = media.body.pipeThrough(new TransformStream({ transform(chunk, controller) { size += chunk.byteLength; if (size > limit) throw Error('payload_too_large'); controller.enqueue(chunk); } }));
-    return new Response(stream, { headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+    const headers = { Referer: 'https://www.haimian.com/', Origin: 'https://www.haimian.com', 'Accept-Encoding': 'identity' };
+    const signal = AbortSignal.timeout(120000);
+    const get = (offset) => upstreamFetch(mediaUrl, { method: 'GET', redirect: 'manual', signal,
+      headers: { ...headers, ...(offset ? { Range: 'bytes=' + offset + '-' } : {}) } });
+    const inspect = (media, offset, total, type, etag) => {
+      const contentType = (media.headers.get('Content-Type') || '').split(';')[0].toLowerCase();
+      const encoding = media.headers.get('Content-Encoding');
+      const range = media.headers.get('Content-Range');
+      const rawLength = media.headers.get('Content-Length');
+      const length = rawLength === null ? null : Number(rawLength);
+      const bad = () => { void media.body?.cancel(); fail('upstream_invalid_response'); };
+      if (!media.body || ![200,206].includes(media.status) || !(contentType.startsWith('audio/') || contentType === 'application/octet-stream') ||
+          (encoding && encoding.toLowerCase() !== 'identity') || (type && type !== contentType) ||
+          (etag && media.headers.get('ETag') !== etag) ||
+          (length !== null && (!Number.isSafeInteger(length) || length <= 0 || length > limit))) bad();
+      if (media.status === 200) {
+        if (offset || range) bad();
+        return { type: contentType, total: length, count: length, etag: media.headers.get('ETag') };
+      }
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(range || '');
+      if (!match) bad();
+      const [first,last,size] = match.slice(1).map(Number);
+      if (![first,last,size].every(Number.isSafeInteger) || first !== offset || last < first || last >= size ||
+          size > limit || (total !== null && size !== total) || (length !== null && length !== last-first+1)) bad();
+      return { type: contentType, total: size, count: last-first+1, etag: media.headers.get('ETag') };
+    };
+    const first = await get(0);
+    const info = inspect(first,0,null,null,null);
+    let active;
+    async function* chunks() {
+      let offset = 0, media = first, part = info, requests = 1;
+      for (;;) {
+        let count = 0;
+        active = media.body.getReader();
+        try {
+          for (;;) {
+            const {done,value} = await active.read();
+            if (done) break;
+            count += value.byteLength;
+            if (offset+count > limit || (part.count !== null && count > part.count)) fail('upstream_invalid_response');
+            yield value;
+          }
+        } finally {
+          await active.cancel().catch(()=>{});
+          active.releaseLock(); active = undefined;
+        }
+        if (!count || (part.count !== null && count !== part.count)) fail('upstream_invalid_response');
+        offset += count;
+        if (info.total === null || offset === info.total) return;
+        if (++requests > 64) fail('upstream_invalid_response');
+        media = await get(offset);
+        part = inspect(media,offset,info.total,info.type,info.etag);
+      }
+    }
+    const iterator = chunks();
+    const stream = new ReadableStream({
+      async pull(controller) {
+        try { const next = await iterator.next(); if (next.done) controller.close(); else controller.enqueue(next.value); }
+        catch (error) { controller.error(error); }
+      },
+      async cancel() { if (active) await active.cancel().catch(()=>{}); await iterator.return(); }
+    });
+    return new Response(stream, { headers: { 'Content-Type': info.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      ...(info.total === null ? {} : {'X-Music-File-Bytes': String(info.total)}) } });
   }
   if (action === 'original-status' || action === 'original-download') {
     if (!taskId(input.songTaskId)) fail('invalid_input');
@@ -205,7 +263,7 @@ export async function handleMusic(request, env, upstreamFetch = fetch) {
       ? await readReference(request) : JSON.parse(await boundedText(request.body, action === 'reference-sing' ? 4000000 : action === 'voice-upload' ? 11300000 : 48000));
     if (!input || typeof input !== 'object' || Array.isArray(input)) fail('invalid_input');
     const result = await musicOperation(action, input, cookie, upstreamFetch);
-    if (result instanceof Response) { const headers = new Headers(result.headers); if (origin) { headers.set('Access-Control-Allow-Origin', origin); headers.set('Vary', 'Origin'); } headers.set('X-Music-Download-Version', '1'); return new Response(result.body, { status: result.status, headers }); }
+    if (result instanceof Response) { const headers = new Headers(result.headers); if (origin) { headers.set('Access-Control-Allow-Origin', origin); headers.set('Vary', 'Origin'); } headers.set('X-Music-Download-Version', '2'); headers.set('Access-Control-Expose-Headers', 'X-Music-File-Bytes, X-Music-Download-Version'); return new Response(result.body, { status: result.status, headers }); }
     return reply(result);
   } catch (error) {
     const codes = ['invalid_input', 'payload_too_large', 'upstream_http_error', 'upstream_invalid_response', 'upstream_business_error', 'unsupported_media_url', 'song_not_complete'];
