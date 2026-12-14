@@ -12,6 +12,7 @@ type Progress = (s: string) => void;
 type Mark = {
   texts: Set<Blob>;
   unreadable: number;
+  issue?: string;
   uncertain?: boolean;
   tokens: Set<string>;
   favorite: Set<string>;
@@ -49,7 +50,9 @@ function inspect(mark: Mark, value: unknown, seen = new WeakSet<object>()) {
   if (!value || typeof value !== 'object' || seen.has(value)) return;
   seen.add(value);
   if (value instanceof Blob) {
-    if (/json|^text\/|xml/i.test(value.type) && value.size) mark.texts.add(value);
+    // OpenXML office documents are ZIP files, not XML text.
+    const office = /^application\/vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation)(?:;|$)/i.test(value.type);
+    if (!office && /json|^text\/|xml/i.test(value.type) && value.size) mark.texts.add(value);
     return;
   }
   if (value instanceof Date || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return;
@@ -74,9 +77,12 @@ function readTextRefs(store: IDBObjectStore, mark: Mark, resume: () => void, fai
       if (ready) return;
       try {
         if (blob.size > 16 * 1024 * 1024) throw Error('large text');
-        const charset = blob.type.match(/charset\s*=\s*["']?([^;"'\s]+)/i)?.[1] || 'utf-8';
         const bytes = await blob.arrayBuffer();
         if (ready) return;
+        const head = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+        const bom = head[0] === 255 && head[1] === 254 ? 'utf-16le'
+          : head[0] === 254 && head[1] === 255 ? 'utf-16be' : '';
+        const charset = bom || blob.type.match(/charset\s*=\s*["']?([^;"'\s]+)/i)?.[1] || 'utf-8';
         const text = new TextDecoder(charset, { fatal: true }).decode(bytes);
         if (text.includes('\0')) throw Error('unknown encoding');
         inspect(mark, text);
@@ -88,7 +94,10 @@ function readTextRefs(store: IDBObjectStore, mark: Mark, resume: () => void, fai
             if (/json/i.test(blob.type) || /\\u[0-9a-f]{4}/i.test(text)) throw e;
           }
         }
-      } catch {
+      } catch (e) {
+        const reason = blob.size > 16 * 1024 * 1024 ? '超过 16 MiB' :
+          e instanceof SyntaxError ? 'JSON 格式异常' : '读取或解码失败';
+        mark.issue ??= [store.name, blob.type.split(';')[0], Math.ceil(blob.size / 1024) + ' KiB', reason].join(' · ');
         mark.uncertain = true;
         mark.unreadable++;
       }
@@ -100,6 +109,7 @@ function readTextRefs(store: IDBObjectStore, mark: Mark, resume: () => void, fai
     try {
       if (!ready && Date.now() >= deadline) {
         ready = true;
+        mark.issue ??= store.name + " · 读取超时";
         mark.uncertain = true;
         mark.unreadable++;
       }
@@ -121,6 +131,7 @@ function storageRefs(mark: Mark) {
   // A pending in-memory snapshot has no cursor to keep alive. Defer recovery.
   if (mark.texts.size) {
     mark.uncertain = true;
+    mark.issue ??= "角色快照待保存，请稍后重试";
     mark.unreadable += mark.texts.size;
     mark.texts.clear();
   }
@@ -308,6 +319,7 @@ export async function reviewMedia(
     freed,
     recovered,
     unreadable: mark.unreadable,
+    issue: mark.issue,
     protectedCount: candidates.size - eligible.length,
   };
 }
@@ -319,7 +331,7 @@ async function inspectOrCollect(db: IDBDatabase, plan?: MediaFile[], progress?: 
   try {
     const result = await reviewMedia(tx, mark, plan, new Set(), progress);
     await done;
-    return { orphans: result.eligible, unreadable: result.unreadable };
+    return { orphans: result.eligible, issue: result.issue, unreadable: result.unreadable };
   } catch (e) {
     try {
       tx.abort();

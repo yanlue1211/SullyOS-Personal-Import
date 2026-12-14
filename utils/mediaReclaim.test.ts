@@ -237,8 +237,25 @@ it('invalid text defers physical reclamation without blocking attachment preview
   const plan = await scanArchivedMedia();
   expect(plan.rows.map((r) => r.id)).toContain(id);
   expect(plan.unreadable).toBe(1);
+  expect(plan.issue).toContain('text/plain');
   expect(plan.orphans).toEqual([]);
   expect((await clearArchivedMedia(plan)).unreadable).toBe(1);
   expect(await f.exists()).toBe(true);
   expect(await other.exists()).toBe(true);
+});
+
+it('distinguishes binary Office documents from XML and checks UTF-16 references', async () => {
+  const live = await media(), svg = await media(), orphan = await media();
+  await DB.saveAssetRaw('doc', new Blob([new Uint8Array([80,75,0,255])], {
+    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  }));
+  await DB.saveAssetRaw('txt', new Blob([new Uint16Array([65279,...Array.from(live.url, c => c.charCodeAt(0))])], {type:'text/plain'}));
+  await DB.saveAssetRaw('svg', new Blob([svg.url], {type:'image/svg+xml'}));
+  const plan = await scanArchivedMedia();
+  expect(plan.unreadable).toBe(0);
+  expect(plan.orphans?.map(f => f.id)).toEqual([orphan.id]);
+  await clearArchivedMedia(plan);
+  expect(await live.exists()).toBe(true);
+  expect(await svg.exists()).toBe(true);
+  expect(await orphan.exists()).toBe(false);
 });
