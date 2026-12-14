@@ -9,7 +9,8 @@ it('keeps local, changed and expired music, retrieves only the finished task aft
  for(const k of ['local',prefix+'complete',prefix+'expired',prefix+'edited'])await DB.saveAssetRaw(k,{blob});
  const rows=await inspectMusic();
  await DB.saveAssetRaw(prefix+'edited',{blob,version:'new'});
- expect(await clearMusic(rows)).toEqual({bytes:3,skipped:2});
+ const progress=vi.fn();expect(await clearMusic(rows,progress)).toEqual({bytes:3,skipped:2});
+ expect(progress).toHaveBeenCalledWith("核对下载地址并清理（3/3）");
  for(const key of ['local',prefix+'expired',prefix+'edited'])expect((await musicAsset(key)).blob.size).toBe(3);
  expect(fetchFile).not.toHaveBeenCalled();
  fetchFile.mockResolvedValue({blob});

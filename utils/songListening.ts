@@ -66,7 +66,7 @@ import { getSongSoundCache, saveSongSoundRecord, getSongSoundRecord } from '../f
 
 /** 同一歌曲正在识别时只调用一次，所有角色共享声音分析。 */
 const soundInFlight = new Map<number, Promise<string>>();
-export const getOrAnalyzeSongSound = (song: Song, force = false, beforeAnalysis?: () => Promise<void>): Promise<string> => {
+export const getOrAnalyzeSongSound = (song: Song, force = false, beforeAnalysis?: () => Promise<void>, beforeAudioRequest?: () => Promise<void>): Promise<string> => {
   const inflight = soundInFlight.get(song.id);
   if (inflight) return inflight;
   const task = (async () => {
@@ -91,6 +91,8 @@ export const getOrAnalyzeSongSound = (song: Song, force = false, beforeAnalysis?
     const payload=await songAudioToPayload(audio.blob,audio.nameHint);
     publishSongListenStatus('⏳ 已获取音频（' + payload.format + '，' + (payload.bytes / 1048576).toFixed(1) + 'MB），正在生成客观分析…');
     const { describeAudioWithAudioApi } = await import('./audioApi');
+    // Recheck cancellation after downloading. Never repeat the one-time quota reservation.
+    await beforeAudioRequest?.();
     const description = await describeAudioWithAudioApi(payload, config, lyrics.trim() ? {
       title: song.name,
       artists: song.artists,

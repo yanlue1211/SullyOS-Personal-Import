@@ -1123,3 +1123,36 @@ it('song lookup chat postprocessing shows the real archive before one continuati
   expect(spy).toHaveBeenCalledTimes(1);
  }finally{spy.mockRestore();await lookup.setSongLookupEnabled(false);await store.deleteSongSoundRecord(songId);}
 },20000);
+
+it('song lookup chat postprocessing chooses an own version using context before analysis and final reply',async()=>{
+ const id='lookup-own-chat-'+Date.now(),ownId=9123495,otherId=9123496;
+ await DB.saveCharacter({id,name:'本人歌手'} as any);
+ const lookup=await import('../features/personal/songArchive/lookup'),store=await import('../features/personal/songArchive/storage'),safe=await import('./safeApi'),music=await import('../context/MusicContext'),listening=await import('./songListening');
+ await lookup.setSongLookupEnabled(true);
+ const search=vi.spyOn(music.musicApi,'search').mockResolvedValue({result:{songs:[{id:otherId,name:'自主版本测试曲',ar:[{name:'另一歌手'}]},{id:ownId,name:'自主版本测试曲',ar:[{name:'本人歌手'}]}]}});
+ const local=vi.spyOn(music,'loadLocalAlbumStandalone').mockReturnValue([]);
+ const ready=vi.spyOn(listening,'isSongListeningAvailable').mockReturnValue(true);
+ const analysis=vi.spyOn(listening,'getOrAnalyzeSongSound').mockImplementation(async(song,_force,before)=>{
+  await before?.();const value=JSON.stringify({songName:song.name,artists:song.artists,description:'已选本人音色',isTrial:false});await store.saveSongSoundRecord(song.id,value);return value;
+ });
+ const ctx=makeCtx(id,[{...quotedUserMsg,charId:id,content:'唱一下你自己的自主版本测试曲'}]);ctx.char.name='本人歌手';ctx.instantRender=true;
+ ctx.fullMessages=[{role:'system',content:'本人歌手'},{role:'user',content:'唱一下你自己的自主版本测试曲'},{role:'system',content:lookup.SONG_LOOKUP_GUIDE}];
+ let pass=0;
+ const spy=vi.spyOn(safe,'safeFetchJson').mockImplementation(async(_url,options)=>{
+  const body=JSON.parse(String(options?.body));
+  expect(body.messages.slice(0,ctx.fullMessages.length)).toEqual(ctx.fullMessages);
+  const last=body.messages.at(-1).content;
+  if(++pass===1){
+   expect(last).toContain('本人歌手');expect(last).toContain('另一歌手');expect(last).toContain('SELECT: 序号');
+   expect(analysis).not.toHaveBeenCalled();expect(await DB.getMessagesByCharId(id,true)).toHaveLength(0);
+   return {choices:[{message:{content:'SELECT: 1'},finish_reason:'stop'}]};
+  }
+  expect(last).toContain('已选本人音色');expect((await DB.getMessagesByCharId(id,true)).map(m=>m.metadata?.source)).toEqual(['song-archive-recall']);
+  return {choices:[{message:{content:'好啊，这首是我的歌。'},finish_reason:'stop'}]};
+ });
+ try{
+  await applyAssistantPostProcessing('[[SONG_LOOKUP:自主版本测试曲]]',ctx);
+  expect(spy).toHaveBeenCalledTimes(2);expect(search).toHaveBeenCalledTimes(1);expect(analysis).toHaveBeenCalledTimes(1);expect(analysis.mock.calls[0][0].id).toBe(ownId);
+  const rows=await DB.getMessagesByCharId(id,true);expect(rows.map(m=>m.role)).toEqual(['system','assistant']);expect(rows[1].content).toBe('好啊，这首是我的歌。');
+ }finally{spy.mockRestore();search.mockRestore();local.mockRestore();ready.mockRestore();analysis.mockRestore();await lookup.setSongLookupEnabled(false);await store.deleteSongSoundRecord(ownId);}
+},20000);

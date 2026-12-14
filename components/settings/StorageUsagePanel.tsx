@@ -1,3 +1,4 @@
+import CleanupManager from '../../features/experience/CleanupManager';
 import MusicCleanupPanel from './MusicCleanupPanel';
 /**
  * 本机存储用量面板
@@ -92,6 +93,7 @@ function describeOptimizeResult(r: OptimizeResult): string {
 }
 
 const StorageUsagePanel: React.FC = () => {
+    const [mediaOpen, setMediaOpen] = useState(false);
     const [overview, setOverview] = useState<StorageOverview | null>(null);
     const [persisting, setPersisting] = useState(false);
     const [attempt, setAttempt] = useState<PersistAttempt>('none');
@@ -125,20 +127,23 @@ const StorageUsagePanel: React.FC = () => {
 
     useEffect(() => { void refreshOverview(); }, [refreshOverview]);
 
+    const revision = useRef(0);
     const runBreakdown = useCallback(async () => {
+        const current = ++revision.current;
         setComputing(true);
         setBreakdownError(false);
         setProgress(null);
         try {
             const result = await computeStorageBreakdown(p => {
-                if (aliveRef.current) setProgress(p);
+                if (aliveRef.current && current === revision.current) setProgress(p);
             });
+            if (current !== revision.current) return;
             cachedBreakdown = result;
             if (aliveRef.current) setBreakdown(result);
         } catch {
-            if (aliveRef.current) setBreakdownError(true);
+            if (aliveRef.current && current === revision.current) setBreakdownError(true);
         } finally {
-            if (aliveRef.current) { setComputing(false); setProgress(null); }
+            if (aliveRef.current && current === revision.current) { setComputing(false); setProgress(null); }
         }
     }, []);
 
@@ -241,11 +246,32 @@ const StorageUsagePanel: React.FC = () => {
         otherUsage >= OTHER_USAGE_MIN_BYTES || (usage != null && usage > 0 && otherUsage / usage >= OTHER_USAGE_MIN_RATIO)
     );
 
+    const afterCleanup = () => {
+        cachedBreakdown = null;
+        if (!aliveRef.current) return;
+        revision.current++;
+        setBreakdown(null);
+        setComputing(false);
+        setProgress(null);
+        setVoiceScan(null);
+        setVoiceStatus('');
+        void refreshOverview().catch(() => {});
+        if (expanded) void runBreakdown();
+    };
+
     const persisted = overview?.persisted ?? null;
 
     return (
         <div data-testid="storage-usage-panel" className="mb-5 pb-4 border-b border-slate-100">
-            <VoiceCleanupPanel /><MusicCleanupPanel />
+            <VoiceCleanupPanel onChanged={afterCleanup} />
+            <MusicCleanupPanel onChanged={afterCleanup} />
+            <div className="mt-4 mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-100 text-xs text-slate-600">
+                <strong>图片与视频</strong>
+                <p className="my-2 leading-relaxed">清理已归档的聊天和剧情附件，以及一隅有识别文字的原图。保留收藏、识别文字和相册。</p>
+                <button type="button" className="bg-white rounded-xl px-4 py-2 text-amber-800 font-bold"
+                    onClick={() => setMediaOpen(true)}>扫描并清理图片与视频</button>
+            </div>
+            {mediaOpen && <CleanupManager onClose={() => setMediaOpen(false)} onChanged={afterCleanup} />}
             {/* ── 总量 ── */}
             <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <span className="text-xs font-bold text-slate-600">本机数据</span>

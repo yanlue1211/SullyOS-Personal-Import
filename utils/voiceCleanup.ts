@@ -99,7 +99,7 @@ export async function clearAllVoices(plan:VoiceCleanupPlan,onProgress?:(label:st
    retainedLoose=plan.looseAudio.length-deleted.size;
   }finally{releaseMaintenanceLock();}
  }
- onProgress?.('语音清理完成，正在更新存储信息…');
+ onProgress?.('正在核对一隅收藏并清理语音…');
  const extra=plan.yiyu?await settingsMedia('voice',undefined,plan.yiyu):undefined;
  return {files:files+recordings.cleared+(extra?.targets.length||0),freedBytes:freedBytes+(extra?.bytes||0)+recordings.freedBytes,retainedFiles:recordings.retainedFiles+retainedLoose};
 }

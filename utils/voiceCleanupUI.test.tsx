@@ -17,3 +17,23 @@ it('shows the full scope and estimate, cancellation never deletes speech and use
  await act(async()=>cancel.click());expect(mocks.clear).not.toHaveBeenCalled();expect(native).not.toHaveBeenCalled();
  await act(async()=>root.unmount());host.remove();native.mockRestore();
 });
+
+it('shows indeterminate scanning then counted progress and refreshes storage without reloading',async()=>{
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host),changed=vi.fn();
+ let resolveScan!:(p:unknown)=>void, finish!:(p:unknown)=>void;
+ mocks.inspect.mockImplementationOnce(()=>new Promise(resolve=>{resolveScan=resolve}));
+ mocks.clear.mockImplementationOnce((_,report)=>{report('语音（2/5）');return new Promise(resolve=>{finish=resolve})});
+ try{
+  await act(async()=>root.render(<VoiceCleanupPanel onChanged={changed}/>));
+  await act(async()=>host.querySelector('button')!.click());
+  expect(host.querySelector('progress')?.position).toBe(-1);
+  await act(async()=>resolveScan({estimatedBytes:5}));
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='确认清理全部语音')!.click());
+  expect(host.querySelector('progress')?.position).toBe(0.4);
+  await act(async()=>finish({files:2,freedBytes:5}));
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('progress')).toBeNull();
+  expect(host.textContent).toContain('已清理 2 项语音');
+ }finally{await act(async()=>root.unmount());host.remove()}
+});
