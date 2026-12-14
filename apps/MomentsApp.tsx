@@ -66,10 +66,12 @@ function MediaTile({ media, onClick }: { media: Media; onClick: () => void }) {
   return (
     <button
       type="button"
-      className={"mm-media " + (media.virtual ? "mm-virtual" : "")}
+      className={"mm-media " + (media.virtual || media.cleared ? "mm-virtual" : "")}
       onClick={onClick}
     >
-      {media.virtual ? (
+      {media.cleared ? (
+        <small className="line-clamp-3 break-all px-2">{media.description}</small>
+      ) : media.virtual ? (
         <>
           <span>{media.kind === "video" ? "▷" : "▧"}</span>
           <small>{media.kind === "video" ? "一段视频" : "一张照片"}</small>
@@ -113,14 +115,14 @@ function Viewer({ media, onClose }: { media: Media; onClose: () => void }) {
       <button className="mm-close" onClick={onClose} aria-label="关闭媒体">
         ×
       </button>
-      {!media.virtual &&
+      {!media.virtual && !media.cleared &&
         (media.kind === "video" ? (
           <video src={url || undefined} controls playsInline />
         ) : (
           <TokenImg value={media.ref || ""} alt={media.description} />
         ))}
       <h3>
-        {media.virtual
+        {media.cleared ? (media.kind === "video" ? "原视频已清理 · 画面识别" : "原图已清理 · 画面识别") : media.virtual
           ? media.kind === "video"
             ? "视频描述"
             : "照片描述"

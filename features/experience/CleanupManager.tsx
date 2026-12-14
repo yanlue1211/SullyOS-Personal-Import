@@ -81,10 +81,10 @@ export default function CleanupManager({
     let committed = '';
     try {
       const out =
-        preview.rows.length || preview.orphans?.length
+        preview.rows.length || preview.moments?.length || preview.orphans?.length
           ? await clearArchivedMedia(preview, setProgress)
-          : { unreadable: 0, cleared: 0, recovered: 0, freedBytes: 0, skipped: 0, retainedFiles: 0 };
-      committed = `已清理聊天及剧情附件 ${out.cleared} 条，回收无引用文件 ${out.recovered} 个，其他引用保护 ${out.retainedFiles} 个。`;
+          : { momentCount: 0, unreadable: 0, cleared: 0, recovered: 0, freedBytes: 0, skipped: 0, retainedFiles: 0 };
+      committed = `已清理聊天及剧情附件 ${out.cleared} 条，朋友圈附件 ${out.momentCount} 个，回收无引用文件 ${out.recovered} 个，其他引用保护 ${out.retainedFiles} 个。`;
       if (out.unreadable) committed += '部分文本无法核实，本轮已保留共享媒体文件。';
       setProgress('正在核对一隅收藏并清理原图…');
       const v = photos?.targets.length
@@ -131,7 +131,7 @@ export default function CleanupManager({
           }}
           className="w-full p-3 rounded-xl border"
         >
-          <option value="">全部角色与已归档剧情</option>
+          <option value="">全部角色、已归档剧情与朋友圈</option>
           {os.characters.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -144,7 +144,7 @@ export default function CleanupManager({
           ))}
         </select>
         <p className="text-xs text-stone-500">
-          一隅会清理有识别文字的未收藏原图，保留识别文字。聊天只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。保留消息文字、画面描述和记忆总结，不清理表情包与相册。全部范围还会检查超过
+          一隅会清理有识别文字的未收藏原图，保留识别文字。聊天只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。保留消息文字、画面描述和记忆总结，不清理表情包与相册。全部范围还会清理朋友圈已识别、未收藏的原图、视频和截帧，保留识别文字，并检查超过
           72 小时、能确认无引用的残留图片和视频。
         </p>
         {busy ? (
@@ -152,6 +152,7 @@ export default function CleanupManager({
         ) : (
           preview && (
             <p>
+              {!scope && <span className="block">朋友圈 {preview.moments?.filter(m => m.kind === 'image').length || 0} 张图片、{preview.moments?.filter(m => m.kind === 'video').length || 0} 段视频</span>}
               一隅 {photos?.targets.length || 0} 张原图，归档 {preview.images} 张图片、{preview.videos}{' '}
               段视频，涉及 {preview.characters} 个角色／剧情空间。
               {preview.unreadable ? (
@@ -182,7 +183,7 @@ export default function CleanupManager({
         {confirm ? (
           <div className="p-3 bg-amber-50 rounded-xl space-y-3">
             <p>
-              确认移除上述附件、一隅未收藏原图和 {residual.length}{' '}
+              确认移除上述附件、{!!preview?.moments?.length && "朋友圈原图与视频（含截帧）、"}一隅未收藏原图和 {residual.length}{' '}
               个无引用文件？已下载的旧备份不会随之缩小，清理后新导出的备份会按现存资源生成。未备份的原文件清理后无法恢复。
             </p>
             <div className="flex gap-3">
@@ -196,7 +197,7 @@ export default function CleanupManager({
           </div>
         ) : (
           <button
-            disabled={busy || !preview || (!preview.rows.length && !photos?.targets.length && !residual.length)}
+            disabled={busy || !preview || (!preview.rows.length && !preview.moments?.length && !photos?.targets.length && !residual.length)}
             onClick={() => setConfirm(true)}
             className="w-full p-3 rounded-xl bg-stone-800 text-white disabled:opacity-40"
           >

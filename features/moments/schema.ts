@@ -95,6 +95,7 @@ export type Visibility = {
   ids: string[];
 };
 export interface Media {
+  cleared?: true;
   kind: "image" | "video";
   virtual: boolean;
   description: string;
@@ -296,7 +297,7 @@ export function validMedia(media: any): media is Media[] {
         typeof m.virtual === "boolean" &&
         typeof m.description === "string" &&
         m.description.length <= 8000 &&
-        (m.virtual
+        (m.cleared === true ? !m.virtual && !!m.description.trim() && !m.ref && !m.frames : m.virtual
           ? !!m.description.trim() && !m.ref && !m.frames
           : typeof m.ref === "string" &&
             m.ref.startsWith("blobref:") &&
