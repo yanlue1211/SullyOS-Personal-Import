@@ -16,6 +16,7 @@ import type {
     UserProfile,
 } from '../types';
 import nightScreeningV627 from '../assets/presets/night-screening-v6.14.sully.json';
+import dailyScreening from '../assets/presets/daily-screening.sully.json';
 import {
     type WorldbookScanMessage,
 } from './worldbook';
@@ -533,9 +534,20 @@ export const BUILTIN_NIGHT_SCREENING_PRESET: StoryTheaterPreset = {
     updatedAt: 0,
 };
 
+export const BUILTIN_DAILY_SCREENING_PRESET: StoryTheaterPreset = {
+    id: 'builtin-daily-screening',
+    name: '糯米鸡｜日常放映室',
+    format: 'sullyos-story-preset',
+    document: mergeNightScreeningBackstageAndDebts(normalizeDocument(dailyScreening, '糯米鸡｜日常放映室')),
+    builtIn: true,
+    createdAt: 0,
+    updatedAt: 0,
+};
+
 export const withBuiltInStoryPresets = (presets: StoryTheaterPreset[]): StoryTheaterPreset[] => [
     BUILTIN_NIGHT_SCREENING_PRESET,
-    ...presets.filter(preset => !preset.id.startsWith('builtin-night-screening')),
+    BUILTIN_DAILY_SCREENING_PRESET,
+    ...presets.filter(preset => !preset.id.startsWith('builtin-night-screening') && preset.id !== BUILTIN_DAILY_SCREENING_PRESET.id),
 ];
 
 /** Saved story settings are a complete snapshot; ID-only stories use the library version. */
@@ -1023,7 +1035,7 @@ export const compileStoryPreset = (input: {
     // User-imported and duplicated presets preserve their authored order.
     const historyIndex = document.prompts.findIndex(prompt => prompt.enabled && !prompt.section && prompt.marker === 'history');
     const outputIndex = document.prompts.findIndex(prompt => prompt.id === 'nmj-v64-section-output-start');
-    const isBuiltIn = !preset || (preset.builtIn === true && preset.id === BUILTIN_NIGHT_SCREENING_PRESET.id);
+    const isBuiltIn = !preset || (preset.builtIn === true && [BUILTIN_NIGHT_SCREENING_PRESET.id, BUILTIN_DAILY_SCREENING_PRESET.id].includes(preset.id));
     const requestPrompts = isBuiltIn && historyIndex >= 0 && outputIndex > historyIndex
         ? [
             ...document.prompts.slice(0, historyIndex),
