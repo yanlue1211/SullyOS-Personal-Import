@@ -1032,6 +1032,9 @@ export const compileStoryPreset = (input: {
             ...document.prompts.slice(outputIndex),
         ]
         : document.prompts;
+    // This opt-in style is standalone: do not send competing built-in style layers.
+    // Older saved documents without this prompt retain their authored behavior.
+    const naturalisticStyle = document.prompts.some(prompt => prompt.id === 'nmj-v628-style-naturalistic' && prompt.enabled);
     const messages: StoryApiMessage[] = [];
     const liveMessages: StoryApiMessage[] = [];
     const liveSlots: StoryPromptSlots = {actors: '', persona: '', scenario: '', worldBefore: '', worldAfter: '', ...input.liveSlots};
@@ -1066,6 +1069,7 @@ export const compileStoryPreset = (input: {
             injectedMarkers.add('world_before');
         }
         if (!prompt.enabled || prompt.section) continue;
+        if (naturalisticStyle && (/^nmj-v3-style-/.test(prompt.id) || prompt.id === 'nmj-v6-style-friction-afterglow')) continue;
         let raw = prompt.content;
         if (prompt.marker) {
             if (injectedMarkers.has(prompt.marker)) continue;

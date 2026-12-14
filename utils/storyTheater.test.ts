@@ -137,7 +137,7 @@ describe('糯米机原生剧情预设边界', () => {
         expect(document.schema).toBe('sullyos.story-preset');
         expect(document.version).toBe(1);
         expect(document.name).toContain('V6.27');
-        expect(document.prompts).toHaveLength(130);
+        expect(document.prompts).toHaveLength(131);
         expect(document.prompts.filter(prompt => prompt.enabled)).toHaveLength(53);
         const serialized = JSON.stringify(document);
         expect(serialized).not.toContain('prompt_order');
@@ -756,5 +756,47 @@ describe('剧情表达兼容：保留预设风格但不强制肢体八股', () =
         expect(style?.enabled).toBe(true);
         expect(style?.content).toContain('情绪可以落在行动、台词、选择或身体反应里');
         expect(style?.content).not.toContain('情绪先走身体，再走语言');
+    });
+});
+
+
+describe('自然回合与独立细腻文风', () => {
+    const document = BUILTIN_NIGHT_SCREENING_PRESET.document;
+    const slots = { actors: '', persona: '', scenario: '', worldBefore: '', worldAfter: '' };
+    const compile = (doc: typeof document) => compileStoryPreset({
+        preset: { ...BUILTIN_NIGHT_SCREENING_PRESET, document: doc },
+        slots, userName: '你', characterNames: ['角色'],
+    }).messages.map(message => message.content).join('\n');
+    it('默认允许停留，消除核心流程、转述、篇幅与出口的强制剧情推进', () => {
+        const payload = compile(document);
+        for (const stale of ['每轮必须完成四项交付', '至少形成三拍相连变化', '本轮至少改变一项可追踪状态', '每个回合为', '至少形成承接、施力、转向三个相连节拍', '至少再写两个相连的新节拍', '不许提前收尾']) {
+            expect(payload).not.toContain(stale);
+        }
+        expect(payload).toContain('推进是可能的结果，不是每回合交付指标');
+        expect(payload).toContain('不为了接戏强制提问');
+        expect(payload).toContain('本轮没有真实镜头债时，仅保留空标题并闭合');
+        for (const id of ['nmj-v3-length-short', 'nmj-v3-length-medium', 'nmj-v3-length-long']) {
+            expect(document.prompts.find(p => p.id === id)?.content).toContain('允许短于参考范围');
+        }
+        const replay = document.prompts.find(p => p.id === 'nmj-v62-retelling-replay');
+        expect(replay?.content).toContain('不设新增节拍数量');
+    });
+    it('独立细腻生活流可选，实际编译只发该文风，旧文风选回后正常恢复', () => {
+        const styleId = 'nmj-v628-style-naturalistic';
+        const choice = STORY_PRESET_SIMPLE_CHOICES.find(item => item.label === '文风')!;
+        expect(choice.options).toContainEqual({ id: styleId, label: '细腻生活流' });
+        expect(document.prompts.find(p => p.id === styleId)?.enabled).toBe(false);
+        const next = applyStoryPresetChoice(document, choice.ids, styleId);
+        const payload = compile(next);
+        expect(payload).toContain('细腻生活流｜克式自然叙事');
+        expect(payload).toContain('情感不是任务');
+        expect(payload).not.toContain('声音示例（喜剧拍）');
+        expect(payload).not.toContain('这一层负责让高情绪叙事长出可触摸的生活表面');
+        expect(payload).not.toContain('黑暗的底色，喜剧的质感');
+        expect(payload).toContain('不为了接戏强制提问');
+        const restored = applyStoryPresetChoice(next, choice.ids, 'nmj-v3-style-soda');
+        expect(compile(restored)).toContain('声音示例（喜剧拍）');
+        expect(compile(restored)).not.toContain('细腻生活流｜克式自然叙事');
+        expect(document.prompts.find(p => p.id === styleId)?.enabled).toBe(false);
     });
 });
