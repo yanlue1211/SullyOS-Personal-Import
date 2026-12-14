@@ -1,6 +1,6 @@
 import {expect,it,vi} from 'vitest';
 import {DB} from './db';
-import {inspectMusic,clearMusic,musicAsset} from './downloadableMusic';
+import {inspectMusic,clearMusic,musicAsset,forceClearMusic} from './downloadableMusic';
 const fetchFile=vi.hoisted(()=>vi.fn());
 vi.mock('../features/yiyu/singing',()=>({credentials:()=>({}),freshLink:async(id:string)=>{if(id==='expired')throw Error();return 'https://cdn.test/audio'}}));
 vi.mock('../features/songwriting/download',()=>({fetchSongFile:fetchFile}));
@@ -9,7 +9,9 @@ it('keeps local, changed and expired music, retrieves only the finished task aft
  for(const k of ['local',prefix+'complete',prefix+'expired',prefix+'edited'])await DB.saveAssetRaw(k,{blob});
  const rows=await inspectMusic();
  await DB.saveAssetRaw(prefix+'edited',{blob,version:'new'});
- const progress=vi.fn();expect(await clearMusic(rows,progress)).toEqual({bytes:3,skipped:2});
+ const progress=vi.fn();const outcome=await clearMusic(rows,progress);
+ expect(outcome).toMatchObject({bytes:3,skipped:2});
+ expect(outcome.retained).toEqual(expect.arrayContaining([expect.objectContaining({key:prefix+'expired',reason:'link'}),expect.objectContaining({key:prefix+'edited',reason:'changed'})]));
  expect(progress).toHaveBeenCalledWith("核对下载地址并清理（3/3）");
  for(const key of ['local',prefix+'expired',prefix+'edited'])expect((await musicAsset(key)).blob.size).toBe(3);
  expect(fetchFile).not.toHaveBeenCalled();
@@ -17,4 +19,31 @@ it('keeps local, changed and expired music, retrieves only the finished task aft
  expect((await musicAsset(prefix+'complete')).blob.size).toBe(3);
  expect(fetchFile).toHaveBeenCalledWith('complete',{});
  expect(await DB.getAssetRaw(prefix+'complete')).toBeNull();
+ const expired=outcome.retained.find(r=>r.key===prefix+'expired')!;
+ const edited=outcome.retained.find(r=>r.key===prefix+'edited')!;
+ expect(await forceClearMusic(edited)).toBe(0);
+ expect(await forceClearMusic({...expired,key:'local'})).toBe(0);
+ await DB.saveAssetRaw(expired.key,{blob,favorite:true});
+ expect(await forceClearMusic(expired)).toBe(0);
+ await DB.saveAssetRaw(expired.key,{blob,version:'replacement'});
+ expect(await forceClearMusic(expired)).toBe(0);
+ await DB.saveAssetRaw(expired.key,{blob,version:'current',title:'已删除的云端歌曲'});
+ const retry=await clearMusic((await inspectMusic()).filter(r=>r.key===expired.key));
+ expect(retry.retained[0]).toMatchObject({title:'已删除的云端歌曲',reason:'link'});
+ expect(await forceClearMusic(retry.retained[0])).toBe(3);
+ expect(await DB.getAssetRaw(expired.key)).toBeNull();
+ expect(await DB.getAssetRaw('local')).not.toBeNull();
+ expect(await DB.getAssetRaw(edited.key)).not.toBeNull();
+ expect(fetchFile).toHaveBeenCalledTimes(1);
+});
+
+it('rejects same-size replacement of a legacy file and allows a fresh confirmation',async()=>{
+ const key='songwriting:haimian-audio:expired';
+ await DB.saveAssetRaw(key,{blob:new Blob(['AAA'])});
+ const scan=async()=> (await clearMusic((await inspectMusic()).filter(r=>r.key===key))).retained[0];
+ const row=await scan();
+ await DB.saveAssetRaw(key,{blob:new Blob(['BBB'])});
+ expect(await forceClearMusic(row)).toBe(0);
+ expect(await (await DB.getAssetRaw(key)).blob.text()).toBe('BBB');
+ expect(await forceClearMusic(await scan())).toBe(3);
 });

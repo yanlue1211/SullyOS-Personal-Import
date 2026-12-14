@@ -18,13 +18,13 @@ import {DB,openDB} from '../../utils/db';
 import type {CharacterProfile,Message} from '../../types';
 import {getReliableMemoryPalaceHighWaterMark,getLocalMemoryPalaceHighWaterMark} from '../../utils/memoryPalace/highWaterMark';
 import {getBlobForRef,isBlobRef} from '../../utils/blobRef';
-import {collectBlobRefs} from '../../utils/backupBlobs';
-import {REF_SOURCE_STORES} from '../../utils/blobGc';
-import {WORKROOM_STORES,idbResult,transactionDone} from '../workroom/schema';
+import {externalMediaRefs,mediaTransaction,reviewMedia,scanOrphanMedia,type MediaFile} from '../../utils/mediaReclaim';
+import {withAssetReferenceLock} from '../../utils/assetReferenceLock';
+import {idbResult,transactionDone} from '../workroom/schema';
 import {tryAcquireMaintenanceLock,currentMaintenanceHolder,releaseMaintenanceLock} from '../../utils/maintenanceLock';
 import {readRealMedia} from './format';
 export interface ArchivedMediaCandidate {id:number;charId:string;kind:'image'|'video';signature:string;refs:string[];inlineBytes:number}
-export interface ArchivedMediaPreview {rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
+export interface ArchivedMediaPreview {orphans?:MediaFile[];rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
 // Strictly below the hidden-original boundary AND no newer than the successful memory waterline.
 export function isArchivedMediaMessage(m:Message,char:CharacterProfile|undefined,hwm:number):boolean{return !!char&&!m.groupId&&Number.isFinite(hwm)&&hwm>0&&m.id<=hwm&&m.id<(char.hideBeforeMessageId||0)&&!m.metadata?.mediaCleared;}
 function archivedStory(m:Message,entry:any):boolean{return !m.groupId&&m.metadata?.source==='story_theater'&&m.metadata?.theaterArchived===true&&!m.metadata?.mediaCleared&&m.metadata?.theaterId===entry?.id&&Array.isArray(entry?.archives)&&entry.archives.some((a:any)=>Number.isFinite(a.fromMessageId)&&Number.isFinite(a.toMessageId)&&m.id>=a.fromMessageId&&m.id<=a.toMessageId&&(a.strategy==='summary'?typeof a.summary==='string'&&!!a.summary.trim():a.strategy==='vector'));}
@@ -35,7 +35,7 @@ function candidate(m:Message):ArchivedMediaCandidate|undefined{
  const inlineBytes=!media&&m.content.startsWith('data:image/')?Math.ceil(m.content.length*.75):0;
  return {id:m.id,charId:m.charId,kind:media?.kind||'image',signature:signature(m),refs:[...refs],inlineBytes};
 }
-export async function scanArchivedMedia(charId?:string):Promise<ArchivedMediaPreview>{
+export async function scanArchivedMedia(charId?:string,onProgress?:(label:string)=>void):Promise<ArchivedMediaPreview>{
  const protectedItem=protectFavorites(await DB.getAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID));
  const chars=(await DB.getAllCharacters()).filter(c=>!charId||c.id===charId),owners=new Map(chars.map(c=>[c.id,c])),water=new Map<string,number>();
  for(const char of chars)water.set(char.id,await getReliableMemoryPalaceHighWaterMark(char.id));
@@ -44,15 +44,17 @@ export async function scanArchivedMedia(charId?:string):Promise<ArchivedMediaPre
  for(;;){const page=await DB.getStoreRowsPage('messages',after,100);for(const m of page.rows as Message[])if((!charId||m.charId===charId)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,stories.get(m.charId)))){const value=candidate(m);if(value&&!protectedItem(m))rows.push(value);}if(page.lastKey===null||page.rows.length<100)break;after=page.lastKey;}
  for(const char of chars){const protectedIds=await loadCharacterContextMessageIds(char,rows.filter(r=>r.charId===char.id));for(let i=rows.length-1;i>=0;i--)if(rows[i].charId===char.id&&protectedIds.has(rows[i].id))rows.splice(i,1);}
  const refs=new Set(rows.flatMap(r=>r.refs));let bytes=rows.reduce((n,r)=>n+r.inlineBytes,0);for(const ref of refs)bytes+=(await getBlobForRef(ref))?.size||0;
- return {rows,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
+ const orphans=charId?[]:await scanOrphanMedia(await openDB(),onProgress);
+ return {rows,orphans,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
 }
 /** One DB transaction covers detach, complete reference scan and deletion, so failures roll back together. */
-export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress?:(label:string)=>void):Promise<{cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{
+export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress?:(label:string)=>void):Promise<{recovered:number;cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{
  if(!tryAcquireMaintenanceLock('归档图片与视频清理'))throw Error(`请等待「${currentMaintenanceHolder()}」完成`);
  try{
- const db=await openDB(),names=Array.from(db.objectStoreNames);
- for(const name of [...REF_SOURCE_STORES,...WORKROOM_STORES,'story_theaters','blob_assets'])if(!db.objectStoreNames.contains(name))throw Error('引用范围读取不完整，未清理任何附件');
- const tx=db.transaction(names,'readwrite'),done=transactionDone(tx);void done.catch(()=>{});
+ return await withAssetReferenceLock('exclusive',async()=>{
+ const db=await openDB(),mark=await externalMediaRefs(db);
+ const tx=mediaTransaction(db,'readwrite'),done=transactionDone(tx);void done.catch(()=>{});
+ let recovered=0;
  const clearedIds:number[]=[];let cleared=0,freedBytes=0,retainedFiles=0,skipped=0;
  try{
  const refs=new Set<string>(),owners=new Map<string,CharacterProfile>(),water=new Map<string,number>();
@@ -74,15 +76,12 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress
   await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;
  }
  onProgress?.('正在检查共用文件引用…');
- const protectedRefs=new Set<string>();
- const inspect=(text:string)=>{const found=new Set<string>();collectBlobRefs(text,found);for(const ref of found)if(refs.has(ref))protectedRefs.add(ref);};
- for(const name of names.filter(n=>n!=='blob_assets'))await new Promise<void>((resolve,reject)=>{const request=tx.objectStore(name).openCursor();request.onsuccess=()=>{const cursor=request.result;if(!cursor){resolve();return;}try{inspect(JSON.stringify(cursor.value)||'');cursor.continue();}catch(e){reject(e);}};request.onerror=()=>reject(request.error);});
- for(let i=0;i<localStorage.length;i++)inspect(localStorage.getItem(localStorage.key(i)!)||'');
- onProgress?.('正在释放未引用的附件…');
- for(const ref of refs){if(protectedRefs.has(ref)){retainedFiles++;continue;}const id=ref.slice('blobref:'.length),record=await idbResult<any>(tx.objectStore('blob_assets').get(id));if(record?.blob){await idbResult(tx.objectStore('blob_assets').delete(id));freedBytes+=record.blob.size;}}
+ const outcome=await reviewMedia(tx,mark,preview.orphans??[],refs,onProgress);
+ retainedFiles=outcome.protectedCount;freedBytes+=outcome.freed;recovered=outcome.recovered;
  await done;
  }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
  if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('archived-media-cleaned',{detail:{ids:clearedIds}}));
- return {cleared,freedBytes,retainedFiles,skipped};
+ return {cleared,freedBytes,retainedFiles,skipped,recovered};
+ });
  }finally{releaseMaintenanceLock();}
 }

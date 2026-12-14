@@ -1,0 +1,202 @@
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { DB, openDB } from './db';
+import { scanArchivedMedia, clearArchivedMedia } from '../features/experience/cleanup';
+import { saveGalleryImageContentFavorite } from './contentFavorites';
+import { transactionDone } from '../features/workroom/schema';
+import { setReliableMemoryPalaceHighWaterMark } from './memoryPalace/highWaterMark';
+import { tryAcquireMaintenanceLock, releaseMaintenanceLock } from './maintenanceLock';
+
+let index = 0;
+async function media(type = 'image/png', hours = 96) {
+  const id = 'b_' + (Date.now() - hours * 3600000).toString(36) + '_' + (++index).toString(36) + '_123456';
+  await DB.putBlobAsset(id, new Blob(['abcd'], { type }));
+  return { id, url: 'blobref:' + id, exists: async () => !!(await DB.getBlobAsset(id)) };
+}
+const photo = (url: string, id = 'g', charId = 'A') => ({ url, id, charId, timestamp: 1 });
+async function chat(url: string) {
+  const charId = 'A';
+  await DB.saveCharacter({ id: charId, name: 'A' } as any);
+  const id = await DB.saveMessage({
+    charId,
+    role: 'user',
+    type: 'image',
+    content: url,
+    metadata: { visionDescription: '原图文字' },
+  });
+  await setReliableMemoryPalaceHighWaterMark(charId, id);
+  await DB.saveCharacter({
+    id: charId,
+    name: 'A',
+    hideBeforeMessageId: id + 1,
+    contextRangeMode: 'adaptive',
+    contextFollowsMemoryPalaceHwm: true,
+    contextRangePolicyVersion: 1,
+  } as any);
+  return id;
+}
+beforeEach(async () => {
+  localStorage.clear();
+  const db = await openDB(),
+    tx = db.transaction(Array.from(db.objectStoreNames), 'readwrite');
+  for (const name of Array.from(tx.objectStoreNames)) tx.objectStore(name).clear();
+  await transactionDone(tx);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  releaseMaintenanceLock();
+});
+it.each([true, false])('last reference wins, gallery first %s', async (first) => {
+  const f = await media(),
+    id = await chat(f.url);
+  await DB.saveGalleryImage(photo(f.url));
+  const remove = () => DB.deleteGalleryImage('g');
+  const clean = async () => clearArchivedMedia(await scanArchivedMedia());
+  await (first ? remove() : clean());
+  expect(await f.exists()).toBe(true);
+  await (first ? clean() : remove());
+  expect(await f.exists()).toBe(false);
+  expect((await DB.getMessageById(id))?.content).toContain('原图文字');
+});
+it('batch and whole album preserve other owners, favorites and unrelated orphans', async () => {
+  const a = await media(),
+    b = await media(),
+    c = await media(),
+    d = await media();
+  for (const row of [photo(a.url, 'a'), photo(b.url, 'b'), photo(c.url, 'c'), photo(a.url, 'other', 'B')])
+    await DB.saveGalleryImage(row);
+  await saveGalleryImageContentFavorite(photo(b.url, 'b'), 'A');
+  await DB.deleteGalleryImages((await DB.getGalleryImages('A')).map((p) => p.id));
+  expect(await Promise.all([a.exists(), b.exists(), c.exists(), d.exists()])).toEqual([true, true, false, true]);
+  await DB.deleteGalleryImage('other');
+  expect(await a.exists()).toBe(false);
+  await clearArchivedMedia(await scanArchivedMedia());
+  expect(await b.exists()).toBe(true);
+});
+it('zero attachments, global preview only, new references and unconfirmed files survive', async () => {
+  const old = await media('video/mp4'),
+    late = await media(),
+    fresh = await media('image/png', 1),
+    voice = await media('audio/webm');
+  await DB.putBlobAsset('img_unknown', new Blob(['x'], { type: 'image/png' }));
+  expect((await scanArchivedMedia('A')).orphans).toEqual([]);
+  const plan = await scanArchivedMedia();
+  expect(plan.rows).toHaveLength(0);
+  expect(plan.orphans).toHaveLength(2);
+  const created = await media();
+  await DB.saveAssetRaw('new-ref', { theme: late.url });
+  const r = await clearArchivedMedia(plan);
+  expect(r).toMatchObject({ recovered: 1, freedBytes: 4, retainedFiles: 1 });
+  expect(
+    await Promise.all([old.exists(), late.exists(), fresh.exists(), voice.exists(), created.exists()]),
+  ).toEqual([false, true, true, true, true]);
+  expect(await DB.getBlobAsset('img_unknown')).toBeTruthy();
+  expect((await clearArchivedMedia(plan)).recovered).toBe(0);
+});
+it('protects personal stores, keys, partial tokens, serialized and nested references', async () => {
+  const db = await openDB();
+  for (const name of [
+    'yiyu_records',
+    'moments_records',
+    'workroom_drafts',
+    'story_theater_presets',
+    'pixel_home_assets',
+  ]) {
+    const f = await media(),
+      tx = db.transaction(name, 'readwrite');
+    tx.objectStore(name).put({ id: name, media: new Map([['a', f.url]]) });
+    await transactionDone(tx);
+  }
+  const f = await media(),
+    g = await media(),
+    h = await media();
+  localStorage.setItem('test', JSON.stringify({ v: f.url + 'suffix' }));
+  localStorage.setItem(g.url, 'x');
+  await DB.saveAssetRaw('escaped', { src: encodeURIComponent(h.url) });
+  expect((await scanArchivedMedia()).orphans).toHaveLength(0);
+});
+it('retains files on maintenance contention, cursor errors and failed deletions', async () => {
+  const a = await media(),
+    b = await media();
+  await DB.saveGalleryImage(photo(a.url));
+  expect(tryAcquireMaintenanceLock('test')).toBe(true);
+  await DB.deleteGalleryImage('g');
+  releaseMaintenanceLock();
+  expect(await a.exists()).toBe(true);
+  const preview = await scanArchivedMedia();
+  const old = IDBObjectStore.prototype.openCursor;
+  const spy = vi.spyOn(IDBObjectStore.prototype, 'openCursor').mockImplementation(function (
+    this: IDBObjectStore,
+    ...args: any[]
+  ) {
+    if (this.name === 'yiyu_records') throw Error('read failed');
+    return old.apply(this, args as any);
+  });
+  await expect(clearArchivedMedia(preview)).rejects.toThrow('read failed');
+  spy.mockRestore();
+  const del = IDBObjectStore.prototype.delete;
+  let i = 0;
+  vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(function (this: IDBObjectStore, key) {
+    if (this.name === 'blob_assets' && ++i === 2) throw Error('write failed');
+    return del.call(this, key);
+  });
+  await expect(clearArchivedMedia(preview)).rejects.toThrow('write failed');
+  expect(await a.exists()).toBe(true);
+  expect(await b.exists()).toBe(true);
+});
+it('protects a reference that exists only in a secondary snapshot database', async () => {
+  const f = await media();
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const r = indexedDB.open('SullyOS_MediaTest');
+    r.onupgradeneeded = () => r.result.createObjectStore('snapshots');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  const tx = db.transaction('snapshots', 'readwrite');
+  tx.objectStore('snapshots').put({ avatar: f.url }, 'snap');
+  await transactionDone(tx);
+  db.close();
+  try {
+    expect((await scanArchivedMedia()).orphans).toEqual([]);
+  } finally {
+    indexedDB.deleteDatabase(db.name);
+  }
+});
+it('aborts the sweep if localStorage gains a reference mid-delete', async () => {
+  const a = await media(),
+    b = await media(),
+    plan = await scanArchivedMedia();
+  await expect(
+    clearArchivedMedia(plan, (label) => {
+      if (label.startsWith('正在回收媒体')) localStorage.setItem('wallpaper', a.url);
+    }),
+  ).rejects.toThrow('引用已变化');
+  expect(await a.exists()).toBe(true);
+  expect(await b.exists()).toBe(true);
+});
+it('retains a fresh gallery file and never attaches a late favorite to a removed photo', async () => {
+  const f = await media('image/jpeg', 2),
+    row = photo(f.url);
+  await DB.saveGalleryImage(row);
+  await DB.deleteGalleryImage(row.id);
+  expect(await f.exists()).toBe(true);
+  await expect(saveGalleryImageContentFavorite(row, 'A')).rejects.toThrow('相册照片已变化');
+});
+it('gallery deletion still commits if reference checks fail, and orphan scans cannot proceed blindly', async () => {
+  const f = await media();
+  await DB.saveGalleryImage(photo(f.url));
+  vi.spyOn(indexedDB, 'databases').mockRejectedValue(Error('unreadable database'));
+  await DB.deleteGalleryImage('g');
+  expect(await DB.getGalleryImages('A')).toHaveLength(0);
+  expect(await f.exists()).toBe(true);
+  await expect(scanArchivedMedia()).rejects.toThrow('unreadable database');
+});
+it('new album reference committed before the sweep pins the file', async () => {
+  const f = await media(),
+    plan = await scanArchivedMedia();
+  const db = await openDB(),
+    tx = db.transaction('gallery', 'readwrite');
+  tx.objectStore('gallery').put(photo(f.url));
+  const [result] = await Promise.all([clearArchivedMedia(plan), transactionDone(tx)]);
+  expect(result.recovered).toBe(0);
+  expect(await f.exists()).toBe(true);
+});

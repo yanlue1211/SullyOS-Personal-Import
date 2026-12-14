@@ -238,6 +238,11 @@ export function scheduleCharacterSafetySnapshot(
   pendingWrites.set(key, { spaceId, character: snapshot, timer });
 }
 
+/** Let media maintenance protect queued avatars without flushing or updating snapshots. */
+export function visitPendingSafetyCharacters(visit: (character: CharacterProfile) => void): void {
+  for (const pending of pendingWrites.values()) visit(pending.character);
+}
+
 /** 冲刷所有排队中的安全快照（页面切后台或测试断言前调用）。 */
 export async function flushCharacterSafetySnapshots(): Promise<void> {
   const items = [...pendingWrites.values()];

@@ -180,10 +180,14 @@ const Gallery: React.FC = () => {
                 variant: 'danger',
                 onConfirm: async () => {
                     const imgs = await DB.getGalleryImages(charId);
-                    for (const img of imgs) {
-                        await DB.deleteGalleryImage(img.id);
+                    try {
+                        await DB.deleteGalleryImages(imgs.map(img => img.id));
+                    } catch {
+                        addToast('相册清空失败，请检查收藏后重试', 'error');
+                        setConfirmDialog(null);
+                        return;
                     }
-                    setAlbumCounts(prev => ({ ...prev, [charId]: 0 }));
+                    setAlbumCounts(prev => ({ ...prev, [charId]: Math.max(0, (prev[charId] ?? imgs.length) - imgs.length) }));
                     addToast('相册已清空', 'success');
                     trackEvent('清空一个角色的相册');
                     setConfirmDialog(null);
