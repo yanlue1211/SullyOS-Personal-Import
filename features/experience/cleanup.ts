@@ -1,3 +1,4 @@
+import {archivedCard} from './cardCleanup';
 import {scanMoments,detachMoments,type MomentTarget} from '../moments/cleanup';
 import {MOMENTS_CHANGED} from '../moments/schema';
 import {CONTENT_FAVORITES_INDEX_ASSET_ID,imageFingerprint,type ContentFavorite} from '../../utils/contentFavorites';
@@ -13,28 +14,38 @@ function protectFavorites(raw:any){
    ids.add(f.messageId);for(const m of f.conversation||[])ids.add(m.messageId);
   }
  }
- return (m:Message)=>ids.has(m.id)||(m.type==='image'&&images.has(imageFingerprint(m.content)));
+ return (m:Message)=>ids.has(m.id)||(m.type==='image'&&images.has(imageFingerprint(m.content)))||!!archivedCard(m)?.refs.some(ref=>images.has(imageFingerprint(ref)));
 }
 import {loadCharacterContextMessageIds,resolveContextRangeMode,clampManualContextLimit,computeContextRangeSnapshot} from '../../utils/chatContextRange';
 import {DB,openDB} from '../../utils/db';
 import type {CharacterProfile,Message} from '../../types';
 import {getReliableMemoryPalaceHighWaterMark,getLocalMemoryPalaceHighWaterMark} from '../../utils/memoryPalace/highWaterMark';
-import {getBlobForRef,isBlobRef} from '../../utils/blobRef';
+import {MOMENTS_STORE} from '../moments/schema';
+import {isBlobRef} from '../../utils/blobRef';
 import {externalMediaRefs,mediaTransaction,reviewMedia,scanOrphanMedia,type MediaFile} from '../../utils/mediaReclaim';
 import {withAssetReferenceLock} from '../../utils/assetReferenceLock';
 import {idbResult,transactionDone} from '../workroom/schema';
 import {tryAcquireMaintenanceLock,currentMaintenanceHolder,releaseMaintenanceLock} from '../../utils/maintenanceLock';
 import {readRealMedia} from './format';
 export interface ArchivedMediaCandidate {id:number;charId:string;kind:'image'|'video';signature:string;refs:string[];inlineBytes:number}
-export interface ArchivedMediaPreview {moments?:MomentTarget[];issue?:string;unreadable?:number;orphans?:MediaFile[];rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
+export interface ArchivedMediaPreview {protectedBytes?:number;protectedFiles?:number;history?:MediaFile[];moments?:MomentTarget[];issue?:string;unreadable?:number;orphans?:MediaFile[];rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
 // Strictly below the hidden-original boundary AND no newer than the successful memory waterline.
 export function isArchivedMediaMessage(m:Message,char:CharacterProfile|undefined,hwm:number):boolean{return !!char&&!m.groupId&&Number.isFinite(hwm)&&hwm>0&&m.id<=hwm&&m.id<(char.hideBeforeMessageId||0)&&!m.metadata?.mediaCleared;}
 function archivedStory(m:Message,entry:any):boolean{return !m.groupId&&m.metadata?.source==='story_theater'&&m.metadata?.theaterArchived===true&&!m.metadata?.mediaCleared&&m.metadata?.theaterId===entry?.id&&Array.isArray(entry?.archives)&&entry.archives.some((a:any)=>Number.isFinite(a.fromMessageId)&&Number.isFinite(a.toMessageId)&&m.id>=a.fromMessageId&&m.id<=a.toMessageId&&(a.strategy==='summary'?typeof a.summary==='string'&&!!a.summary.trim():a.strategy==='vector'));}
-function signature(m:Message):string{const text=m.content+'\n'+JSON.stringify(m.metadata?.realMedia??null);let a=2166136261,b=2654435761;for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b^n,2246822519);}return `${text.length}:${a>>>0}:${b>>>0}`;}
+function signature(m:Message):string{const text=m.content+'\n'+JSON.stringify(m.metadata??null);let a=2166136261,b=2654435761;for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b^n,2246822519);}return `${text.length}:${a>>>0}:${b>>>0}`;}
 function candidate(m:Message):ArchivedMediaCandidate|undefined{
- const media=readRealMedia(m.metadata?.realMedia);if(!media&&m.type!=='image')return;if(!media&&!m.content)return;
+ const card=archivedCard(m);
+ if(card)return {id:m.id,charId:m.charId,kind:'image',signature:signature(m),refs:[...new Set(card.refs)],inlineBytes:0};
+ if(m.type==='moments_card'||m.type==='friend_feed_share_card')return;
+ if(m.metadata?.source!=='story_theater' && !(typeof m.metadata?.visionDescription==='string'&&m.metadata.visionDescription.trim()))return;
+ const media=readRealMedia(m.metadata?.realMedia);if(!media&&m.type!=='image')return;if(!media&&(!m.content||(!isBlobRef(m.content)&&!m.content.startsWith('data:image/'))))return;
  const refs=new Set<string>();if(media){for(const ref of [media.originalRef,...media.frames.map(f=>f.image)])if(isBlobRef(ref))refs.add(ref);}else if(isBlobRef(m.content))refs.add(m.content);
- const inlineBytes=!media&&m.content.startsWith('data:image/')?Math.ceil(m.content.length*.75):0;
+ let inlineBytes=0;
+ if(!media&&m.content.startsWith('data:image/')){
+  if(!/^data:image\/[a-z0-9.+-]+;base64,/i.test(m.content))return;
+  try{inlineBytes=atob(m.content.slice(m.content.indexOf(',')+1)).length;}catch{return;}
+  if(!inlineBytes)return;
+ }
  return {id:m.id,charId:m.charId,kind:media?.kind||'image',signature:signature(m),refs:[...refs],inlineBytes};
 }
 export async function scanArchivedMedia(charId?:string,onProgress?:(label:string)=>void):Promise<ArchivedMediaPreview>{
@@ -47,18 +58,36 @@ export async function scanArchivedMedia(charId?:string,onProgress?:(label:string
  const rows:ArchivedMediaCandidate[]=[];let after:IDBValidKey|null=null;
  for(;;){const page=await DB.getStoreRowsPage('messages',after,100);for(const m of page.rows as Message[])if((!charId||m.charId===charId)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,stories.get(m.charId)))){const value=candidate(m);if(value&&!protectedItem(m))rows.push(value);}if(page.lastKey===null||page.rows.length<100)break;after=page.lastKey;}
  for(const char of chars){const protectedIds=await loadCharacterContextMessageIds(char,rows.filter(r=>r.charId===char.id));for(let i=rows.length-1;i>=0;i--)if(rows[i].charId===char.id&&protectedIds.has(rows[i].id))rows.splice(i,1);}
- const refs=new Set([...rows,...moments].flatMap(r=>r.refs));let bytes=rows.reduce((n,r)=>n+r.inlineBytes,0);for(const ref of refs)bytes+=(await getBlobForRef(ref))?.size||0;
- const {orphans,unreadable,issue}=charId?{orphans:[],unreadable:0,issue:undefined}:await scanOrphanMedia(await openDB(),onProgress);
- return {rows,moments,orphans,unreadable,issue,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
+ const refs=new Set([...rows,...moments].flatMap(r=>r.refs));
+ const byId=new Map(rows.map(r=>[r.id,r]));
+ const projected=await scanOrphanMedia(await openDB(),onProgress,{refs,project:(store,row)=>{
+  if(store==='messages'){
+   const plan=byId.get(row.id);
+   if(!plan||signature(row)!==plan.signature)return row;
+   const card=archivedCard(row);
+   if(card)return {...row,metadata:card.metadata};
+   const metadata={...row.metadata};delete metadata.realMedia;
+   return {...row,metadata,content:row.type==='image'&&!row.metadata?.realMedia?'':row.content};
+  }
+  if(store===MOMENTS_STORE){
+   const post=row.kind==='seen'?row.projection:row;
+   if(!Array.isArray(post?.media))return row;
+   const media=post.media.map((m:any)=>moments.some(t=>t.id===post.id&&t.signature===JSON.stringify(m))?{...m,ref:undefined,frames:undefined}:m);
+   return post===row?{...post,media}:{...row,projection:{...post,media}};
+  }
+  return row;
+ }});
+ const bytes=rows.reduce((n,r)=>n+r.inlineBytes,0)+projected.history.reduce((n,f)=>n+f.bytes,0);
+ return {rows,moments,...projected,orphans:charId?[]:projected.orphans,bytes,images:rows.filter(r=>r.kind==='image').length,videos:rows.filter(r=>r.kind==='video').length,characters:new Set(rows.map(r=>r.charId)).size};
 }
 /** One DB transaction covers detach, complete reference scan and deletion, so failures roll back together. */
-export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress?:(label:string)=>void):Promise<{momentCount:number;unreadable:number;recovered:number;cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{
+export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress?:(label:string)=>void):Promise<{releasedFiles:number;momentCount:number;unreadable:number;recovered:number;cleared:number;freedBytes:number;retainedFiles:number;skipped:number}>{
  if(!tryAcquireMaintenanceLock('归档图片与视频清理'))throw Error(`请等待「${currentMaintenanceHolder()}」完成`);
  try{
  return await withAssetReferenceLock('exclusive',async()=>{
  const db=await openDB(),mark=await externalMediaRefs(db);
  const tx=mediaTransaction(db,'readwrite'),done=transactionDone(tx);void done.catch(()=>{});
- let momentCount=0,recovered=0,unreadable=0;
+ let releasedFiles=0,momentCount=0,recovered=0,unreadable=0;
  const clearedIds:number[]=[];let cleared=0,freedBytes=0,retainedFiles=0,skipped=0;
  try{
  const refs=new Set<string>(),owners=new Map<string,CharacterProfile>(),water=new Map<string,number>();
@@ -79,19 +108,24 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress
   const story=m?.metadata?.source==='story_theater'?await idbResult<any>(tx.objectStore('story_theaters').get(m.metadata.theaterId)):undefined;
   if(!m||protectedItem(m)||protectedMessages.has(m.id)||m.charId!==planned.charId||!(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,story))||signature(m)!==planned.signature){skipped++;continue;}
   const current=candidate(m);if(!current){skipped++;continue;}current.refs.forEach(r=>refs.add(r));
+  const card=archivedCard(m);
+  if(card){
+   await idbResult(tx.objectStore('messages').put({...m,metadata:card.metadata}));
+   cleared++;clearedIds.push(m.id);continue;
+  }
   const metadata={...m.metadata,mediaCleared:{kind:current.kind,at:Date.now()}};delete metadata.realMedia;
   const description=typeof metadata.visionDescription==='string'?metadata.visionDescription.trim():'';
   const content=current.kind==='video'?m.content+'\n【原视频与截帧已清理】':(readRealMedia(m.metadata?.realMedia)?m.content:'【历史图片】')+'\n【原图已清理】';
-  await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;
+  await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;if(current.inlineBytes)releasedFiles++;
  }
  onProgress?.('正在检查共用文件引用…');
  const outcome=await reviewMedia(tx,mark,preview.orphans??[],refs,onProgress);
- retainedFiles=outcome.protectedCount;freedBytes+=outcome.freed;recovered=outcome.recovered;unreadable=outcome.unreadable;
+ releasedFiles+=outcome.eligible.length;retainedFiles=outcome.protectedCount;freedBytes+=outcome.freed;recovered=outcome.recovered;unreadable=outcome.unreadable;
  await done;
  }catch(error){try{tx.abort();}catch{}await done.catch(()=>{});throw error;}
  if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent('archived-media-cleaned',{detail:{ids:clearedIds}}));
  if(momentCount && typeof window!=="undefined")window.dispatchEvent(new Event(MOMENTS_CHANGED));
- return {momentCount,cleared,freedBytes,retainedFiles,skipped,recovered,unreadable};
+ return {releasedFiles,momentCount,cleared,freedBytes,retainedFiles,skipped,recovered,unreadable};
  });
  }finally{releaseMaintenanceLock();}
 }

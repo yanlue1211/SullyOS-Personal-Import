@@ -9,7 +9,9 @@ import { YIYU_STORE } from '../features/yiyu/schema';
 import { MOMENTS_STORE } from '../features/moments/schema';
 
 type Progress = (s: string) => void;
+type Projection = (store:string,row:any)=>any;
 type Mark = {
+  project?:Projection;
   texts: Set<Blob>;
   unreadable: number;
   issue?: string;
@@ -181,7 +183,7 @@ async function scanStores(tx: IDBTransaction, mark: Mark, progress?: Progress, m
     progress?.(`核对共享引用（${i + 1}/${names.length}）`);
     await walk(tx.objectStore(name), mark, (row, key) => {
       inspect(mark, key);
-      inspect(mark, row);
+      inspect(mark, main && tx.mode==="readonly" && mark.project ? mark.project(name,row) : row);
       if (main && name === 'assets' && key === CONTENT_FAVORITES_INDEX_ASSET_ID) {
         const items = Array.isArray(row.data) ? row.data : row.data?.items;
         if (!Array.isArray(items)) throw Error('收藏索引无法核对');
@@ -263,6 +265,7 @@ export async function reviewMedia(
   progress?: Progress,
 ) {
   const wanted = plan && new Map(plan.map((m) => [m.id, m]));
+  let totalBytes=0,totalCount=0;
   const candidates = new Map<string, MediaFile>();
   const blobs = tx.objectStore(table);
   await walk(blobs, mark, (row, key) => {
@@ -271,10 +274,11 @@ export async function reviewMedia(
     inspect(mark, extra);
     inspect(mark, blob);
     if (key !== id || typeof id !== 'string') throw Error('文件索引异常');
+    const f = file(row);
+    if(f){totalBytes+=f.bytes;totalCount++;}
     const direct = detached.has('blobref:' + id);
     if (!direct && (!mature(id) || (wanted && !wanted.has(id)))) return;
-    const f = file(row),
-      expected = wanted?.get(id);
+    const expected = wanted?.get(id);
     if (!f || (!direct && expected && (expected.bytes !== f.bytes || expected.type !== f.type))) return;
     candidates.set(id, f);
   });
@@ -325,7 +329,7 @@ export async function reviewMedia(
     if (mark.uncertain || mark.tokens.size !== count) throw Error('引用已变化，请重新扫描');
   }
   return {
-    eligible,
+    eligible,totalBytes,totalCount,
     freed,
     recovered,
     unreadable: mark.unreadable,
@@ -333,15 +337,19 @@ export async function reviewMedia(
     protectedCount: candidates.size - eligible.length,
   };
 }
-async function inspectOrCollect(db: IDBDatabase, plan?: MediaFile[], progress?: Progress) {
+async function inspectOrCollect(db: IDBDatabase, plan?: MediaFile[], progress?: Progress, preview?:{refs:Set<string>;project:Projection}) {
   const mark = await externalMediaRefs(db);
   const tx = mediaTransaction(db, plan ? 'readwrite' : 'readonly');
   const done = transactionDone(tx);
   void done.catch(() => {});
   try {
-    const result = await reviewMedia(tx, mark, plan, new Set(), progress);
+    if(preview && !plan)mark.project=preview.project;
+    const result = await reviewMedia(tx, mark, plan, preview?.refs??new Set(), progress);
     await done;
-    return { orphans: result.eligible, issue: result.issue, unreadable: result.unreadable };
+    const orphans=result.eligible.filter(f=>!preview?.refs.has('blobref:'+f.id));
+    const history=result.eligible.filter(f=>preview?.refs.has('blobref:'+f.id));
+    return { history, protectedBytes:result.totalBytes-result.eligible.reduce((n,f)=>n+f.bytes,0),
+      protectedFiles:result.totalCount-result.eligible.length,orphans, issue: result.issue, unreadable: result.unreadable };
   } catch (e) {
     try {
       tx.abort();
@@ -350,7 +358,7 @@ async function inspectOrCollect(db: IDBDatabase, plan?: MediaFile[], progress?: 
     throw e;
   }
 }
-export const scanOrphanMedia = (db: IDBDatabase, progress?: Progress) => inspectOrCollect(db, undefined, progress);
+export const scanOrphanMedia = (db: IDBDatabase, progress?: Progress, preview?:{refs:Set<string>;project:Projection}) => inspectOrCollect(db, undefined, progress,preview);
 export async function reclaimGalleryMedia(db: IDBDatabase, urls: string[]) {
   const ids = new Set(
     urls
