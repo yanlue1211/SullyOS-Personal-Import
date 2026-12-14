@@ -9,6 +9,77 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// utils/amsgAwayFailure.ts
+function readAwayFailure(value) {
+  const v = value;
+  if (!v || typeof v.kind !== "string" || !Object.hasOwn(failureLabels, v.kind)) return;
+  return {
+    kind: v.kind,
+    ...Number.isInteger(v.status) && v.status >= 100 && v.status <= 599 ? { status: v.status } : {},
+    ...v.signal && signals.includes(v.signal) ? { signal: v.signal } : {},
+    ...Number.isSafeInteger(v.elapsedMs) && v.elapsedMs >= 0 ? { elapsedMs: v.elapsedMs } : {},
+    ...typeof v.retry === "boolean" ? { retry: v.retry } : {}
+  };
+}
+function diagnoseAwayFailure(error, elapsedMs, retry, received) {
+  const e = error;
+  const message = String(e?.message ?? error ?? "").replace(/https?:\/\/\S+/gi, "");
+  const status2 = e?.llmStatus ?? e?.statusCode ?? e?.status;
+  const api = e?.code === "LLM_CALL_FAILED" || e?.llmStatus != null || /^AI API error/i.test(message);
+  const detail = [e?.providerCode, e?.name, e?.code, message].join(" ").toLowerCase();
+  const signal = signals.find((s) => detail.includes(s.toLowerCase()));
+  const kind = e?.code?.startsWith?.("PUSH_") ? "push" : e?.code === "CREDENTIAL_NOT_FOUND" ? "credentials" : !api && detail.includes("d1_error") ? "storage" : /no available channel|无可用渠道/.test(detail) ? "channel" : /context_length_exceeded|maximum context length|prompt is too long/.test(detail) ? "context" : signal === "model_not_found" ? "model" : signal === "invalid_api_key" || api && (status2 === 401 || status2 === 403) ? "auth" : signal === "insufficient_quota" || api && status2 === 402 ? "quota" : signal === "rate_limit_exceeded" || api && status2 === 429 ? "limit" : api && [502, 504, 520, 521, 522, 523, 524].includes(status2 ?? 0) ? "gateway" : /timeout|timed out|超时/.test(detail) ? "timeout" : /failed to fetch|network connection lost|fetch failed/.test(detail) ? "network" : api && status2 && status2 >= 200 && status2 < 300 ? "response" : api ? "api" : received ? "after" : "unknown";
+  return readAwayFailure({ kind, signal, status: status2, elapsedMs, retry });
+}
+var signals, failureLabels;
+var init_amsgAwayFailure = __esm({
+  "utils/amsgAwayFailure.ts"() {
+    "use strict";
+    signals = [
+      "context_length_exceeded",
+      "maximum context length",
+      "prompt is too long",
+      "model_not_found",
+      "invalid_api_key",
+      "insufficient_quota",
+      "rate_limit_exceeded",
+      "overloaded_error",
+      "no available channel",
+      "\u65E0\u53EF\u7528\u6E20\u9053",
+      "upstream timeout",
+      "not valid JSON",
+      "no choices",
+      "TimeoutError",
+      "AbortError",
+      "Failed to fetch",
+      "Network connection lost",
+      "D1_ERROR",
+      "PUSH_PAYLOAD_TOO_LARGE",
+      "PUSH_SUBSCRIPTION_MISSING",
+      "CREDENTIAL_NOT_FOUND",
+      "LLM_CALL_FAILED"
+    ];
+    failureLabels = {
+      context: "\u6A21\u578B\u8F93\u5165\u8D85\u51FA\u4E0A\u4E0B\u6587\u9650\u5236",
+      model: "\u6A21\u578B\u4E0D\u53EF\u7528\u6216\u6E20\u9053\u672A\u914D\u7F6E\u8BE5\u6A21\u578B",
+      channel: "\u4E2D\u8F6C\u6CA1\u6709\u53EF\u7528\u6E20\u9053",
+      gateway: "\u7F51\u5173\u5F02\u5E38\uFF0C\u53EF\u80FD\u662F\u4E2D\u8F6C\u6216\u4E0A\u6E38\u670D\u52A1\u6545\u969C",
+      auth: "\u63A5\u53E3\u9274\u6743\u6216\u6743\u9650\u5F02\u5E38",
+      quota: "\u63A5\u53E3\u989D\u5EA6\u4E0D\u8DB3",
+      limit: "\u63A5\u53E3\u9650\u6D41\uFF0C\u4E2D\u8F6C\u6216\u6A21\u578B\u7AEF\u5747\u53EF\u80FD",
+      response: "\u63A5\u53E3\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38\uFF0C\u672A\u62FF\u5230\u6709\u6548\u6A21\u578B\u56DE\u590D",
+      api: "\u6A21\u578B\u63A5\u53E3\u62A5\u9519\uFF0C\u65E0\u6CD5\u533A\u5206\u4E2D\u8F6C\u4E0E\u6A21\u578B\u7AEF",
+      timeout: "\u8BF7\u6C42\u8D85\u65F6\uFF0C\u65E0\u6CD5\u786E\u5B9A\u5361\u5728\u54EA\u4E00\u7AEF",
+      network: "\u7F51\u7EDC\u8FDE\u63A5\u5931\u8D25",
+      storage: "\u4E91\u7AEF\u6570\u636E\u5E93\u62A5\u9519",
+      push: "\u63A8\u9001\u73AF\u8282\u62A5\u9519",
+      credentials: "\u4E91\u7AEF\u7F3A\u5C11\u63A5\u53E3\u51ED\u636E",
+      after: "\u5DF2\u6536\u5230\u6A21\u578B\u54CD\u5E94\uFF0C\u540E\u7EED\u5904\u7406\u5931\u8D25",
+      unknown: "\u539F\u56E0\u672A\u660E"
+    };
+  }
+});
+
 // features/yiyu/jobProtocol.ts
 var YIYU_JOB_KIND;
 var init_jobProtocol = __esm({
@@ -2920,6 +2991,7 @@ var AMSG_STATE_NAMESPACE_PREFIX, amsgStateNamespace, AMSG_FIRE_PACK_KEY, AMSG_SE
 var init_amsgFirePack = __esm({
   "utils/amsgFirePack.ts"() {
     "use strict";
+    init_amsgAwayFailure();
     init_amsgUploadGzip();
     init_amsgFireScene();
     init_amsgLimits();
@@ -2988,7 +3060,7 @@ var init_amsgFirePack = __esm({
         if (!data || data.v !== 1 || !Array.isArray(data.entries)) return [];
         return data.entries.filter(
           (e) => e && typeof e.id === "string" && e.id.length <= 140 && Number.isFinite(e.at) && Number.isFinite(e.occurrenceMs) && ["entered", "deferred", "skipped", "silent", "queued", "failed", "retrying"].includes(e.stage) && (e.reason === void 0 || typeof e.reason === "string" && /^[a-z-]{1,40}$/.test(e.reason)) && (e.llmCalls === void 0 || Number.isInteger(e.llmCalls) && e.llmCalls >= 0 && e.llmCalls <= 100)
-        ).slice(-AMSG_AWAY_TRACE_MAX);
+        ).slice(-AMSG_AWAY_TRACE_MAX).map(({ failure: failure2, ...entry }) => failure2 ? { ...entry, failure: readAwayFailure(failure2) } : entry);
       } catch {
         return [];
       }
@@ -3345,6 +3417,9 @@ ${realtimeWorld}` : "");
     };
   }
 });
+
+// worker/amsg/src/index.ts
+init_amsgAwayFailure();
 
 // utils/amsgCloudGenJob.ts
 var CLOUD_GEN_KIND = "cloud-gen";
@@ -20667,7 +20742,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-13.1";
+var AMSG_BUNDLE_VERSION = "2026-12-14.1";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -25931,6 +26006,14 @@ var amsgFireSettled = async (info) => {
       at: Date.now(),
       occurrenceMs: stash.occurrenceMs,
       stage,
+      ...stage === "failed" || stage === "retrying" ? {
+        failure: diagnoseAwayFailure(
+          info.error,
+          Date.now() - stash.firedAt,
+          info.willRetry,
+          !!stash.receivedOutputs && stash.receivedOutputs === info.llmCalls
+        )
+      } : {},
       ...stash.awaySilenceReason ? { reason: stash.awaySilenceReason } : {},
       ...typeof info.llmCalls === "number" && Number.isFinite(info.llmCalls) ? { llmCalls: Math.min(100, Math.max(0, Math.floor(info.llmCalls))) } : {}
     });
@@ -27029,6 +27112,7 @@ ${userHoliday}` });
     if (!stash) {
       throw new Error("AMSG2_FIRE_STASH_MISSING: onLLMOutput \u8BFB\u4E0D\u5230 ctx.scratch.fire\uFF0C\u68C0\u67E5 amsg-server \u662F\u5426\u4ECD\u5171\u4EAB scratch");
     }
+    stash.receivedOutputs = (stash.receivedOutputs ?? 0) + 1;
     if (stash.wishActionCount) content = content.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g, "").trim();
     const wishBodies = Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));
     if (wishBodies.length === 1) {

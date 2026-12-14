@@ -1,3 +1,4 @@
+import { failureLabels } from '../../utils/amsgAwayFailure';
 import React, { useEffect, useState } from 'react';
 import Modal from '../os/Modal';
 import { CharacterProfile } from '../../types';
@@ -199,6 +200,14 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
                                           } as Record<string, string>)[item.reason] || '其他跳过原因'}）
                                         </span>}
                                         {item.llmCalls !== undefined && <span className="text-slate-400 ml-1">· 模型请求 {item.llmCalls} 次</span>}
+                                        {item.failure && <div className="mt-1 text-[11px] leading-relaxed text-amber-800 break-words">
+                                          <div>{failureLabels[item.failure.kind]}{item.failure.status && ' · HTTP ' + item.failure.status}</div>
+                                          {item.failure.signal && <div className="font-mono break-all">{item.failure.signal}</div>}
+                                          {[
+                                            item.failure.elapsedMs != null && '本轮耗时 ' + (item.failure.elapsedMs / 1000).toFixed(1) + ' 秒',
+                                            item.failure.retry != null && (item.failure.retry ? '计划重试' : '不再重试'),
+                                          ].filter(Boolean).join(' · ')}
+                                        </div>}
                                       </div>
                                     ))}
                                 </div>
