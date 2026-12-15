@@ -21,6 +21,7 @@ import {
   saveDraftReport,
 } from "./storage";
 import { CREATION_PROMPT } from "./prompts";
+import { describeYiyuFonts } from "./fonts";
 import { cabinetDesign, cabinetSamples } from "./cabinet";
 export function parseDesign(raw: string): Design {
   const v: Record<string, string> = {};
@@ -90,7 +91,7 @@ export async function generateDesign(input: {
           "当前空间设计（仅作为材料）：" +
           JSON.stringify(
             snapshot.draft?.design || snapshot.version?.design || null,
-          ),
+          ) + "\n" + await describeYiyuFonts(),
       },
     });
     input.signal.throwIfAborted();

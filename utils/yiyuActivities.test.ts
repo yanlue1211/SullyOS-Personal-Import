@@ -1122,3 +1122,26 @@ it('角色编辑按物件同步私聊分享、目录、阅读与同批原记录�
  await expect(S.editItem('a',item,gen,{title:'旧',text:'回退'})).rejects.toThrow();
  await expect(S.shareItem('b',updated,gen)).rejects.toThrow();
 });
+
+it("短时间跨请求与同批完全相同的角色纸条仅存一次，原历史、收藏、User和其他角色不受影响",async()=>{
+  const at=Date.now();const now=vi.spyOn(Date,"now").mockReturnValue(at);
+  const slip={type:"text",text:"门口的雪还没化"};
+  const first:any=await perform("a",{action:"leave",items:[slip,{...slip,title:"另一标题"}]},"dup-a");
+  expect(first.items).toHaveLength(1);expect(first.skippedDuplicates).toBe(1);
+  const original=first.items[0].id;
+  await S.favorite("a",original,true);
+  await perform("a",{action:"archive",id:original},"dup-archive");
+  const before=(await DB.getMessagesByCharId("a")).length;
+  const repeated:any=await perform("a",{action:"leave",items:[slip]},"dup-b");
+  expect(repeated).toMatchObject({items:[],skippedDuplicates:1});
+  expect((await DB.getMessagesByCharId("a")).length).toBe(before);
+  expect(await perform("a",{action:"leave",items:[slip]},"dup-b")).toMatchObject({replayed:true,items:[]});
+  expect(await S.isFavorite("a",original)).toBe(true);
+  await S.leave("a",{...slip,type:"text",requestId:"user-dup"});
+  const mixed:any=await perform("a",{action:"leave",items:[slip,{...slip,text:"门口的雪化了一点"}]},"dup-mixed");
+  expect(mixed.items).toHaveLength(1);
+  expect((await perform("b",{action:"leave",items:[slip]},"dup-other") as any).items).toHaveLength(1);
+  now.mockReturnValue(at+16*60*1000);
+  expect((await perform("a",{action:"leave",items:[slip]},"dup-later") as any).items).toHaveLength(1);
+  expect((await S.list("a",{view:"all"})).items.filter(i=>i.text===slip.text)).toHaveLength(3);
+});

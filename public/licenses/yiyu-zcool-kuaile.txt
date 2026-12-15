@@ -1,0 +1,4 @@
+ZCOOL KuaiLe Regular / 站酷快乐体
+Source: https://github.com/google/fonts/tree/main/ofl/zcoolkuaile
+Unmodified TTF Git blob: 3cf6cd927ee910d46875de173efdaac4330e84ac
+License: SIL Open Font License 1.1, see yiyu-zcool-kuaile-OFL.txt.

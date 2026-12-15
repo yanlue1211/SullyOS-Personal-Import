@@ -341,3 +341,18 @@ it("自定义整理柜代码随版本及备份保存，不限预设，拒绝半�
 it("可信渲染器完整脚本可解析，避免raw资源绕过构建语法检查",()=>{
   expect(()=>new Function(rendererSource)).not.toThrow();
 });
+
+it("普通文字不重复展示正文开头的标题；非文字及独立标题保留",async()=>{
+ const {readableTitle}=await import("../features/yiyu/presentation");
+ expect(readableTitle({type:"text",title:"早上。她说…",text:"早上。她说今天下雪了。"})).toBe("");
+ expect(readableTitle({type:"text",title:"今天",text:"早上。她说今天下雪了。"})).toBe("今天");
+ expect(readableTitle({type:"music",title:"歌曲",text:"歌曲很好听"})).toBe("歌曲");
+});
+it("字体只按设计的明确本地别名加载，CSP与沙盒权限不扩大",async()=>{
+ const {yiyuFontFamilies}=await import("../features/yiyu/fonts");
+ expect(yiyuFontFamilies({...defaultDesign,css:"font-family:YiyuCasual; color:red;"})).toEqual(["YiyuCasual"]);
+ expect(yiyuFontFamilies({...defaultDesign,css:"font-family:random;"})).toEqual([]);
+ expect(yiyuFontFamilies({...defaultDesign,css:"YiyuRounded YiyuCasual YiyuRounded"})).toEqual(["YiyuRounded","YiyuCasual"]);
+ expect(buildDocument(defaultDesign,"test")).toContain("font-src 'none'");
+ expect(YIYU_SANDBOX).toBe("allow-scripts");
+});
