@@ -137,6 +137,7 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "按真实item.id每件内容只绘制一个缩略物件",
     "标题与正文开头重复时只显示正文",
     "YiyuCasual",
+    "YiyuHandwritten（志莽行书",
     "本地导入字体",
   ])
     expect(context).toContain(marker);

@@ -33,7 +33,8 @@ for (const width of [320, 390]) {
     const fontFrame=page.frames().find(f=>f.parentFrame()===page.mainFrame());
     assert.ok(fontFrame);
     await fontFrame.waitForFunction(()=>[...document.fonts].some(f=>f.family==="YiyuCasual"&&f.status==="loaded"));
-    assert.ok(await fontFrame.evaluate(()=>getComputedStyle(document.querySelector("#items button")).fontFamily.includes("YiyuCasual")));
+    await fontFrame.waitForFunction(()=>[...document.fonts].some(f=>f.family==="YiyuHandwritten"&&f.status==="loaded"));
+    assert.ok(await fontFrame.evaluate(()=>getComputedStyle(document.querySelector("#items button")).fontFamily.startsWith("YiyuHandwritten")));
     assert.ok(
       await page.evaluate(
         () =>

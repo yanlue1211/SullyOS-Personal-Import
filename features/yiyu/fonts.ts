@@ -1,9 +1,10 @@
 import casualUrl from "../../assets/fonts/yiyu-zcool-kuaile.ttf?url";
 import roundedUrl from "../../assets/fonts/subtitle-rounded-bold.woff2?url";
+import handwrittenUrl from "../../assets/fonts/yiyu-zhimang.woff2?url";
 import type { Design } from "./schema";
 import { listSavedFonts, readSavedFont } from "../../utils/fontLibrary";
 const MAX=12*1024*1024;
-const known=/\b(?:YiyuCasual|YiyuRounded|YiyuSaved_[a-f0-9]{64})\b/g;
+const known=/\b(?:YiyuHandwritten|YiyuCasual|YiyuRounded|YiyuSaved_[a-f0-9]{64})\b/g;
 export function yiyuFontFamilies(design:Design){
  const code=[design.html,design.css,design.js].join("\n");
  return [...new Set(code.match(known)||[])].slice(0,2);
@@ -19,8 +20,8 @@ export async function deliverYiyuFonts(design:Design,port:MessagePort,signal:Abo
   if(signal.aborted)return;
   try{
    let bytes:ArrayBuffer;let weight="400";
-   if(family==="YiyuCasual"||family==="YiyuRounded"){
-    const response=await fetch(family==="YiyuCasual"?casualUrl:roundedUrl,{signal});
+   if(family==="YiyuHandwritten"||family==="YiyuCasual"||family==="YiyuRounded"){
+    const response=await fetch(family==="YiyuHandwritten"?handwrittenUrl:family==="YiyuCasual"?casualUrl:roundedUrl,{signal});
     if(!response.ok)continue;
     const length=Number(response.headers.get("content-length"));
     if(length>MAX)continue;

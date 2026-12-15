@@ -34,7 +34,7 @@ function Fixture() {
         await S.connect("yiyu-a");
         const d = await S.saveDraft("yiyu-a", {
           ...defaultDesign,
-          css:defaultDesign.css+'\n#items button{font-family:YiyuCasual,system-ui,sans-serif}',
+          css:defaultDesign.css+'\n#items button{font-family:YiyuHandwritten,YiyuCasual,system-ui,sans-serif}',
           name: "一个很长很长的空间名称用于测试换行",
           description: "这是一段较长的空间介绍。".repeat(12),
         });
