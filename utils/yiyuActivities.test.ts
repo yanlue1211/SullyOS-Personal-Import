@@ -65,6 +65,8 @@ it("长文字保留原文与简短标题；歌词仅允许少量新内容，不�
   await perform("a",result,"typed-preview");
   expect((await S.list("a",{view:"all"})).items.some(i=>i.type==="lyrics"&&i.text==="第一句\n第二句\n第三句\n第四句")).toBe(true);
   expect(await context("a")).toContain("超过80字或4行");
+  expect(await context("a")).toContain("想去才去，不打卡。");
+  expect(await context("a")).not.toContain("主动顺手留下，不用等User提起");
 });
 it("新主题固定最多两件，第三件自动归档旧固定，收藏和原文保留",async()=>{
   const d=await S.saveDraft("a",{...defaultDesign,sceneCapacity:3});
