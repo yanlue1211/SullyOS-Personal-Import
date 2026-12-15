@@ -46,6 +46,7 @@ import {
 import * as S from "../features/yiyu/storage";
 import { generateDesign } from "../features/yiyu/creation";
 import { cabinetDesign, cabinetSamples } from "../features/yiyu/cabinet";
+import { readableTitle } from "../features/yiyu/presentation";
 import "./YiyuApp.css";
 const labels: Record<ContentType, string> = {
   text: "文字",
@@ -988,7 +989,7 @@ export default function YiyuApp() {
                   {i.type==="photo"&&i.author==="user"&&<YiyuPhotoPreview item={i}/>}<span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
                   <span className="yy-cabinet-copy">
                     <small>{i.performance?.mode==="cover"?"翻唱":i.performance?"清唱":i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
-                    {i.title&&<strong>{i.title}</strong>}
+                    {readableTitle(i)&&<strong>{readableTitle(i)}</strong>}
                     <p>{i.text}</p>
                   </span>
                   {(i.pinned||i.wasPinned||i.charCollected)&&<Star weight="fill" size={16} className="yy-cabinet-star"/>}
@@ -1023,7 +1024,7 @@ export default function YiyuApp() {
           )}
           {panel === "detail" && selected && (
             <>
-              <h2>{selected.title || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
+              <h2>{readableTitle(selected) || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
               {selected.type==="singing"&&selected.score&&<YiyuCardPlayer key={selected.id} item={selected}/>}

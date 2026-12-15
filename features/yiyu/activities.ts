@@ -237,7 +237,13 @@ async function performAction(
         (action.isTrial ? "（仅了解试听片段）" : "") +
         (action.share && action.note ? "\n留下的话：" + action.note : "");
     } else if (action.action === "leave") {
-      const items: Item[] = action.items.map((v, n) => ({
+      // Same literal Char text within 15 minutes is one slip, even across requests.
+      // Scope to the existing item index (including archived), inside the same write transaction.
+      const duplicateWindow=15*60*1000;
+      const key=(text:string)=>text.replace(/\r\n?/g,"\n").trim();
+      const recent=action.items.some(v=>v.type==="text")?await result<Item[]>(s.index("kindTime").getAll(IDBKeyRange.bound([charId,"item",Math.max(0,at-duplicateWindow),""],[charId,"item",at+duplicateWindow,"\uffff"]),1000)):[];
+      const seen=new Set(recent.filter(i=>i.kind==="item"&&i.charId===charId&&i.author==="char"&&i.type==="text").map(i=>key(i.text)));
+      const items: Item[] = action.items.map<Item>((v, n) => ({
         id: "item:" + id + ":" + n,
         charId,
         kind: "item",
@@ -252,17 +258,21 @@ async function performAction(
         requestId: requestId + ":" + n,
         ...(v.score?{score:v.score}:{}),
         ...(v.drawing !== undefined ? { drawing: v.drawing } : {}),
-      }));
+      })).filter(item=>{
+        if(item.type!=="text")return true;
+        const body=key(item.text);if(seen.has(body))return false;seen.add(body);return true;
+      });
       for (const item of items) s.put(item);
-      await archiveOverflow(s, charId, sp.displayLimit);
+      if(items.length)await archiveOverflow(s, charId, sp.displayLimit);
       response = {
         action: "leave",
         items: items.map((i) => ({ id: i.id, type: i.type })),
+        ...(items.length<action.items.length?{skippedDuplicates:action.items.length-items.length}:{}),
       };
-      text =
+      text = items.length ?
         char.name +
         "在自己的一隅留下了：\n" +
-        items.map((i) => (i.type==="singing"?"写了一段清唱草稿（未录制）：\n":i.type === "voice" ? "想说的话（保留文字）：\n" : i.type === "doodle" && i.drawing ? "画了一张涂鸦：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+        items.map((i) => (i.type==="singing"?"写了一段清唱草稿（未录制）：\n":i.type === "voice" ? "想说的话（保留文字）：\n" : i.type === "doodle" && i.drawing ? "画了一张涂鸦：\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n") : "";
     } else if (action.action === "browse") {
       const shelf = action.view || "current",
         query = (action.query || "").toLocaleLowerCase();
@@ -432,6 +442,8 @@ async function performAction(
       ...(notice ? { notice } : {}),
     };
     s.put(activity);
+    // Record the idempotent/quota result without inventing a second life event.
+    if(action.action==="leave"&&!text){await done;return response;}
     const request = tx.objectStore("messages").add({
       charId,
       role: "system",

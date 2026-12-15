@@ -5,6 +5,7 @@ import { readPhotoPreview } from "../features/yiyu/photoPreview";
 import { list, getItem, type View } from "../features/yiyu/storage";
 import YiyuCardPlayer from './YiyuCardPlayer';
 import {cardKind} from '../features/yiyu/cardPlayback';
+import { deliverYiyuFonts } from '../features/yiyu/fonts';
 export default function YiyuRunner({
   charId,
   design,
@@ -54,8 +55,10 @@ export default function YiyuRunner({
     const photoIds=new Set<string>();
     const photos=new Map<string,string|undefined>();
     const session = crypto.randomUUID();
+    const fontController=new AbortController();
     const stop = () => {
       active = false;
+      fontController.abort();
       port?.close();
     };
     bind.current = () => {
@@ -185,6 +188,7 @@ export default function YiyuRunner({
       ref.current?.contentWindow?.postMessage({ yiyuSession: session }, "*", [
         channel.port2,
       ]);
+      void deliverYiyuFonts(design,channel.port1,fontController.signal);
     };
     setStopped(false);
     setDoc({ html: buildDocument(design, session), session });
