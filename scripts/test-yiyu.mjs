@@ -29,6 +29,11 @@ for (const width of [320, 390]) {
     catch(e){ console.error("initial theme diagnostic",errors,await page.locator(".yy-stage").innerText().catch(()=>""),await frame.locator("body").innerText({timeout:1000}).catch(()=>""));throw e; }
     await frame.locator("#items button").first().waitFor();
     assert.equal(await frame.locator("#items button").count(), 20);
+    // A real bundled Chinese font reaches only the trusted iframe via the private port.
+    const fontFrame=page.frames().find(f=>f.parentFrame()===page.mainFrame());
+    assert.ok(fontFrame);
+    await fontFrame.waitForFunction(()=>[...document.fonts].some(f=>f.family==="YiyuCasual"&&f.status==="loaded"));
+    assert.ok(await fontFrame.evaluate(()=>getComputedStyle(document.querySelector("#items button")).fontFamily.includes("YiyuCasual")));
     assert.ok(
       await page.evaluate(
         () =>

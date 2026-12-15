@@ -243,7 +243,7 @@ async function performAction(
       const key=(text:string)=>text.replace(/\r\n?/g,"\n").trim();
       const recent=action.items.some(v=>v.type==="text")?await result<Item[]>(s.index("kindTime").getAll(IDBKeyRange.bound([charId,"item",Math.max(0,at-duplicateWindow),""],[charId,"item",at+duplicateWindow,"\uffff"]),1000)):[];
       const seen=new Set(recent.filter(i=>i.kind==="item"&&i.charId===charId&&i.author==="char"&&i.type==="text").map(i=>key(i.text)));
-      const items: Item[] = action.items.map((v, n) => ({
+      const items: Item[] = action.items.map<Item>((v, n) => ({
         id: "item:" + id + ":" + n,
         charId,
         kind: "item",
