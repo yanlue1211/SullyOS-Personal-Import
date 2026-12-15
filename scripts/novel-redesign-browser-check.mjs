@@ -46,7 +46,8 @@ try{
   assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/普通小说作者/);
   await page.getByText('独立感想。',{exact:true}).waitFor();await page.getByText('独立分析。',{exact:true}).waitFor();
   await tool('书稿设置');await button('人物').click();assert.equal(await userCast.isChecked(),true);await userCast.uncheck();await button('保存').click();
-  const beforeOff=requests.length;await button('发送创作任务').click();await page.waitForFunction(n=>document.querySelectorAll('[data-novel-block]').length>=n, 5);assert.equal(requests.length,beforeOff+1);
+  const beforeOff=requests.length;const priorStories=await page.evaluate(()=>window.novelQA.novels[0].segments.filter(s=>s.type==='story').length);
+  await button('发送创作任务').click();await page.waitForFunction(n=>window.novelQA.novels[0].segments.filter(s=>s.type==='story').length>n,priorStories);assert.equal(requests.length,beforeOff+1);
   const offPrompt=JSON.stringify(requests.at(-1).messages);assert.doesNotMatch(offPrompt,/USER_BASE_BIO_画家|测试用户/);
   assert.ok(await page.evaluate(()=>window.novelQA.novels[0].segments.filter(s=>s.type==='story').every(s=>!s.content.includes('独立感想')&&!s.content.includes('独立分析'))));
   await page.screenshot({path:`test-results/novel/writing-${width}.png`});
