@@ -42,7 +42,9 @@ try {
     assert.match(JSON.stringify(requests[0].messages), /bookMeta/);
     assert.equal(requests[0].stream, true);
     assert.match(JSON.stringify(requests[0].messages), /描述偏向.*客串人物别名/);
-    assert.match(JSON.stringify(requests[0].messages), /测试用户.*正文人称为第三人称/);
+    // Legacy ordinary-AI books with no explicit User selection must not inject the profile or old User narration.
+    assert.doesNotMatch(JSON.stringify(requests[0].messages), /测试用户|USER_BASE_BIO_画家/);
+    assert.match(JSON.stringify(requests[0].messages), /本作品未选 User 为剧中人/);
     assert.match(JSON.stringify(requests[0].messages), /20000 字/);
 
     await page.getByRole('button', { name: '续写正文' }).click();
@@ -79,6 +81,8 @@ try {
     assert.doesNotMatch(characterRequest, /ONLY_USER_REMARK/);
     assert.doesNotMatch(characterRequest, /WORLD_DISABLED/);
     assert.match(characterRequest, /幕后编辑指令/);
+    assert.match(characterRequest, /测试用户.*正文人称为第三人称/);
+    assert.match(characterRequest, /USER_BASE_BIO_画家/);
     assert.doesNotMatch(characterRequest, /合作撰写小说/);
     await page.goto(`${origin}/test/fixtures/novel-upgrade.html`);
     await page.evaluate(() => {
