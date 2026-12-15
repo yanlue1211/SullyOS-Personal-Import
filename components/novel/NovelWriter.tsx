@@ -13,7 +13,7 @@ import { NovelBook, NovelSegment, CharacterProfile, UserProfile } from '../../ty
 import {
     NOVEL_THEMES, GenerationOptions, extractWritingTags,
     analyzeWriterPersonaSimple, generateWriterPersonaDeep, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers,
-    buildPrompt, parsePersonaMarkdown, buildNovelCharacterCardContext, getNovelAutoBookMetaPatch, buildNovelUserReference, novelThemeStyle
+    buildPrompt, parsePersonaMarkdown, buildNovelCharacterCardContext, getNovelAutoBookMetaPatch, buildNovelUserReference, getNovelRequestUser, novelThemeStyle
 } from '../../utils/novelUtils';
 import Modal from '../os/Modal';
 import ConfirmDialog from '../os/ConfirmDialog';
@@ -455,10 +455,10 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 .map(character => ({ ...character, mountedWorldbooks: character.mountedWorldbooks?.filter(book => chosenIds.has(book.id)) }));
             const history: Array<{ role: 'user' | 'assistant' | 'system'; content: string }> = [{ role: 'user', content: prompt }];
             const core = buildNovelCharacterCardContext(activeBook, characters);
-            const relationship = buildNovelUserReference(userProfile);
+            const relationship = buildNovelUserReference(userProfile, activeBook);
             await DB.refreshWorldbookDeletions();
             const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
-                members, user: userProfile, history,
+                members, user: getNovelRequestUser(activeBook, userProfile), history,
                 relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id), {networkIds:activeBook.relationshipNetworkIds || []}),
                 scanMessages: [
                     { role: 'user', content: storyContext },

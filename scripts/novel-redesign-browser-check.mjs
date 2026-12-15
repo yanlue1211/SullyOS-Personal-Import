@@ -41,10 +41,13 @@ try{
   await tool('书稿设置');await button('人物').click();await button('共同创作').click();await button('保存').click();await button('发送创作任务').click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-novel-block]').length>=3);
   assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/合作撰写小说/);
-  await tool('书稿设置');await button('人物').click();await button('普通 AI').click();await button('保存').click();await button('角色吐槽').click();await button('深度分析').click();await button('发送创作任务').click();
+  await tool('书稿设置');await button('人物').click();await button('普通 AI').click();const userCast=page.getByRole('checkbox',{name:'User 作为剧中人'});assert.equal(await userCast.isChecked(),false);await button('叙述').click();assert.equal(await button('User').count(),0);await button('人物').click();await userCast.check();await button('保存').click();await button('角色吐槽').click();await button('深度分析').click();await button('发送创作任务').click();
   await page.waitForFunction(()=>document.querySelectorAll('[data-novel-block]').length>=4);
   assert.match(JSON.stringify(requests.at(-1).messages),/USER_BASE_BIO_画家/);assert.match(JSON.stringify(requests.at(-1).messages),/普通小说作者/);
   await page.getByText('独立感想。',{exact:true}).waitFor();await page.getByText('独立分析。',{exact:true}).waitFor();
+  await tool('书稿设置');await button('人物').click();assert.equal(await userCast.isChecked(),true);await userCast.uncheck();await button('保存').click();
+  const beforeOff=requests.length;await button('发送创作任务').click();await page.waitForFunction(n=>document.querySelectorAll('[data-novel-block]').length>=n, 5);assert.equal(requests.length,beforeOff+1);
+  const offPrompt=JSON.stringify(requests.at(-1).messages);assert.doesNotMatch(offPrompt,/USER_BASE_BIO_画家|测试用户/);
   assert.ok(await page.evaluate(()=>window.novelQA.novels[0].segments.filter(s=>s.type==='story').every(s=>!s.content.includes('独立感想')&&!s.content.includes('独立分析'))));
   await page.screenshot({path:`test-results/novel/writing-${width}.png`});
   await tool('分享当前章');await button('分享给 2 位角色').click();await page.getByRole('dialog').waitFor({state:'hidden'});
@@ -66,7 +69,7 @@ try{
   const lines=await wrapping();await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').focus();await page.setViewportSize({width,height:540});assert.deepEqual(await wrapping(),lines);await page.setViewportSize({width,height:844});assert.deepEqual(await wrapping(),lines);
   await page.reload();await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');await button('叙述').click();assert.equal(await person.inputValue(),'first');
   await button('人物').click();await page.getByLabel('移除执笔者执笔甲').click();await button('叙述').click();assert.equal(await button('自动').getAttribute('aria-pressed'),'true');
-  assert.deepEqual(errors,[]);console.log(`PASS ${width}: actual App settings, 3 actual intercepted generation requests, selection persistence, user card/person/AU/worldbook boundary, author switching, immersive tools, history, draft, position and keyboard wrapping`);
+  assert.deepEqual(errors,[]);console.log(`PASS ${width}: actual App settings, 4 actual intercepted generation requests, selection persistence, user card/person/AU/worldbook boundary, author switching, immersive tools, history, draft, position and keyboard wrapping`);
   await page.close();
  }
 }catch(error){if(activePage){console.log('FAILED_PAGE', (await activePage.locator('body').innerText()).slice(0,4000));await activePage.screenshot({path:'test-results/novel/failed.png'});}throw error;}finally{await browser.close();}

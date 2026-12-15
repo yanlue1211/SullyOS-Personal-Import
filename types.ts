@@ -1430,6 +1430,8 @@ export interface NovelBook {
     segments: NovelSegment[];
     narration?: NovelNarration;
     creativeIdentity?: NovelCreativeIdentity;
+    /** Ordinary AI only: explicitly include the current User as a fictional cast member. */
+    userAsProtagonist?: boolean;
     writingMode?: 'single' | 'chapters';
     sourceSettings?: {
         worldbookIds?: string[];

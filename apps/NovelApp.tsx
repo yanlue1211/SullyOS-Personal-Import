@@ -7,7 +7,7 @@ import { NovelBook, NovelCreativeIdentity, NovelCreativeSettings, NovelNarration
 import Modal from '../components/os/Modal';
 import ConfirmDialog from '../components/os/ConfirmDialog';
 import { processImage } from '../utils/file';
-import { NOVEL_THEMES, NOVEL_WRITING_STYLES, analyzeWriterPersonaSimple, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers, importedNovelProtagonist, getNovelFocusPeople, normalizeNovelNarration, novelThemeStyle } from '../utils/novelUtils';
+import { NOVEL_THEMES, NOVEL_WRITING_STYLES, analyzeWriterPersonaSimple, buildNovelChapterContext, estimateNovelTokens, getNovelWorldbookMembers, importedNovelProtagonist, getNovelFocusPeople, normalizeNovelNarration, novelIncludesUser, novelThemeStyle } from '../utils/novelUtils';
 import NovelNarrationSettings, { NarrativePersonSelect } from '../components/novel/NovelNarrationSettings';
 import NovelWriter from '../components/novel/NovelWriter';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
@@ -34,6 +34,8 @@ const NovelApp: React.FC = () => {
     const [tempSummary, setTempSummary] = useState('');
     const [creativeSettings, setCreativeSettings] = useState<NovelCreativeSettings>({});
     const [creativeIdentity, setCreativeIdentity] = useState<NovelCreativeIdentity>('collaborative');
+    const [userAsProtagonist, setUserAsProtagonist] = useState(false);
+    const includeUser = novelIncludesUser({ creativeIdentity, userAsProtagonist });
     const [writingMode, setWritingMode] = useState<NovelBook['writingMode']>('chapters');
     const [tokenLimits, setTokenLimits] = useState<NonNullable<NovelBook['tokenLimits']>>({});
     const [targetWords, setTargetWords] = useState('');
@@ -146,12 +148,12 @@ const NovelApp: React.FC = () => {
     const focusPeople = useMemo(() => getNovelFocusPeople({ collaboratorIds: [...selectedCollaborators], protagonists: tempProtagonists }, characters), [selectedCollaborators, tempProtagonists, characters]);
     useEffect(() => {
         if (view !== 'settings' && view !== 'create') return;
-        const next = normalizeNovelNarration(narration, focusPeople);
+        const next = normalizeNovelNarration(narration, focusPeople, includeUser);
         if (JSON.stringify(next.viewpoint) !== JSON.stringify(narration.viewpoint)) {
             setNarration(next);
             addToast('原视角人物已不可用，已恢复自动或有效视角，请核对叙述设置', 'info');
         }
-    }, [focusPeople, view, narration]);
+    }, [focusPeople, view, narration, includeUser]);
     const availableBooks = new Map<string, { title: string; owners: string[] }>();
     const sourceMembers = getNovelWorldbookMembers({
         collaboratorIds: [...selectedCollaborators], protagonists: tempProtagonists, narration,
@@ -169,7 +171,7 @@ const NovelApp: React.FC = () => {
             id: `novel-${Date.now()}`,
             title: tempTitle.trim(), subtitle: tempSubtitle, summary: tempSummary.trim(),
             coverStyle: activeTheme.id, coverImage: tempCoverImage, worldSetting: tempWorld,
-            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration, creativeSettings, creativeIdentity, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
+            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration: normalizeNovelNarration(narration, focusPeople, includeUser), creativeSettings, creativeIdentity, userAsProtagonist, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
             segments: [], createdAt: Date.now(), lastActiveAt: Date.now()
         };
         addNovel(newBook);
@@ -191,6 +193,7 @@ const NovelApp: React.FC = () => {
         setChapterContext(activeBook.chapterContext || {});
         setSourceSettings(activeBook.sourceSettings || {});setRelationshipNetworkIds(activeBook.relationshipNetworkIds || []);
         setCreativeIdentity(activeBook.creativeIdentity || 'collaborative');
+        setUserAsProtagonist(activeBook.userAsProtagonist === true);
         setWritingMode(activeBook.writingMode || 'chapters');
         setTargetWords(String(activeBook.targetWords || ''));
         setTokenLimits(activeBook.tokenLimits || {});
@@ -208,7 +211,7 @@ const NovelApp: React.FC = () => {
         const updated = {
             title: tempTitle.trim(), subtitle: tempSubtitle, summary: tempSummary.trim(),
             worldSetting: tempWorld, coverStyle: activeTheme.id, coverImage: tempCoverImage,
-            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration, creativeSettings, creativeIdentity, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
+            collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration: normalizeNovelNarration(narration, focusPeople, includeUser), creativeSettings, creativeIdentity, userAsProtagonist, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
             chapterContext, lastActiveAt: Date.now()
         };
         await updateNovel(activeBook.id, updated);
@@ -224,6 +227,7 @@ const NovelApp: React.FC = () => {
         setChapterContext({});
         setSourceSettings({});setRelationshipNetworkIds([]);
         setCreativeIdentity('collaborative');
+        setUserAsProtagonist(false);
         setWritingMode('chapters');
         setTargetWords('');
         setTokenLimits({});
@@ -449,13 +453,14 @@ const NovelApp: React.FC = () => {
                     </section>
                     <section className="space-y-4">
                         <div className="flex justify-between items-center"><label className="text-xs font-bold text-slate-400 uppercase">剧中人</label><div className="flex gap-2"><button onClick={() => { setIsProtoImportOpen(true); trackEvent('打开导入剧中人弹窗'); }} className="text-[10px] bg-indigo-50 text-indigo-600 px-2 py-1 rounded font-bold hover:bg-indigo-100 border border-indigo-100 flex items-center gap-1"><FolderOpen size={12} /> 导入</button><button onClick={() => openProtagonistEdit()} className="text-[10px] bg-slate-100 px-2 py-1 rounded text-slate-600 hover:bg-slate-200 transition-colors">+ 添加</button></div></div>
+                        {creativeIdentity === 'ai' && <label className="novel-person-row cursor-pointer"><TokenImg value={userProfile.avatar} className="w-8 h-8 rounded-full object-cover" /><span className="flex-1 text-sm">{userProfile.name} · User<small className="block opacity-60">勾选后作为剧中人，读取 User 人设</small></span><input type="checkbox" aria-label="User 作为剧中人" checked={userAsProtagonist} onChange={e => setUserAsProtagonist(e.target.checked)} /></label>}
                         <div className="grid grid-cols-1 gap-2">{tempProtagonists.map((p, idx) => (<ProtagonistCard key={p.id} p={p} onClick={() => openProtagonistEdit(p)} onDelete={() => setTempProtagonists(tempProtagonists.filter((_, i) => i !== idx))} />))}</div>
                     </section>
                     </>}
                     {settingsTab === '叙述' && <>
                         <section className="space-y-3 border-b border-slate-200 pb-5">
                             <h2 className="text-xs font-bold text-slate-500">视角与人称</h2>
-                            <NovelNarrationSettings value={narration} onChange={setNarration} characters={focusPeople} protagonists={tempProtagonists} userName={userProfile.name}
+                            <NovelNarrationSettings value={narration} onChange={setNarration} characters={focusPeople} protagonists={tempProtagonists} userName={userProfile.name} includeUser={includeUser}
                                 onPersonChange={(person, narrativePerson) => person.protagonistId
                                     ? setTempProtagonists(prev => prev.map(p => p.id === person.protagonistId ? { ...p, narrativePerson } : p))
                                     : setNarration({ ...narration, people: { ...narration.people, [person.id]: narrativePerson } })} />

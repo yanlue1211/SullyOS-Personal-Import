@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CharacterProfile, NovelBook } from '../types';
-import { buildPrompt, getNovelFocusPeople, getNovelPerson, normalizeNovelNarration, novelNarrationPreview, buildNovelUserReference } from './novelUtils';
+import { buildPrompt, getNovelFocusPeople, getNovelPerson, normalizeNovelNarration, novelNarrationPreview, buildNovelUserReference, getNovelRequestUser, novelIncludesUser } from './novelUtils';
 const chars = [{id:'a',name:'执笔甲'},{id:'b',name:'旁人'}] as CharacterProfile[];
 const user = {name:'User',bio:'USER_BIO'} as any;
 const base = {id:'book',coverStyle:'sage',worldSetting:'',segments:[],createdAt:1,lastActiveAt:1,collaboratorIds:['a'],protagonists:[],title:'旧书',summary:'旧简介',narration:{viewpoint:{kind:'character',characterId:'a'},people:{a:'first'},userPerson:'second'}} as NovelBook;
@@ -29,12 +29,30 @@ describe('work-scoped novel narration',()=>{
   expect(normalizeNovelNarration(narration,getNovelFocusPeople(base,chars)).viewpoint).toBeUndefined();expect(narration.viewpoint.characterId).toBe('b');
   expect(normalizeNovelNarration({viewpoint:{kind:'omniscient',bias:{kind:'character',characterId:'gone'}}},[]).viewpoint).toEqual({kind:'omniscient',bias:undefined});
  });
- it('keeps base profile independent of creative identity and AU reference priority',()=>{
+ it('keeps base profile for character authors and opt-in AI cast, with AU priority',()=>{
   expect(buildNovelUserReference(user)).toContain('USER_BIO');expect(buildNovelUserReference(user)).toContain('小说专属设定、世界观和已确定剧情优先');
   for(const creativeIdentity of ['ai','independent','collaborative'] as const){
    const prompt=buildPrompt(creativeIdentity==='ai'?undefined:chars[0],user,{...base,creativeIdentity},'','',{write:true,comment:true,analyze:true},[],chars);
    if(creativeIdentity==='independent') expect(prompt).toContain('幕后编辑指令');
    expect(prompt).toContain('对话、作者吐槽和分析');
+   expect(novelIncludesUser({...base,creativeIdentity})).toBe(creativeIdentity!=='ai');
+   expect(buildNovelUserReference(user,{...base,creativeIdentity}).includes('USER_BIO')).toBe(creativeIdentity!=='ai');
   }
+ });
+ it('omits actual User name and bio, discussion attribution, and stale User narration unless explicitly selected in AI mode',()=>{
+  const profile={name:'REAL_USER_NAME',bio:'PRIVATE_BIO_MARKER',avatar:'PRIVATE_AVATAR'};
+  const book={...base,creativeIdentity:'ai' as const,narration:{viewpoint:{kind:'user' as const},userPerson:'first' as const}};
+  const options={write:true,comment:false,analyze:false};
+  const discussion=[{id:'d',type:'discussion' as const,authorId:'user',content:'此前的编辑建议',timestamp:1}];
+  const off=buildPrompt(undefined,profile,book,'开始','',options,discussion,chars);
+  expect(off).not.toContain(profile.name);expect(off).not.toContain(profile.bio);expect(off).toContain('编辑：此前的编辑建议');
+  expect(buildNovelUserReference(profile,book)).toBe('');expect(getNovelRequestUser(book,profile)).toEqual({name:'User',bio:'',avatar:''});
+  expect(normalizeNovelNarration(book.narration,[],false).viewpoint).toBeUndefined();
+  expect(normalizeNovelNarration({viewpoint:{kind:'omniscient',bias:{kind:'user'}}},[],false).viewpoint).toEqual({kind:'omniscient'});
+  expect(novelNarrationPreview(book.narration,[],[],profile.name,false)).not.toContain(profile.name);
+  const on={...book,userAsProtagonist:true};
+  expect(buildPrompt(undefined,profile,on,'开始','',options,discussion,chars)).toContain('REAL_USER_NAME（User，已选剧中人）');
+  expect(buildNovelUserReference(profile,on)).toContain('PRIVATE_BIO_MARKER');expect(getNovelRequestUser(on,profile)).toBe(profile);
+  expect(buildNovelUserReference(profile,on)).toContain('不得套用给其他人物');
  });
 });
