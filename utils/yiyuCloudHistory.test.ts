@@ -95,3 +95,10 @@ it('real cloud ledger output round-trips through native backfill without preload
  await applyCloudHistoryPage(scope,0,remote);
  const messages=await DB.getMessagesByCharId('a');expect(messages).toHaveLength(1);expect(JSON.stringify(messages)).not.toContain('用户独有的未读正文');expect(await pendingNotices()).toEqual([]);
 });
+it('advances past explicit duplicate receipts without recording a life event',async()=>{
+ const skipped={...event(1),event:'',outcome:{action:'leave',items:[],skippedDuplicates:1}};
+ await expect(applyCloudHistoryPage(scope,0,page([{...skipped,outcome:{action:'leave',items:[]}}]))).rejects.toThrow();
+ expect((await applyCloudHistoryPage(scope,0,page([skipped]))).created).toBe(0);
+ expect(await cloudHistoryCursor(scope)).toBe(1);
+ expect(await DB.getMessagesByCharId('a')).toEqual([]);
+});

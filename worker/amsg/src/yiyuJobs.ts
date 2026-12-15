@@ -27,6 +27,14 @@ export async function withYiyuJobs(ctx:{blockConcurrencyWhile<T>(fn:()=>Promise<
     const op=job.operationId?await port.get('space-operation:'+await cloudHash(job.operationId)) as any:undefined;
     if(job.operationId&&(!op||op.op!==job.operationId||op.generation!==job.generation||op.action?.action!=='leave'))throw Error('预约作品缺失');
     const {context,fingerprint,...receipt}=job;
+    if(op?.outcome?.skippedDuplicates){
+      const created=new Set(op.outcome.items.map((item:any)=>item.id));
+      const items=op.action.items.filter((_:unknown,n:number)=>created.has('item:'+op.op+':'+n));
+      if(items.length!==created.size||items.length+op.outcome.skippedDuplicates!==op.action.items.length)throw Error('预约作品数量不符');
+      // A successful call with no creation uses the existing no-work receipt.
+      if(!items.length)return {data:{...receipt,operationId:undefined}};
+      return {data:{...receipt,creation:{action:'leave',items}}};
+    }
     return {data:{...receipt,creation:op?.action}};
    }
    case 'cancelBooking':{

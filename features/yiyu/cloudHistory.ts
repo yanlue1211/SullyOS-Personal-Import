@@ -4,7 +4,7 @@ import { YIYU_STORE, YIYU_CHANGED, complete, result, type Space, type Activity, 
 export interface CloudHistoryScope {charId:string;sourceId:string;ownerGeneration:number;localGeneration:string}
 export interface CloudEventReceipt {
  seq:number;op:string;generation:string;at:number;actor:'char'|'user';event:string;notice:boolean;quotaDay?:string;
- outcome:{action:string;items?:any[];id?:string;cursor?:number};
+ outcome:{action:string;items?:any[]; skippedDuplicates?:number;id?:string;cursor?:number};
 }
 export interface CloudEventPage {events:CloudEventReceipt[];cursor:number;more:boolean}
 const cursorKey=(s:CloudHistoryScope)=>'yiyu-cloud-cursor:'+JSON.stringify([s.sourceId,s.ownerGeneration,s.charId]);
@@ -30,6 +30,8 @@ function validatePage(page:CloudEventPage,after:number){
    if(e.event!==''||e.notice||e.outcome.action!=='leave')throw Error('User留下的内容不能冒充角色已知经历');
    continue;
   }
+  if(e.event===''&&!e.notice&&e.outcome.action==='leave'&&Array.isArray(e.outcome.items)&&!e.outcome.items.length&&
+     Number.isInteger(e.outcome.skippedDuplicates)&&e.outcome.skippedDuplicates!>=1&&e.outcome.skippedDuplicates!<=5&&/^\d{4}-\d{2}-\d{2}$/.test(e.quotaDay||''))continue;
   if(!e.event||!['leave','browse','read','pin','unpin','archive','display','collect','uncollect'].includes(e.outcome.action)||!/^\d{4}-\d{2}-\d{2}$/.test(e.quotaDay||''))throw Error('角色生活事件缺少成功依据');
   if(e.notice&&(e.outcome.action!=='read'||!Array.isArray(e.outcome.items)||!e.outcome.items.some(x=>x.author==='user')))throw Error('只有实际读取User内容才能弹卡');
   if(e.outcome.action==='browse'){
@@ -59,7 +61,7 @@ export async function applyCloudHistoryPage(scope:CloudHistoryScope,after:number
   if(cursor>after){await done;return {cursor,replayed:true,created:0};}
   if(cursor!==after)throw Error('生活记录补收存在缺页，未推进游标');
   for(const e of page.events){
-   if(e.actor==='user')continue;
+   if(e.actor==='user'||e.event==='')continue;
    const id='activity:cloud:'+scope.sourceId+':'+scope.charId+':'+e.op;
    const existing=await result<Activity|undefined>(table.get(id));
    if(existing){

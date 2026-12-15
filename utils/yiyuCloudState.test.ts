@@ -14,7 +14,7 @@ const port:CloudSpacePort={get:async k=>{reads.push(k);return structuredClone(da
 }};
 const root=async()=> (await readCloudSpace(port,charId,0))!;
 const action=(n:number,input:any,actor:'char'|'user'='char',gen=generation)=>applyCloudAction(port,{charId,ownerGeneration:0,generation:gen,actor,id:id(n),input,at:now});
-const leave=(n:number,text='生活记录',actor:'char'|'user'='char')=>action(n,{action:'leave',items:[{type:'text',text}]},actor);
+const leave=(n:number,text='生活记录'+n,actor:'char'|'user'='char')=>action(n,{action:'leave',items:[{type:'text',text}]},actor);
 const itemId=(n:number)=>'item:'+id(n)+':0';
 beforeEach(async()=>{
  data=new Map();writes=[];reads=[];failAt=0;ack=false;
@@ -44,7 +44,7 @@ it('preserves committed content across every interrupted mutation write and lost
   expect(visible.pinned).toBe(lostAck&&stop===total);
   const replay=await action(2,{action:'pin',id:itemId(1)});
   expect(replay.replayed).toBe(lostAck&&stop===total);
-  expect(await cloudItem(port,await root(),itemId(1),'user')).toMatchObject({pinned:true,text:'生活记录'});
+  expect(await cloudItem(port,await root(),itemId(1),'user')).toMatchObject({pinned:true,text:'生活记录1'});
   expect((await cloudEvents(port,await root())).events).toHaveLength(2);
   expect((await applyQuota(port,0,{operation:'inspect'},now) as any).used.activity).toBe(2);
  }
@@ -78,7 +78,7 @@ it('every partial batch/autoarchive commit preserves the old view and recovers a
   await expect(action(3,input)).rejects.toThrow();failAt=0;
   const published=lostAck&&stop===total;
   expect((await root()).itemCount).toBe(published?7:2);
-  expect((await cloudList(port,await root(),'user')).items.map(i=>i.text)).toEqual(published?['新增4','新增3']:['生活记录','生活记录']);
+  expect((await cloudList(port,await root(),'user')).items.map(i=>i.text)).toEqual(published?['新增4','新增3']:['生活记录2','生活记录1']);
   await action(3,input);expect((await root()).itemCount).toBe(7);
   expect((await cloudEvents(port,await root())).events).toHaveLength(3);
   expect((await cloudList(port,await root(),'user',{view:'history'})).items).toHaveLength(5);
@@ -128,4 +128,16 @@ it('event pages preserve cursors and strip raw actions; oversized input is rejec
  await expect(leave(30,'x'.repeat(16001))).rejects.toThrow('格式');
  const hash=await cloudHash(itemId(1));data.set('space-item:'+hash,{version:99});
  await expect(cloudItem(port,await root(),itemId(1),'user')).rejects.toThrow('版本损坏');
+});
+it('deduplicates char notes across requests and within a batch without changing replay identity',async()=>{
+ await leave(1,'第一张');
+ const input={action:'leave',items:[' 第一张 ','第二张','第二张'].map(text=>({type:'text',text}))};
+ const op=await action(2,input);
+ expect(op.outcome.items).toEqual([{id:'item:'+id(2)+':1',type:'text'}]);
+ expect(op.event).not.toContain('第一张');
+ expect((await action(2,input)).replayed).toBe(true);
+ await expect(leave(2,'第二张')).rejects.toThrow('修改内容');
+ expect(await leave(3,'第二张')).toMatchObject({event:'',outcome:{skippedDuplicates:1,items:[]}});
+ await leave(4,'第二张','user');
+ expect((await root()).itemCount).toBe(3);
 });

@@ -326,3 +326,12 @@ Item当前字段：id、charId、kind、at、type、author、title、text、pinn
 字体选项先接本地站酷快乐体、复用圆润粗体及既有导入字体库，使用CSS别名 YiyuCasual、YiyuRounded、YiyuSaved_<hash>；只加载明确使用的至多两份、每份12MiB以内，由宿主私有MessagePort传二进制给可信iframe，使用FontFace(ArrayBuffer)；不将字节交给主题worker，CSP font-src仍为none。系统常规和serif可作为兜底。完整工整/行书字体资产待优化体积与导入验证，未提供虚假别名。已发布旧主题需通过原修订草稿选择物件、字体，确认预览后发布，原数据和版本保留。
 
 2026-12-15 追加真正的手写行书选项 YiyuHandwritten：志莽行书 WOFF2（来源 qiaomu-cover-fonts 的 OFL 子集，约2.29MB，常用字覆盖6638，罕见字符系统回退），按需经既有可信通道加载，保留许可文件。装修时可选择该别名，既有空间仍通过修订草稿应用。两字体实载浏览器验证待CI。
+
+### 2026-12-15 一隅手写字体与重复作品
+
+装修可选 YiyuFinePen（细笔）、YiyuLongCang（龙藏）、YiyuYozai（悠哉 Medium）。旧别名保持原样，既有装修需修订预览后采用。仅宿主按需加载最多两份，每份不超过 12 MiB。以系统字体兜底。三款 WOFF2 实测各覆盖 GB2312 全部 6763 汉字，另含常用标点，生僻字仍可能回退。
+
+- yiyu-pen 是改名的 OFL 衍生网页字体。以 Chenyu-otf/chenyuluoyan_thin 的 ChenYuluoyan-2.0-Thin.ttf（Git 647b14819d9a734eec5800bcbbff0f5cad2d42cf）为底，缺字取 lxgw/LxgwWenKai 的 LXGWWenKai-Light.ttf，调整宽度和斜度后合入，未改动原有汉字笔形。授权见 public/licenses/yiyu-pen{,-fallback}-OFL.txt。
+- 龙藏取自 google/fonts 的 ofl/longcang/LongCang-Regular.ttf（Git 363bb08696fe4d3827bd36d3d2fbc028d1205161），悠哉来自 lxgw/yozai-font v0.868 Yozai-Medium.ttf（SHA256 05f50f252b45197d0d6148a4abc3e37c7cd4cfdf03c955b57c25d53d924f835f）。授权分别见 public/licenses/yiyu-longcang-OFL.txt、yiyu-yozai-OFL.txt。三份衍生字体均沿用 OFL 1.1。
+
+独立云端从新版首次写入开始，随根事务保留最近 15 分钟最多 256 个角色文字摘要哈希。统一换行并去首尾空白，同批、跨批去重，不动用户、非文字及历史数据。原动作参与幂等校验，预约按落库 ID 过滤作品。全重复仍结算实际请求，补收推进游标且不写生活原文。先升级网页再更新 Worker，旧端可能拒收空事件。未开启云迁移。

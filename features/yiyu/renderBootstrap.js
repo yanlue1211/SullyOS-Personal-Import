@@ -135,7 +135,7 @@ function startYiyuRenderer(config) {
       // Binary FontFace loads in the trusted renderer only; CSP font-src remains none.
       const font=e.data?.fontData;
       if(font){
-        if(fonts.size>=2||fonts.has(font.family)||typeof font.family!=='string'||!/^(?:YiyuHandwritten|YiyuCasual|YiyuRounded|YiyuSaved_[a-f0-9]{64})$/.test(font.family)||!(font.bytes instanceof ArrayBuffer)||font.bytes.byteLength===0||font.bytes.byteLength>12*1024*1024||!['400','700'].includes(font.weight))return;
+        if(fonts.size>=2||fonts.has(font.family)||typeof font.family!=='string'||!/^(?:YiyuFinePen|YiyuLongCang|YiyuYozai|YiyuHandwritten|YiyuCasual|YiyuRounded|YiyuSaved_[a-f0-9]{64})$/.test(font.family)||!(font.bytes instanceof ArrayBuffer)||font.bytes.byteLength===0||font.bytes.byteLength>12*1024*1024||!['400','700'].includes(font.weight))return;
         fonts.add(font.family);
         try{void new FontFace(font.family,font.bytes,{weight:font.weight}).load().then(face=>{if(alive)document.fonts.add(face)}).catch(()=>{})}catch{}
         return;

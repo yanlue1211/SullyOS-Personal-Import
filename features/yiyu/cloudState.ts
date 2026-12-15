@@ -6,6 +6,7 @@ const PAGE_SIZE = 20;
 export interface CloudSpaceRoot {
   version: 1; charId: string; ownerGeneration: number; generation: string; revision: number;
   enabled: boolean; name: string; description: string; displayLimit: number; pinLimit: number;
+  recentNotes?: {hash:string;at:number}[];
   head: number; itemCount: number; current: string[]; currentInfo: Record<string,{pinned:boolean}>;
 }
 interface Marker { seq: number; op: string }
@@ -22,7 +23,7 @@ function readCloudAction(value:any):CloudAction {
 }
 export interface Operation extends Marker {
   version: 1; fingerprint: string; generation: string; at: number; actor: 'char' | 'user';
-  action: CloudAction; quotaDay?:string; quotaId?:string; quotaFingerprint?:string; outcome: { action: string; items?: any[]; id?: string; cursor?: number };
+  action: CloudAction; quotaDay?:string; quotaId?:string; quotaFingerprint?:string; outcome: { action: string; items?:any[]; skippedDuplicates?:number; id?: string; cursor?: number };
   event: string; notice: boolean;
 }
 export interface CloudSpacePort extends QuotaPort {
@@ -158,14 +159,25 @@ export async function applyCloudAction(port: CloudSpacePort, args: {
   let outcome:Operation['outcome'],event='',notice=false;
   if(action.action==='leave'){
     const items:Item[]=[];
+    // Publish note hashes only with the committed root. Keep the original
+    // action unchanged for fingerprint checks and stable per-item IDs.
+    const recent=(root.recentNotes||[]).filter(r=>Math.abs(args.at-r.at)<=15*60*1000);
+    const seen=new Set(recent.map(r=>r.hash));
     for(let n=0;n<action.items.length;n++){
       const source=action.items[n],id='item:'+args.id+':'+n,hash=await cloudHash(id);
+      if(args.actor==='char'&&source.type==='text'){
+        const digest=await cloudHash(source.text.replace(/\r\n?/g,'\n').trim());
+        if(seen.has(digest))continue;
+        seen.add(digest);recent.push({hash:digest,at:args.at});
+        next.recentNotes=recent.slice(-256);
+      }
       const item:Item={id,charId:root.charId,kind:'item',at:args.at+n,type:source.type,title:source.title||'',text:source.text,
         author:args.actor,pinned:false,archived:false,shelf:'current',requestId:args.id+':'+n};
       updates.set(hash,item);next.current.unshift(hash);next.currentInfo[hash]={pinned:false};creations.push({hash,position:next.itemCount++});items.push(item);
     }
-    outcome={action:'leave',items:items.map(i=>({id:i.id,type:i.type}))};
-    if(args.actor==='char')event='在自己的一隅留下了：\n'+items.map(i=>(i.title?i.title+'\n':'')+i.text).join('\n\n');
+    const skippedDuplicates=action.items.length-items.length;
+    outcome={action:'leave',...(skippedDuplicates?{skippedDuplicates}:{}),items:items.map(i=>({id:i.id,type:i.type}))};
+    if(args.actor==='char'&&items.length)event='在自己的一隅留下了：\n'+items.map(i=>(i.title?i.title+'\n':'')+i.text).join('\n\n');
   }else if(action.action==='browse'){
     outcome={action:'browse',...await cloudList(port,root,'char',{view:action.view,query:action.query,cursor:action.cursor})};
     event='在自己的一隅翻看了目录（未打开的User正文仍未知）：\n'+JSON.stringify(outcome);
