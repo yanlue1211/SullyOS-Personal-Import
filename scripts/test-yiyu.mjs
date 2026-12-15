@@ -21,7 +21,17 @@ for (const width of [320, 390]) {
     page.on("pageerror", (e) => {
       if (!e.message.includes("启动错误示例")) errors.push(e.message);
     });
-    await page.goto("http://127.0.0.1:5183/test/fixtures/yiyu.html");
+    const fixture="http://127.0.0.1:5183/test/fixtures/yiyu.html";
+    const families=width===320?["YiyuFinePen","YiyuLongCang"]:["YiyuYozai","YiyuCasual"];
+    const probe=await browser.newPage({viewport:{width,height:844}});
+    await probe.goto(fixture+(width===320?"?pen":"?yozai"));
+    await probe.waitForFunction(()=>window.yiyuQA?.ready);
+    await probe.getByLabel("当前角色").selectOption("yiyu-a");
+    await probe.frameLocator("iframe").first().locator("#items button").first().waitFor();
+    await probe.frames().find(f=>f.parentFrame()===probe.mainFrame()).waitForFunction(
+      names=>names.every(name=>[...document.fonts].some(f=>f.family===name&&f.status==="loaded")),families);
+    await probe.close();
+    await page.goto(fixture);
     await page.waitForFunction(() => window.yiyuQA?.ready);
     await page.getByLabel("当前角色").selectOption("yiyu-a");
     const frame = page.frameLocator('iframe[title="一隅个人空间"]');
@@ -29,6 +39,12 @@ for (const width of [320, 390]) {
     catch(e){ console.error("initial theme diagnostic",errors,await page.locator(".yy-stage").innerText().catch(()=>""),await frame.locator("body").innerText({timeout:1000}).catch(()=>""));throw e; }
     await frame.locator("#items button").first().waitFor();
     assert.equal(await frame.locator("#items button").count(), 20);
+    // A real bundled Chinese font reaches only the trusted iframe via the private port.
+    const fontFrame=page.frames().find(f=>f.parentFrame()===page.mainFrame());
+    assert.ok(fontFrame);
+    await fontFrame.waitForFunction(()=>[...document.fonts].some(f=>f.family==="YiyuCasual"&&f.status==="loaded"));
+    await fontFrame.waitForFunction(()=>[...document.fonts].some(f=>f.family==="YiyuHandwritten"&&f.status==="loaded"));
+    assert.ok(await fontFrame.evaluate(()=>getComputedStyle(document.querySelector("#items button")).fontFamily.startsWith("YiyuHandwritten")));
     assert.ok(
       await page.evaluate(
         () =>

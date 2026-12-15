@@ -15740,8 +15740,17 @@ async function applyCloudAction(port, args) {
   let outcome, event = "", notice = false;
   if (action.action === "leave") {
     const items = [];
+    const recent = (root.recentNotes || []).filter((r) => Math.abs(args.at - r.at) <= 15 * 60 * 1e3);
+    const seen = new Set(recent.map((r) => r.hash));
     for (let n = 0; n < action.items.length; n++) {
       const source = action.items[n], id = "item:" + args.id + ":" + n, hash = await cloudHash(id);
+      if (args.actor === "char" && source.type === "text") {
+        const digest = await cloudHash(source.text.replace(/\r\n?/g, "\n").trim());
+        if (seen.has(digest)) continue;
+        seen.add(digest);
+        recent.push({ hash: digest, at: args.at });
+        next.recentNotes = recent.slice(-256);
+      }
       const item = {
         id,
         charId: root.charId,
@@ -15762,8 +15771,9 @@ async function applyCloudAction(port, args) {
       creations.push({ hash, position: next.itemCount++ });
       items.push(item);
     }
-    outcome = { action: "leave", items: items.map((i) => ({ id: i.id, type: i.type })) };
-    if (args.actor === "char") event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7559\u4E0B\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+    const skippedDuplicates = action.items.length - items.length;
+    outcome = { action: "leave", ...skippedDuplicates ? { skippedDuplicates } : {}, items: items.map((i) => ({ id: i.id, type: i.type })) };
+    if (args.actor === "char" && items.length) event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7559\u4E0B\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
   } else if (action.action === "browse") {
     outcome = { action: "browse", ...await cloudList(port, root, "char", { view: action.view, query: action.query, cursor: action.cursor }) };
     event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7FFB\u770B\u4E86\u76EE\u5F55\uFF08\u672A\u6253\u5F00\u7684User\u6B63\u6587\u4ECD\u672A\u77E5\uFF09\uFF1A\n" + JSON.stringify(outcome);
@@ -16125,6 +16135,13 @@ async function withYiyuJobs(ctx, env, upstream2, args, now = Date.now()) {
           const op = job.operationId ? await port.get("space-operation:" + await cloudHash(job.operationId)) : void 0;
           if (job.operationId && (!op || op.op !== job.operationId || op.generation !== job.generation || op.action?.action !== "leave")) throw Error("\u9884\u7EA6\u4F5C\u54C1\u7F3A\u5931");
           const { context, fingerprint, ...receipt } = job;
+          if (op?.outcome?.skippedDuplicates) {
+            const created = new Set(op.outcome.items.map((item) => item.id));
+            const items = op.action.items.filter((_, n) => created.has("item:" + op.op + ":" + n));
+            if (items.length !== created.size || items.length + op.outcome.skippedDuplicates !== op.action.items.length) throw Error("\u9884\u7EA6\u4F5C\u54C1\u6570\u91CF\u4E0D\u7B26");
+            if (!items.length) return { data: { ...receipt, operationId: void 0 } };
+            return { data: { ...receipt, creation: { action: "leave", items } } };
+          }
           return { data: { ...receipt, creation: op?.action } };
         }
         case "cancelBooking": {
@@ -20742,7 +20759,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-14.1";
+var AMSG_BUNDLE_VERSION = "2026-12-15.1";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
