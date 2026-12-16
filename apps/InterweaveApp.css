@@ -1290,3 +1290,39 @@
   overflow-wrap: anywhere;
 }
 .iw-fan-public { color: var(--iw-muted); font-size: 10px; }
+
+
+/* Fixed group identity. Legacy theme IDs remain readable in stored relationship packs. */
+.iw-app.iw-popcorn {
+  --iw-bg: #201f1c;
+  --iw-card: #302d27;
+  --iw-accent: #f3ce58;
+  --iw-ink: #fff4d9;
+  --iw-muted: #c6bba5;
+  --iw-line: #514938;
+  color-scheme: dark;
+  background: radial-gradient(ellipse at 82% 0%, #6d552933, transparent 48%), var(--iw-bg);
+}
+.iw-popcorn .iw-intro {
+  position: relative; padding: 26px 108px 24px 14px; margin-top: 12px;
+  border: 1px solid #746139; border-radius: 22px;
+  background: linear-gradient(140deg, #393124, #28251f 76%); overflow: hidden;
+}
+.iw-popcorn .iw-intro h2 { color: var(--iw-accent); font-size: clamp(19px, 5.5vw, 25px); line-height: 1.45; }
+.iw-popcorn .iw-intro p { font-size: 12px; }
+.iw-popcorn-art { width: 100px; height: 100px; position: absolute; right: 6px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.iw-popcorn .iw-banner-popcorn { color: var(--iw-accent); flex-shrink: 0; }
+.iw-popcorn .iw-card, .iw-popcorn .iw-network { box-shadow: 0 5px 18px #0002; }
+.iw-popcorn .iw-primary-tabs button.active, .iw-popcorn .iw-tabs button.active { background: var(--iw-accent); color: var(--iw-bg); }
+.iw-popcorn .iw-canvas > svg { border: 1px solid var(--iw-line); background: radial-gradient(ellipse at center, #423727 0%, #282620 67%, #211f1b 100%); }
+.iw-popcorn .iw-selected > circle { filter: drop-shadow(0 0 6px #f3ce5877); stroke: var(--iw-accent); }
+.iw-popcorn .iw-edge path:not(.iw-hit) { stroke-opacity: .42; }
+.iw-popcorn .iw-edge-selected path:not(.iw-hit), .iw-popcorn .iw-edge:hover path:not(.iw-hit), .iw-popcorn .iw-edge:focus-visible path:not(.iw-hit) { stroke-opacity: 1; }
+.iw-popcorn .iw-relation > summary { background: #40382a; border: 1px solid var(--iw-line); }
+.iw-popcorn .iw-modal { background: #0009; }
+.iw-popcorn .iw-modal > section { border: 1px solid var(--iw-line); }
+.iw-popcorn .iw-danger { color: #f4a89c; }
+@media (max-width: 360px) {
+  .iw-popcorn .iw-intro { padding-right: 86px; }
+  .iw-popcorn-art { width: 80px; height: 80px; }
+}

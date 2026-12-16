@@ -224,38 +224,15 @@ try {
     assert((await page.locator("pre").innerText()).includes("粉圈关系：关系差"));
     assert((await page.locator("pre").innerText()).includes("粉圈具体描述：测试粉圈曾合作，后来发生争议。"));
     await back();
-    for (const [title, id] of [
-      ["青草绿", "mist"],
-      ["蜜糖金", "paper"],
-      ["晴空蓝", "violet"],
-      ["星夜（旧主题）", "night"],
-    ]) {
-      await page.getByLabel("关系网菜单").click();
-      await page
-        .getByRole("button", { name: "主题与关系网管理", exact: true })
-        .click();
-      await page.getByRole("button", { name: title, exact: true }).click();
-      await waitForPersisted(
-        page,
-        async (theme) =>
-          (await window.weaveQA.readState()).networks[0].theme === theme,
-        id,
-      );
-      assert(
-        await page
-          .locator(".iw-app")
-          .evaluate((e, id) => e.classList.contains("iw-" + id), id),
-      );
-      assert(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= innerWidth,
-        ),
-      );
-      await page.screenshot({
-        path: `/tmp/interweave-theme-${id}-${width}.png`,
-      });
-      await back();
-    }
+    const legacyTheme = await page.evaluate(async () => (await window.weaveQA.readState()).networks[0].theme);
+    await page.getByLabel("关系网菜单").click();
+    await page.getByRole("button", { name: "关系网管理", exact: true }).click();
+    assert(await page.locator(".iw-app.iw-popcorn").count() === 1);
+    assert(await page.getByRole("heading", { name: "显示主题", exact: true }).count() === 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await page.evaluate(async () => (await window.weaveQA.readState()).networks[0].theme), legacyTheme);
+    await page.screenshot({ path: `/tmp/interweave-popcorn-${width}.png` });
+    await back();
     const committed = await page.evaluate(() => window.weaveQA.readState());
     await page.reload();
     await page.waitForFunction(() => window.weaveQA?.ready);
@@ -270,7 +247,7 @@ try {
     assert(restored.revision > initialRevision);
     assert.deepEqual(errors, []);
     console.log(
-      `PASS ${width}px: exact selection, single/pair/back, all fields, actual permissions/preview, autosave+reload, keyboard width, avatars, zoom, three themes+legacy`,
+      `PASS ${width}px: exact selection, single/pair/back, all fields, actual permissions/preview, autosave+reload, keyboard width, avatars, zoom, fixed group theme, legacy data unchanged`,
     );
     await context.close();
   }
