@@ -656,7 +656,7 @@ export const BokehBg: React.FC = () => {
   useEffect(() => { injectStyles(); }, []);
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
-      <PersonalMotif theme="green" className="absolute top-[12%] right-[5%] w-24 h-16 opacity-30"/>
+      <PersonalMotif theme="green" className="absolute top-[12%] right-[5%] w-24 h-28 opacity-60"/>
       {/* 白色柔光 bokeh (主力) */}
       <div className="absolute top-[8%] right-[5%] w-32 h-32 rounded-full"
         style={{ background: `radial-gradient(circle, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 70%)`, animation: 'shizuku-float 8s ease-in-out infinite' }} />

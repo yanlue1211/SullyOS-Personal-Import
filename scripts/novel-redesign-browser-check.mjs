@@ -21,6 +21,7 @@ try{
   await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');
   for(const [name,theme] of [['月亮小羊','green'],['海洋小狗','blue'],['星星狐狸','yellow']]){
    await button('主题：'+name).click();await page.locator('.novel-settings[data-personal-theme="'+theme+'"]').waitFor();await noOverflow();
+   assert.equal(await page.locator(`.novel-settings .novel-personal-themes button[aria-pressed="true"] svg[data-stitch-motif="${theme==="green"?"moon-sheep":theme==="blue"?"ocean-dog":"star-fox"}"]`).count(),1);
    await page.screenshot({path:`test-results/novel/theme-${theme}-${width}.png`});
   }
   await button('叙述').click();await button('角色').click();

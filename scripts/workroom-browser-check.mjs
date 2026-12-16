@@ -17,8 +17,10 @@ try{
  const selectCreator=async()=>{await page.getByLabel('当前创作者').selectOption({label:'测试 Claude'});await page.screenshot({path:'test-results/workroom/desktop.png'});await page.getByRole('button',{name:/游戏库/}).click();await page.getByRole('button').filter({hasText:'浏览器小狗屋'}).click();};
  await page.getByLabel("当前创作者").selectOption({label:"测试 Claude"});
  await page.getByLabel("造物间主题").selectOption("yellow");await page.locator('.wr-root[data-personal-theme="yellow"]').waitFor();
+ await page.locator('svg[data-stitch-motif="heart-fox"]').waitFor();await page.screenshot({path:"test-results/workroom/fox-theme.png"});
  await page.getByLabel("当前创作者").selectOption({label:"测试阿源"});await page.locator('.wr-root[data-personal-theme="green"]').waitFor();
  await page.getByLabel("造物间主题").selectOption("blue");await page.locator('.wr-root[data-personal-theme="blue"]').waitFor();
+ await page.locator('svg[data-stitch-motif="bubble-dog"]').waitFor();await page.screenshot({path:"test-results/workroom/dog-theme.png"});
  await selectCreator();await page.locator('.wr-root[data-personal-theme="yellow"]').waitFor();const frame=page.frameLocator('iframe[title="造物间作品"]');
  if(await page.getByRole('button',{name:'停止运行',exact:true}).count())throw Error('停止运行按钮未移除');await frame.getByText('等级 1',{exact:true}).waitFor();await frame.getByRole('button',{name:'喂小狗'}).click();await frame.getByText('等级 2',{exact:true}).waitFor();
  await page.getByRole('button',{name:'重开造物间',exact:true}).click();await selectCreator();await frame.getByText('等级 2',{exact:true}).waitFor();

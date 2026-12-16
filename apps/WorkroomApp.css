@@ -60,7 +60,7 @@
 .wr-root[data-personal-theme] #workroom-char{background:var(--wr-card);color:var(--wr-ink)}
 .wr-root[data-personal-theme] .wr-welcome{padding:18px 12px 24px;margin:0 0 24px;border:1px solid var(--wr-line);border-radius:24px;background:linear-gradient(145deg,var(--wr-card),var(--wr-soft))}
 .wr-root[data-personal-theme] .wr-welcome h2{font-size:clamp(18px,5.6vw,24px);overflow-wrap:anywhere}
-.wr-root[data-personal-theme] .wr-creator-badge{width:76px;height:60px;border:0;background:none;box-shadow:none;color:var(--wr-accent)}
+.wr-root[data-personal-theme] .wr-creator-badge{width:84px;height:100px;border:0;background:none;box-shadow:none;color:var(--wr-accent)}
 .wr-welcome-motif{width:100%;height:100%}
 .wr-root[data-personal-theme] .wr-app-icon,.wr-root[data-personal-theme] .wr-work-icon{background:linear-gradient(145deg,var(--wr-card),var(--wr-soft));color:var(--wr-accent);border:1px solid var(--wr-line)}
 .wr-root[data-personal-theme] .wr-work-shortcut,.wr-root[data-personal-theme] .wr-new-card,.wr-root[data-personal-theme] .wr-idea-list article,.wr-root[data-personal-theme] .wr-tools-menu,.wr-root[data-personal-theme] .wr-tools>button,.wr-root[data-personal-theme] .wr-companion{background:var(--wr-card);border-color:var(--wr-line)}
@@ -69,3 +69,5 @@
 .wr-root[data-personal-theme] .wr-add-work,.wr-root[data-personal-theme] .wr-folder-heading button{border-color:var(--wr-line);color:var(--wr-muted)}
 .wr-root[data-personal-theme] button:focus-visible{outline-color:var(--wr-accent)}
 @media(max-width:350px){.wr-root .wr-shelf{padding-inline:12px}.wr-root .wr-theme-select{max-width:88px}.wr-root .wr-app-icon{width:56px;height:56px}}
+
+.wr-root[data-personal-theme] .wr-welcome{min-height:126px}
