@@ -22,7 +22,7 @@ export const C = {
   soft: '#d9ebd7',
   glow: '#b8d6b8',
   sakura: '#eee1b0',
-  lavender: '#c0d9bf',
+  lavender: '#bbdce7',
   surface: 'rgba(255,255,255,0.65)',
   glass: 'rgba(255,255,255,0.35)',
   text: '#263b30',
@@ -237,7 +237,7 @@ const TinyAvatar: React.FC<{
   );
 };
 
-/* ══════════ 一起听徽章 — 居中 · 两个头像 · 粉紫高级感 ══════════ */
+/* ══════════ 一起听徽章 — 居中 · 两个头像 · 蓝绿清透感 ══════════ */
 const TogetherHeader: React.FC<{
   userAvatar?: string;
   userName?: string;
