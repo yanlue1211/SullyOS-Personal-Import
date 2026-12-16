@@ -9,6 +9,7 @@ import {
     applyStoryPresetChoice,
     BUILTIN_NIGHT_SCREENING_PRESET,
     BUILTIN_DAILY_SCREENING_PRESET,
+    DAILY_ENSEMBLE_STYLE_ID,
     withBuiltInStoryPresets,
     buildStoryMiniTheaterReminder,
     buildStoryActorMemoryEnvelope,
@@ -139,7 +140,7 @@ describe('糯米机原生剧情预设边界', () => {
         expect(document.schema).toBe('sullyos.story-preset');
         expect(document.version).toBe(1);
         expect(document.name).toContain('V6.27');
-        expect(document.prompts).toHaveLength(130);
+        expect(document.prompts).toHaveLength(131);
         expect(document.prompts.filter(prompt => prompt.enabled)).toHaveLength(53);
         const serialized = JSON.stringify(document);
         expect(serialized).not.toContain('prompt_order');
@@ -774,7 +775,7 @@ describe('独立日常放映室：自然回合与细腻文风', () => {
         expect(presets.map(p => p.id)).toEqual(['builtin-night-screening', 'builtin-daily-screening']);
         expect(presets.every(p => p.builtIn)).toBe(true);
         expect(document.name).toBe('糯米鸡｜日常放映室');
-        expect(document.prompts).toHaveLength(131);
+        expect(document.prompts).toHaveLength(132);
         expect(getStoryPresetPromptGroups(document).map(g => g.key)).toEqual(getStoryPresetPromptGroups(BUILTIN_NIGHT_SCREENING_PRESET.document).map(g => g.key));
         const old = compileStoryPreset({ preset: BUILTIN_NIGHT_SCREENING_PRESET, slots, userName: '你', characterNames: ['角色'] }).messages.map(m => m.content).join('\n');
         expect(old).toContain('每轮必须完成四项交付');
@@ -815,4 +816,32 @@ describe('独立日常放映室：自然回合与细腻文风', () => {
         expect(compile(restored)).not.toContain('细腻生活流｜克式自然叙事');
         expect(document.prompts.find(p => p.id === styleId)?.enabled).toBe(true);
     });
+});
+
+
+describe('日常群像可选文风', () => {
+    const choice = STORY_PRESET_SIMPLE_CHOICES.find(c => c.label === '文风')!;
+    const slots = { actors: '', persona: '', scenario: '', worldBefore: '', worldAfter: '' };
+    for (const preset of [BUILTIN_NIGHT_SCREENING_PRESET, BUILTIN_DAILY_SCREENING_PRESET]) {
+        it(preset.name + '可选、互斥、旧快照显式启用', () => {
+            const document = preset.document;
+            const compile = (doc: typeof document) => compileStoryPreset({preset: {...preset, document: doc}, slots, userName: '条条', characterNames: ['甲','乙']}).messages.map(m=>m.content).join('\n');
+            expect(choice.options).toContainEqual({id: DAILY_ENSEMBLE_STYLE_ID, label:'日常群像'});
+            expect(document.prompts.find(p=>p.id===DAILY_ENSEMBLE_STYLE_ID)?.enabled).toBe(false);
+            const before = compile(document);
+            expect(before).not.toContain('【日常群像】');
+            const snapshot = {...document,prompts:document.prompts.filter(p=>p.id!==DAILY_ENSEMBLE_STYLE_ID)};
+            const selected = applyStoryPresetChoice(snapshot,choice.ids,DAILY_ENSEMBLE_STYLE_ID);
+            const payload = compile(selected);
+            expect(payload).toContain('【日常群像】');
+            expect(payload).toContain('争风吃醋');
+            expect(payload).toContain('与 条条 的交流和亲密程度照常');
+            expect(payload).not.toContain('细腻生活流｜克式自然叙事');
+            expect(payload).not.toContain('黑暗的底色，喜剧的质感');
+            expect(payload.includes('每轮必须完成四项交付')).toBe(before.includes('每轮必须完成四项交付'));
+            expect(selected.generation).toEqual(document.generation);
+            expect(snapshot.prompts.some(p=>p.id===DAILY_ENSEMBLE_STYLE_ID)).toBe(false);
+            expect(compile(applyStoryPresetChoice(selected,choice.ids,'nmj-v3-style-soda'))).not.toContain('【日常群像】');
+        });
+    }
 });

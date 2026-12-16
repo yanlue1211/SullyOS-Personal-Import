@@ -1145,3 +1145,25 @@ it("短时间跨请求与同批完全相同的角色纸条仅存一次，原历�
   expect((await perform("a",{action:"leave",items:[slip]},"dup-later") as any).items).toHaveLength(1);
   expect((await S.list("a",{view:"all"})).items.filter(i=>i.text===slip.text)).toHaveLength(3);
 });
+
+
+it("防重复提示只读取自己的最近三件作品，含归档，不泄露User或其他角色，节选有界", async () => {
+  for (const [i,text] of ["旧作品不应出现", "早些的创作", "中间创作", "最新作品"+"长".repeat(300)].entries()) {
+    await perform("a", {action:"leave",items:[{type:"text",text}]}, "recent-own-"+i);
+    await new Promise(resolve=>setTimeout(resolve,2));
+  }
+  const old = (await S.list("a",{view:"all"})).items.find(i=>i.text==="早些的创作")!;
+  await perform("a",{action:"archive",id:old.id},"recent-archive");
+  await S.leave("a",{type:"text",text:"User私密内容",requestId:"recent-user"});
+  await perform("b",{action:"leave",items:[{type:"text",text:"其他角色私密创作"}]},"recent-other");
+  const snapshot = (await S.getSpaceContext("a",true))!;
+  expect(snapshot.recent).toHaveLength(3);
+  expect(snapshot.recent.map(x=>x.excerpt)).toEqual([expect.stringContaining("最新作品"),"中间创作","早些的创作"]);
+  expect(snapshot.recent.every(x=>Array.from(x.excerpt).length<=43)).toBe(true);
+  const prompt=await context("a");
+  expect(prompt).toContain("同一件事已经留下过");
+  expect(prompt).toContain("早些的创作");
+  expect(prompt).not.toMatch(/旧作品不应出现|User私密内容|其他角色私密创作/);
+  await S.setEnabled("a",false);
+  expect(await context("a")).toBe("");
+});
