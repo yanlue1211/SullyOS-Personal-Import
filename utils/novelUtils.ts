@@ -14,6 +14,9 @@ export const NOVEL_THEMES = [
     { id: 'kraft', name: '牛皮纸 (Kraft)', bg: 'bg-[#d7ccc8]', paper: 'bg-[#e7e0d8]', text: 'text-[#3e2723]', accent: 'text-[#5d4037]', button: 'bg-[#5d4037]', activeTab: 'bg-[#5d4037] text-white' },
     { id: 'midnight', name: '深夜 (Midnight)', bg: 'bg-[#0f172a]', paper: 'bg-[#1e293b]', text: 'text-slate-300', accent: 'text-blue-400', button: 'bg-blue-600', activeTab: 'bg-blue-600 text-white' },
     { id: 'matcha', name: '抹茶 (Matcha)', bg: 'bg-[#ecfccb]', paper: 'bg-[#f7fee7]', text: 'text-emerald-800', accent: 'text-emerald-600', button: 'bg-emerald-500', activeTab: 'bg-emerald-500 text-white' },
+    { id: 'moon-sheep', name: '月亮小羊', bg: 'bg-[#eaf4e9]', paper: 'bg-[#fcfef9]', text: 'text-[#345344]', accent: 'text-[#527961]', button: 'bg-[#527961]', activeTab: 'bg-[#527961] text-white' },
+    { id: 'ocean-dog', name: '海洋小狗', bg: 'bg-[#eaf4fa]', paper: 'bg-[#fcfeff]', text: 'text-[#34556a]', accent: 'text-[#477995]', button: 'bg-[#477995]', activeTab: 'bg-[#477995] text-white' },
+    { id: 'star-fox', name: '星星狐狸', bg: 'bg-[#fff3da]', paper: 'bg-[#fffdf6]', text: 'text-[#654b2a]', accent: 'text-[#936b2d]', button: 'bg-[#936b2d]', activeTab: 'bg-[#936b2d] text-white' },
 ];
 
 export interface GenerationOptions {
@@ -751,6 +754,9 @@ const novelPalette: Record<string, string[]> = {
     lilac: ['#f0edf5','#faf7fc','#4c4258','#7e6995'], sakura: ['#fff1f4','#fff5f7','#51434b','#956678'],
     parchment: ['#f5e6d3','#fdf6e3','#433422','#856a43'], kraft: ['#d7ccc8','#e7e0d8','#3e2723','#70564c'],
     midnight: ['#0f172a','#1e293b','#d2d9e3','#7899bb'], matcha: ['#ecfccb','#f7fee7','#285844','#4b7960'],
+    'moon-sheep': ['#eaf4e9','#fcfef9','#345344','#527961'],
+    'ocean-dog': ['#eaf4fa','#fcfeff','#34556a','#477995'],
+    'star-fox': ['#fff3da','#fffdf6','#654b2a','#936b2d'],
 };
 export function novelThemeStyle(id: string): Record<string, string> {
     const [bg, paper, ink, accent] = novelPalette[id] || novelPalette.sage;

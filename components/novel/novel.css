@@ -47,3 +47,32 @@
 .novel-avatar-placeholder svg{width:70%;height:70%}
 
 .novel-mini-cover{flex-shrink:0;border-left:4px solid var(--novel-accent);background:linear-gradient(135deg,var(--novel-paper),var(--novel-bg));font-family:serif}
+
+
+/* Quiet writing room: decorations never enter the manuscript or custom cover. */
+.novel-bookshelf,.novel-library,.novel-settings[data-personal-theme]{background:radial-gradient(ellipse at 100% 0,color-mix(in srgb,var(--novel-accent) 15%,transparent),transparent 52%),linear-gradient(160deg,var(--novel-paper),var(--novel-bg))}
+.novel-bookshelf .novel-shelf-title{font:600 clamp(19px,5.5vw,25px)/1.4 ui-serif,"Noto Serif SC","Songti SC",serif;letter-spacing:.08em;color:var(--novel-ink)}
+.novel-bookshelf .novel-filters{padding:10px 16px 0;flex-shrink:0}
+.novel-bookshelf .novel-filters button{border:1px solid color-mix(in srgb,var(--novel-accent) 20%,transparent)}
+.novel-shelf-grid{min-height:0;flex:1;gap:14px}
+.novel-shelf-hero{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:18px 16px;border-radius:24px;background:linear-gradient(135deg,var(--novel-paper),color-mix(in srgb,var(--novel-accent) 12%,var(--novel-paper)));border:1px solid color-mix(in srgb,var(--novel-accent) 20%,transparent)}
+.novel-shelf-hero>div{flex:1;min-width:0}
+.novel-shelf-hero small{font-size:9px;letter-spacing:.16em;color:var(--novel-accent)}
+.novel-shelf-hero h2{font:600 25px/1.45 ui-serif,"Noto Serif SC","Songti SC",serif;letter-spacing:.08em;margin:4px 0}
+.novel-shelf-hero p{font-size:12px;line-height:1.6;opacity:.83}
+.novel-shelf-motif{width:104px;height:104px;flex:0 0 104px;color:var(--novel-accent)}
+.novel-bookshelf .novel-shelf-card{border-radius:16px;box-shadow:0 5px 18px #24352a0b;min-width:0}
+.novel-bookshelf .novel-cover{border-radius:10px 14px 10px 2px}
+.novel-cover-motif{position:absolute;top:12px;left:15%;width:68%;height:78px;color:var(--novel-accent);pointer-events:none}
+.novel-shelf-card>button[aria-label^="删除"]{z-index:12;min-height:36px;width:36px;padding:5px;line-height:1}
+.novel-theme-picker{min-width:0}
+.novel-personal-themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.novel-personal-themes button,.novel-legacy-themes button{position:relative;border:1px solid color-mix(in srgb,var(--novel-accent) 24%,transparent);border-radius:15px;background:linear-gradient(145deg,var(--novel-paper),var(--novel-bg));color:var(--novel-ink);min-width:0;padding:8px 3px;font-size:11px;line-height:1.5}
+.novel-personal-themes button[aria-pressed=true],.novel-legacy-themes button[aria-pressed=true]{outline:2px solid var(--novel-accent);outline-offset:1px;background:var(--novel-bg);color:var(--novel-ink)}
+.novel-theme-motif{width:100%;height:80px;color:var(--novel-accent);display:block}
+.novel-legacy-label{font-size:11px;opacity:.7;margin:14px 0 7px}
+.novel-legacy-themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.novel-writer-header .novel-more{display:flex;gap:3px;align-items:center}
+.novel-header-motif{height:26px;width:36px;color:var(--novel-accent);flex:none}
+.novel-studio[data-personal-theme] .novel-writer-header{background:linear-gradient(145deg,var(--novel-paper),var(--novel-bg))}
+@media(max-width:350px){.novel-shelf-hero{padding:13px 12px;gap:5px}.novel-shelf-motif{width:83px;flex-basis:83px;height:83px}.novel-shelf-grid{gap:10px}.novel-theme-motif{height:64px}.novel-header-motif{width:26px}}

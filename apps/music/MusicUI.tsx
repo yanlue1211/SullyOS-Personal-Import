@@ -22,7 +22,7 @@ export const C = {
   soft: '#d9ebd7',
   glow: '#b8d6b8',
   sakura: '#eee1b0',
-  lavender: '#c0d9bf',
+  lavender: '#bbdce7',
   surface: 'rgba(255,255,255,0.65)',
   glass: 'rgba(255,255,255,0.35)',
   text: '#263b30',
@@ -237,7 +237,7 @@ const TinyAvatar: React.FC<{
   );
 };
 
-/* ══════════ 一起听徽章 — 居中 · 两个头像 · 粉紫高级感 ══════════ */
+/* ══════════ 一起听徽章 — 居中 · 两个头像 · 蓝绿清透感 ══════════ */
 const TogetherHeader: React.FC<{
   userAvatar?: string;
   userName?: string;
@@ -656,7 +656,6 @@ export const BokehBg: React.FC = () => {
   useEffect(() => { injectStyles(); }, []);
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
-      <PersonalMotif theme="green" className="absolute top-[12%] right-[5%] w-24 h-16 opacity-30"/>
       {/* 白色柔光 bokeh (主力) */}
       <div className="absolute top-[8%] right-[5%] w-32 h-32 rounded-full"
         style={{ background: `radial-gradient(circle, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 70%)`, animation: 'shizuku-float 8s ease-in-out infinite' }} />
@@ -671,6 +670,7 @@ export const BokehBg: React.FC = () => {
         style={{ background: `radial-gradient(circle, ${C.sakura}18 0%, transparent 70%)`, filter: 'blur(8px)' }} />
       <div className="absolute top-[15%] left-[20%] w-16 h-16 rounded-full"
         style={{ background: `radial-gradient(circle, ${C.lavender}15 0%, transparent 70%)`, filter: 'blur(8px)' }} />
+      <PersonalMotif theme="green" variant="accent" className="absolute bottom-[22%] right-[7%] w-10 h-8 opacity-40"/>
       {/* 浮游星芒 */}
       <Sparkle size={10} className="absolute top-[12%] left-[15%]" color={C.glow} delay={0} />
       <Sparkle size={7} className="absolute top-[30%] right-[20%]" color={C.sakura} delay={1} />

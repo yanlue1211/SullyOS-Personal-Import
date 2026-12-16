@@ -19,6 +19,11 @@ try{
   await page.goto(origin+'/test/fixtures/novel-redesign.html');
   await page.getByText('春山回信',{exact:true}).waitFor();await noOverflow();await page.screenshot({path:`test-results/novel/shelf-${width}.png`});
   await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');
+  for(const [name,theme] of [['月亮小羊','green'],['海洋小狗','blue'],['星星狐狸','yellow']]){
+   await button('主题：'+name).click();await page.locator('.novel-settings[data-personal-theme="'+theme+'"]').waitFor();await noOverflow();
+   assert.equal(await page.locator(`.novel-settings .novel-personal-themes button[aria-pressed="true"] svg[data-stitch-motif="${theme==="green"?"moon-sheep":theme==="blue"?"ocean-dog":"star-fox"}"]`).count(),1);
+   await page.screenshot({path:`test-results/novel/theme-${theme}-${width}.png`});
+  }
   await button('叙述').click();await button('角色').click();
   const focus=page.getByRole('combobox').first();
   assert.equal(await focus.locator('option').count(),1);assert.match(await focus.innerText(),/执笔甲/);assert.doesNotMatch(await focus.innerText(),/未参与角色/);
@@ -32,7 +37,7 @@ try{
   await page.getByLabel('搜索世界书').fill('世界设定');assert.match(await page.locator('body').innerText(),/含搜索未显示项/);
   await button('取消全选').click();await button('一键全选').click();await page.getByLabel('搜索世界书').fill('');
   await noOverflow();await page.screenshot({path:`test-results/novel/sources-${width}.png`});
-  await button('保存').click();await page.getByRole('button',{name:/执笔甲 ⌄/}).click();await button('执笔乙').click();
+  await button('保存').click();await page.locator('.novel-studio[data-personal-theme="yellow"]').waitFor();assert.equal(await page.evaluate(()=>window.novelQA.novels.find(b=>b.id==='a').coverStyle),'star-fox');assert.equal(await page.evaluate(()=>window.novelQA.novels.find(b=>b.id==='b').coverStyle),'midnight');await page.getByRole('button',{name:/执笔甲 ⌄/}).click();await button('执笔乙').click();
   await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').fill('开始写');await button('发送创作任务').click();
   await page.getByText('请求正文。',{exact:true}).waitFor();
   let prompt=JSON.stringify(requests.at(-1).messages);

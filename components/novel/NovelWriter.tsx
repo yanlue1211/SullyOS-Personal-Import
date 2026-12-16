@@ -24,6 +24,7 @@ import { DB } from '../../utils/db';
 import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../character/CharacterGroupFilter';
 import { buildNovelCard, type NovelCardData } from '../../utils/novelCards';
 import TokenImg from './NovelAvatar';
+import NovelThemePicker,{NovelMotif,novelMotif} from './NovelThemePicker';
 
 interface NovelWriterProps {
     activeBook: NovelBook;
@@ -859,13 +860,13 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
     };
 
     return (
-        <div className="novel-studio h-full w-full flex flex-col font-serif relative" style={novelThemeStyle(activeTheme.id)}>
+        <div className="novel-studio h-full w-full flex flex-col font-serif relative" data-personal-theme={novelMotif(activeTheme.id)} style={novelThemeStyle(activeTheme.id)}>
             <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
 
             {!isReading && <header className="novel-writer-header">
                 <div><button aria-label="返回书架" onClick={onBack} disabled={isTyping || isGeneratingSummary}>〈</button>
                     <button className="novel-title" onClick={onOpenSettings} disabled={isTyping || isGeneratingSummary}><strong>{activeBook.title?.trim() || '待命名书稿'}</strong><small>{isCompleted ? '已完结' : isSingle ? '单篇正文' : `第 ${chapterCount} 章`}</small></button>
-                    <button aria-label="更多创作操作" onClick={() => setShowMenu(true)}>•••</button></div>
+                    <button className="novel-more" aria-label="更多创作操作" onClick={() => setShowMenu(true)}><NovelMotif id={activeTheme.id} className="novel-header-motif"/><span>•••</span></button></div>
                 <div><button className="flex items-center gap-2 text-xs" onClick={() => collaborators.length > 1 && !isAi ? setShowAuthors(true) : targetChar && setIsStyleExpanded(true)}>
                     {targetChar && <TokenImg value={targetChar.avatar} className="w-6 h-6 rounded-full object-cover" />}
                     <span>{isAi ? '普通 AI 写作' : targetChar?.name || '未选择执笔者'}{!isAi && collaborators.length > 1 ? ' ⌄' : ''}</span>
@@ -1040,7 +1041,7 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
             </Modal>
             <Modal isOpen={!!readingPanel} title={readingPanel === 'contents' ? '目录' : readingPanel === 'theme' ? '内页主题' : '阅读排版'} onClose={() => setReadingPanel(null)}>
                 {readingPanel === 'contents' && <div className="grid gap-2">{chapterContentList.map((chapter,index) => <button key={chapter.id} onClick={() => goToChapter(index)}>{chapter.title}</button>)}<button onClick={() => goToChapter(null)}>返回当前章</button></div>}
-                {readingPanel === 'theme' && <div className="grid grid-cols-2 gap-2">{NOVEL_THEMES.map(t => <button key={t.id} style={{ background:novelThemeStyle(t.id)["--novel-bg"], color:novelThemeStyle(t.id)["--novel-ink"] }} className="p-3 rounded-lg border" aria-pressed={t.id === activeTheme.id} onClick={() => updateNovel(activeBook.id, { coverStyle:t.id })}>{t.name}</button>)}</div>}
+                {readingPanel === 'theme' && <NovelThemePicker value={activeTheme.id} onChange={id=>{void updateNovel(activeBook.id,{coverStyle:id});}}/>}
                 {readingPanel === 'layout' && <div className="space-y-4 text-sm">
                     <label className="flex items-center justify-between">字号预设<select aria-label="正文字号" value={layoutIndex} onChange={e => { changeLayout(Number(e.target.value)); updateReadingSettings({ fontSize:undefined,lineHeight:undefined,gap:undefined }); }}>{layouts.map((item,index) => <option key={item.label} value={index}>{item.label}</option>)}</select></label>
                     {([['fontSize','字号',13,30,1,layout.fontSize],['lineHeight','行距',1.3,2.6,.1,layout.lineHeight],['gap','段间距',0,36,2,layout.gap],['margin','页边距',12,40,2,readingSettings.margin ?? 20]] as const).map(([key,label,min,max,step,value]) => <label key={key} className="block">{label} · {value}<input className="w-full" aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e => updateReadingSettings({[key]:Number(e.target.value)})} /></label>)}
