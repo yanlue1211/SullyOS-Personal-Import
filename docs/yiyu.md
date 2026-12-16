@@ -335,3 +335,8 @@ Item当前字段：id、charId、kind、at、type、author、title、text、pinn
 - 龙藏取自 google/fonts 的 ofl/longcang/LongCang-Regular.ttf（Git 363bb08696fe4d3827bd36d3d2fbc028d1205161），悠哉来自 lxgw/yozai-font v0.868 Yozai-Medium.ttf（SHA256 05f50f252b45197d0d6148a4abc3e37c7cd4cfdf03c955b57c25d53d924f835f）。授权分别见 public/licenses/yiyu-longcang-OFL.txt、yiyu-yozai-OFL.txt。三份衍生字体均沿用 OFL 1.1。
 
 独立云端从新版首次写入开始，随根事务保留最近 15 分钟最多 256 个角色文字摘要哈希。统一换行并去首尾空白，同批、跨批去重，不动用户、非文字及历史数据。原动作参与幂等校验，预约按落库 ID 过滤作品。全重复仍结算实际请求，补收推进游标且不写生活原文。先升级网页再更新 Worker，旧端可能拒收空事件。未开启云迁移。
+
+
+## 2026-12-16 公共界面三主题（候选）
+
+系统管理的公共界面主题仅改变可信宿主外框，每位 Char 独立保存于本机 localStorage，缺省沿用现有空间的外框主题；装修预览仍按草稿展示。公共主题不写入空间版本、草稿或作品，不修改角色权限或记忆，不随现有空间导入/导出。旧空间无需迁移。待移动浏览器验证和实机验收。

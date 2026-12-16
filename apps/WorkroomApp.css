@@ -45,3 +45,27 @@
 .wr-play-stage{position:relative}.wr-call-status{position:absolute;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:5px;padding:5px 8px;border-radius:20px;background:#fffaf2ec;color:#8b705a;font-size:10px;line-height:1.4;box-shadow:0 2px 12px #49382014;pointer-events:none;max-width:90%}
 .wr-call-status span,.wr-creation-status span{width:6px;height:6px;border-radius:50%;background:#c6a575;flex:none;animation:wr-pulse 1.2s ease-in-out infinite}.wr-creation-status{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:6px 0;font-size:10px;color:#a18b78}.wr-stop-call{text-align:right;font-size:10px;padding:3px}.wr-stop-call button{background:none!important;color:#9a806b}
 @keyframes wr-pulse{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.wr-call-status span,.wr-creation-status span{animation:none}}
+
+
+/* Personal workshop shell, independent of the artwork and game iframe. */
+.wr-root[data-personal-theme]{--wr-bg:#edf6ee;--wr-soft:#dcebdc;--wr-card:#fcfff9;--wr-ink:#355344;--wr-muted:#587563;--wr-accent:#527d61;--wr-line:#cbded0;background:radial-gradient(ellipse at 100% 0,var(--wr-soft),transparent 46%),linear-gradient(155deg,#fff,var(--wr-bg));color:var(--wr-ink)}
+.wr-root[data-personal-theme=blue]{--wr-bg:#edf6fb;--wr-soft:#d9edf7;--wr-card:#fcfeff;--wr-ink:#35546a;--wr-muted:#58778a;--wr-accent:#477a99;--wr-line:#c9e0ed}
+.wr-root[data-personal-theme=yellow]{--wr-bg:#fff6e6;--wr-soft:#f8e9c5;--wr-card:#fffdf7;--wr-ink:#674d28;--wr-muted:#80683e;--wr-accent:#976d2c;--wr-line:#ead9b4}
+.wr-root[data-personal-theme]>header{background:var(--wr-card);border-color:var(--wr-line)}
+.wr-root[data-personal-theme]>header p,.wr-root[data-personal-theme] .wr-welcome>p,.wr-root[data-personal-theme] .wr-welcome>span,.wr-root[data-personal-theme] .wr-home-note,.wr-root[data-personal-theme] .wr-app-shortcut small,.wr-root[data-personal-theme] .wr-folder-heading p,.wr-root[data-personal-theme] .wr-work-shortcut small,.wr-root[data-personal-theme] .wr-idea-list small,.wr-root[data-personal-theme] .wr-open-label,.wr-root[data-personal-theme] .wr-import{color:var(--wr-muted)}
+.wr-header-motif{width:56px;height:40px;flex:none;color:var(--wr-accent)}
+.wr-root .wr-theme-select{max-width:105px;min-width:0;background:var(--wr-card);border:1px solid var(--wr-line);border-radius:12px;padding:9px 5px;font-size:11px;color:var(--wr-ink)}
+.wr-root[data-personal-theme]>div:has(>#workroom-char){border-color:var(--wr-line);padding-inline:12px;gap:6px}
+.wr-root[data-personal-theme]>div:has(>#workroom-char)>label{white-space:nowrap}
+.wr-root[data-personal-theme] #workroom-char{background:var(--wr-card);color:var(--wr-ink)}
+.wr-root[data-personal-theme] .wr-welcome{padding:18px 12px 24px;margin:0 0 24px;border:1px solid var(--wr-line);border-radius:24px;background:linear-gradient(145deg,var(--wr-card),var(--wr-soft))}
+.wr-root[data-personal-theme] .wr-welcome h2{font-size:clamp(18px,5.6vw,24px);overflow-wrap:anywhere}
+.wr-root[data-personal-theme] .wr-creator-badge{width:76px;height:60px;border:0;background:none;box-shadow:none;color:var(--wr-accent)}
+.wr-welcome-motif{width:100%;height:100%}
+.wr-root[data-personal-theme] .wr-app-icon,.wr-root[data-personal-theme] .wr-work-icon{background:linear-gradient(145deg,var(--wr-card),var(--wr-soft));color:var(--wr-accent);border:1px solid var(--wr-line)}
+.wr-root[data-personal-theme] .wr-work-shortcut,.wr-root[data-personal-theme] .wr-new-card,.wr-root[data-personal-theme] .wr-idea-list article,.wr-root[data-personal-theme] .wr-tools-menu,.wr-root[data-personal-theme] .wr-tools>button,.wr-root[data-personal-theme] .wr-companion{background:var(--wr-card);border-color:var(--wr-line)}
+.wr-root[data-personal-theme] .wr-new-card>input,.wr-root[data-personal-theme] .wr-new-card>textarea,.wr-root[data-personal-theme] .wr-idea-list button,.wr-root[data-personal-theme] .wr-tools-menu button.selected,.wr-root[data-personal-theme] .wr-companion form input,.wr-root[data-personal-theme] .wr-companion form button{background:var(--wr-soft);color:var(--wr-ink)}
+.wr-root[data-personal-theme] .wr-primary{background:var(--wr-accent);color:white}
+.wr-root[data-personal-theme] .wr-add-work,.wr-root[data-personal-theme] .wr-folder-heading button{border-color:var(--wr-line);color:var(--wr-muted)}
+.wr-root[data-personal-theme] button:focus-visible{outline-color:var(--wr-accent)}
+@media(max-width:350px){.wr-root .wr-shelf{padding-inline:12px}.wr-root .wr-theme-select{max-width:88px}.wr-root .wr-app-icon{width:56px;height:56px}}

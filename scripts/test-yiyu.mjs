@@ -398,6 +398,18 @@ for (const width of [320, 390]) {
       await page.getByRole("button",{name:"留下",exact:true}).click();
       assert.equal(await page.getByLabel("留下的内容").inputValue(),expected);
     }
+    // Public appearance is independent of saved room design and isolated by Char ID.
+    await page.getByRole("button",{name:"系统管理"}).click();
+    await page.getByRole("button",{name:"星星狐狸",exact:true}).click();
+    await page.locator('.yy-app[data-frame-theme="yellow"]').waitFor();
+    await page.getByLabel("当前角色").selectOption("yiyu-b");
+    await page.locator('.yy-app[data-frame-theme="green"]').waitFor();
+    await page.getByRole("button",{name:"系统管理"}).click();
+    await page.getByRole("button",{name:"海洋小狗",exact:true}).click();
+    await page.locator('.yy-app[data-frame-theme="blue"]').waitFor();
+    await page.getByLabel("当前角色").selectOption("yiyu-a");
+    await page.locator('.yy-app[data-frame-theme="yellow"]').waitFor();
+    assert.equal(await page.evaluate(async()=> (await window.yiyuQA.S.getSpace("yiyu-a")).version.design.frameTheme),"blue");
     await page.route("https://nuomi-haimian.yanlue.workers.dev/**",async route=>{
       const request=route.request(),path=new URL(request.url()).pathname;
       if(path.endsWith('original-file')){downloads++;return route.fulfill({contentType:'audio/wav',body:resultWav})}
