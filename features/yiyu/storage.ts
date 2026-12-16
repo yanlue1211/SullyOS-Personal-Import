@@ -81,14 +81,36 @@ export async function getSpace(charId: string) {
  * or a disabled space's version during an ordinary conversation. Keep both
  * reads in the same transaction so switching/closing/restoring cannot mix
  * generations and descriptions. No in-memory cache or persisted duplicate. */
-export async function getSpaceContext(charId: string) {
+export async function getSpaceContext(charId: string, includeRecent = false) {
   return transact(charId, false, async (s) => {
     const space = await result<Space | undefined>(s.get(sid(charId)));
     if (!space?.enabled || !space.current) return undefined;
     const version = await result<Version | undefined>(s.get(space.current));
     if (version?.kind !== "version" || version.charId !== charId)
       return undefined;
+    // Only the role's own recent works, across current and archived shelves.
+    // Bound the cursor scan even if User has left many items; no full history read.
+    const recent: {type: ContentType; excerpt: string}[] = [];
+    if (includeRecent) await new Promise<void>((resolve, reject) => {
+      let scanned = 0;
+      const req = s.index("kindTime").openCursor(IDBKeyRange.bound(
+        [charId, "item", 0, ""], [charId, "item", Number.MAX_SAFE_INTEGER, "\uffff"]), "prev");
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return resolve();
+        const item = cursor.value as Item;
+        if (item.kind === "item" && item.charId === charId && item.author === "char") {
+          const body = (item.text || item.title || "").replace(/\s+/g, " ").trim();
+          const chars = Array.from(body);
+          recent.push({type: item.type, excerpt: chars.slice(0, 42).join("") + (chars.length > 42 ? "…" : "")});
+        }
+        if (++scanned >= 100 || recent.length >= 3) return resolve();
+        cursor.continue();
+      };
+    });
     return {
+      recent,
       generation: space.generation,
       canBook: !!space.background && !space.background.pending,
       name: version.design.name,
