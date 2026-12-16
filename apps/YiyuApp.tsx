@@ -80,8 +80,9 @@ function FrameMotif({ theme, className }: { theme: FrameTheme; className: string
       <path d="M60 49 39 26m21 23V15m0 34 21-23" stroke="currentColor" strokeOpacity=".55" strokeWidth="1.4"/>
       <circle cx="99" cy="9" r="4" stroke="currentColor"/><circle cx="17" cy="39" r="3" stroke="currentColor"/>
     </> : <>
-      <path d="M32 73Q70 50 87 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
-      <path d="M66 43Q38 46 32 19Q60 18 66 43ZM78 29Q76 7 103 3Q104 24 78 29ZM51 59Q26 64 15 43Q40 37 51 59ZM56 55Q63 32 90 37Q83 60 56 55Z" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round"/>
+      <path d="M69 10a29 29 0 1 0 25 44A30 30 0 0 1 69 10Z" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+      <path d="M91 9v12m-6-6h12M21 20v10m-5-5h10M102 63v8m-4-4h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+      <circle cx="26" cy="59" r="2" fill="currentColor" fillOpacity=".45"/>
     </>}
   </svg>;
 }

@@ -335,3 +335,8 @@ Item当前字段：id、charId、kind、at、type、author、title、text、pinn
 - 龙藏取自 google/fonts 的 ofl/longcang/LongCang-Regular.ttf（Git 363bb08696fe4d3827bd36d3d2fbc028d1205161），悠哉来自 lxgw/yozai-font v0.868 Yozai-Medium.ttf（SHA256 05f50f252b45197d0d6148a4abc3e37c7cd4cfdf03c955b57c25d53d924f835f）。授权分别见 public/licenses/yiyu-longcang-OFL.txt、yiyu-yozai-OFL.txt。三份衍生字体均沿用 OFL 1.1。
 
 独立云端从新版首次写入开始，随根事务保留最近 15 分钟最多 256 个角色文字摘要哈希。统一换行并去首尾空白，同批、跨批去重，不动用户、非文字及历史数据。原动作参与幂等校验，预约按落库 ID 过滤作品。全重复仍结算实际请求，补收推进游标且不写生活原文。先升级网页再更新 Worker，旧端可能拒收空事件。未开启云迁移。
+
+
+## 2026-12-16 绿色外框装饰微调（候选）
+
+用户看过截图后决定保留现有一隅内置装修及外框主题机制，撤回此前候选新增的独立公共主题设置。仅将绿色外框的叶片 SVG 装饰替换为月牙和星点；保留原主题 ID、名称、配色、蓝黄装饰、预览/发布流程及角色空间和整理柜全部数据。无需迁移或重做装修。

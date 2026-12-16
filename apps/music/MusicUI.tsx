@@ -10,25 +10,26 @@ import {
 } from '@phosphor-icons/react';
 import { isBlobRef } from '../../utils/blobRef';
 import TokenImg from '../../components/os/TokenImg';
+import {PersonalMotif} from '../../features/personal/appearance';
 
 /* ══════════ 色板 — 水滴 × 星空 ══════════ */
 export const C = {
-  bg:       '#fbfbff',       // 几乎纯白 (一抹紫灰)
-  bgDeep:   '#f3f1fa',       // 轻雾紫
-  bgTint:   '#ebe9f5',       // 最深层也只是浅紫雾
-  primary:  '#807c9d',       // 淡紫调灰 — 比深紫更柔，饱和度更低
-  accent:   '#b3a8ce',       // 淡紫
-  soft:     '#e0d9f0',       // secondary container — 紫雾
-  glow:     '#cdc6e9',       // 发光淡紫
-  sakura:   '#f4c2cf',       // 樱花粉 (装饰)
-  lavender: '#cfc3e8',       // 薰衣草 (装饰)
-  surface:  'rgba(255,255,255,0.65)',
-  glass:    'rgba(255,255,255,0.35)',
-  text:     '#22232a',       // 正文
-  muted:    '#7c779a',       // 弱文字 (紫调)
-  faint:    '#bcb8cc',       // 超弱
-  vip:      '#d4a06a',       // VIP
-  danger:   '#ba1a1a',
+  bg: '#f8fcf7',
+  bgDeep: '#eaf4e9',
+  bgTint: '#dcecdc',
+  primary: '#527961',
+  accent: '#85ae8d',
+  soft: '#d9ebd7',
+  glow: '#b8d6b8',
+  sakura: '#eee1b0',
+  lavender: '#c0d9bf',
+  surface: 'rgba(255,255,255,0.65)',
+  glass: 'rgba(255,255,255,0.35)',
+  text: '#263b30',
+  muted: '#5c7866',
+  faint: '#9bb4a1',
+  vip: '#d4a06a',
+  danger: '#ba1a1a',
 } as const;
 
 /* ══════════ 全局 CSS 动画 (注入一次) ══════════ */
@@ -655,6 +656,7 @@ export const BokehBg: React.FC = () => {
   useEffect(() => { injectStyles(); }, []);
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
+      <PersonalMotif theme="green" className="absolute top-[12%] right-[5%] w-24 h-16 opacity-30"/>
       {/* 白色柔光 bokeh (主力) */}
       <div className="absolute top-[8%] right-[5%] w-32 h-32 rounded-full"
         style={{ background: `radial-gradient(circle, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 70%)`, animation: 'shizuku-float 8s ease-in-out infinite' }} />
