@@ -11,7 +11,7 @@ export async function sceneContext(actors: Pick<CharacterProfile, 'id' | 'name'>
     return value ? `当前参与者：${actor.name}（charId=${JSON.stringify(actor.id)}）\n${value}` + await recentMusicContext(actor.id) : '';
   }));
   const content = blocks.filter(Boolean).join('\n');
-  return content ? content + '\n一轮至多一个一隅动作；多人场景必须在JSON中明确charId，只能操作对应角色自己的空间。空间动作静默，不在剧情里提前编造读取结果。正常演完当前场景即可，不必为当前剧情做记录或总结，也不要因续写、切镜头或多人在场而重复留下同一件事。' : '';
+  return content ? content + '\n一轮至多一个一隅动作；多人场景必须在JSON中明确charId，只能操作对应角色自己的空间。各角色最近作品节选只属于对应角色本人，不视为其他在场角色已知。空间动作静默，不在剧情里提前编造读取结果。正常演完当前场景即可，不必为当前剧情做记录或总结，也不要因续写、切镜头或多人在场而重复留下同一件事。' : '';
 }
 export async function consumeScene(raw: string, actors: Pick<CharacterProfile, 'id' | 'name'>[], requestId: string,
   enabled: boolean, onFailure?: (message: string) => void) {
