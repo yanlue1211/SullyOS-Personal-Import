@@ -47,7 +47,6 @@ import * as S from "../features/yiyu/storage";
 import { generateDesign } from "../features/yiyu/creation";
 import { cabinetDesign, cabinetSamples } from "../features/yiyu/cabinet";
 import { readableTitle } from "../features/yiyu/presentation";
-import {PersonalMotif,PERSONAL_THEMES,PERSONAL_THEME_NAMES,usePersonalTheme} from "../features/personal/appearance";
 import "./YiyuApp.css";
 const labels: Record<ContentType, string> = {
   text: "文字",
@@ -69,6 +68,24 @@ type Panel =
   | "search"
   | "detail"
   | S.View;
+function FrameMotif({ theme, className }: { theme: FrameTheme; className: string }) {
+  return <svg className={className} viewBox="0 0 120 80" fill="none" aria-hidden="true" focusable="false">
+    {theme === "yellow" ? <>
+      <path d="M60 8l8 24 25 1-20 15 7 24-20-15-20 15 7-24-20-15 25-1z" fill="currentColor" fillOpacity=".16" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+      <path d="M12 20v14m-7-7h14M106 49v16m-8-8h16M23 61v8m-4-4h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+      <path d="M8 55Q43 80 110 18" stroke="currentColor" strokeDasharray="3 5" strokeOpacity=".55"/>
+    </> : theme === "blue" ? <>
+      <path d="M4 58q14-12 28 0t28 0 28 0 28 0M4 69q14-12 28 0t28 0 28 0 28 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+      <path d="M60 49C37 49 20 32 31 22q7-7 15 0c0-18 28-18 28 0q8-7 15 0c11 10-6 27-29 27Z" fill="currentColor" fillOpacity=".12" stroke="currentColor" strokeWidth="1.6"/>
+      <path d="M60 49 39 26m21 23V15m0 34 21-23" stroke="currentColor" strokeOpacity=".55" strokeWidth="1.4"/>
+      <circle cx="99" cy="9" r="4" stroke="currentColor"/><circle cx="17" cy="39" r="3" stroke="currentColor"/>
+    </> : <>
+      <path d="M69 10a29 29 0 1 0 25 44A30 30 0 0 1 69 10Z" fill="currentColor" fillOpacity=".22" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+      <path d="M91 9v12m-6-6h12M21 20v10m-5-5h10M102 63v8m-4-4h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+      <circle cx="26" cy="59" r="2" fill="currentColor" fillOpacity=".45"/>
+    </>}
+  </svg>;
+}
 export default function YiyuApp() {
   const os = useOS(),
     [charId, setCharId] = useState(""),
@@ -141,8 +158,7 @@ export default function YiyuApp() {
   const customCabinet=!!current?.cabinetArt&&cabinetFallback!==cabinetKey;
   const isCabinet = ["current","history","favorites","charFavorites","mine","search"].includes(panel);
   const collectionView = panel === "favorites" || panel === "charFavorites";
-  const [publicTheme,setPublicTheme]=usePersonalTheme("yiyu",charId,frameTheme(current?.frameTheme));
-  const theme = panel === "preview" ? frameTheme(design.frameTheme) : publicTheme;
+  const theme = frameTheme((panel === "preview" ? design : current)?.frameTheme);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -438,7 +454,7 @@ export default function YiyuApp() {
           <p>把零碎的小生活，慢慢留在这里</p>
         </div>
         <button className="yy-theme-settings" aria-label="系统管理" onClick={manage}>
-          <PersonalMotif theme={theme} className="yy-settings-motif" />
+          <FrameMotif theme={theme} className="yy-settings-motif" />
         </button>
       </header>
       <section className="yy-person">
@@ -501,7 +517,7 @@ export default function YiyuApp() {
             </>
           ) : (
             <div className="yy-empty">
-              <PersonalMotif theme={theme} className="yy-empty-motif" />
+              <FrameMotif theme={theme} className="yy-empty-motif" />
               <p>
                 {char
                   ? "这里还没有正式美化。先接入，再让"+char.name+"设计自己的空间。"
@@ -525,7 +541,6 @@ export default function YiyuApp() {
             <>
               <section className="yy-card yy-overview">
               <h2>空间管理</h2>
-              {char && <div className="yy-public-theme"><h3>公共界面主题</h3><p>只改变外框与公共页面，不改 TA 的空间装修。每位角色独立保存。</p><div className="yy-theme-grid">{PERSONAL_THEMES.map(t=><button key={t} type="button" className="yy-theme-option" data-preset={t} aria-pressed={publicTheme===t} onClick={()=>setPublicTheme(t)}><PersonalMotif theme={t} className="yy-swatch-motif"/><span>{PERSONAL_THEME_NAMES[t]}</span></button>)}</div></div>}
               <p className="yy-intro">
                 角色可在私聊、见面与真实时间陪伴中使用一隅。
                 开启后台预约后，关掉网页也可以留下作品。
@@ -773,7 +788,7 @@ export default function YiyuApp() {
               </div>
               </section>
               <section className="yy-card yy-presets"><h3>内置美化</h3><p>外框与空间一起换装，先预览再采用。</p>
-                <div className="yy-theme-grid">{FRAME_THEMES.map(t => <button key={t} type="button" className="yy-theme-option" data-preset={t} disabled={busy || !snapshot?.space} onClick={() => previewBuiltin(t)}><PersonalMotif theme={t} className="yy-swatch-motif"/><span>{FRAME_NAMES[t]}</span></button>)}</div>
+                <div className="yy-theme-grid">{FRAME_THEMES.map(t => <button key={t} type="button" className="yy-theme-option" data-preset={t} disabled={busy || !snapshot?.space} onClick={() => previewBuiltin(t)}><FrameMotif theme={t} className="yy-swatch-motif"/><span>{FRAME_NAMES[t]}</span></button>)}</div>
               </section>
               <input
                 ref={file}

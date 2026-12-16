@@ -408,5 +408,3 @@
 .yy-sheet-shade[data-mode=menu] .yy-sheet-head strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .yy-sheet-shade[data-mode=menu] .yy-item-actions button:last-child{color:#ac4536;background:transparent}
 .yy-sheet-shade[data-mode] .yy-item-actions button{overflow-wrap:anywhere;min-width:0;white-space:normal}
-
-.yy-public-theme{margin:12px 0 16px;padding:12px;border:1px solid var(--yy-line);border-radius:16px;background:var(--yy-paper)}.yy-public-theme p{color:var(--yy-muted);font-size:12px}.yy-public-theme .yy-theme-option[aria-pressed="true"]{outline:2px solid var(--yy-accent);outline-offset:1px}.yy-public-theme .yy-theme-option{min-width:0}.yy-public-theme .yy-theme-option span{font-size:11px;overflow-wrap:anywhere}
