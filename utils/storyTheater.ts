@@ -524,11 +524,36 @@ const mergeNightScreeningBackstageAndDebts = (document: StoryTheaterPresetDocume
     };
 };
 
+export const DAILY_ENSEMBLE_STYLE_ID = 'nmj-v629-style-ensemble';
+const DAILY_ENSEMBLE_STYLE: StoryTheaterPresetPrompt = {
+    id: DAILY_ENSEMBLE_STYLE_ID,
+    name: '文风｜日常群像',
+    enabled: false,
+    role: 'system',
+    content: [
+        '【日常群像】以自然、具体的生活流叙事写在场人物之间真实而多向的关系。保留原预设的剧情推进方式、人称、用户执笔权和知识边界；本条不修改角色人格、关系设定或既有情节。',
+        '每个角色都有自己的生活、注意力、喜好、心事和人际关系。根据角色卡、交织关系网及已发生事实，熟悉的朋友之间可以自然聊天、互相打趣、分享近况、一起做事、关心彼此、闹别扭或讨论与 {{user}} 无关的话题。多写真实的角色之间直接对白与动作，让他们的交流可以自然接续，不必经由 {{user}} 转达或评价，也不必最终转回 {{user}}。',
+        '不要把所有目光、行动、话题、情绪和决定都归结为 {{user}}。不要把朋友之间的普通互动改写成围绕 {{user}} 的争风吃醋、暗中较劲、宣示占有、竞争宠爱或集体观察反应；只有既有关系、当前情境与真实动机确实支持时，才自然呈现相应情绪，不凭空制造或夸大。朋友也可以亲近、默契、独处或彼此照顾，不需要借此证明谁更爱 {{user}}。',
+        '与 {{user}} 的交流和亲密程度照常，认真接住其实际发言和行动，不刻意冷落、减少戏份或替写其思想言行。按实际场景分配镜头，不硬性平均篇幅、不要求每轮全员发言、不强插缺席或未认识的角色。只有一位角色在场时照常写二人互动；不凭空补造共同经历或改变陌生人与已知关系的边界。',
+        '语言温柔自然、细腻白描；对白符合各自口吻，笑意来自真实生活和熟悉关系，不把每句玩笑写成试探，不强行解释情绪或做抒情总结。允许普通谈话和生活片段本身有价值，不要求为群像另造冲突。'
+    ].join('\n\n'),
+};
+export const supportsDailyEnsembleStyle = (document: StoryTheaterPresetDocument): boolean =>
+    document.prompts.some(prompt => prompt.id === DAILY_ENSEMBLE_STYLE_ID) ||
+    (document.prompts.some(prompt => prompt.id === 'nmj-v3-style-default') &&
+     document.prompts.some(prompt => prompt.id === 'nmj-v64-section-style-end'));
+
+const withDailyEnsembleStyle = (document: StoryTheaterPresetDocument): StoryTheaterPresetDocument => {
+    if (!supportsDailyEnsembleStyle(document) || document.prompts.some(prompt => prompt.id === DAILY_ENSEMBLE_STYLE_ID)) return document;
+    const end = document.prompts.findIndex(prompt => prompt.id === 'nmj-v64-section-style-end');
+    return { ...document, prompts: [...document.prompts.slice(0, end), { ...DAILY_ENSEMBLE_STYLE }, ...document.prompts.slice(end)] };
+};
+
 export const BUILTIN_NIGHT_SCREENING_PRESET: StoryTheaterPreset = {
     id: 'builtin-night-screening',
     name: '糯米鸡｜夜班放映室 V6.27',
     format: 'sullyos-story-preset',
-    document: mergeNightScreeningBackstageAndDebts(normalizeDocument(nightScreeningV627, '糯米鸡｜夜班放映室 V6.27')),
+    document: withDailyEnsembleStyle(mergeNightScreeningBackstageAndDebts(normalizeDocument(nightScreeningV627, '糯米鸡｜夜班放映室 V6.27'))),
     builtIn: true,
     createdAt: 0,
     updatedAt: 0,
@@ -538,7 +563,7 @@ export const BUILTIN_DAILY_SCREENING_PRESET: StoryTheaterPreset = {
     id: 'builtin-daily-screening',
     name: '糯米鸡｜日常放映室',
     format: 'sullyos-story-preset',
-    document: mergeNightScreeningBackstageAndDebts(normalizeDocument(dailyScreening, '糯米鸡｜日常放映室')),
+    document: withDailyEnsembleStyle(mergeNightScreeningBackstageAndDebts(normalizeDocument(dailyScreening, '糯米鸡｜日常放映室'))),
     builtIn: true,
     createdAt: 0,
     updatedAt: 0,
@@ -706,10 +731,12 @@ export const applyStoryPresetChoice = (
     document: StoryTheaterPresetDocument,
     optionIds: readonly string[],
     selectedId?: string,
-): StoryTheaterPresetDocument => ({
-    ...document,
-    prompts: document.prompts.map(prompt => optionIds.includes(prompt.id) ? { ...prompt, enabled: prompt.id === selectedId } : prompt),
-});
+): StoryTheaterPresetDocument => {
+    // Old story snapshots remain unchanged until the user explicitly selects this new style.
+    const source = selectedId === DAILY_ENSEMBLE_STYLE_ID && optionIds.includes(selectedId)
+        ? withDailyEnsembleStyle(document) : document;
+    return { ...source, prompts: source.prompts.map(prompt => optionIds.includes(prompt.id) ? { ...prompt, enabled: prompt.id === selectedId } : prompt) };
+};
 
 const macroReplace = (text: string, userName: string, characterNames: string[]): string => text
     .replace(/\{\{user\}\}/gi, userName || '你')
@@ -1046,6 +1073,7 @@ export const compileStoryPreset = (input: {
         : document.prompts;
     // This opt-in style is standalone: do not send competing built-in style layers.
     // Older saved documents without this prompt retain their authored behavior.
+    const ensembleStyle = document.prompts.some(prompt => prompt.id === DAILY_ENSEMBLE_STYLE_ID && prompt.enabled);
     const naturalisticStyle = document.prompts.some(prompt => prompt.id === 'nmj-v628-style-naturalistic' && prompt.enabled);
     const messages: StoryApiMessage[] = [];
     const liveMessages: StoryApiMessage[] = [];
@@ -1081,7 +1109,8 @@ export const compileStoryPreset = (input: {
             injectedMarkers.add('world_before');
         }
         if (!prompt.enabled || prompt.section) continue;
-        if (naturalisticStyle && (/^nmj-v3-style-/.test(prompt.id) || prompt.id === 'nmj-v6-style-friction-afterglow')) continue;
+        if ((naturalisticStyle || ensembleStyle) && (/^nmj-v3-style-/.test(prompt.id) || prompt.id === 'nmj-v6-style-friction-afterglow')) continue;
+        if (ensembleStyle && prompt.id === 'nmj-v628-style-naturalistic') continue;
         let raw = prompt.content;
         if (prompt.marker) {
             if (injectedMarkers.has(prompt.marker)) continue;
