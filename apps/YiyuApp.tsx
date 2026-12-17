@@ -44,7 +44,7 @@ import {
   MAX_RESPONSE_TEXT, MAX_ITEM_RESPONSES,
 } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
-import { generateDesign, decorationStages } from "../features/yiyu/creation";
+import { generateDesign, decorationStages, decorationCompletedCount, decorationStageName, exportDecorationSource, saveRepairedDecorationStage } from "../features/yiyu/creation";
 import type { DecorationMode } from "../features/yiyu/schema";
 import { cabinetDesign, cabinetSamples } from "../features/yiyu/cabinet";
 import { readableTitle } from "../features/yiyu/presentation";
@@ -121,6 +121,8 @@ export default function YiyuApp() {
   const leaveDrafts = useRef(new Map<string, {text:string; title:string; type:ContentType; photoFile?:File; drawing:DoodleDrawing; instructions:string; requestId:string}>());
   const [decorationMode,setDecorationMode]=useState<DecorationMode>("standard");
   const [decorationProgress,setDecorationProgress]=useState("");
+  const [repair,setRepair]=useState<{id:string;at:number;text:string}>();
+  const repairFile=useRef<HTMLInputElement>(null);
   const [photoFile,setPhotoFile]=useState<File>();
   const [photoRecognizing,setPhotoRecognizing]=useState(false);
   const [drawing,setDrawing]=useState<DoodleDrawing>([]);
@@ -417,11 +419,19 @@ export default function YiyuApp() {
     setType(draft?.type || "text");
     setPhotoFile(draft?.photoFile);
     setDrawing(draft?.drawing || []);
-    setInstructions(draft?.instructions || "");setDecorationProgress("");setDecorationMode("standard");
+    setInstructions(draft?.instructions || "");setDecorationProgress("");setDecorationMode("standard");setRepair(undefined);
     setUsage(undefined);
     setError("");
     setImmersive(false);
     requestId.current = draft?.requestId || crypto.randomUUID();
+  };
+  const exportUnfinishedDecoration=()=>{
+    const cp=snapshot?.space?.decoration;
+    if(!cp)return;
+    const url=URL.createObjectURL(new Blob([exportDecorationSource(cp)],{type:"text/plain;charset=utf-8"}));
+    const a=document.createElement("a");
+    a.href=url;a.download="一隅装修源码-"+(char?.name||"角色").replace(/[\\/:*?"<>|]/g,"_")+".txt";a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const previewDraft = () => {
     if (snapshot?.draft) {
@@ -757,25 +767,57 @@ export default function YiyuApp() {
                 onChange={(e) => setInstructions(e.target.value)}
               />
               <div className="yy-actions">
-                {snapshot?.space?.decoration && <p role="status">已保存 {snapshot.space.decoration.parts.length}/{decorationStages(snapshot.space.decoration.mode).length} 个阶段。继续使用原装修要求。</p>}
+                {snapshot?.space?.decoration && <>
+                  <p role="status">已保存 {decorationCompletedCount(snapshot.space.decoration)}/{decorationStages(snapshot.space.decoration.mode).length} 个阶段。继续使用原装修要求。</p>
+                  {(snapshot.space.decoration.parts.length>0||snapshot.space.decoration.partial)&&btn("导出装修源码",exportUnfinishedDecoration)}
+                  {snapshot.space.decoration.partial&&<section className="yy-notes">
+                    <p>{decorationStageName(snapshot.space.decoration)}未完成，已收到的源码已保存（{snapshot.space.decoration.partial.raw.length.toLocaleString()} 字符）。{snapshot.space.decoration.partial.limited?"超出本地保存上限，部分截取。":""}</p>
+                    <p>可直接续写，或导出源码请其他模型修复，再粘贴或导入完整的当前阶段标签。</p>
+                    {btn("查看／修补未完成代码",()=>{
+                      const cp=snapshot.space!.decoration!,p=cp.partial!;
+                      setRepair({id:cp.id,at:p.at,text:p.raw});
+                    })}
+                    {repair?.id===snapshot.space.decoration.id&&repair.at===snapshot.space.decoration.partial.at&&<>
+                      <textarea aria-label="修补本阶段源码" value={repair.text} disabled={busy} rows={12} spellCheck={false} onChange={e=>setRepair({...repair,text:e.target.value})}/>
+                      {btn("导入修补代码",()=>repairFile.current?.click())}
+                      <input type="file" ref={repairFile} accept=".txt,.html,.css,.js,.xml,text/plain" hidden onChange={e=>{
+                        const file=e.target.files?.[0];e.target.value="";if(!file)return;
+                        const edit=repair,owner=charId;
+                        void operate(async()=>{
+                          if(file.size>6400000)throw Error("修补文件过大");
+                          const value=await file.text();
+                          if(scope.current===owner&&alive.current)setRepair({...edit,text:value});
+                        });
+                      }}/>
+                      {btn("保存修补结果（不调用模型）",()=>void operate(async()=>{
+                        const owner=charId;
+                        await saveRepairedDecorationStage(owner,repair.id,repair.at,repair.text);
+                        if(scope.current===owner&&alive.current){setRepair(undefined);await refresh(owner);}
+                      }))}
+                      {btn("收起源码",()=>setRepair(undefined))}
+                    </>}
+                  </section>}
+                </>}
                 <label>装修方式 <select aria-label="装修方式" disabled={busy} value={decorationMode} onChange={e=>setDecorationMode(e.target.value as DecorationMode)}>
-                  <option value="standard">标准 · 两阶段</option><option value="detailed">复杂 · 四阶段</option>
+                  <option value="standard">标准 · 两阶段</option><option value="detailed">复杂 · 五阶段</option>
                   {(snapshot?.draft||snapshot?.version)&&<><option value="homeOnly">仅重做主页</option><option value="cabinetOnly">仅重做整理柜</option></>}
                 </select></label>
                 <p>每阶段独立调用模型，成功自动保存，失败可继续。手动装修不占日常额度。</p>
                 {decorationMode==="homeOnly"&&<p>保留原整理柜；若更换整体主题，建议完整装修。</p>}
                 {decorationProgress&&<p role="status">{decorationProgress}</p>}
-                {([false,true] as const).filter(resume=>!resume||!!snapshot?.space?.decoration).map(resume=><div key={String(resume)}>
-                  {btn(busy?"正在创作…":resume?"继续上次装修":"请"+(char?.name||"角色")+"设计",()=>{
+                {(["new","resume","rewrite"] as const).filter(action=>action==="new"||(action==="resume"&&!!snapshot?.space?.decoration)||(action==="rewrite"&&!!snapshot?.space?.decoration?.partial)).map(action=><div key={action}>
+                  {btn(busy?"正在创作…":action==="rewrite"?"重写本阶段":action==="resume"?"继续上次装修":"请"+(char?.name||"角色")+"设计",()=>{
+                    const resume=action!=="new";
                     if(!resume&&snapshot?.space?.decoration&&!window.confirm("开始新的装修？上次未完成的阶段会被替换，正式美化及完整草稿保留。"))return;
+                    if(action==="rewrite"&&!window.confirm("重新生成当前未完成阶段？已完成的阶段保留。可先导出未完成源码。"))return;
                     void operate(async()=>{
                       const owner=charId,abort=new AbortController();controller.current=abort;
                       try{
                         const d=await generateDesign({charId:owner,text:instructions,api:os.apiConfig,user:os.userProfile,signal:abort.signal,
-                          mode:decorationMode,resume,onProgress:(i,total,name)=>{if(scope.current===owner&&alive.current)setDecorationProgress(i+"/"+total+" "+name)},
+                          mode:decorationMode,resume,rewriteStage:action==="rewrite",onProgress:(i,total,name)=>{if(scope.current===owner&&alive.current)setDecorationProgress(i+"/"+total+" "+name)},
                           context:{realtimeConfig:os.realtimeConfig,groups:os.groups,emojis:[],categories:[]}});
                         if(scope.current!==owner||!alive.current||abort.signal.aborted)return;
-                        await refresh(owner);setDesign(d);setPanel("preview");
+                        await refresh(owner);setRepair(undefined);setDesign(d);setPanel("preview");
                       }catch(e){if(!abort.signal.aborted)throw e;}
                       finally{
                         if(controller.current===abort)controller.current=undefined;

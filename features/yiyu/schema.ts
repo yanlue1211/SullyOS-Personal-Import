@@ -42,9 +42,33 @@ export interface Design extends WorkroomCode {
   description: string;
 }
 export type DecorationMode = "standard" | "detailed" | "homeOnly" | "cabinetOnly";
+export interface DecorationPartial {
+  stageIndex: number;
+  at: number;
+  raw: string;
+  reason: string;
+  /** A conflicting continuation is retained separately rather than replacing the usable prefix. */
+  lastReply?: string;
+  limited?: true;
+}
 export interface DecorationCheckpoint {
   id: string; generation: string; revision: number; draftAt: number; mode: DecorationMode; text: string;
+  /** Absent is the original four-stage detailed plan. Version 2 separates HTML and CSS. */
+  stageVersion?: 2;
   parts: string[]; active?: {callId: string; until: number};
+  partial?: DecorationPartial;
+}
+function decorationPartLimit(v:DecorationCheckpoint) {
+  return v.mode==="standard"?2:v.mode==="detailed"?(v.stageVersion===2?5:4):1;
+}
+function validDecorationPartial(v:DecorationCheckpoint){
+  const p=v.partial;
+  return p===undefined|| (!!p && typeof p==="object" &&
+    p.stageIndex===v.parts.length && p.stageIndex<decorationPartLimit(v) &&
+    Number.isSafeInteger(p.at)&&p.at>=0 && typeof p.raw==="string"&&!!p.raw.trim()&&p.raw.length<=1600000 &&
+    typeof p.reason==="string"&&p.reason.length<=1000 &&
+    (p.lastReply===undefined||(typeof p.lastReply==="string"&&p.lastReply.length<=1600000)) &&
+    (p.limited===undefined||p.limited===true));
 }
 export function validDecoration(value: unknown): value is DecorationCheckpoint {
   const v=value as DecorationCheckpoint;
@@ -52,9 +76,10 @@ export function validDecoration(value: unknown): value is DecorationCheckpoint {
     typeof v.generation==="string"&&!!v.generation&&v.generation.length<=200&&
     Number.isSafeInteger(v.revision) && v.revision>=1 && Number.isSafeInteger(v.draftAt) && v.draftAt>=0 &&
     ["standard","detailed","homeOnly","cabinetOnly"].includes(v.mode) && typeof v.text==="string" && v.text.length<=32000 &&
-    Array.isArray(v.parts) && v.parts.length<=(v.mode==="standard"?2:v.mode==="detailed"?4:1) &&
+    (v.stageVersion===undefined||(v.stageVersion===2&&v.mode==="detailed")) &&
+    Array.isArray(v.parts) && v.parts.length<=decorationPartLimit(v) &&
     v.parts.every(p=>typeof p==="string"&&p.length>0&&p.length<=1600000) &&
-    v.parts.reduce((n,p)=>n+p.length,0)<=1800000 &&
+    v.parts.reduce((n,p)=>n+p.length,0)<=1800000 && validDecorationPartial(v) &&
     (v.active===undefined||(!!v.active&&typeof v.active.callId==="string"&&/^[a-f0-9-]{36}$/i.test(v.active.callId)&&Number.isSafeInteger(v.active.until)&&v.active.until>=0));
 }
 export interface Space {
