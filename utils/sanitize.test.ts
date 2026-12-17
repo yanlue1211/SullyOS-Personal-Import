@@ -629,3 +629,7 @@ describe('unclosed visual cards must not become push floods', () => {
     ]);
   });
 });
+
+it('keeps normal conversation after a repaired closed SVG root',()=>{
+  expect(sanitizeIntoSegments('前\n[html]<svg><circle r="2"/></svg>\n你喜欢吗？').map(s=>s.sanitized)).toEqual(['前','[HTML 卡片]','你喜欢吗？']);
+});

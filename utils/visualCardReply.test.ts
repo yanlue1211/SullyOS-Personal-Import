@@ -18,3 +18,10 @@ describe('visual card reply recovery',()=>{
     expect(extractHtmlBlocks('前\n[html]<svg><g>').cleanedContent).toBe('前');
   });
 });
+
+describe('safe suffix boundary',()=>{
+  it('boundary 1',()=>expect(normalizeVisualCardReply("前\n[html]<svg viewBox=\"0 0 20 20\">\n<g><circle cx=\"2\" cy=\"3\" r=\"1\"/>\n<path d=\"M0 0L2 2\"/></g>\n</svg>\n你喜欢吗？")).toBe("前\n[html]<svg viewBox=\"0 0 20 20\">\n<g><circle cx=\"2\" cy=\"3\" r=\"1\"/>\n<path d=\"M0 0L2 2\"/></g>\n</svg>[/html]\n你喜欢吗？"));
+  it('boundary 2',()=>expect(normalizeVisualCardReply("```svg\n<svg><g>\n```\n我先睡啦")).toBe("\n我先睡啦"));
+  it('boundary 3',()=>expect(normalizeVisualCardReply("[html]<div>[html] 只是字</div>[/html]")).toBe("[html]<div>[html] 只是字</div>[/html]"));
+  it('boundary 4',()=>expect(normalizeVisualCardReply("[html]<svg viewBox=\"0 0 20 20\">\n<g><circle cx=\"2\" cy=\"3\" r=\"1\"/>\n<path d=\"M0 0L2 2\"/></g>\n</svg>\n</div>")).toBe(""));
+});
