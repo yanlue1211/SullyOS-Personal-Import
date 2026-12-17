@@ -88,6 +88,8 @@ export function buildHtmlPrompt(custom?: string): string {
   return `${BUILTIN_HTML_PROMPT}\n\n## 用户自定义补充\n\n${c}\n`;
 }
 
+import { normalizeVisualCardReply } from './visualCardReply';
+
 const HTML_BLOCK_RE = /\[html\]([\s\S]*?)\[\/html\]/gi;
 
 /**
@@ -135,6 +137,7 @@ export function extractHtmlBlocks(content: string): {
   blocks: ParsedHtmlBlock[];
   cleanedContent: string;
 } {
+  content = normalizeVisualCardReply(content);
   if (!content || !/\[html\]/i.test(content)) {
     return { blocks: [], cleanedContent: content };
   }

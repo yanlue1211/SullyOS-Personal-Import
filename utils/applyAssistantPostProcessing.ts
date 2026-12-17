@@ -47,6 +47,7 @@ import { extractPublishedNoteId, ownedPostToNote } from './xhsFreeRoamOwnership'
 import { selectOwnedPostsForReference } from './xhsOwnedPostReference';
 import { safeFetchJson, extractContent } from './safeApi';
 import { extractHtmlBlocks } from './htmlPrompt';
+import { normalizeVisualCardReply } from './visualCardReply';
 import {
     AgenticToolCtx,
     resolveXhsConfig,
@@ -610,7 +611,7 @@ export async function applyAssistantPostProcessing(
     // <心声> is the character's explicit fictional inner voice; never merge it
     // with provider-labelled thinking or change its context/memory behavior.
     const firstTurnMessage = initialData?.choices?.[0]?.message || { content: rawAiContent };
-    rawAiContent = splitInlineThinking(rawAiContent).content;
+    rawAiContent = normalizeVisualCardReply(splitInlineThinking(rawAiContent).content);
     let commerceResponseData = initialData;
     // This private-chat text tool runs before any other side effects. A successful
     // result is durable/visible before the final continuation; an ambiguous catalogue
@@ -2477,6 +2478,8 @@ export async function applyAssistantPostProcessing(
     // 这一段是刚刚生成的，所以按「现在」判时段，不跟着首轮那句的 spokenAt 走：两者之间
     // 隔着 RECALL / SEARCH / XHS 几趟往返，隔夜补收的 spokenAt 会把新写的改动整批作废。
     aiContent = await replyStep(async () => consumeScheduleChanges(aiContent, new Date()));
+
+    aiContent = normalizeVisualCardReply(aiContent);
 
     // ─── Step 3: ChatParser.parseAndExecuteActions ───
     // mcdInheritMeta 一起传下去：戳一戳 / 转账卡 / 音乐卡 / 新闻卡 / 日程系统提示 / 生活记录卡
