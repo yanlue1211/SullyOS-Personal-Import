@@ -66,7 +66,14 @@ export function readAction(value: unknown): Action {
   if (v.action === "leave") {
     if (!Array.isArray(v.items) || !v.items.length || v.items.length > 5)
       throw Error("每次可留下1至5件内容");
-    const items = v.items.map((i: any) => {
+    const items = v.items.map((i: any,index:number) => {
+      const label="第"+(index+1)+"件物品：";
+      if(i?.type==="singing"&&!validGuide(i.score))
+        throw Error(label+"原创清唱简谱 score 无效或缺失：仅允许1至7音符、0休止和-延音，最多1000格，至少一个音，开头或休止后不能直接延音");
+      if(i?.type==="lyrics"&&typeof i.text==="string"&&!validLyricExcerpt(i.text))
+        throw Error(label+"歌词格式无效：最多8行，每行16字，合计96字");
+      if(i?.type==="music")throw Error(label+"已有歌曲需先通过 music 动作选择真实曲目与版本");
+      if(i?.type==="voice"&&typeof i.text==="string"&&i.text.length>1800)throw Error(label+"语音台词超过1800字符");
       if (
         !i ||
         !["text", "photo", "video", "doodle", "object", "voice", "lyrics","singing"].includes(i.type) ||
@@ -80,7 +87,7 @@ export function readAction(value: unknown): Action {
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
-        throw Error("一隅内容格式无效或媒体类型尚未支持");
+        throw Error(label+"一隅内容格式无效或媒体类型尚未支持，请检查正文、标题、类型或笔迹字段");
       // Keep the complete original body; old clients/models without a long-text title get a faithful excerpt, never an extra model call.
       const long = i.type === "text" && (Array.from(i.text).length > 80 || i.text.split(/\r?\n/).length > 4);
       const title = i.title?.trim() || (long ? Array.from(i.text.trim().replace(/\s+/g," ")).slice(0,18).join("")+"…" : "");

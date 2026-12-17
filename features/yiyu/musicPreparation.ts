@@ -1,3 +1,4 @@
+import {activityErrorReason} from "./activityErrors";
 import type { Song } from "../../context/MusicContext";
 import type { CharacterProfile } from "../../types";
 import { DB } from "../../utils/db";
@@ -173,7 +174,7 @@ export async function prepareMusic(charId: string, generation: string, choice: n
       c.song.id > 0 && !pool.some(p => p.song.id === c.song.id && identity(p.song) !== identity(c.song)));
   }
   const candidate = matches.length === 1 ? matches[0] : undefined;
-  if (!candidate) throw Error("歌曲不在可选来源或版本不明确");
+  if (!candidate) throw Error(matches.length>1?"歌曲不在可选来源的唯一版本：歌曲版本不明确，请确认歌手或版本":"歌曲不在可选来源：未找到指定歌曲或版本，请确认歌名及歌手");
   const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
   const requireAccess = async () => {
     await cloudPage?.assertAccess();
@@ -227,7 +228,7 @@ export async function prepareMusic(charId: string, generation: string, choice: n
       ...(lyrics.trim() ? {lyrics: lyrics.slice(0, 12000)} : {}),
     }};
   } catch (error) {
-    if (callId) await finishCall(charId, callId, "failed", "歌曲分析未完成").catch(() => {});
+    if (callId) await finishCall(charId, callId, "failed", "歌曲分析："+activityErrorReason(error)).catch(() => {});
     throw error;
   }
 }

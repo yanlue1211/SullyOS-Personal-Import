@@ -2047,6 +2047,7 @@ export const useChatAI = ({
                     setMessages: setMessagesWithPreviewHandover,
                     loadRefreshMessages: readRefreshTailForHandover,
                     addToast,
+                    showError,
                     setRecallStatus,
                     setSearchStatus,
                     setDiaryStatus,
