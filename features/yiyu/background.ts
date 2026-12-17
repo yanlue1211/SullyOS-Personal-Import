@@ -93,7 +93,7 @@ export async function book(char:CharacterProfile,sp:Space,api:APIConfig,request:
     const range=IDBKeyRange.only([charId,day]);
     const previous=await result<any[]>(store.index('callDay').getAll(range));
     if(previous.some(c=>c.id.startsWith('booking:')))throw Error('当天已使用后台预约');
-    if(previous.length>=(fresh.dailyLlmLimit??5)||await result(store.index('activityDay').count(range))>=(fresh.dailyActivityLimit??20))throw Error('预约日额度不足');
+    if(previous.filter(c=>!c.manualDecoration).length>=(fresh.dailyLlmLimit??5)||await result(store.index('activityDay').count(range))>=(fresh.dailyActivityLimit??20))throw Error('预约日额度不足');
     store.put({id:call,charId,kind:'call',day,activityDay:day,at:Date.now(),status:'reserved',model:api.model});
     store.put({...fresh,background:{...bg,pending},revision:fresh.revision+1});
   });

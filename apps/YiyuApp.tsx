@@ -44,7 +44,8 @@ import {
   MAX_RESPONSE_TEXT, MAX_ITEM_RESPONSES,
 } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
-import { generateDesign } from "../features/yiyu/creation";
+import { generateDesign, decorationStages } from "../features/yiyu/creation";
+import type { DecorationMode } from "../features/yiyu/schema";
 import { cabinetDesign, cabinetSamples } from "../features/yiyu/cabinet";
 import { readableTitle } from "../features/yiyu/presentation";
 import "./YiyuApp.css";
@@ -118,6 +119,8 @@ export default function YiyuApp() {
     [calls, setCalls] = useState<Awaited<ReturnType<typeof S.recentCalls>>>([]);
   // Unsaved material belongs to its role for this App session; never share a form across roles.
   const leaveDrafts = useRef(new Map<string, {text:string; title:string; type:ContentType; photoFile?:File; drawing:DoodleDrawing; instructions:string; requestId:string}>());
+  const [decorationMode,setDecorationMode]=useState<DecorationMode>("standard");
+  const [decorationProgress,setDecorationProgress]=useState("");
   const [photoFile,setPhotoFile]=useState<File>();
   const [photoRecognizing,setPhotoRecognizing]=useState(false);
   const [drawing,setDrawing]=useState<DoodleDrawing>([]);
@@ -240,7 +243,7 @@ export default function YiyuApp() {
     }
     if (panel === "detail") {setPanel(detailFrom);return;}
     if (panel !== "space") {
-      if(panel==="leave")controller.current?.abort();
+      if(panel==="leave"||panel==="design")controller.current?.abort();
       setPanel("space");
       return;
     }
@@ -414,7 +417,7 @@ export default function YiyuApp() {
     setType(draft?.type || "text");
     setPhotoFile(draft?.photoFile);
     setDrawing(draft?.drawing || []);
-    setInstructions(draft?.instructions || "");
+    setInstructions(draft?.instructions || "");setDecorationProgress("");
     setUsage(undefined);
     setError("");
     setImmersive(false);
@@ -712,7 +715,7 @@ export default function YiyuApp() {
                       {calls.length ? (
                         calls.map((c) => (
                           <p key={c.id}>
-                            {new Date(c.at).toLocaleString()} · {c.model} ·{" "}
+                            {new Date(c.at).toLocaleString()} · {c.model} · {c.manualDecoration?"手动装修 · ":""}{" "}
                             {c.status === "success"
                               ? "成功"
                               : c.status === "failed"
@@ -751,30 +754,31 @@ export default function YiyuApp() {
                 onChange={(e) => setInstructions(e.target.value)}
               />
               <div className="yy-actions">
-                {btn(busy ? "正在创作…" : "请"+(char?.name || "角色")+"设计", () => {
-                  void operate(async () => {
-                    const owner = charId;
-                    const abort = new AbortController();
-                    controller.current = abort;
-                    const d = await generateDesign({
-                      charId: owner,
-                      text: instructions,
-                      api: os.apiConfig,
-                      user: os.userProfile,
-                      signal: abort.signal,
-                      context: {
-                        realtimeConfig: os.realtimeConfig,
-                        groups: os.groups,
-                        emojis: [],
-                        categories: [],
-                      },
+                {snapshot?.space?.decoration && <p role="status">已保存 {snapshot.space.decoration.parts.length}/{decorationStages(snapshot.space.decoration.mode).length} 个阶段。继续使用原装修要求。</p>}
+                <label>装修方式 <select aria-label="装修方式" disabled={busy} value={decorationMode} onChange={e=>setDecorationMode(e.target.value as DecorationMode)}>
+                  <option value="standard">标准 · 两阶段</option><option value="detailed">复杂 · 四阶段</option>
+                </select></label>
+                <p>每阶段独立调用模型，成功自动保存，失败可继续。手动装修不占日常额度。</p>
+                {decorationProgress&&<p role="status">{decorationProgress}</p>}
+                {([false,true] as const).filter(resume=>!resume||!!snapshot?.space?.decoration).map(resume=><div key={String(resume)}>
+                  {btn(busy?"正在创作…":resume?"继续上次装修":"请"+(char?.name||"角色")+"设计",()=>{
+                    if(!resume&&snapshot?.space?.decoration&&!window.confirm("开始新的装修？上次未完成的阶段会被替换，正式美化及完整草稿保留。"))return;
+                    void operate(async()=>{
+                      const owner=charId,abort=new AbortController();controller.current=abort;
+                      try{
+                        const d=await generateDesign({charId:owner,text:instructions,api:os.apiConfig,user:os.userProfile,signal:abort.signal,
+                          mode:decorationMode,resume,onProgress:(i,total,name)=>{if(scope.current===owner&&alive.current)setDecorationProgress(i+"/"+total+" "+name)},
+                          context:{realtimeConfig:os.realtimeConfig,groups:os.groups,emojis:[],categories:[]}});
+                        if(scope.current!==owner||!alive.current||abort.signal.aborted)return;
+                        await refresh(owner);setDesign(d);setPanel("preview");
+                      }finally{
+                        if(controller.current===abort)controller.current=undefined;
+                        if(scope.current===owner&&alive.current){setDecorationProgress("");await refresh(owner);}
+                      }
                     });
-                    if (scope.current !== owner) return;
-                    await refresh(owner);
-                    setDesign(d);
-                    setPanel("preview");
-                  });
-                })}
+                  })}
+                </div>)}
+                {busy&&decorationProgress&&<button className="yy-button" onClick={()=>controller.current?.abort()}>停止，保留已完成阶段</button>}
                 {btn("导入美化包", () => file.current?.click())}
                 {snapshot?.draft && btn("预览已存草稿", previewDraft)}
                 {btn("恢复默认美化为草稿", () => {

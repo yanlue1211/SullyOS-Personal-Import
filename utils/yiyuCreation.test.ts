@@ -14,6 +14,7 @@ const raw = () =>
         `<yiyu-${k}>${defaultDesign[k as keyof typeof defaultDesign]}</yiyu-${k}>`,
     )
     .join("") + "<yiyu-layout>6</yiyu-layout>";
+const cabinetRaw = '<yiyu-cabinet-css>.note{color:#123}</yiyu-cabinet-css><yiyu-cabinet-js>function renderObject(item,ctx){return document.createElement("div")} function renderDetail(item,ctx){return document.createElement("div")}</yiyu-cabinet-js>';
 const api = {
   baseUrl: "https://main.invalid/v1",
   apiKey: "main-key",
@@ -71,14 +72,15 @@ const args = () => ({
 it("美化复用完整配置上下文，独立API不污染主API，结果只保存草稿", async () => {
   let body: any,
     url = "";
+  const sent:any[]=[];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (u, init) => {
       url = String(u);
-      body = JSON.parse(init.body);
+      body = JSON.parse(init.body);sent.push(body);
       return new Response(
         JSON.stringify({
-          choices: [{ message: { content: raw() }, finish_reason: "stop" }],
+          choices: [{ message: { content: sent.length===1?raw():cabinetRaw }, finish_reason: "stop" }],
         }),
         { status: 200 },
       );
@@ -97,7 +99,10 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
   });
   expect(url).toBe("https://space.invalid/v1/chat/completions");
   expect(body.model).toBe("space");
-  const context = JSON.stringify(body.messages);
+  expect(sent).toHaveLength(2);
+  expect(sent[1].messages.some((m:any)=>String(m.content).includes(defaultDesign.html))).toBe(true);
+  expect(JSON.stringify(sent[1].messages)).not.toContain("讨论过一片海的历史标记");
+  const context = JSON.stringify(sent[0].messages);
   for (const marker of [
     "角色人设标记",
     "世界书全文标记",
@@ -141,12 +146,13 @@ it("美化复用完整配置上下文，独立API不污染主API，结果只保�
     "本地导入字体",
   ])
     expect(context).toContain(marker);
-  expect((await S.getSpace("a")).draft?.design).toEqual({...defaultDesign, sceneCapacity:6});
+  expect((await S.getSpace("a")).draft?.design).toMatchObject({...defaultDesign, sceneCapacity:6,cabinetArt:{css:".note{color:#123}"}});
+  expect((await S.getSpace("a")).space?.decoration).toBeUndefined();
   expect((await S.getSpace("a")).space?.current).toBeNull();
   expect((await S.recentCalls("a"))[0].status).toBe("success");
   expect(api.model).toBe("main");
 });
-it("独立API失败不回退、不自动重试，失败仍扣额度", async () => {
+it("独立API失败不回退、不自动重试，手动装修不占自主额度", async () => {
   const calls: string[] = [];
   vi.stubGlobal(
     "fetch",
@@ -158,7 +164,7 @@ it("独立API失败不回退、不自动重试，失败仍扣额度", async () =
       );
     }),
   );
-  await S.setLimit("a", 1);
+  await S.setLimit("a", 0);
   await expect(
     generateDesign({
       ...args(),
@@ -173,7 +179,8 @@ it("独立API失败不回退、不自动重试，失败仍扣额度", async () =
     }),
   ).rejects.toThrow();
   expect(calls).toEqual(["https://space.invalid/v1/chat/completions"]);
-  await expect(generateDesign(args())).rejects.toThrow("额度");
+  expect((await S.recentCalls("a"))[0].manualDecoration).toBe(true);
+  await expect(S.reserveCall("a","2026-12-17","main")).rejects.toThrow("额度");
   expect(calls).toHaveLength(1);
   expect((await S.getSpace("a")).draft).toBeUndefined();
 });
@@ -199,4 +206,20 @@ it("截断输出不覆盖旧草稿，关闭页面可取消请求", async () => {
     generateDesign({ ...args(), signal: controller.signal }),
   ).rejects.toThrow();
   expect(await S.recentCalls("a")).toHaveLength(1);
+});
+
+it("整理柜失败后继续只请求未完成阶段，保留旧草稿",async()=>{
+  await S.saveDraft("a",{...defaultDesign,name:"原草稿"});
+  const sent:any[]=[];
+  vi.stubGlobal("fetch",vi.fn(async (_u,init)=>{
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({choices:[{message:{content:sent.length===1?raw():sent.length===2?"不完整":cabinetRaw},finish_reason:"stop"}]}),{status:200});
+  }));
+  await expect(generateDesign(args())).rejects.toThrow("整理柜");
+  expect((await S.getSpace("a")).draft?.design.name).toBe("原草稿");
+  expect((await S.getSpace("a")).space?.decoration?.parts).toHaveLength(1);
+  await generateDesign({...args(),resume:true});
+  expect(sent).toHaveLength(3);
+  expect(JSON.stringify(sent[2].messages)).not.toContain("讨论过一片海的历史标记");
+  expect((await S.getSpace("a")).draft?.design.cabinetArt?.css).toBe(".note{color:#123}");
 });

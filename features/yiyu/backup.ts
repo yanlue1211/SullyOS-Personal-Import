@@ -4,6 +4,7 @@ import {
   result,
   complete,
   readDesign,
+  validDecoration,
   TYPES,
   validMusicReference,
   validResponses,
@@ -61,6 +62,7 @@ export function validateBackup(value: unknown): Row[] {
         r.pinLimit > 50
       )
         throw Error("一隅设置无效");
+      if(r.decoration!==undefined&&!validDecoration(r.decoration))throw Error("一隅装修断点无效");
       if (
         r.dailyLlmLimit !== undefined &&
         (!Number.isSafeInteger(r.dailyLlmLimit) ||
@@ -155,6 +157,7 @@ export function validateBackup(value: unknown): Row[] {
         !/^\d{4}-\d{2}-\d{2}$/.test(r.day) ||
         !["reserved", "success", "failed"].includes(r.status) ||
         typeof r.model !== "string" ||
+        (r.manualDecoration!==undefined&&r.manualDecoration!==true) ||
         (r.error !== undefined && typeof r.error !== "string")
       )
         throw Error("一隅调用记录无效");
