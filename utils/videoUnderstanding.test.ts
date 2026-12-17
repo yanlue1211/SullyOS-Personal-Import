@@ -28,3 +28,20 @@ it('cancellation prevents soundtrack inference',async()=>{const run=new AbortCon
 it('stores readable visual/sound evidence in normal history without replaying frames',()=>{const media={kind:'video' as const,originalRef:'blobref:original',name:'原视频.mp4',inPerson:false,frames:[],understanding:{visual:'跳跃',audio:'笑声',audioStatus:'separate' as const}};expect(readRealMedia(media)).toEqual(media);const content=mediaText(media);expect(content).toContain('跳跃');expect(content).toContain('笑声');expect(realMediaContent({content,metadata:{realMedia:media}})).toBe(content);expect(readRealMedia({...media,understanding:undefined})).toBeUndefined();expect(readRealMedia({...media,understanding:{audioStatus:'separate',visual:'画面'}})).toBeUndefined();});
 
 it('an explicitly selected incomplete video service fails instead of silently using main-model image understanding',()=>{expect(()=>selectedVideoApi({companionVideoProvider:'minimax',companionVideoApi:{provider:'minimax',baseUrl:'https://api.minimax.cn/v1',model:'MiniMax-M3.1-Flash',apiKey:''}} as any)).toThrow('不会改走主模型');expect(mocks.fetch).not.toHaveBeenCalled();});
+
+it('does not save the screenshot refusal as successfully heard music',async()=>{
+ mocks.audio.mockResolvedValue('您未在消息中附加或提供任何视频或音频文件，因此无法听取并记录原音轨的内容。请您上传或提供相应的音视频文件。');
+ const result=await understandUploadedVideo(new Blob(['v']),api,audioApi,new AbortController().signal);
+ expect(result).toMatchObject({visual:'画面变化',audioStatus:'unavailable'});
+ expect(result.audio).toBeUndefined();expect(result.audioNote).toContain('服务未返回有效');
+ expect(mocks.audio).toHaveBeenCalledTimes(1);
+});
+it('an explicitly audio-capable endpoint reporting missing audio gets one independent soundtrack request',async()=>{
+ mocks.fetch.mockResolvedValue({choices:[{message:{content:'画面变化。没有收到音频文件。'}}]});
+ const result=await understandUploadedVideo(new Blob(['v']),{...api,audioTrack:'supported'},audioApi,new AbortController().signal);
+ expect(result.audioStatus).toBe('separate');expect(mocks.audio).toHaveBeenCalledTimes(1);
+});
+it('a successful soundtrack request with music and no speech remains valid',async()=>{
+ mocks.audio.mockResolvedValue('没有人声，只有钢琴配乐。');
+ expect((await understandUploadedVideo(new Blob(['v']),api,audioApi,new AbortController().signal)).audioStatus).toBe('separate');
+});
