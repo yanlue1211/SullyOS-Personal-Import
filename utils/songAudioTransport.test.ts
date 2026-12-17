@@ -1,5 +1,5 @@
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
-import {audioBlobToPayload,buildTestToneWav,fetchSongAudio,describeAudioWithAudioApi,recognizeUserRecording,AUDIO_RECOGNITION_TEMPERATURE,normalizeSongAudio,assertAudioDescription} from './audioApi';
+import {audioBlobToPayload,buildTestToneWav,fetchSongAudio,describeAudioWithAudioApi,recognizeUserRecording,AUDIO_RECOGNITION_TEMPERATURE,normalizeSongAudio,assertAudioDescription,describeVideoAudioWithAudioApi,testAudioInput} from './audioApi';
 import {musicApi} from '../context/MusicContext';
 const cfg={workerUrl:'https://music.invalid',cookie:'',quality:'standard' as const};
 beforeEach(()=>vi.restoreAllMocks());afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
@@ -77,4 +77,31 @@ it('does not reuse or save an analysis that says no audio was received',async()=
  const song={id:888,name:'歌',artists:'歌手'} as any;
  expect(await getOrAnalyzeSongSound(song)).toContain('吉他');expect(calls).toBe(1);
  await expect(getOrAnalyzeSongSound({...song,id:889})).rejects.toThrow('不会保存');expect(await getSongSoundRecord(889)).toBeNull();
+});
+
+it('sends video soundtrack via the actual shared audio request, with intact WAV bytes, and rejects missing attachments without retry',async()=>{
+ const requests:any[]=[];let answer='只有钢琴和吉他伴奏，随后出现人声。';
+ vi.stubGlobal('fetch',vi.fn(async(_url,options)=>{
+   requests.push({body:JSON.parse(String(options.body)),headers:options.headers});
+   return Response.json({choices:[{message:{content:answer}}]});
+ }));
+ const config={enabled:true,baseUrl:' https://audio.invalid/v1/ ',apiKey:' test ',model:' audio-model '};
+ const payload=await audioBlobToPayload(buildTestToneWav());
+ expect(await describeVideoAudioWithAudioApi(payload,config,new AbortController().signal)).toContain('钢琴');
+ const body=requests[0].body;
+ expect(body.model).toBe('audio-model');expect(body.temperature).toBe(0);
+ expect(body.messages.map((m:any)=>m.role)).toEqual(['system','user']);
+ expect(body.messages[1].content[1]).toEqual({type:'input_audio',input_audio:{data:payload.base64,format:'wav'}});
+ expect(atob(body.messages[1].content[1].input_audio.data).slice(0,4)).toBe('RIFF');
+ answer='您未在消息中附加或提供任何视频或音频文件，因此无法听取并记录原音轨的内容。';
+ await expect(describeVideoAudioWithAudioApi(payload,config,new AbortController().signal)).rejects.toThrow('未收到');
+ expect(requests).toHaveLength(2);
+});
+it('a successful HTTP response describing a song cannot pass the known single-tone test',async()=>{
+ let content='{"kind":"music","description":"男声和吉他伴奏"}';
+ vi.stubGlobal('fetch',vi.fn(async()=>Response.json({choices:[{message:{content}}]})));
+ const cfg={enabled:true,baseUrl:'https://audio.invalid/v1',apiKey:'test',model:'test'};
+ expect((await testAudioInput(cfg)).matches).toBe(false);
+ content='{"kind":"tone","description":"单一持续音，无人声"}';
+ expect((await testAudioInput(cfg)).matches).toBe(true);
 });

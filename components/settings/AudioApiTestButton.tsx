@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import type { AudioApiConfig } from '../../types';
-import { audioBlobToPayload, buildTestToneWav, describeAudioWithAudioApi, isAudioApiReady } from '../../utils/audioApi';
+import { testAudioInput, isAudioApiReady } from '../../utils/audioApi';
 
 export default function AudioApiTestButton({ config }: { config?: AudioApiConfig }) {
   const [busy, setBusy] = useState(false);
@@ -25,9 +25,8 @@ export default function AudioApiTestButton({ config }: { config?: AudioApiConfig
     setBusy(true);
     setResult('⏳ 正在发送 0.6 秒测试音频，请稍候…');
     try {
-      const payload = await audioBlobToPayload(buildTestToneWav(), 'test.wav');
-      const answer = await describeAudioWithAudioApi(payload, config);
-      setResult('✅ 音频接口返回成功（说明接口接受了音频格式，但不保证实际歌曲能获取成功）。\n模型回复：' + answer.slice(0, 600));
+      const {answer,matches}=await testAudioInput(config);
+      setResult((matches?'✅ 模型描述与实际单音测试相符（不代表所有真实歌曲均可识别）。':'⚠️ 接口返回了内容，但与实际发送的0.6秒单音测试不符，尚不能确认真实音频识别。请检查中转是否传递音频。')+'\n模型回复：'+answer.slice(0,600));
     } catch (err) {
       setResult('❌ 音频测试失败：' + (err instanceof Error ? err.message : String(err)));
     } finally {
