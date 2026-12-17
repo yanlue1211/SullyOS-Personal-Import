@@ -132,6 +132,8 @@ export interface BuildChatPayloadInput {
      * 只是把上下文撑爆的噪声（与群聊注入"不要把媒体当文本塞"同一约定）。
      */
     stripImages?: boolean;
+    /** Text-only tasks use cached descriptions, without additional recognition. */
+    cachedVisionOnly?: boolean;
     /**
      * 这一轮交给 amsg worker 在 fire 时刻生成（即时对话）。时钟 / 真实世界块 /
      * MCP 说明由 worker 那边独家供给，前端这份就不再烤进去，免得一份 prompt 里
@@ -283,11 +285,11 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         ? projectPrivateHistory(input.recentMsgsHint.filter(message => visibleHistory.has(message.id)).map(message =>
             visibleHistory.get(message.id) ?? message))
         : selectedHistory;
-    const useVisionDescriptions = input.visionApiConfig?.enabled === true;
+    const useVisionDescriptions = input.cachedVisionOnly === true || input.visionApiConfig?.enabled === true;
     let historyMsgsForPrompt = selectedHistory;
     let recentMsgsHint = rawRecentMsgsHint;
 
-    if (useVisionDescriptions) {
+    if (useVisionDescriptions && !input.cachedVisionOnly) {
         // historyMsgs 通常来自 DB、recentMsgsHint 通常来自 React state；按 id 合并后只识别一次，
         // 再把写回 metadata 的新快照映射回两套窗口，避免同一轮的 system/history 各跑一次识图。
         const uniqueMessages = new Map<number, Message>();

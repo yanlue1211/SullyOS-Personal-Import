@@ -41,6 +41,22 @@ export interface Design extends WorkroomCode {
   name: string;
   description: string;
 }
+export type DecorationMode = "standard" | "detailed" | "homeOnly" | "cabinetOnly";
+export interface DecorationCheckpoint {
+  id: string; generation: string; revision: number; draftAt: number; mode: DecorationMode; text: string;
+  parts: string[]; active?: {callId: string; until: number};
+}
+export function validDecoration(value: unknown): value is DecorationCheckpoint {
+  const v=value as DecorationCheckpoint;
+  return !!v && typeof v==="object" && typeof v.id==="string" && /^[a-f0-9-]{36}$/i.test(v.id) &&
+    typeof v.generation==="string"&&!!v.generation&&v.generation.length<=200&&
+    Number.isSafeInteger(v.revision) && v.revision>=1 && Number.isSafeInteger(v.draftAt) && v.draftAt>=0 &&
+    ["standard","detailed","homeOnly","cabinetOnly"].includes(v.mode) && typeof v.text==="string" && v.text.length<=32000 &&
+    Array.isArray(v.parts) && v.parts.length<=(v.mode==="standard"?2:v.mode==="detailed"?4:1) &&
+    v.parts.every(p=>typeof p==="string"&&p.length>0&&p.length<=1600000) &&
+    v.parts.reduce((n,p)=>n+p.length,0)<=1800000 &&
+    (v.active===undefined||(!!v.active&&typeof v.active.callId==="string"&&/^[a-f0-9-]{36}$/i.test(v.active.callId)&&Number.isSafeInteger(v.active.until)&&v.active.until>=0));
+}
 export interface Space {
   id: string;
   charId: string;
@@ -57,6 +73,7 @@ export interface Space {
   singingTask?:string;
   lastBookingGeneration?:string;
   background?: {source:string;owner:number;zone:string;pending?:{id:string;due:number;day:string;call:string}};
+  decoration?: DecorationCheckpoint;
   dailyLlmLimit?: number;
   dailyActivityLimit?: number;
   /** Management display only; retained records still enforce quotas and idempotency. */
@@ -160,6 +177,10 @@ export interface Call {
     cacheWrite?: number;
   };
   endpoint?: string;
+  manualDecoration?: true;
+  decorationStage?: string;
+  requestBytes?: number;
+  requestMessages?: number;
 }
 export interface Activity {
   id: string;

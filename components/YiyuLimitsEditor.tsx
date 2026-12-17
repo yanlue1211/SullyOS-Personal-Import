@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from "react";
 import type {Space} from "../features/yiyu/schema";
 const fields = [
-  {key:"dailyLlmLimit",label:"每日额外模型请求硬上限（失败也计数）",min:0,max:100,fallback:5},
+  {key:"dailyLlmLimit",label:"每日额外模型请求硬上限（手动装修除外，其他失败也计数）",min:0,max:100,fallback:5},
   {key:"displayLimit",label:"普通内容展示数量",min:1,max:100,fallback:20},
   {key:"pinLimit",label:"固定展示数量上限",min:1,max:50,fallback:10},
   {key:"dailyActivityLimit",label:"每日空间活动硬上限",min:0,max:200,fallback:20},
