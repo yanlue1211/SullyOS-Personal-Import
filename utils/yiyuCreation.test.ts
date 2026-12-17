@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
 import { DB, openDB } from "./db";
 import { generateDesign } from "../features/yiyu/creation";
+import { exportBackup,restoreBackup } from "../features/yiyu/backup";
 import { YIYU_STORE, complete, defaultDesign } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
 import * as palace from "./memoryPalace/pipeline";
@@ -222,4 +223,73 @@ it("整理柜失败后继续只请求未完成阶段，保留旧草稿",async()=
   expect(sent).toHaveLength(3);
   expect(JSON.stringify(sent[2].messages)).not.toContain("讨论过一片海的历史标记");
   expect((await S.getSpace("a")).draft?.design.cabinetArt?.css).toBe(".note{color:#123}");
+});
+
+it("四阶段依次读蓝图和实际代码，只首段读聊天",async()=>{
+  const structure=raw().replace(/<yiyu-js>[\s\S]*?<\/yiyu-js>/,"");
+  const replies=["<yiyu-plan>奶白冰箱与星星磁贴</yiyu-plan>",structure,"<yiyu-js>"+defaultDesign.js+"</yiyu-js>",cabinetRaw];
+  const sent:any[]=[];
+  vi.stubGlobal("fetch",vi.fn(async (_u,init)=>{
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({choices:[{message:{content:replies[sent.length-1]},finish_reason:"stop"}]}),{status:200});
+  }));
+  await generateDesign({...args(),mode:"detailed"});
+  expect(sent).toHaveLength(4);
+  expect(sent[1].messages.some((m:any)=>String(m.content).includes("奶白冰箱与星星磁贴"))).toBe(true);
+  expect(sent[2].messages.some((m:any)=>String(m.content).includes(defaultDesign.html))).toBe(true);
+  expect(sent[3].messages.some((m:any)=>String(m.content).includes(defaultDesign.js))).toBe(true);
+  expect(sent.slice(1).every(r=>!JSON.stringify(r.messages).includes("讨论过一片海的历史标记"))).toBe(true);
+  expect((await S.getSpace("a")).draft?.design.cabinetArt?.css).toBe(".note{color:#123}");
+});
+it("手动装修两次仍可使用当天独立的一次自主额度",async()=>{
+  await S.setLimit("a",1);
+  let n=0;
+  vi.stubGlobal("fetch",vi.fn(async()=>new Response(JSON.stringify({choices:[{message:{content:++n===1?raw():cabinetRaw},finish_reason:"stop"}]}),{status:200})));
+  await generateDesign(args());
+  const calls=await S.recentCalls("a");
+  expect(calls).toHaveLength(2);
+  expect(calls.every(c=>c.manualDecoration&&c.requestBytes&&c.requestMessages)).toBe(true);
+  await S.reserveCall("a",calls[0].day,"main");
+  await expect(S.reserveCall("a",calls[0].day,"main")).rejects.toThrow("额度");
+});
+it("装修首段只发送已缓存的图像描述，不把历史原图发送给主模型",async()=>{
+  await DB.saveMessage({charId:"a",role:"user",type:"image",content:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",metadata:{visionDescription:"缓存的蓝色星星图片描述"}});
+  const sent:any[]=[];
+  vi.stubGlobal("fetch",vi.fn(async (_u,init)=>{
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({choices:[{message:{content:sent.length===1?raw():cabinetRaw},finish_reason:"stop"}]}),{status:200});
+  }));
+  await generateDesign({...args(),api:{...api,visionApi:{enabled:true,baseUrl:"https://vision.invalid/v1",model:"vision",apiKey:"vision-key"}} as any});
+  expect(sent).toHaveLength(2);
+  const text=JSON.stringify(sent[0].messages);
+  expect(text).toContain("缓存的蓝色星星图片描述");
+  expect(text).not.toContain("data:image/png;base64");
+  expect(text).not.toContain("iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB");
+});
+it("仅重做整理柜保留原主页源码与主题",async()=>{
+  const previous={...defaultDesign,name:"冰箱",frameTheme:"yellow" as const,sceneCapacity:4};
+  await S.saveDraft("a",previous);
+  let n=0;
+  vi.stubGlobal("fetch",vi.fn(async()=>{n++;return new Response(JSON.stringify({choices:[{message:{content:cabinetRaw},finish_reason:"stop"}]}),{status:200})}));
+  const result=await generateDesign({...args(),mode:"cabinetOnly"});
+  expect(n).toBe(1);
+  expect(result).toMatchObject(previous);
+  expect(result.cabinetArt?.css).toBe(".note{color:#123}");
+});
+it("恢复备份保留已完成阶段、终止未完成预约且不自动调用",async()=>{
+  const sent:any[]=[];
+  vi.stubGlobal("fetch",vi.fn(async (_u,init)=>{
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({choices:[{message:{content:sent.length===1?raw():sent.length===2?"缺失":cabinetRaw},finish_reason:"stop"}]}),{status:200});
+  }));
+  await expect(generateDesign(args())).rejects.toThrow("整理柜");
+  const cp=(await S.getSpace("a")).space!.decoration!;
+  const db=await openDB(),rows=await exportBackup(db);
+  await restoreBackup(db,rows);
+  const restored=(await S.getSpace("a")).space!.decoration!;
+  expect(restored.parts).toEqual(cp.parts);
+  expect(restored.id).not.toBe(cp.id);
+  expect(sent).toHaveLength(2);
+  await generateDesign({...args(),resume:true});
+  expect(sent).toHaveLength(3);
 });

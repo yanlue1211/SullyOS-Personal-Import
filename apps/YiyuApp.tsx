@@ -417,7 +417,7 @@ export default function YiyuApp() {
     setType(draft?.type || "text");
     setPhotoFile(draft?.photoFile);
     setDrawing(draft?.drawing || []);
-    setInstructions(draft?.instructions || "");setDecorationProgress("");
+    setInstructions(draft?.instructions || "");setDecorationProgress("");setDecorationMode("standard");
     setUsage(undefined);
     setError("");
     setImmersive(false);
@@ -730,6 +730,9 @@ export default function YiyuApp() {
                             {c.usage?.cacheWrite !== undefined
                               ? ` · 缓存写 ${c.usage.cacheWrite}`
                               : ""}
+                            {c.decorationStage?" · "+c.decorationStage:""}
+                            {c.requestBytes!==undefined?" · 请求体 "+(c.requestBytes/1024).toFixed(1)+" KiB":""}
+                            {c.requestMessages!==undefined?" · "+c.requestMessages+" 条消息":""}
                             {c.error ? " · " + c.error : ""}
                           </p>
                         ))
@@ -757,8 +760,10 @@ export default function YiyuApp() {
                 {snapshot?.space?.decoration && <p role="status">已保存 {snapshot.space.decoration.parts.length}/{decorationStages(snapshot.space.decoration.mode).length} 个阶段。继续使用原装修要求。</p>}
                 <label>装修方式 <select aria-label="装修方式" disabled={busy} value={decorationMode} onChange={e=>setDecorationMode(e.target.value as DecorationMode)}>
                   <option value="standard">标准 · 两阶段</option><option value="detailed">复杂 · 四阶段</option>
+                  {(snapshot?.draft||snapshot?.version)&&<><option value="homeOnly">仅重做主页</option><option value="cabinetOnly">仅重做整理柜</option></>}
                 </select></label>
                 <p>每阶段独立调用模型，成功自动保存，失败可继续。手动装修不占日常额度。</p>
+                {decorationMode==="homeOnly"&&<p>保留原整理柜；若更换整体主题，建议完整装修。</p>}
                 {decorationProgress&&<p role="status">{decorationProgress}</p>}
                 {([false,true] as const).filter(resume=>!resume||!!snapshot?.space?.decoration).map(resume=><div key={String(resume)}>
                   {btn(busy?"正在创作…":resume?"继续上次装修":"请"+(char?.name||"角色")+"设计",()=>{
@@ -771,7 +776,8 @@ export default function YiyuApp() {
                           context:{realtimeConfig:os.realtimeConfig,groups:os.groups,emojis:[],categories:[]}});
                         if(scope.current!==owner||!alive.current||abort.signal.aborted)return;
                         await refresh(owner);setDesign(d);setPanel("preview");
-                      }finally{
+                      }catch(e){if(!abort.signal.aborted)throw e;}
+                      finally{
                         if(controller.current===abort)controller.current=undefined;
                         if(scope.current===owner&&alive.current){setDecorationProgress("");await refresh(owner);}
                       }
