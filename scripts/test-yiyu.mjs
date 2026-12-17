@@ -30,6 +30,12 @@ for (const width of [320, 390]) {
     await probe.frameLocator("iframe").first().locator("#items button").first().waitFor();
     await probe.frames().find(f=>f.parentFrame()===probe.mainFrame()).waitForFunction(
       names=>names.every(name=>[...document.fonts].some(f=>f.family===name&&f.status==="loaded")),families);
+    if(width===320){
+      const frame=probe.frames().find(f=>f.parentFrame()===probe.mainFrame());
+      await frame.waitForFunction(()=>[...document.fonts].filter(f=>f.family==='YiyuFinePen'&&f.status==='loaded').length===2);
+      assert.deepEqual(await frame.evaluate(async()=>Promise.all(['说','着'].map(async ch=>
+        (await document.fonts.load('18px YiyuFinePen',ch)).length))),[2,1]);
+    }
     await probe.close();
     // Isolated mobile browser generation: two actual UI calls, a failed cabinet,
     // reload, then resume only the missing stage without publishing automatically.

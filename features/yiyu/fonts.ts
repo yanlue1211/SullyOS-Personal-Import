@@ -3,6 +3,8 @@ import roundedUrl from "../../assets/fonts/subtitle-rounded-bold.woff2?url";
 import handwrittenUrl from "../../assets/fonts/yiyu-zhimang.woff2?url";
 import type { Design } from "./schema";
 import { listSavedFonts, readSavedFont } from "../../utils/fontLibrary";
+import { finePenRange } from "./finePenRange";
+import supplementUrl from "@fontpkg/ramega-zhang-qingping-yingbi-xingshu/瑞美加张清平行楷.ttf?url";
 import penUrl from "../../assets/fonts/yiyu-pen.woff2?url";
 import longUrl from "../../assets/fonts/yiyu-LongCang-Regular.woff2?url";
 import yozaiUrl from "../../assets/fonts/yiyu-medium.woff2?url";
@@ -20,6 +22,7 @@ export async function describeYiyuFonts(){
 /** Only the host reads its own assets. The existing private MessagePort carries
  * bytes to the trusted iframe renderer, not to the untrusted theme worker. */
 export async function deliverYiyuFonts(design:Design,port:MessagePort,signal:AbortSignal){
+ let sentPen=false;
  for(const family of yiyuFontFamilies(design)){
   if(signal.aborted)return;
   try{
@@ -39,6 +42,16 @@ export async function deliverYiyuFonts(design:Design,port:MessagePort,signal:Abo
    }
    if(signal.aborted||!bytes.byteLength||bytes.byteLength>MAX)continue;
    port.postMessage({fontData:{family,bytes,weight}},[bytes]);
+   if(family==="YiyuFinePen")sentPen=true;
   }catch{/* Missing or invalid fonts fall back to the CSS stack, not a failed theme. */}
  }
+ // Let both selected families paint before fetching this optional face.
+ if(!sentPen||signal.aborted)return;
+ try{
+  const response=await fetch(supplementUrl,{signal});
+  if(!response.ok||Number(response.headers.get("content-length"))>MAX)return;
+  const bytes=await response.arrayBuffer();
+  if(signal.aborted||!bytes.byteLength||bytes.byteLength>MAX)return;
+  port.postMessage({finePenSupplement:{bytes,range:finePenRange}},[bytes]);
+ }catch{/* The existing pen already covers all GB2312 characters. */}
 }
