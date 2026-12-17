@@ -459,7 +459,6 @@ export interface PostProcessMusicHooks {
 }
 
 export interface PostProcessHooks {
-    showError?: (title:string,details:string)=>void;
     setMessages: (msgs: Message[]) => void;
     loadRefreshMessages?: () => Promise<Message[]>;
     addToast: (msg: string, type: 'info' | 'success' | 'error') => void;
@@ -654,10 +653,10 @@ export async function applyAssistantPostProcessing(
         const {consume}=await import('../features/yiyu/bridge');
         const {reportActivityFailure,failureFact}=await import('../features/yiyu/activityErrors');
         let yiyuFailure="";
-        const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>{yiyuFailure=reportActivityFailure(hooks,char.name,"动作提交",message);}));
+        const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>{yiyuFailure=reportActivityFailure(char.name,"动作提交",message,!skipSecondPassLLM);}));
         if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
             try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,result:yiyu.result,turn:{memory:ctx.yiyuMemory,user:contextMsgs.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
-            catch(error){if(!ctx.replyRun?.signal.aborted&&!(error instanceof Error&&error.name==="AbortError"))yiyuFailure=reportActivityFailure(hooks,char.name,"后续活动",error);}
+            catch(error){if(!ctx.replyRun?.signal.aborted&&!(error instanceof Error&&error.name==="AbortError"))yiyuFailure=reportActivityFailure(char.name,"后续活动",error,!skipSecondPassLLM);}
         }
         rawAiContent=yiyu.text;
         hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
@@ -669,7 +668,7 @@ export async function applyAssistantPostProcessing(
             const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{
                 method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
                 body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,
-                    {role:'system',content:yiyuFailure?'本轮一隅实际执行结果：'+failureFact(yiyuFailure)+' User尚未收到本轮草稿。现在直接自然回应User，若其余聊天内容无关仍正常回应；如果歌曲未能确认，就直接询问User具体版本，不输出动作、标签、心声、技术说明，不声称已经放好或录制完成。':'刚才只有空间动作，User还没收到聊天回复。只用自然的聊天正文回应最后一条消息，不输出动作、标签、心声或操作说明，不声称已录好或发送。'}],
+                    {role:'system',content:yiyuFailure?'本轮一隅实际执行结果：'+failureFact(yiyuFailure)+' User尚未收到本轮草稿。现在直接自然回应User，若其余聊天内容无关仍正常回应；如果歌曲未能确认，就直接询问User具体版本；没有拿到实际搜索结果时不要虚构搜索结果、排名或声称已经听过，不输出动作、标签、心声、技术说明，不声称已经放好或录制完成。':'刚才只有空间动作，User还没收到聊天回复。只用自然的聊天正文回应最后一条消息，不输出动作、标签、心声或操作说明，不声称已录好或发送。'}],
                     max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})
             },0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'一隅动作后补答'}));
             hooks.updateTokenUsage?.(continued,historyMsgCount,'yiyu-reply');

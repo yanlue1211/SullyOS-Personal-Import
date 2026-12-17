@@ -577,18 +577,23 @@ export async function reserveCall(
       sp.generation !== expectedGeneration
     )
       throw Error("原空间已失效");
-    const used = (await result<Call[]>(s.index("callDay").getAll(IDBKeyRange.only([charId,day])))).filter(c=>!c.manualDecoration).length;
-    if (used >= (sp.dailyLlmLimit ?? 5))
-      throw Error("今日一隅额外模型调用额度已用完");
     const id = musicRequestId === undefined ? crypto.randomUUID() :
       "music-call:" + JSON.stringify([charId, sp.generation, musicRequestId]);
     if (musicRequestId !== undefined) {
       if (!sp.enabled || !sp.current || !musicRequestId || musicRequestId.length > 100)
         throw Error("音乐活动授权无效");
-      if (await result(s.get(id))) throw Error("本次音乐活动已经处理，不重复请求");
+      const previous=await result<Call|undefined>(s.get(id));
+      if(previous){
+        if(previous.status==="failed")throw Error("本次音乐活动先前失败，不重复请求；原始原因："+(previous.error||"旧记录没有保存详细原因"));
+        if(previous.status==="success")throw Error("本次音乐活动先前调用已完成，不重复请求；是否留下作品以实际内容为准");
+        throw Error("本次音乐活动先前调用尚无结果，不重复请求");
+      }
       const activities = await result(s.index("activityDay").count(IDBKeyRange.only([charId, day])));
       if (activities >= (sp.dailyActivityLimit ?? 20)) throw Error("今日一隅活动额度已用完");
     }
+    const used = (await result<Call[]>(s.index("callDay").getAll(IDBKeyRange.only([charId,day])))).filter(c=>!c.manualDecoration).length;
+    if (used >= (sp.dailyLlmLimit ?? 5))
+      throw Error("今日一隅额外模型调用额度已用完");
     const call: Call = {
       id,
       charId,

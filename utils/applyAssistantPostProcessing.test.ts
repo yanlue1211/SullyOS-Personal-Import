@@ -1086,6 +1086,7 @@ it('一隅选歌成功保留先说的回复，只有动作才补答一次',async
     const {defaultDesign}=await import('../features/yiyu/schema');
     const runtime=await import('../features/yiyu/runtime');
     const continuation=vi.spyOn(runtime,'continueActivity').mockResolvedValue(undefined);
+    const report=vi.spyOn(console,'error').mockImplementation(()=>{});
     const request=vi.spyOn(globalThis,'fetch').mockImplementation(async()=>Response.json({choices:[{message:{content:'想听哪一段呀？'}}]}));
     try{
         for(const mode of ['lead','silent']){
@@ -1097,19 +1098,20 @@ it('一隅选歌成功保留先说的回复，只有动作才补答一次',async
             await S.publish(id,1,draft.at);
             const spaceGeneration=(await S.getSpace(id)).space!.generation;
             ctx.fullMessages=[{role:'user',content:'唱两句吧'}];
-            ctx.hooks.showError=vi.fn();
+            
             await applyAssistantPostProcessing((mode==='lead'?'行呀':'')+'<一隅>'+JSON.stringify({action:'music',song:'测试',spaceGeneration})+'</一隅>',ctx);
             const texts=(await DB.getRecentMessagesByCharId(id,20)).filter(m=>m.role==='assistant'&&m.metadata?.source!=='yiyu').map(m=>m.content);
             expect(texts).toEqual(mode==='lead'?['行呀']:['想听哪一段呀？']);
-            expect(ctx.hooks.showError).not.toHaveBeenCalled();
+            expect(report).not.toHaveBeenCalled();
         }
         expect(continuation).toHaveBeenCalledTimes(2);
         expect(request).toHaveBeenCalledTimes(1);
-    }finally{continuation.mockRestore();request.mockRestore()}
+    }finally{continuation.mockRestore();request.mockRestore();report.mockRestore()}
 });
 
 it('一隅失效动作弹真实错误并按事实补答一次，主动消息不补答',async()=>{
     const prompts:string[]=[];
+    const report=vi.spyOn(console,'error').mockImplementation(()=>{});
     const request=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>{
         const body=JSON.parse(String(options?.body));
         prompts.push(body.messages.at(-1).content);
@@ -1121,15 +1123,16 @@ it('一隅失效动作弹真实错误并按事实补答一次，主动消息不�
             const ctx=makeCtx(id,[{...quotedUserMsg,charId:id}]);
             ctx.fullMessages=[{role:'user',content:'唱两句吧'}];
             ctx.isProactive=mode==='proactive';
-            ctx.hooks.showError=vi.fn();
+            
             await applyAssistantPostProcessing((mode==='lead'?'已经放好了':'')+'<一隅>{"action":"music","song":"测试","spaceGeneration":"expired"}</一隅>',ctx);
             const texts=(await DB.getRecentMessagesByCharId(id,20)).filter(m=>m.role==='assistant').map(m=>m.content);
             expect(texts).toEqual(mode==='proactive'?[]:['这次没放进去。']);
-            expect(ctx.hooks.showError).toHaveBeenCalledTimes(1);
+            expect(report).toHaveBeenLastCalledWith(expect.objectContaining({source:'一隅',advice:expect.objectContaining({title:expect.stringContaining('一隅动作提交失败')})}));
         }
         expect(request).toHaveBeenCalledTimes(2);
+        expect(report).toHaveBeenCalledTimes(3);
         expect(prompts.every(p=>p.includes('本轮一隅实际执行结果')&&p.includes('执行失败或未完成'))).toBe(true);
-    }finally{request.mockRestore()}
+    }finally{request.mockRestore();report.mockRestore()}
 });
 
 it('指定歌曲版本找不到时显示真实原因并询问User，不落库原成功草稿或重试活动',async()=>{
@@ -1142,7 +1145,8 @@ it('指定歌曲版本找不到时显示真实原因并询问User，不落库原
     const draft=await S.saveDraft(id,defaultDesign);await S.publish(id,1,draft.at);
     const spaceGeneration=(await S.getSpace(id)).space!.generation;
     ctx.fullMessages=[{role:'user',content:'想听指定版本'}];
-    ctx.hooks.showError=vi.fn();
+    
+    const report=vi.spyOn(console,'error').mockImplementation(()=>{});
     const continuation=vi.spyOn(runtime,'continueActivity').mockRejectedValue(new Error('歌曲不在可选来源：未找到指定歌曲或版本'));
     const request=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>{
         const body=JSON.parse(String(options?.body));
@@ -1153,11 +1157,11 @@ it('指定歌曲版本找不到时显示真实原因并询问User，不落库原
         await applyAssistantPostProcessing('已经放进去了<一隅>'+JSON.stringify({action:'music',song:'测试 — 指定歌手',spaceGeneration})+'</一隅>',ctx);
         const texts=(await DB.getRecentMessagesByCharId(id,20)).filter(m=>m.role==='assistant'&&m.metadata?.source!=='yiyu').map(m=>m.content);
         expect(texts).toEqual(['没找到这个版本，你能告诉我具体是哪一版吗？']);
-        expect(ctx.hooks.showError).toHaveBeenCalledWith('一隅后续活动失败',expect.stringContaining('未找到指定歌曲或版本'));
+        expect(report).toHaveBeenCalledWith(expect.objectContaining({source:'一隅',advice:expect.objectContaining({title:expect.stringContaining('一隅后续活动失败'),action:expect.stringContaining('未找到指定歌曲或版本')})}));
         expect(continuation).toHaveBeenCalledTimes(1);
         expect(request).toHaveBeenCalledTimes(1);
         expect((await S.list(id)).items).toHaveLength(0);
-    }finally{continuation.mockRestore();request.mockRestore()}
+    }finally{continuation.mockRestore();request.mockRestore();report.mockRestore()}
 });
 
 it('song lookup chat postprocessing shows the real archive before one continuation and suppresses repeat playback/search',async()=>{

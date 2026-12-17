@@ -66,7 +66,7 @@ import {
 } from '../utils/dateHistory';
 
 const DateApp: React.FC = () => {
-    const { closeApp, openApp, characters, activeCharacterId, setActiveCharacterId, apiConfig, addToast, showError, updateCharacter, updateUserProfile, virtualTime, userProfile, memoryPalaceConfig, dateAutoStartCharId, consumeDateAutoStart, characterGroups, groups, realtimeConfig, suspendedDate, suspendDate, takeSuspendedDate } = useOS();
+    const { closeApp, openApp, characters, activeCharacterId, setActiveCharacterId, apiConfig, addToast, updateCharacter, updateUserProfile, virtualTime, userProfile, memoryPalaceConfig, dateAutoStartCharId, consumeDateAutoStart, characterGroups, groups, realtimeConfig, suspendedDate, suspendDate, takeSuspendedDate } = useOS();
 
     const suspendedSnapshotRef = useRef(suspendedDate);
     suspendedSnapshotRef.current = suspendedDate;
@@ -569,9 +569,9 @@ const DateApp: React.FC = () => {
             userProfile, groups, realtimeConfig, apiConfig, updateCharacter,
         }, (ok, reason) => addToast(ok ? '已预约未来主动消息' : `线下主动消息预约失败：${reason || '请检查主动消息 2.0 的频率与连接状态'}`, ok ? 'success' : 'error'));
         if(encounterIdRef.current!==currentEncounterId)return '';
-        const yiyu=await consumeYiyu(cleanDateContent,char.id,`date:${userMessageId||Date.now()}`,message=>reportActivityFailure({showError,addToast},char.name,"动作提交",message));
+        const yiyu=await consumeYiyu(cleanDateContent,char.id,`date:${userMessageId||Date.now()}`,message=>reportActivityFailure(char.name,"动作提交",message));
         if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)){
-            try{const {continueActivity}=await import('../features/yiyu/runtime');await continueActivity({charId:char.id,requestId:`date:${userMessageId||Date.now()}`,result:yiyu.result,turn:{user:messages.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis,categories:[]}});}catch(error){if(!(error instanceof Error&&error.name==="AbortError"))reportActivityFailure({showError,addToast},char.name,"后续活动",error);}
+            try{const {continueActivity}=await import('../features/yiyu/runtime');await continueActivity({charId:char.id,requestId:`date:${userMessageId||Date.now()}`,result:yiyu.result,turn:{user:messages.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis,categories:[]}});}catch(error){if(!(error instanceof Error&&error.name==="AbortError"))reportActivityFailure(char.name,"后续活动",error);}
         }
         const wish = takeSceneWishAction(yiyu.text,[char]);
         if(wish.error)addToast(wish.error,'error');

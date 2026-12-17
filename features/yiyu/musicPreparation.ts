@@ -147,8 +147,20 @@ export async function prepareMusic(charId: string, generation: string, choice: n
       typeof choice !== "string" || !choice.trim() || choice.length > 300) throw Error("歌曲选择无效");
   const char = await requireSpace(charId, generation);
   const pool = await candidates(char,false,generation);
-  const normalize = (s: string) => s.trim().toLocaleLowerCase();
-  const matchesTitle = (c: Candidate) => [c.song.name, c.song.name + " — " + c.song.artists, c.song.name + " - " + c.song.artists].some(v => normalize(v) === normalize(String(choice)));
+  // Normalize typography, not recording identity. Never fuzzy-select a different title/version.
+  const normalize = (s: string) => s.normalize("NFKC").toLocaleLowerCase().replace(/[\s|｜—–:：-]+/g,"");
+  const requested=String(choice).trim();
+  const pair=typeof choice==="string"?requested.split(/\s*[|｜—–]\s*|\s+-\s+|\s*[:：]\s*/):[];
+  const matchesTitle = (c: Candidate) => {
+    const {name,artists}=c.song;
+    const names=[artists,...artists.split(/\s*\/\s*/)].filter(Boolean);
+    if(pair.length===2&&pair.every(Boolean)){
+      return names.some(a=>normalize(pair[0])===normalize(name)&&normalize(pair[1])===normalize(a)||
+        normalize(pair[1])===normalize(name)&&normalize(pair[0])===normalize(a));
+    }
+    return normalize(requested)===normalize(name)||names.some(a=>
+      normalize(requested)===normalize(name+" "+a)||normalize(requested)===normalize(a+" "+name));
+  };
   let matches = typeof choice === "number" ? pool.filter(c => c.song.id === choice) : pool.filter(matchesTitle);
   if (cloudPage) {
     if (cloudPage.charId !== charId || cloudPage.generation !== generation || typeof choice !== "number")
@@ -160,21 +172,40 @@ export async function prepareMusic(charId: string, generation: string, choice: n
   }
   // A known song absent from authorized local sources can be selected from
   // actual public search results. Never turn an arbitrary model ID into a URL.
+  const searches:string[]=[];
+  let onlineResults:Candidate[]=[];
   if (!cloudPage && typeof choice === "string" && matches.length === 0) {
-    const found = await musicApi.search(loadMusicCfgStandalone(), choice.replace(/\s+[-—]\s+/g, " "));
-    if (!Array.isArray(found?.result?.songs)) throw Error("歌曲搜索没有返回有效结果");
-    const online: Candidate[] = found.result.songs.slice(0,30).map((row: any) => ({
+    const cfg=loadMusicCfgStandalone();
+    const keyword=requested.replace(/\s*[|｜—–]\s*|\s+-\s+/g," ").trim();
+    // One targeted search, then bounded title-only fallback if an explicit pair did not match.
+    const keywords=[keyword,...(pair.length===2&&pair.every(Boolean)?[pair[0].trim()]:[])].filter((x,i,a)=>x&&a.indexOf(x)===i);
+    for(const query of keywords){
+      searches.push(query);
+      const found = await musicApi.search(cfg,query);
+      const rows=found?.result?.songs;
+      if (!Array.isArray(rows)){
+        if(found?.result?.songCount===0)continue;
+        throw Error("歌曲搜索没有返回有效结果；搜索词："+query);
+      }
+      const online: Candidate[] = rows.slice(0,30).map((row: any) => ({
       origin: "char", label: "网易云搜索", song: {
         id: row?.id, name: row?.name, artists: (row?.ar || row?.artists || []).map((a: any) => String(a?.name || "")).join(" / "),
         album: row?.al?.name || row?.album?.name || "", albumPic: "",
         duration: Number(row?.dt || row?.duration || 0) / 1000, fee: Number(row?.fee || 0),
       },
     }));
-    matches = uniqueMusicCandidates(online).filter(matchesTitle).filter(c =>
-      c.song.id > 0 && !pool.some(p => p.song.id === c.song.id && identity(p.song) !== identity(c.song)));
+      onlineResults=uniqueMusicCandidates([...onlineResults,...online]);
+      matches = onlineResults.filter(matchesTitle).filter(c =>
+        c.song.id > 0 && !pool.some(p => p.song.id === c.song.id && identity(p.song) !== identity(c.song)));
+      if(matches.length)break;
+    }
   }
   const candidate = matches.length === 1 ? matches[0] : undefined;
-  if (!candidate) throw Error(matches.length>1?"歌曲不在可选来源的唯一版本：歌曲版本不明确，请确认歌手或版本":"歌曲不在可选来源：未找到指定歌曲或版本，请确认歌名及歌手");
+  if (!candidate){
+    const sample=(matches.length?matches:onlineResults).slice(0,5).map(c=>c.song.name+" / "+c.song.artists).join("；");
+    const evidence="；提交："+requested+(searches.length?"；实际搜索："+searches.join("；")+"；返回有效候选 "+onlineResults.length+" 首":"；未调用公开搜索（仅检查授权目录）")+"；匹配 "+matches.length+" 首"+(sample?"；候选："+sample:"");
+    throw Error((matches.length>1?"歌曲不在可选来源的唯一版本：歌曲版本不明确，请确认歌手或版本":typeof choice==="number"?"歌曲不在可选来源：歌曲ID未在授权来源确认，请使用准确歌名及歌手":"歌曲不在可选来源：本次搜索未匹配指定歌曲或版本，请确认歌名及歌手")+evidence);
+  }
   const song = {...candidate.song, ...(candidate.song.remoteAudioUrl || candidate.song.localAssetKey ? {local: true} : {})};
   const requireAccess = async () => {
     await cloudPage?.assertAccess();

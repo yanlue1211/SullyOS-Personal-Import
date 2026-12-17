@@ -1,3 +1,4 @@
+import {ApplicationErrorReport} from "../../utils/networkFailureDiagnosis";
 import {formatUnknownError} from "../../utils/errorSelfCheck";
 import {redactRelayTokensInText} from "../../utils/networkRequestSource";
 
@@ -5,8 +6,11 @@ export function activityErrorReason(error:unknown):string{
   if(error instanceof SyntaxError)return "模型返回的动作 JSON 格式无效";
   return redactRelayTokensInText(formatUnknownError(error,"一隅操作失败")).trim().slice(0,1000)||"一隅操作失败";
 }
+export function isBenignActivityReplay(reason:string):boolean{
+  return /^本次音乐活动(?:先前调用已完成|先前调用尚无结果)，不重复请求/.test(reason);
+}
 export function needsSongChoice(reason:string):boolean{
-  return /歌曲不在可选来源|歌曲版本不明确|歌曲不在本轮目录|歌曲搜索没有返回有效结果|没有可选歌曲/.test(reason);
+  return /歌曲不在可选来源|歌曲版本不明确|歌曲不在本轮目录|歌曲搜索没有返回有效结果|没有可选歌曲|歌曲ID未在授权来源确认/.test(reason);
 }
 // Fixed factual receipt only; never feed arbitrary provider error text back into model context.
 export function failureFact(reason:string):string{
@@ -30,12 +34,17 @@ export function recentActivityFailure(charId:string,generation:string){
   if(r.generation!==generation||Date.now()-r.at>30*60_000){receipts.delete(charId);return "";}
   return r.fact;
 }
-type FailureUI={showError?:(title:string,details:string)=>void;addToast:(message:string,type:"error")=>void};
-export function reportActivityFailure(ui:FailureUI,actor:string,stage:"动作提交"|"后续活动",error:unknown){
+// The original status-bar red error indicator consumes non-silent system logs.
+// No blocking ErrorDialog, duplicate toast, or new UI.
+export function reportActivityFailure(actor:string,stage:"动作提交"|"后续活动",error:unknown,visible=true){
   const reason=activityErrorReason(error),title="一隅"+stage+"失败";
-  const details=reason+"\n角色："+redactRelayTokensInText(actor).slice(0,120)+"\n阶段："+stage+
-    (needsSongChoice(reason)?"\n请确认准确歌名、歌手或版本，也可以换一首歌。":"")+
-    "\n已成功的操作保留，不会自动重试失败动作。";
-  if(ui.showError)ui.showError(title,details);else ui.addToast(title+"："+reason,"error");
+  if(isBenignActivityReplay(reason))return "";
+  if(visible){
+    const charName=redactRelayTokensInText(actor).slice(0,120);
+    console.error(new ApplicationErrorReport("一隅",{
+      title:title+" · "+charName,
+      action:reason+(needsSongChoice(reason)?"\n请确认准确歌名、歌手或版本。":"")
+    },{category:"yiyu",appName:"一隅",charName,purpose:stage,attributionMode:"explicit"}));
+  }
   return reason;
 }
