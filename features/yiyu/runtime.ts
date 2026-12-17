@@ -1,4 +1,4 @@
-import {activityErrorReason,rememberActivityFailure,clearActivityFailure} from "./activityErrors";
+import {activityErrorReason,isBenignActivityReplay,rememberActivityFailure,clearActivityFailure} from "./activityErrors";
 import { extractApiTokenUsage } from "../../utils/apiCallLog";
 import type { APIConfig, UserProfile } from "../../types";
 import { DB } from "../../utils/db";
@@ -40,7 +40,7 @@ export async function continueActivity(input: {
     await runActivity(input,selectedCloudPage);
     if(receiptGeneration)clearActivityFailure(input.charId,receiptGeneration);
   }catch(e){
-    if(!signal.aborted&&!(e instanceof Error&&e.name==="AbortError")){
+    if(!signal.aborted&&!(e instanceof Error&&e.name==="AbortError")&&!isBenignActivityReplay(activityErrorReason(e))){
       const live=await getSpace(input.charId).catch(()=>undefined);
       if(live?.space)rememberActivityFailure(input.charId,live.space.generation,activityErrorReason(e));
     }

@@ -1170,12 +1170,11 @@ it("防重复提示只读取自己的最近三件作品，含归档，不泄露U
 
 it("一隅失败弹窗、无效原创简谱及真实失败回执",async()=>{
  const {reportActivityFailure,activityErrorReason,failureFact,recentActivityFailure}=await import("../features/yiyu/activityErrors");
- const showError=vi.fn(),addToast=vi.fn(),g=(await S.getSpace("a")).space!.generation;
- const result=await consume("普通聊天"+tag({spaceGeneration:g,action:"leave",items:[{type:"singing",text:"原创",score:"1 2 3"}]}),"a","bad-score",message=>reportActivityFailure({showError,addToast},"角色a","动作提交",message));
+ const report=vi.spyOn(console,"error").mockImplementation(()=>{}),g=(await S.getSpace("a")).space!.generation;
+ const result=await consume("普通聊天"+tag({spaceGeneration:g,action:"leave",items:[{type:"singing",text:"原创",score:"1 2 3"}]}),"a","bad-score",message=>reportActivityFailure("角色a","动作提交",message));
  expect(result.text).toBe("普通聊天");
- expect(showError).toHaveBeenCalledTimes(1);
- expect(showError).toHaveBeenCalledWith("一隅动作提交失败",expect.stringContaining("原创清唱简谱 score 无效"));
- expect(addToast).not.toHaveBeenCalled();
+ expect(report).toHaveBeenCalledTimes(1);
+ expect(report).toHaveBeenCalledWith(expect.objectContaining({source:"一隅",advice:expect.objectContaining({title:expect.stringContaining("一隅动作提交失败"),action:expect.stringContaining("原创清唱简谱 score 无效")})}));
  expect((await S.list("a",{view:"all"})).items).toHaveLength(0);
  expect(await S.recentCalls("a")).toHaveLength(0);
  expect(recentActivityFailure("a",g)).toContain("未保存");
@@ -1186,4 +1185,43 @@ it("一隅失败弹窗、无效原创简谱及真实失败回执",async()=>{
  expect(activityErrorReason(new Error("Authorization: Bearer sk-secret-test-1234567890"))).not.toContain("sk-secret-test");
  await consume(tag({spaceGeneration:g,action:"leave",items:[{type:"text",text:"实际写下"}]}),"a","valid-after-failure");
  expect(recentActivityFailure("a",g)).toBe("");
+});
+
+it("重复音乐请求保留实际失败原因，成功/未决重复不制造失败红条",async()=>{
+ const {reportActivityFailure}=await import("../features/yiyu/activityErrors");
+ const g=(await S.getSpace("a")).space!.generation,day="2026-12-17";
+ const a=await S.reserveCall("a",day,"test",g,"failed-original");
+ await S.finishCall("a",a.id,"failed","歌曲查找：未匹配指定版本");
+ await expect(S.reserveCall("a",day,"test",g,"failed-original")).rejects.toThrow("原始原因：歌曲查找：未匹配指定版本");
+ const b=await S.reserveCall("a",day,"test",g,"pending-original");
+ const report=vi.spyOn(console,"error").mockImplementation(()=>{});
+ try{
+  await expect(S.reserveCall("a",day,"test",g,"pending-original")).rejects.toThrow("尚无结果");
+  expect(reportActivityFailure("角色a","后续活动",Error("本次音乐活动先前调用尚无结果，不重复请求"))).toBe("");
+  await S.finishCall("a",b.id,"success");
+  await expect(S.reserveCall("a",day,"test",g,"pending-original")).rejects.toThrow("先前调用已完成");
+  expect(reportActivityFailure("角色a","后续活动",Error("本次音乐活动先前调用已完成，不重复请求"))).toBe("");
+  expect(report).not.toHaveBeenCalled();
+ }finally{report.mockRestore();}
+});
+it("同名歌曲按明确歌手搜索并匹配，标点差异不误判，找不到时报告真实候选",async()=>{
+ const {musicApi}=await import("../context/MusicContext");
+ const {prepareMusic}=await import("../features/yiyu/musicPreparation");
+ const A=await import("../features/personal/songArchive/storage");
+ const g=(await S.getSpace("a")).space!.generation;
+ const songId=782612171,otherId=782612172;
+ const song={id:songId,name:"Someone Like You",ar:[{name:"张真源"}],al:{name:"Someone Like You"},dt:240000};
+ const other={id:otherId,name:"Someone Like You",ar:[{name:"Adele"}],al:{name:"Someone Like You"},dt:240000};
+ const search=vi.spyOn(musicApi,"search").mockImplementation(async(_cfg,q)=>({result:{songs:q==="Someone Like You"?[other,song]:[other]}}));
+ await A.saveSongSoundRecord(songId,JSON.stringify({songName:song.name,artists:"张真源",description:"温柔人声和钢琴",isTrial:false}));
+ try{
+  const result=await consume(tag({spaceGeneration:g,action:"music",song:"Someone Like You",artist:"张真源",songId:99999999}),"a","own-song");
+  expect(result.result).toMatchObject({choice:"Someone Like You | 张真源"});
+  const prepared=await prepareMusic("a",g,"Someone Like You | 张真源",false);
+  expect(prepared.facts).toMatchObject({songId,title:"Someone Like You",artists:"张真源"});
+  expect(search.mock.calls.map(c=>c[1])).toEqual(["Someone Like You 张真源","Someone Like You"]);
+  await expect(prepareMusic("a",g,"Someone Like You | 不存在的歌手",false)).rejects.toThrow("候选：Someone Like You / Adele");
+  await expect(prepareMusic("a",g,"Someone Like You",false)).rejects.toThrow("歌曲版本不明确");
+  expect((await S.list("a")).items).toHaveLength(0);
+ }finally{await A.deleteSongSoundRecord(songId);}
 });
