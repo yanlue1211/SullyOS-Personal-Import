@@ -812,10 +812,14 @@ it("正式一隅选歌与目录入口：只有音迹返回后才调用决策，�
       bodies.push(String(init?.body));
       return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(answers.shift())},finish_reason:"stop"}],usage:{prompt_tokens:100,completion_tokens:10,total_tokens:110}}),{status:200});
     });
+    // Large historic media must not be resent for text-only song decisions.
+    await DB.saveMessage({charId:"a",role:"user",type:"image",content:"data:image/png;base64,"+"A".repeat(3*1024*1024),metadata:{visionDescription:"历史照片文字描述"}});
     const input = {charId:"a",requestId:"direct",result:selection.result,api:main,user:{name:"User"} as any};
     await continueActivity(input);
     expect(bodies).toHaveLength(1);
     expect(bodies[0]).toContain("低声人声与柔和吉他");
+    expect(bodies[0]).not.toContain("data:image/png;base64");
+    expect(new TextEncoder().encode(bodies[0]).length).toBeLessThan(2*1024*1024);
     expect(bodies[0]).toContain("1 实际歌词测试材料");
     expect(bodies[0]).toContain("从一句开头唱到自然收尾");
     expect(bodies[0]).not.toContain("不应提前保存");
@@ -1224,4 +1228,20 @@ it("同名歌曲按明确歌手搜索并匹配，标点差异不误判，找不�
   await expect(prepareMusic("a",g,"Someone Like You",false)).rejects.toThrow("歌曲版本不明确");
   expect((await S.list("a")).items).toHaveLength(0);
  }finally{await A.deleteSongSoundRecord(songId);}
+});
+
+it("本地同一聊天轮幂等，新生成不被上一轮失败锁死，远端UUID仍幂等",async()=>{
+ const {activityRequestId}=await import("../features/yiyu/activityErrors");
+ const {ReplyRun}=await import("./chatReplyCancellation");
+ const a=new ReplyRun("a"),b=new ReplyRun("a"),remote=new ReplyRun("a","remote-stable");
+ const first=activityRequestId(a,"reply:123"),second=activityRequestId(b,"reply:123");
+ expect(first).not.toBe(second);
+ expect(activityRequestId(a,"reply:456")).toBe(first);
+ expect(activityRequestId(remote,"reply:123")).toBe("remote-stable");
+ expect(activityRequestId(undefined,"reply:123")).toBe("reply:123");
+ const g=(await S.getSpace("a")).space!.generation,day="2026-12-17";
+ const failed=await S.reserveCall("a",day,"test",g,first);
+ await S.finishCall("a",failed.id,"failed","Failed to fetch");
+ await expect(S.reserveCall("a",day,"test",g,first)).rejects.toThrow("原始原因：Failed to fetch");
+ await expect(S.reserveCall("a",day,"test",g,second)).resolves.toMatchObject({status:"reserved"});
 });

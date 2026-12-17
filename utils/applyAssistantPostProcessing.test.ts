@@ -1081,6 +1081,29 @@ it('starwish chat postprocessing displays speech before read card with life stat
  }finally{spy.mockRestore();}
 },20000);
 
+it('一隅同一User消息主动重新生成时使用新活动ID，同一回复运行保持一致',async()=>{
+    const {ReplyRun}=await import('./chatReplyCancellation');
+    const S=await import('../features/yiyu/storage');
+    const {defaultDesign}=await import('../features/yiyu/schema');
+    const runtime=await import('../features/yiyu/runtime');
+    const id='song-new-local-run';
+    const ctx=makeCtx(id,[{...quotedUserMsg,charId:id}]);
+    await DB.saveCharacter(ctx.char);await S.connect(id);
+    const draft=await S.saveDraft(id,defaultDesign);await S.publish(id,1,draft.at);
+    const spaceGeneration=(await S.getSpace(id)).space!.generation;
+    const ids:string[]=[];
+    const continuation=vi.spyOn(runtime,'continueActivity').mockImplementation(async input=>{ids.push(input.requestId);});
+    try{
+      const first=new ReplyRun(id),second=new ReplyRun(id);
+      const raw='好呀<一隅>'+JSON.stringify({action:'music',song:'测试',spaceGeneration})+'</一隅>';
+      for(const run of [first,first,second]){
+        ctx.replyRun=run;
+        await applyAssistantPostProcessing(raw,ctx);
+      }
+      expect(ids).toHaveLength(3);expect(ids[0]).toBe(ids[1]);expect(ids[2]).not.toBe(ids[0]);
+    }finally{continuation.mockRestore();}
+});
+
 it('一隅选歌成功保留先说的回复，只有动作才补答一次',async()=>{
     const S=await import('../features/yiyu/storage');
     const {defaultDesign}=await import('../features/yiyu/schema');
