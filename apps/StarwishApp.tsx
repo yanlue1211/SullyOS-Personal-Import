@@ -11,6 +11,7 @@ import {BottleArt,PaperStar} from '../features/starwish/BottleArt';
 import {PALETTES,SHAPES,canWrite,emptyState,stats,status,visible,type Action,type Bottle,type Palette,type Shape,type Star,type WishState} from '../features/starwish/model';
 import {perform,readState,WISH_UPDATED} from '../features/starwish/storage';
 import {askCharacter,askStarNote} from '../features/starwish/runtime';
+import {starwishHandwritingCss} from '../features/starwish/handwriting';
 import './StarwishApp.css';
 const date=(n?:number)=>n?new Date(n).toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'}):'尚未写入';
 type Page='home'|'detail'|'new'|'write'|'collection'|'settings'|'letter'|'albums';
@@ -40,7 +41,7 @@ export default function StarwishApp(){
  const albumBottles=state.bottles.filter(b=>bottleArea(b)===albumStage&&(albumKind==='all'||bottleOrigin(b)===albumKind)).sort((a,b)=>a.createdAt-b.createdAt||a.id.localeCompare(b.id));
  const toggleKeep=async()=>{if(!bottle||!letter?.openedAt||busyRef.current)return;busyRef.current=true;setBusy(true);setError('');const id=charId;try{const keys=await setUserKeep(id,bottle.id,letter.id,!userKeeps.includes(keptKey(bottle.id,letter.id)));if(alive.current&&activeId.current===id)setKeeps({charId:id,keys});}catch(e){if(alive.current&&activeId.current===id)setError(e instanceof Error?e.message:String(e));}finally{busyRef.current=false;if(alive.current)setBusy(false);}};
  const onOpen=()=>{if(!bottle)return;const ids=selected.length?selected:count==='all'?available.map(s=>s.id):[...available].sort(()=>Math.random()-.5).slice(0,count).map(s=>s.id);void run({action:'open',bottleId:bottle.id,starIds:ids},r=>{setModal(null);setLetter(r.stars?.[0]||null);setPage('letter');setSelected([]);animate('swish-unfold');});};
- return <div className="swish-app" style={{'--swish-bg':p.bg,'--swish-ink':p.ink,'--swish-accent':p.colors[1],'--swish-light':p.colors[0]} as React.CSSProperties}><WishAtmosphere/><div className="swish-content">
+ return <div className="swish-app" style={{'--swish-bg':p.bg,'--swish-ink':p.ink,'--swish-accent':p.colors[1],'--swish-light':p.colors[0]} as React.CSSProperties}><style>{starwishHandwritingCss}</style><WishAtmosphere/><div className="swish-content">
  <header className="swish-header"><button className="swish-back" aria-label="返回" disabled={busy} onClick={()=>{if(!back())os.closeApp();}}>‹</button><span className="swish-eyebrow" style={{margin:0}}>LITTLE THINGS, KEPT CLOSE</span><select aria-label="选择角色" value={charId} disabled={busy} onChange={e=>setCharId(e.target.value)}>{os.characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></header>
  {error&&<div className="swish-error" role="alert">{error}</div>}
  {!selectedChar?<div className="swish-empty">先在神经链接添加一位伙伴，再一起收藏日常吧。</div>:<>
