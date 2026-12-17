@@ -29,6 +29,7 @@
     "@capacitor/push-notifications": "^6.0.0",
     "@capacitor/share": "^6.0.0",
     "@capacitor/status-bar": "^6.0.0",
+    "@fontpkg/ramega-zhang-qingping-yingbi-xingshu": "1.1.0",
     "@mediapipe/tasks-vision": "1.0.1",
     "@neondatabase/serverless": "^1.0.2",
     "@netlify/blobs": "^10.7.4",

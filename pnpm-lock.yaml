@@ -41,6 +41,9 @@ importers:
       '@capacitor/status-bar':
         specifier: ^6.0.0
         version: 6.0.3(@capacitor/core@6.2.1)
+      '@fontpkg/ramega-zhang-qingping-yingbi-xingshu':
+        specifier: 1.1.0
+        version: 1.1.0
       '@mediapipe/tasks-vision':
         specifier: 1.0.1
         version: 1.0.1
@@ -661,6 +664,9 @@ packages:
   '@mapbox/node-pre-gyp@1.0.11':
     resolution: {integrity: sha512-Yhlar6v9WQgUp/He7BdgzOz8lqMQ8sU+jkCq7Wx8Myc5YFJLbEe7lgui/V7G1qB1DJykHSGwreceSaD60Y0PUQ==}
     hasBin: true
+
+  '@fontpkg/ramega-zhang-qingping-yingbi-xingshu@1.1.0':
+    resolution: {integrity: sha512-krI+VDenHRYF0iT+vmM2ZOB+qYereuZ2yQxL9ZvU53q5NGhalv733EEl6fCA962D9ZwaCSBQW8j6llmp/H+Pjw==}
 
   '@mediapipe/tasks-vision@1.0.1':
     resolution: {integrity: sha512-rvRE2FmAZ6ZxKSw7wq+e+jQDpN3t1B/tD2mJz9SmAzb1msoDkd4dMoE4wAh8Z30Um0PQwLiHr9QtomhmXk3aUQ==}
@@ -3134,6 +3140,8 @@ snapshots:
       - encoding
       - supports-color
     optional: true
+
+  '@fontpkg/ramega-zhang-qingping-yingbi-xingshu@1.1.0': {}
 
   '@mediapipe/tasks-vision@1.0.1': {}
 
