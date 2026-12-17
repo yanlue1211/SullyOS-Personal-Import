@@ -41,3 +41,6 @@
 
 /* Reuse original cards, shelf and paper rows; only the two home categories need more room. */
 .swish-home-categories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.swish-home-categories button{min-width:0;padding:11px 8px}.swish-album-origins{margin-bottom:12px}.swish-album-origins button{padding:8px 12px;font-size:12px}.swish-album-tabs[aria-label="收藏进度"],.swish-album-tabs[aria-label="珍藏归属"]{margin-top:12px;margin-bottom:12px}
+
+/* Only the actual folded-star text, including collection previews. */
+.swish-app .swish-paper textarea,.swish-app .swish-letter-text,.swish-app .swish-collection-entry p{font-family:StarwishFinePen,system-ui,sans-serif;font-weight:400;font-style:normal}
