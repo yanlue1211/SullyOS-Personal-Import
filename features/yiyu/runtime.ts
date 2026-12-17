@@ -1,3 +1,4 @@
+import {activityErrorReason,rememberActivityFailure,clearActivityFailure} from "./activityErrors";
 import { extractApiTokenUsage } from "../../utils/apiCallLog";
 import type { APIConfig, UserProfile } from "../../types";
 import { DB } from "../../utils/db";
@@ -33,6 +34,20 @@ export async function continueActivity(input: {
     "realtimeConfig" | "groups" | "emojis" | "categories"
   >;
 }, selectedCloudPage?: CloudMusicPage): Promise<void> {
+  const signal = input.signal || new AbortController().signal;
+  const receiptGeneration=(input.result as {generation?:string}|undefined)?.generation;
+  try{
+    await runActivity(input,selectedCloudPage);
+    if(receiptGeneration)clearActivityFailure(input.charId,receiptGeneration);
+  }catch(e){
+    if(!signal.aborted&&!(e instanceof Error&&e.name==="AbortError")){
+      const live=await getSpace(input.charId).catch(()=>undefined);
+      if(live?.space)rememberActivityFailure(input.charId,live.space.generation,activityErrorReason(e));
+    }
+    throw e;
+  }
+}
+async function runActivity(input:Parameters<typeof continueActivity>[0],selectedCloudPage?:CloudMusicPage):Promise<void>{
   const signal = input.signal || new AbortController().signal;
   let previous = input.result;
   const intent = input.result as {action?: string; minutes?:number; idea?:string; id?:string; choice?: number | string; generation?: string; query?: string; offset?: number; cloud?: boolean; playlistOffset?: number} | undefined;
@@ -81,6 +96,7 @@ export async function continueActivity(input: {
       state.space.generation, catalogIntent ? (input.pageTurn?"page:":"catalog:") + input.requestId : input.requestId) : undefined;
     let call = musicCall;
     let usage: ReturnType<typeof extractApiTokenUsage> | undefined;
+    let stage=musicIntent?"歌曲查找与音迹准备":catalogIntent?"歌曲目录读取":"空间活动准备";
     try {
     if (musicIntent) {
       const {prepareMusic} = await import("./musicPreparation");
@@ -147,6 +163,7 @@ export async function continueActivity(input: {
     await cloudPage?.assertAccess();
     signal.throwIfAborted();
     call = call || await reserveCall(char.id, getScheduleDateKey(char), api.model, state.space.generation,art?"art:"+input.requestId:undefined);
+      stage=prepared?"歌曲分享/清唱选择请求":catalog?"歌曲目录选歌请求":"空间活动续行请求";
       const data = await safeFetchJson(
         api.baseUrl.replace(/\/+$/, "") + "/chat/completions",
         {
@@ -182,6 +199,7 @@ export async function continueActivity(input: {
       );
       usage = extractApiTokenUsage(data);
       signal.throwIfAborted();
+      stage=prepared?"歌曲分享/清唱选择校验与保存":catalog?"目录选歌结果校验":"续行动作校验与保存";
       if (["length", "max_tokens"].includes(data?.choices?.[0]?.finish_reason))
         throw Error("空间动作输出被截断");
       const raw = extractContent(data).trim();
@@ -256,10 +274,11 @@ export async function continueActivity(input: {
         char.id,
         call.id,
         "failed",
-        "空间续行未完成",
+        stage+"："+activityErrorReason(e),
         usage,
       ).catch(() => {});
-      throw e;
+      if(signal.aborted||(e instanceof Error&&e.name==="AbortError"))throw e;
+      throw Error(stage+"："+activityErrorReason(e));
     }
   }
 }

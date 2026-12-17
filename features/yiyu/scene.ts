@@ -1,3 +1,4 @@
+import {activityErrorReason} from './activityErrors';
 import type { CharacterProfile } from '../../types';
 import { context, consume } from './bridge';
 import { recentMusicContext } from './musicCompletion';
@@ -27,7 +28,7 @@ export async function consumeScene(raw: string, actors: Pick<CharacterProfile, '
     if (!charId || !ids.includes(charId)) throw Error('一隅动作需要明确当前参与角色');
     return { ...await consume(raw, charId, requestId, onFailure), charId };
   } catch (e) {
-    onFailure?.(e instanceof Error ? e.message : '一隅场景动作无效');
+    onFailure?.(activityErrorReason(e));
     return { text: strip() };
   }
 }

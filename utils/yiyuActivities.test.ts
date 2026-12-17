@@ -1167,3 +1167,23 @@ it("防重复提示只读取自己的最近三件作品，含归档，不泄露U
   await S.setEnabled("a",false);
   expect(await context("a")).toBe("");
 });
+
+it("一隅失败弹窗、无效原创简谱及真实失败回执",async()=>{
+ const {reportActivityFailure,activityErrorReason,failureFact,recentActivityFailure}=await import("../features/yiyu/activityErrors");
+ const showError=vi.fn(),addToast=vi.fn(),g=(await S.getSpace("a")).space!.generation;
+ const result=await consume("普通聊天"+tag({spaceGeneration:g,action:"leave",items:[{type:"singing",text:"原创",score:"1 2 3"}]}),"a","bad-score",message=>reportActivityFailure({showError,addToast},"角色a","动作提交",message));
+ expect(result.text).toBe("普通聊天");
+ expect(showError).toHaveBeenCalledTimes(1);
+ expect(showError).toHaveBeenCalledWith("一隅动作提交失败",expect.stringContaining("原创清唱简谱 score 无效"));
+ expect(addToast).not.toHaveBeenCalled();
+ expect((await S.list("a",{view:"all"})).items).toHaveLength(0);
+ expect(await S.recentCalls("a")).toHaveLength(0);
+ expect(recentActivityFailure("a",g)).toContain("未保存");
+ expect(recentActivityFailure("b",g)).toBe("");
+ expect(await context("a")).toContain("最近实际执行结果");
+ expect(failureFact("歌曲不在可选来源：未找到指定歌曲或版本")).toContain("直接问User");
+ expect(activityErrorReason(new SyntaxError("private raw JSON excerpt"))).not.toContain("private raw");
+ expect(activityErrorReason(new Error("Authorization: Bearer sk-secret-test-1234567890"))).not.toContain("sk-secret-test");
+ await consume(tag({spaceGeneration:g,action:"leave",items:[{type:"text",text:"实际写下"}]}),"a","valid-after-failure");
+ expect(recentActivityFailure("a",g)).toBe("");
+});

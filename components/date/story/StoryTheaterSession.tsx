@@ -1,3 +1,4 @@
+import {reportActivityFailure} from '../../../features/yiyu/activityErrors';
 import {anchorCurrentTurn} from '../../../utils/currentTurn';
 import {sceneContext as yiyuSceneContext,consumeScene as consumeYiyuScene} from '../../../features/yiyu/scene';
 import {loadGroupRelationshipContext} from '../../../features/interweave/request';
@@ -294,7 +295,7 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
 };
 
 const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onEntryChange }) => {
-    const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast, groups, realtimeConfig } = useOS();
+    const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast, showError, groups, realtimeConfig } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
     const meetingEncounters = useRef(new Map<string, string>());
@@ -850,10 +851,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             }, ok => addToast(ok ? '已预约未来主动消息' : '线下主动消息预约失败，可在主动消息 2.0 面板检查', ok ? 'success' : 'error'));
             // 关系绝对值要承接最近一轮，即使那轮刚被折叠进事件盒，也不能回退到 50。
             const previousAssistantContent = [...history].reverse().find(message => message.role === 'assistant')?.content || '';
-            const yiyu=await consumeYiyuScene(rawContent,actors,`story:${entry.id}:${userMessageId||'opening'}`,yiyuEnabled,message=>addToast('一隅：'+message,'info'));
+            const yiyu=await consumeYiyuScene(rawContent,actors,`story:${entry.id}:${userMessageId||'opening'}`,yiyuEnabled,message=>reportActivityFailure({showError,addToast},actors.map(actor=>actor.name).join("、"),"动作提交",message));
             if('result' in yiyu&&yiyu.result&&userMessageId)await DB.updateMessageMetadata(userMessageId,previous=>({...previous,yiyuTurnHandled:true}));
             if('result' in yiyu&&yiyu.result&&'charId' in yiyu&&yiyu.charId&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)){
-                try{const {continueActivity}=await import('../../../features/yiyu/runtime');await continueActivity({charId:yiyu.charId,requestId:`story:${entry.id}:${userMessageId||'opening'}`,result:yiyu.result,turn:{user:history.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis:[],categories:[]}});}catch(error){addToast('一隅后续活动未完成，已成功的操作已保留','info');}
+                try{const {continueActivity}=await import('../../../features/yiyu/runtime');await continueActivity({charId:yiyu.charId,requestId:`story:${entry.id}:${userMessageId||'opening'}`,result:yiyu.result,turn:{user:history.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis:[],categories:[]}});}catch(error){if(!(error instanceof Error&&error.name==="AbortError"))reportActivityFailure({showError,addToast},actors.find(actor=>actor.id===yiyu.charId)?.name||"当前角色","后续活动",error);}
             }
             const wish=takeSceneWishAction(yiyu.text,actors,promptEntry.writesToCharacterMemory&&!isReroll);
             if(wish.error)addToast(wish.error,'error');
