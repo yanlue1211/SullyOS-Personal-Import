@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, it, expect, vi } from "vitest";
 import { DB, openDB } from "./db";
-import { generateDesign } from "../features/yiyu/creation";
+import { generateDesign, saveRepairedDecorationStage, exportDecorationSource } from "../features/yiyu/creation";
 import { exportBackup,restoreBackup } from "../features/yiyu/backup";
 import { YIYU_STORE, complete, defaultDesign } from "../features/yiyu/schema";
 import * as S from "../features/yiyu/storage";
@@ -225,19 +225,23 @@ it("整理柜失败后继续只请求未完成阶段，保留旧草稿",async()=
   expect((await S.getSpace("a")).draft?.design.cabinetArt?.css).toBe(".note{color:#123}");
 });
 
-it("四阶段依次读蓝图和实际代码，只首段读聊天",async()=>{
-  const structure=raw().replace(/<yiyu-js>[\s\S]*?<\/yiyu-js>/,"");
-  const replies=["<yiyu-plan>奶白冰箱与星星磁贴</yiyu-plan>",structure,"<yiyu-js>"+defaultDesign.js+"</yiyu-js>",cabinetRaw];
+const planRaw="<yiyu-plan>奶白冰箱与星星磁贴、吉他和呼安</yiyu-plan>";
+const markupRaw=()=>raw().replace(/<yiyu-(css|js)>[\s\S]*?<\/yiyu-\1>/g,"");
+const cssRaw=()=>"<yiyu-css>"+defaultDesign.css+"</yiyu-css>";
+const jsRaw=()=>"<yiyu-js>"+defaultDesign.js+"</yiyu-js>";
+it("五阶段依次读蓝图、HTML、CSS、JS，只首段读聊天",async()=>{
+  const replies=[planRaw,markupRaw(),cssRaw(),jsRaw(),cabinetRaw];
   const sent:any[]=[];
   vi.stubGlobal("fetch",vi.fn(async (_u,init)=>{
     sent.push(JSON.parse(init.body));
     return new Response(JSON.stringify({choices:[{message:{content:replies[sent.length-1]},finish_reason:"stop"}]}),{status:200});
   }));
   await generateDesign({...args(),mode:"detailed"});
-  expect(sent).toHaveLength(4);
+  expect(sent).toHaveLength(5);
   expect(sent[1].messages.some((m:any)=>String(m.content).includes("奶白冰箱与星星磁贴"))).toBe(true);
   expect(sent[2].messages.some((m:any)=>String(m.content).includes(defaultDesign.html))).toBe(true);
-  expect(sent[3].messages.some((m:any)=>String(m.content).includes(defaultDesign.js))).toBe(true);
+  expect(sent[3].messages.some((m:any)=>String(m.content).includes(defaultDesign.css))).toBe(true);
+  expect(sent[4].messages.some((m:any)=>String(m.content).includes(defaultDesign.js))).toBe(true);
   expect(sent.slice(1).every(r=>!JSON.stringify(r.messages).includes("讨论过一片海的历史标记"))).toBe(true);
   expect((await S.getSpace("a")).draft?.design.cabinetArt?.css).toBe(".note{color:#123}");
 });
@@ -292,4 +296,78 @@ it("恢复备份保留已完成阶段、终止未完成预约且不自动调用"
   expect(sent).toHaveLength(2);
   await generateDesign({...args(),resume:true});
   expect(sent).toHaveLength(3);
+});
+
+it("旧版已有蓝图直接升级为五阶段，不重新读取角色历史",async()=>{
+  const sp=(await S.getSpace("a")).space!;
+  await S.transact("a",true,async s=>{s.put({...sp,decoration:{id:crypto.randomUUID(),generation:sp.generation,revision:sp.revision,draftAt:0,mode:"detailed",text:"旧要求",parts:[planRaw]}});});
+  const sent:any[]=[],responses=[markupRaw(),cssRaw(),jsRaw(),cabinetRaw];
+  vi.stubGlobal("fetch",vi.fn(async(_u,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({choices:[{message:{content:responses[sent.length-1]},finish_reason:"stop"}]}),{status:200});}));
+  await generateDesign({...args(),resume:true});
+  expect(sent).toHaveLength(4);
+  expect(sent[0].messages.some((m:any)=>String(m.content).includes(planRaw))).toBe(true);
+  expect(sent.every(r=>!JSON.stringify(r.messages).includes("讨论过一片海的历史标记"))).toBe(true);
+});
+it("旧版HTML/CSS及JS完整的断点不重复请求，拆分后仅生成整理柜",async()=>{
+  const sp=(await S.getSpace("a")).space!;
+  const oldStructure=raw().replace(/<yiyu-js>[\s\S]*?<\/yiyu-js>/,"");
+  await S.transact("a",true,async s=>{s.put({...sp,decoration:{id:crypto.randomUUID(),generation:sp.generation,revision:sp.revision,draftAt:0,mode:"detailed",text:"旧要求",parts:[planRaw,oldStructure,jsRaw()]}});});
+  const sent:any[]=[];
+  vi.stubGlobal("fetch",vi.fn(async(_u,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({choices:[{message:{content:cabinetRaw},finish_reason:"stop"}]}),{status:200});}));
+  const d=await generateDesign({...args(),resume:true});
+  expect(sent).toHaveLength(1);
+  expect(d.html).toBe(defaultDesign.html);expect(d.css).toBe(defaultDesign.css);expect(d.js).toBe(defaultDesign.js);
+});
+it("CSS标签未闭合时保存可见源码，恢复后只接着写，保留精确空白",async()=>{
+  const incomplete="<yiyu-css>.guitar{color:blue;";
+  const suffix="\n background:white;}</yiyu-css>";
+  const responses=[planRaw,markupRaw(),incomplete,suffix,jsRaw(),cabinetRaw],sent:any[]=[];
+  vi.stubGlobal("fetch",vi.fn(async(_u,init)=>{
+    sent.push(JSON.parse(init.body));const n=sent.length;
+    return new Response(JSON.stringify({choices:[{message:{content:responses[n-1],reasoning_content:"不保存思考"},finish_reason:n===3?"length":"stop"}]}),{status:200});
+  }));
+  await expect(generateDesign({...args(),mode:"detailed"})).rejects.toThrow("未完成源码已保存");
+  let cp=(await S.getSpace("a")).space!.decoration!;
+  expect(cp.parts).toHaveLength(2);expect(cp.partial?.raw).toBe(incomplete);
+  expect(exportDecorationSource(cp)).toContain(defaultDesign.html);
+  expect(exportDecorationSource(cp)).toContain(incomplete);
+  expect(exportDecorationSource(cp)).not.toContain("不保存思考");
+  const db=await openDB();await restoreBackup(db,await exportBackup(db));
+  cp=(await S.getSpace("a")).space!.decoration!;
+  expect(cp.partial?.raw).toBe(incomplete);
+  const d=await generateDesign({...args(),resume:true});
+  expect(sent).toHaveLength(6);
+  expect(sent[3].messages.some((m:any)=>String(m.content).includes(incomplete))).toBe(true);
+  expect(sent[3].messages.some((m:any)=>String(m.content).includes("严格从下方前缀"))).toBe(true);
+  expect(d.css).toBe(".guitar{color:blue;\n background:white;}");
+  expect((await S.getSpace("a")).space?.decoration).toBeUndefined();
+});
+it("整理柜仅缺JS则保留完整CSS，重复续写时保留原文及新回复，再可手工修补",async()=>{
+  const css="<yiyu-cabinet-css>.note{color:#123}</yiyu-cabinet-css>";
+  const sent:any[]=[],responses=[raw(),css,cabinetRaw];
+  vi.stubGlobal("fetch",vi.fn(async(_u,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({choices:[{message:{content:responses[sent.length-1]},finish_reason:"stop"}]}),{status:200});}));
+  await expect(generateDesign(args())).rejects.toThrow("未完成源码已保存");
+  await expect(generateDesign({...args(),resume:true})).rejects.toThrow("未完成源码已保存");
+  const cp=(await S.getSpace("a")).space!.decoration!;
+  expect(cp.parts).toHaveLength(1);
+  expect(cp.partial?.raw).toBe(css);expect(cp.partial?.lastReply).toBe(cabinetRaw);
+  expect(exportDecorationSource(cp)).toContain(cabinetRaw);
+  await expect(saveRepairedDecorationStage("a",cp.id,cp.partial!.at,"无效代码")).rejects.toThrow();
+  expect((await S.getSpace("a")).space?.decoration?.partial?.raw).toBe(css);
+  await saveRepairedDecorationStage("a",cp.id,cp.partial!.at,cabinetRaw);
+  expect(sent).toHaveLength(3);
+  expect((await S.getSpace("a")).space?.decoration?.parts).toHaveLength(2);
+  const d=await generateDesign({...args(),resume:true});
+  expect(sent).toHaveLength(3);
+  expect(d.cabinetArt?.css).toBe(".note{color:#123}");
+});
+it("可明确重写未完成阶段，完整旧草稿和已完成蓝图不受影响",async()=>{
+  await S.saveDraft("a",{...defaultDesign,name:"原空间"});
+  const sent:any[]=[],responses=[planRaw,markupRaw(),"<yiyu-css>.x{",cssRaw(),jsRaw(),cabinetRaw];
+  vi.stubGlobal("fetch",vi.fn(async(_u,init)=>{sent.push(JSON.parse(init.body));return new Response(JSON.stringify({choices:[{message:{content:responses[sent.length-1]},finish_reason:"stop"}]}),{status:200});}));
+  await expect(generateDesign({...args(),mode:"detailed"})).rejects.toThrow("未完成源码已保存");
+  expect((await S.getSpace("a")).draft?.design.name).toBe("原空间");
+  await generateDesign({...args(),resume:true,rewriteStage:true});
+  expect(sent).toHaveLength(6);
+  expect(sent[3].messages.some((m:any)=>String(m.content).includes("已收到未闭合"))).toBe(false);
 });

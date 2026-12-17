@@ -49,7 +49,10 @@ for (const width of [320, 390]) {
       }else{
         assert.ok(body.messages.some(m=>typeof m.content==="string"&&m.content.includes(homeSource)));
         if(requests===2)content="<yiyu-cabinet-css>.object{color:#567}</yiyu-cabinet-css>";
-        else content='<yiyu-cabinet-css>.object{color:#567}</yiyu-cabinet-css><yiyu-cabinet-js>function renderObject(item,ctx){const el=document.createElement("div");el.textContent=item.text;return el} function renderDetail(item,ctx){return renderObject(item,ctx)}</yiyu-cabinet-js>';
+        else {
+          assert.ok(body.messages.some(m=>typeof m.content==="string"&&m.content.includes(".object{color:#567}")));
+          content='<yiyu-cabinet-js>function renderObject(item,ctx){const el=document.createElement("div");el.textContent=item.text;return el} function renderDetail(item,ctx){return renderObject(item,ctx)}</yiyu-cabinet-js>';
+        }
       }
       return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({choices:[{message:{content},finish_reason:"stop"}]})});
     });
@@ -65,6 +68,9 @@ for (const width of [320, 390]) {
     await staged.getByRole("alert").filter({hasText:"整理柜"}).waitFor();
     assert.equal(requests,2);
     await staged.getByText("已保存 1/2 个阶段。继续使用原装修要求。",{exact:true}).waitFor();
+    await staged.getByRole("button",{name:"导出装修源码",exact:true}).waitFor();
+    await staged.getByRole("button",{name:"查看／修补未完成代码",exact:true}).click();
+    assert.ok((await staged.getByLabel("修补本阶段源码").inputValue()).includes(".object{color:#567}"));
     await staged.reload();
     await openDecoration();
     await staged.getByRole("button",{name:"继续上次装修",exact:true}).click();
