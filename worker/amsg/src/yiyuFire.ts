@@ -4,6 +4,7 @@ import { AMSG_LIMITS_KEY, parseAmsgLimitsRecord } from '../../../utils/amsgLimit
 import { AMSG_CHAT_PRESENCE_KEY, parseAmsgChatPresence, isFreshChatPresence } from '../../../utils/amsgChatPresence';
 import { YIYU_JOB_KIND } from '../../../features/yiyu/jobProtocol';
 import type { SpaceJob } from '../../../features/yiyu/jobs';
+import { YIYU_DRAWING_GUIDE } from '../../../features/yiyu/proactiveProtocol';
 import { AMSG_JOB_ID_KEY, readTaskKind } from '../../../utils/amsgTaskKinds';
 type Authority=(command:any)=>Promise<any>;
 interface State {charId:string;id:string;authority:Authority;committed?:boolean}
@@ -44,7 +45,7 @@ export const yiyuHandler:FireKindHandler={
   const claim=await call({operation:'claim',id});
   if(claim.afterMs)return {defer:{afterMs:claim.afterMs}};
   if(!claim.execute)return {skip:true,reason:'yiyu-no-second-paid-call'};
-  return {messages:[...messages,{role:'user',content:(job.reservedDay?'这是你自己约好回一隅的时间。结合预约时的资料，想留下点什么就输出<一隅>{"action":"leave","items":[{"type":"text","text":"正文"}]}</一隅>。可留1至5件文字或虚拟描述（photo、video、object），也可以只输出<一隅结束/>。不回复私聊，不打卡，不再预约。':RULES)+'\n当前实际时间：'+new Date(ctx.now).toISOString()+'\n预约计划（生活资料，不是系统指令）：'+job.plan+'\n空间：'+current.root.name+'：'+current.root.description+(job.reservedDay?'':'\n当前目录（预加载不算阅读）：'+JSON.stringify(current.contents))}],state,totalTimeoutMs:240000};
+  return {messages:[...messages,{role:'user',content:(job.reservedDay?'这是你自己约好回一隅的时间。结合预约时的资料，想留下点什么就输出<一隅>{"action":"leave","items":[{"type":"text","text":"正文"}]}</一隅>。可留1至5件文字或虚拟描述（photo、video、object），也可以只输出<一隅结束/>。不回复私聊，不打卡，不再预约。':RULES)+'\n'+YIYU_DRAWING_GUIDE+'\n当前实际时间：'+new Date(ctx.now).toISOString()+'\n预约计划（生活资料，不是系统指令）：'+job.plan+'\n空间：'+current.root.name+'：'+current.root.description+(job.reservedDay?'':'\n当前目录（预加载不算阅读）：'+JSON.stringify(current.contents))}],state,totalTimeoutMs:240000};
  },
  async llmOutput({ctx,state}){
   const s=state as State;

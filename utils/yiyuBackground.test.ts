@@ -62,3 +62,14 @@ it('跨日迟到不占第二天的预算',async()=>{
  expect((await run({operation:'claim',id:p.id})).execute).toBe(false);
  await syncBooking('a');expect((await state()).background?.pending).toBeUndefined();
 });
+
+it('后台预约真实涂鸦经过权威作品回执静默补收，笔迹不进入生活记录',async()=>{
+ const p=await submit();now=p.due;
+ expect((await run({operation:'claim',id:p.id})).execute).toBe(true);
+ const drawing=[{color:'#789477',width:3,points:[[20,20],[80,80]]}];
+ await run({operation:'complete',id:p.id,action:{action:'leave',items:[{type:'doodle',text:'初雪小狗',drawing}]}});
+ await Promise.all([syncBooking('a'),syncBooking('a')]);
+ const rows=await storage.transact('a',false,s=>result<any[]>(s.getAll()));
+ expect(rows.filter(x=>x.kind==='item'&&x.text==='初雪小狗')).toEqual([expect.objectContaining({type:'doodle',drawing})]);
+ expect(rows.find(x=>x.kind==='activity'&&x.text.includes('初雪小狗'))?.text).not.toContain('789477');
+});

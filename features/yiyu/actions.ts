@@ -1,8 +1,9 @@
 import type { Item } from "./schema";
+import {validDoodle,type DoodleDrawing} from "./doodle";
 export type Action =
   | {
       action: "leave";
-      items: Array<{ type: Item["type"]; title?: string; text: string }>;
+      items: Array<{ type: Item["type"]; title?: string; text: string; drawing?: DoodleDrawing }>;
     }
   | {
       action: "browse";
@@ -44,11 +45,12 @@ export function readAction(value: unknown): Action {
         typeof i.text !== "string" ||
         !i.text.trim() ||
         i.text.length > 16000 ||
+        (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
         throw Error("一隅内容格式无效或媒体类型尚未支持");
-      return { type: i.type, text: i.text, title: i.title || "" };
+      return { type: i.type, text: i.text, title: i.title || "", ...(i.drawing !== undefined ? {drawing:i.drawing} : {}) };
     });
     return { action: "leave", items };
   }

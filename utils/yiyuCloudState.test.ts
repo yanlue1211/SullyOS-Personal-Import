@@ -141,3 +141,16 @@ it('deduplicates char notes across requests and within a batch without changing 
  await leave(4,'第二张','user');
  expect((await root()).itemCount).toBe(3);
 });
+
+it('keeps validated doodle strokes in durable items without exposing them in character context or history',async()=>{
+ const drawing=[{color:'#789477',width:3,points:[[20,20],[80,80]]}];
+ const op=await action(1,{action:'leave',items:[{type:'doodle',text:'雪地里的小狗',drawing}]});
+ expect(op.notice).toBe(false);expect(op.event).toContain('画了一张涂鸦');
+ expect(op.event).not.toContain('789477');
+ expect(await cloudItem(port,await root(),itemId(1),'user')).toMatchObject({drawing});
+ expect(await cloudItem(port,await root(),itemId(1),'char')).toMatchObject({hasDrawing:true});
+ expect(JSON.stringify(await cloudList(port,await root(),'char'))).not.toContain('789477');
+ expect(JSON.stringify(await cloudEvents(port,await root()))).not.toContain('789477');
+ await expect(action(2,{action:'leave',items:[{type:'doodle',text:'坏笔迹',drawing:[{color:'#789477',width:3,points:[[300,0]]}]}]})).rejects.toThrow('格式');
+ expect((await root()).head).toBe(1);
+});
