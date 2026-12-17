@@ -147,6 +147,7 @@ export async function saveDraft(
   expectedRevision?: number,
   expectedDraftAt?: number,
   expectedGeneration?: string,
+  decorationId?: string,
 ) {
   design = readDesign(design);
   return transact(charId, true, async (s) => {
@@ -168,6 +169,10 @@ export async function saveDraft(
       at: Math.max(Date.now(), (old?.at || 0) + 1),
       design,
     };
+    if(decorationId!==undefined){
+      if(sp.decoration?.id!==decorationId||sp.decoration.active)throw Error("装修进度已变化，未覆盖草稿");
+      const {decoration:_decoration,...rest}=sp;s.put(rest);
+    }
     s.put(v);
     return v;
   });
@@ -572,9 +577,7 @@ export async function reserveCall(
       sp.generation !== expectedGeneration
     )
       throw Error("原空间已失效");
-    const used = await result(
-      s.index("callDay").count(IDBKeyRange.only([charId, day])),
-    );
+    const used = (await result<Call[]>(s.index("callDay").getAll(IDBKeyRange.only([charId,day])))).filter(c=>!c.manualDecoration).length;
     if (used >= (sp.dailyLlmLimit ?? 5))
       throw Error("今日一隅额外模型调用额度已用完");
     const id = musicRequestId === undefined ? crypto.randomUUID() :

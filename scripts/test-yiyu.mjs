@@ -31,6 +31,47 @@ for (const width of [320, 390]) {
     await probe.frames().find(f=>f.parentFrame()===probe.mainFrame()).waitForFunction(
       names=>names.every(name=>[...document.fonts].some(f=>f.family===name&&f.status==="loaded")),families);
     await probe.close();
+    // Isolated mobile browser generation: two actual UI calls, a failed cabinet,
+    // reload, then resume only the missing stage without publishing automatically.
+    const staged=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
+    let requests=0,homeSource="";
+    await staged.route("https://design.yiyu.invalid/v1/chat/completions",async route=>{
+      const headers={"access-control-allow-origin":"*","access-control-allow-headers":"*","access-control-allow-methods":"POST,OPTIONS"};
+      if(route.request().method()==="OPTIONS")return route.fulfill({status:204,headers});
+      requests++;
+      const body=route.request().postDataJSON();
+      let content="";
+      if(requests===1){
+        const d=await staged.evaluate(()=>window.yiyuQA.defaultDesign);
+        d.name="分阶段测试空间";
+        homeSource=d.js;
+        content=["name","description","html","css","js"].map(k=>"<yiyu-"+k+">"+d[k]+"</yiyu-"+k+">").join("")+"<yiyu-layout>4</yiyu-layout>";
+      }else{
+        assert.ok(body.messages.some(m=>typeof m.content==="string"&&m.content.includes(homeSource)));
+        if(requests===2)content="<yiyu-cabinet-css>.object{color:#567}</yiyu-cabinet-css>";
+        else content='<yiyu-cabinet-css>.object{color:#567}</yiyu-cabinet-css><yiyu-cabinet-js>function renderObject(item,ctx){const el=document.createElement("div");el.textContent=item.text;return el} function renderDetail(item,ctx){return renderObject(item,ctx)}</yiyu-cabinet-js>';
+      }
+      return route.fulfill({status:200,headers,contentType:"application/json",body:JSON.stringify({choices:[{message:{content},finish_reason:"stop"}]})});
+    });
+    const openDecoration=async()=>{
+      await staged.waitForFunction(()=>window.yiyuQA?.ready);
+      await staged.getByLabel("当前角色").selectOption("yiyu-a");
+      await staged.getByRole("button",{name:"系统管理"}).click();
+      await staged.getByRole("button",{name:"美化与装修"}).click();
+    };
+    await staged.goto(fixture+"?staged");
+    await openDecoration();
+    await staged.getByRole("button",{name:"请测试角色一个长名字设计",exact:true}).click();
+    await staged.getByRole("alert").filter({hasText:"整理柜"}).waitFor();
+    assert.equal(requests,2);
+    await staged.getByText("已保存 1/2 个阶段。继续使用原装修要求。",{exact:true}).waitFor();
+    await staged.reload();
+    await openDecoration();
+    await staged.getByRole("button",{name:"继续上次装修",exact:true}).click();
+    await staged.getByRole("heading",{name:"分阶段测试空间 · 草稿预览"}).waitFor();
+    assert.equal(requests,3);
+    assert.ok(await staged.evaluate(async()=>{const v=await window.yiyuQA.S.getSpace("yiyu-a");return v.draft.design.name==="分阶段测试空间"&&v.version.design.name!=="分阶段测试空间"&&!v.space.decoration}));
+    await staged.close();
     await page.goto(fixture);
     await page.waitForFunction(() => window.yiyuQA?.ready);
     await page.getByLabel("当前角色").selectOption("yiyu-a");

@@ -4,6 +4,7 @@ import {
   result,
   complete,
   readDesign,
+  validDecoration,
   TYPES,
   validMusicReference,
   validResponses,
@@ -61,6 +62,7 @@ export function validateBackup(value: unknown): Row[] {
         r.pinLimit > 50
       )
         throw Error("一隅设置无效");
+      if(r.decoration!==undefined&&!validDecoration(r.decoration))throw Error("一隅装修断点无效");
       if (
         r.dailyLlmLimit !== undefined &&
         (!Number.isSafeInteger(r.dailyLlmLimit) ||
@@ -155,6 +157,10 @@ export function validateBackup(value: unknown): Row[] {
         !/^\d{4}-\d{2}-\d{2}$/.test(r.day) ||
         !["reserved", "success", "failed"].includes(r.status) ||
         typeof r.model !== "string" ||
+        (r.manualDecoration!==undefined&&r.manualDecoration!==true) ||
+        (r.decorationStage!==undefined&&(r.manualDecoration!==true||typeof r.decorationStage!=="string"||r.decorationStage.length>80)) ||
+        (r.requestBytes!==undefined&&(!Number.isSafeInteger(r.requestBytes)||r.requestBytes<0||r.requestBytes>2*1024*1024)) ||
+        (r.requestMessages!==undefined&&(!Number.isSafeInteger(r.requestMessages)||r.requestMessages<0)) ||
         (r.error !== undefined && typeof r.error !== "string")
       )
         throw Error("一隅调用记录无效");
@@ -203,7 +209,9 @@ export async function restoreBackup(db: IDBDatabase, rows: Row[]) {
               status: "failed",
               error: "备份恢复后结束旧请求，不自动重试",
             }
-          : r,
+          : r.kind==="space"&&r.decoration
+            ? {...r,decoration:{...r.decoration,id:crypto.randomUUID(),active:undefined}}
+            : r,
       );
     await done;
   } catch (e) {
