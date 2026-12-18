@@ -1,3 +1,5 @@
+import {chibiFace,applyChibiFace} from './chibiFace.js';
+import {setSkinTone} from './figure.js';
 import {loadStudioAssets} from './vectorAssets.js';
 import {thumbnailQueue} from './thumbnailQueue.js';
 import {availableHair,hairName,rollHair,tailType} from './hairChoices.js';
@@ -3302,6 +3304,48 @@ try {
       }
       $('status').style.removeProperty('pointer-events');
       activateStudio();document.querySelector('h1').textContent=charName+' · 造型室';
+      const sources=(event.data.faces || []).map(s=>({...chibiFace(s,catalog,mouthStyles),name:s.name}));
+      const dialog=$('faceImport'),source=$('faceSource');
+      for(const face of sources)source.add(new Option(face.name));
+      const showFace=()=>{
+        const face=sources[source.selectedIndex];
+        const bar=$('faceSwatches');
+        bar.replaceChildren();
+        for(const [key,name] of [['hair','发色'],['left','左眼'],['right','右眼'],['skin','肤色']]){
+          if(!face[key])continue;
+          const item=document.createElement('span'),dot=document.createElement('i');
+          dot.style.backgroundColor=face[key];item.append(dot,name);bar.append(item);
+        }
+        for(const [id,available] of [
+          ['faceHair',['fronthair','earhair','back1','back2'].some(k=>face.parts[k]&&!activeArt(k))],
+          ['faceFeatures',(face.parts.eyes&&!activeArt('eyes'))||(face.parts.mouth&&!activeArt('mouth'))],
+          ['faceSkin',face.skin&&!activeArt('skin')]
+        ]){
+          $(id).checked=false;$(id).disabled=!available;
+        }
+        const updateApply=()=>{
+          $('faceApply').disabled=!(face.hair || (project.selected.eyes&&!activeArt('eyes')&&(face.left||face.right)) ||
+            $('faceHair').checked || $('faceFeatures').checked || $('faceSkin').checked);
+        };
+        dialog.onchange=ev=>ev.target===source?showFace():updateApply();
+        updateApply();
+      };
+      $('petFace').hidden=false;
+      $('petFace').onclick=()=>{
+        if(!sources.length){message('请先在 QQ 捏人工坊保存这个角色的小人，只有图片无法读取配色');return;}
+        showFace();dialog.returnValue='cancel';dialog.showModal();
+      };
+      dialog.onclose=()=>{
+        if(dialog.returnValue!=='apply')return;
+        const {next,keptHighlights}=applyChibiFace(project,sources[source.selectedIndex],{
+          hair:$('faceHair').checked,features:$('faceFeatures').checked,skin:$('faceSkin').checked,
+          skinTone:(state,color)=>setSkinTone(figures,state,color)
+        },activeArt);
+        stopMulti();remember();project=next;
+        if($('faceHair').checked){scope='all';handlesVisible=false;tailFilter='all';}
+        refreshEditor();saveDraft();
+        message(keptHighlights?'已预览，保留了单独染色的发片':'已应用到预览，可撤销');
+      };
       if(usesPreviousHair(raw))message('正在预览新版造型，保存后才会替换原造型。');
       try{$('petRestore').hidden=!sessionStorage.getItem(draftKey);}catch{}
     });
@@ -3313,7 +3357,7 @@ try {
         dirty=false;try{sessionStorage.removeItem(draftKey);}catch{}post({type:'vector_pet_close'});
       }
     });
-    const exitPetStudio=()=>{saveDraft();post({type:'vector_pet_close'});};
+    const exitPetStudio=()=>{if($('faceImport').open){$('faceImport').close('cancel');return;}saveDraft();post({type:'vector_pet_close'});};
     $('petBack').onclick=exitPetStudio;
     window.addEventListener('message',event=>{
       if(event.origin===location.origin && event.source===parent && event.data?.type==='vector_pet_back')exitPetStudio();

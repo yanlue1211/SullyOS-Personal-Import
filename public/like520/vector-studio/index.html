@@ -14,6 +14,7 @@
     <div class="brand"><svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 11-11 3 3-11 11H4zM13 8l3 3M5 4h4M7 2v4M18 16h4M20 14v4"/></svg><h1>造型室</h1></div>
     <div class="actions">
       <button hidden id="petBack">返回</button>
+      <button hidden id="petFace">沿用小人配色</button>
       <button hidden id="petRestore">恢复未保存造型</button>
       <button hidden class="primary" id="petSave">保存为桌宠</button>
       <button id="openArtwork" aria-label="自制素材">自制素材</button>
@@ -158,6 +159,17 @@
       </section>
     </aside>
   </main>
+  <dialog id="faceImport" aria-labelledby="faceTitle">
+    <h2 id="faceTitle">沿用小人配色</h2>
+    <label>从哪里导入<select id="faceSource"></select></label>
+    <div id="faceSwatches"></div>
+    <p>默认只换主发色和瞳色。保留单独染过的发片，渐变只取主色。</p>
+    <label><input type="checkbox" id="faceHair"> 一起换发型</label>
+    <label><input type="checkbox" id="faceFeatures"> 一起换眼型和嘴型</label>
+    <label><input type="checkbox" id="faceSkin"> 同步肤色（含身体）</label>
+    <p>只替换能对应的部件。可撤销，保存后才会更新桌宠。</p>
+    <form method="dialog"><button value="cancel">取消</button><button value="apply" class="primary" id="faceApply">应用到预览</button></form>
+  </dialog>
   <dialog id="edgeShapes" aria-labelledby="edgeShapeTitle">
     <div class="edge-heading"><h2 id="edgeShapeTitle">更改边的形状</h2><form method="dialog"><button aria-label="关闭">×</button></form></div>
     <div class="edge-choices">

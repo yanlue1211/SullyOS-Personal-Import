@@ -4302,6 +4302,7 @@ export interface Emoji {
 }
 
 export interface FullBackupData extends Partial<WorkroomBackup> {
+    apiKeysStripped?: boolean;
     yiyuRecords?: import('./features/yiyu/schema').Row[];
     momentsRecords?: import('./features/moments/schema').Row[];
     /** 好友圈正文；文字备份单列，完整备份随 assets 保存。 */
@@ -4408,6 +4409,7 @@ export interface FullBackupData extends Partial<WorkroomBackup> {
     };
     
     mediaAssets?: {
+        vectorPet?: VectorPetStudioSlot;
         charId: string;
         decoration?: import('./utils/decorationMediaBackup').DecorationMediaBackup;
         avatar?: string;

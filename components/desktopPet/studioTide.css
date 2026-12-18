@@ -253,3 +253,11 @@ html #drawerTabs button[aria-pressed=true] { color:var(--highlight); background:
     html #sections { gap:0; padding-inline:0 }
     html #sections button { padding-inline:2px; gap:3px }
 }
+
+#faceImport { width:min(342px,90vw); box-sizing:border-box; max-height:85dvh; overflow:auto; padding:20px; border-radius:20px }
+#faceImport label, #faceSwatches { display:flex; gap:8px; align-items:center; min-height:40px; font-size:14px }
+#faceImport select { flex:1; min-width:0; padding:8px }
+#faceImport p { font-size:13px; line-height:1.6; opacity:.8; margin:6px 0 10px }
+#faceSwatches span { display:flex; gap:5px; align-items:center; font-size:12px }
+#faceSwatches i { width:20px; height:20px; border-radius:50%; border:1px solid var(--line) }
+#faceImport form { display:flex; justify-content:flex-end; gap:10px }
