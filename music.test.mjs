@@ -137,3 +137,27 @@ test('binary five minute WAV reaches upload, overflow and missing confirmation d
  await send(301);await send(31,false);assert.equal(calls,0);
  await send(300);assert.equal(calls,1);
 });
+
+test('original file assembles contiguous CDN ranges instead of playing half a song',async()=>{
+ const ranges=[];
+ const response=await musicOperation('original-file',{songTaskId:'test-task'},cookie,async(url,o)=>{
+  if(url.includes('/generate/task/'))return Response.json({status_code:0,data:{status:2,payload:JSON.stringify({vid:'v',progress:100})}});
+  if(url.includes('/misc/download'))return Response.json({status_code:0,data:{video_info:{origin_video_url:'https://audio.haimianyinyue.com/song'}}});
+  ranges.push(o.headers.Range);
+  const second=!!o.headers.Range;
+  return new Response(second?'tail':'ID3a',{status:206,headers:{'Content-Type':'audio/mpeg','Content-Range':second?'bytes 4-7/8':'bytes 0-3/8','Content-Length':'4'}});
+ });
+ assert.equal(response.headers.get('X-Music-File-Bytes'),'8');
+ assert.equal(await response.text(),'ID3atail');assert.deepEqual(ranges,[undefined,'bytes=4-']);
+});
+test('original file rejects premature EOF and discontinuous CDN ranges',async()=>{
+ for(const badRange of [false,true]){
+  const response=await musicOperation('original-file',{songTaskId:'test-task'},cookie,async(url,o)=>{
+   if(url.includes('/generate/task/'))return Response.json({status_code:0,data:{status:2,payload:JSON.stringify({vid:'v',progress:100})}});
+   if(url.includes('/misc/download'))return Response.json({status_code:0,data:{video_info:{origin_video_url:'https://audio.haimianyinyue.com/song'}}});
+   if(!badRange)return new Response('ID3a',{headers:{'Content-Type':'audio/mpeg','Content-Length':'8'}});
+   return new Response('ID3a',{status:206,headers:{'Content-Type':'audio/mpeg','Content-Range':o.headers.Range?'bytes 5-8/9':'bytes 0-3/8'}});
+  });
+  await assert.rejects(response.arrayBuffer());
+ }
+});
