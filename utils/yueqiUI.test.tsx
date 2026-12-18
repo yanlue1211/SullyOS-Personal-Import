@@ -36,3 +36,13 @@ it('ended records without a summary retain retry access',async()=>{
  const old=fake.session.summary;fake.session.summary='';
  try{await click('月光拾音');await click('海边的小羊');await click('重新总结 / 重试发送');expect(fake.moon.summarize).toHaveBeenCalledOnce();}finally{fake.session.summary=old;}
 });
+
+it('月下听风四段内置环境声独立显示，不提供删除或导入动作',async()=>{
+ fake.moon.playlist=[{id:'local',name:'我的导入音乐',audio:'data:local'}];
+ await click('月下听风');
+ const builtIns=host.querySelector('[aria-label="内置环境声"]')!;
+ expect([...builtIns.querySelectorAll('button')].map(x=>x.getAttribute('aria-label'))).toEqual(['窗外细雨','风吹树叶','篝火','夜里的海潮']);
+ expect(host.querySelector('[aria-label="我的歌单"] [aria-label="删除我的导入音乐"]')).toBeTruthy();
+ await click('风吹树叶');
+ expect(fake.moon.musicPlay).toHaveBeenCalledWith(2);
+});
