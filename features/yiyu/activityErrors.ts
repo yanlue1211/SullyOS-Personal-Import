@@ -48,3 +48,14 @@ export function reportActivityFailure(actor:string,stage:"动作提交"|"后续�
   }
   return reason;
 }
+
+ // Each local reply run has its own identity; UUID-bearing remote deliveries
+ // and callers without a run retain their original replay keys.
+const localActivityRequests=new WeakMap<object,string>();
+export function activityRequestId(run:{uuid?:string}|undefined,fallback:string):string{
+  if(!run)return fallback;
+  if(run.uuid)return run.uuid;
+  let id=localActivityRequests.get(run);
+  if(!id){id="local:"+crypto.randomUUID();localActivityRequests.set(run,id);}
+  return id;
+}

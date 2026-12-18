@@ -54,3 +54,11 @@ it('cancelled and failed SDK receipts close the running job without retrying gen
  await settleYiyuFire({metadata:{amsgKind:YIYU_JOB_KIND},scratch:s.ctx.scratch,status:'failed',usage:{prompt_tokens:4}});
  expect(s.authority).toHaveBeenCalledWith({operation:'settle',id,status:'failed',error:'后台空间活动未完成，不自动重试付费请求',usage:{prompt:4}});
 });
+
+it('booking prompt allows real data-only doodles, not raw SVG source',async()=>{
+ const s=setup();Object.assign(s.job,{reservedDay:'2026-12-09'});
+ const plan=await yiyuHandler.beforeFire({ctx:s.ctx,charId,taskMeta:s.taskMeta});
+ if(!('messages'in plan))throw Error('missing');
+ expect(JSON.stringify(plan.messages)).toContain('drawing');
+ expect(JSON.stringify(plan.messages)).toContain('不输出SVG/HTML源码');
+});

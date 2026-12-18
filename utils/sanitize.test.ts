@@ -603,3 +603,33 @@ describe('SEND_EMOJI 全角冒号容错', () => {
     expect(sanitizeForNotification('[[SEND_EMOJI：抱抱]]')).toBe('[表情：抱抱]');
   });
 });
+
+describe('unclosed visual cards must not become push floods', () => {
+  const svg = '<svg viewBox="0 0 20 20">\n<g>\n<circle cx="2" cy="3" r="1"/>\n<path d="M0 0L2 2"/>\n</g>\n</svg>';
+  it('repairs an intact SVG missing only the outer closing marker', () => {
+    expect(sanitizeIntoSegments('给你画的\n[html]' + svg)).toEqual([
+      {raw: '给你画的', sanitized: '给你画的'},
+      {raw: '[html]' + svg + '[/html]', sanitized: '[HTML 卡片]'},
+    ]);
+    expect(sanitizeForNotification('[html]' + svg)).toBe('[HTML 卡片]');
+  });
+  it('suppresses incomplete source before splitting, leaving preceding conversation', () => {
+    const partial = '[html]<svg>\n' + '<path d="M0 0"/>\n'.repeat(55);
+    expect(sanitizeIntoSegments(partial)).toEqual([]);
+    expect(sanitizeIntoSegments('给你看\n' + partial)).toEqual([{raw:'给你看',sanitized:'给你看'}]);
+    expect(sanitizeForNotification(partial)).toBe('');
+  });
+  it('recovers a standalone SVG and ignores unfinished bare SVG', () => {
+    expect(sanitizeIntoSegments(svg)).toEqual([{raw:'[html]'+svg+'[/html]',sanitized:'[HTML 卡片]'}]);
+    expect(sanitizeIntoSegments('<svg>\n<g>')).toEqual([]);
+  });
+  it('preserves complete existing cards and later complete cards after a broken opener', () => {
+    expect(sanitizeIntoSegments('[html]<svg>\n[html]<div>好</div>[/html]\n后')).toEqual([
+      {raw:'[html]<div>好</div>[/html]',sanitized:'[HTML 卡片]'}, {raw:'后',sanitized:'后'}
+    ]);
+  });
+});
+
+it('keeps normal conversation after a repaired closed SVG root',()=>{
+  expect(sanitizeIntoSegments('前\n[html]<svg><circle r="2"/></svg>\n你喜欢吗？').map(s=>s.sanitized)).toEqual(['前','[HTML 卡片]','你喜欢吗？']);
+});

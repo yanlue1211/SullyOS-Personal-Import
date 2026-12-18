@@ -66,7 +66,9 @@ it('专属音色、确认和当日预占，刷新后可查原任务',async()=>{
  expect(h.api).toHaveBeenCalledTimes(1);
  expect(h.api.mock.calls[0][2]).toMatchObject({voiceId:'42',prompt:expect.stringContaining('清唱'),confirmUpload:true,confirmSpend:true,lyrics:trial.text});
  const sentPrompt=h.api.mock.calls[0][2].prompt;
- for(const term of ['日常清唱','干声','极轻微的自然空间混响','不使用明显混音','和声','不添加伴奏','自然音域','性别或音域','移调或调整八度','不模仿原唱声线','不改词','最后一句就结束','电子导唱仅标示人声'])expect(sentPrompt).toContain(term);
+ for(const term of ['日常随口清唱','纯干声','零人工混响','无回声','无延迟','不加和声','不添加伴奏','原调（原Key）','绝对音高','不升降调','不改变八度','不改编旋律','不因性别或音域自动移调','不模仿原唱声线','不改词','最后一句就结束','电子导唱仅标示人声','C大调，100 BPM'])expect(sentPrompt).toContain(term);
+ expect(sentPrompt).not.toContain('允许适当移调');
+ expect(sentPrompt).not.toContain('极轻微的自然空间混响');
  expect(sentPrompt.length).toBeLessThan(2000);
  expect((await getItem('a',item.id)).singingTask).toBe('song1');
  expect((await query('song1'))?.extension).toBe('mp3');
