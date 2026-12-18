@@ -1,3 +1,5 @@
+import {MeetingGeneration,acceptMeetingReply} from '../../../utils/meetingGeneration';
+import {resolveRecentMemoryRecall} from '../../../utils/memoryPalace/recentRecall';
 import {reportActivityFailure} from '../../../features/yiyu/activityErrors';
 import {anchorCurrentTurn} from '../../../utils/currentTurn';
 import {sceneContext as yiyuSceneContext,consumeScene as consumeYiyuScene} from '../../../features/yiyu/scene';
@@ -356,6 +358,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     // twice before `sending` re-renders the disabled button, creating two billable
     // completions. Keep the state for UI only and use this ref as the real mutex.
     const sendLock = useRef(false);
+    const generationRef = useRef<MeetingGeneration|null>(null);
+    React.useLayoutEffect(()=>()=>{generationRef.current?.stop('退出');},[entry.id]);
     const archiveLock = useRef(false);
     const bottomRef = useRef<HTMLDivElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -506,12 +510,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         }
     }, [actors, addToast, entry, exporting, mask.name, messages]);
 
-    const callCompletion = useCallback(async (payload: Array<{ role: string; content: string }>, settings?: Partial<StoryGenerationSettings>, onPromptTokens?: (tokens: number) => void): Promise<string> => {
+    const callCompletion = useCallback(async (signal:AbortSignal, payload: Array<{ role: string; content: string }>, settings?: Partial<StoryGenerationSettings>, onPromptTokens?: (tokens: number) => void): Promise<string> => {
         const generationSettings = prepareStoryGenerationSettings(settings, entry.omitSamplingParams === true);
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
             body: await resolveBlobRefsInRequestBody(JSON.stringify({ model: apiConfig.model, messages: payload, stream: false, ...generationSettings })) as string,
+            signal, __sullyHandlesFailure:()=>signal.aborted,
             __sullyMeta: { appId: 'date', appName: '见面', purpose: '剧情见面生成' },
         } as RequestInit & { __sullyMeta: { appId: string; appName: string; purpose: string } });
         const data = await safeResponseJson(response);
@@ -550,7 +555,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             let recalled = '';
             const embedding = memoryPalaceConfig.embedding;
             if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
-                const rawRecall = await retrieveMemories(buildStoryActorRecallMessages(recent, sceneRecallMessages), actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, { omitDates: !entry.writesToCharacterMemory || actor.timeAwarenessEnabled === false });
+                const rawRecall = await retrieveMemories(buildStoryActorRecallMessages(recent, sceneRecallMessages), actor.id, embedding, actor.activeBuffs?.[0]?.name, actor.personalityStyle || 'emotional', actor.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, actor.name, undefined, { recentRecall: resolveRecentMemoryRecall(actor.recentMemoryRecall), omitDates: !entry.writesToCharacterMemory || actor.timeAwarenessEnabled === false });
                 recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
             }
             const parts = await buildStoryCharacterContextParts({
@@ -572,7 +577,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
         if (maskCharacter.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
-            const rawRecall = await retrieveMemories(buildStoryActorRecallMessages(recent, sceneRecallMessages), maskCharacter.id, embedding, maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, { omitDates: !entry.writesToCharacterMemory || maskCharacter.timeAwarenessEnabled === false });
+            const rawRecall = await retrieveMemories(buildStoryActorRecallMessages(recent, sceneRecallMessages), maskCharacter.id, embedding, maskCharacter.activeBuffs?.[0]?.name, maskCharacter.personalityStyle || 'emotional', maskCharacter.ruminationTendency ?? 0.3, query, userProfile.name, remoteVectorConfig, maskCharacter.name, undefined, { recentRecall: resolveRecentMemoryRecall(maskCharacter.recentMemoryRecall), omitDates: !entry.writesToCharacterMemory || maskCharacter.timeAwarenessEnabled === false });
             recalled = buildStoryActorMemoryEnvelope(maskCharacter.name, rawRecall, userProfile.name, mask.name);
         }
         const skipWorldbookIds = new Set([
@@ -677,6 +682,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         const preparedMedia=!rerollTarget&&!continueRequested&&!externalMessage&&mediaDraft?composeMediaMessage(mediaDraft,input):undefined;
         externalMessage=externalMessage||preparedMedia;
         sendLock.current = true;
+        const generation=new MeetingGeneration('剧情见面');
+        generationRef.current=generation;
+        let savedInput=false;
         setSending(true);
         setRerollingId(rerollTarget?.id || null);
         try {
@@ -721,11 +729,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             ...(isContinueTurn ? { theaterContinue: true } : {}),
                         });
             if(preparedMedia)setMediaDraft(null);
-            if (!isReroll && !assistantOpening) await loadMessages();
+            if (!isReroll && !assistantOpening) {
+                savedInput=!!typedText && !continueRequested;
+                await loadMessages();
+            }
+            if(generation.signal.aborted)return;
 
             // 归档不能只放在成功生成之后：一旦会话已经碰到上游上下文上限，正文永远生成
             // 不出来，后置归档也就永远没有机会执行。重试已有 user 楼层时先归档，窗口可自愈。
             const promptEntry = await archiveIfNeeded() || entry;
+            if(generation.signal.aborted)return;
 
             const current = (await DB.getMessagesByCharId(threadId, true))
                 .filter(message => message.metadata?.source === 'story_theater')
@@ -838,12 +851,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             let promptTokenCountExact = false;
             setContextTokens(promptTokenCount);
             setContextTokensExact(false);
-            const generated = await callCompletion(payload, compiled.settings, reported => {
+            const generated = await acceptMeetingReply(generation,()=>callCompletion(generation.signal,payload, compiled.settings, reported => {
                 promptTokenCount = reported;
                 promptTokenCountExact = true;
                 setContextTokens(reported);
                 setContextTokensExact(true);
-            });
+            }));
             const prefill = compiled.assistantPrefill?.content || '';
             const rawWithSchedules = prefill && !generated.startsWith(prefill) ? `${prefill}${generated}` : generated;
             const rawContent = await applyInPersonSchedules(rawWithSchedules, scheduling, {
@@ -885,6 +898,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (entry.writesToCharacterMemory) void applyActorMemoryPipeline();
             else void archiveIfNeeded();
         } catch (error: any) {
+            if(generation.signal.aborted)return;
             console.error('[StoryTheater] send failed', error);
             const message = String(error?.message || error);
             const isOpaqueBrowserFailure = /load failed|failed to fetch|networkerror|network request failed/i.test(message);
@@ -897,6 +911,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 'error',
             );
         } finally {
+            if(generation.signal.aborted && savedInput)setInput('');
+            if(generationRef.current===generation)generationRef.current=null;
             sendLock.current = false;
             setSending(false);
             setRerollingId(null);
@@ -1020,6 +1036,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         </div>}
                     </div>}
                 </div>}
+                {sending&&<button type="button" className="mb-2 rounded-full bg-slate-800 text-white px-4 py-2 text-xs" onClick={()=>{if(generationRef.current?.stop('停止'))addToast('已停止生成','info');else addToast('正在完成保存','info');}}>停止生成</button>}
                 {mediaDraft&&<MediaDraft message={mediaDraft} disabled={sending} onRemove={()=>setMediaDraft(null)}/>}
                 <div className='flex items-end gap-2 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm'>
                     <button type='button' onClick={() => void send(undefined, true)} disabled={sending || !canStart} className='self-end h-11 shrink-0 px-3 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-xs font-bold active:scale-95 transition-transform disabled:opacity-30' title='本轮不主动行动，让剧情按当前预设继续' aria-label='继续当前剧情'>继续</button>

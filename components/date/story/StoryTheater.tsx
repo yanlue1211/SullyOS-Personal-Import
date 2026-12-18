@@ -82,7 +82,7 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
     const persistEntryInSession = useCallback(async (next: StoryTheaterEntry) => {
         const normalized = normalizeStoryTheater(next);
         await DB.saveStoryTheater(normalized);
-        setActiveEntry(normalized);
+        setActiveEntry(current=>current?.id===normalized.id?normalized:current);
         setEntries(current => [normalized, ...current.filter(item => item.id !== normalized.id)].sort((a, b) => b.updatedAt - a.updatedAt));
     }, []);
 

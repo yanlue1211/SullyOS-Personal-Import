@@ -11,7 +11,7 @@ export interface AmsgPreparedRecall {
 
 export function amsgRecallInputKey(char: CharacterProfile, messages: Message[], userName: string): string {
   return JSON.stringify([
-    char.id, char.name, userName, char.memoryPalaceEnabled, char.embeddingConfig,
+    char.id, char.name, userName, char.memoryPalaceEnabled, char.recentMemoryRecall?.hours, char.recentMemoryRecall?.maxTokens, char.embeddingConfig,
     char.activeBuffs?.[0]?.name, char.personalityStyle, char.ruminationTendency,
     messages.map(message => [
       message.id, message.timestamp, message.role, message.type, message.content, message.metadata,

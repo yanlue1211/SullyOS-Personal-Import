@@ -38,7 +38,7 @@ describe('story theater billing safety wiring', () => {
         expect(interceptorSource).toContain('await fetchLlm(sendArgs[0], sendArgs[1], nativeTransport, true)');
         expect(interceptorSource.match(/originalFetch\(nativeResource,/g) || []).toHaveLength(1);
         expect(interceptorSource).not.toContain('await originalFetch(...sendArgs)');
-        expect(storySource.match(/await callCompletion\(payload,/g) || []).toHaveLength(1);
+        expect(storySource.match(/callCompletion\(generation\.signal,payload,/g) || []).toHaveLength(1);
         expect(interceptorSource).not.toContain('回退原请求重发');
     });
 

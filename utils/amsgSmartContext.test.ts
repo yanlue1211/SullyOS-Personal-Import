@@ -29,7 +29,7 @@ const configure = (enabled: boolean) => localStorage.setItem('os_memory_palace_c
     featureFlags: { recallRouter: enabled, interactionAdaptation: enabled, deepEngagement: enabled },
 }));
 
-async function fixture(palace = true, texts = ['你还记得雾岚吗？', '我今天又遇到他了！！！']) {
+async function fixture(palace = true, texts = ['你还记得雾岚吗？', '我今天又遇到他了！！！'], ageDays=5) {
     const char = {
         id: `smart-context-${++serial}`, name: '阿一', memories: [], memoryPalaceEnabled: palace,
         ruminationTendency: 0, timeAwarenessEnabled: false,
@@ -43,7 +43,7 @@ async function fixture(palace = true, texts = ['你还记得雾岚吗？', '我�
     if (palace) await MemoryNodeDB.save({
         id: `${char.id}-memory`, charId: char.id, content: '雾岚陪小明准备过面试。EXACT_ENTITY_MEMORY',
         room: 'user_room', tags: ['雾岚'], entities: [{ name: '雾岚', type: 'person' }],
-        importance: 8, mood: 'neutral', embedded: true, createdAt: Date.now() - 86400000,
+        importance: 8, mood: 'neutral', embedded: true, createdAt: Date.now() - ageDays * 86400000,
         lastAccessedAt: Date.now(), accessCount: 0, eventBoxId: null,
     });
     const historyMsgs = await loadCharacterContextMessages(char);
@@ -92,6 +92,22 @@ describe('主动消息智能语境与普通消息、即时对话的一致性', (
             expect(text).not.toContain('【谈话参与底线】');
             expect(text).not.toContain('以上仅供你把握当前聊到了哪一步');
         }
+    });
+
+    // 其他用例用五天前的记忆单独测实体增强，避免与默认 48h 通道混淆。
+    it('关闭智能语境后近期仍可独立召回，切换时长或预算不能复用旧包',async()=>{
+        configure(false);
+        const {char,input}=await fixture(true,['下午好。'],1.5);
+        const chat=await buildChatRequestPayload(input);
+        expect(chat.amsgPreparedRecall?.memory).toContain('EXACT_ENTITY_MEMORY');
+        const narrow={...char,recentMemoryRecall:{hours:24 as const,maxTokens:4000}};
+        const pack=await buildFirePack(narrow,user,[],realtime,emojis,{preparedRecall:chat.amsgPreparedRecall});
+        expect(pack.template).not.toContain('EXACT_ENTITY_MEMORY');
+        const off={...char,recentMemoryRecall:{hours:0 as const,maxTokens:4000}};
+        const disabled=await buildFirePack(off,user,[],realtime,emojis,{preparedRecall:chat.amsgPreparedRecall});
+        expect(disabled.template).not.toContain('近期生活记忆');
+        const {amsgRecallInputKey}=await import('./amsgPreparedRecall');
+        expect(amsgRecallInputKey(narrow,[],user.name)).not.toBe(amsgRecallInputKey({...narrow,recentMemoryRecall:{hours:24,maxTokens:500}},[],user.name));
     });
 
     it('相同上下文的两条打包路径包含相同增强记忆和提示词，复用时不重复向量请求', async () => {

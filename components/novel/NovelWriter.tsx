@@ -1,3 +1,4 @@
+import {resolveRecentMemoryRecall} from '../../utils/memoryPalace/recentRecall';
 import {loadGroupRelationshipContext} from '../../features/interweave/request';
 import './novel.css';
 import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
@@ -449,7 +450,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             const recalled = char && sourceSettings?.recallMemory && char.memoryPalaceEnabled && embedding?.baseUrl
                 ? await retrieveMemories(recent, char.id, embedding, char.activeBuffs?.[0]?.name,
                     char.personalityStyle || 'emotional', char.ruminationTendency ?? 0.3,
-                    [userPrompt, storyContext.slice(-1200)].filter(Boolean).join('\n'), userProfile.name, remoteVectorConfig, char.name)
+                    [userPrompt, storyContext.slice(-1200)].filter(Boolean).join('\n'), userProfile.name, remoteVectorConfig, char.name, undefined, {recentRecall:resolveRecentMemoryRecall(char.recentMemoryRecall)})
                 : '';
             const chosenIds = new Set(sourceSettings?.worldbookIds || []);
             const members = getNovelWorldbookMembers(activeBook, characters)

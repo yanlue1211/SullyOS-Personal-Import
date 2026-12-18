@@ -14,7 +14,7 @@ vi.mock('../components/date/ObserveHUD', () => ({ default: () => null }));
 vi.mock('../components/os/TokenImg', () => ({ default: () => null }));
 vi.mock('../components/voice/VoiceFavoriteActionSheet', () => ({ default: () => null }));
 vi.mock('../components/voice/StreamingVoiceBar', () => ({ default: () => null }));
-vi.mock('./blobRef', () => ({ useBlobRefUrl: () => '' }));
+vi.mock('./blobRef', async original => ({ ...await original<typeof import('./blobRef')>(), useBlobRefUrl: () => '' }));
 vi.mock('./minimaxTts', () => ({ VALID_EMOTIONS: new Set(['calm', 'happy']) }));
 vi.mock('./datePrompts', () => ({ extractObservation: (text: string) => ({ rest: text, observation: null }), hasObservation: () => false }));
 vi.mock('./analytics', () => ({ trackEvent: vi.fn() }));

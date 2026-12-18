@@ -1,3 +1,4 @@
+import {USER_NIGHT} from './userNight';
 import { fitChatImagesToBudget } from './chatImageBudget';
 import {anchorCurrentTurn} from './currentTurn';
 import { buildDateExperienceBlock } from './dateTone';
@@ -113,7 +114,7 @@ const buildDateLiveContext = async (char: CharacterProfile, user: UserProfile, c
         timeOptions: { skipTimeAwareness: !dateTimeOn, conversational, includeUserLocation: true },
     });
     if (conversational && dateTimeOn) {
-        context += `1. **Time**: 当前时间 ${getRealTimeStr(resolveCharTimeZone(char))}。\n`;
+        context += `1. **Time**: 当前时间 ${getRealTimeStr(resolveCharTimeZone(char))}。${USER_NIGHT}\n`;
     }
     return context;
 };
@@ -731,7 +732,7 @@ export const DatePrompts = {
         const invite = input.openingMode === 'invite';
         const peekInstructions = `
 ### 场景：感知 (Sense Presence)
-${timeStr ? `当前时间: ${timeStr}\n时间上下文: ${gapHint}\n` : ''}
+${timeStr ? `当前时间: ${timeStr}\n${USER_NIGHT}\n时间上下文: ${gapHint}\n` : ''}
 
 ### 任务
 ${input.autonomousArrival ? (input.scheduledArrival ? '仅当本轮判断已抵达时，按下列规则写开场。' : '你已经实际抵达。') + '从当前现场开始，描写你无需手机即可开展的行动，比如敲门、喊话或当面说话。不要写出发、路程或回溯抵达过程。允许扑空，不代写用户的位置、行动、回应或同意。停在用户可以自然接续的位置。' : invite ? `由你主动以合理的方式与 ${userProfile?.name || '对方'} 见面。根据已有上下文中的地点、约定、关系和你自己的动机，写出你如何走近或来到对方面前；如果已经在一起，就从当前场景自然靠近、开口，不另编一次到访。未知的地点或安排不要当成已知事实，也不代写用户答应、移动或回应。` : '你现在并不在和用户直接对话。用户正在悄悄靠近你所在的地点。'}
