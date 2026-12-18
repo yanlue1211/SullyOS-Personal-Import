@@ -46,3 +46,26 @@ it('per-character exclusions change only the selected role and remain reversible
  await render(<GlobalWorldbookSettings character={{id:'A',disabledGlobalWorldbookIds:['Global']} as any} books={[book]} onChange={change}/>);
  await act(async()=>host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());expect(change).toHaveBeenLastCalledWith([]);
 });
+it.each(['txt','docx'])('opens %s as one editable draft and leaves the library untouched on cancel', async ext=>{
+ await render(<Harness/>);
+ const content='第一段\n第二段';
+ const {default:JSZip}=await import('jszip');
+ const zip=new JSZip();
+ zip.file('word/document.xml','<w:document xmlns:w="urn:test"><w:body><w:p><w:r><w:t>第一段</w:t></w:r></w:p><w:p><w:r><w:t>第二段</w:t></w:r></w:p></w:body></w:document>');
+ const bytes=ext==='txt'?new TextEncoder().encode(content):await zip.generateAsync({type:'uint8array'});
+ const upload=async()=>{
+   const input=host.querySelector<HTMLInputElement>('input[type=file]')!;
+   const file={name:'draft.'+ext,arrayBuffer:async()=>bytes.buffer};
+   Object.defineProperty(input,'files',{value:[file]});
+   await act(async()=>{input.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(resolve=>setTimeout(resolve,100));});
+   await vi.waitFor(()=>expect(host.querySelector('textarea')?.value).toBe(content));
+ };
+ await upload();expect(state.os.worldbooks).toHaveLength(1);await click('取消');
+ expect(state.os.worldbooks).toHaveLength(1);
+ await act(async()=>host.querySelectorAll<HTMLButtonElement>('[role=tab]')[0].click());
+ await upload();
+ const title=host.querySelector<HTMLInputElement>('input[placeholder*="魔法体系"]')!;
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(title,'读书');title.dispatchEvent(new Event('input',{bubbles:true}));});
+ await click('保存');
+ expect(state.os.worldbooks[1]).toMatchObject({title:'读书',content,scope:'global',globalEnabled:false});
+});

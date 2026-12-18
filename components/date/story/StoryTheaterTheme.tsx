@@ -132,7 +132,7 @@ const STORY_THEME_CSS = `
 .story-theme :is(input, textarea, select) { color: var(--story-ink); }
 .story-theme :is(input, textarea)::placeholder { color: var(--story-muted); opacity: 1; }
 .story-theme-dark select option { background-color: var(--story-raised); color: var(--story-ink); }
-.story-theme .story-safe-header { padding-top: max(1.25rem, var(--safe-top)); }
+.story-theme .story-safe-header { padding-top: max(1.25rem, var(--chrome-top, var(--safe-top))); }
 .story-theme .story-safe-footer { padding-bottom: calc(var(--safe-bottom) + 12px); }
 .story-theme .story-safe-sheet { padding-bottom: calc(var(--safe-bottom) + 18px); }
 .story-theme .story-quick-preset { bottom: calc(var(--safe-bottom) + 112px); }

@@ -56,3 +56,29 @@ it('scrolls the preview with the editor, collapses it, and keeps focused input a
         expect(scroll.scrollTop).toBe(208);
     } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); }
 });
+
+it('陪伴只显示头像跨背景、立绘和恢复存档生效，缩放位移与切回套装即时更新', async () => {
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    const char = { id: 'portrait', name: '角色', avatar: '/avatar.png', dateBackground: '/bg.png',
+        sprites: { normal: '/normal.png' }, spriteConfig: { scale: 1.2, x: 20, y: -10 },
+        dateSkinSets: [{ id: 'empty', name: '留空', sprites: {} }] };
+    const render = async (patch: object) => act(async () => root.render(React.createElement(DateSession, {
+        char: { ...char, ...patch }, userProfile: {}, messages: [], initialState: { currentSpriteKey: 'normal' },
+        onSendMessage: vi.fn(), onReroll: vi.fn(), onExit: vi.fn(), onSettings: vi.fn(),
+    } as any)));
+    try {
+        await render({ dateAvatarOnly: true });
+        const avatar = host.querySelector<HTMLImageElement>('img[src="/avatar.png"]');
+        expect(avatar?.style.transform).toBe('translate(20%, -10%) scale(1.2)');
+        expect(host.querySelector('img[src="/normal.png"]')).toBeNull();
+        await render({ dateAvatarOnly: false });
+        expect(host.querySelector('img[src="/normal.png"]')).toBeTruthy();
+        await render({ activeSkinSetId: 'empty' });
+        expect(host.querySelector('img[src="/normal.png"], img[src="/avatar.png"]')).toBeNull();
+        await render({ activeSkinSetId: 'empty', dateBackground: '' });
+        expect(host.querySelector('img[src="/avatar.png"]')).toBeTruthy();
+        await render({});
+        expect(host.querySelector('img[src="/normal.png"]')).toBeTruthy();
+    } finally { act(() => root.unmount()); host.remove(); }
+});
