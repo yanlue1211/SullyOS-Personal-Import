@@ -2331,11 +2331,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       };
 
       const handler = (e: Event) => {
-          const { charId, charName, body, instantReplyFinished } = (e as CustomEvent).detail as {
-              charId: string; charName: string; body?: string; instantReplyFinished?: boolean;
+          const { charId, charName, body, instantReplyFinished, awayReplyFinished } = (e as CustomEvent).detail as {
+              charId: string; charName: string; body?: string; instantReplyFinished?: boolean; awayReplyFinished?: boolean;
           };
           setLastMsgTimestamp(Date.now());
           if (instantReplyFinished) rearmAwayAfterReply(charId);
+          // Only refresh the transcript. A cloud idle turn already has a successor.
+          if (awayReplyFinished) {
+              const char = charactersRef.current.find(c => c.id === charId);
+              const userProfile = userProfileRef.current;
+              if (char && userProfile) markAmsgStateDirty({char, userProfile,
+                  groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current});
+          }
 
           const isChattingWithThisChar = (activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId);
           if (!isChattingWithThisChar) {

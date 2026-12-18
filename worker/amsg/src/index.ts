@@ -488,6 +488,7 @@ interface FireStash {
   scheduledTaskInput?: Record<string, unknown>;
   allowedToolNames?: Set<string>;
   session: FireSessionState;
+  scheduledReceipt?: {iteration?:number; args:string; content:string};
   toolCtx: AgenticToolCtx;
   proxyWorkerUrl: string | null;
   xhsCookie: string;
@@ -2096,6 +2097,8 @@ export const runMcpFireTool = async (
 
 // export 只为单测（见 index.test.ts）：onBeforeFire 的四道门顺序是这个功能最关键的
 // 决策路径，一个判断写错位就是「该拦的没拦」或「全都不发」，必须有回归守卫钉住。
+import {hasScheduleReply} from '../../../utils/amsg2ToolLoop';
+import {isReasoningDecline} from '../../../utils/scheduleContinuation';
 export const amsgHooks = {
   async onBeforeFire(ctx: FireCtx) {
     ctx.throwIfCancelled?.();
@@ -3194,7 +3197,8 @@ export const amsgHooks = {
 
     if(stash.wishPrivate) return { decision:'skip-push' as const };
     const narrationCountBeforeWish=session.narrations.length;
-    let decision = processLLMRound(session, content, {
+    if (isReasoningDecline(content)) throw new Error('REASONING_EXTRACTION');
+    const pushBuild = {
       // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
       // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的
       // 任务推送出来横幅还顶着旧名字（上游 update-message 也不让改这个字段）。
@@ -3220,7 +3224,8 @@ export const amsgHooks = {
       // 角色写了 MUSIC_ACTION 的话，把它读到的那首歌一起带给客户端：标签里只有歌单名，
       // 没有这一份的话客户端只能拿「用户此刻在听的那首」凑（补收时多半是空的）。
       sceneSong: stash.sceneSong,
-    },
+    };
+    let decision = processLLMRound(session, content, pushBuild,
     stash.mcpResolve ? { resolve: stash.mcpResolve, nativeToolCalls: nativeCalls.mcp } : null,
     // 传 null = 这次不认排程（老部署没这口子），正文里写了也不当调用。
     // manage 池里可能还有 cancel / renew——它们被认领的前提是声明过（canManageTasks），
@@ -3230,6 +3235,25 @@ export const amsgHooks = {
     ctx.iteration,
     stash.maxToolIterations);
 
+    // A schedule-only mutation doesn't need a second draft. Reuse the normal
+    // tool path for permissions, quotas, self_log, cancellation and tracing.
+    if (decision.decision === 'tool-request' && decision.toolCalls.length === 1
+        && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL
+        && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL)
+        && typeof ctx.scheduleTask === 'function' && nativeCalls.dropped.length === 0
+        && session.narrations.length > narrationCountBeforeWish
+        && hasScheduleReply(session.narrations.at(-1))) {
+      const call = decision.toolCalls[0];
+      const before = session.toolCalls.length;
+      const [receipt] = await amsgHooks.executeToolCalls([call],ctx);
+      if (session.toolCalls.length > before && session.toolCalls.at(-1)?.ran) {
+        decision = processLLMRound(session, '', pushBuild);
+      } else {
+        // SDK will request execution after we return. Give it the real failure
+        // for correction, never execute a second time to get the same receipt.
+        stash.scheduledReceipt = {iteration:ctx.iteration,args:call.function.arguments,content:receipt.content};
+      }
+    }
     if (decision.decision !== 'tool-request' && lifeStatus.text) {
       const occurredAt = Date.now();
       stash.lifeStatus = {
@@ -3576,6 +3600,12 @@ export const amsgHooks = {
     const stash = getFireStash(ctx.scratch);
     if (!stash) {
       throw new Error('AMSG2_FIRE_STASH_MISSING: executeToolCalls 读不到 ctx.scratch.fire，检查 amsg-server 是否仍共享 scratch');
+    }
+    const ready = stash.scheduledReceipt;
+    delete stash.scheduledReceipt;
+    if (ready && ready.iteration === ctx.iteration && toolCalls.length === 1
+        && toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && toolCalls[0].function.arguments === ready.args) {
+      return [{ role:'tool' as const, tool_call_id:toolCalls[0].id, content:ready.content }];
     }
     // 搜索/Notion/飞书经代理 worker 转发；地址来自前端同步的 tool_config。XHS Lite cookie 同拍注入。
     //
