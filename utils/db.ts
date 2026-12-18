@@ -1,3 +1,4 @@
+import {prepareScheduleWrite,readScheduleCover} from './scheduleCover';
 import {createYiyuStore,YIYU_STORE} from '../features/yiyu/schema';
 import {isOwnedMediaKey, ownedMediaRange, clearOrdinaryAssets, validOwnedMediaRow} from '../features/yiyu/mediaContract';
 import {exportBackup as exportYiyu,validateBackup as validateYiyu,restoreBackup as restoreYiyu} from '../features/yiyu/backup';
@@ -2906,23 +2907,10 @@ export const DB = {
 
   saveDailySchedule: async (schedule: DailySchedule): Promise<void> => {
       const db = await openDB();
+      const put=await prepareScheduleWrite(db,schedule);
       return new Promise((resolve, reject) => {
           const transaction = db.transaction(STORE_DAILY_SCHEDULE, 'readwrite');
-          const store = transaction.objectStore(STORE_DAILY_SCHEDULE);
-          // Generated schedules (including background results) may omit the local cover.
-          // Read and inherit in the same transaction so a concurrent upload is retained.
-          if (schedule.coverImage !== undefined) store.put(schedule);
-          else {
-              const range = IDBKeyRange.bound(`${schedule.charId}_`, `${schedule.charId}_\uffff`);
-              const request = store.openCursor(range, 'prev');
-              request.onsuccess = () => {
-                  const cursor = request.result;
-                  if (!cursor) store.put(schedule);
-                  else if (cursor.value.charId === schedule.charId && cursor.value.coverImage) {
-                      store.put({ ...schedule, coverImage: cursor.value.coverImage });
-                  } else cursor.continue();
-              };
-          }
+          put(transaction.objectStore(STORE_DAILY_SCHEDULE));
           transaction.oncomplete = () => resolve();
           transaction.onerror = () => reject(transaction.error);
           transaction.onabort = () => reject(transaction.error);
@@ -2989,29 +2977,8 @@ export const DB = {
       });
   },
 
-  getScheduleCoverImage: async (charId: string): Promise<string | null> => {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-          if (!db.objectStoreNames.contains(STORE_DAILY_SCHEDULE)) { resolve(null); return; }
-          const transaction = db.transaction(STORE_DAILY_SCHEDULE, 'readonly');
-          const store = transaction.objectStore(STORE_DAILY_SCHEDULE);
-          const req = store.openCursor(null, 'prev');
-          req.onsuccess = () => {
-              const cursor = req.result;
-              if (cursor) {
-                  const val = cursor.value as DailySchedule;
-                  if (val.charId === charId && val.coverImage) {
-                      resolve(val.coverImage);
-                      return;
-                  }
-                  cursor.continue();
-              } else {
-                  resolve(null);
-              }
-          };
-          req.onerror = () => reject(req.error);
-      });
-  },
+  getScheduleCoverImage: async (charId: string): Promise<string | null> =>
+      readScheduleCover(await openDB(),charId),
 
   // ─── Handbook (手账) ───
   getHandbook: async (date: string): Promise<HandbookEntry | null> => {

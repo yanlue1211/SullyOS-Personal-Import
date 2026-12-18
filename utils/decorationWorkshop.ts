@@ -1,3 +1,4 @@
+import {BUBBLE_CSS_SCOPE,BUBBLE_CSS_HINT,BUBBLE_CSS_GUIDE,BUBBLE_HOOKS,VOICE_HOOKS} from './bubbleCss';
 import {PROFILE_SCOPE,PROFILE_SELECTORS} from './chatProfileAppearance';
 import {mergeAvatarFrameCss} from './avatarFrameTarget';
 import {validateCollaborationCss} from '../features/collaboration/appearance';
@@ -47,7 +48,7 @@ const scopes={
  journal:[JOURNAL_CSS_SCOPE_REGEX,JOURNAL_CSS_SCOPE_HINT],
  schedule:[SCHEDULE_CSS_SCOPE_REGEX,SCHEDULE_CSS_SCOPE_HINT],
  whitebox:[WHITEBOX_SCOPE_REGEX,WHITEBOX_SCOPE_HINT],
- bubbles:[/^\.sully-(?:bubble(?:-[\w-]+)?|voice-bar(?:-[\w-]+)?)\b/,'.sully-bubble-* / .sully-voice-bar*'],
+ bubbles:[BUBBLE_CSS_SCOPE,BUBBLE_CSS_HINT],
  avatar:[/^\.sully-chat-(?:avatar-wrap|avatar-frame|message-avatar-img)\b/,'.sully-chat-avatar-wrap / .sully-chat-avatar-frame / .sully-chat-message-avatar-img'],
  background:[/^\.sully-chat-(?:root|messages)\b/,'.sully-chat-root / .sully-chat-messages'],
  psyche:[/^\.sully-psyche[\w-]*\b/,'.sully-psyche*'],
@@ -70,5 +71,6 @@ export function workshopPrompt(category:DecorationWorkshop){
  if(category==='whitebox')return WHITEBOX_AI_PROMPT;
  if(category==='date'||category==='story')return MEETING_CSS_PROMPT;
  if(category==='sound')return '';
+ if(category==='bubbles')return `为 SullyOS 制作气泡 CSS。可用 ${[...BUBBLE_HOOKS,...VOICE_HOOKS].join('、')}。${BUBBLE_CSS_GUIDE}返回纯 CSS，不要隐藏正文、操作按钮或破坏滚动。`;
  return `为 SullyOS 制作${DECORATION_WORKSHOPS.find(([id])=>id===category)![1]} CSS。仅修改当前类别，保留其他聊天内容的默认样式。可用选择器：${scopes[category][1]}。返回纯 CSS，不要 HTML、脚本或整套页面。不要隐藏正文、操作按钮或破坏滚动。`;
 }

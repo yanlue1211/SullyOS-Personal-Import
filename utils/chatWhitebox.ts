@@ -1,25 +1,25 @@
 import {SCHEDULE_CUSTOM_CSS_SELECTOR_GROUPS} from './scheduleAppearance';
+import {BUBBLE_HOOKS,VOICE_HOOKS} from './bubbleCss';
 export const PSYCHE_SELECTOR_GROUPS = [{
   label: '心象卡全部结构',
   selectors: ['.sully-psyche', '.sully-psyche-card', '.sully-psyche-title', '.sully-psyche-preview', '.sully-psyche-body'],
 }] as const;
 
 
+const replySelectors = ['.sully-chat-reply', '.sully-chat-reply-name', '.sully-chat-reply-text'];
+
 export const BUBBLE_SELECTOR_GROUPS = [
   {
     label: '两侧气泡',
-    selectors: [
-      '.sully-bubble-user', '.sully-bubble-ai', '.sully-bubble-group-first',
-      '.sully-bubble-group-last', '.sully-bubble-tail-visible', '.sully-bubble-tail-hidden',
-    ],
+    selectors: BUBBLE_HOOKS,
   },
   {
     label: '语音条',
-    selectors: [
-      '.sully-voice-bar', '.sully-voice-bar-shell', '.sully-voice-bar-button',
-      '.sully-voice-bar-toggle', '.sully-voice-bar-loading', '.sully-voice-bar-placeholder',
-      '.sully-voice-bar-transcript', '.sully-voice-bar-wave', '.sully-voice-bar-wave-segment',
-    ],
+    selectors: VOICE_HOOKS,
+  },
+  {
+    label: '引用的外框、姓名与原文',
+    selectors: replySelectors.flatMap(hook => [`.sully-bubble-ai ${hook}`, `.sully-bubble-user ${hook}`]),
   },
 ] as const;
 
@@ -52,7 +52,7 @@ export const WHITEBOX_SELECTOR_GROUPS = [
   {
     label: '气泡、表情与语音',
     selectors: [
-      ...BUBBLE_SELECTOR_GROUPS[0].selectors, '.sully-emoji-msg', ...BUBBLE_SELECTOR_GROUPS[1].selectors,
+      ...BUBBLE_SELECTOR_GROUPS[0].selectors, '.sully-emoji-msg', ...BUBBLE_SELECTOR_GROUPS[1].selectors, ...replySelectors,
     ],
   },
   {

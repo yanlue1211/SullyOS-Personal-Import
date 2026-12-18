@@ -1,3 +1,4 @@
+import {BUBBLE_CSS_SCOPE,BUBBLE_CSS_HINT,BUBBLE_CSS_GUIDE} from '../../utils/bubbleCss';
 import { newGlobalWorldbook } from '../../utils/worldbookScope';
 import {BUBBLE_SELECTOR_GROUPS,WHITEBOX_SELECTOR_GROUPS,PSYCHE_SELECTOR_GROUPS,WHITEBOX_DESIGN_RULES,WHITEBOX_OPTIONAL_CARD_REFERENCE,WHITEBOX_LAYOUT_REFERENCE,WHITEBOX_SCOPE_REGEX,WHITEBOX_SCOPE_HINT} from '../../utils/chatWhitebox';
 import type {
@@ -88,7 +89,7 @@ const ALL_COLLABORATION_MAKERS: CollaborationMakerDefinition[] = [
   {
     kind: 'bubble-theme', label: '气泡制作', shortLabel: '气泡', target: 'character', accent: '#7c3aed',
     description: '角色与用户两侧气泡、语音条和装饰。',
-    prompt: protocol('bubble-theme', bubbleSchema, cssDesignBrief('聊天气泡与语音条', BUBBLE_SELECTOR_GROUPS, 'user/ai 基础字段必须与 customCss 同一套设计语言；气泡尾巴、同一轮消息的首尾衔接、长文本和语音波形都要有明确处理。')),
+    prompt: protocol('bubble-theme', bubbleSchema, cssDesignBrief('聊天气泡与语音条', BUBBLE_SELECTOR_GROUPS, BUBBLE_CSS_GUIDE + '\nuser/ai 基础字段必须与 customCss 同一套设计语言；气泡尾巴、同一轮消息的首尾衔接、长文本和语音波形都要有明确处理。')),
   },
   {
     kind: 'whitebox-css', label: '白框制作', shortLabel: '白框', target: 'character', accent: '#ec4899',
@@ -226,7 +227,6 @@ export const materializeInstallableArtifact = (artifact: CollaborationInstallabl
   };
 };
 
-const bubbleSelector = /^(?:\.sully-bubble(?:\b|-)|\.sully-voice-bar(?:\b|-))/;
 const psycheSelector = /^\.sully-psyche\b/;
 
 const cssOf = (artifact: CollaborationInstallableArtifact): string => (
@@ -252,7 +252,7 @@ export const validateInstallableArtifact = (artifact: CollaborationInstallableAr
   if (artifact.kind === 'bubble-theme') {
     const css = typeof artifact.payload.customCss === 'string' ? artifact.payload.customCss : '';
     if (!artifact.payload.user || !artifact.payload.ai) errors.push('气泡主题缺少 user 或 ai 两侧样式。');
-    if (css) errors.push(...validateScopedCss(css, bubbleSelector, '.sully-bubble-user / .sully-bubble-ai / .sully-voice-bar').errors);
+    if (css) errors.push(...validateScopedCss(css, BUBBLE_CSS_SCOPE, BUBBLE_CSS_HINT).errors);
   } else if (artifact.kind === 'whitebox-css') requireCss(WHITEBOX_SCOPE_REGEX, WHITEBOX_SCOPE_HINT);
   else if (artifact.kind === 'journal-css') requireCss(JOURNAL_CSS_SCOPE_REGEX, JOURNAL_CSS_SCOPE_HINT);
   else if (artifact.kind === 'schedule-css') requireCss(SCHEDULE_CSS_SCOPE_REGEX, SCHEDULE_CSS_SCOPE_HINT);

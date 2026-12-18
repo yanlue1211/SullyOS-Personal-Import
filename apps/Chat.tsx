@@ -2446,6 +2446,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         const updated = { ...scheduleData, coverImage: dataUrl };
         setScheduleData(updated);
         await DB.saveDailySchedule(updated);
+        const saved=await DB.getDailySchedule(updated.charId,updated.date);
+        if(saved)setScheduleData(current=>current===updated?saved:current);
     };
 
     // 小剧场：点某个时段的播放按钮。有缓存直接放；没有则先生成再放（forceRegenerate=重演）。
