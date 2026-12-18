@@ -1,0 +1,53 @@
+name: Melody composer prototype checks
+on:
+  push:
+    branches: [personal/songwriting-melody-abcjs-prototype-20261116]
+  pull_request:
+    paths:
+      - 'features/songwriting/**'
+      - 'apps/SongwritingApp.tsx'
+      - 'scripts/song-production-browser-check.mjs'
+      - 'test/fixtures/song-production-browser*'
+      - 'components/song/MelodyPanel.tsx'
+      - 'components/song/MelodyPanel.css'
+      - 'utils/audioApi.ts'
+      - 'utils/songwritingMelody.test.ts'
+      - '.github/workflows/songwriting-melody-verify.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sully-ci-songwriting-melody-verify-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: '--max-old-space-size=8192'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/songwritingMelody.test.ts utils/vocalMelody.test.ts utils/vocalPlayback.test.tsx utils/melodyListening.test.ts utils/songwriting.test.ts --maxWorkers=2 --minWorkers=1
+      - run: pnpm build
+
+      - name: Verify unified production dialog and vocal score UI
+        run: |
+          mkdir -p "$RUNNER_TEMP/song-browser"
+          pnpm --dir "$RUNNER_TEMP/song-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/song-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5183 > /tmp/song-vite.log 2>&1 &
+          for i in $(seq 1 30); do curl --fail --silent http://127.0.0.1:5183/test/fixtures/song-production-browser.html > /dev/null && break; sleep 1; done
+          SONGWRITING_PLAYWRIGHT_MODULE="$RUNNER_TEMP/song-browser/node_modules/playwright/index.mjs" node scripts/song-production-browser-check.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-song-production-mobile
+          path: test-results/song-production

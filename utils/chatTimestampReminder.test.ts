@@ -1,0 +1,34 @@
+import {expect,it,vi} from 'vitest';
+vi.mock('../features/experience/oracle',()=>({oracleContext:vi.fn().mockResolvedValue('')}));
+import {ChatPrompts} from './chatPrompts';
+const build=(enabled:boolean,appRules?:string)=>ChatPrompts.buildSystemPromptParts({id:'time-test',name:'角色',timeAwarenessEnabled:enabled} as any,{name:'用户'} as any,[],[],[],[],undefined,undefined,undefined,undefined,undefined,undefined,{appRules} as any);
+it('anchors cross-hour history to the current clock without making a history segment',async()=>{
+ const p=await build(true);
+ expect(p.recencyTail).toContain('【历史时间锚点】');
+ expect(p.recencyTail).toContain('当前时间 (Now)');
+ expect(p.recencyTail).toContain('完整日期');
+ expect(p.recencyTail).toContain('凌晨聊过的话题即使下午又提起');
+ expect(p.recencyTail).toContain('也不代表凌晨的事刚刚发生或刚刚说过');
+ expect(p.recencyTail).toContain('旧心声、旧日程');
+ expect(p.recencyTail).toContain('事件发生时间与消息时间可能不同');
+ expect(p.recencyTail).toContain('跨零点');
+ expect(p.recencyTail).toContain('00:00–04:29 归前一天');
+ expect(p.recencyTail).toContain('04:30 起算新一天');
+ expect(p.recencyTail).toContain('角色可能早起工作');
+ expect(p.recencyTail).toContain('真实日期、约定和日程仍按实际时间');
+ expect(p.recencyTail).not.toMatch(/以12日凌晨|10日凌晨4点|11日凌晨3点/);
+ expect(p.recencyTail).not.toMatch(/睡觉|睡醒|几点睡|几点醒|作息/);
+ expect(p.stable).not.toContain('【历史时间锚点】');
+});
+it('does not infer that a character slept or that the user left during a several-hour gap',()=>{
+ const previous={timestamp:Date.parse('2026-11-22T17:00:00Z')} as any;
+ const now=Date.parse('2026-11-22T19:00:00Z');
+ const hint=ChatPrompts.getTimeGapHint(previous,now,'Asia/Shanghai');
+ expect(hint).toContain('2 小时');
+ expect(hint).toContain('现在是深夜/清晨');
+ expect(hint).not.toMatch(/正在睡觉|用户离开/);
+});
+it('respects disabled real-time awareness and separate application rules',async()=>{
+ expect((await build(false)).recencyTail).not.toContain('【历史时间锚点】');
+ expect((await build(true,'独立应用规则')).recencyTail).not.toContain('【历史时间锚点】');
+});

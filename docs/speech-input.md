@@ -1,0 +1,9 @@
+# 语音输入与STT路由
+
+网页只提供MiniMax、Fish Audio、ElevenLabs三家官方API转写，沿原有Key解析和接口；不使用Web Speech构造，也不在缺配置或API失败时转浏览器服务。无可用API时resolveSttProvider返回null，调用方在启动前提示配置，不能把null当作默认平台或借主对话Key。
+
+Capacitor App的系统识别是独立插件桥，继续保留原权限、部分结果、最终结果和停止接口。为兼容已保存配置，原生桥继续使用旧browser标识，但该标识不在网页设置出现，也不会在网页启动识别构造。系统桥的连续收音包装为captureSystemSpeech。
+
+Call中原有native输入模式表示语音转文字路线；real表示音频理解路线，此轮不重命名业务模式，不改变音频理解、录音发送、TTS、免手持停顿算法或平常语气参照。月栖共享同一配置保护；没有音频理解或STT配置时先提示，不占用麦克风后空等。
+
+验证见speechToText、speechToText.noBrowser、personalHandsFree、yueqi相关回归，以及320/390px悬浮设置检查。原生桥为插件mock验证，未声称真实APK发布或手机系统语音已验收。

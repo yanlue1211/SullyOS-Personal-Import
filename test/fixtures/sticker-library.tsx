@@ -1,0 +1,12 @@
+import React,{useEffect,useState} from 'react';
+import{createRoot}from'react-dom/client';
+import StickerLibrary from '../../components/chat/StickerLibrary';
+import{DB}from'../../utils/db';
+import type{Emoji,EmojiCategory}from'../../types';
+import '../../components/chat/chatRuntime.generated.css';
+const image='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+function Fixture(){const[emojis,setEmojis]=useState<Emoji[]>([]),[groups,setGroups]=useState<EmojiCategory[]>([]),[ready,setReady]=useState(false);
+ const reload=async()=>{setEmojis(await DB.getEmojis());setGroups(await DB.getEmojiCategories());};
+ useEffect(()=>{void(async()=>{await DB.saveEmojiCategory({id:'default',name:'通用',isSystem:true});await DB.saveEmoji('猫猫探头完整名称',image,'default');await DB.saveEmoji('保留的另一张',image,'default');await reload();setReady(true);})();},[]);
+ return ready?<StickerLibrary emojis={emojis} groups={groups} characters={[{id:'A',name:'角色A',systemPrompt:'',memories:[]} as any]} characterGroups={[]} characterId="A" api={{} as any} onClose={()=>setReady(false)} onChange={reload} onVision={async()=>{}}/>:<p>加载中</p>;
+}createRoot(document.getElementById('root')!).render(<Fixture/>);

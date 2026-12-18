@@ -1,0 +1,51 @@
+name: Personal Taobao mobile storefront and cart verification
+
+on:
+  pull_request:
+    branches:
+      - personal/audio-listening
+    paths:
+      - 'apps/TaobaoStorefront.tsx'
+      - 'apps/MeituanStorefront.tsx'
+      - 'apps/meituan.css'
+      - 'utils/personalBackupAudit.test.ts'
+      - 'utils/meituanAppUI.test.ts'
+      - 'apps/FriendFeedPublicFigureSettings.tsx'
+      - 'apps/FriendFeedSettingsMenu.tsx'
+      - 'apps/FriendFeedApp.tsx'
+      - 'apps/friendFeedSettings.css'
+      - 'utils/friendFeedPublicFigure.ts'
+      - 'utils/friendFeedSettings.ts'
+      - 'utils/friendFeedEmotion.ts'
+      - 'utils/friendFeedPublicFigure.test.ts'
+      - 'apps/taobao.css'
+      - 'apps/CommerceApp.tsx'
+      - 'utils/personalCommerce.ts'
+      - 'utils/personalCommerce.test.ts'
+      - '.github/workflows/personal-taobao-verify.yml'
+      - 'personal-maintenance/更新日志.md'
+  workflow_dispatch:
+
+concurrency:
+  group: sully-ci-personal-taobao-verify-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  taobao:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Commerce variants and Bibi public-account regression
+        run: pnpm exec vitest run utils/personalCommerce.test.ts utils/friendFeedPublicFigure.test.ts utils/personalBackupAudit.test.ts utils/meituanAppUI.test.ts utils/commerceBrowse.test.ts utils/messageFormat.cards.test.ts
+      - name: Production build
+        run: NODE_OPTIONS=--max-old-space-size=4096 pnpm run build

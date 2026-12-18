@@ -1,0 +1,14 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+import {restoreCloudGenerationState} from './restore';
+import {writeCloudGenPending,readCloudGenPending} from './pending';
+import {putCloudGenJob} from './registry';
+import {dreamSimStore} from '../dreamSimStore';
+import {personaSimStore} from '../personaSimStore';
+import type {CharacterProfile} from '../../types';
+const char={id:'c',name:'角色',dreamLogs:[],phoneState:{simLogs:[]}} as unknown as CharacterProfile;
+const script={title:'未看完的梦',scenes:[]};
+beforeEach(()=>{localStorage.clear();dreamSimStore.reset();personaSimStore.reset();});
+it('重开恢复待看的梦，不写梦日志；同页不重复打断',()=>{writeCloudGenPending('dream','c',{jobId:'restore-1',script});restoreCloudGenerationState([char]);expect(dreamSimStore.get()).toMatchObject({status:'ready',script});expect(char.dreamLogs).toEqual([]);dreamSimStore.reset();restoreCloudGenerationState([char]);expect(dreamSimStore.get().status).toBe('idle');expect(readCloudGenPending('dream','c')).not.toBeNull();});
+it('已看完并保存的梦清掉暂存，不再播放',()=>{writeCloudGenPending('dream','c',{jobId:'done',script});restoreCloudGenerationState([{...char,dreamLogs:[{id:'dream-cloud-done'}]} as CharacterProfile]);expect(readCloudGenPending('dream','c')).toBeNull();expect(dreamSimStore.get().status).toBe('idle');});
+it('已删除角色不恢复；当前演出不被其他角色打断',()=>{writeCloudGenPending('dream','deleted',{jobId:'deleted',script});restoreCloudGenerationState([char]);expect(dreamSimStore.get().status).toBe('idle');dreamSimStore.set({status:'loading',charId:'active',charName:'在看'});writeCloudGenPending('dream','c',{jobId:'other',script});restoreCloudGenerationState([char]);expect(dreamSimStore.get()).toMatchObject({status:'loading',charId:'active'});});
+it('运行中的人格模拟恢复等待；已归档脚本直接恢复，不再次调用模型',()=>{putCloudGenJob({jobId:'sim1',uuid:'u',purpose:'persona-sim',charId:'c',charName:'角色',submittedAt:Date.now(),snapshotAt:Date.now(),status:'running',notify:false,context:{mode:'event',theme:'雨天'}});restoreCloudGenerationState([char]);expect(personaSimStore.get()).toMatchObject({status:'loading',mode:'event',theme:'雨天'});personaSimStore.reset();restoreCloudGenerationState([{...char,phoneState:{simLogs:[{id:'sim-sim1',script}]}} as unknown as CharacterProfile]);expect(personaSimStore.get()).toMatchObject({status:'ready',logId:'sim-sim1',script});});

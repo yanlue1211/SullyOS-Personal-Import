@@ -1,0 +1,16 @@
+import React,{useState} from 'react';
+import{createRoot}from'react-dom/client';
+import{OSPreviewProvider}from'../../context/OSContext';
+import WorldbookApp from '../../apps/WorldbookApp';
+import{VRFeedAnnotations}from'../../apps/vrWorld/VRFeedAnnotations';
+import{VRNovelReader}from'../../apps/vrWorld/VRNovelReader';
+import{buildNovel}from'../../utils/vrWorld/novel';
+import type{Worldbook,VRCardMeta}from'../../types';
+import '../../components/chat/chatRuntime.generated.css';
+const mode=new URLSearchParams(location.search).get('surface');
+const seed:Worldbook[]=['personal','global'].flatMap(scope=>Array.from({length:40},(_,i)=>({id:`${scope}-${i}`,scope:scope as 'personal'|'global',title:`条目 ${i}`,category:`书卷 ${String(i).padStart(2,'0')}`,content:'原文保持',constant:true,key:[],createdAt:1,updatedAt:1})));
+function Fixture(){const[books,setBooks]=useState(seed);const[jump,setJump]=useState('');const noop=()=>{};
+ const os={characters:[],worldbooks:books,closeApp:noop,registerBackHandler:()=>noop,addToast:noop,addWorldbook:async(book:Worldbook)=>setBooks(old=>[...old,book]),updateWorldbook:async(id:string,patch:Partial<Worldbook>)=>setBooks(old=>old.map(b=>b.id===id?{...b,...patch}:b)),updateWorldbooks:async()=>{},deleteWorldbook:async()=>{},deleteWorldbooks:async()=>{}};
+ const meta=(start:number):VRCardMeta=>({vrCard:true,room:'library',activity:'阅读',novelId:'测试书',annotationRefs:Array.from({length:6},(_,i)=>({segIdx:start+i,text:`批注${start+i}`}))});
+ return mode==='annotations'?<div>{[20,10].map(start=><section key={start} aria-label={`第${start}轮`}><VRFeedAnnotations meta={meta(start)} onJump={(id,idx)=>setJump(`${id}:${idx}`)}/></section>)}<output>{jump}</output></div>:mode==='reader'?<VRNovelReader novel={buildNovel('缩进测试','顶格第一段。\n　　原有缩进第二段。\r\n第三段。')} characters={[]} onClose={noop}/>:<OSPreviewProvider value={os as any}><WorldbookApp/></OSPreviewProvider>;
+}createRoot(document.getElementById('root')!).render(<Fixture/>);

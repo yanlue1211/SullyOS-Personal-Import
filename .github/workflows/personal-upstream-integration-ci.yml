@@ -1,0 +1,95 @@
+name: Personal upstream integration checks
+
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sully-ci-personal-upstream-integration-ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install without lockfile changes
+        run: pnpm install --frozen-lockfile
+      - name: Verify upstream integrations and personal regressions
+        run: >-
+          pnpm vitest run
+          utils/messageRecallRendering.test.tsx
+          utils/db.startupAssets.test.ts
+          utils/sarNarrative.test.ts
+          utils/sarSimulation.test.ts
+          utils/sarSimulationEdits.test.ts
+          utils/storyTheaterTimeline.test.ts
+          utils/guidebookReplay.test.ts
+          utils/scheduleManualComment.test.ts
+          utils/collaborationRouting.test.ts
+          utils/chibiImageExport.test.ts
+          utils/backupMissingAssets.test.ts
+          utils/backupPreferences.test.ts
+          utils/commerceBrowse.test.ts
+          utils/personalCommerce.test.ts
+          utils/streamPreview.test.ts
+          utils/backupImportPolicy.test.ts
+          utils/backupRoundtrip.test.ts
+          utils/backupSafetyPersonal.test.ts
+          utils/backupMediaImport.test.ts
+          utils/groupChat/prompts.test.ts
+          utils/groupChat/dispatch.test.ts
+          utils/groupChat/parse.test.ts
+          utils/groupChat/topicBoxes.test.ts
+          utils/amsgBundleVersion.test.ts
+          utils/amsgAutoUpdateTrigger.test.ts
+          utils/vrWorld/vrWorld.test.ts
+          utils/vrWorld/participation.test.ts
+          utils/vrWorld/activityChoices.test.ts
+          utils/storageOptimize.test.ts
+          utils/storageStats.test.ts
+          utils/analyticsSnapshot.test.ts
+          utils/homePhotoLibrary.test.ts
+          utils/homePhotoMode.test.ts
+          utils/homePhotoPairSession.test.ts
+          utils/homePhotoPairs.test.ts
+          utils/friendFeedApp.test.ts
+          utils/friendFeedOutput.test.ts
+          utils/friendFeedPublic.test.ts
+          utils/friendFeedSocial.test.ts
+          utils/marketRefresh.test.ts
+          utils/vrWorld/fishingCharacter.test.ts
+          utils/vrWorld/fishingSession.test.ts
+          worker/staticCache.test.ts
+          worker/staticCodeFetch.test.ts
+          utils/visibleTimeout.test.ts
+          scripts/build-metadata.test.ts
+          utils/personalChatMedia.test.ts
+          utils/personalCallMedia.test.ts
+          utils/personalRecordingCleanup.test.ts
+          utils/amsgLlmCredentials.test.ts
+          utils/amsgInstantChat.test.ts
+          utils/amsgSmartContext.test.ts
+          utils/memoryPalace/conversationEngagement.test.ts
+          utils/memoryPalace/interactionAdaptation.test.ts
+          utils/activeMsgClient.test.ts
+      - name: Verify retired art has no runtime path references
+        run: |
+          set +e
+          git grep -n -I -E 'output/(cardigan-controller|sailor-girl|sailor-school)/|house_(blue|club|large|office|red)\.png' -- apps components context features hooks utils public worker experiments index.html chibi-wardrobe.html vite.config.ts scripts/home-resource-packs.mjs ':!*.test.ts' ':!*.test.tsx' ':!*.test.js'
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then exit 1; fi
+      - name: Build production assets
+        run: pnpm run build

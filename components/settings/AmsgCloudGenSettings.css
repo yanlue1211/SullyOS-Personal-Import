@@ -1,0 +1,19 @@
+/* Adapted from author formal 6a142cf5; scoped to the new cloud-generation controls. */
+.amsg-cloud-gen .amsg-text-button { color: #79618f; font-size: 12px; min-height: 44px; text-align: left; }
+.amsg-cloud-gen.amsg-overview-controls { background: #fff; border: 1px solid #e9e6ed; border-radius: 12px; }
+.amsg-cloud-gen .amsg-overview-control { display: grid; grid-template-columns: minmax(0, 1fr) 36px; align-items: center; gap: 12px; min-height: 48px; padding: 9px 16px; }
+.amsg-cloud-gen .amsg-overview-control h4 { color: #39343e; font-size: 14px; font-weight: 500; line-height: 1.5; margin: 0; }
+.amsg-cloud-gen .amsg-overview-instant { margin: 0 16px 0 32px; border-top: 1px solid #efedf2; }
+.amsg-cloud-gen .amsg-overview-instant .amsg-overview-control { padding: 9px 0; }
+.amsg-cloud-gen .amsg-overview-instant h4 { display: flex; align-items: center; gap: 9px; color: #655e6d; font-weight: 400; }
+.amsg-cloud-gen .amsg-overview-instant h4::before { content: ''; width: 1.5px; height: 14px; flex: none; border-radius: 1px; background: #c9bbd6; }
+.amsg-cloud-gen .amsg-overview-switch { position: relative; flex: none; width: 36px; height: 22px; border-radius: 12px; background: #ded9e3; transition: background-color 140ms; }
+.amsg-cloud-gen .amsg-overview-switch::before { content: ''; position: absolute; inset: -11px -4px; }
+.amsg-cloud-gen .amsg-overview-switch > span { position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; background: #fff; border-radius: 50%; box-shadow: 0 1px 2px #38234018; transition: transform 140ms; }
+.amsg-cloud-gen .amsg-overview-switch[aria-checked="true"] { background: #9279a7; }
+.amsg-cloud-gen .amsg-overview-switch[aria-checked="true"] > span { transform: translateX(14px); }
+.amsg-cloud-gen .amsg-overview-switch:disabled { opacity: .4; cursor: default; }
+.amsg-cloud-gen .amsg-overview-switch:focus-visible { outline: 2px solid #9e7bb9; outline-offset: 3px; }
+.amsg-cloud-gen-title { padding: 12px 16px 0; color: #39343e; font-size: 14px; font-weight: 600; line-height: 1.5; }
+.amsg-cloud-gen-feature { border-top: 1px solid #efedf2; }
+.amsg-cloud-gen-restore { display: block; min-height: 36px; margin: 0 16px 6px 32px; }

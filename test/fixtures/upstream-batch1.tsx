@@ -1,0 +1,11 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {PostOfficePanel} from '../../apps/VRWorldApp';
+import {DB} from '../../utils/db';
+import {PostOffice} from '../../utils/vrWorld/postOffice';
+const qa = {calls: [] as Array<Array<{pen:string;content:string}>>};
+(window as any).batch1QA = qa;
+await DB.saveVRLetters(['留下的信','只寄这一封'].map((content,i)=>({id:`qa-letter-${i}`,createdAt:i,pen:'测试邮差',content,box:'outbox' as const,status:'queued' as const})));
+PostOffice.fetchMyStats = async () => [];
+PostOffice.uploadLetters = async letters => {qa.calls.push(letters);await new Promise(resolve=>setTimeout(resolve,50));return letters.map((_,i)=>`simulated-receipt-${i}`);};
+createRoot(document.getElementById('root')!).render(<div style={{height:'100dvh',background:'#18192d',color:'white'}}><PostOfficePanel characters={[]} userName="测试"/></div>);

@@ -1,0 +1,36 @@
+name: Personal stable floating settings
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sully-ci-personal-stable-floating-settings-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: env -u ELEVENLABS_TEST_KEY pnpm vitest run utils/apiInput.test.tsx utils/navigationBall.test.ts utils/navigationSlotPicker.test.ts utils/navigationShortcuts.test.ts utils/backgroundApiEditor.test.tsx utils/characterApiPanel.test.ts utils/activeMsgSettingsModal.test.ts utils/apiPresetSwitch.wiring.test.ts utils/audioApiFields.test.ts utils/localBackHandlers.test.ts utils/visionSettings.test.ts utils/apiPresetDisplayGroup.test.ts utils/amsgReproductionPanel.test.ts utils/apiPresetSwitch.test.ts utils/characterApiPersistence.test.ts utils/amsgLlmCredentials.test.ts utils/speechToText.test.ts utils/speechToText.noBrowser.test.ts utils/auxiliaryApi.test.ts utils/auxiliaryApiUI.test.tsx utils/auxiliaryApi.wiring.test.ts utils/personalHandsFree.test.ts utils/personalHandsFreeUI.test.tsx utils/personalCallAutoRecording.test.tsx utils/yueqiAudioInput.test.ts utils/yueqiRecording.test.ts
+      - name: Browser dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/floating-browser"
+          pnpm --dir "$RUNNER_TEMP/floating-browser" add playwright@1.56.1
+          node "$RUNNER_TEMP/floating-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Mobile panel and unchanged original page
+        run: |
+          pnpm dev --host 127.0.0.1 --port 5183 > /tmp/floating-vite.log 2>&1 &
+          for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/floating-settings.html > /dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/floating-browser/node_modules" node scripts/test-floating-settings.mjs
+      - run: pnpm build
