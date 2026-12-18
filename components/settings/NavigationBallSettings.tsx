@@ -1,3 +1,4 @@
+import NavigationBallAppearanceSettings from './NavigationBallAppearanceSettings';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { resetNavigationBallPosition, setNavigationBallEnabled, setNavigationBallSlot, useNavigationBallEnabled, useNavigationBallSlots } from '../../utils/navigationBall';
 import { describeNavigationShortcut, type ShortcutCharacter, type ShortcutWorld, type ShortcutResources } from '../../utils/navigationShortcuts';
@@ -45,6 +46,7 @@ export default function NavigationBallSettings({ characters = [], loadWorlds, re
       </svg>
     </button>
     {expanded && <div id={contentId}>
+    <NavigationBallAppearanceSettings />
     <div className="flex items-center justify-between gap-4">
       <div><h3 className="text-xs font-medium text-slate-600">开启快捷导航悬浮球</h3>
         <p className="mt-2 text-xs leading-relaxed text-slate-500">拖动调整位置，点开可返回、回桌面或打开快捷入口。</p></div>

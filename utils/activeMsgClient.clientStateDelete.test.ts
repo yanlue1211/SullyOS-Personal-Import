@@ -34,6 +34,7 @@ const globalConfig: Record<string, unknown> = {
 };
 vi.mock('./activeMsgStore', () => ({
   ActiveMsgStore: {
+    getExpiredNotices: vi.fn(async () => []),
     ensureUserId: async () => TEST_USER_ID,
     getGlobalConfig: async () => ({ ...globalConfig }),
     saveGlobalConfig: vi.fn().mockResolvedValue(undefined),
@@ -102,7 +103,11 @@ const sync = (chars = [CHAR]) => ActiveMsgClient.syncCharFirePacks(chars.map((ch
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
 
+let testClock = Date.now();
 beforeEach(() => {
+  // Advance past the production six-hour retry cooldown between independent cases.
+  testClock += 7 * 3600000;
+  vi.spyOn(Date, "now").mockReturnValue(testClock);
   resetStateClock();
   forgetAllCredIds();
   delete globalConfig.clientStateDeleteSupported;

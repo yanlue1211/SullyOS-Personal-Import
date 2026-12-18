@@ -83,6 +83,8 @@ import { isRemoteSearchBroken } from './vectorSearch';
 import { spreadActivation } from './activation';
 import { applyPriming, checkRumination } from './priming';
 import { expandAndFormat } from './formatter';
+import type { RecentMemoryRecallConfig } from '../../types';
+import { RECENT_RECALL_HEADER, resolveRecentMemoryRecall } from './recentRecall';
 import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 认知消化由用户在记忆宫殿 App 手动触发，不在聊天管线中自动运行
@@ -383,6 +385,7 @@ export interface RecallRetrievalOptions {
     recallPlan?: RecallPlan;
     /** 调用方专用的最终召回/格式化上限；默认聊天仍保持 15。 */
     formatterMaxOutputItems?: number;
+    recentRecall?: RecentMemoryRecallConfig;
     /** 隐去召回结果上的现实日期与「今天/距今X天」标注（用于虚构剧场与关掉线下时间感知的见面）。 */
     omitDates?: boolean;
     readOnly?: boolean;
@@ -413,6 +416,20 @@ async function retrieveMemoriesUnlocked(
     };
     let explicitEntityTelemetry: RecallRetrievalTelemetry['explicitEntity'];
     let eventBoxMetadataTelemetry: RecallRetrievalTelemetry['eventBoxMetadata'];
+    const recentRecall = recallOptions?.recentRecall;
+    let reserveResults: ScoredMemory[] = [];
+    const formatRecentFallback = async () => {
+        if (!recentRecall?.hours) return '';
+        try {
+            let injectedIds: string[] | undefined;
+            const text = await expandAndFormat([], charId, [], userName, 15, {
+                recentRecall, omitDates: recallOptions?.omitDates, readOnly: recallOptions?.readOnly,
+                onInjectedIds: ids => { injectedIds = ids; },
+            });
+            if (text) onTelemetry?.({ outcome: 'success', injectedIds });
+            return text;
+        } catch { return ''; }
+    };
     try {
         // 1. 构建查询 —— per-message 多路检索策略：
         //
@@ -526,7 +543,7 @@ async function retrieveMemoriesUnlocked(
 
         if (effectiveSpikes.length === 0 && !contextQuery.trim() && !fallbackQuery.trim()) {
             onTelemetry?.({ outcome: 'empty', reason: 'no_effective_query' });
-            return '';
+            return await formatRecentFallback();
         }
 
         // ─── 调试日志：打印所有 query ─────────────────────────
@@ -793,9 +810,9 @@ async function retrieveMemoriesUnlocked(
                 }
             }
 
-            results = [...merged.values()]
-                .sort((a, b) => b.finalScore - a.finalScore)
-                .slice(0, FINAL_TOP_K);
+            const ranked = [...merged.values()].sort((a, b) => b.finalScore - a.finalScore);
+            results = ranked.slice(0, FINAL_TOP_K);
+            if (recentRecall?.hours) reserveResults = ranked.slice(FINAL_TOP_K);
 
             // ─── 调试日志：合并后最终 top K ───────────────────
             console.groupCollapsed(`🏰 [Retrieve] 合并后 top ${results.length}（扩散激活/启动效应前）`);
@@ -1000,7 +1017,7 @@ async function retrieveMemoriesUnlocked(
                 explicitEntity: explicitEntityTelemetry,
                 eventBoxMetadata: eventBoxMetadataTelemetry,
             });
-            return '';
+            return await formatRecentFallback();
         }
 
         // 3. 扩散激活
@@ -1122,6 +1139,7 @@ async function retrieveMemoriesUnlocked(
         const formatted = await tRetrieve('expandAndFormat', 'IDB', expandAndFormat(results, charId, anticipations, userName, formatterCap, {
             omitDates: recallOptions?.omitDates,
             readOnly: recallOptions?.readOnly,
+            recentRecall, reserveResults,
             onInjectedIds: ids => { injectedIds = ids; },
         }));
 
@@ -1152,7 +1170,7 @@ async function retrieveMemoriesUnlocked(
             explicitEntity: explicitEntityTelemetry,
             eventBoxMetadata: eventBoxMetadataTelemetry,
         });
-        return '';
+        return await formatRecentFallback();
     }
 }
 
@@ -1188,12 +1206,13 @@ function getEmbeddingConfig(charEmbeddingConfig?: any): EmbeddingConfig | null {
 }
 
 export async function injectMemoryPalace(
-    char: { memoryPalaceEnabled?: boolean; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string },
+    char: { memoryPalaceEnabled?: boolean; embeddingConfig?: any; activeBuffs?: any[]; personalityStyle?: string; ruminationTendency?: number; interactionAccommodation?: CharacterAccommodationPolicy; id: string; name?: string; memoryPalaceInjection?: string; roomPlatesInjection?: string; recentMemoryRecall?: RecentMemoryRecallConfig },
     recentMessages?: Message[],
     queryHint?: string,
     userName?: string,
     traceContext?: { entryPoint?: RecallEntryPoint; formatterMaxOutputItems?: number; omitDates?: boolean; readOnly?: boolean },
 ): Promise<RecallTrace> {
+    const recentRecall = resolveRecentMemoryRecall(char.recentMemoryRecall);
     const hadPreviousMemory = Boolean(char.memoryPalaceInjection);
     const hadPreviousRoomPlates = Boolean(char.roomPlatesInjection);
     const trace = createRecallTrace({
@@ -1210,7 +1229,8 @@ export async function injectMemoryPalace(
 
     // 总开关关闭时保留 master 的覆盖语义：只有本轮真的召回到内容才替换临时注入。
     // 新管线开启后才主动归零，避免新分析失败时复用上一轮的上下文。
-    if (!legacyCompatibilityMode) {
+    const clearPrevious = !legacyCompatibilityMode || !!char.memoryPalaceInjection?.includes(RECENT_RECALL_HEADER);
+    if (clearPrevious) {
         const clearStartedAt = performance.now();
         char.memoryPalaceInjection = '';
         char.roomPlatesInjection = '';
@@ -1403,6 +1423,20 @@ export async function injectMemoryPalace(
 
     const embeddingConfig = getEmbeddingConfig(char.embeddingConfig);
     if (!embeddingConfig) {
+        if (recentRecall.hours) {
+            try {
+                const localRecent = await expandAndFormat([], char.id, [], resolvedUserName, 15, {
+                    recentRecall, omitDates: traceContext?.omitDates, readOnly: traceContext?.readOnly,
+                    onInjectedIds: ids => { trace.injectedIds = ids; },
+                });
+                if (localRecent) {
+                    char.memoryPalaceInjection = localRecent;
+                    trace.injection.memoryChars = localRecent.length;
+                    trace.stages.push({ name: 'finalize', durationMs: 0, outcome: 'ok' });
+                    return finishRecallTrace(trace, 'success');
+                }
+            } catch { if (clearPrevious) char.memoryPalaceInjection = ''; }
+        }
         trace.stages.push({ name: 'finalize', durationMs: 0, outcome: 'skipped' });
         return finishRecallTrace(trace, 'skipped_embedding_unconfigured');
     }
@@ -1427,9 +1461,9 @@ export async function injectMemoryPalace(
             getRemoteVectorConfig(),
             char.name,
             telemetry => { retrievalTelemetry = telemetry; },
-            { explicitEntityAnalysis, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, readOnly: traceContext?.readOnly },
+            { explicitEntityAnalysis, formatterMaxOutputItems: traceContext?.formatterMaxOutputItems, omitDates: traceContext?.omitDates, readOnly: traceContext?.readOnly, recentRecall },
         );
-        if (context || !legacyCompatibilityMode) {
+        if (context || clearPrevious) {
             char.memoryPalaceInjection = context || '';
         }
         trace.retrievalReason = retrievalTelemetry?.reason;
@@ -1482,7 +1516,7 @@ export async function injectMemoryPalace(
         return finishRecallTrace(trace, context ? 'success' : 'empty');
     } catch (e: any) {
         console.warn(`🏰 [MemoryPalace] injectMemoryPalace failed: ${e.message}`);
-        if (!legacyCompatibilityMode) char.memoryPalaceInjection = '';
+        if (clearPrevious) char.memoryPalaceInjection = '';
         trace.injection.memoryChars = 0;
         trace.injection.roomPlateChars = char.roomPlatesInjection?.length ?? 0;
         trace.stages.push({ name: 'finalize', durationMs: 0, outcome: 'error' });

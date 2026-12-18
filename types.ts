@@ -3033,6 +3033,11 @@ export interface MemoryPalaceWaterlineConfig {
   bufferThreshold?: number;
 }
 
+export interface RecentMemoryRecallConfig {
+  hours: 0 | 24 | 48 | 72;
+  maxTokens: number;
+}
+
 export interface CharacterProfile {
   lifeStatus?: import('./utils/characterLifeStatus').CharacterLifeStatus;
   /** Controls new workroom chat abilities; historical events remain readable. */
@@ -3423,6 +3428,8 @@ export interface CharacterProfile {
 
   // 记忆宫殿 (Memory Palace)
   memoryPalaceEnabled?: boolean;
+  /** 独立近期读取预算；0 关闭，旧角色默认 48 小时 / 4000 估算 token。 */
+  recentMemoryRecall?: RecentMemoryRecallConfig;
   /**
    * 是否启用"palace 提取后自动同步归档"：开启后每次 buffer 处理成功都会把新记忆按日期
    * 合成 YAML MemoryFragment 追加到 char.memories，并推 hideBeforeMessageId 自动隐藏
