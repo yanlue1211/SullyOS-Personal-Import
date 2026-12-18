@@ -3,6 +3,8 @@ import {isOwnedMediaKey, ownedMediaRange, clearOrdinaryAssets, validOwnedMediaRo
 import {exportBackup as exportYiyu,validateBackup as validateYiyu,restoreBackup as restoreYiyu} from '../features/yiyu/backup';
 import {parseState as parseRelationshipState, deleteCharReferences as deleteRelationshipChar, readerCharIds as relationshipReaders} from '../features/interweave/model';
 import { WORLDBOOK_DELETIONS_KEY, publishWorldbookDeletions, readWorldbookDeletions, stripDeletedWorldbookMounts } from './worldbookDeletion';
+import {restorePetMedia} from './desktopPet/media';
+import {legacyStickerGroupOwner,stickerGroupFor} from './desktopPet/stickerCard';
 import { restoreMessageMedia } from './backupMessageMedia';
 import { diaryCardBelongsToEntry } from './characterDiary';
 import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
@@ -22,7 +24,8 @@ import { createWorkroomStores, WORKROOM_STORES } from '../features/workroom/sche
 import { exportWorkroomBackup, restoreWorkroomBackup, validateWorkroomBackup } from '../features/workroom/backup';
 import { putMessageVoice, readMessageVoice, deleteMessageVoice, type TtsAudioSource, type StoredMessageVoice } from './messageVoiceStorage';
 import { readLocalCursor } from './localRead';
-import { applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isTextOnlyActivityAsset, isPersonalTextAsset } from './activityBackup';
+import {isPetBackdropId,parsePetRecord} from './desktopPet/petRecord';
+import { withoutPetObservation, applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isTextOnlyActivityAsset, isPersonalTextAsset } from './activityBackup';
 import { compactMemoryLink } from './memoryPalace/linkPrecision';
 import { reportDatabaseFailure } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
@@ -1819,11 +1822,23 @@ export const DB = {
               resolve([]);
               return;
           }
-          const transaction = db.transaction(STORE_EMOJI_CATEGORIES, 'readonly');
+          const transaction = db.transaction([STORE_EMOJI_CATEGORIES, STORE_CHARACTERS], 'readonly');
           const store = transaction.objectStore(STORE_EMOJI_CATEGORIES);
           const request = store.getAll();
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error);
+          request.onsuccess = () => {
+              // Show the current default even for already-received packs. Keep
+              // this read-only, so a concurrent manual rename cannot be lost.
+              request.result.forEach((group: EmojiCategory, i) => {
+                  const id = legacyStickerGroupOwner(group);
+                  if (!id) return;
+                  const owner = transaction.objectStore(STORE_CHARACTERS).get(id);
+                  owner.onsuccess = () => {
+                      if (owner.result) request.result[i] = stickerGroupFor(owner.result, group);
+                  };
+              });
+          };
+          transaction.oncomplete = () => resolve(request.result);
+          transaction.onabort = () => reject(transaction.error);
       });
   },
 
@@ -2660,7 +2675,11 @@ export const DB = {
       const db = await openDB();
       return new Promise((resolve,reject)=>{
           const transaction=db.transaction(STORE_USER,'readwrite'),store=transaction.objectStore(STORE_USER),request=store.get('me');
-          request.onsuccess=()=>store.put({...profile,wardrobeOutfits:request.result?.wardrobeOutfits??profile.wardrobeOutfits,id:'me'});
+          request.onsuccess=()=>{
+              const vectorPet=request.result?.chibiStudio?.vectorPet;
+              store.put({...profile,wardrobeOutfits:request.result?.wardrobeOutfits??profile.wardrobeOutfits,
+                  ...(vectorPet && {chibiStudio:{...profile.chibiStudio,vectorPet}}),id:'me'});
+          };
           transaction.oncomplete=()=>resolve();transaction.onerror=transaction.onabort=()=>reject(transaction.error);
       });
   },
@@ -4891,6 +4910,7 @@ export const DB = {
                       return img ? { ...item, image: img } : item;
                   })
               } : c.roomConfig,
+              ...(c.chibiStudio?.vectorPet && {chibiStudio:{...c.chibiStudio,vectorPet:restorePetMedia(c.chibiStudio.vectorPet,media.vectorPet)}}),
               ...restoreDecorationMedia(media.decoration),
           } as CharacterProfile;
       };
@@ -4966,9 +4986,10 @@ export const DB = {
           await loaded(data.assets);
           const ownedMedia = (data.assets || []).filter(a => isOwnedMediaKey(a?.id));
           if (!ownedMedia.every(validOwnedMediaRow)) throw Error('一隅媒体备份格式无效');
-          const ordinary = (data.assets || []).filter(a => !isOwnedMediaKey(a?.id));
+          const ordinary = (data.assets || []).filter(a => !isOwnedMediaKey(a?.id)).map(withoutPetObservation);
           if (mediaOnly) {
-              await mergeStore(STORE_ASSETS, ordinary.filter(a => !isTextOnlyActivityAsset(a.id)), '系统资源', true);
+              const activeBackdrop=parsePetRecord(await DB.getAsset('desktop_pet_v1')).backdropId;
+              await mergeStore(STORE_ASSETS, ordinary.filter(a => !isTextOnlyActivityAsset(a.id) && (!isPetBackdropId(a.id)||a.id===activeBackdrop)), '系统资源', true);
           } else await clearAndAdd(STORE_ASSETS, ordinary, '系统资源', true);
           if(ownedMedia.length){
               const {restoreOwnedMediaRows}=await import('../features/yiyu/mediaRetention');
@@ -4990,7 +5011,7 @@ export const DB = {
           data.songSoundArchive = undefined;
       }, data.songSoundArchive?.length || 0);
       await runSection('活动文字记录', data.activityTextAssets !== undefined && !mediaOnly, async () => {
-          const records = (await loaded(data.activityTextAssets))!;
+          const records = (await loaded(data.activityTextAssets))!.map(withoutPetObservation);
           if (!Array.isArray(records) || records.some(a => !a || typeof a.id !== 'string'
               || !isActivityTextAsset(a.id) || a.id === 'friend_feed_v1' || typeof a.data !== 'string')) {
               throw new Error('活动文字备份格式不正确');

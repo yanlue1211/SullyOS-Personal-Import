@@ -11,6 +11,7 @@ export const SELF_SAFE_AREA_APPS: ReadonlySet<AppID> = new Set<AppID>([
     AppID.GroupChat,
     AppID.Social,
     // 批量迁移（顶栏自理 safe-top，外层/内层拆见各 App）：
+    AppID.DesktopPet,
     AppID.Settings,
     AppID.Character,
     AppID.ThemeMaker,

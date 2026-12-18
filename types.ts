@@ -15,6 +15,7 @@ export enum AppID {
   Starwish = 'starwish',
   Interweave = 'interweave',
   Yueqi = 'yueqi',
+  DesktopPet = 'desktop_pet',
   TapNest = 'tapnest',
   Browser = 'browser',
   ThemeMaker = 'thememaker', // Legacy shortcut ID; opens the embedded bubble maker, not an installed App.
@@ -2644,7 +2645,14 @@ export interface ChibiStudioSlot {
  * QQ捏人工坊：统一管理一只角色在三处的 Q 版形象，可各捏各的、也可一键同步。
  * 图片本体写进各 App 自己的消费字段，这里主要存「再编辑用的完整 state」。
  */
+export interface VectorPetStudioSlot {
+    project: Record<string, unknown>;
+    img?: string;
+    updatedAt: number;
+}
+
 export interface ChibiStudioData {
+    vectorPet?: VectorPetStudioSlot;
     room?: ChibiStudioSlot;
     vr?: ChibiStudioSlot;
     like520?: ChibiStudioSlot;
@@ -3647,7 +3655,7 @@ export interface CharacterExportData extends Omit<CharacterProfile, 'id' | 'memo
 export interface UserProfile {
   thinkingChainPrompt?: { mode: "append" | "replace"; customPrompt: string };
     wardrobeOutfits?: import('./apps/room3d/chibi/outfitLibrary').SavedOutfit[];
-    chibiStudio?: { home3D?: HomeFigureSlot };
+    chibiStudio?: { home3D?: HomeFigureSlot; vectorPet?: VectorPetStudioSlot };
     name: string;
     avatar: string;
     bio: string;
@@ -4276,6 +4284,7 @@ export interface EmojiCategory {
 }
 
 export interface Emoji {
+    chibiSource?: { version: 1; projectRef: string; pose: string; sully: boolean };
     contentHash?: string;
     backupSourceUrl?: string;
     builtIn?: boolean;

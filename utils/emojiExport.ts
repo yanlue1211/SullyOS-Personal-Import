@@ -2,7 +2,7 @@ import { cachedEmojiOriginal, stickerLink } from './emojiOriginals';
 import JSZip from 'jszip';
 import { createBackupArchive } from './backupArchive';
 import type { Emoji, EmojiCategory } from '../types';
-import { getBlobForRef, isBlobRef } from './blobRef';
+import { dataUrlToBlob, getBlobForRef, isBlobRef } from './blobRef';
 import { fetchBlobForShare } from './shareExport';
 
 export const packManifest = 'sully-stickers.json';
@@ -22,13 +22,21 @@ export async function emojiExtension(blob: Blob): Promise<string> {
 }
 
 /** Keep original bytes, including animation; never re-encode through canvas. */
-export async function prepareEmojiExport(emojis: Pick<Emoji, 'name' | 'url'>[], title = '表情包') {
+export async function prepareEmojiExport(emojis: Emoji[], title = '表情包', groups?: EmojiCategory[], signal = new AbortController().signal) {
+    if(groups) return prepareStickerPackExport(emojis,title,groups);
+    let render: ReturnType<typeof import('./desktopPet/exportOriginal').createOriginalRenderer> | undefined;
     if (!emojis.length) throw new Error('没有可下载的表情');
     const zip = new JSZip();
     const used = new Set<string>();
     let single: { blob: Blob; fileName: string } | undefined;
     for (const emoji of emojis) {
-        const blob = isBlobRef(emoji.url) ? await getBlobForRef(emoji.url) : await cachedEmojiOriginal(emoji.url).catch(() => undefined) || await fetchBlobForShare(emoji.url);
+        signal.throwIfAborted();
+        let blob: Blob|null|undefined;
+        if(emoji.chibiSource)try {
+            render ??= (await import('./desktopPet/exportOriginal')).createOriginalRenderer(signal);
+            blob=await render(emoji.chibiSource);
+        } catch {signal.throwIfAborted();}
+        if(!blob) blob = emoji.url.startsWith('data:image/') ? dataUrlToBlob(emoji.url) : isBlobRef(emoji.url) ? await getBlobForRef(emoji.url) : await cachedEmojiOriginal(emoji.url).catch(() => undefined) || await fetchBlobForShare(emoji.url);
         if (!blob?.size) throw new Error(`表情「${emoji.name}」的原文件已丢失`);
         const ext = await emojiExtension(blob);
         const base = safeName(emoji.name).replace(/\.(png|gif|jpe?g|webp|avif|heic|heif|svg|bmp|ico)$/i, '');

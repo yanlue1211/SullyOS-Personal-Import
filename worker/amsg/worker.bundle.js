@@ -16494,6 +16494,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "offline.outing", label: "\u540C\u884C" },
       { id: "offline.call", label: "\u901A\u8BDD" },
       { id: "offline.home3d", label: "3D \u5C0F\u5C4B" },
+      { id: "offline.desktopPet", label: "\u968F\u884C\u684C\u5BA0" },
       { id: "offline.companion", label: "\u684C\u9762\u966A\u4F34" },
       { id: "offline.room", label: "\u5C0F\u5C0F\u7A9D" }
     ]

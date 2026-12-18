@@ -38,6 +38,9 @@ import { processHomeMemoryAfterSave } from '../utils/homeMemoryPostHook';
 import { homeSharedRecipients } from '../utils/homeSharedEvents';
 import { homeRecords } from '../utils/homeRecords';
 import { readFriendFeed } from '../utils/friendFeed';
+import {stickerCard,stickerCardMedia} from '../utils/desktopPet/stickerCard';
+import {isSelfPet} from '../utils/desktopPet/self';
+import {withoutPetObservation} from '../utils/activityBackup';
 import { collectFriendFeedMedia, exportActivityTextAsset, isTextOnlyActivityAsset } from '../utils/activityBackup';
 import { prepareFriendFeedMainTask, consumeFriendFeedMainReply } from '../utils/friendFeedMain';
 import { releaseFriendFeedEmotionTask } from '../utils/friendFeedEmotion';
@@ -1049,6 +1052,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [novels, setNovels] = useState<NovelBook[]>([]); // New
   const [songs, setSongs] = useState<SongSheet[]>([]);
 
+  useEffect(() => {
+      const syncCostume = (event: Event) => {
+          const {id,slot} = (event as CustomEvent<{id:string;slot:import('../types').VectorPetStudioSlot}>).detail;
+          if (isSelfPet(id)) {
+              setUserProfile(current => ({...current,chibiStudio:{...current.chibiStudio,vectorPet:slot}}));
+              return;
+          }
+          setCharacters(current => current.map(c => c.id === id ? {...c,chibiStudio:{...c.chibiStudio,vectorPet:slot}} : c));
+      };
+      window.addEventListener('desktop-pet-costume',syncCostume);
+      return () => window.removeEventListener('desktop-pet-costume',syncCostume);
+  }, []);
   const [userProfile, setUserProfile] = useState<UserProfile>(defaultUserProfile);
   
   const [isDataLoaded, setIsDataLoaded] = useState(false);
@@ -3862,7 +3877,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   };
   const addApiPreset = (name: string, config: APIConfig, group?: string) => { setApiPresets(prev => { const next = [...prev, normalizeApiPreset({ id: crypto.randomUUID(), name, config, group: group?.trim() })]; localStorage.setItem('os_api_presets', JSON.stringify(next)); return next; }); };
   const updateApiPreset = (id: string, name: string, config: APIConfig, group?: string) => { setApiPresets(prev => { const next = prev.map(p => p.id === id ? normalizeApiPreset({ ...p, name, config, group: group === undefined ? p.group : group.trim() }) : p); localStorage.setItem('os_api_presets', JSON.stringify(next)); return next; }); };
-  const removeApiPreset = (id: string) => { setApiPresets(prev => { const next = prev.filter(p => p.id !== id); localStorage.setItem('os_api_presets', JSON.stringify(next)); return next; }); };
+  const removeApiPreset = (id: string) => { const target=apiPresets.find(p=>p.id===id); if(target) void import('../utils/desktopPet/preset').then(m=>m.refreshPetPreset(id,target.config)).catch(()=>addToast('桌宠预设快照更新失败','error')); setApiPresets(prev => { const next = prev.filter(p => p.id !== id); localStorage.setItem('os_api_presets', JSON.stringify(next)); return next; }); };
   const savePresets = (presets: ApiPreset[]) => { const normalized = presets.map(normalizeApiPreset); setApiPresets(normalized); localStorage.setItem('os_api_presets', JSON.stringify(normalized)); };
   const addCharacter = async () => {
     const name = 'New Character';
@@ -5157,6 +5172,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           }
                           if (storeName === 'assets') {
                               const id = item?.id;
+                              if (mode === 'full' && id === 'desktop_pet_v1') return withoutPetObservation(item);
                               if (mode === 'text_only') return exportActivityTextAsset(item);
                               if (mode === 'media_only' && typeof id === 'string' && isTextOnlyActivityAsset(id)) return undefined;
                               if (typeof id === 'string' && (
@@ -5167,6 +5183,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                               externalizeVoiceMessageBlob(item, index, (path, blob) => {
                                   zip.fileBlob(path, blob, { compression: 'STORE' });
                               });
+                          }
+                          if (mode === 'media_only' && storeName === 'messages' && stickerCard(item)) {
+                              const { id, charId, role, type, timestamp } = item;
+                              return { id, charId, role, type, timestamp, content: '', metadata: stickerCardMedia(item.metadata.scoreCard) };
                           }
                           if (mode === 'media_only' && storeName === 'messages'
                               && !(item.type === 'image' || item.type === 'emoji'
@@ -5179,6 +5199,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                                   charId: c.id,
                                   decoration: exportDecorationMedia(c),
                                   avatar: c.avatar,
+                                  vectorPet: c.chibiStudio?.vectorPet,
                                   companionAvatar: c.companionAvatar,
                                   companionTouchSettings: c.companionTouchSettings,
                                   sprites: c.sprites,

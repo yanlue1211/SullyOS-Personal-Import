@@ -1,3 +1,4 @@
+import {PawPrint} from "@phosphor-icons/react";
 import React from 'react';
 import PetMark from './components/tapnest/PetMark';
 import BibiIcon from './components/os/BibiIcon';
@@ -71,6 +72,7 @@ export const Icons: Record<string, React.FC<{ className?: string }>> = {
   Songwriting: ({ className }) => <MusicNotes className={className} weight="regular" />,
   Music: ({ className }) => <MusicNotes className={className} weight="regular" />,
   SongArchive: ({ className }) => <MusicNotes className={className} weight="regular" />,
+  DesktopPet: ({ className }) => <PawPrint className={className} weight="regular" />,
   TapNest: ({ className }) => <PetMark className={className} />,
   Yueqi: ({ className }) => <MoonStars className={className} weight="regular" />,
   Interweave: ({ className }) => <svg viewBox="0 0 48 48" className={className} fill="none"><path d="M24 9 8 30l28 8L40 15 8 30M24 9l12 29M40 15 24 9" stroke="currentColor" strokeWidth="1.6" opacity=".65"/>{[[24,9],[8,30],[36,38],[40,15]].map(([x,y],i)=><circle key={i} cx={x} cy={y} r="4" fill="currentColor"/>)}</svg>,
@@ -131,6 +133,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.SpecialMoments, name: '特别时光', icon: 'SpecialMoments', color: 'pink' },
   { id: AppID.Music, name: '音乐', icon: 'Music', color: 'rose' },
   { id: AppID.SongArchive, name: '音迹', icon: 'SongArchive', color: 'amber' },
+  { id: AppID.DesktopPet, name: '随行桌宠', icon: 'DesktopPet', color: 'amber' },
   { id: AppID.TapNest, name: '桌宠', icon: 'TapNest', color: 'emerald' },
   { id: AppID.Yueqi, name: '月栖', icon: 'Yueqi', color: 'emerald' },
   { id: AppID.Interweave, name: '交织', icon: 'Interweave', color: 'green' },
