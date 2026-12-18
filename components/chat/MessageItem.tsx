@@ -1,5 +1,3 @@
-const PetChatCard=React.lazy(()=>import("../desktopPet/PetChatCard"));
-const StickerDeliveryCard=React.lazy(()=>import("../desktopPet/StickerDeliveryCard"));
 import { stickerCard } from '../../utils/desktopPet/stickerCard';
 import ThinkingActionsMenu from './ThinkingActionsMenu';
 import { readThinkingTranslation, thinkingTranslationPairs, type ThinkingTranslation } from '../../utils/thinkingTranslation';
@@ -27,6 +25,8 @@ import { avatarDecorationImageStyle, isAnniversaryFrame } from '../../utils/anni
 
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+const PetChatCard=React.lazy(()=>import("../desktopPet/PetChatCard"));
+const StickerDeliveryCard=React.lazy(()=>import("../desktopPet/StickerDeliveryCard"));
 import { createPortal } from 'react-dom';
 const AivenFishSaleReceipt = React.lazy(() => import('../../apps/vrWorld/AivenFishSaleReceipt').then(module => ({ default: module.AivenFishSaleReceipt })));
 import { Message, ChatTheme } from '../../types';
