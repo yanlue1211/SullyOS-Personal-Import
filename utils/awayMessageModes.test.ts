@@ -122,6 +122,16 @@ describe('author local away mode vs personal 2.0 B mode', () => {
     expect(safeFetchJson).toHaveBeenCalledOnce();
   });
 
+  it.each([true,false])('a timeout and foreground resume cannot rebill one local tick (B=%s)',async enabled=>{
+    char.activeMsg2Config={enabled,tasks:[]} as any;
+    vi.mocked(safeFetchJson).mockRejectedValueOnce(new Error('timeout'));
+    await Promise.all([run(),run()]);
+    vi.mocked(Date.now).mockReturnValue(NOW+11*60000);
+    await run();
+    expect(safeFetchJson).toHaveBeenCalledOnce();
+    expect(safeFetchJson).toHaveBeenCalledWith(expect.anything(),expect.anything(),0,0,expect.anything());
+  });
+
   it('no away feature enabled: neither native nor B makes a model request', async () => {
     char.awayMessage = { enabled: false, delayMinutes: 90 };
     await run();

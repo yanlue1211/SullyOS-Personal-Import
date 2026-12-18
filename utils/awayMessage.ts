@@ -21,6 +21,7 @@ import {
 import { loadCharacterContextRange } from './chatContextRange';
 import { resolveAmsgInteractionLock, isAmsgActiveCall, isAmsgActiveDate, getAmsgLastSceneEndedAt } from './amsgInteractionGuard';
 import { resolvePersonalAwayAnchor } from './awayPresenceAnchor';
+import { withAwayLock } from './awayRound';
 import { wasLocalAwayTickChecked, markLocalAwayTickChecked } from './awayMessageLocalTick';
 import { buildLocalAwayHint } from './awayMessagePrompt';
 import { generateNativeLocalAwayMessages } from './awayMessageNative';
@@ -44,7 +45,7 @@ type UpdateCharacter = (
 
 /** 这个角色走云端（开着 2.0 且配了 Worker）还是本地。 */
 export const isAwayCloudRoute = async (char: CharacterProfile): Promise<boolean> =>
-  char.awayMessage?.enabled === true && await isAmsg2GlobalReady();
+  char.awayMessage?.enabled === true && await isAmsg2GlobalReady(true);
 
 /** Existing scheduled tasks must remain untouched on an older/unknown backend. */
 const AWAY_WORKER_PROBE_TTL_MS = 2 * 60_000;
@@ -160,7 +161,8 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
   const epoch = cloudSyncEpoch.get(char.id) ?? 0;
   let markSettled: () => void = () => {};
   cloudSyncDone.set(char.id, new Promise<void>(resolve => { markSettled = resolve; }));
-  try {
+  const reconcile = async () => {
+    if (!char.awayMessage?.enabled) return false;
     if (!await isAwayCloudRoute(char) || !isCloudSyncCurrent(char.id, epoch)) return false;
     const scheduleConfig = char.activeMsg2Config ?? { enabled: false, tasks: [] };
     // 旧 Worker 不认识 B 模式标记，若提前排程会绕开禁发和下一次续排，必须零副作用停在这里。
@@ -192,6 +194,9 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
     // 多出来的链（旧版竞争或恢复残留）尽力取消；只保留最早的那条继续改期。
     const ordered = remoteAway.sort((a, b) =>
       Date.parse(a.nextSendAt || '') - Date.parse(b.nextSendAt || ''));
+    // Worker creates its successor before finishing this turn. Both rows can
+    // be pending. Never cancel the successor or move a leased task on resume.
+    if (ordered.some(t => Date.parse(t.nextSendAt || '') <= Date.now())) return true;
     const keep = ordered[0];
     for (const extra of ordered.slice(1)) {
       if (!isCloudSyncCurrent(char.id, epoch)) return false;
@@ -239,13 +244,16 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
         return true;
       }
       if (failed.length) throw new Error('离开后消息改期失败');
-      // 到点已消费、远端任务已经不在：下面只补建一条新链。
+      // The list may predate Worker handoff. Never create from that stale snapshot.
+      if ((await ActiveMsgClient.listRemoteTasksForChar(char.id)).some(t =>
+        t.status === 'pending' && t.clientTaskId?.startsWith('away-'))) return false;
+      if (!isCloudSyncCurrent(char.id, epoch)) return false;
     }
 
     const result = await ActiveMsgClient.scheduleCharacterTask({
       char,
       config: scheduleConfig,
-      task: { mode: 'auto', firstSendTime: sendAt, recurrenceType: 'none', expirePolicy: 'force', away: { delayMinutes } },
+      task: { mode: 'auto', firstSendTime: sendAt, recurrenceType: 'none', expirePolicy: 'force', away: { delayMinutes }, awayAnchor: anchorAt },
       userProfile: deps.userProfile,
       groups: deps.groups,
       realtimeConfig: deps.realtimeConfig,
@@ -274,6 +282,9 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
       },
     }));
     return true;
+  };
+  try {
+    return await withAwayLock(char.id, reconcile);
   } catch (error) {
     console.warn('[AwayMessage] 云端任务同步失败', error);
     if (isCloudSyncCurrent(char.id, epoch)) {
@@ -398,8 +409,11 @@ export const runLocalAwayMessages = async (deps: LocalAwayDeps): Promise<void> =
         // 作者原版：2.0 没开启的角色仍可使用「离开后消息」，
         // 打开页面时一次最多补三段、这次离开只补一次。
         // B 方案循环节拍只属于明确开启 2.0 的角色（Worker 不可用时走本地 B 兜底）。
-        if (isAmsg2EnabledForChar(char)) await generateLocalAwayMessages(char, deps);
-        else await generateNativeLocalAwayMessages(char, deps);
+        await withAwayLock(char.id, async () => {
+          if (await isAwayCloudRoute(char) || deps.isBusyWith(char.id)) return;
+          if (isAmsg2EnabledForChar(char)) await generateLocalAwayMessages(char, deps);
+          else await generateNativeLocalAwayMessages(char, deps);
+        });
       } catch (error) {
         console.warn(`[AwayMessage] ${char.name} 的离开后消息生成失败`, error);
         localCooldownUntil.set(char.id, Date.now() + FAILURE_COOLDOWN_MS);
@@ -465,10 +479,13 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
   const baseUrl = api.baseUrl.replace(/\/+$/, '');
   const chatEndpoint = normalizeChatApiUrl(baseUrl, api.apiType);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey || 'sk-none'}` };
+  // An interrupted HTTP response cannot prove that the provider did not bill.
+  if (await isAwayCloudRoute(char) || wasLocalAwayTickChecked(char.id, awayAnchor, tick)) return;
+  markLocalAwayTickChecked(char.id, awayAnchor, tick);
   const data = await safeFetchJson(chatEndpoint, {
     method: 'POST', headers,
     body: JSON.stringify({ model: api.model, messages: payload.fullMessages, temperature: api.temperature ?? 0.85, max_tokens: normalizeDialogueMaxTokens(char.activeMsg2Config?.maxTokens) ?? dialogueMaxTokens(api), stream: false }),
-  }, 2, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
+  }, 0, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
   const lifeStatus = takeLifeStatus(extractContent(data));
   const generatedText = lifeStatus.body.trim();
   const decidedSilent = generatedText === AMSG_SILENT_MARK;

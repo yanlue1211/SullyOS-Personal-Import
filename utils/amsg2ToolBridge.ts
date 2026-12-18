@@ -513,11 +513,12 @@ async function handleList(deps: Amsg2ToolDeps): Promise<string> {
   return `当前角色的任务列表：\n${lines.join('\n')}`;
 }
 
-export const isAmsg2GlobalReady = async (): Promise<boolean> => {
+export const isAmsg2GlobalReady = async (strict = false): Promise<boolean> => {
   try {
     const config = await ActiveMsgStore.getGlobalConfig();
     return isAmsg2WorkerActive(config);
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return false;
   }
 };

@@ -20862,7 +20862,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-18";
+var AMSG_BUNDLE_VERSION = "2026-12-18.2";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -26769,8 +26769,28 @@ var amsgHooks = {
         return { defer: { afterMs: Math.min(nowAllowedAt - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
       }
       if (typeof ctx.scheduleTask !== "function") throw fail3("Worker \u4E0D\u652F\u6301\u7A7A\u95F2\u63D0\u9192\u5FAA\u73AF\u6392\u7A0B\uFF0C\u8BF7\u66F4\u65B0\u4E91\u7AEF\u7248\u672C");
-      const effectiveDueMs = Math.max(occurrenceMs, allowedAt);
-      const nextMs = nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
+      let effectiveDueMs = Math.max(occurrenceMs, allowedAt);
+      const roundKey = "away_round_v1";
+      const rawRound = charRows.find((row) => row.key === roundKey)?.value;
+      const previous = rawRound ? JSON.parse(rawRound) : null;
+      if (previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs) && ctx.task.uuid === buildSelfScheduleUuid(`away:${charId}`, previous.nextMs, 0) && effectiveDueMs < previous.nextMs) {
+        const wait = previous.nextMs - ctx.now.getTime();
+        if (wait > 0) return { defer: { afterMs: wait } };
+        effectiveDueMs = previous.nextMs;
+      }
+      const replay = previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs) && effectiveDueMs < previous.nextMs && previous.nextMs <= ctx.now.getTime() + delayMs;
+      const skipReplay = async () => {
+        await writeAwayTrace(ctx.readState, ctx.writeState, charId, {
+          id: `${String(ctx.task.uuid || "unknown")}@${occurrenceMs}`,
+          at: ctx.now.getTime(),
+          occurrenceMs,
+          stage: "skipped",
+          reason: "away-round-claimed"
+        });
+        return { skip: true };
+      };
+      if (replay && previous.nextMs <= ctx.now.getTime()) return skipReplay();
+      const nextMs = replay ? previous.nextMs : nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
       const nextUuid = buildSelfScheduleUuid(`away:${charId}`, nextMs, 0);
       const nextMetadata = {
         charId,
@@ -26784,7 +26804,7 @@ var amsgHooks = {
         [AMSG_AWAY_DELAY_META]: minutes
       };
       try {
-        await ctx.scheduleTask({
+        const successor = await ctx.scheduleTask({
           uuid: nextUuid,
           firstSendTime: new Date(nextMs).toISOString(),
           recurrenceType: "none",
@@ -26793,6 +26813,13 @@ var amsgHooks = {
           metadata: nextMetadata,
           tzId: typeof pack.tzId === "string" ? pack.tzId : void 0
         });
+        if (successor.created === false || replay) return skipReplay();
+        if (!ctx.writeState) throw fail3("\u7F3A\u5C11\u7A7A\u95F2\u8282\u62CD\u5199\u5165\u80FD\u529B");
+        const claimed = await ctx.writeState(amsgStateNamespace(charId), [{
+          key: roundKey,
+          value: JSON.stringify({ delayMs, nextMs })
+        }]);
+        if (claimed.upserted !== 1) return skipReplay();
       } catch (error) {
         console.warn("[amsg:away-rearm] \u7EED\u6392\u4E0B\u4E00\u8282\u62CD\u5931\u8D25\uFF0C\u5DF2\u5EF6\u540E\u91CD\u8BD5\uFF08\u96F6\u6A21\u578B\u8C03\u7528\uFF09", {
           taskId: ctx.task.id,

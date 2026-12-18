@@ -53,6 +53,26 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('cloud away first-task creation and passive repair', () => {
+  it('resume during Worker generation leaves the due row and its successor intact',async()=>{
+    const deps=createDeps(makeChar());
+    vi.mocked(ActiveMsgClient.listRemoteTasksForChar).mockResolvedValue([-1,240].map(minutes=>({
+      lastError:null,uuid:String(minutes),clientTaskId:'away-'+minutes,status:'pending',nextSendAt:new Date(NOW+minutes*60000).toISOString(),
+    })));
+    await syncCloudAwayTask(deps,{seedOnly:true});
+    await syncCloudAwayTask(deps);
+    expect(ActiveMsgClient.cancelTask).not.toHaveBeenCalled();
+    expect(ActiveMsgClient.scheduleCharacterTask).not.toHaveBeenCalled();
+    expect(ActiveMsgClient.updatePendingTasksRemote).not.toHaveBeenCalled();
+  });
+
+  it('two tabs derive the same seed across reload, separate owners and new activity stay independent',async()=>{
+    const {awaySeedUuid}=await import('./awayRound');
+    const seed=await awaySeedUuid('a','role',NOW,90);
+    expect(await awaySeedUuid('a','role',NOW,90)).toBe(seed);
+    expect(await awaySeedUuid('b','role',NOW,90)).not.toBe(seed);
+    expect(await awaySeedUuid('a','role',NOW+1,90)).not.toBe(seed);
+  });
+
   it('离开后云端模式独立于预约开关：没有 2.0 config 也建立空闲任务，且不偷偷打开预约', async () => {
     const char = makeChar();
     delete (char as any).activeMsg2Config;

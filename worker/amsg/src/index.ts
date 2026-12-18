@@ -2466,8 +2466,33 @@ export const amsgHooks = {
       // 本次 fire 的名义时间可能因 Worker 停摆而严重过期，不补烧旧次数。
       // 新任务跳过已错过的节拍，一次仅安排未来一个触发。
       if (typeof ctx.scheduleTask !== 'function') throw fail('Worker 不支持空闲提醒循环排程，请更新云端版本');
-      const effectiveDueMs = Math.max(occurrenceMs, allowedAt);
-      const nextMs = nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
+      let effectiveDueMs = Math.max(occurrenceMs, allowedAt);
+      // serializeBy only prevents overlap. A second UUID can run on the next
+      // cron tick. Share the first chain's successor even for slightly skewed
+      // seeds. Compare nominal times, never the end of a slow generation.
+      const roundKey = 'away_round_v1';
+      const rawRound = charRows.find(row => row.key === roundKey)?.value;
+      const previous = rawRound ? JSON.parse(rawRound) : null;
+      // A manual re-time can move the successor itself earlier without changing
+      // its UUID. It owns the next round and must not collide with itself.
+      if (previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs)
+          && ctx.task.uuid === buildSelfScheduleUuid(`away:${charId}`, previous.nextMs, 0)
+          && effectiveDueMs < previous.nextMs) {
+        const wait = previous.nextMs - ctx.now.getTime();
+        if (wait > 0) return { defer: { afterMs: wait } } as const;
+        effectiveDueMs = previous.nextMs;
+      }
+      const replay = previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs)
+        && effectiveDueMs < previous.nextMs && previous.nextMs <= ctx.now.getTime() + delayMs;
+      const skipReplay = async () => {
+        await writeAwayTrace(ctx.readState, ctx.writeState, charId, {
+          id: `${String(ctx.task.uuid || 'unknown')}@${occurrenceMs}`,
+          at: ctx.now.getTime(), occurrenceMs, stage: 'skipped', reason: 'away-round-claimed',
+        });
+        return { skip: true } as const;
+      };
+      if (replay && previous.nextMs <= ctx.now.getTime()) return skipReplay();
+      const nextMs = replay ? previous.nextMs : nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
       const nextUuid = buildSelfScheduleUuid(`away:${charId}`, nextMs, 0);
       const nextMetadata = {
         charId,
@@ -2481,8 +2506,8 @@ export const amsgHooks = {
         [AMSG_AWAY_DELAY_META]: minutes,
       };
       try {
-        // 固定 UUID 使同一次 fire 重跑时幂等；不继承 instant-chat 标记。
-        await ctx.scheduleTask({
+        // The unique successor insert is the admission gate, not just a timer.
+        const successor = await ctx.scheduleTask({
           uuid: nextUuid,
           firstSendTime: new Date(nextMs).toISOString(),
           recurrenceType: 'none',
@@ -2491,6 +2516,12 @@ export const amsgHooks = {
           metadata: nextMetadata,
           tzId: typeof pack.tzId === 'string' ? pack.tzId : undefined,
         });
+        if (successor.created === false || replay) return skipReplay();
+        if (!ctx.writeState) throw fail('缺少空闲节拍写入能力');
+        const claimed = await ctx.writeState(amsgStateNamespace(charId), [{
+          key: roundKey, value: JSON.stringify({ delayMs, nextMs }),
+        }]);
+        if (claimed.upserted !== 1) return skipReplay();
       } catch (error) {
         // B方案这次生成最多只尝试一次（省模型额度）。
         // 下条节拍预约失败不应被当成一次「生成失败」终结整条循环：
