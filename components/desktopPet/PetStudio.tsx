@@ -54,6 +54,23 @@ export async function shareStudioFile(event:MessageEvent,report:(text:string)=>v
     }finally{port?.close();}
 }
 
+// Pass only the face controls, never full character records or source bitmaps.
+function faceSources(char:CharacterProfile){
+    const studio=char.chibiStudio;
+    const event=char.specialMomentRecords?.like520_2026?.customData?.charChibi as {state?:any}|undefined;
+    return [
+        {name:'小小窝',state:studio?.room?.state},
+        {name:'彼方',state:studio?.vr?.state ?? char.vrState?.chibi?.state},
+        {name:'特别时光 520',state:studio?.like520?.state ?? event?.state},
+    ].flatMap(({name,state})=>{
+        if(!state?.selected || !state.tintColor)return [];
+        const keys=['fronthair','earhair','back1','back2','eyes','mouth','skin'];
+        const selected=Object.fromEntries(keys.map(k=>[k,state.selected[k]]));
+        const tintColor=Object.fromEntries(keys.map(k=>[k,state.tintColor[k]]));
+        return [{name,selected,tintColor,hairLinked:state.hairLinked,flipEyes:!!state.flipped?.eyes}];
+    });
+}
+
 // Reuse the editor's own controls (including the file input and draft handler).
 // The standalone studio keeps its original toolbar and stylesheet.
 function dressStudio(doc:Document,tide:Tide){
@@ -151,7 +168,7 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
                     recordStudioAction(event.data.action,event.data.format);break;
                 case 'vector_pet_ready':
                     installTheme();
-                    child.postMessage({type:'vector_pet_init',project:char.chibiStudio?.vectorPet?.project,charId:char.id,builtinSully:char.id===BUILTIN_SULLY_ID,charName:char.name,spaceId:SESSION_SPACE_ID},location.origin);break;
+                    child.postMessage({type:'vector_pet_init',faces:faceSources(char),project:char.chibiStudio?.vectorPet?.project,charId:char.id,builtinSully:char.id===BUILTIN_SULLY_ID,charName:char.name,spaceId:SESSION_SPACE_ID},location.origin);break;
                 case 'vector_pet_close':if(!saving.current)close();break;
                 case 'vector_pet_portrait_failed':
                     petEvent('立绘导出失败');break;

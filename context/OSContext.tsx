@@ -1,3 +1,4 @@
+import {emotionPatch, persistEmotionSettings, type EmotionSettings} from '../utils/emotionApiSync';
 import {streamBackup as streamYiyuBackup} from '../features/yiyu/backup';
 import { preserveMemoryOverwrite } from '../utils/memoryPalace/overwriteSnapshot';
 import { WORLDBOOK_DELETIONS_CHANGED, WORLDBOOK_DELETIONS_KEY, isWorldbookDeleted } from '../utils/worldbookDeletion';
@@ -71,7 +72,8 @@ import { isBlobRef, getBlobForRef, restoreBlobRef, migrateDataUrlToRef, migrateA
 import { resolveBlobRefsInRequestBody } from '../utils/apiBlobRefs';
 import { collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip } from '../utils/backupBlobs';
 import { recordMissingBackupAsset, writeMissingBackupAssets, type BackupMissingAsset } from '../utils/backupMissingAssets';
-import { readBackupPreferences } from '../utils/backupPreferences';
+import { stripSingleBackupSettings, backupRow } from '../utils/backupSecrets';
+import { resolveBackupInclude } from '../utils/backupPreferences';
 import { initPwaIcon, clearPwaIcon } from '../utils/appIcon';
 import { LEGACY_DEFAULT_WALLPAPER, isLegacyDefaultWallpaper, shouldPreserveLegacyDefaultWallpaper } from '../utils/wallpaperCompat';
 import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
@@ -456,7 +458,7 @@ interface OSContextType {
   updateMemoryPalaceConfig: (updates: Partial<MemoryPalaceGlobalConfig>) => void;
 
   // 情绪 API（所有角色同步；是否启用仍各自独立）
-  syncEmotionApiToAllCharacters: (api: { baseUrl: string; apiKey: string; model: string } | undefined) => void;
+  syncEmotionApiToAllCharacters: (owner: string, settings: EmotionSettings) => void;
 
   // 远程向量存储配置 (Supabase pgvector)
   remoteVectorConfig: import('../utils/memoryPalace/types').RemoteVectorConfig;
@@ -510,7 +512,7 @@ interface OSContextType {
   listCloudBackups: () => Promise<CloudBackupFile[]>;
 
   // System
-  exportSystem: (mode: 'text_only' | 'media_only' | 'full', options?: { includeBackendConnection?: boolean; onMissingAssets?: (items: BackupMissingAsset[]) => void }) => Promise<Blob>;
+  exportSystem: (mode: 'text_only' | 'media_only' | 'full', options?: { includeApiKeys?: boolean; includeApiKeys?: boolean; includeBackendConnection?: boolean; onMissingAssets?: (items: BackupMissingAsset[]) => void }) => Promise<Blob>;
   importSystem: (fileOrJson: File | string, options?: ImportSystemOptions) => Promise<void>; // Accept File or String
   resetSystem: (options?: { force?: boolean }) => Promise<ResetSystemResult>;
   sysOperation: { status: 'idle' | 'processing', message: string, progress: number }; // Progress state
@@ -3850,20 +3852,22 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   // 情绪 API 同步到所有角色：API 字段（baseUrl/apiKey/model）所有角色共用，
   // 各角色自身的 enabled 标志保持不变。
   // 注意：与记忆宫殿副 API（memoryPalaceConfig.lightLLM）完全独立，两者各管各的。
-  const syncEmotionApiToAllCharacters = (api: { baseUrl: string; apiKey: string; model: string } | undefined) => {
-    setCharacters(prev => {
-      const updated = prev.map(c => {
-        const prevEmotion = c.emotionConfig;
-        const nextEmotion = {
-          enabled: !!prevEmotion?.enabled,
-          ...(api && api.baseUrl ? { api: { baseUrl: api.baseUrl, apiKey: api.apiKey, model: api.model } } : {}),
-        };
-        const next = normalizeCharacterImpression({ ...c, emotionConfig: nextEmotion });
-        DB.saveCharacter(next);
-        return next;
-      });
-      return updated;
-    });
+  const restoreGeneration=useRef(0);
+  const restoringCount=useRef(0);
+  const syncEmotionApiToAllCharacters = async (owner:string, settings:EmotionSettings) => {
+    const generation=restoreGeneration.current;
+    try {
+      const db=await openDB();
+      if(restoringCount.current || generation!==restoreGeneration.current) return;
+      const ids=await persistEmotionSettings(db,owner,settings);
+      if(!ids.size || generation!==restoreGeneration.current)return;
+      setCharacters(prev=>generation!==restoreGeneration.current ? prev :
+        prev.map(c=>ids.has(c.id)?{...c,...emotionPatch(c,owner,settings)}:c));
+      const char=await DB.getCharacter(owner);
+      if(char && generation===restoreGeneration.current)markAmsgStateDirty({char,userProfile,groups,realtimeConfig});
+    } catch {
+      addToast('情绪设置保存失败，请重试','error');
+    }
   };
   const updateRemoteVectorConfig = (updates: Partial<typeof defaultRemoteVectorConfig>) => {
     const newConfig = { ...remoteVectorConfig, ...updates };
@@ -4578,7 +4582,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           trace.step('读取外观与设置');
           setSysOperation({ status: 'processing', message: '正在初始化打包引擎...', progress: 0 });
           // 本地导出与云端备份共用偏好；保留旧调用方显式选项的兼容。
-          const includeBackendConnection = exportOptions.includeBackendConnection ?? readBackupPreferences().includeBackendConnection;
+          const include = resolveBackupInclude(exportOptions);
+          const includeApiKeys = mode !== 'media_only' && include.includeApiKeys;
+          const includeBackendConnection = includeApiKeys && include.includeBackendConnection;
           const zip = createBackupArchive();
           const assetsFolder = zip.folder("assets");
           let assetCount = 0;
@@ -5162,6 +5168,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   prewrittenStores[field] = await streamBackupArrayStore(zip, storeName, field, {
                       onSerialized: collectSerialized,
                       transform: (item, index) => {
+                          if (!includeApiKeys) {
+                              item = backupRow(storeName,item);
+                              if (!item) return undefined;
+                          }
                           if (storeName === 'characters') {
                               exportedCharacterIds.add(item.id);
                               normalizeCharacterRoomAssetsInPlace(item);
@@ -5242,7 +5252,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
 
               // Singleton stores keep their original restore semantics.
-              const rawData = await DB.getRawStoreData(storeName);
+              const storedRows = await DB.getRawStoreData(storeName);
+              const rawData = includeApiKeys ? storedRows : storedRows.map(row=>backupRow(storeName,row));
               const processedData = mode === 'text_only'
                   ? stripTextOnlyMedia(rawData) : processObject(rawData, storeName);
               switch (storeName) {
@@ -5278,6 +5289,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 收尾写 manifest.json 当导入契约。导入端按 manifest 把各片拼回与这里完全相同的 data
           // 对象，喂给原封不动的 importFullData——还原语义（clear-and-add / merge / 单例 /
           // media_only 补丁……）不在这里重写。详见 utils/backupFormat.ts。
+          if (!includeApiKeys) stripSingleBackupSettings(backupData);
           await writeV2Backup(
               zip as unknown as ZipFileWriter,
               backupData as Record<string, any>,
@@ -5380,6 +5392,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       let lastCurrentFile: string | undefined;
       let lastCurrentFileSize: number | undefined;
       const importMarker = createImportProgressMarker(sourceName);
+      let enteredRestore=false;
 
       const buildImportMessage = (headline: string, update: ImportProgressUpdate = {}) => {
           const lines = [headline];
@@ -5465,6 +5478,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // importFullData 会释放字段，先冻结旧补媒体包与主历史替换的区别。
           // 旧包缺 mode 时，用 mediaAssets/characters 形状识别；补图不重置 SAR。
           const mediaOnly = isMediaOnlyBackup(data);
+          const hasIncomingCharacters = !mediaOnly && Array.isArray(data.characters);
+          if(data.apiKeysStripped === true)stripSingleBackupSettings(data);
           const replacesPrimaryHistory = !mediaOnly
               && (Object.prototype.hasOwnProperty.call(data, 'characters')
                   || Object.prototype.hasOwnProperty.call(data, 'messages'));
@@ -5627,6 +5642,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (zip) await assertBackupStillReadable(zip);
           suppressFeedbackInvitation();
           importMarker.beginWrite();
+          enteredRestore=true; restoringCount.current++; restoreGeneration.current++;
           await DB.importFullData(data, {
               allowBackendConnection,
               beforeWrite: restoreAssetsInPlace,
@@ -5658,6 +5674,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (hasCollaborationBackup) {
               showImportProgress('database', '正在恢复协同工作...', 91, { current: '协同窗口与文件', currentFile: '' });
               const { CollaborationStore } = await import('../features/collaboration/store');
+              if(data.apiKeysStripped === true && data.collaborationSettings) {
+                  data.collaborationSettings=backupRow('collab_settings',data.collaborationSettings,await CollaborationStore.loadSettings());
+              }
               await CollaborationStore.importBackup({
                   sessions: data.collaborationSessions,
                   messages: data.collaborationMessages,
@@ -5860,6 +5879,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           // 导入后的角色清单（下面主动消息 2.0 对账要用规范化之后的那份）
           let importedChars = chars;
+          if (hasIncomingCharacters && !chars.length) {
+              charactersRef.current = [];
+              setCharacters([]);
+              setActiveCharacterId('');
+          }
           if (chars.length > 0) {
               let importedAutoContextCount = 0;
               let importedContextMigrated = false;
@@ -5965,6 +5989,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               : '';
           throw new Error(`恢复失败: ${msg}${recoveryHint}`);
       } finally {
+          if(enteredRestore)restoringCount.current--;
           await zip?.close().catch(() => {});
       }
   });

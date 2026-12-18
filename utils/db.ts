@@ -1,5 +1,6 @@
 import {prepareScheduleWrite,readScheduleCover} from './scheduleCover';
 import {createYiyuStore,YIYU_STORE} from '../features/yiyu/schema';
+import { retainConnections, privateAssets, backupRow } from './backupSecrets';
 import {isOwnedMediaKey, ownedMediaRange, clearOrdinaryAssets, validOwnedMediaRow} from '../features/yiyu/mediaContract';
 import {exportBackup as exportYiyu,validateBackup as validateYiyu,restoreBackup as restoreYiyu} from '../features/yiyu/backup';
 import {parseState as parseRelationshipState, deleteCharReferences as deleteRelationshipChar, readerCharIds as relationshipReaders} from '../features/interweave/model';
@@ -4589,6 +4590,7 @@ export const DB = {
   ): Promise<void> => {
       const db = await openDB();
       const mediaOnly = isMediaOnlyBackup(data);
+      const retainKeys = data.apiKeysStripped === true && !mediaOnly;
       const momentsBackup = mediaOnly ? undefined : data.momentsRecords !== undefined ? validateMomentsBackup(await readBackupField(data.momentsRecords)) : Array.isArray(data.characters) ? [] : undefined;
       const workroomFields = mediaOnly ? {} : Object.fromEntries(
           await Promise.all(Object.keys(data).filter(field => field.startsWith('workroom')).map(async field =>
@@ -4841,6 +4843,9 @@ export const DB = {
       ) => {
           if (!hasStore(storeName) || items === undefined || items === null) return;
           items = await loaded(items); // 先读到手再清表，读失败时旧数据还在
+          if(retainKeys && items && [STORE_CHARACTERS, STORE_WORLDS, STORE_ASSETS].includes(storeName)) {
+              items = await retainConnections(db,storeName,items);
+          }
           await putItems(storeName, items, label, restoreAssets, true);
       };
 
@@ -4956,7 +4961,7 @@ export const DB = {
           const ordinary = (data.assets || []).filter(a => !isOwnedMediaKey(a?.id)).map(withoutPetObservation);
           if (mediaOnly) {
               const activeBackdrop=parsePetRecord(await DB.getAsset('desktop_pet_v1')).backdropId;
-              await mergeStore(STORE_ASSETS, ordinary.filter(a => !isTextOnlyActivityAsset(a.id) && (!isPetBackdropId(a.id)||a.id===activeBackdrop)), '系统资源', true);
+              await mergeStore(STORE_ASSETS, ordinary.filter(a => !privateAssets.includes(a.id) && !isTextOnlyActivityAsset(a.id) && (!isPetBackdropId(a.id)||a.id===activeBackdrop)), '系统资源', true);
           } else await clearAndAdd(STORE_ASSETS, ordinary, '系统资源', true);
           if(ownedMedia.length){
               const {restoreOwnedMediaRows}=await import('../features/yiyu/mediaRetention');
@@ -4978,11 +4983,12 @@ export const DB = {
           data.songSoundArchive = undefined;
       }, data.songSoundArchive?.length || 0);
       await runSection('活动文字记录', data.activityTextAssets !== undefined && !mediaOnly, async () => {
-          const records = (await loaded(data.activityTextAssets))!.map(withoutPetObservation);
+          let records = (await loaded(data.activityTextAssets))!.map(withoutPetObservation);
           if (!Array.isArray(records) || records.some(a => !a || typeof a.id !== 'string'
               || !isActivityTextAsset(a.id) || a.id === 'friend_feed_v1' || typeof a.data !== 'string')) {
               throw new Error('活动文字备份格式不正确');
           }
+          if(retainKeys) records=(await retainConnections(db,STORE_ASSETS,records)).filter(row=>row.id!=='ls_mirror_v1');
           // A present section replaces its own subset, including an empty one.
           // Other assets (pictures, themes, and the separately restored feed) survive.
           await withStore(STORE_ASSETS, store => {
@@ -5119,7 +5125,9 @@ export const DB = {
       }, data.vrLetters?.length || 0);
       await runSection('彼方设置', data.vrSettings !== undefined, async () => {
           if (hasStore(STORE_VR_SETTINGS) && Array.isArray(data.vrSettings)) {
-              for (const rec of await loaded(data.vrSettings)) await DB.saveVRSettingRecord(rec);
+              for (const rec of await loaded(data.vrSettings)) {
+                  if (!retainKeys || rec.id !== 'api') await DB.saveVRSettingRecord(rec);
+              }
           }
           data.vrSettings = undefined as any;
       }, data.vrSettings?.length || 0);
@@ -5206,6 +5214,7 @@ export const DB = {
       }, data.scheduledMessages?.length || 0);
       await runSection('人生模拟', data.lifeSimState !== undefined, async () => {
           if (!hasStore(STORE_LIFE_SIM)) return;
+          if(retainKeys && data.lifeSimState) data.lifeSimState=backupRow(STORE_LIFE_SIM,data.lifeSimState,await DB.getLifeSimState());
           await beforeWrite(data.lifeSimState, '人生模拟', true);
           await withStore(STORE_LIFE_SIM, store => {
               store.clear();

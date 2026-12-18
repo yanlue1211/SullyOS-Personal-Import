@@ -945,6 +945,7 @@ const Settings: React.FC = () => {
    * 对方的 App 会静默连上来，把 ta 的 API 凭据和聊天上下文写进你的 D1，而 ta 手里的
    * 主密钥能解开你那台机器上所有的密文。换设备恢复自己的备份才需要它。
    */
+  const [exportApiKeys, setExportApiKeys] = useState(() => readBackupPreferences().includeApiKeys);
   const [exportBackendConnection, setExportBackendConnection] = useState(() => readBackupPreferences().includeBackendConnection);
   const [showVapidModal, setShowVapidModal] = useState(false);
   const [vapidReadyTick, setVapidReadyTick] = useState(0); // 关闭 VAPID 弹窗后刷新顶层徽标
@@ -1655,16 +1656,15 @@ const Settings: React.FC = () => {
       if (exportConfirmation || sysOperation.status === 'processing') return;
       trackEvent('导出本地备份', { scope: mode });
       try {
-          // 二次确认：整包备份（full / text_only）本就包含你的 API 密钥等设置——这是预期行为，
-          // 但绝不能发给别人。media_only 只有媒体、不含密钥，视为可分享。
+          // 确认文案与本次传给导出器的选项保持一致。
           {
-              const includesSettings = mode !== 'media_only';
+              const includesSettings = mode !== 'media_only' && exportApiKeys;
               const includesBackend = includesSettings && exportBackendConnection;
               const msg = includesBackend
                   ? '该导出数据包含了明文密钥，以及主动消息 2.0 的后端连接（Worker 地址与主密钥）。拿到这个文件的人可以连上你那台 Worker，请不要发送给任何人'
                   : includesSettings
                   ? '该导出数据包含了明文密钥，请不要发送给任何人'
-                  : '该导出内容安全，可以用于分享';
+                  : '不含已登记的 API 密钥。文件仍可能包含私人内容，请妥善保管。';
               if (!await new Promise<boolean>(resolve => setExportConfirmation({ message: msg, resolve }))) {
                   trackEvent('取消导出前的密钥确认', { mode });
                   return;
@@ -1673,7 +1673,7 @@ const Settings: React.FC = () => {
 
           // Trigger export (Context handles loading state UI)
           setExportMissingAssets([]);
-          const blob = await exportSystem(mode, { onMissingAssets: setExportMissingAssets });
+          const blob = await exportSystem(mode, { includeApiKeys: exportApiKeys, includeBackendConnection: exportBackendConnection, onMissingAssets: setExportMissingAssets });
 
           const complete=backupCompletionOnce();
           const fileName = `Sully_Backup_${mode}_${new Date().toISOString().slice(0, 10)}.zip`;
@@ -2399,11 +2399,19 @@ const Settings: React.FC = () => {
             <StorageUsagePanel />
             <WebCacheControl />
             <BackupMissingAssetsNotice items={exportMissingAssets} />
+            <label className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer">
+                <input type="checkbox" className="mt-0.5 shrink-0" checked={exportApiKeys}
+                    onChange={e=>setExportApiKeys(updateBackupPreferences({includeApiKeys:e.target.checked}).includeApiKeys)} />
+                <span className="text-[11px] leading-relaxed text-slate-600">
+                    <b>备份包含 API 密钥</b>
+                    <span className="block">本地和云端共用。关闭后不带全局连接设置、预设库和 Worker 连接，恢复时沿用本机配置。换设备需重新配置。聊天和图片中的私人信息仍会保留。</span>
+                </span>
+            </label>
 
             <label className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer">
                 <input
                     type="checkbox"
-                    checked={exportBackendConnection}
+                    disabled={!exportApiKeys} checked={exportApiKeys && exportBackendConnection}
                     onChange={(e) => setExportBackendConnection(updateBackupPreferences({ includeBackendConnection: e.target.checked }).includeBackendConnection)}
                     className="mt-0.5 shrink-0"
                 />
