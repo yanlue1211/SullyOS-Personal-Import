@@ -1,3 +1,4 @@
+import { fitChatImagesToBudget } from './chatImageBudget';
 import {anchorCurrentTurn,pendingInputs} from './currentTurn';
 import { projectPrivateHistory } from './chatReadState';
 import { prepareStickerVisionImage } from './stickerVisionImage';
@@ -334,7 +335,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
             undefined,
             { useVisionDescriptions, contextHighWaterMark, protectPendingChatTurn: true },
         );
-        const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : apiMessages);
+        const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : await fitChatImagesToBudget(apiMessages));
         console.warn('[DevDebug] Prompt Build skipped: sending chat history without system prompt injection.');
         return {
             systemPrompt: '',
@@ -402,7 +403,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     );
 
     // ── 8. 剥离历史里旧的双语标签（stripImages 时先压平 image_url → 纯文本占位） ──
-    const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : apiMessages);
+    const cleanedApiMessages = cleanApiMessages(input.stripImages ? flattenImageContentParts(apiMessages) : await fitChatImagesToBudget(apiMessages));
     // Scene materials participate in keyword/depth handling, without fake private-message IDs.
     if(input.appPrompt?.prepareMessages)cleanedApiMessages.push(...await input.appPrompt.prepareMessages());
     if (input.appPrompt?.messages) cleanedApiMessages.push(...input.appPrompt.messages);

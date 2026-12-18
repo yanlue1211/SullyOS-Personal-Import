@@ -1,3 +1,4 @@
+import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
 import ThinkingTranslationSettings from '../components/chat/ThinkingTranslationSettings';
 import { translateThinkingMessage } from '../utils/thinkingTranslation';
@@ -2012,7 +2013,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         try {
             const token = await prepareChatPhoto(file, original);
             if (!inputPreferences.autoReply) setShowPanel('none');
-            await handleSendText(token, 'image');
+            if (!await handleSendText(token, 'image')) return;
+            if (await claimLargeImageRoundNotice([...messages, {role:'user', type:'image', content:token}])) {
+                addToast(String(LARGE_IMAGE_ROUND_NOTICE.message), 'info');
+            }
         } catch (err: any) {
             addToast(err.message || '图片处理失败', 'error');
         } finally {

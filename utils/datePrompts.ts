@@ -1,3 +1,4 @@
+import { fitChatImagesToBudget } from './chatImageBudget';
 import {anchorCurrentTurn} from './currentTurn';
 import { buildDateExperienceBlock } from './dateTone';
 import { buildDateActionChoicesPrompt } from './dateActionChoices';
@@ -786,7 +787,7 @@ ${input.autonomousArrival ? '到访地点格式：在所有场景内容之前单
         );
 
         const pending=allMsgs[allMsgs.length-1];const pendingContent=pending?.role==='user'&&pending.content===userText?realMediaContent(pending,input.useVisionDescriptions):userText;
-        const conversation = [...historyMsgs, { role: 'user', content: pendingContent }];
+        const conversation = await fitChatImagesToBudget([...historyMsgs, { role: 'user', content: pendingContent }]);
 
         const dateTimeOn = isDateTimeAwarenessOn(char);
         // 召回仍由原生 injectMemoryPalace 获取，本轮实时块读取结果，不改记忆逻辑。

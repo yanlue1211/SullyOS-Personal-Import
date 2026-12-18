@@ -1,3 +1,4 @@
+import { fitChatImagesToBudget } from './chatImageBudget';
 import { loadCharacterContextMessages } from './chatContextRange';
 import type {
   APIConfig,
@@ -466,13 +467,13 @@ export const requestAvatarTouchReply = async (options: {
       ],
     } };
 
-  const { apiMessages } = ChatPrompts.buildMessageHistory(
+  const apiMessages = await fitChatImagesToBudget(ChatPrompts.buildMessageHistory(
     recentMessages,
     recentMessages.length,
     character,
     user,
     emojis,
-  );
+  ).apiMessages);
   const systemPrompt = buildAvatarTouchSystemPrompt(
     '',
     character.name,
@@ -861,13 +862,13 @@ export const requestAvatarTouchReactionPack = async (options: {
       ],
     } };
 
-  const { apiMessages } = ChatPrompts.buildMessageHistory(
+  const apiMessages = await fitChatImagesToBudget(ChatPrompts.buildMessageHistory(
     recentMessages,
     recentMessages.length,
     character,
     user,
     emojis,
-  );
+  ).apiMessages);
   const boundedReactionCount = Math.max(3, Math.min(6, reactionsPerZone));
   const systemPrompt = buildAvatarTouchReactionPackPrompt(
     '',
