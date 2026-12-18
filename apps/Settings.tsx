@@ -215,6 +215,16 @@ const SettingsSection: React.FC<{
     );
 };
 
+const LocalUsageStats = React.lazy(() => import('../components/settings/UsageStatsPage'));
+
+function LocalUsageDetails() {
+    const [open, setOpen] = useState(false);
+    return <details className="mt-3 mb-4" onToggle={event=>setOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-700">本机使用情况 · 聊天与功能统计</summary>
+        {open && <React.Suspense fallback={<p role="status">正在加载统计…</p>}><LocalUsageStats /></React.Suspense>}
+    </details>;
+}
+
 function SettingsTabGroup({ label, tabs }: {
     label: string;
     tabs: readonly { id: string; label: string; content: React.ReactNode }[];
@@ -251,7 +261,7 @@ function SettingsContents({ children }: { children: React.ReactNode }) {
         api: ['API 配置'], vision: ['API 配置'],
         audio: ['其他 API', '真实听歌 · 音频 API'], voice: ['其他 API'], stt: ['其他 API'],
         extensions: ['实时感知', 'MCP', '推送凭据 (VAPID)', '推送订阅状态'], location: ['实时感知'],
-        backup: ['备份与恢复 (ZIP)'], appearance: ['外观急救'], amsg2: [],
+        backup: ['使用情况', '备份与恢复 (ZIP)'], appearance: ['外观急救'], amsg2: [],
     };
     const visible = !floating ? children : React.Children.toArray(children).filter(child => {
         if (!React.isValidElement<{ title?: string }>(child)) return false;
@@ -2385,6 +2395,10 @@ const Settings: React.FC = () => {
 
         </SettingsSection>
 
+        <SettingsSection title="使用情况" icon={<span className="rounded-xl bg-violet-50 text-violet-600 p-2">◔</span>}>
+            <StorageUsagePanel />
+            <LocalUsageDetails />
+        </SettingsSection>
         {/* 数据备份区域 */}
         <SettingsSection
             title="备份与恢复 (ZIP)"
@@ -2396,7 +2410,6 @@ const Settings: React.FC = () => {
         >
             <SettingsTabGroup label="备份与恢复" tabs={[
                 { id: 'primary', label: '本地文件', content: <>
-            <StorageUsagePanel />
             <WebCacheControl />
             <BackupMissingAssetsNotice items={exportMissingAssets} />
             <label className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer">

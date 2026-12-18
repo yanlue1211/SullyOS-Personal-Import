@@ -168,6 +168,10 @@ it('作品点播只生成一次，清理后重新取回不扣费',async()=>{
  expect(ids).toEqual(['take','take']);
  expect(h.api.mock.calls.map(c=>c[0])).toEqual(['/music/reference-sing','/music/original-status','/music/original-status']);
  expect(h.file).toHaveBeenCalledTimes(2);
+ expect(h.api.mock.calls.slice(1).map(c=>c[2].recover)).toEqual([false,true]);
+ h.api.mockResolvedValueOnce({state:"processing"});
+ await expect(run()).rejects.toThrow("已保留原任务");
+ expect(h.api).toHaveBeenCalledTimes(4);
 });
 it('普通分享只取原曲，不提交演唱',async()=>{
  const {playCard}=await import('../features/yiyu/cardPlayback');

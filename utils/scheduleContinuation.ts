@@ -1,9 +1,6 @@
 import {buildThinkingChainPrompt} from './thinkingChainPrompt';
 import {MINIMAL_THINKING_PROMPT} from './chatPromptPreferences';
 
-export function isReasoningDecline(text:unknown) {
-  return typeof text==='string' && /^\s*\[Request declined\]/i.test(text) && /REASONING_EXTRACTION/i.test(text);
-}
 
 // Preserve the native signed tool exchange. A compatibility field containing
 // plain reasoning isn't a signature or part of the conversation.

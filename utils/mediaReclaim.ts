@@ -1,4 +1,4 @@
-import { createBlobStore, extractRefs } from '@rei-standard/blob-store';
+import { hashBlob, createBlobStore, extractRefs } from '@rei-standard/blob-store';
 import { visitPendingSafetyCharacters } from './characterSafetySnapshots';
 import { withAssetReferenceLock } from './assetReferenceLock';
 import { tryAcquireMaintenanceLock, releaseMaintenanceLock } from './maintenanceLock';
@@ -19,7 +19,7 @@ type Mark = {
   tokens: Set<string>;
   favorite: Set<string>;
 };
-export type MediaFile = { id: string; bytes: number; type: string };
+export type MediaFile = { backup?: {id:string; digest:string}; id: string; bytes: number; type: string };
 const table = 'blob_assets';
 const freshMs = 72 * 3600000;
 // Only SDK-generated IDs with a plausible creation time qualify for *unowned*
@@ -321,6 +321,18 @@ export async function reviewMedia(
     for (const [index, f] of eligible.entries()) {
       if (index % 25 === 0 || index + 1 === eligible.length)
         progress?.(`正在回收媒体（${index + 1}/${eligible.length}）`);
+      const backup=wanted?.get(f.id)?.backup;
+      if(backup){
+        if(wanted?.has(backup.id))continue;
+        const original=(await idbResult<any>(blobs.get(f.id)))?.blob;
+        const other=(await idbResult<any>(blobs.get(backup.id)))?.blob;
+        if(!(original instanceof Blob)||!(other instanceof Blob)||original.type!==other.type||original.size!==other.size)continue;
+        // Keep the write transaction alive until both hashes have been checked.
+        let valid:boolean|undefined;
+        void Promise.all([hashBlob(original),hashBlob(other)]).then(values=>{valid=values.every(d=>d===backup.digest)},()=>{valid=false});
+        while(valid===undefined)await idbResult(blobs.getKey(f.id));
+        if(!valid)continue;
+      }
       await idbResult(blobs.delete(f.id));
       freed += f.bytes;
       if (!detached.has('blobref:' + f.id)) recovered++;

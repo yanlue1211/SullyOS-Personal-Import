@@ -2098,7 +2098,6 @@ export const runMcpFireTool = async (
 // export 只为单测（见 index.test.ts）：onBeforeFire 的四道门顺序是这个功能最关键的
 // 决策路径，一个判断写错位就是「该拦的没拦」或「全都不发」，必须有回归守卫钉住。
 import {hasScheduleReply} from '../../../utils/amsg2ToolLoop';
-import {isReasoningDecline} from '../../../utils/scheduleContinuation';
 export const amsgHooks = {
   async onBeforeFire(ctx: FireCtx) {
     ctx.throwIfCancelled?.();
@@ -3197,7 +3196,6 @@ export const amsgHooks = {
 
     if(stash.wishPrivate) return { decision:'skip-push' as const };
     const narrationCountBeforeWish=session.narrations.length;
-    if (isReasoningDecline(content)) throw new Error('REASONING_EXTRACTION');
     const pushBuild = {
       // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
       // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的

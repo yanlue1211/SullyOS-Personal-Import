@@ -1,5 +1,4 @@
-import CleanupManager from '../../features/experience/CleanupManager';
-import MusicCleanupPanel from './MusicCleanupPanel';
+import SpaceReview from './SpaceReview';
 /**
  * 本机存储用量面板
  *
@@ -20,7 +19,6 @@ import {
     type BreakdownProgress,
 } from '../../utils/storageStats';
 import { optimizeResourceStorage, type OptimizeProgress, type OptimizeResult } from '../../utils/storageOptimize';
-import VoiceCleanupPanel from './VoiceCleanupPanel';
 import { scanDuplicateChatVoices, mergeDuplicateChatVoices, type VoiceScan } from '../../utils/duplicateChatVoices';
 import { trackEvent } from '../../utils/analytics';
 
@@ -93,7 +91,6 @@ function describeOptimizeResult(r: OptimizeResult): string {
 }
 
 const StorageUsagePanel: React.FC = () => {
-    const [mediaOpen, setMediaOpen] = useState(false);
     const [overview, setOverview] = useState<StorageOverview | null>(null);
     const [persisting, setPersisting] = useState(false);
     const [attempt, setAttempt] = useState<PersistAttempt>('none');
@@ -263,15 +260,7 @@ const StorageUsagePanel: React.FC = () => {
 
     return (
         <div data-testid="storage-usage-panel" className="mb-5 pb-4 border-b border-slate-100">
-            <VoiceCleanupPanel onChanged={afterCleanup} />
-            <MusicCleanupPanel onChanged={afterCleanup} />
-            <div className="mt-4 mb-4 p-4 rounded-2xl bg-amber-50 border border-amber-100 text-xs text-slate-600">
-                <strong>图片与视频</strong>
-                <p className="my-2 leading-relaxed">清理已归档的聊天和剧情附件、一隅有识别文字的原图和无引用残留。保留收藏、识别文字和相册。</p>
-                <button type="button" className="bg-white rounded-xl px-4 py-2 text-amber-800 font-bold"
-                    onClick={() => setMediaOpen(true)}>扫描并清理图片与视频</button>
-            </div>
-            {mediaOpen && <CleanupManager onClose={() => setMediaOpen(false)} onChanged={afterCleanup} />}
+            <SpaceReview onChanged={afterCleanup} />
             {/* ── 总量 ── */}
             <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <span className="text-xs font-bold text-slate-600">本机数据</span>

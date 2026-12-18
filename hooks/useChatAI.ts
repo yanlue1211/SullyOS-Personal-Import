@@ -67,7 +67,7 @@ import { announceInstantChatRoute, getInstantChatPending, resolveInstantChatRead
 import { INSTANT_TOTAL_TIMEOUT_MS } from '../worker/amsg/src/instantChat';
 import { appendInstantTraceEntry } from '../utils/instantTraceLog';
 import { AMSG2_TOOL_NAMES, buildAmsg2Tools, createAmsg2ToolSession, executeAmsg2ToolWithOutcome, isAmsg2GlobalReady, type Amsg2ToolOutcome } from '../utils/amsg2ToolBridge';
-import {scheduleContinuation,isReasoningDecline} from '../utils/scheduleContinuation';
+import {scheduleContinuation} from '../utils/scheduleContinuation';
 import { AMSG2_EMPTY_REPLY_PROMPT, buildAmsg2WrapUpPrompt, formatToolRoundHistoryContent, createAmsg2StallTracker, extractToolRoundLeadIn, mergeToolRoundLeadIns, shouldFinishAmsg2ScheduleInOneCall } from '../utils/amsg2ToolLoop';
 import { buildReplyScopeRule } from '../utils/replyScope';
 import { buildLimitsBrief, resolveAmsgLimits } from '../utils/amsgLimits';
@@ -1854,9 +1854,6 @@ export const useChatAI = ({
                         body: JSON.stringify(rescueBody),
                     }));
                     updateTokenUsage(data, historyMsgCount, 'amsg2-empty-rescue');
-                }
-                if (amsg2ToolRounds && isReasoningDecline(data.choices?.[0]?.message?.content)) {
-                    throw new Error('上游拒绝了排程后的续答（REASONING_EXTRACTION）。请查看预约列表，已成功的任务无需重排。');
                 }
                 if (amsg2ToolRounds > 0) {
                     // 这一轮工具循环怎么收的尾：几轮工具、有没有被逼收尾、有没有补救空回、

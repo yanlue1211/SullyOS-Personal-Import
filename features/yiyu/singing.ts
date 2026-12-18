@@ -109,10 +109,10 @@ export async function submit(sample:Sample,confirmed:boolean,current=()=>true){
   }).catch(()=>{throw Error('已提交，保存失败，请记下任务号 '+id)});
   return {id,credit:data.deductedCredit};
 }
-export async function query(songTaskId:string,progress?:(text:string)=>void,current=()=>true){
+export async function query(songTaskId:string,progress?:(text:string)=>void,current=()=>true,recover=true){
   if(!authTask(songTaskId))throw Error('任务编号无效');
   const auth=credentials();
-  const state=await haimianCall('/music/original-status',auth,{songTaskId});
+  const state=await haimianCall('/music/original-status',auth,{songTaskId,recover});
   if(state.state==='failed')throw Error('海绵生成失败，请到官网查看任务');
   if(!current())throw Error('播放已取消');
   if(state.state!=='complete'){

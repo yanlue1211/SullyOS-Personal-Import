@@ -1,6 +1,6 @@
 import {it,expect} from 'vitest';
 import {buildThinkingChainPrompt} from './thinkingChainPrompt';
-import {isReasoningDecline,scheduleContinuation} from './scheduleContinuation';
+import {scheduleContinuation} from './scheduleContinuation';
 it('Opus 5.5 continuation keeps signed native blocks and receipts, drops the app reasoning request and unsigned echoes',()=>{
  const signed=[{type:'thinking',signature:'sig',thinking:'signed'},{type:'tool_use',id:'c'}];
  const messages=[{role:'system',content:'聊天'+buildThinkingChainPrompt('A','B')+'尾部'},
@@ -14,7 +14,7 @@ it('Opus 5.5 continuation keeps signed native blocks and receipts, drops the app
  expect(scheduleContinuation(messages,'claude-opus-4.6','A','B')).toBe(messages);
  expect(messages[1].reasoning_content).toBe('echo');
 });
-it('recognizes the upstream protocol error, not ordinary dialogue',()=>{
- expect(isReasoningDecline('[Request declined] upstream message (REASONING_EXTRACTION)')).toBe(true);
- expect(isReasoningDecline('REASONING_EXTRACTION')).toBe(false);
+it.each(['抱歉，我不能经常这样。','[Request declined] upstream message (REASONING_EXTRACTION)'])('retains the actual response %s',content=>{
+ const history=[{role:'assistant',content,tool_calls:[{id:'c'}]}];
+ expect(scheduleContinuation(history,'opus-5-5','A')).toEqual(history);
 });
