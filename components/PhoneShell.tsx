@@ -130,7 +130,7 @@ import { QixiLaunchPopup } from './QixiLaunchPopup';
 import { shouldShowQixiLaunchPopup } from '../utils/qixiLaunchPopup';
 import { UpdateNotificationController, shouldShowUpdateNotification } from './UpdateNotificationEvent';
 import { BackupReminderController } from './BackupReminderEvent';
-import { shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup } from '../utils/backupReminder';
+import { subscribeToBackupDone, shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup } from '../utils/backupReminder';
 import { formatBytes } from '../utils/format';
 import { trackEvent } from '../utils/analytics';
 import { AppID } from '../types';
@@ -778,6 +778,7 @@ const PhoneShell: React.FC = () => {
 
   // 「该备份啦」提醒 — local-first 数据只在本机，隔 N 天（默认 7，可在设置里改）没导出就弹一次
   const [showBackupReminder, setShowBackupReminder] = useState(false);
+  useEffect(()=>subscribeToBackupDone(()=>{if(!shouldShowBackupReminder())setShowBackupReminder(false);}),[]);
   useEffect(() => {
     if (anniversaryHasPriority || startupNoticesBlocked || showImportRecoveryPrompt || showAuthorLetter || showUpdateNotification || showQixiLaunchPopup || showLike520Popup) return;
     if (!isDataLoaded || isLocked) return;

@@ -84,3 +84,29 @@ describe('daysSinceLastBackup', () => {
         expect(daysSinceLastBackup(T0 + 3.9 * DAY)).toBe(3);
     });
 });
+
+import {portableNoticeKey,backupCompletionOnce,restoreBackupReminder} from './backupReminder';
+it('桌宠密钥、设备授权与分享回执不得作为通知标志迁移',()=>{
+ for(const k of ['sullyos_canary_desktop_pet_secret_v1','sullyos_canary_desktop_pet_consent_v1','sullyos_notice_backup_share_v1','other'])expect(portableNoticeKey(k)).toBe(false);
+ expect(portableNoticeKey('sullyos_update_seen')).toBe(true);
+});
+it('仅生成文件不计成功，同一文件不会重复推进日期，恢复旧包不倒退',()=>{
+ const complete=backupCompletionOnce();
+ expect(getBackupReminderState().lastBackupAt).toBe(0);
+ complete();
+ const stamp=getBackupReminderState().lastBackupAt;
+ expect(stamp).toBeGreaterThan(0);
+ restoreBackupReminder(JSON.stringify({lastBackupAt:stamp-1,intervalDays:3}));
+ expect(getBackupReminderState().lastBackupAt).toBe(stamp);
+ markBackupDone(stamp+1);complete();
+ expect(getBackupReminderState().lastBackupAt).toBe(stamp+1);
+});
+
+it('导入旧 ZIP 和新导出都经过同一设备隔离判断，打包完成不替代上传完成',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync(new URL('../context/OSContext.tsx',import.meta.url),'utf8');
+ expect(source.slice(source.indexOf('eventNotifFlags:'),source.indexOf('eventNotifFlags:')+750)).toContain('portableNoticeKey(key)');
+ expect(source.slice(source.indexOf('if (data.eventNotifFlags'),source.indexOf('if (data.eventNotifFlags')+720)).toContain('portableNoticeKey(key)');
+ expect(source.match(/markBackupDone\(\)/g)).toHaveLength(1);
+ expect(source.indexOf('markBackupDone()')).toBeGreaterThan(source.indexOf('const result = await uploadBackup('));
+});
