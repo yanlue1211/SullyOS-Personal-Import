@@ -27342,7 +27342,7 @@ ${userHoliday}` });
       ctx.iteration,
       stash.maxToolIterations
     );
-    if (decision.decision === "tool-request" && decision.toolCalls.length === 1 && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL) && typeof ctx.scheduleTask === "function" && nativeCalls.dropped.length === 0 && session.narrations.length > narrationCountBeforeWish && hasScheduleReply(session.narrations.at(-1))) {
+    if (decision.decision === "tool-request" && decision.toolCalls.length === 1 && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL) && typeof ctx.scheduleTask === "function" && nativeCalls.dropped.length === 0 && ctx.iteration === 0 && session.toolCalls.length === 0 && session.narrations.length > narrationCountBeforeWish && hasScheduleReply(session.narrations.at(-1))) {
       const call = decision.toolCalls[0];
       const before = session.toolCalls.length;
       const [receipt] = await amsgHooks.executeToolCalls([call], ctx);

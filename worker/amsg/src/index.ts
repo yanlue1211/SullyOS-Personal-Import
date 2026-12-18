@@ -3239,6 +3239,7 @@ export const amsgHooks = {
         && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL
         && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL)
         && typeof ctx.scheduleTask === 'function' && nativeCalls.dropped.length === 0
+        && ctx.iteration === 0 && session.toolCalls.length === 0
         && session.narrations.length > narrationCountBeforeWish
         && hasScheduleReply(session.narrations.at(-1))) {
       const call = decision.toolCalls[0];

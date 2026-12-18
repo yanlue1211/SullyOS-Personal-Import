@@ -1773,7 +1773,7 @@ export const useChatAI = ({
                         toolNames: toolCalls.map((tc: any) => tc.function?.name || ''),
                         outcomes: amsg2Outcomes,
                         content: data.choices?.[0]?.message?.content,
-                        hasOtherTools: mcpCallsThisRound > 0,
+                        hasOtherTools: it > 0 || mcpCallsThisRound > 0,
                     })) {
                         // This turn is the final reply, so don't also merge it as a draft.
                         amsg2LeadIns.pop();

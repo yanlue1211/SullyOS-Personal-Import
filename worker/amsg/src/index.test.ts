@@ -2155,7 +2155,7 @@ describe('云端工具痕迹随末条 push 回客户端', () => {
   // 这次排程会被 send_at_too_soon 打回，测的就不是「排成功的调用记进痕迹」了。
   const SEND_AT = new Date(Date.now() + 90 * 60_000).toISOString();
 
-  it.each(['success','failed','empty'] as const)('pure schedule after a multi-bubble reply: %s', async mode=>{
+  it.each(['success','failed','empty','correction'] as const)('pure schedule after a multi-bubble reply: %s', async mode=>{
     const store=makeFireStore();
     const scratch={};
     const metadata={charId:CHAR_ID,amsgClientTaskId:CLIENT_TASK_ID,amsgMode:'auto',amsgTaskInstruction:'发消息'};
@@ -2167,7 +2167,7 @@ describe('云端工具痕迹随末条 push 回客户端', () => {
       nextSendAt:FIRE_NEXT_SEND_AT,metadata},userId:'u1',...store,now:NOW,scratch,scheduleTask} as any);
     const call={...toolCall('sched',AMSG_FIRE_SCHEDULE_TOOL,{send_at:SEND_AT}),type:'function'};
     const ctx={sessionId:'schedule-test',taskId:FIRE_TASK_ID,taskUuid:TASK_UUID,scratch,metadata,
-      scheduleTask,iteration:0,contactName:'Nyah',...store,
+      scheduleTask,iteration:mode==='correction'?1:0,contactName:'Nyah',...store,
       llmResponse:{choices:[{message:{tool_calls:[call]}}]},
       llmOutputText:mode==='empty'?'':'阿言\n吃过晚饭了吗\n吃过晚饭了吗'} as any;
     const decision=await amsgHooks.onLLMOutput(ctx) as any;
