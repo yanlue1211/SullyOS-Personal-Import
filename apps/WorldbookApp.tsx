@@ -167,10 +167,13 @@ const WorldbookApp: React.FC = () => {
         return categoryNames.filter(cat => cat.toLowerCase().includes(query));
     }, [categoryNames, tempCategory]);
 
-    const handleCreate = () => {
+    // Late document reads must not replace a different draft or cross the scope tabs.
+    const documentRead = useRef(0);
+    useLayoutEffect(()=>()=>{documentRead.current++;},[scope,isEditing,isSelecting]);
+    const handleCreate = (content = '') => {
         setEditingBook(null);
         setTempTitle('');
-        setTempContent('');
+        setTempContent(content);
         setTempCategory('');
         setTempEnabled(true);
         setTempConstant(true);
@@ -280,6 +283,22 @@ const WorldbookApp: React.FC = () => {
     const handleImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file) return;
+        const attempt=++documentRead.current;
+        const format=/\.docx$/i.test(file.name)?'DOCX':/\.txt$/i.test(file.name)?'TXT':null;
+        event.target.value='';
+        if(format){
+            try{
+                const content=format==='TXT'
+                    ? (await (await import('../utils/vrWorld/decodeText')).decodeTextFile(file)).text
+                    : await (await import('../utils/docxText')).extractDocxText(file);
+                if(attempt!==documentRead.current)return;
+                if(!content.trim()){addToast('这个文件没有可导入的文字','error');return;}
+                handleCreate(content);
+            }catch{
+                if(attempt===documentRead.current)addToast(`无法读取 ${format} 文件，请检查文件是否损坏或加密`,'error');
+            }
+            return;
+        }
         try {
             const source = await readShareFile(file, 'worldbook');
             const text = await source.text();
@@ -1079,7 +1098,7 @@ const WorldbookApp: React.FC = () => {
                                     {isSelecting ? '取消' : '管理'}
                                 </button>
                             )}
-                            <input ref={importRef} type="file" accept=".json,.png,application/json,image/png" className="hidden" onChange={handleImport} />
+                            <input ref={importRef} type="file" accept=".json,.png,.txt,.docx,application/json,image/png,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden" onChange={handleImport} />
                             <button
                                 type="button"
                                 onClick={() => { setShowImportConfirm(true); trackEvent('打开导入世界书弹窗'); }}
@@ -1090,7 +1109,7 @@ const WorldbookApp: React.FC = () => {
                             </button>
                             <button
                                 type="button"
-                                onClick={handleCreate}
+                                onClick={() => handleCreate()}
                                 className="w-9 h-9 bg-indigo-500 text-white rounded-full shadow-lg shadow-indigo-200 flex items-center justify-center active:scale-90 transition-transform hover:bg-indigo-600"
                                 title="新建词条"
                             >
@@ -1152,10 +1171,10 @@ const WorldbookApp: React.FC = () => {
                     </div>)}
                 </details>}
 
-                <div className="rounded-2xl border border-indigo-100/80 bg-white/75 backdrop-blur-md p-4 shadow-sm text-slate-600">
-                    <div className="flex items-center gap-2 text-xs font-bold text-indigo-600">
+                <details className="rounded-2xl border border-indigo-100/80 bg-white/75 backdrop-blur-md p-4 shadow-sm text-slate-600">
+                    <summary className="flex items-center gap-2 text-xs font-bold text-indigo-600 cursor-pointer">
                         <BookOpen size={16} weight="bold" /> 世界书是做什么的？
-                    </div>
+                    </summary>
                     <p className="mt-2 text-[11px] leading-relaxed">
                         世界书是一组按条件提供给 AI 的补充设定，可用于世界观、人物关系、地点和规则等内容。它不会自己发消息，也不等同于角色记忆。
                     </p>
@@ -1165,8 +1184,12 @@ const WorldbookApp: React.FC = () => {
                     <p className="mt-2 rounded-xl bg-indigo-50 px-3 py-2 text-[10px] leading-relaxed text-indigo-700">
                         注意：“启用随机概率”未点亮 = 不使用随机抽取，条件满足时按 100% 通过；并不是“未激活”。
                     </p>
-                </div>
+                </details>
 
+                {catalog.packages.length>0 && <div className="flex items-center justify-between px-1">
+                    <h3 className="font-bold text-sm text-slate-700">书目</h3>
+                    <span className="text-xs text-slate-500">{catalog.packages.length} 本 · {worldbooks.length} 条</span>
+                </div>}
                 {catalog.packages.length === 0 && (
                     <div className="flex flex-col items-center justify-center h-64 text-slate-400 gap-4 opacity-60">
                         <BookOpen size={48} className="text-slate-400" />
@@ -1277,6 +1300,7 @@ const WorldbookApp: React.FC = () => {
                     <p className="text-center leading-6">
                         请注意，如果导入的不是您的作品，请确定该世界书的作者允许该世界书用于免费小手机。
                     </p>
+                    <p className="text-center text-xs leading-5">TXT、DOCX 文件会打开一条{scope==='global'?'全局':'个人'}词条草稿，填好标题并保存后才会加入世界书。</p>
                     <p className="text-center text-xs leading-5">支持糯米机新版和旧版世界书 JSON、酒馆世界书 JSON，以及糯米机世界书分享图。</p>
                 </div>
             </Modal>

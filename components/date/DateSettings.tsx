@@ -10,7 +10,7 @@ import { useOS } from '../../context/OSContext';
 import { CharacterProfile, SpriteConfig, SkinSet, DateStyleConfig } from '../../types';
 import { processImageToBlob } from '../../utils/file';
 import { putImageBlob, useBlobRefUrl } from '../../utils/blobRef';
-import { pickDateFallbackSprite } from '../../utils/dateSprites';
+import { dateSpritesForSkin, pickDateFallbackSprite } from '../../utils/dateSprites';
 import TokenImg from '../os/TokenImg';
 import DateStylePicker from './DateStylePicker';
 import { DateFeatureHeader, DateSettingSwitch } from './DateSettingsControls';
@@ -223,18 +223,22 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
     }, [char.id]);
 
     const sprites = char.sprites || {};
-    // Preview shows active skin set's sprites if one is selected
-    const previewSprites = React.useMemo(() => {
-        if (activeSkinId) {
-            const skin = skinSets.find(s => s.id === activeSkinId);
-            if (skin && Object.keys(skin.sprites).length > 0) return skin.sprites;
-        }
-        return sprites;
-    }, [activeSkinId, skinSets, sprites]);
-    const currentSpriteImg = pickDateFallbackSprite(
-        previewSprites,
-        [...REQUIRED_EMOTIONS, ...(char.customDateSprites || [])],
-        char.dateBackground ? undefined : char.avatar,
+    const currentSpriteImg = pickDateFallbackSprite(dateSpritesForSkin(char), [...REQUIRED_EMOTIONS, ...(char.customDateSprites || [])]);
+    const previewAvatar = char.dateAvatarOnly === true || (!currentSpriteImg && !char.dateBackground);
+    const previewImage = previewAvatar ? char.avatar : currentSpriteImg;
+
+    const clearButton = (key:string, expected:string, skinId?:string) => expected && key!=='chibi' && (
+        <button type="button" aria-label={`清空${key}立绘`} className="absolute right-1 top-1 rounded-full bg-black/60 text-white text-xs px-2 py-2"
+            onClick={async e=>{
+                e.stopPropagation();
+                if(!await requestConfirm({title:'清空这张立绘？',message:'只移除这一格的图片，保留表情和其他套装。',confirmText:'清空立绘'}))return;
+                updateCharacter(char.id,prev=>{
+                    const current=skinId?prev.dateSkinSets?.find(s=>s.id===skinId)?.sprites:prev.sprites;
+                    if(!current || current[key]!==expected)return {};
+                    const next={...current};delete next[key];
+                    return skinId ? {dateSkinSets:prev.dateSkinSets?.map(s=>s.id===skinId?{...s,sprites:next}:s)} : {sprites:next};
+                });
+            }}>清空</button>
     );
 
     const triggerUpload = (target: 'bg' | 'entry-bg' | 'sprite', emotionKey?: string) => {
@@ -397,12 +401,12 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
             </button>
             {/* Live Preview Area */}
             {previewOpen && <div className="h-64 bg-black relative overflow-hidden shrink-0 border-b border-slate-200">
-                {readingAppearance.id!=='none'&&<div className="absolute inset-0 z-10 px-8 py-6 font-serif leading-8" style={{background:readingAppearance.background,color:readingAppearance.ink}}><small className="text-xs opacity-50">{readingAppearance.name} · 阅读预览</small><p className="mt-4">窗边的灯亮了，书页上留下了一小片暖色。</p><p>“今天读到哪里了？”</p><p>他把书签夹好，慢慢合上书。</p></div>}
+                {readingAppearance.id!=='none'&&!char.dateAvatarOnly&&<div className="absolute inset-0 z-10 px-8 py-6 font-serif leading-8" style={{background:readingAppearance.background,color:readingAppearance.ink}}><small className="text-xs opacity-50">{readingAppearance.name} · 阅读预览</small><p className="mt-4">窗边的灯亮了，书页上留下了一小片暖色。</p><p>“今天读到哪里了？”</p><p>他把书签夹好，慢慢合上书。</p></div>}
                     <div className="absolute inset-0 bg-cover bg-center opacity-60" style={{ backgroundImage: dateBackgroundUrl ? `url("${dateBackgroundUrl}")` : 'none' }}></div>
                     <div className="absolute inset-0 flex items-end justify-center pointer-events-none">
-                        {currentSpriteImg && <TokenImg
-                        value={currentSpriteImg}
-                        className="max-h-[90%] object-contain transition-transform"
+                        {previewImage && <TokenImg
+                        value={previewImage}
+                        className={previewAvatar ? 'mb-16 h-16 w-16 rounded-full object-cover ring-2 ring-white/20' : 'max-h-[90%] object-contain transition-transform'}
                         style={{ 
                             transform: `translate(${tempSpriteConfig.x}%, ${tempSpriteConfig.y}%) scale(${tempSpriteConfig.scale})`
                         }}
@@ -412,6 +416,11 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
             </div>}
 
             <div className="p-5 space-y-4">
+                <section className="flex items-center justify-between gap-4 p-4 bg-white rounded-2xl border border-slate-100">
+                    <div><h3 className="text-sm font-bold">只显示头像</h3>
+                    <p className="text-[11px] text-slate-400 mt-1">陪伴立绘模式使用圆形头像，保留场景背景。关闭后恢复当前套装。</p></div>
+                    <DateSettingSwitch label="只显示头像" checked={char.dateAvatarOnly === true} onChange={dateAvatarOnly => updateCharacter(char.id, {dateAvatarOnly})} />
+                </section>
                 <Section title="立绘位置调整">
                     <div className="space-y-6">
                         <div>
@@ -573,6 +582,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                                         <>
                                             <TokenImg value={sprites[key]} className="w-full h-full object-cover" />
                                             <div className="absolute inset-0 bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><span className="text-white text-[10px]">更换</span></div>
+                                            {clearButton(key,sprites[key])}
                                         </>
                                     ) : <span className="text-slate-300 text-2xl">+</span>}
                                 </div>
@@ -600,6 +610,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                                             <>
                                                 <TokenImg value={sprites[key]} className="w-full h-full object-cover" />
                                                 <div className="absolute inset-0 bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><span className="text-white text-[10px]">更换</span></div>
+                                                {clearButton(key,sprites[key])}
                                             </>
                                         ) : <span className="text-slate-300 text-2xl">+</span>}
                                     </div>
@@ -695,6 +706,7 @@ const DateSettings: React.FC<DateSettingsProps> = ({ char, onBack, onSessionChan
                                                             <>
                                                                 <TokenImg value={skin.sprites[emoKey]} className="w-full h-full object-cover" />
                                                                 <div className="absolute inset-0 bg-black/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"><span className="text-white text-[9px]">更换</span></div>
+                                                                {clearButton(emoKey,skin.sprites[emoKey],skin.id)}
                                                             </>
                                                         ) : <span className="text-slate-300 text-lg">+</span>}
                                                     </div>

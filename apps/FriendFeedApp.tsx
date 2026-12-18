@@ -21,7 +21,7 @@ import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import {commentOnFriendPost, editFriendComment, deleteFriendComment, deleteFriendPost, emptyFriendFeed, publishFriendPost, readFriendFeed,
     ensurePublicFriendFeed, mutateFriendFeed, saveFriendFeedSettings, subscribeFriendFeed} from '../utils/friendFeed';
 import type {FriendReplyTarget} from '../utils/friendFeed';
-import {defaultFriendFeedSettings, friendAccounts, resolveFriendFeedSettings} from '../utils/friendFeedSettings';
+import {connectedWeiboProfile, defaultFriendFeedSettings, friendAccounts, resolveFriendFeedSettings} from '../utils/friendFeedSettings';
 import {ClassicHeader, ClassicCover, ClassicProfile, ClassicPost, ClassicComposer} from './FriendFeedClassicUI';
 import FriendFeedPreferences from './FriendFeedPreferences';
 import FriendFeedSettingsMenu, {preferenceTitles, type PreferenceSection} from './FriendFeedSettingsMenu';
@@ -122,11 +122,13 @@ export default function FriendFeedApp({embedded = false, initialCharacterId, onB
         : panel?.kind==='public-figures' ? '公众人物账号与公开互动许可'
         : panel?.kind === 'weibo-detail' ? '微博详情' : panel?.kind === 'weibo-home' ? '微博首页'
         : panel?.kind === 'weibo' ? '微博连接' : panel?.kind === 'relations' ? '关注与身份关系' : panel?.kind === 'cover' ? '主页封面' : '';
-    const settings = preferenceSection ? settingsDraft : resolveFriendFeedSettings(feed.settings);
-    const displayUser={...userProfile,name:settings.userNickname||settings.weiboProfile?.name||userProfile.name,
-        avatar:settings.weiboProfile?.avatar||userProfile.avatar};
+    const savedSettings = resolveFriendFeedSettings(feed.settings);
+    const settings = preferenceSection ? settingsDraft : savedSettings;
+    const weiboProfile = connectedWeiboProfile(savedSettings, weiboFollowing.connection?.uid);
+    const displayUser={...userProfile,name:settings.userNickname||weiboProfile?.name||userProfile.name,
+        avatar:weiboProfile?.avatar||userProfile.avatar};
     const displayCharacters=characters.map(c=>({...c,name:settings.identities[c.id]?.nickname||c.name}));
-    const userAccounts=friendAccounts(resolveFriendFeedSettings(feed.settings),{id:'user',name:userProfile.name||'我'});
+    const userAccounts=friendAccounts(savedSettings,{id:'user',name:userProfile.name||'我'});
     const selectedUserAccount=userAccounts.find(a=>a.id===speakingAccount);
     const composerUser={...displayUser,name:selectedUserAccount?.name||displayUser.name,avatar:speakingAccount==='main'?displayUser.avatar:''};
     const theme = embedded ? 'island' : settings.theme;
