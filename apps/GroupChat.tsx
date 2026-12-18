@@ -1,3 +1,4 @@
+import AlbumPhotoPicker from '../components/chat/AlbumPhotoPicker';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
 import RealMediaView from '../features/experience/RealMediaView';
 import {readRealMedia} from '../features/experience/format';
@@ -1067,13 +1068,6 @@ const GroupChat: React.FC = () => {
         }
     };
 
-    const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (e.target) e.target.value = '';
-        if (!file) return;
-        if (activeGroup) void handleImageFile(file);
-    };
-
     // --- Logic: 红包 2.0 ---
 
     const nameOf = useCallback(
@@ -2059,7 +2053,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
             {/* 输入区 — 复用私聊 ChatInputArea（输入/表情面板/多选删除随 OS 外观设置），
                 actions 面板整体替换为群聊自己的 4 格 */}
-            <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleImageUpload} />
+            <AlbumPhotoPicker key={activeGroup?.id} inputRef={fileInputRef} onImageSelect={handleImageFile} />
             <input type="file" ref={videoInputRef} className="hidden" accept="video/*" onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void handleVideoSelect(file);}}/>
             {videoProgress&&<div role="status" className="px-4 py-2 text-xs text-slate-500">视频处理中 {videoProgress.done}/{videoProgress.total}<button onClick={()=>{videoRunRef.current?.abort();setVideoProgress(null);}} className="ml-4">取消</button></div>}
             <ChatInputArea

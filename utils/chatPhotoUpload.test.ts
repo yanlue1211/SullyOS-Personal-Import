@@ -6,7 +6,7 @@ import { CHAT_IMAGE_MAX_BYTES } from './file';
 describe('chat photo persistence', () => {
     it.each([false, true])('old original flag cannot bypass the oversized GIF guard, group=%s', async group => {
         const file = new File([new Uint8Array(CHAT_IMAGE_MAX_BYTES + 1)], 'animation.gif', {type:'image/gif'});
-        if (!group) await expect(prepareChatPhoto(file,true,group)).rejects.toThrow('手动压缩');
+        await expect(prepareChatPhoto(file,true,group)).rejects.toThrow('手动压缩');
     });
     it('preserves the ordinary private-chat size boundary instead of flattening a large GIF', async () => {
         const file = new File([new Uint8Array(CHAT_IMAGE_MAX_BYTES + 1)], 'animation.gif', { type: 'image/gif' });
