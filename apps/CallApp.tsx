@@ -1,3 +1,4 @@
+import { fitChatImagesToBudget } from '../utils/chatImageBudget';
 import {selectedVideoApi} from '../utils/videoUnderstanding';
 import { afterReplyPaint } from '../features/personal/calls/incoming';
 import EditableInnerVoice from '../features/personal/messageEditing/EditableInnerVoice';
@@ -1927,7 +1928,7 @@ const CallApp: React.FC = () => {
       : input;
     const taggedInput = `[${new Date().toLocaleString('zh-CN')}] [通话] ${inputWithTouch}`;
     const finalInput = timeGapHint ? `${taggedInput}\n\n${timeGapHint}` : taggedInput;
-    return [...apiMessages, { role: 'user', content: finalInput }];
+    return fitChatImagesToBudget([...apiMessages, { role: 'user', content: finalInput }]);
   };
   const getAllowedModelActions = (): Array<{
     id: string;

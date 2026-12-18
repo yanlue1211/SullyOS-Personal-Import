@@ -48,10 +48,10 @@ describe('CallApp runtime references', () => {
     const preferenceSource = readFileSync(path.resolve(__dirname, './callPreferences.ts'), 'utf8');
     const preferenceSheetSource = readFileSync(path.resolve(__dirname, '../components/call/CallPreferencesSheet.tsx'), 'utf8');
 
-    expect(source).toContain("onFinal: (t) => setDraftInput(t)");
-    expect(source).toContain("await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn)");
+    expect(source).toContain("onFinal: (t) => {\n            if (providerAtStart === 'browser') {\n              setDraftInput(t);");
+    expect(source).toContain("await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true)");
     expect(source).toContain("{sendingBusy ? '…' : '发送'}");
-    expect(source).toMatch(/const beginSelectedCall[\s\S]*?setViewMode\('in-call'\);\s+setCallStartedAt\(Date\.now\(\)\);\s+setCallState\('listening'\);/);
+    expect(source).toMatch(/const beginSelectedCall[\s\S]*?setViewMode\('in-call'\);[\s\S]*?setAmsgActiveCall\(selectedChar.id, true\);[\s\S]*?setCallStartedAt\(Date\.now\(\)\);\s+setCallState\('listening'\);/);
     expect(source).toContain('fireIdleNudge');
     expect(source).toContain('idleNudgeCountRef');
     expect(source).toContain('电话刚接通。你先开口');
@@ -74,7 +74,7 @@ describe('CallApp runtime references', () => {
     expect(source).toContain('SILENT_CALL_AUDIO_DATA_URL');
     expect(source).toContain('if (callPreferences.voiceAutoPlay)');
     expect(source).toContain('if (!callPreferences.voiceAutoPlay || !canSpeakVoice()) return');
-    expect(source).toMatch(/if \(!callPreferences\.voiceAutoPlay\) \{\s+setCallState\('listening'\);\s+return;/);
+    expect(source).toMatch(/if \(!callPreferences\.voiceAutoPlay\) \{\s+setCallState\('listening'\);\s+finishCharacterHangup\(\);\s+return;/);
     expect(source).toContain('const handlePlayBubbleAudio = async (bubble: CallBubble) =>');
     expect(source).toContain("trackEvent('按需生成并播放通话语音')");
     expect(source).toContain('shouldKeepNativeCallAudio');
@@ -186,7 +186,7 @@ describe('CallApp runtime references', () => {
     expect(source).toContain('prepareUserCameraSnapshot(messages, userCameraSnapshot)');
     expect(source).toContain('userCameraSnapshot ? 0 : 2');
     expect(source).toContain('isVisionInputUnsupportedError(error)');
-    expect(source).toContain('await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn)');
+    expect(source).toContain('await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true)');
     expect(source).toContain('await pruneCallSnapshots(selectedChar.id, currentSessionId)');
     expect(source).toContain('cameraSnapshotExpired: true');
     expect(source).toContain('<CallSnapshotImage imageRef={item.cameraSnapshotRef} expired={item.cameraSnapshotExpired} />');
@@ -213,7 +213,7 @@ describe('CallApp runtime references', () => {
     expect(exportSource).toContain('collectBlobRefs(s, referencedBlobTokens)');
     expect(exportSource).toContain('await writeBlobsToZip(');
     expect(exportSource).toContain("metadata.cameraSnapshotExpired = true");
-    expect(exportSource).toContain("|| !!m.metadata?.cameraSnapshotRef");
+    expect(exportSource).toContain("|| item.metadata?.cameraSnapshotRef || item.metadata?.cameraSnapshotExpired === true");
     expect(exportSource).toContain("companionAvatar: c.companionAvatar");
   });
 

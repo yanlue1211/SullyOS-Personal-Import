@@ -1,3 +1,4 @@
+import { fitChatImagesToBudget } from './chatImageBudget';
 import { loadCharacterContextMessages } from './chatContextRange';
 import type {
   APIConfig,
@@ -282,13 +283,13 @@ export const requestCompanionStartupDraft = async (options: {
       ],
     } };
 
-  const { apiMessages } = ChatPrompts.buildMessageHistory(
+  const apiMessages = await fitChatImagesToBudget(ChatPrompts.buildMessageHistory(
     recentMessages,
     recentMessages.length,
     character,
     user,
     emojis,
-  );
+  ).apiMessages);
   const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {

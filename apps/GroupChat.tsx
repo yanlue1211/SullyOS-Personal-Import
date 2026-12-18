@@ -1,3 +1,4 @@
+import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import AlbumPhotoPicker from '../components/chat/AlbumPhotoPicker';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
 import RealMediaView from '../features/experience/RealMediaView';
@@ -1056,10 +1057,14 @@ const GroupChat: React.FC = () => {
     };
 
     const handleImageFile = async (file: File, original = false) => {
+        if (!activeGroup) return;
         const finishImage = autoReply.beginSend(activeGroup?.id || null);
         try {
             const token = await prepareChatPhoto(file, original, true);
             await handleSendMessage(token, 'image');
+            if (await claimLargeImageRoundNotice([...messages, {role:'user', type:'image', content:token}])) {
+                addToast(String(LARGE_IMAGE_ROUND_NOTICE.message), 'info');
+            }
         } catch (err) {
             addToast('图片发送失败', 'error');
         } finally {
