@@ -1,3 +1,4 @@
+import {MeetingStoppedError} from '../../utils/meetingGeneration';
 import AutoSceneStars from '../../features/starwish/AutoSceneStars';
 import { getDateActionChoices, type DateActionChoice } from '../../utils/dateActionChoices';
 import DateActionOverlay from './DateActionOverlay';
@@ -134,6 +135,7 @@ interface DateSessionProps {
     snapshotRef?: React.MutableRefObject<DateState | null>;
     /** 挂起时还没回来的那次回复：恢复后显示「正在输入」，落定前不让重试。 */
     pendingTurn?: Promise<unknown>;
+    onStopGeneration?:()=>boolean;
     encounterId?: string;
     onExperienceSend?: (message:ExperienceMessage)=>Promise<string>;
     onSceneWishSaved?:()=>Promise<void>;
@@ -208,7 +210,7 @@ const DateSession: React.FC<DateSessionProps> = ({
     peekStatus, 
     initialState,
     snapshotRef,
-    pendingTurn,
+    pendingTurn, onStopGeneration,
     encounterId,
     onSendMessage, onExperienceSend, onSceneWishSaved,
     onReroll, 
@@ -865,6 +867,11 @@ const DateSession: React.FC<DateSessionProps> = ({
             setPendingRetryText('');
         } catch (e: any) {
             // onSendMessage 内部含 API 调用 + 回复后处理, 抛错不一定是网络。用中性文案, 不误导成"连接中断"。
+            if(e instanceof MeetingStoppedError){
+                setPendingRetryText('');setShowInputBox(true);
+                if(attachment)setMediaDraft(null);
+                return;
+            }
             setPendingRetryText(text);
             if(attachment)setInput(inputText);
             setCurrentText(`(出错了: ${e?.message || '未知错误'})`);
@@ -889,6 +896,7 @@ const DateSession: React.FC<DateSessionProps> = ({
             setDialogueQueue(items);
             if (items.length > 0) processNextDialogue(items[0], items.slice(1));
         } catch(e: any) {
+            if(e instanceof MeetingStoppedError)return;
             // 父级 handleReroll 只抛不提示；这里不给反馈的话，点了「重新生成」
             // 没动静用户会以为没点上（旧版更糟：消息已被删还毫无提示）
             addToast(`重新生成失败: ${e?.message || '未知错误'}`, 'error');
@@ -1379,10 +1387,10 @@ const DateSession: React.FC<DateSessionProps> = ({
             {/* Input Layer */}
             <div className={`absolute inset-x-0 bottom-0 z-40 flex justify-center pointer-events-none transition-all duration-300 ${isTyping || showInputBox ? 'opacity-100' : 'opacity-0'}`}>
                 {isTyping && (
-                    <div className="absolute bottom-1/2 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-auto">
+                    <div className="absolute bottom-full mb-5 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-auto">
                         <div className="bg-black/80 backdrop-blur-md px-6 py-3 rounded-full border border-white/20 shadow-2xl animate-pulse flex items-center gap-3">
                              <div className="flex gap-1.5"><div className="w-2 h-2 bg-white rounded-full animate-bounce"></div><div className="w-2 h-2 bg-white rounded-full animate-bounce delay-75"></div><div className="w-2 h-2 bg-white rounded-full animate-bounce delay-150"></div></div>
-                             <span className="text-xs text-white font-bold tracking-widest uppercase">Typing...</span>
+                             {onStopGeneration?<button type="button" className="text-xs text-white font-bold py-1" onClick={event=>{event.stopPropagation();if(onStopGeneration()){setShowInputBox(true);addToast('已停止生成','info');}else addToast('正在完成保存','info');}}>停止生成</button>:<span className="text-xs text-white font-bold tracking-widest uppercase">Typing...</span>}
                         </div>
                     </div>
                 )}

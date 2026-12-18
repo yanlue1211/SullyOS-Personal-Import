@@ -2489,6 +2489,7 @@ export interface SuspendedDate {
     suspendedAt: number;
     /** 切走时还没回来的那次回复；恢复后据此显示「正在输入」，落定后刷新记录。 */
     pendingTurn?: Promise<unknown>;
+    stopPendingTurn?: (reason: "停止"|"退出") => boolean;
 }
 
 // ─── 见面 · 剧情剧场 ────────────────────────────────────────────────

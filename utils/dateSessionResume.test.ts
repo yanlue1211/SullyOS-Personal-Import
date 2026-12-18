@@ -25,12 +25,12 @@ document.body.append(host);
 let root = createRoot(host);
 afterEach(async () => { await act(async () => root.unmount()); root = createRoot(host); });
 
-const mount = async (messages: any[], snapshotRef: React.MutableRefObject<DateState | null>, initialState: DateState, pendingTurn?: Promise<unknown>) => {
+const mount = async (messages: any[], snapshotRef: React.MutableRefObject<DateState | null>, initialState: DateState, pendingTurn?: Promise<unknown>, onStopGeneration?:()=>boolean) => {
     const props = {
         char: { id: 'c', name: '角色', avatar: '' }, userProfile: { name: '用户' }, encounterId: 'e', peekStatus: '',
         onSendMessage: async () => '', onReroll: async () => '', onExit: () => {}, onEditMessage: () => {},
         onDeleteMessage: () => {}, onDeleteMessages: async () => {}, onSettings: () => {},
-        initialState, snapshotRef, pendingTurn,
+        initialState, snapshotRef, pendingTurn, onStopGeneration,
     };
     await act(async () => root.render(React.createElement(DateSession, { ...props, messages } as any)));
     return (next: any[]) => act(async () => root.render(React.createElement(DateSession, { ...props, messages: next } as any)));
@@ -120,4 +120,16 @@ it.each(['', '我想先喝水'])('行动建议保留已有草稿%s，点击不�
     await act(async () => suggestion!.click());
     expect(host.querySelector('textarea')?.value).toBe(draftInput ? `${draftInput}\n一起看电影吧` : '一起看电影吧');
     expect(send).not.toHaveBeenCalled();
+});
+
+it('恢复后能停止原请求，草稿保留且可继续编辑',async()=>{
+    let finish!:()=>void;
+    const pending=new Promise<void>(resolve=>{finish=resolve;});
+    const stop=vi.fn(()=>{finish();return true;});
+    await mount([],{current:null},{...restoredAtSecondLine(),draftInput:'保留这段'},pending,stop);
+    const button=Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='停止生成')!;
+    await act(async()=>{button.click();await pending;});
+    expect(stop).toHaveBeenCalledOnce();
+    expect(host.querySelector('textarea')?.value).toBe('保留这段');
+    expect(host.querySelector('textarea')?.disabled).toBe(false);
 });

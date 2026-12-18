@@ -25,7 +25,7 @@ export function palaceRecallInputKey(
     queryHint?: string,
 ): string {
     const text = JSON.stringify([
-        char.id, char.name, userName || '', queryHint || '', char.memoryPalaceEnabled,
+        char.id, char.name, userName || '', queryHint || '', char.memoryPalaceEnabled, char.recentMemoryRecall?.hours, char.recentMemoryRecall?.maxTokens,
         char.personalityStyle, char.ruminationTendency, char.activeBuffs?.[0]?.name,
         char.interactionAccommodation, shouldUseLegacyDeepEngagement(),
         // 图片/表情虽不进检索文本，仍会改变用户轮次边界，不能从指纹里一起丢掉。

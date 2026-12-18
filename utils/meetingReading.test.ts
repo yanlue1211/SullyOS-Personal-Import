@@ -58,6 +58,13 @@ it('reading shows previous encounters, prepends without jumping to the bottom, a
     };
     const height = vi.spyOn(HTMLElement.prototype,'scrollHeight','get').mockImplementation(function(this:HTMLElement){return this.querySelectorAll('[data-date-message-id]').length*100;});
     const viewport = vi.spyOn(HTMLElement.prototype,'clientHeight','get').mockReturnValue(500);
+    // jsdom has no layout. Model the same 100px rows and 500px viewport for anchor-based scrolling.
+    const bounds=vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockImplementation(function(this:HTMLElement){
+        const page=this.closest<HTMLElement>('.meeting-reading-page');
+        const rows=page?.querySelectorAll<HTMLElement>('[data-date-message-id]');
+        const index=rows?Array.from(rows).indexOf(this):-1;
+        return new DOMRect(0,index<0?0:index*100-(page?.scrollTop||0),320,index<0?500:100);
+    });
     let beforePaint=0;
     function Reading({messages}:{messages:any[]}){
         React.useLayoutEffect(()=>{beforePaint=host.querySelector<HTMLDivElement>('.meeting-reading-page')?.scrollTop??0;});
@@ -81,5 +88,5 @@ it('reading shows previous encounters, prepends without jumping to the bottom, a
         expect(page.scrollTop).toBe(5040);
         // Current encounter has no reply: old history must not enable reroll.
         expect(host.querySelector('button[title="重新生成"]')).toBeNull();
-    } finally { await act(async()=>root.unmount()); host.remove(); height.mockRestore(); viewport.mockRestore(); }
+    } finally { await act(async()=>root.unmount()); host.remove(); height.mockRestore(); viewport.mockRestore(); bounds.mockRestore(); }
 });
