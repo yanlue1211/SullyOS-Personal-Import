@@ -1,3 +1,4 @@
+import {isBubbleWrapper} from './bubbleCss';
 import { parse, type Rule } from 'postcss';
 import { splitCssSelectors } from './cssRuleSelectors';
 import { targetAvatarFrameCss } from './avatarFrameTarget';
@@ -15,6 +16,7 @@ const hooks: [RegExp, Surface][] = [
 ];
 
 function surfaceOf(selector: string): Surface | undefined {
+    if(isBubbleWrapper(selector.trim()))return 'bubbles';
     // Ignore hooks that only constrain an ancestor or exclude another surface.
     const positive = selector.replace(/:(?:where|is)\(\s*\.sully-chat-message-(?:user|ai)\s+\*\s*\)/g,'').replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)|\[(?:[^\]"']|"[^"]*"|'[^']*')*\]/g, '');
     const classes = [...positive.matchAll(/\.([\w-]+)/g)];

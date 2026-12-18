@@ -253,13 +253,6 @@ async function generateDailyScheduleOnce(
     if (!apiConfig.baseUrl?.trim() || !apiConfig.apiKey?.trim() || !apiConfig.model?.trim()) return null;
     if (!forceRegenerate && !(await claimDailySchedule(char.id, today))) return null;
 
-    // Preserve cover image from previous schedules
-    let coverImage: string | undefined;
-    try {
-        const prev = await DB.getScheduleCoverImage(char.id);
-        if (prev) coverImage = prev;
-    } catch {}
-
     // ── 上下文范围对齐私聊 ──
     // adaptive/manual、记忆宫殿水位线、用户断点全部复用同一读取器。
     const historyMessages: Message[] = await loadCharacterContextRange(char)
@@ -310,7 +303,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
     try {
         const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }]));
         const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens:8000},
-            context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime(),coverImage},snapshotAt:baseNow.getTime(),
+            context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime()},snapshotAt:baseNow.getTime(),
             apiMeta:{appName:'日程系统',charId:char.id,charName:char.name,purpose:'生成当日日程'}});
         if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
@@ -333,7 +326,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         }
 
         const data = await safeResponseJson(response);
-        return landDailyScheduleResponse(data,char,{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime(),coverImage});
+        return landDailyScheduleResponse(data,char,{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime()});
     } catch (e) {
         if(e instanceof CloudGenerationPending)throw e;
         console.error('[Schedule] Generation failed:', e);
@@ -348,7 +341,7 @@ export async function landDailyScheduleResponse(data:any,char:CharacterProfile,c
     if(['length','content_filter','safety'].includes(data?.choices?.[0]?.finish_reason))return null;
     const today=context.date,existing=await getDailyScheduleForChar(char),isReplanning=context.force&&!!existing;
     if(existing&&existing.generatedAt>context.requestedAt)return null;
-    const now=getScheduleWallClock(char),homePrompt=context.homePrompt,coverImage=context.coverImage??await DB.getScheduleCoverImage(char.id);
+    const now=getScheduleWallClock(char),homePrompt=context.homePrompt;
     const {submitScheduleHomeVisits}=await import('./homeVisits');
         // 与主链路对齐：extractContent 会剥掉思维链模型(<think>...)并回落 reasoning_content，
         // extractJson 负责去围栏 / 从 prose 里抽 {...} / 修截断 + 尾逗号等多重兜底。
@@ -394,7 +387,6 @@ export async function landDailyScheduleResponse(data:any,char:CharacterProfile,c
             date: today,
             slots,
             generatedAt: context.requestedAt,
-            coverImage: coverImage ?? undefined,
             flowNarrative,
         };
 
@@ -404,7 +396,10 @@ export async function landDailyScheduleResponse(data:any,char:CharacterProfile,c
         // Missing or stale room IDs must not overwrite a usable old schedule.
         if (homePrompt && !hasHomeSchedulePositions(nextSchedule, char)) return null;
         // 既有 submitScheduleHomeVisits 事务同时保存日程/串门状态；不要额外重复写库。
+        // A reroll or delayed cloud response must inherit the cover at commit time.
+        delete nextSchedule.coverImage;
         await submitScheduleHomeVisits(char, nextSchedule.date, parsed.homeVisits, nextSchedule);
+        nextSchedule.coverImage=(await DB.getDailySchedule(char.id,nextSchedule.date))?.coverImage;
         return nextSchedule;
 }
 
