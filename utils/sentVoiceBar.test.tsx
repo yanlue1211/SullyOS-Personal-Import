@@ -21,7 +21,10 @@ it('用户原声播放、独立展开语气、清理保留转写、虚拟语音�
  expect(detail.textContent).toContain('说得轻');
  await show(2,{...msg,metadata:{...msg.metadata,audioCleared:true}});
  expect(host.querySelector('audio')).toBeNull();
- await act(()=>host.querySelector<HTMLButtonElement>('.sully-voice-bar-toggle')!.click());
+ expect(host.textContent).toContain("原话");
+ await act(()=>host.querySelector<HTMLButtonElement>(".sully-voice-bar-toggle")!.click());
+ expect(host.textContent).not.toContain("原话");
+ await act(()=>host.querySelector<HTMLButtonElement>(".sully-voice-bar-toggle")!.click());
  expect(host.textContent).toContain('原话');
  await show(3,{type:'text',content:'[[虚拟语音:在吗]]'});
  expect(host.textContent).not.toContain('在吗');

@@ -7,7 +7,7 @@ export default function SentVoiceBar({url,seconds,words,analysis,virtual,cleared
 }) {
   const player = useRef<HTMLAudioElement>(null);
   const [playing,setPlaying] = useState(false);
-  const [expanded,setExpanded] = useState(false);
+  const [expanded,setExpanded] = useState(!!cleared);
   const [failed,setFailed] = useState(false);
   const playable = !virtual && !!url && !cleared;
   const toggle = () => setExpanded(value=>!value);
