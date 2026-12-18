@@ -172,20 +172,35 @@ export async function musicOperation(action, input, cookie, upstreamFetch = fetc
   }
   if (action === 'original-status' || action === 'original-download') {
     if (!taskId(input.songTaskId)) fail('invalid_input');
-    const d = await api('/jd/api/v1/generate/task/' + input.songTaskId);
+    // Older completed tasks may no longer expose the generation payload.
+    // Only the original output of this exact task is valid. Never use the reference track.
+    const original = async () => {
+      const result = await api('/jd/api/v1/misc/download', {}, { task_id: input.songTaskId });
+      const info = result.video_info;
+      const mediaUrl = safeMedia(info?.origin_video_url);
+      if (!mediaUrl) fail('unsupported_media_url');
+      return { mediaUrl, expiresAt: info.expire_at ?? null };
+    };
+    if (action === 'original-download') return original();
+    let d;
+    try { d = await api('/jd/api/v1/generate/task/' + input.songTaskId); }
+    catch (error) {
+      if (!input.recover) throw error;
+      await original();
+      return { state:'complete', songTaskId:input.songTaskId, progress:100 };
+    }
     let payload = d.payload;
-    if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { fail('upstream_invalid_response'); } }
-    // Tutorials disagree on status enums: completion requires progress plus a media ID.
-    const complete = payload?.progress === 100 && taskId(payload?.vid);
+    if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch { payload = null; } }
+    const complete = Number(payload?.progress) === 100 && taskId(payload?.vid);
     const failed = !complete && (d.status === 4 || d.status === 5 || d.err_code || payload?.err_code || (d.status === 3 && !payload?.vid));
-    const state = complete ? 'complete' : failed ? 'failed' : 'processing';
-    if (action === 'original-status') return { state, songStatus: d.status, progress: payload?.progress ?? null, songTaskId: input.songTaskId, title: payload?.title || '', deductedCredit: d.deducted_credit ?? null };
-    if (!complete) fail('song_not_complete');
-    const result = await api('/jd/api/v1/misc/download', {}, { task_id: input.songTaskId });
-    const info = result.video_info;
-    const mediaUrl = safeMedia(info?.origin_video_url);
-    if (!mediaUrl) fail('unsupported_media_url');
-    return { mediaUrl, expiresAt: info.expire_at ?? null };
+    let state = complete ? 'complete' : failed ? 'failed' : 'processing';
+    if (!complete && input.recover === true) {
+      try { await original(); state = 'complete'; }
+      catch (error) {
+        if (!failed && (payload?.progress == null || Number(payload.progress) >= 100)) throw error;
+      }
+    }
+    return { state, songStatus: d.status, progress: payload?.progress ?? null, songTaskId: input.songTaskId, title: payload?.title || '', deductedCredit: d.deducted_credit ?? null };
   }
   if (action === 'prepare') {
     if (!numeric(input.canvasId) || !numeric(input.voiceId) || typeof input.lyrics !== 'string' || !input.lyrics.trim() || input.lyrics.length > 10000) fail('invalid_input');
@@ -245,7 +260,7 @@ async function readReference(request){
 }
 export async function handleMusic(request, env, upstreamFetch = fetch) {
   const u = new URL(request.url); const origin = request.headers.get('Origin');
-  const reply = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Voice-Upload-Version':'4', 'X-Music-Download-Version':'1', ...(origin ? {'Access-Control-Allow-Origin': origin, 'Vary':'Origin'} : {}) } });
+  const reply = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Voice-Upload-Version':'4', 'X-Music-Download-Version':'1','X-Music-Recovery-Version':'1', ...(origin ? {'Access-Control-Allow-Origin': origin, 'Vary':'Origin'} : {}) } });
   if (origin && origin !== u.origin && origin !== (env.APP_ORIGIN || 'https://yanlue1211.github.io')) return reply({ error: 'origin_denied' }, 403);
   if (u.search) return reply({ error: 'route_not_found' }, 404);
   if (request.method === 'GET' && u.pathname === '/music') return new Response(MUSIC_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src https://*.haimianyinyue.com; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" } });

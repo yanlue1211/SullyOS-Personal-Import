@@ -94,7 +94,7 @@ test('original file refreshes URL and streams audio without CDN credentials',asy
   if(url.includes('/misc/download'))return Response.json({status_code:0,data:{video_info:{origin_video_url:'https://audio.haimianyinyue.com/song?signature=test'}}});
   assert.equal(opts.headers.Cookie,undefined);assert.equal(opts.headers.Authorization,undefined);assert.equal(opts.headers.Referer,'https://www.haimian.com/');return new Response('ID3audio',{headers:{'Content-Type':'audio/mpeg'}});
  });
- assert.equal(await r.text(),'ID3audio');assert.equal(calls.length,3);
+ assert.equal(await r.text(),'ID3audio');assert.equal(calls.length,2);
 });
 test('one clipped reference uses import ID, existing voice, and exactly one spend',async()=>{
  const b=Buffer.alloc(96044);b.write('RIFF');b.write('WAVEfmt ',8);b.write('data',36);
@@ -159,5 +159,27 @@ test('original file rejects premature EOF and discontinuous CDN ranges',async()=
    return new Response('ID3a',{status:206,headers:{'Content-Type':'audio/mpeg','Content-Range':o.headers.Range?'bytes 5-8/9':'bytes 0-3/8'}});
   });
   await assert.rejects(response.arrayBuffer());
+ }
+});
+
+test('old tasks recover the exact original even when progress disappeared, never submit',async()=>{
+ for(const lost of [true,false]){
+  const calls=[];
+  const mock=async(url,opts)=>{
+   const p=new URL(url).pathname;calls.push(p);
+   if(p.endsWith('/generate/task/old'))return lost?new Response('',{status:404}):Response.json({status_code:0,data:{status:2,payload:'{}'}});
+   assert.equal(p,'/jd/api/v1/misc/download');
+   assert.deepEqual(JSON.parse(opts.body),{task_id:'old'});
+   return Response.json({status_code:0,data:{video_info:{origin_video_url:'https://audio.haimianyinyue.com/song'}}});
+  };
+  assert.equal((await musicOperation('original-status',{songTaskId:'old',recover:true},cookie,mock)).state,'complete');
+  calls.length=0;
+  assert.match((await musicOperation('original-download',{songTaskId:'old'},cookie,mock)).mediaUrl,/song$/);
+  assert.deepEqual(calls,['/jd/api/v1/misc/download']);
+ }
+});
+test('recovery refuses reference audio, missing originals and foreign URLs',async()=>{
+ for(const origin_video_url of [undefined,'https://example.org/song']){
+  await assert.rejects(musicOperation('original-download',{songTaskId:'old'},cookie,async()=>Response.json({status_code:0,data:{video_info:{origin_video_url,transcoding_video_url:'https://audio.haimianyinyue.com/ref'}}})),/unsupported_media_url/);
  }
 });
