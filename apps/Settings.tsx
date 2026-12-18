@@ -75,7 +75,7 @@ import type { BackupMissingAsset } from '../utils/backupMissingAssets';
 import WebCacheControl from '../components/settings/WebCacheControl';
 import McpConnectionConsole from '../components/settings/McpConnectionConsole';
 import { DB } from '../utils/db';
-import { getBackupReminderState, setBackupReminderIntervalDays, daysSinceLastBackup, BACKUP_REMINDER_MIN_DAYS, BACKUP_REMINDER_MAX_DAYS } from '../utils/backupReminder';
+import { backupCompletionOnce, subscribeToBackupDone, getBackupReminderState, setBackupReminderIntervalDays, daysSinceLastBackup, BACKUP_REMINDER_MIN_DAYS, BACKUP_REMINDER_MAX_DAYS } from '../utils/backupReminder';
 import {
     createAvatarModelBackup,
     getAvatarModelBackupInventory,
@@ -698,6 +698,8 @@ const Settings: React.FC = () => {
 
   // 「该备份啦」提醒频率（1~30 天）。改动即落 localStorage（backupReminder 模块自管持久化）。
   const [backupReminderDays, setBackupReminderDays] = useState<number>(() => getBackupReminderState().intervalDays);
+  const [,refreshReminder] = React.useReducer((v:number)=>v+1,0);
+  useEffect(()=>subscribeToBackupDone(refreshReminder),[]);
   const backupDaysAgo = daysSinceLastBackup();
   const hasJournalAppearanceOverride = Boolean(
     theme.journalAppearance
@@ -1106,6 +1108,7 @@ const Settings: React.FC = () => {
   // 用 ref 跟住当前的 object URL，关弹窗 / 重新导出 / 卸载时都能 revoke 到最新那个，
   // 不受 state 闭包过期影响。
   const downloadUrlRef = useRef<string>('');
+  const manualBackup = useRef<{url:string; complete:()=>void} | null>(null);
   const revokeDownloadUrl = useCallback(() => {
       if (downloadUrlRef.current) {
           URL.revokeObjectURL(downloadUrlRef.current);
@@ -1672,12 +1675,14 @@ const Settings: React.FC = () => {
           setExportMissingAssets([]);
           const blob = await exportSystem(mode, { onMissingAssets: setExportMissingAssets });
 
+          const complete=backupCompletionOnce();
           const fileName = `Sully_Backup_${mode}_${new Date().toISOString().slice(0, 10)}.zip`;
           if (!Capacitor.isNativePlatform()) {
               // 网页额外保留一条手动下载链接，作为浏览器禁用文件分享/自动下载时的最终救援。
               if (downloadUrlRef.current) URL.revokeObjectURL(downloadUrlRef.current);
               const url = URL.createObjectURL(blob);
               downloadUrlRef.current = url;
+              manualBackup.current={url,complete};
               setDownloadUrl(url);
               setDownloadFileName(fileName);
               setShowExportModal(true);
@@ -1689,6 +1694,7 @@ const Settings: React.FC = () => {
               nativeChunked: true,
           });
           if (result === 'cancelled') return;
+          complete();
       } catch (e: any) {
           // 只报导出档位，错误文案是动态串不能进属性
           trackEvent('导出备份失败', { mode });
@@ -4459,7 +4465,7 @@ const Settings: React.FC = () => {
               <p className="text-sm font-bold text-slate-700">备份文件已生成！</p>
               <div className="text-left"><BackupMissingAssetsNotice items={exportMissingAssets} /></div>
               <p className="text-xs text-slate-500">如果浏览器没有自动下载，请点击下方链接。</p>
-              {downloadUrl && <a href={downloadUrl} download={downloadFileName} className="text-primary text-sm underline block py-2">点击手动下载 .zip</a>}
+              {downloadUrl && <a href={downloadUrl} download={downloadFileName} onClick={()=>{if(manualBackup.current?.url===downloadUrl)manualBackup.current.complete();}} className="text-primary text-sm underline block py-2">点击手动下载 .zip</a>}
           </div>
       </Modal>
 

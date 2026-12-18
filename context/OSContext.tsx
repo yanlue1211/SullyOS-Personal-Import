@@ -110,7 +110,7 @@ import { normalizeApiConfig, normalizeApiPreset } from '../utils/apiConfigNormal
 import { fetchLlm } from '../utils/anthropicApi';
 import { shouldUseAnthropicFullWrite, withFullWriteNativeCache } from '../utils/anthropicFullWrite';
 import { getCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
-import { markBackupDone } from '../utils/backupReminder';
+import { markBackupDone, portableNoticeKey, BACKUP_REMINDER_KEY, restoreBackupReminder } from '../utils/backupReminder';
 import { collectSARLocalBackup, restoreSARLocalBackup } from '../utils/vrWorld/sarBackup';
 import { normalizeCharacterImpression, normalizeCharacterDefaults } from '../utils/impression';
 import { normalizeModelIds } from '../utils/modelList';
@@ -4911,7 +4911,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   for (let i = 0; i < localStorage.length; i++) {
                       const key = localStorage.key(i);
                       if (!key) continue;
-                      if (key.startsWith('sullyos_')) {
+                      if (portableNoticeKey(key) && key !== FEEDBACK_INVITATION_KEY) {
                           flags[key] = localStorage.getItem(key) || '';
                       }
                   }
@@ -5349,8 +5349,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           setSysOperation({ status: 'idle', message: '', progress: 100 });
           exportOptions.onMissingAssets?.(missingAssets);
-          // 备份成功 → 推进「该备份啦」提醒的计时（本地导出 / 云备份都走这里，一处覆盖两条路径）
-          markBackupDone();
+          // Only the caller knows whether the ZIP was actually handed off or uploaded.
           if (malformedImageCount > 0) {
               console.warn(`[Backup] 备份已完成，已从导出副本跳过 ${malformedImageCount} 处损坏图片`, malformedImageDiagnostics);
               addToast(`备份已生成，已跳过 ${malformedImageCount} 处无法恢复的损坏图片；其他数据已正常保存`, 'info');
@@ -5797,9 +5796,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (typeof data.gotchiAccentHue === 'string' && /^\d+$/.test(data.gotchiAccentHue)) localStorage.setItem('tama_accent_hue', data.gotchiAccentHue);
           if (data.eventNotifFlags && typeof data.eventNotifFlags === 'object') {
               for (const [key, val] of Object.entries(data.eventNotifFlags)) {
-                  // 只允许 sullyos_ 前缀，避免污染其它键
-                  if (typeof val === 'string' && key.startsWith('sullyos_') && key !== FEEDBACK_INVITATION_KEY) {
-                      localStorage.setItem(key, val);
+                  // 旧包可能携带本机的桌宠密钥或授权，不能恢复这些通知前缀下的设备记录
+                  if (typeof val === 'string' && portableNoticeKey(key) && key !== FEEDBACK_INVITATION_KEY) {
+                      if(key===BACKUP_REMINDER_KEY)restoreBackupReminder(val);
+                      else localStorage.setItem(key, val);
                   }
               }
           }
