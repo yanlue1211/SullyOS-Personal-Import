@@ -538,6 +538,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         [currentThemeId, customThemes,!!homePhone,liveTrial?.bubble],
     );
     const draftKey = `chat_draft_${activeCharacterId}`;
+    useEffect(() => {
+        const refresh = (event: Event) => {
+            if ((event as CustomEvent).detail === activeCharacterId) setInput(localStorage.getItem(draftKey) || '');
+        };
+        window.addEventListener('desktop-pet-chat-draft', refresh);
+        return () => window.removeEventListener('desktop-pet-chat-draft', refresh);
+    }, [activeCharacterId, draftKey]);
 
     // Model visibility is separate from the user picker, which includes personal collections.
     const visibleCategories = useMemo(() => categories.filter(cat => {

@@ -4,11 +4,28 @@ import type { FriendFeedImage } from './friendFeedSource';
 import { isLocalFriendImage } from './friendFeedImages';
 import { stripBackupImages } from './backupExport';
 
-export const isPersonalTextAsset = (id:string):boolean => ['interweave:v1','worldbook_deleted_ids_v1','tapnest_config_v2','tapnest_models_v2','moments_kanata_api_v1'].includes(id) || id === 'personal_commerce_v1' || id.startsWith('personal_schedule_once:') || (id.startsWith('starwish:v1:') || id.startsWith('starwish:user-kept:v1:')) || id.startsWith('font_library_');
+export const isPersonalTextAsset = (id:string):boolean => ['desktop_pet_v1','desktop_pet_api','interweave:v1','worldbook_deleted_ids_v1','tapnest_config_v2','tapnest_models_v2','moments_kanata_api_v1'].includes(id) || id === 'personal_commerce_v1' || id.startsWith('personal_schedule_once:') || (id.startsWith('starwish:v1:') || id.startsWith('starwish:user-kept:v1:')) || id.startsWith('font_library_');
 
 /** These records live in assets for historical reasons, but contain user history/settings. */
+export function withoutPetObservation<T extends {id:string;data:unknown}>(row:T):T {
+    if(row.id!=='desktop_pet_v1' || typeof row.data!=='string')return row;
+    let state;
+    try {state=JSON.parse(row.data);} catch {return row;} // preserve unreadable archives for recovery
+    if(!state || typeof state!=='object')return row;
+    let changed=Object.hasOwn(state,'observation') || Object.hasOwn(state,'observationRef');
+    delete state.observationRef;
+    delete state.observation;
+    for(const p of Object.values(state.pets||{}) as {outing?:{writeNote?:boolean|'character'}}[]){
+        if(p?.outing?.writeNote){delete p.outing.writeNote;changed=true;}
+    }
+    if(Array.isArray(state.cards))for(const card of state.cards){
+        if(card?.pendingNote){delete card.pendingNote;changed=true;}
+    }
+    if(!changed)return row;
+    return {...row,data:JSON.stringify(state)};
+}
 export const isActivityTextAsset = (id: string): boolean =>
-    ['interweave:v1','worldbook_deleted_ids_v1','friend_feed_v1', 'friend_feed_api', 'moments_kanata_api_v1', 'home_visits_v1', 'personal_commerce_v1', 'tapnest_config_v2', 'tapnest_models_v2'].includes(id)
+    ['interweave:v1','worldbook_deleted_ids_v1','friend_feed_v1', 'friend_feed_api', 'desktop_pet_v1','desktop_pet_api', 'moments_kanata_api_v1', 'home_visits_v1', 'personal_commerce_v1', 'tapnest_config_v2', 'tapnest_models_v2'].includes(id)
     || id.startsWith('personal_schedule_once:') || id.startsWith('friend_feed_eval_v1_') || id.startsWith('home_secrets_v1_') || (id.startsWith('starwish:v1:') || id.startsWith('starwish:user-kept:v1:')) || id.startsWith('font_library_');
 
 /** Font bytes may also arrive in older media-only packages; activity history must stay untouched. */
@@ -22,7 +39,7 @@ export function exportActivityTextAsset(item: { id: string; data: unknown }): Ac
     if (item.id === 'personal_commerce_v1' && typeof item.data === 'object' && item.data !== null) return {id: item.id, data: JSON.stringify(stripBackupImages(item.data))};
     if (typeof item.data !== 'string') throw new Error('活动文字存档格式不正确，请保留原存档');
     if ((item.id.startsWith('starwish:v1:') || item.id.startsWith('starwish:user-kept:v1:')) || item.id.startsWith('font_library_')) return { id: item.id, data: item.data };
-    return { id: item.id, data: JSON.stringify(stripBackupImages(JSON.parse(item.data))) };
+    return { id: item.id, data: JSON.stringify(stripBackupImages(JSON.parse(withoutPetObservation({id:item.id,data:item.data}).data))) };
 }
 
 export type FriendFeedMediaBackup = { version: 1; posts: { id: string; images: FriendFeedImage[] }[]; coverImages?: Record<string,string> };

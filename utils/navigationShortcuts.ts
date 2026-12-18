@@ -13,6 +13,7 @@ type Entry = { id: string; name: string; detail: string; parent?: string; target
 const pages = (...items: [string, string, Entry['target']?][]): Entry[] => items.map(([id, name, target]) => ({ id, name, detail: target === 'characters' ? '继续选择角色' : target === 'resources' ? '继续选择具体内容' : '直接打开这个页面', target }));
 /** Only destinations with a matching App receiver belong here. No App modules are imported. */
 export const APP_SHORTCUT_ENTRIES: Partial<Record<AppID, Entry[]>> = {
+  [AppID.DesktopPet]: pages(['stage', '出勤阵容'], ['care', '照顾'], ['journal', '碎碎念手记'], ['settings', '感知设置']),
   [AppID.Settings]: Object.entries(SETTINGS_SHORTCUTS).map(([id, name]) => ({
     id, name, parent: settingsParent[id as SettingsShortcutId],
     detail: Object.values(settingsParent).includes(id as SettingsShortcutId) ? '选择此面板或具体功能' : '在当前页面弹出',

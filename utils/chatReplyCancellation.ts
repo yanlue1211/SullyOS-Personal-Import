@@ -83,6 +83,8 @@ export function stopReplyRuns(charId: string): void {
 export class ReplyRun {
     private controller = new AbortController();
     readonly signal = this.controller.signal;
+    private savedAssistant = false;
+    get hasAssistantMessage(): boolean { return this.savedAssistant && !this.signal.aborted; }
     private savedIds = new Set<number>();
     private stoppedDisplay?: Display;
     private settling?: Promise<void>;
@@ -127,6 +129,7 @@ export class ReplyRun {
     saveMessage: typeof DB.saveMessage = async (message) => {
         this.check();
         const id = await DB.saveMessage(message);
+        if (message.role === 'assistant' && message.charId === this.charId && !message.groupId) this.savedAssistant = true;
         this.savedIds.add(id);
         // A transaction can complete after stop was clicked. Never leave its unseen row behind.
         if (this.signal.aborted && !this.stoppedDisplay?.ids.has(id)) await DB.deleteMessages([id]);

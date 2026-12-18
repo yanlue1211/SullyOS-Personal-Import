@@ -1,3 +1,6 @@
+const PetChatCard=React.lazy(()=>import("../desktopPet/PetChatCard"));
+const StickerDeliveryCard=React.lazy(()=>import("../desktopPet/StickerDeliveryCard"));
+import { stickerCard } from '../../utils/desktopPet/stickerCard';
 import ThinkingActionsMenu from './ThinkingActionsMenu';
 import { readThinkingTranslation, thinkingTranslationPairs, type ThinkingTranslation } from '../../utils/thinkingTranslation';
 import StarwishCard from './StarwishCard';
@@ -1529,6 +1532,9 @@ const MessageItem = React.memo(({
         if (m.type === 'score_card') {
             let scoreData: any = null;
             try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
+            const pack = stickerCard(m);
+            if (pack) return commonLayout(<div {...interactionProps}><React.Suspense fallback={null}><StickerDeliveryCard card={pack}/></React.Suspense></div>);
+            if(scoreData?.type==='pet_postcard'||scoreData?.type==='pet_view_card')return commonLayout(<React.Suspense fallback="正在展开卡片…"><PetChatCard data={scoreData}/></React.Suspense>);
             if (scoreData?.type === 'lifesim_reset_card') {
                 return (
                     <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>

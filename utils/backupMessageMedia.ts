@@ -1,3 +1,4 @@
+import { patchStickerCard } from './desktopPet/stickerCard';
 import type { Message } from '../types';
 
 // Adapted from upstream #949 backupMessageRows/emojiBackup for the personal
@@ -6,7 +7,7 @@ function patchMessageMedia(current: Message | undefined, saved: Message): Messag
     if (!current || (!saved.charId && !saved.groupId) || !saved.role || !Number.isFinite(saved.timestamp)
         || current.id !== saved.id || current.charId !== saved.charId || current.groupId !== saved.groupId
         || current.type !== saved.type || current.role !== saved.role || current.timestamp !== saved.timestamp) return;
-    let patched: Message | undefined;
+    let patched: Message | undefined = patchStickerCard(current,saved);
     if ((saved.type === 'image' || saved.type === 'emoji') && !current.content && saved.content) {
         const name = saved.metadata?.stickerName;
         if (saved.type !== 'emoji' || !name || !current.metadata?.stickerName || name === current.metadata.stickerName) {

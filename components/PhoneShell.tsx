@@ -66,6 +66,9 @@ const BrowserApp = lazyApp(() => import('../apps/BrowserApp'));
 const SongwritingApp = lazyApp(() => import('../apps/SongwritingApp'));
 const MusicApp = lazyApp(() => import('../apps/MusicApp'));
 const SongArchiveApp = lazyApp(() => import('../apps/SongArchiveApp'));
+import OptionalOverlayBoundary from './os/OptionalOverlayBoundary';
+const DesktopPetApp = lazyApp(() => import('../apps/DesktopPetApp'));
+const DesktopPetOverlay = React.lazy(() => import('./desktopPet/DesktopPetOverlay'));
 const TapNestApp = lazyApp(() => import('../apps/TapNestApp'));
 const YueqiApp = lazyApp(() => import('../apps/YueqiApp'));
 const InterweaveApp = lazyApp(() => import('../apps/InterweaveApp'));
@@ -113,7 +116,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Novel]: NovelApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
   [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Browser]: BrowserApp, [AppID.Songwriting]: SongwritingApp,
-  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Yiyu]: YiyuApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
+  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Yiyu]: YiyuApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.DesktopPet]: DesktopPetApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
   [AppID.Guidebook]: GuidebookApp, [AppID.LifeSim]: LifeSimApp, [AppID.MemoryPalace]: MemoryPalaceApp,
   [AppID.Handbook]: HandbookApp, [AppID.QQBridge]: QQBridge, [AppID.HotNews]: HotNewsApp,
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
@@ -505,6 +508,7 @@ const AppEnterStage: React.FC<{
   return (
     <div
       className="w-full h-full"
+      data-app-entered={appId===AppID.Chat?undefined:appId}
       style={{ animation: 'appEnterFade 200ms ease-out both' }}
       onAnimationEnd={(e) => {
         if (e.target === e.currentTarget) onSettled(appId);
@@ -1081,6 +1085,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Songwriting: return <SongwritingApp />;
       case AppID.Music: return <MusicApp />;
       case AppID.SongArchive: return <SongArchiveApp />;
+      case AppID.DesktopPet: return <DesktopPetApp />;
       case AppID.TapNest: return <TapNestApp />;
       case AppID.Yueqi: return <YueqiApp />;
       case AppID.Interweave: return <InterweaveApp />;
@@ -1189,6 +1194,7 @@ const PhoneShell: React.FC = () => {
               <div
                 className="absolute inset-0 z-[1] h-full w-full"
                 style={{ display: activeApp === AppID.Chat ? 'block' : 'none' }}
+                data-app-entered={activeApp===AppID.Chat?AppID.Chat:undefined}
                 aria-hidden={activeApp !== AppID.Chat}
               >
                 <AppErrorBoundary onCloseApp={closeApp} resetKey={`chat:${activeCharacterId || 'none'}`}>
@@ -1231,6 +1237,7 @@ const PhoneShell: React.FC = () => {
           {/* Overlays: Global Mini Player (when music is playing in background) */}
           <GlobalMiniPlayer />
           <NavigationBall />
+          {isDataLoaded&&!isLocked&&<OptionalOverlayBoundary><DesktopPetOverlay /></OptionalOverlayBoundary>}
           {isDataLoaded&&!isLocked&&<Suspense fallback={null}><FriendFeedNotification/><YiyuNotice/><MomentsRuntime/>{activeApp===AppID.Launcher&&<WorkroomNotification/>}</Suspense>}
           {!isLocked && <SARModuleMonitor />}
 

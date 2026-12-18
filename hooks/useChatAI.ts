@@ -484,6 +484,7 @@ export const useChatAI = ({
         // 这一轮走的是即时对话、并且云端已经受理：收尾时不要再打脏重传一次 fire_pack。
         // POST 上去的那份就是权威的（还多带了 chat 段），再传一遍是同样内容白走一趟网络。
         let instantChatAccepted = false;
+        let stickerDelivery: Awaited<ReturnType<typeof import('../utils/desktopPet/stickerDelivery').prepareStickerDelivery>>;
         let friendFeedMainTask: Awaited<ReturnType<typeof prepareFriendFeedMainTask>>;
         // amsg2 工具在三个工具循环（麦当劳 / 瑞幸 / 通用）里都可能出现，执行方式完全一样，
         // 只有各自的 loopMessages 不同。
@@ -747,6 +748,12 @@ export const useChatAI = ({
                     unansweredUserTurn: hasUnansweredUserTurn(currentMsgs, contextMsgs),
                 });
             const promptBuildSkipped = payload.flags.promptBuildSkipped;
+            if (!promptBuildSkipped && !skipEmotionInjection) {
+                stickerDelivery = await replyStep(() => import('../utils/desktopPet/stickerDelivery')
+                    .then(m => m.prepareStickerDelivery(char.id)).catch(() => undefined));
+                if (stickerDelivery) fullMessages.splice(Math.max(1, payload.volatileTailIndex), 0,
+                    {role:'system',content:stickerDelivery.prompt});
+            }
             if (!promptBuildSkipped && char.humanStyleEnabled !== false) {
                 try {
                     friendFeedMainTask = await prepareFriendFeedMainTask(char.id,friendFeedUserDisclosure(contextMsgs));
@@ -1171,6 +1178,11 @@ export const useChatAI = ({
                     // 本地路径同一口径：回复 applyAssistantPostProcessing 落库之后才标记。
                     if (amsg2ExpiredIds.length && instantChatResult.uuid) {
                         stageInstantChatExpiredNotices(char.id, instantChatResult.uuid, amsg2ExpiredIds);
+                    }
+                    if (stickerDelivery && instantChatResult.uuid) {
+                        const { stageStickerDelivery } = await import('../utils/desktopPet/stickerDelivery');
+                        await stageStickerDelivery(char.id, stickerDelivery.packIds, instantChatResult.uuid)
+                            .catch(() => addToast('表情卡仍在待收，下次回复时重试', 'info'));
                     }
                     if(friendFeedMainTask && instantChatResult.uuid)await stageFriendFeedCloudTask(char.id,friendFeedMainTask.id,instantChatResult.uuid).catch(()=>{});
                 } else {
@@ -2148,6 +2160,12 @@ export const useChatAI = ({
                 await saveCorrectionSearch(char.id, record).catch(error => console.warn('[MemoryPalace] 核对记录未保存', error));
             }
             replyRun.markCompleted();
+            if (stickerDelivery && replyRun.hasAssistantMessage) {
+                const { receiveStickerPacks } = await import('../utils/desktopPet/stickerDelivery');
+                await receiveStickerPacks(char.id, stickerDelivery.packIds)
+                    .catch(() => addToast('表情暂未装入，已保留待收卡，下次回复时重试', 'info'));
+            }
+
 
             // 到这里说明正文已成功落库。失败 / 中断不会经过；重掷是替换旧回合，不重复扣寿命。
             if (!skipEmotionInjection) {
