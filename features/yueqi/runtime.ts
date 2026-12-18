@@ -2,6 +2,7 @@ import {type CaptureProgress} from '../personal/audio/speechTurn';
 import {addReply,compact,generate,synthesize,summarize,deliver,type Environment} from './generate';
 import {elapsed,nextInterval,type Session} from './model';
 import {storage} from './storage';
+import {BUILTIN_AMBIENCE,type YueqiMusicTrack} from './ambience';
 import {handsFree,type CaptureCancel} from './listen';
 import {isAudioApiReady} from '../../utils/audioApi';
 import {startStt,type SttSession} from '../../utils/speechToText';
@@ -13,7 +14,7 @@ class MoonPlayer {
  usesAudioApi(){return this.recognitionMode!=='native'&&isAudioApiReady(this.env?.api.audioApi);}
  async setRecognitionMode(mode:'audio'|'native'){this.stopListening();this.recognitionMode=mode;await (await import('../../utils/db')).DB.saveAssetRaw('yueqi:input',{mode});this.maybeListen();this.emit();}
  notice=''; busy=false; listening=false; handsFree=false; editing=false; voiceVolume=.85; musicVolume=.35; duckVolume=.12;
- musicAfter:'stop'|'continue'='stop'; musicMode:'loop'|'sequence'='loop'; playlist:{id:string;name:string;audio:string}[]=[]; musicIndex=0;musicStopAt=0;private musicStopTimer:ReturnType<typeof setTimeout>|null=null;
+ musicAfter:'stop'|'continue'='stop'; musicMode:'loop'|'sequence'='loop'; playlist:YueqiMusicTrack[]=[]; musicIndex=0;musicStopAt=0;private musicStopTimer:ReturnType<typeof setTimeout>|null=null;
  private listeners=new Set<()=>void>();private abort:AbortController|null=null;private stt:SttSession|null=null;private sttEpoch=0;private cancelAuto:CaptureCancel|null=null;private speechActive=false;private listenTimer:ReturnType<typeof setTimeout>|null=null;
  private timer:ReturnType<typeof setInterval>|null=null;private nextAt=0;private saveAt=0;private revision=0;private voiceEpoch=0;private inputEpoch=0;private sending=false;private playbackPaused=true;
  private musicRamp:{audio:HTMLAudioElement;from:number;to:number;start:number;duration:number;stop:boolean}|null=null;
@@ -155,15 +156,40 @@ class MoonPlayer {
   this.musicStopped=true;this.rampMusic(0,1800,true);
  }
  pauseMusic(){this.musicStopped=true;this.cancelMusicRamp();this.music?.pause();this.emit();}
- async loadMusic(){const prefs=await (await import('../../utils/db')).DB.getAssetRaw('yueqi:preferences');if(prefs){this.voiceVolume=prefs.voiceVolume??.85;this.musicVolume=prefs.musicVolume??.35;this.duckVolume=prefs.duckVolume??.12;this.musicMode=prefs.musicMode==='sequence'?'sequence':'loop';this.musicAfter=prefs.musicAfter==='continue'?'continue':'stop';}this.playlist=await (await import('../../utils/db')).DB.getAssetRaw('yueqi:playlist')||[];this.musicIndex=Math.max(0,this.playlist.findIndex(track=>track.id===prefs?.musicId));this.emit();}
+ private get musicChoices(){return [...this.playlist,...BUILTIN_AMBIENCE];}
+ private get selectedMusic(){return this.musicChoices[this.musicIndex];}
+ async replaceImportedMusic(tracks:YueqiMusicTrack[]){
+  const {DB}=await import('../../utils/db');
+  await DB.saveAssetRaw('yueqi:playlist',tracks);
+  const selectedId=this.selectedMusic?.id;
+  this.playlist=tracks;
+  const next=this.musicChoices.findIndex(t=>t.id===selectedId);
+  if(next<0&&this.music){this.pauseMusic();this.music=null;}
+  this.musicIndex=Math.max(0,next);this.setVolumes();
+ }
+ async loadMusic(){
+  const {DB}=await import('../../utils/db');
+  const prefs=await DB.getAssetRaw('yueqi:preferences');
+  if(prefs){this.voiceVolume=prefs.voiceVolume??.85;this.musicVolume=prefs.musicVolume??.35;this.duckVolume=prefs.duckVolume??.12;this.musicMode=prefs.musicMode==='sequence'?'sequence':'loop';this.musicAfter=prefs.musicAfter==='continue'?'continue':'stop';}
+  const selectedId=this.music?this.selectedMusic?.id:prefs?.musicId;
+  this.playlist=await DB.getAssetRaw('yueqi:playlist')||[];
+  this.musicIndex=Math.max(0,this.musicChoices.findIndex(track=>track.id===selectedId));this.emit();
+ }
  async musicPlay(index=this.musicIndex,automatic=false){
-  if(!this.playlist.length)return;
+  const track=this.musicChoices[index];if(!track)return;
   this.checkMusicClock();if(automatic&&this.musicStopped)return;
   this.cancelMusicRamp();this.musicStopped=false;
   const old=this.music;if(old){old.onended=null;old.ontimeupdate=null;old.onerror=null;old.pause();}
-  this.musicIndex=index%this.playlist.length;const a=new Audio(this.playlist[this.musicIndex].audio);this.music=a;
+  this.musicIndex=index;const a=new Audio(track.audio);this.music=a;
   a.volume=this.voice&&!this.voice.paused?this.duckVolume:this.musicVolume;a.loop=this.musicMode==='loop';
-  a.onended=()=>{if(this.music!==a||this.musicStopped)return;void this.musicPlay(this.musicIndex+1,true).catch(e=>this.fail(e));};
+  a.onended=()=>{
+   if(this.music!==a||this.musicStopped||this.musicMode!=='sequence')return;
+   const imported=this.playlist.some(t=>t.id===track.id);
+   const pool=imported?this.playlist:BUILTIN_AMBIENCE;
+   const offset=imported?0:this.playlist.length;
+   const ownIndex=pool.findIndex(t=>t.id===track.id);
+   if(ownIndex>=0)void this.musicPlay(offset+(ownIndex+1)%pool.length,true).catch(e=>this.fail(e));
+  };
   a.ontimeupdate=()=>{if(this.music===a)this.checkMusicClock();};
   a.onerror=()=>{if(this.music===a)this.fail('背景音乐播放失败，后台陪伴可能暂停');};
   await a.play();if(this.music!==a)return;if(this.musicStopped){a.pause();return;}this.setVolumes();
@@ -174,6 +200,6 @@ class MoonPlayer {
   if(minutes>0)this.musicStopTimer=setTimeout(()=>{this.musicStopTimer=null;this.checkMusicClock();},minutes*60000);
   this.emit();
  }
- setVolumes(){void import('../../utils/db').then(({DB})=>DB.saveAssetRaw('yueqi:preferences',{voiceVolume:this.voiceVolume,musicVolume:this.musicVolume,duckVolume:this.duckVolume,musicId:this.playlist[this.musicIndex]?.id,musicMode:this.musicMode,musicAfter:this.musicAfter})).catch(e=>this.fail(e));if(this.voice)this.voice.volume=this.voiceVolume;this.duck(!!this.voice&&!this.voice.paused);this.emit();}
+ setVolumes(){void import('../../utils/db').then(({DB})=>DB.saveAssetRaw('yueqi:preferences',{voiceVolume:this.voiceVolume,musicVolume:this.musicVolume,duckVolume:this.duckVolume,musicId:this.selectedMusic?.id,musicMode:this.musicMode,musicAfter:this.musicAfter})).catch(e=>this.fail(e));if(this.voice)this.voice.volume=this.voiceVolume;this.duck(!!this.voice&&!this.voice.paused);this.emit();}
 }
 export const moon=new MoonPlayer();

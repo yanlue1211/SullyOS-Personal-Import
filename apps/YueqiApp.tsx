@@ -8,6 +8,7 @@ import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import TokenImg from '../components/os/TokenImg';
 import {isImageValue} from '../utils/blobRef';
 import {moon} from '../features/yueqi/runtime';
+import {BUILTIN_AMBIENCE} from '../features/yueqi/ambience';
 import {newSession,elapsed,type Session,type Mode} from '../features/yueqi/model';
 import {storage,blobData} from '../features/yueqi/storage';
 import {DB} from '../utils/db';
@@ -39,13 +40,25 @@ export default function YueqiApp(){
  const choose=(m:Mode)=>{setMode(m);setPage(charId?'setup':'characters');};
  const create=async()=>{if(!character)return;const session=newSession(charId,mode,{targetMinutes:minutes,intervalMinutes:interval,scene,kind,theme,speed,gradual,allowQuiet:quiet,title:theme.trim().slice(0,40)||(mode==='story'?kind:'小羊夜话')});await moon.select(session);setPage('player');await moon.prepare();};
  const open=async(record:Session)=>{await moon.select(record);setCharId(record.charId);setPage('player');};
- const importMusic=async(files:FileList|null)=>{if(!files)return;const added=await Promise.all(Array.from(files).map(async file=>({id:crypto.randomUUID(),name:file.name,audio:await blobData(file)})));const playlist=[...moon.playlist,...added];await DB.saveAssetRaw('yueqi:playlist',playlist);moon.playlist=playlist;moon.emit();};
+ const importMusic=async(files:FileList|null)=>{if(!files)return;const added=await Promise.all(Array.from(files).map(async file=>({id:crypto.randomUUID(),name:file.name,audio:await blobData(file)})));await moon.replaceImportedMusic([...moon.playlist,...added]);};
  const liveChar=os.characters.find(c=>c.id===s?.charId);
  const audioSeconds=s?.clips.reduce((n,c)=>n+(c.seconds||0),0)||0;
  const passed=s?s.clips.slice(0,s.cursor).reduce((n,c)=>n+(c.seconds||0),0)+s.offset:0;
  const audioReady=isAudioApiReady(os.apiConfig.audioApi);const audioInput=moon.recognitionMode!=='native'&&audioReady;
  const active=!!s?.runningSince;const status=moon.transcribing?'正在辨认原话与声音里的语气…':moon.busy?'正在准备月光与声音…':moon.listening?(moon.captureProgress?captureProgressLabel(moon.captureProgress):'正在聆听你说话'):moon.voice&&!moon.voice.paused?'正在轻声讲述':active?'安静陪着你':s?.status==='ended'?'这一晚已收进月光':'准备好后，慢慢听';
- const musicLibrary=<><label className="yq-import"><MusicNotes/> 导入背景音乐<input aria-label="导入背景音乐" type="file" accept="audio/*,.mp3,.m4a,.wav" multiple onChange={e=>{const input=e.currentTarget;run(async()=>{await importMusic(input.files);input.value='';});}}/></label><select value={moon.musicMode} onChange={e=>{moon.musicMode=e.target.value as 'loop'|'sequence';if(moon.music)moon.music.loop=moon.musicMode==='loop';moon.setVolumes();}}><option value="loop">单曲循环</option><option value="sequence">顺序循环播放</option></select><select value={moon.musicAfter} onChange={e=>{moon.musicAfter=e.target.value as 'stop'|'continue';moon.setVolumes();}}><option value="stop">月栖结束后，音乐淡出停止</option><option value="continue">月栖结束后，音乐继续播放</option></select><label>背景音乐单独停止（分钟，0 为不限时）<input type="number" min="0" max="240" value={musicMinutes} onChange={e=>{const n=Math.max(0,Math.min(240,+e.target.value||0));setMusicMinutes(n);moon.setMusicStop(n);}}/></label>{!moon.playlist.length&&<div className="yq-empty"><MusicNotes size={36}/><p>导入一首喜欢的音乐，下次来这里直接选。</p></div>}<div className="yq-playlist">{moon.playlist.map((m,i)=><div key={m.id}><button aria-pressed={i===moon.musicIndex} onClick={()=>run(()=>moon.musicPlay(i))}>{i===moon.musicIndex?'♫ ':''}{m.name}{i===moon.musicIndex&&<small>{moon.music&&!moon.music.paused?'正在播放':'已选择'}</small>}</button><button aria-label={`删除${m.name}`} onClick={()=>run(async()=>{const selectedId=moon.playlist[moon.musicIndex]?.id;if(i===moon.musicIndex){moon.pauseMusic();moon.music=null;}moon.playlist=moon.playlist.filter(x=>x.id!==m.id);moon.musicIndex=Math.max(0,moon.playlist.findIndex(track=>track.id===selectedId));await DB.saveAssetRaw('yueqi:playlist',moon.playlist);moon.setVolumes();moon.emit();})}><Trash/></button></div>)}</div><button className="yq-quiet" onClick={()=>moon.pauseMusic()}>暂停背景音乐</button></>;
+ const trackButton=(name:string,index:number)=><button aria-label={name} aria-pressed={index===moon.musicIndex} onClick={()=>run(()=>moon.musicPlay(index))}>{index===moon.musicIndex?'♫ ':''}{name}{index===moon.musicIndex&&<small>{moon.music&&!moon.music.paused?'正在播放':'已选择'}</small>}</button>;
+ const musicLibrary=<>
+   <h3 className="yq-music-heading">内置环境声</h3>
+   <div className="yq-playlist yq-builtin-playlist" aria-label="内置环境声">{BUILTIN_AMBIENCE.map((m,i)=><div key={m.id}>{trackButton(m.name,moon.playlist.length+i)}</div>)}</div>
+   <h3 className="yq-music-heading">我的歌单</h3>
+   <label className="yq-import"><MusicNotes/> 导入背景音乐<input aria-label="导入背景音乐" type="file" accept="audio/*,.mp3,.m4a,.wav" multiple onChange={e=>{const input=e.currentTarget;run(async()=>{await importMusic(input.files);input.value='';});}}/></label>
+   <div className="yq-playlist" aria-label="我的歌单">{moon.playlist.map((m,i)=><div key={m.id}>{trackButton(m.name,i)}<button aria-label={`删除${m.name}`} onClick={()=>run(()=>moon.replaceImportedMusic(moon.playlist.filter(x=>x.id!==m.id)))}><Trash/></button></div>)}</div>
+   <label>播放方式<select value={moon.musicMode} onChange={e=>{moon.musicMode=e.target.value as 'loop'|'sequence';if(moon.music)moon.music.loop=moon.musicMode==='loop';moon.setVolumes();}}><option value="loop">单曲循环</option><option value="sequence">在当前列表顺序循环</option></select></label>
+   <label>本场结束后<select value={moon.musicAfter} onChange={e=>{moon.musicAfter=e.target.value as 'stop'|'continue';moon.setVolumes();}}><option value="stop">月栖结束后，音乐淡出停止</option><option value="continue">月栖结束后，音乐继续播放</option></select></label>
+   <label>背景音乐单独停止（分钟，0 为不限时）<input type="number" min="0" max="240" value={musicMinutes} onChange={e=>{const n=Math.max(0,Math.min(240,+e.target.value||0));setMusicMinutes(n);moon.setMusicStop(n);}}/></label>
+   <button className="yq-quiet" onClick={()=>moon.pauseMusic()}>暂停背景音乐</button>
+ </>;
+
  return <div className={`yueqi ${reduced?'yq-reduced':''}`}>
   <header className="yq-header"><button aria-label="返回" onClick={()=>page==='home'?os.closeApp():setPage('home')}><ArrowLeft size={21}/></button><span className="yq-brand"><span>月栖</span><small>MOON NEST</small></span><button aria-label="设置" onClick={()=>setSettings(!settings)}><GearSix size={22}/></button></header>
   {moon.notice&&<div role="alert" className="yq-notice">{moon.notice}<button onClick={()=>{moon.notice='';moon.emit();}}>关闭</button></div>}

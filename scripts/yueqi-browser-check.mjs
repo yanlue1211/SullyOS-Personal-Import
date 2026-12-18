@@ -11,6 +11,8 @@ try{
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});
   const page=await context.newPage();
   page.on('pageerror',e=>errors.push(String(e)));
+  const ambienceRequests=new Set();
+  page.on('request',r=>{if(r.resourceType()==='media'&&/(window-rain|wind-in-leaves|campfire|night-sea).*\.mp3/.test(r.url()))ambienceRequests.add(r.url());});
   await page.route('https://qa-yueqi.invalid/**',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({choices:[{finish_reason:'stop',message:{content:'测试摘要：两段合成测试音频均已播放，不涉及真实经历。'}}]})}));
   await page.goto('http://127.0.0.1:4183/test/fixtures/yueqi-browser.html');
   await page.getByText('月亮今天栖息在哪里').waitFor();
@@ -25,6 +27,16 @@ try{
   await page.getByRole('button',{name:/月下听风/}).click();
   await page.getByRole('heading',{name:'月下听风',exact:true}).waitFor();
   await snap('music');
+  if(ambienceRequests.size)throw Error('Built-in ambience was requested before tapping a track');
+  if(width===390){
+   for(const [name,file] of [['窗外细雨','window-rain'],['风吹树叶','wind-in-leaves'],['篝火','campfire'],['夜里的海潮','night-sea']]){
+    await page.getByRole('button',{name,exact:true}).click();
+    await page.waitForFunction(file=>{const m=window.__yueqiQA.moon.music;return m&&!m.paused&&m.readyState>=2&&m.currentSrc.includes(file);},file);
+   }
+   if(ambienceRequests.size!==4)throw Error('Expected one URL per explicitly played environment sound');
+   await page.getByRole('button',{name:'暂停背景音乐',exact:true}).click();
+   if(await page.evaluate(()=>window.__yueqiQA.moon.playlist.length))throw Error('Built-ins leaked into imported playlist');
+  }
   await page.getByRole('button',{name:'返回',exact:true}).click();
   await page.getByRole('button',{name:/选择一位熟悉的声音/}).click();
   await page.getByRole('button',{name:/阿源/}).click();

@@ -1,5 +1,8 @@
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {newSession} from '../features/yueqi/model';
+import {BUILTIN_AMBIENCE} from '../features/yueqi/ambience';
+import {DB} from './db';
+vi.mock('./db',()=>({DB:{getAssetRaw:vi.fn(async (_key:string)=>null as unknown),saveAssetRaw:vi.fn(async (_key:string,_value:unknown)=>{})}}));
 vi.mock('../features/yueqi/storage',()=>({storage:{save:vi.fn(async()=>{}),get:vi.fn(async()=>null),list:vi.fn(async()=>[]),clearAudio:vi.fn(async s=>s)}}));
 vi.mock('../features/yueqi/generate',()=>({compact:vi.fn(async s=>s),generate:vi.fn(),synthesize:vi.fn(async s=>s),summarize:vi.fn(async s=>({...s,summary:'摘要'})),deliver:vi.fn(async s=>({...s,cardId:1})),addReply:(s:any,text:string)=>({...s,turns:[...s.turns,{id:'reply',role:'assistant',text,played:false}],clips:[...s.clips,{id:'clip-reply',turnId:'reply',audio:'data:test',text}]})}));
 vi.mock('../utils/speechToText',()=>({startStt:vi.fn(async()=>({stop:vi.fn()}))}));
@@ -8,7 +11,7 @@ import {moon} from '../features/yueqi/runtime';
 import {generate} from '../features/yueqi/generate';
 import {startStt} from '../utils/speechToText';
 class FakeAudio {src:string;paused=true;volume=1;playbackRate=1;currentTime=0;onended:(()=>void)|null=null;ontimeupdate:(()=>void)|null=null;onerror:(()=>void)|null=null;constructor(src=''){this.src=src;}async play(){this.paused=false;}pause(){this.paused=true;}removeAttribute(){this.src='';}load(){}}
-beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('Audio',FakeAudio);vi.stubGlobal('requestAnimationFrame',(fn:any)=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});moon.session=newSession('a','night',{status:'ready',clips:[{id:'one',turnId:'first',text:'第一句',audio:'data:test'}],turns:[{id:'first',role:'assistant',text:'第一句',at:0,source:'automatic',played:false}]});moon.configure({api:{},user:{},context:{groups:[],emojis:[],categories:[]}} as any);moon.busy=false;moon.handsFree=false;moon.pauseMusic();moon.music=null;moon.setMusicStop(0);(moon as any).musicStopped=false;});
+beforeEach(()=>{vi.useFakeTimers();vi.stubGlobal('Audio',FakeAudio);vi.stubGlobal('requestAnimationFrame',(fn:any)=>0);vi.stubGlobal('cancelAnimationFrame',()=>{});moon.session=newSession('a','night',{status:'ready',clips:[{id:'one',turnId:'first',text:'第一句',audio:'data:test'}],turns:[{id:'first',role:'assistant',text:'第一句',at:0,source:'automatic',played:false}]});moon.configure({api:{},user:{},context:{groups:[],emojis:[],categories:[]}} as any);moon.busy=false;moon.handsFree=false;moon.pauseMusic();moon.music=null;moon.playlist=[];moon.musicIndex=0;moon.musicMode='loop';moon.setMusicStop(0);(moon as any).musicStopped=false;});
 afterEach(async()=>{await moon.end();moon.pauseMusic();moon.music=null;moon.setMusicStop(0);vi.useRealTimers();vi.unstubAllGlobals();vi.clearAllMocks();});
 it('角色播放期间无法录音，按序播放结束才允许接话',async()=>{await moon.play();await moon.record();expect(startStt).not.toHaveBeenCalled();const first=moon.voice!;first.onended!(new Event('ended'));await Promise.resolve();await Promise.resolve();await moon.record();expect(moon.session?.cursor).toBe(1);expect(moon.session?.turns[0].played).toBe(true);expect(startStt).toHaveBeenCalledTimes(1);});
 it('暂停和继续复用当前音频，不再调用生成',async()=>{await moon.play();const audio=moon.voice;moon.pause();await moon.play();expect(moon.voice).toBe(audio);expect(generate).not.toHaveBeenCalled();});
@@ -92,4 +95,42 @@ it('a stopped or replaced music source cannot be changed by an old fade',async()
  await moon.end();moon.pauseMusic();
  const next=new FakeAudio('new') as any;await next.play();next.volume=.5;moon.music=next;
  await vi.advanceTimersByTimeAsync(3000);expect(next.paused).toBe(false);expect(next.volume).toBe(.5);
+});
+
+
+it('内置声只在播放时打开文件，选择 ID 可恢复，音频不写入歌单',async()=>{
+ const rain=BUILTIN_AMBIENCE[0];
+ vi.mocked(DB.getAssetRaw).mockImplementation(async key=>key==='yueqi:preferences'?{musicId:rain.id}:[]);
+ await moon.loadMusic();
+ expect(moon.music).toBeNull();expect(moon.playlist).toEqual([]);
+ await moon.musicPlay();
+ expect(moon.music?.src).toBe(rain.audio);expect(moon.music?.loop).toBe(true);
+ await vi.waitFor(()=>expect(DB.saveAssetRaw).toHaveBeenCalledWith('yueqi:preferences',expect.objectContaining({musicId:rain.id})));
+ expect(vi.mocked(DB.saveAssetRaw).mock.calls.some(([k])=>k==='yueqi:playlist')).toBe(false);
+ vi.mocked(DB.getAssetRaw).mockReset();
+});
+it('导入或删除用户歌单的条目，不会切走正在播放的内置环境声',async()=>{
+ await moon.musicPlay(2);
+ const current=moon.music;
+ const a={id:'custom-a',name:'A',audio:'data:custom-a'},b={id:'custom-b',name:'B',audio:'data:custom-b'};
+ await moon.replaceImportedMusic([a,b]);
+ expect(moon.music).toBe(current);expect(moon.musicIndex).toBe(4);
+ expect(DB.saveAssetRaw).toHaveBeenCalledWith('yueqi:playlist',[a,b]);
+ await moon.replaceImportedMusic([b]);
+ expect(moon.music).toBe(current);expect(moon.musicIndex).toBe(3);
+ expect(moon.music?.src).toBe(BUILTIN_AMBIENCE[2].audio);
+ expect(DB.saveAssetRaw).toHaveBeenCalledWith('yueqi:playlist',[b]);
+});
+it('顺序循环不会在导入歌单和内置环境声之间串组',async()=>{
+ moon.musicMode='sequence';
+ moon.playlist=[{id:'custom',name:'导入曲目',audio:'data:custom'}];
+ await moon.musicPlay();
+ moon.music!.onended!(new Event('ended'));
+ await Promise.resolve();
+ expect(moon.music?.src).toBe('data:custom');
+ await moon.musicPlay(moon.playlist.length+3);
+ moon.music!.onended!(new Event('ended'));
+ await Promise.resolve();
+ expect(moon.music?.src).toBe(BUILTIN_AMBIENCE[0].audio);
+ expect(moon.playlist).toHaveLength(1);
 });
