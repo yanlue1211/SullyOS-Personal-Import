@@ -39,6 +39,7 @@ const globalConfig: Record<string, unknown> = {
 };
 vi.mock('./activeMsgStore', () => ({
   ActiveMsgStore: {
+    getExpiredNotices: vi.fn(async () => []),
     ensureUserId: async () => TEST_USER_ID,
     getGlobalConfig: async () => ({ ...globalConfig }),
     saveGlobalConfig: vi.fn().mockResolvedValue(undefined),

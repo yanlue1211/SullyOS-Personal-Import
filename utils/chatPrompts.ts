@@ -1,3 +1,4 @@
+import {USER_NIGHT} from './userNight';
 import {loadRelationshipContext} from '../features/interweave/request';
 import { CHAT_BUBBLE_FORMAT_RULES } from './chatBubbleFormatRules';
 import { groupTopicSummaryText } from './groupChat/topicBoxes';
@@ -1120,7 +1121,7 @@ ${voiceActingGuide()}`;
         // prompt bytes, worldbook ordering and cache breakpoints unchanged.
         const emojiNameReminder = promptOptions?.appRules === undefined && emojis.length > 0 ? buildEmojiNameReminder() : '';
         const timestampReminder = promptOptions?.appRules === undefined && char.timeAwarenessEnabled !== false
-            ? '\n【历史时间锚点】此刻以“当前时间 (Now)”为准；聊天历史的完整日期是当时发言的时间。凌晨聊过的话题即使下午又提起，也不代表凌晨的事刚刚发生或刚刚说过；“刚才”只能指实际很近的事情。旧心声、旧日程中的“今天/明天/今晚”也只属于当时。事件发生时间与消息时间可能不同，应依据事实，不确定时不编造；允许自然的跨零点夜晚称呼，不推测睡眠。正文和心声都遵守，不展示时间核对步骤。\n' : '';
+            ? '\n【历史时间锚点】此刻以“当前时间 (Now)”为准；聊天历史的完整日期是当时发言的时间。凌晨聊过的话题即使下午又提起，也不代表凌晨的事刚刚发生或刚刚说过；“刚才”只能指实际很近的事情。旧心声、旧日程中的“今天/明天/今晚”也只属于当时。事件发生时间与消息时间可能不同，应依据事实，不确定时不编造；' + USER_NIGHT + '正文和心声都遵守，不展示时间核对步骤。\n' : '';
         const recencyTail = timestampReminder + emojiNameReminder + (humanStyle ? (promptOptions?.appRules === undefined ? IM_FRAGMENTED_CHAT_TAIL : '') + buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
 
         if (!humanStyle && char.memoryPalaceEnabled && char.memoryPalaceInjection) volatileState += '\n' + char.memoryPalaceInjection;

@@ -332,7 +332,7 @@ async function recompressSummary(
                     stream: false,
                 }),
             },
-            2, 90_000, { appName: '记忆宫殿', purpose: '事件压缩-二次压缩' }
+            2, 120_000, { appName: '记忆宫殿', purpose: '事件压缩-二次压缩' }
         );
         if (['length', 'max_tokens', 'content_filter'].includes(data?.choices?.[0]?.finish_reason)) return null;
         const reply = extractContent(data).trim();

@@ -12,6 +12,10 @@ it('anchors cross-hour history to the current clock without making a history seg
  expect(p.recencyTail).toContain('旧心声、旧日程');
  expect(p.recencyTail).toContain('事件发生时间与消息时间可能不同');
  expect(p.recencyTail).toContain('跨零点');
+ expect(p.recencyTail).toContain('00:00–04:29 归前一天');
+ expect(p.recencyTail).toContain('04:30 起算新一天');
+ expect(p.recencyTail).toContain('角色可能早起工作');
+ expect(p.recencyTail).toContain('真实日期、约定和日程仍按实际时间');
  expect(p.recencyTail).not.toMatch(/以12日凌晨|10日凌晨4点|11日凌晨3点/);
  expect(p.recencyTail).not.toMatch(/睡觉|睡醒|几点睡|几点醒|作息/);
  expect(p.stable).not.toContain('【历史时间锚点】');

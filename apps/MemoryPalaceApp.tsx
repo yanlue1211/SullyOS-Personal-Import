@@ -2,6 +2,7 @@ import { ContextBuilder } from '../utils/context';
 import { reviewMemoryOverwrite, applyMemoryOverwrite } from '../utils/memoryPalace/overwrite';
 
 import MemoryMaintenancePanel from '../components/chat/MemoryMaintenancePanel';
+import { resolveRecentMemoryRecall } from '../utils/memoryPalace/recentRecall';
 import ChatHistoryCleanupModal from '../components/chat/ChatHistoryCleanupModal';
 import { MemoryTimeText } from '../components/MemoryTimeText';
 import { relativeTimeEdit } from '../utils/memoryPalace/relativeTime';
@@ -4177,6 +4178,34 @@ create table if not exists memory_vectors (
                 </details>
                 </>}
                 </>)}
+
+                {!isGlobal && char && (
+                    <div style={{ marginTop: 16, background: '#f9fafb', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>近期固定召回</div>
+                        <div style={{ fontSize: 11, color: '#888', lineHeight: 1.6 }}>直接读取近期记忆和有近期经历的事件盒，不走相似度筛选，不额外调用 API。与普通召回去重。</div>
+                        <label className={labelClass}>时间范围</label>
+                        <select className={inputClass} value={resolveRecentMemoryRecall(char.recentMemoryRecall).hours}
+                            onChange={e => updateCharacter(char.id, { recentMemoryRecall: resolveRecentMemoryRecall({ ...resolveRecentMemoryRecall(char.recentMemoryRecall), hours: Number(e.target.value) as 0 | 24 | 48 | 72 }) })}>
+                            <option value={0}>关闭</option>
+                            <option value={24}>最近 24 小时</option>
+                            <option value={48}>最近 48 小时（默认）</option>
+                            <option value={72}>最近 72 小时</option>
+                        </select>
+                        <label className={labelClass}>额外 Token 预算（估算，500～16000）</label>
+                        <input className={inputClass} type="number" min={500} max={16000} step={100}
+                            key={char.id + ':' + resolveRecentMemoryRecall(char.recentMemoryRecall).maxTokens}
+                            defaultValue={resolveRecentMemoryRecall(char.recentMemoryRecall).maxTokens}
+                            disabled={resolveRecentMemoryRecall(char.recentMemoryRecall).hours === 0}
+                            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                            onBlur={e => {
+                                const current = resolveRecentMemoryRecall(char.recentMemoryRecall);
+                                const next = resolveRecentMemoryRecall({ ...current, maxTokens: e.currentTarget.value.trim() ? Number(e.currentTarget.value) : current.maxTokens });
+                                e.currentTarget.value = String(next.maxTokens);
+                                if (next.maxTokens !== current.maxTokens) updateCharacter(char.id, { recentMemoryRecall: next });
+                            }} />
+                        <div style={{ fontSize: 10, color: '#888' }}>优先保留最近发生的事件；超预算整块跳过。失焦保存，关闭不改变已有记忆。</div>
+                    </div>
+                )}
 
                 {/* 人格风格 & 反刍倾向：由 LLM 自动推断，默认折叠 */}
                 {!isGlobal && char && (<>

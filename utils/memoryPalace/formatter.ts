@@ -23,6 +23,8 @@ import {
     resolveNodeDateRange,
 } from './memoryDate';
 import { memoryContentWithDates } from './relativeTime';
+import type { RecentMemoryRecallConfig } from '../../types';
+import { findRecentRecallCandidates, RECENT_RECALL_HEADER, selectRecentRecallItems } from './recentRecall';
 
 const DEFAULT_MAX_OUTPUT_ITEMS = 15;
 const MAX_LIVE_NODES_PER_BOX = 8; // 单盒最多展开多少条活节点（防止超大盒污染）
@@ -62,7 +64,7 @@ export async function expandAndFormat(
     userName?: string,
     /** 注入上限。rerank 启用时传 15 + topN，让 rerank 额外召回的不被切。 */
     maxOutputItems: number = DEFAULT_MAX_OUTPUT_ITEMS,
-    options?: { readOnly?: boolean; omitDates?: boolean; onInjectedIds?: (ids: string[]) => void },
+    options?: { readOnly?: boolean; omitDates?: boolean; onInjectedIds?: (ids: string[]) => void; recentRecall?: RecentMemoryRecallConfig; reserveResults?: ScoredMemory[] },
 ): Promise<string> {
     const MAX_OUTPUT_ITEMS = maxOutputItems;
     const omitDates = options?.omitDates === true;
@@ -72,14 +74,47 @@ export async function expandAndFormat(
     const pinnedNodes = allCharNodes.filter(n => n.pinnedUntil && n.pinnedUntil > now && !n.archived);
     const pinnedIds = new Set(pinnedNodes.map(n => n.id));
 
-    if (results.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0) return '';
+    const localNodeMap = new Map(allCharNodes.map(n => [n.id, n]));
+    const fixedEnabled = !!options?.recentRecall?.hours;
+    let recentItems: Array<{ key: string; item: RenderItem; text: string }> = [];
+    if (fixedEnabled) {
+        try {
+            const boxes = await EventBoxDB.getByCharId(charId);
+            const candidates = findRecentRecallCandidates(allCharNodes, boxes, charId, options!.recentRecall!.hours, now, pinnedIds);
+            const rendered: typeof recentItems = [];
+            for (const candidate of candidates) {
+                const item = candidate.box
+                    ? await buildBoxItem(candidate.box, 0, localNodeMap, now, false, omitDates, pinnedIds, true)
+                    : buildStandaloneItem({ node: candidate.node!, finalScore: 0, similarity: 0, bm25Score: 0, roomScore: 0 }, localNodeMap, now, omitDates);
+                if (!item) continue;
+                const roomLabel = getRoomLabel(item.room as any, userName);
+                rendered.push({ key: candidate.key, item, text: `**[${roomLabel}]** ${item.body}\n\n` });
+            }
+            recentItems = selectRecentRecallItems(rendered, options!.recentRecall!.maxTokens);
+        } catch (error) {
+            // 独立读层失败时保留原召回，不阻断聊天。
+            console.warn('[RecentRecall] 本地读取失败，继续普通召回', error);
+        }
+    }
+    const recentKeys = new Set(recentItems.map(entry => entry.key));
+    const recentIds = new Set(recentItems.flatMap(entry => entry.item.sourceIds));
+    if (recentItems.length && options?.reserveResults?.length) {
+        const existing = new Set(results.map(result => result.node.id));
+        // 备用只补去重后的空位，不参与扩散、访问计数或原始排序。
+        results = [...results, ...options.reserveResults.filter(result => !existing.has(result.node.id))
+            .map((result, index) => ({ ...result, finalScore: -1000000 - index }))];
+    }
+
+    if (results.length === 0 && anticipations.length === 0 && pinnedNodes.length === 0 && recentItems.length === 0) return '';
 
     // 1. 按 eventBoxId 去重分组（同一 box 多次命中合并；保留命中里最高分作 box 分）
     //    boxItem: { boxId, topScore, hitNodeIds[] }
     const boxHits = new Map<string, { topScore: number; hitNodeIds: Set<string>; sample: ScoredMemory; guaranteed: boolean }>();
     const standaloneItems: ScoredMemory[] = [];
 
+    const seenStandalone = new Set<string>();
     for (const r of results) {
+        if (recentIds.has(r.node.id) || recentKeys.has('mem:' + r.node.id) || (r.node.eventBoxId && recentKeys.has('box:' + r.node.eventBoxId))) continue;
         if (pinnedIds.has(r.node.id)) continue; // 已置顶不再下沉到列表里
         if (r.node.archived) continue;          // 防御：理论上 archived 不会到这里
 
@@ -99,13 +134,14 @@ export async function expandAndFormat(
                 if (r.recallGuarantee === 'explicit_entity') cur.guaranteed = true;
             }
         } else {
+            if (fixedEnabled && seenStandalone.has(r.node.id)) continue;
+            seenStandalone.add(r.node.id);
             standaloneItems.push(r);
         }
     }
 
     // 2. 加载所有 box 的完整内容
     const renderItems: RenderItem[] = [];
-    const localNodeMap = new Map(allCharNodes.map(n => [n.id, n]));
 
     for (const [boxId, hit] of boxHits) {
         const box = await EventBoxDB.getById(boxId);
@@ -114,7 +150,7 @@ export async function expandAndFormat(
             renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
             continue;
         }
-        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates);
+        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, fixedEnabled ? pinnedIds : undefined);
         if (item) renderItems.push(item);
     }
 
@@ -134,7 +170,7 @@ export async function expandAndFormat(
     // ── 召回回执：把这次实际注入 prompt 的 memoryId 落到 localStorage ──
     // 用途见 ./recallReceipts.ts。便利贴也算注入（用户对某条便利贴可能纠正）。
     // 截断/过期记忆不计入（cut 部分没进 prompt，pinnedIds 已经过 archived 过滤）。
-    const injectedIds = [...new Set([...finalItems.flatMap(item => item.sourceIds), ...pinnedIds])];
+    const injectedIds = [...new Set([...recentIds, ...finalItems.flatMap(item => item.sourceIds), ...pinnedIds])];
     options?.onInjectedIds?.(injectedIds);
     try {
         if (!options?.readOnly) recordRecallReceipt(charId, injectedIds);
@@ -233,6 +269,8 @@ export async function expandAndFormat(
         console.log(`📌 [MemoryPalace] 便利贴置顶 ${pinnedNodes.length} 条`);
     }
 
+    if (recentItems.length) output += RECENT_RECALL_HEADER + recentItems.map(entry => entry.text).join('');
+
     // 按房间分组（保持房间显示顺序：卧室 > 客厅 > 书房 > 用户房间 > 自我房间 > 阁楼 > 窗台）
     const byRoom = new Map<string, RenderItem[]>();
     for (const it of finalItems) {
@@ -265,7 +303,7 @@ export async function expandAndFormat(
     }
 
     const injected = new Set(injectedIds);
-    const recalledBoxes = new Set(finalItems.filter(item => item.debugLabel.startsWith('box '))
+    const recalledBoxes = new Set([...finalItems, ...recentItems.map(entry => entry.item)].filter(item => item.debugLabel.startsWith('box '))
         .map(item => item.debugLabel.slice(4).split(' ')[0]));
     const confirmed = allCharNodes.filter(node => {
         const correction = node.confirmedCorrection;
@@ -324,18 +362,20 @@ async function buildBoxItem(
     now: number,
     guaranteed: boolean = false,
     omitDates: boolean = false,
+    excludedIds?: ReadonlySet<string>,
+    preferRecent = false,
 ): Promise<RenderItem | null> {
     // 加载 summary（如有）
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId) {
         const s = localNodeMap.get(box.summaryNodeId) || (await MemoryNodeDB.getById(box.summaryNodeId)) || null;
-        if (s) summary = s;
+        if (s && (!preferRecent || (s.charId===box.charId && !s.archived)) && !excludedIds?.has(s.id)) summary = s;
     }
     // 加载活节点（按时间升序）
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
         const n = localNodeMap.get(id) || (await MemoryNodeDB.getById(id));
-        if (n && !n.archived) liveNodes.push(n);
+        if (n && (!preferRecent || (n.charId===box.charId && n.eventBoxId===box.id)) && !n.archived && !excludedIds?.has(n.id)) liveNodes.push(n);
     }
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
@@ -353,7 +393,7 @@ async function buildBoxItem(
         || box.updatedAt;
 
     // 渲染：盒子标题 + summary（如有）+ 活节点条目
-    const liveToShow = liveNodes.slice(0, MAX_LIVE_NODES_PER_BOX);
+    const liveToShow = preferRecent ? liveNodes.slice(-MAX_LIVE_NODES_PER_BOX) : liveNodes.slice(0, MAX_LIVE_NODES_PER_BOX);
     const omitted = liveNodes.length - liveToShow.length;
 
     let body = `📦 **事件盒：${box.name}**`;

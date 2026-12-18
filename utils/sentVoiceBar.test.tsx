@@ -1,0 +1,32 @@
+// @vitest-environment jsdom
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import {expect,it,vi} from 'vitest';
+import MediaMessage from '../features/personal/chatMedia/MediaMessage';
+vi.mock('./blobRef',()=>({useBlobRefUrl:(value:string)=>value}));
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
+it('用户原声播放、独立展开语气、清理保留转写、虚拟语音只看文字',async()=>{
+ const host=document.createElement('div'),root=createRoot(host);
+ const show=(key:number,message:any)=>act(()=>root.render(<MediaMessage key={key} message={{role:'user',...message}}/>));
+ const msg={type:'audio',content:'blob:test',metadata:{audioTranscript:'原话',audioAnalysis:'说得轻',duration:5}};
+ await show(1,msg);
+ const audio=host.querySelector('audio')!;
+ audio.play=vi.fn().mockResolvedValue(undefined);
+ await act(()=>host.querySelector('button')!.click());
+ expect(audio.play).toHaveBeenCalledOnce();
+ const detail=host.querySelectorAll('details')[1];
+ expect(detail.open).toBe(false);
+ await act(()=>detail.querySelector('summary')!.click());
+ expect(detail.open).toBe(true);
+ expect(detail.textContent).toContain('说得轻');
+ await show(2,{...msg,metadata:{...msg.metadata,audioCleared:true}});
+ expect(host.querySelector('audio')).toBeNull();
+ await act(()=>host.querySelector<HTMLButtonElement>('.sully-voice-bar-toggle')!.click());
+ expect(host.textContent).toContain('原话');
+ await show(3,{type:'text',content:'[[虚拟语音:在吗]]'});
+ expect(host.textContent).not.toContain('在吗');
+ await act(()=>host.querySelector('button')!.click());
+ expect(host.textContent).toContain('在吗');
+ expect(host.querySelector('audio')).toBeNull();
+ await act(()=>root.unmount());
+});
