@@ -1,3 +1,4 @@
+import { normalizeVisualCardReply } from './visualCardReply';
 import { extractResponseStatus } from '../features/personal/responseStatus/protocol';
 import { deduplicateVoiceText } from './voiceTextDedup';
 import {extractFriendFeedReplyTags} from './friendFeedReplyFormat';
@@ -397,7 +398,7 @@ export function sanitizeForNotification(text: string): string {
   // 1. 字面 \n 还原 — 否则后续 ^ 锚定失效
   result = stripLiteralBackslashN(result);
   // 2. think 块最早剥 — 里面可能含其他 tag 影响后续匹配
-  result = stripThinkBlocks(result);
+  result = normalizeVisualCardReply(stripThinkBlocks(result));
   // 3. HTML 块替换 — 内部 markdown/tag 不应被处理
   result = replaceHtmlBlocks(result);
   // 4. 反向 emoji tag 先于正向 SEND_EMOJI (反向可能也走 SEND_EMOJI 重写, 但这里直接转最终展示)
@@ -526,7 +527,7 @@ interface ProtectedAtomSegment {
 export function sanitizeIntoSegments(text: string): Segment[] {
   // Phase 1: 全文 suppress
   let cleaned = stripLiteralBackslashN(text);
-  cleaned = stripThinkBlocks(cleaned);
+  cleaned = normalizeVisualCardReply(stripThinkBlocks(cleaned));
   cleaned = deduplicateVoiceText(normalizeVoiceTags(cleaned)); // 语音标签自愈 — Phase 1.5 的配对保护靠它兜底
   cleaned = normalizeTranslationTags(cleaned); // 翻译标签自愈 — 同上, Phase 1.5 的 <翻译> 原子保护靠它命中
 

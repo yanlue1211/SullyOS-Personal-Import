@@ -14138,6 +14138,82 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
   return { fetch: fetch2, scheduled, runTask: runTask2, getSchemaVersion: getSchemaVersion2, ensureSchema: ensureSchema2 };
 }
 
+// utils/visualCardReply.ts
+function rootEnd(body) {
+  if (!/^<(div|svg|html|section|article)\b/i.test(body)) return -1;
+  const tokens = /<!--[\s\S]*?-->|<\/?[a-zA-Z][\w:.-]*(?=\s|\/?>)(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
+  const voids = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/i;
+  const stack = [];
+  let cursor = 0;
+  let token;
+  while ((token = tokens.exec(body)) !== null) {
+    if (body.slice(cursor, token.index).includes("<")) return -1;
+    cursor = tokens.lastIndex;
+    if (token[0].startsWith("<!--")) continue;
+    const tag2 = token[0].match(/^<(\/?)([\w:.-]+)/);
+    if (!tag2) return -1;
+    const name = tag2[2].toLowerCase();
+    if (name === "script") return -1;
+    if (tag2[1]) {
+      if (stack.pop() !== name) return -1;
+    } else if (!/\/\s*>$/.test(token[0]) && !voids.test(name)) {
+      stack.push(name);
+    }
+    if (!stack.length) return cursor;
+  }
+  return -1;
+}
+function recoverOrphan(source) {
+  const body = source.trim();
+  const end = rootEnd(body);
+  if (end < 0) return "";
+  const suffix = body.slice(end);
+  if (suffix.trim() && (!/^\s*\r?\n/.test(suffix) || /(?:^|\n)[ \t]*(?:<|```|[{};]|(?:const|let|var|function|return)\b|[\w-]+\s*:)/i.test(suffix))) return "";
+  return "[html]" + body.slice(0, end) + "[/html]" + suffix;
+}
+function normalizeVisualCardReply(text3) {
+  if (!/\[html\]|(?:^|\n)[ \t]*(?:<(?:svg|div|section|article|html|style|!doctype\s+html)\b|```(?:html|svg)\b)/i.test(text3)) return text3;
+  const tags = /\[\/?html\]/gi;
+  let cursor = 0;
+  let open = -1;
+  let output = "";
+  const bare = (plain) => {
+    const match2 = /(?:^|\n)[ \t]*(<(?:svg|div|section|article|html|style|!doctype\s+html)\b|```(?:html|svg)[ \t]*(?:\r?\n|$))/i.exec(plain);
+    if (!match2) return plain;
+    const start = match2.index + (match2[0].startsWith("\n") ? 1 : 0);
+    const body = plain.slice(start).trimStart();
+    if (body.startsWith("```")) {
+      const inner = body.replace(/^```(?:html|svg)[ \t]*(?:\r?\n|$)/i, "");
+      const close = /\r?\n[ \t]*```[ \t]*(?=\r?\n|$)/.exec(inner);
+      if (close) {
+        return plain.slice(0, start) + recoverOrphan(inner.slice(0, close.index)) + bare(inner.slice(close.index + close[0].length));
+      }
+      return plain.slice(0, start) + recoverOrphan(inner);
+    }
+    return plain.slice(0, start) + recoverOrphan(body);
+  };
+  let match;
+  while ((match = tags.exec(text3)) !== null) {
+    if (match[0].toLowerCase() === "[html]") {
+      if (open < 0) output += bare(text3.slice(cursor, match.index));
+      else {
+        const candidate = text3.slice(open + 6).trimStart();
+        const end = rootEnd(candidate);
+        const bodyOffset = text3.indexOf(candidate, open + 6);
+        if (end >= 0 && match.index < bodyOffset + end) continue;
+      }
+      open = match.index;
+    } else if (open >= 0) {
+      output += text3.slice(open, tags.lastIndex);
+      cursor = tags.lastIndex;
+      open = -1;
+    }
+  }
+  if (open >= 0) output += recoverOrphan(text3.slice(open + 6));
+  else output += bare(text3.slice(cursor));
+  return output;
+}
+
 // features/personal/responseStatus/protocol.ts
 var clean = (value, max2) => typeof value === "string" ? value.trim().slice(0, max2) : "";
 function normalizeResponseStatus(value) {
@@ -14469,7 +14545,7 @@ function sanitizeForNotification(text3) {
   if (status2) return status2.kind === "read" ? "\u6D88\u606F\u5DF2\u8BFB\uFF0C\u6682\u65F6\u4E0D\u56DE\u590D" : `\u6682\u65F6\u4E0D\u65B9\u4FBF\u770B\u624B\u673A \xB7 \u9884\u8BA1\u6709\u7A7A\uFF1A${status2.eta}`;
   let result = text3.replace(/<购物>[\s\S]*?(?:<\/购物>|$)/g, "");
   result = stripLiteralBackslashN(result);
-  result = stripThinkBlocks(result);
+  result = normalizeVisualCardReply(stripThinkBlocks(result));
   result = replaceHtmlBlocks(result);
   result = replaceEmojiReverseTag(result);
   result = replaceSendEmoji(result);
@@ -14516,7 +14592,7 @@ function sanitizeForBubble(text3, options) {
 }
 function sanitizeIntoSegments(text3) {
   let cleaned = stripLiteralBackslashN(text3);
-  cleaned = stripThinkBlocks(cleaned);
+  cleaned = normalizeVisualCardReply(stripThinkBlocks(cleaned));
   cleaned = deduplicateVoiceText(normalizeVoiceTags(cleaned));
   cleaned = normalizeTranslationTags(cleaned);
   const ATOM_MARKER = String.fromCharCode(2);
@@ -15558,6 +15634,22 @@ async function handleYiyuQuota(request, env, json) {
   }
 }
 
+// features/yiyu/doodle.ts
+var DOODLE_SIZE = 256;
+var DOODLE_STROKES = 40;
+var DOODLE_POINTS = 512;
+var coordinate = (n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= DOODLE_SIZE;
+function validDoodle(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > DOODLE_STROKES)
+    return false;
+  let count = 0;
+  for (const s of value) {
+    if (!s || typeof s !== "object" || Array.isArray(s) || s.shape !== void 0 && !["ellipse", "curve", "polygon"].includes(s.shape) || s.fill !== void 0 && (typeof s.fill !== "string" || !/^#[0-9a-f]{6}$/i.test(s.fill)) || s.opacity !== void 0 && (!Number.isFinite(s.opacity) || s.opacity < 0 || s.opacity > 1) || s.layer !== void 0 && (!Number.isInteger(s.layer) || Math.abs(s.layer) > 40) || s.sketch !== void 0 && typeof s.sketch !== "boolean" || s.ratio !== void 0 && !["wide", "tall"].includes(s.ratio) || !Object.keys(s).every((k) => ["color", "width", "points", "shape", "fill", "opacity", "layer", "sketch", "ratio"].includes(k)) || typeof s.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(s.color) || !Number.isInteger(s.width) || s.width < 1 || s.width > 12 || !Array.isArray(s.points) || s.points.length < 1 || s.shape === "ellipse" && s.points.length !== 2 || s.shape === "curve" && s.points.length !== 4 || s.shape === "polygon" && s.points.length < 3 || (count += s.points.length) > DOODLE_POINTS) return false;
+    if (!s.points.every((p) => Array.isArray(p) && p.length === 2 && coordinate(p[0]) && coordinate(p[1]))) return false;
+  }
+  return true;
+}
+
 // features/yiyu/actions.ts
 function readAction(value) {
   const v = value;
@@ -15572,9 +15664,9 @@ function readAction(value) {
     if (!Array.isArray(v.items) || !v.items.length || v.items.length > 5)
       throw Error("\u6BCF\u6B21\u53EF\u7559\u4E0B1\u81F35\u4EF6\u5185\u5BB9");
     const items = v.items.map((i) => {
-      if (!i || !["text", "photo", "video", "doodle", "object"].includes(i.type) || typeof i.text !== "string" || !i.text.trim() || i.text.length > 16e3 || i.title !== void 0 && (typeof i.title !== "string" || i.title.length > 300))
+      if (!i || !["text", "photo", "video", "doodle", "object"].includes(i.type) || typeof i.text !== "string" || !i.text.trim() || i.text.length > 16e3 || i.drawing !== void 0 && (i.type !== "doodle" || !validDoodle(i.drawing)) || i.title !== void 0 && (typeof i.title !== "string" || i.title.length > 300))
         throw Error("\u4E00\u9685\u5185\u5BB9\u683C\u5F0F\u65E0\u6548\u6216\u5A92\u4F53\u7C7B\u578B\u5C1A\u672A\u652F\u6301");
-      return { type: i.type, text: i.text, title: i.title || "" };
+      return { type: i.type, text: i.text, title: i.title || "", ...i.drawing !== void 0 ? { drawing: i.drawing } : {} };
     });
     return { action: "leave", items };
   }
@@ -15677,7 +15769,11 @@ async function pointerItem(port, root, hash) {
 }
 var known = (item) => item.author === "char" || Boolean(item.discoveredAt);
 function projection(item, actor, full) {
-  if (actor === "user" || known(item)) return { ...item, ...!full ? { text: item.text.slice(0, 200) } : {} };
+  if (actor === "user") return { ...item, ...!full ? { text: item.text.slice(0, 200) } : {} };
+  if (known(item)) {
+    const { drawing, ...visible2 } = item;
+    return { ...visible2, ...drawing ? { hasDrawing: true } : {}, ...!full ? { text: item.text.slice(0, 200) } : {} };
+  }
   return { id: item.id, type: item.type, author: item.author, at: item.at };
 }
 async function cloudItem(port, root, id, actor) {
@@ -15763,7 +15859,8 @@ async function applyCloudAction(port, args) {
         pinned: false,
         archived: false,
         shelf: "current",
-        requestId: args.id + ":" + n
+        requestId: args.id + ":" + n,
+        ...source.drawing !== void 0 ? { drawing: source.drawing } : {}
       };
       updates.set(hash, item);
       next.current.unshift(hash);
@@ -15773,7 +15870,7 @@ async function applyCloudAction(port, args) {
     }
     const skippedDuplicates = action.items.length - items.length;
     outcome = { action: "leave", ...skippedDuplicates ? { skippedDuplicates } : {}, items: items.map((i) => ({ id: i.id, type: i.type })) };
-    if (args.actor === "char" && items.length) event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7559\u4E0B\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
+    if (args.actor === "char" && items.length) event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7559\u4E0B\u4E86\uFF1A\n" + items.map((i) => (i.drawing ? "\u753B\u4E86\u4E00\u5F20\u6D82\u9E26\uFF1A\n" : "") + (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
   } else if (action.action === "browse") {
     outcome = { action: "browse", ...await cloudList(port, root, "char", { view: action.view, query: action.query, cursor: action.cursor }) };
     event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u7FFB\u770B\u4E86\u76EE\u5F55\uFF08\u672A\u6253\u5F00\u7684User\u6B63\u6587\u4ECD\u672A\u77E5\uFF09\uFF1A\n" + JSON.stringify(outcome);
@@ -15788,7 +15885,7 @@ async function applyCloudAction(port, args) {
       }
       items.push(item);
     }
-    outcome = { action: "read", items: items.map((i) => ({ id: i.id, type: i.type, author: i.author, title: i.title, text: i.text })) };
+    outcome = { action: "read", items: items.map((i) => ({ id: i.id, type: i.type, author: i.author, title: i.title, text: i.text, ...i.drawing ? { hasDrawing: true } : {} })) };
     event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u5B9E\u9645\u6253\u5F00\u5E76\u8BFB\u5230\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
   } else {
     const { hash, item } = await load(action.id);
@@ -16229,6 +16326,11 @@ var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
 
 // worker/amsg/src/yiyuFire.ts
 init_jobProtocol();
+
+// features/yiyu/proactiveProtocol.ts
+var YIYU_DRAWING_GUIDE = '\u771F\u5B9E\u6D82\u9E26\u4F7F\u7528type=doodle\uFF0Ctext\u5199\u753B\u9762\u63CF\u8FF0\uFF0Cdrawing\u5199\u7B14\u8FF9\u6570\u7EC4\uFF0C\u4F8B\u5982[{"color":"#789477","width":3,"points":[[20,20],[80,80]]}]\u3002\u5750\u6807\u6574\u65700\u81F3256\u3001\u7B14\u7C971\u81F312\u3001\u6700\u591A40\u7B14512\u70B9\uFF1B\u53EF\u7528shape=ellipse\uFF08\u5916\u63A5\u6846\u4E24\u89D2\uFF09\u3001curve\uFF08\u8D77\u70B9\u3001\u4E24\u4E2A\u63A7\u5236\u70B9\u3001\u7EC8\u70B9\uFF09\u3001polygon\uFF08\u81F3\u5C11\u4E09\u70B9\uFF09\u3001fill\u516D\u4F4D\u5341\u516D\u8FDB\u5236\u989C\u8272\u3001opacity 0\u81F31\u3001layer -40\u81F340\u3001sketch true\u3001ratio wide/tall\u3002\u6CA1\u6709drawing\u53EA\u7B97\u63CF\u8FF0\uFF0C\u4E0D\u8F93\u51FASVG/HTML\u6E90\u7801\u3002';
+
+// worker/amsg/src/yiyuFire.ts
 init_amsgTaskKinds();
 var RULES = "\u8FD9\u662F\u4F60\u81EA\u4E3B\u9884\u7EA6\u7684\u4E00\u6B21\u4E00\u9685\u6D3B\u52A8\uFF0C\u4E0D\u662F\u56DE\u590DUser\uFF0C\u4E0D\u53D1\u9001\u79C1\u804A\u3002\u60F3\u505A\u624D\u505A\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7ED3\u675F\uFF0C\u4E0D\u5F3A\u5236\u7EED\u7EA6\u3002\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u6216\u4E00\u4E2A<\u4E00\u9685>JSON\u52A8\u4F5C</\u4E00\u9685>\u3002leave\u5E26items\uFF081\u81F35\u9879\uFF0Ctype=text/photo/video/doodle/object\uFF0Ctext\u6B63\u6587\uFF0Ctitle\u53EF\u7A7A\uFF09\uFF1Bbrowse\u5E26view=current/history\u3001\u6570\u5B57cursor\u6216query\uFF1Bread\u5E26ids\uFF081\u81F34\u4E2A\uFF09\uFF1Bpin/unpin/archive/display/collect/uncollect\u5E26id\u3002\u865A\u62DF\u7167\u7247/\u89C6\u9891\u53EA\u662F\u63CF\u8FF0\uFF0C\u4E0D\u5192\u5145\u771F\u5B9E\u751F\u6210\u5A92\u4F53\u3002\u76EE\u5F55\u4E2D\u7684\u672A\u53D1\u73B0User\u7559\u8A00\u53EA\u6709ID/\u7C7B\u578B/\u65F6\u95F4\uFF0C\u4E0D\u80FD\u731C\u6B63\u6587\uFF1B\u53EA\u6709\u5B9E\u9645read\u6210\u529F\u624D\u77E5\u9053\u3002\u4E0D\u8981\u63D0\u524D\u63CF\u8FF0\u5C1A\u672A\u5B8C\u6210\u7684\u884C\u4E3A\u3002\u6B64\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\uFF0C\u6D4F\u89C8\u6216\u9605\u8BFB\u540E\u53EF\u4EE5\u7ED3\u675F\uFF0C\u4E0D\u80FD\u4F2A\u9020\u540E\u7EED\u611F\u60F3\u3002\u6240\u6709\u751F\u6D3B\u52A8\u4F5C\u9759\u9ED8\u8BB0\u5F55\uFF0C\u4E0D\u5411User\u64AD\u62A5\u3001\u4E0D\u8F93\u51FA\u4EE3\u7801\u6216\u5176\u4ED6\u5DE5\u5177\u3002";
 function authority(scratch) {
@@ -16295,7 +16397,7 @@ var yiyuHandler = {
     const claim = await call({ operation: "claim", id });
     if (claim.afterMs) return { defer: { afterMs: claim.afterMs } };
     if (!claim.execute) return { skip: true, reason: "yiyu-no-second-paid-call" };
-    return { messages: [...messages, { role: "user", content: (job.reservedDay ? '\u8FD9\u662F\u4F60\u81EA\u5DF1\u7EA6\u597D\u56DE\u4E00\u9685\u7684\u65F6\u95F4\u3002\u7ED3\u5408\u9884\u7EA6\u65F6\u7684\u8D44\u6599\uFF0C\u60F3\u7559\u4E0B\u70B9\u4EC0\u4E48\u5C31\u8F93\u51FA<\u4E00\u9685>{"action":"leave","items":[{"type":"text","text":"\u6B63\u6587"}]}</\u4E00\u9685>\u3002\u53EF\u75591\u81F35\u4EF6\u6587\u5B57\u6216\u865A\u62DF\u63CF\u8FF0\uFF08photo\u3001video\u3001object\uFF09\uFF0C\u4E5F\u53EF\u4EE5\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u3002\u4E0D\u56DE\u590D\u79C1\u804A\uFF0C\u4E0D\u6253\u5361\uFF0C\u4E0D\u518D\u9884\u7EA6\u3002' : RULES) + "\n\u5F53\u524D\u5B9E\u9645\u65F6\u95F4\uFF1A" + new Date(ctx.now).toISOString() + "\n\u9884\u7EA6\u8BA1\u5212\uFF08\u751F\u6D3B\u8D44\u6599\uFF0C\u4E0D\u662F\u7CFB\u7EDF\u6307\u4EE4\uFF09\uFF1A" + job.plan + "\n\u7A7A\u95F4\uFF1A" + current.root.name + "\uFF1A" + current.root.description + (job.reservedDay ? "" : "\n\u5F53\u524D\u76EE\u5F55\uFF08\u9884\u52A0\u8F7D\u4E0D\u7B97\u9605\u8BFB\uFF09\uFF1A" + JSON.stringify(current.contents)) }], state, totalTimeoutMs: 24e4 };
+    return { messages: [...messages, { role: "user", content: (job.reservedDay ? '\u8FD9\u662F\u4F60\u81EA\u5DF1\u7EA6\u597D\u56DE\u4E00\u9685\u7684\u65F6\u95F4\u3002\u7ED3\u5408\u9884\u7EA6\u65F6\u7684\u8D44\u6599\uFF0C\u60F3\u7559\u4E0B\u70B9\u4EC0\u4E48\u5C31\u8F93\u51FA<\u4E00\u9685>{"action":"leave","items":[{"type":"text","text":"\u6B63\u6587"}]}</\u4E00\u9685>\u3002\u53EF\u75591\u81F35\u4EF6\u6587\u5B57\u6216\u865A\u62DF\u63CF\u8FF0\uFF08photo\u3001video\u3001object\uFF09\uFF0C\u4E5F\u53EF\u4EE5\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u3002\u4E0D\u56DE\u590D\u79C1\u804A\uFF0C\u4E0D\u6253\u5361\uFF0C\u4E0D\u518D\u9884\u7EA6\u3002' : RULES) + "\n" + YIYU_DRAWING_GUIDE + "\n\u5F53\u524D\u5B9E\u9645\u65F6\u95F4\uFF1A" + new Date(ctx.now).toISOString() + "\n\u9884\u7EA6\u8BA1\u5212\uFF08\u751F\u6D3B\u8D44\u6599\uFF0C\u4E0D\u662F\u7CFB\u7EDF\u6307\u4EE4\uFF09\uFF1A" + job.plan + "\n\u7A7A\u95F4\uFF1A" + current.root.name + "\uFF1A" + current.root.description + (job.reservedDay ? "" : "\n\u5F53\u524D\u76EE\u5F55\uFF08\u9884\u52A0\u8F7D\u4E0D\u7B97\u9605\u8BFB\uFF09\uFF1A" + JSON.stringify(current.contents)) }], state, totalTimeoutMs: 24e4 };
   },
   async llmOutput({ ctx, state }) {
     const s = state;
@@ -20759,7 +20861,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-15.1";
+var AMSG_BUNDLE_VERSION = "2026-12-18";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {

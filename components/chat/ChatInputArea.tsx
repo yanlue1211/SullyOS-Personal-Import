@@ -1,3 +1,4 @@
+import AlbumPhotoPicker from './AlbumPhotoPicker';
 import StarwishLinkButton from './StarwishLinkButton';
 import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
 import EmojiExportDialog from './EmojiExportDialog';
@@ -267,13 +268,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         }
     };
 
-    const handleMediaChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (e.target) e.target.value = '';
-        if (!file) return;
-        if (file.type.startsWith('video/')) onVideoSelect?.(file);
-        else onImageSelect(file);
-    };
 
     // --- Unified Touch/Long-Press Logic ---
 
@@ -780,7 +774,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         )}
         {exportEmojis && <EmojiExportDialog emojis={exportEmojis} groups={categories} onClose={() => setExportEmojis(null)} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
-        <input type="file" ref={chatImageInputRef} className="hidden" accept={onVideoSelect ? "image/*,video/*" : "image/*"} onChange={handleMediaChange} />
+        <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
         {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (
@@ -796,7 +790,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             <button key={emoji.url} type="button" aria-label={`发送表情：${emoji.name}`} title={emoji.name}
                                 onMouseDown={event => event.preventDefault()}
                                 onClick={() => {
-                                    setDismissedSuggestionInput(input);
+                                    if (isComposing || textareaRef.current?.value !== input) return;
+                                    setInput('');
                                     onPanelAction('send-emoji', emoji);
                                     textareaRef.current?.focus({ preventScroll: true });
                                 }}

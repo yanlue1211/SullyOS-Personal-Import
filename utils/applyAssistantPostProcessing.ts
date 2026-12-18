@@ -47,6 +47,7 @@ import { extractPublishedNoteId, ownedPostToNote } from './xhsFreeRoamOwnership'
 import { selectOwnedPostsForReference } from './xhsOwnedPostReference';
 import { safeFetchJson, extractContent } from './safeApi';
 import { extractHtmlBlocks } from './htmlPrompt';
+import { normalizeVisualCardReply } from './visualCardReply';
 import {
     AgenticToolCtx,
     resolveXhsConfig,
@@ -610,7 +611,7 @@ export async function applyAssistantPostProcessing(
     // <心声> is the character's explicit fictional inner voice; never merge it
     // with provider-labelled thinking or change its context/memory behavior.
     const firstTurnMessage = initialData?.choices?.[0]?.message || { content: rawAiContent };
-    rawAiContent = splitInlineThinking(rawAiContent).content;
+    rawAiContent = normalizeVisualCardReply(splitInlineThinking(rawAiContent).content);
     let commerceResponseData = initialData;
     // This private-chat text tool runs before any other side effects. A successful
     // result is durable/visible before the final continuation; an ambiguous catalogue
@@ -651,11 +652,12 @@ export async function applyAssistantPostProcessing(
     }
     if(rawAiContent.includes('<一隅')) {
         const {consume}=await import('../features/yiyu/bridge');
-        const {reportActivityFailure,failureFact}=await import('../features/yiyu/activityErrors');
+        const {reportActivityFailure,failureFact,activityRequestId}=await import('../features/yiyu/activityErrors');
+        const yiyuRequestId=activityRequestId(ctx.replyRun,`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`);
         let yiyuFailure="";
-        const yiyu=await replyStep(()=>consume(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,message=>{yiyuFailure=reportActivityFailure(char.name,"动作提交",message,!skipSecondPassLLM);}));
+        const yiyu=await replyStep(()=>consume(rawAiContent,char.id,yiyuRequestId,message=>{yiyuFailure=reportActivityFailure(char.name,"动作提交",message,!skipSecondPassLLM);}));
         if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)&&!ctx.isProactive&&!skipSecondPassLLM){
-            try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:ctx.replyRun?.uuid||`reply:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,result:yiyu.result,turn:{memory:ctx.yiyuMemory,user:contextMsgs.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
+            try{const {continueActivity}=await import('../features/yiyu/runtime');await replyStep(()=>continueActivity({charId:char.id,requestId:yiyuRequestId,result:yiyu.result,turn:{memory:ctx.yiyuMemory,user:contextMsgs.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:api.effectiveApi as import('../types').APIConfig,user:userProfile,signal:ctx.replyRun?.signal,context:{realtimeConfig,groups:groups||[],emojis,categories:ctx.categories||[]}}));}
             catch(error){if(!ctx.replyRun?.signal.aborted&&!(error instanceof Error&&error.name==="AbortError"))yiyuFailure=reportActivityFailure(char.name,"后续活动",error,!skipSecondPassLLM);}
         }
         rawAiContent=yiyu.text;
@@ -2477,6 +2479,8 @@ export async function applyAssistantPostProcessing(
     // 这一段是刚刚生成的，所以按「现在」判时段，不跟着首轮那句的 spokenAt 走：两者之间
     // 隔着 RECALL / SEARCH / XHS 几趟往返，隔夜补收的 spokenAt 会把新写的改动整批作废。
     aiContent = await replyStep(async () => consumeScheduleChanges(aiContent, new Date()));
+
+    aiContent = normalizeVisualCardReply(aiContent);
 
     // ─── Step 3: ChatParser.parseAndExecuteActions ───
     // mcdInheritMeta 一起传下去：戳一戳 / 转账卡 / 音乐卡 / 新闻卡 / 日程系统提示 / 生活记录卡

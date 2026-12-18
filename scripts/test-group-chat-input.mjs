@@ -40,7 +40,7 @@ try {
     assert.equal(messages[0].type, 'emoji');
     assert.equal(messages[0].content, '/assets/sar/caian-chibi.png');
     assert.equal(messages[0].role, 'user');
-    assert.equal(await input.inputValue(), '亲亲回归', 'real group send handler preserves draft');
+    assert.equal(await input.inputValue(), '', 'real group send clears the keyword');
     assert.equal(await input.evaluate(el => document.activeElement === el), true);
     await region.waitFor({ state: 'hidden' });
     const settings = async () => {
@@ -50,7 +50,7 @@ try {
     await settings();
     await page.getByLabel('表情包智能匹配', { exact: true }).uncheck();
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
-    assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), prefsKey), { emojiSuggestions: false, sendButtonGenerates: true, enterToSend: false, autoReply: true });
+    assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), prefsKey), { emojiSuggestions: false, sendButtonGenerates: true, enterToSend: false, autoReply: true, linkCards: true, linkCardNoticeSeen: false, xhsCards: true, xhsCardNoticeSeen: false });
     await input.fill('亲亲');
     assert.equal(await region.count(), 0);
     await page.reload(); await open();
@@ -86,7 +86,9 @@ try {
     await page.waitForTimeout(2200);
     assert.equal(modelCalls.length, 1, 'cancel prevents auto generation');
     await input.fill('保留手动生成草稿'); await blur();
+    const manualRequest = page.waitForRequest('**/qa-group-api/**');
     await page.getByRole('button', { name: '生成回复', exact: true }).click();
+    await manualRequest;
     await page.waitForFunction(() => !document.querySelector('[aria-label="正在生成回复"]'));
     assert.equal(await input.inputValue(), '保留手动生成草稿');
     assert.equal(modelCalls.length, 2, 'composer generation uses group director');

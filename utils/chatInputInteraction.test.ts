@@ -260,7 +260,7 @@ describe('private chat input controls', () => {
         expect(container.querySelector('[aria-label="发送表情：抱抱"]')).not.toBeNull();
     });
 
-    it('sends a chosen sticker once, keeps the draft and focus, and dismisses that query', () => {
+    it('sends a chosen sticker once, clears only its keyword and keeps focus, and dismisses that query', () => {
         const hug = { name: '抱抱', url: 'hug.png' };
         renderInput({ input: '抱', emojiSuggestionsEnabled: true, emojis: [hug], sendButtonGenerates: true });
         act(() => textarea().focus());
@@ -272,8 +272,8 @@ describe('private chat input controls', () => {
         expect(props.onPanelAction).toHaveBeenCalledWith('send-emoji', hug);
         expect(props.onSend).not.toHaveBeenCalled();
         expect(props.onGenerate).not.toHaveBeenCalled();
-        expect(props.setInput).not.toHaveBeenCalled();
-        expect(textarea().value).toBe('抱');
+        expect(props.setInput).toHaveBeenCalledWith('');
+        renderInput({ input: '' });
         expect(document.activeElement).toBe(textarea());
         expect(container.querySelector('[aria-label="表情包联想"]')).toBeNull();
         renderInput({ input: '抱抱' });

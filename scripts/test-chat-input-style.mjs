@@ -31,8 +31,9 @@ try {
             const regionBox = await suggestions.boundingBox(), composerBox = await page.locator('.sully-chat-inputbar').boundingBox();
             assert(regionBox.y + regionBox.height <= composerBox.y + 1, 'suggestions stay above the input');
             await page.getByRole('button', { name: '发送表情：亲亲', exact: true }).click();
-            assert.equal(await input.inputValue(), '亲亲');
+            assert.equal(await input.inputValue(), '');
             await suggestions.waitFor({ state: 'hidden' });
+            await input.fill('你好'); // compare with the same enabled send-button state
             assert.deepEqual(await styles(), before);
             await input.fill('亲亲你');
             await suggestions.waitFor();

@@ -62,6 +62,8 @@ export default function MediaComposer({ conversationId, onSend, onRecognize, rec
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('当前环境不支持录音，请使用 HTTPS 并允许麦克风权限。');
       mic = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (token !== epoch.current || !held.current) { mic.getTracks().forEach(track => track.stop()); return; }
+      const track = mic.getAudioTracks()[0];
+      if (!track || track.readyState !== 'live' || track.muted) throw new Error('麦克风没有开始收音，请再试一次');
       stream.current = mic;
       const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(type => MediaRecorder.isTypeSupported(type));
       const rec = new MediaRecorder(mic, mimeType ? { mimeType } : undefined); recorder.current = rec;
@@ -75,9 +77,20 @@ export default function MediaComposer({ conversationId, onSend, onRecognize, rec
         if (result.size) { setBlob(result); beginRecognition(result); } else setError('录音为空，请重试。');
       };
       rec.onerror = () => { cleanup(); setRecording(false); setBusy(false); setError('录音中断，请重新录制。'); };
-      rec.start(); setSeconds(0); setRecording(true);
+      rec.start(500); setSeconds(0); setRecording(true);
       const started = performance.now();
-      timer.current = setInterval(() => { const elapsed = (performance.now() - started) / 1000; setSeconds(elapsed); if (elapsed >= 120) release(); }, 150);
+      timer.current = setInterval(() => {
+        const elapsed = (performance.now() - started) / 1000;
+        if (token !== epoch.current || !held.current) return;
+        if (elapsed >= 3 && !chunks.length) {
+          cleanup();
+          setRecording(false);
+          setError('麦克风没有开始收音，请再试一次');
+          return;
+        }
+        setSeconds(elapsed);
+        if (elapsed >= 120) release();
+      }, 150);
     } catch (e) { mic?.getTracks().forEach(track => track.stop()); if (token === epoch.current) setError(e instanceof Error ? e.message : '无法访问麦克风'); }
     finally { if (token === epoch.current) setBusy(false); }
   };
