@@ -85,9 +85,10 @@ export default function HaimianProduction({ song, onUpdate }: {
         }
     });
     const inspect = () => void run('正在查询进度', async () => { if (!task)
-        return; const d = await haimianCall('/music/original-status', credentials, { songTaskId: task.id });
+        return; const d = await haimianCall('/music/original-status', credentials, { songTaskId: task.id, recover: true });
         const saved = await mutateSong(song.id, s => {
             if (s.production?.task?.id !== task.id) throw Error('任务已变化');
+            if (s.production.task.state === "complete" && d.state !== "complete") throw Error("暂时无法验证成品，已保留原任务");
             const updated = { ...s, production: { ...s.production, task: { ...s.production.task, state: d.state } } };
             if (d.state !== 'complete') return { song: updated };
             const author = os.characters.find(c => c.id === s.collaboratorId)?.name || '创作伙伴';

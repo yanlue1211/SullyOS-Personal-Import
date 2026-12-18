@@ -37,7 +37,7 @@ export default function TaskPlayer({id,reset}:{id:string;reset:number}){
       if(!audio.hasAttribute('src')){
         const file=await query(id);
         if(token!==generation.current)return;
-        if(!file){setMessage('还在生成，稍后再点播放');return}
+        if(!file){setMessage('暂未取到成品，已保留任务，稍后可再查');return}
         audio.src=URL.createObjectURL(file.blob);
       }
       await audio.play();

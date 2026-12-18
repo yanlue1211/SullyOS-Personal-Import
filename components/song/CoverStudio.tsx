@@ -2,8 +2,7 @@ import TaskPlayer from './TaskPlayer';
 import React,{useState,useEffect,useRef} from 'react';
 import {usePersonalPlaylists} from '../../hooks/usePersonalPlaylists';
 import {cover,coverSource,takes,forget} from '../../features/songwriting/cover';
-import {credentials,freshLink,query,voiceFor} from '../../features/yiyu/singing';
-import {haimianCall} from '../../features/songwriting/production';
+import {freshLink,query,voiceFor} from '../../features/yiyu/singing';
 import {shareOrDownloadBlob} from '../../utils/shareExport';
 
 type Props={characters:{name:string;id:string}[];back:()=>void;colors:Record<'primary'|'bg'|'text'|'soft'|'muted',string>};
@@ -72,12 +71,10 @@ export default function CoverStudio({characters,back,colors:c}:Props){
         <div className="flex gap-2 flex-wrap">
           {row.id&&<>
             <button className={btn} disabled={busy} onClick={()=>run(async()=>{
-              const state=await haimianCall('/music/original-status',credentials(),{songTaskId:row.id});
-              if(state.state!=='complete')return state.state==='failed'?'生成失败，请核对海绵任务':'仍在生成，请稍后再查';
               setLink({id:row.id!,url:await freshLink(row.id!)});return '已获取临时链接';
             })}>查询并获取链接</button>
             <button className={btn} disabled={busy} onClick={()=>run(async()=>{
-              const file=await query(row.id!);if(!file)return '仍在生成';
+              const file=await query(row.id!);if(!file)return '暂未取到成品，已保留任务';
               await shareOrDownloadBlob({blob:file.blob,fileName:row.title.replace(/[^\p{L}\p{N} -]/gu,'_')+'-翻唱.'+file.extension,shareTitle:'翻唱',nativeChunked:true});return '已打开保存选项';
             })}>下载成品</button>
           </>}

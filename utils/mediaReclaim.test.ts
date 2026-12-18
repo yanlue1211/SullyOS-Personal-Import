@@ -371,3 +371,20 @@ it('allows archived native images and partial shares while protecting pending an
   expect((await clearArchivedMedia(plan)).skipped).toBe(1);
   expect(await a.exists()).toBe(true);
 });
+
+it.each(['intact','changed','collected'])('space manager only frees the checked orphan with a verified copy: %s',async mode=>{
+ const {scanSpace,releaseSelected}=await import('./spaceReview');
+ const first=await media(),second=await media(),only=await media('video/mp4');
+ await DB.saveGalleryImage(photo(first.url));
+ const id=await chat(first.url);
+ const rows=await scanSpace(()=>{});
+ const selected=rows.filter(r=>r.image);
+ expect(selected.map(r=>r.image?.id)).toEqual([second.id]);
+ if(mode==='changed')await DB.putBlobAsset(first.id,new Blob(['efgh'],{type:'image/png'}));
+ if(mode==='collected')await DB.saveGalleryImage(photo(second.url,'new'));
+ expect(await releaseSelected(selected,()=>{})).toBe(mode==='intact'?4:0);
+ expect(await only.exists()).toBe(true);
+ expect(await first.exists()).toBe(true);
+ expect(await second.exists()).toBe(mode!=='intact');
+ expect((await DB.getMessageById(id))?.metadata?.visionDescription).toBe('原图文字');
+});
