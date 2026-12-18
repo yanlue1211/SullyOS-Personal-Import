@@ -183,8 +183,13 @@ export const shouldFinishAmsg2ScheduleInOneCall = (input: {
     || !input.outcomes.every((o) => o.tool === 'schedule_active_message' && o.status === 'done')) {
     return false;
   }
-  const raw = extractToolRoundLeadIn(input.content);
+  return hasScheduleReply(input.content);
+};
+
+export const hasScheduleReply = (content: unknown): boolean => {
+  const raw = extractToolRoundLeadIn(content);
   const visible = raw
+    .replace(/\[\[(?!VOICE|SEND_VOICE|SEND_EMOJI)[\s\S]*?\]\]/gi, '')
     .replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, '')
     .replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*$/gi, '')
     .replace(/<[^>]*>/g, '')

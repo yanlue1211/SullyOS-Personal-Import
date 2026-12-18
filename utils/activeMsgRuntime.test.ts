@@ -921,6 +921,26 @@ describe('flushInboxToChat 落库时间戳（走真库）', () => {
   // 同一条推送的「第二次到达」（outbox 补收先落库、被推送服务延迟的原始 push 几分钟后
   // 才送达；或补收销账时 cancelTask 没拦住、worker 重试重跑复用同 messageId）不该再上
   // 屏一遍：落库前按聊天近史里的 activeMsg2.messageId 去重。
+  it('serializes foreground backfill with a competing push and keeps distinct identical bubbles',async()=>{
+    const charId='away-resume-two-tabs';
+    await DB.saveCharacter({id:charId,name:'窗口'} as any);
+    const old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+    const request=vi.fn(async (_key:string,run:()=>Promise<unknown>)=>run());
+    Object.defineProperty(globalThis,'navigator',{value:{locks:{request}},configurable:true});
+    try {
+      for (const index of [1,2]) await ActiveMsgStore.saveInboxMessage(inboxMsg({
+        charId,messageId:'original-'+index,taskUuid:'away-resume-uuid',body:'在吗',
+        metadata:{charId,amsgAwayMessage:true,amsgOccurrenceMs:100,messageIndex:index,totalMessages:2},
+        sentAt:Date.now()-3600000,
+      }));
+      await Promise.all([flushInboxToChat('回到前台'),flushInboxToChat('SW通知')]);
+      expect(request).toHaveBeenCalledWith('sully:amsg-inbox',expect.any(Function));
+      expect(await DB.getMessagesByCharId(charId,true)).toHaveLength(2);
+    } finally {
+      if(old)Object.defineProperty(globalThis,'navigator',old);else Reflect.deleteProperty(globalThis,'navigator');
+    }
+  });
+
   it('same task occurrence and segment is one delivery even with a changed transport id; next occurrence is not discarded',async()=>{
     const charId='away-transport-alias';await DB.saveCharacter({id:charId,name:'去重'} as any);
     const metadata={charId,amsgOccurrenceMs:100,messageIndex:1,totalMessages:1};

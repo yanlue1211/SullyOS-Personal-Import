@@ -1,0 +1,14 @@
+.amsg-config-tabs { display: flex; gap: 16px; overflow-x: auto; overscroll-behavior-x: contain; border-bottom: 1px solid #e2e8f0; margin: 0 -2px; }
+.amsg-config-tabs button { position: relative; flex-shrink: 0; min-height: 44px; padding: 8px 0 12px; color: #64748b; font-size: 12px; border-bottom: 2px solid transparent; white-space: nowrap; transition: color 140ms, border-color 140ms; }
+.amsg-config-tabs button[aria-selected="true"] { color: var(--amsg-accent); font-weight: 600; border-bottom-color: var(--amsg-accent); }
+.amsg-page-heading { margin-bottom: 2px; }
+.amsg-page-heading p { font-size: 14px; line-height: 1.75; color: #777580; }
+.amsg-connection-state { display: flex; align-items: center; gap: 7px; }
+.amsg-connection-state i { height: 6px; width: 6px; border-radius: 50%; background: #6a866f; }
+.amsg-page-heading .amsg-endpoint { word-break: break-all; font-size: 13px; color: #7b7683; }
+.amsg-config-tabs { gap: 22px; margin: 0; border-color: #e9ecf0; }
+.amsg-config-tabs:has(> :nth-child(5)) { gap: clamp(10px, 4vw - 4px, 22px); }
+.amsg-config-tabs button { font-size: 13px; min-height: 46px; }
+.amsg-config-tabs button[aria-selected="true"] { color: var(--amsg-accent); border-color: var(--amsg-accent); }
+.amsg-page-heading p { color: #556275; }
+.amsg-config-tabs button[aria-selected="true"] { color: var(--amsg-accent); border-color: var(--amsg-accent); }

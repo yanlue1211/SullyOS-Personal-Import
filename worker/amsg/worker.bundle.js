@@ -20460,6 +20460,12 @@ var mergeToolRoundLeadIns = (leadIns, finalContent) => {
   }
   return mergedLines.join("\n");
 };
+var hasScheduleReply = (content) => {
+  const raw = extractToolRoundLeadIn(content);
+  const visible2 = raw.replace(/\[\[(?!VOICE|SEND_VOICE|SEND_EMOJI)[\s\S]*?\]\]/gi, "").replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, "").replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*$/gi, "").replace(/<[^>]*>/g, "").trim();
+  if (/\b(?:schedule_active_message|cancel_active_message|renew_active_message)\s*\(/.test(visible2)) return false;
+  return visible2.length >= 4 && /[\p{L}\p{N}]/u.test(visible2);
+};
 
 // utils/vrWorld/sarEnvelopeCore.ts
 var planFromSARModuleSnapshot = (snapshot) => {
@@ -20862,7 +20868,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-18";
+var AMSG_BUNDLE_VERSION = "2026-12-18.2";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -26769,8 +26775,28 @@ var amsgHooks = {
         return { defer: { afterMs: Math.min(nowAllowedAt - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
       }
       if (typeof ctx.scheduleTask !== "function") throw fail3("Worker \u4E0D\u652F\u6301\u7A7A\u95F2\u63D0\u9192\u5FAA\u73AF\u6392\u7A0B\uFF0C\u8BF7\u66F4\u65B0\u4E91\u7AEF\u7248\u672C");
-      const effectiveDueMs = Math.max(occurrenceMs, allowedAt);
-      const nextMs = nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
+      let effectiveDueMs = Math.max(occurrenceMs, allowedAt);
+      const roundKey = "away_round_v1";
+      const rawRound = charRows.find((row) => row.key === roundKey)?.value;
+      const previous = rawRound ? JSON.parse(rawRound) : null;
+      if (previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs) && ctx.task.uuid === buildSelfScheduleUuid(`away:${charId}`, previous.nextMs, 0) && effectiveDueMs < previous.nextMs) {
+        const wait = previous.nextMs - ctx.now.getTime();
+        if (wait > 0) return { defer: { afterMs: wait } };
+        effectiveDueMs = previous.nextMs;
+      }
+      const replay = previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs) && effectiveDueMs < previous.nextMs && previous.nextMs <= ctx.now.getTime() + delayMs;
+      const skipReplay = async () => {
+        await writeAwayTrace(ctx.readState, ctx.writeState, charId, {
+          id: `${String(ctx.task.uuid || "unknown")}@${occurrenceMs}`,
+          at: ctx.now.getTime(),
+          occurrenceMs,
+          stage: "skipped",
+          reason: "away-round-claimed"
+        });
+        return { skip: true };
+      };
+      if (replay && previous.nextMs <= ctx.now.getTime()) return skipReplay();
+      const nextMs = replay ? previous.nextMs : nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
       const nextUuid = buildSelfScheduleUuid(`away:${charId}`, nextMs, 0);
       const nextMetadata = {
         charId,
@@ -26784,7 +26810,7 @@ var amsgHooks = {
         [AMSG_AWAY_DELAY_META]: minutes
       };
       try {
-        await ctx.scheduleTask({
+        const successor = await ctx.scheduleTask({
           uuid: nextUuid,
           firstSendTime: new Date(nextMs).toISOString(),
           recurrenceType: "none",
@@ -26793,6 +26819,13 @@ var amsgHooks = {
           metadata: nextMetadata,
           tzId: typeof pack.tzId === "string" ? pack.tzId : void 0
         });
+        if (successor.created === false || replay) return skipReplay();
+        if (!ctx.writeState) throw fail3("\u7F3A\u5C11\u7A7A\u95F2\u8282\u62CD\u5199\u5165\u80FD\u529B");
+        const claimed = await ctx.writeState(amsgStateNamespace(charId), [{
+          key: roundKey,
+          value: JSON.stringify({ delayMs, nextMs })
+        }]);
+        if (claimed.upserted !== 1) return skipReplay();
       } catch (error) {
         console.warn("[amsg:away-rearm] \u7EED\u6392\u4E0B\u4E00\u8282\u62CD\u5931\u8D25\uFF0C\u5DF2\u5EF6\u540E\u91CD\u8BD5\uFF08\u96F6\u6A21\u578B\u8C03\u7528\uFF09", {
           taskId: ctx.task.id,
@@ -27271,34 +27304,35 @@ ${userHoliday}` });
     }
     if (stash.wishPrivate) return { decision: "skip-push" };
     const narrationCountBeforeWish = session.narrations.length;
+    const pushBuild = {
+      // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
+      // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的
+      // 任务推送出来横幅还顶着旧名字（上游 update-message 也不让改这个字段）。
+      // tool_pack 里没名字时退回任务行那份，别让标题变成「来自 」。
+      contactName: stash.toolCtx.char.name || ctx.contactName,
+      avatarUrl: ctx.avatarUrl ?? null,
+      taskId,
+      messageType,
+      // 摘掉评估配置再交出去：它里头是用户副 API 的 apiKey，而 metadata 会被整个
+      // 摊进每条 push 的 payload（见 agentic 的 buildScheduledPush）。见 stripEmotionEvalSpec。
+      // SAR 快照同样摘掉，单独经 sar 传入：它只随最后一条 push 原样回去一次。
+      metadata: stripSarSnapshot(stripEmotionEvalSpec(ctx.metadata)),
+      // SAR 临时模块快照（形状不对就当没有）。要求信封时 processLLMRound 在分段前拆信封。
+      sar: readSarSnapshot(ctx.metadata),
+      occurrenceMs: stash.occurrenceMs,
+      // round 1 XHS 工具抓到的笔记 / xsecToken 快照：finish 时按 directive 引用
+      // 挑选后随最后一条 push 带回客户端（客户端离线跑不了 round 1，缺这份
+      // [[XHS_SHARE]] / 点赞 / 评论重放必然 available:0 掉卡片）。
+      xhsNotes: stash.toolCtx.lastXhsNotesRef?.current,
+      xhsXsecTokens: stash.toolCtx.xhsCaches ? Array.from(stash.toolCtx.xhsCaches.xsecTokenCache.entries()) : void 0,
+      // 角色写了 MUSIC_ACTION 的话，把它读到的那首歌一起带给客户端：标签里只有歌单名，
+      // 没有这一份的话客户端只能拿「用户此刻在听的那首」凑（补收时多半是空的）。
+      sceneSong: stash.sceneSong
+    };
     let decision = processLLMRound(
       session,
       content,
-      {
-        // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
-        // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的
-        // 任务推送出来横幅还顶着旧名字（上游 update-message 也不让改这个字段）。
-        // tool_pack 里没名字时退回任务行那份，别让标题变成「来自 」。
-        contactName: stash.toolCtx.char.name || ctx.contactName,
-        avatarUrl: ctx.avatarUrl ?? null,
-        taskId,
-        messageType,
-        // 摘掉评估配置再交出去：它里头是用户副 API 的 apiKey，而 metadata 会被整个
-        // 摊进每条 push 的 payload（见 agentic 的 buildScheduledPush）。见 stripEmotionEvalSpec。
-        // SAR 快照同样摘掉，单独经 sar 传入：它只随最后一条 push 原样回去一次。
-        metadata: stripSarSnapshot(stripEmotionEvalSpec(ctx.metadata)),
-        // SAR 临时模块快照（形状不对就当没有）。要求信封时 processLLMRound 在分段前拆信封。
-        sar: readSarSnapshot(ctx.metadata),
-        occurrenceMs: stash.occurrenceMs,
-        // round 1 XHS 工具抓到的笔记 / xsecToken 快照：finish 时按 directive 引用
-        // 挑选后随最后一条 push 带回客户端（客户端离线跑不了 round 1，缺这份
-        // [[XHS_SHARE]] / 点赞 / 评论重放必然 available:0 掉卡片）。
-        xhsNotes: stash.toolCtx.lastXhsNotesRef?.current,
-        xhsXsecTokens: stash.toolCtx.xhsCaches ? Array.from(stash.toolCtx.xhsCaches.xsecTokenCache.entries()) : void 0,
-        // 角色写了 MUSIC_ACTION 的话，把它读到的那首歌一起带给客户端：标签里只有歌单名，
-        // 没有这一份的话客户端只能拿「用户此刻在听的那首」凑（补收时多半是空的）。
-        sceneSong: stash.sceneSong
-      },
+      pushBuild,
       stash.mcpResolve ? { resolve: stash.mcpResolve, nativeToolCalls: nativeCalls.mcp } : null,
       // 传 null = 这次不认排程（老部署没这口子），正文里写了也不当调用。
       // manage 池里可能还有 cancel / renew——它们被认领的前提是声明过（canManageTasks），
@@ -27308,6 +27342,16 @@ ${userHoliday}` });
       ctx.iteration,
       stash.maxToolIterations
     );
+    if (decision.decision === "tool-request" && decision.toolCalls.length === 1 && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL) && typeof ctx.scheduleTask === "function" && nativeCalls.dropped.length === 0 && ctx.iteration === 0 && session.toolCalls.length === 0 && session.narrations.length > narrationCountBeforeWish && hasScheduleReply(session.narrations.at(-1))) {
+      const call = decision.toolCalls[0];
+      const before = session.toolCalls.length;
+      const [receipt] = await amsgHooks.executeToolCalls([call], ctx);
+      if (session.toolCalls.length > before && session.toolCalls.at(-1)?.ran) {
+        decision = processLLMRound(session, "", pushBuild);
+      } else {
+        stash.scheduledReceipt = { iteration: ctx.iteration, args: call.function.arguments, content: receipt.content };
+      }
+    }
     if (decision.decision !== "tool-request" && lifeStatus.text) {
       const occurredAt = Date.now();
       stash.lifeStatus = {
@@ -27578,6 +27622,11 @@ ${userHoliday}` });
     const stash = getFireStash(ctx.scratch);
     if (!stash) {
       throw new Error("AMSG2_FIRE_STASH_MISSING: executeToolCalls \u8BFB\u4E0D\u5230 ctx.scratch.fire\uFF0C\u68C0\u67E5 amsg-server \u662F\u5426\u4ECD\u5171\u4EAB scratch");
+    }
+    const ready = stash.scheduledReceipt;
+    delete stash.scheduledReceipt;
+    if (ready && ready.iteration === ctx.iteration && toolCalls.length === 1 && toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && toolCalls[0].function.arguments === ready.args) {
+      return [{ role: "tool", tool_call_id: toolCalls[0].id, content: ready.content }];
     }
     if (stash.proxyWorkerUrl) setProxyWorkerUrlOverride(stash.proxyWorkerUrl);
     if (stash.xhsCookie) XhsMcpClient.setCookie(stash.xhsCookie);

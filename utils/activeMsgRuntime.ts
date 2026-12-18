@@ -1985,6 +1985,8 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
           sentAt: eventSentAt,
           // 只让已落库的云端即时对话末段推动离开后任务改期。
           // 自主预约、离开后提醒、普通主动消息一律不得重置这条空闲链。
+          awayReplyFinished: !isInstantReply && isFinalInstantSegment
+            && message.metadata?.amsgAwayMessage === true && looksLikeAssistantText,
           instantReplyFinished: isInstantReply && isFinalInstantSegment && looksLikeAssistantText,
         },
       }));
@@ -2166,7 +2168,13 @@ let flushChain: Promise<unknown> = Promise.resolve();
 export const flushInboxToChat = (trigger: FlushTrigger, charId?: string): Promise<string[]> => {
   const next = flushChain.then(async () => {
     try {
-      return await flushInboxToChatImpl(trigger, charId);
+      // The page queue only covers one JS realm. Hold the lock across consume,
+      // history lookup and persistence so a second tab sees committed bubbles.
+      const consume = () => flushInboxToChatImpl(trigger, charId);
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return await navigator.locks.request('sully:amsg-inbox', consume);
+      }
+      return await consume();
     } catch (e) {
       log.warn('flushInboxToChat failed', { trigger, error: e });
       return [];

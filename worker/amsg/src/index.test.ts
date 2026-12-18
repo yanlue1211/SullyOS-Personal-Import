@@ -777,6 +777,53 @@ describe('离开后云端机会不依赖预约消息开关', () => {
     return result;
   };
 
+  it('two competing seeds and a lease replay have only one model admission and one successor',async()=>{
+    const successors=new Set<string>();
+    const schedule=vi.fn(async ({uuid}:{uuid:string})=>{
+      const created=!successors.has(uuid);
+      successors.add(uuid);
+      return {created,uuid};
+    });
+    const fire=async (uuid:string)=>{
+      const {ctx}=awayCtx();
+      ctx.task.uuid=uuid;
+      ctx.scheduleTask=schedule as any;
+      return amsgHooks.onBeforeFire(ctx);
+    };
+    const results=await Promise.all([fire('window-a'),fire('window-b')]);
+    expect(results.filter(r=>'messages' in r)).toHaveLength(1);
+    expect(await fire('window-a')).toMatchObject({skip:true});
+    expect(successors.size).toBe(1);
+  });
+
+  it('a slightly later seed after timeout rejoins the same chain, next nominal interval remains eligible',async()=>{
+    const first=awayCtx();
+    fired(await amsgHooks.onBeforeFire(first.ctx));
+    const row=first.writeState.mock.calls.flatMap(([,rows])=>rows).find(r=>r.key==='away_round_v1')!;
+    const next=first.ctx.scheduleTask.mock.calls[0][0];
+    const subsequent=(at:number)=>{
+      const {ctx}=awayCtx({atMs:at});
+      const read=ctx.readState;
+      ctx.readState=vi.fn(async(ns:string)=>[...await read(ns),...(row?[row]:[])]) as any;
+      return ctx;
+    };
+    const late=subsequent(NOW.getTime()+75_000);
+    late.task.uuid='late';
+    expect(await amsgHooks.onBeforeFire(late)).toMatchObject({skip:true});
+    expect(late.scheduleTask.mock.calls[0][0].uuid).toBe(next.uuid);
+    const later=subsequent(Date.parse(next.firstSendTime));
+    later.task.uuid=next.uuid;
+    expect(fired(await amsgHooks.onBeforeFire(later)).messages.length).toBeGreaterThan(0);
+  });
+
+  it('retries a failed rearm before any model admission',async()=>{
+    const {ctx}=awayCtx();
+    ctx.scheduleTask.mockRejectedValueOnce(new Error('timeout'));
+    expect(await amsgHooks.onBeforeFire(ctx)).toMatchObject({defer:{afterMs:300000}});
+    expect(fired(await amsgHooks.onBeforeFire(ctx)).messages.length).toBeGreaterThan(0);
+    expect(ctx.scheduleTask.mock.calls[0][0].uuid).toBe(ctx.scheduleTask.mock.calls[1][0].uuid);
+  });
+
   it('away force delivery checks a user turn arriving during generation',async()=>{
     const {ctx}=awayCtx();ctx.task.metadata.amsgExpirePolicy='force';
     fired(await amsgHooks.onBeforeFire(ctx));
@@ -2107,6 +2154,35 @@ describe('云端工具痕迹随末条 push 回客户端', () => {
   // ctx.now），所以这里必须相对**现在**取未来时刻——照夹具里那个固定的 NOW 算的话，
   // 这次排程会被 send_at_too_soon 打回，测的就不是「排成功的调用记进痕迹」了。
   const SEND_AT = new Date(Date.now() + 90 * 60_000).toISOString();
+
+  it.each(['success','failed','empty','correction'] as const)('pure schedule after a multi-bubble reply: %s', async mode=>{
+    const store=makeFireStore();
+    const scratch={};
+    const metadata={charId:CHAR_ID,amsgClientTaskId:CLIENT_TASK_ID,amsgMode:'auto',amsgTaskInstruction:'发消息'};
+    const scheduleTask=vi.fn(async(o:any)=>{
+      if(mode==='failed')throw Error('timeout');
+      return {created:true,id:8,uuid:o.uuid,nextSendAt:o.firstSendTime};
+    });
+    await amsgHooks.onBeforeFire({task:{id:FIRE_TASK_ID,uuid:TASK_UUID,contactName:'Nyah',recurrenceType:'none',
+      nextSendAt:FIRE_NEXT_SEND_AT,metadata},userId:'u1',...store,now:NOW,scratch,scheduleTask} as any);
+    const call={...toolCall('sched',AMSG_FIRE_SCHEDULE_TOOL,{send_at:SEND_AT}),type:'function'};
+    const ctx={sessionId:'schedule-test',taskId:FIRE_TASK_ID,taskUuid:TASK_UUID,scratch,metadata,
+      scheduleTask,iteration:mode==='correction'?1:0,contactName:'Nyah',...store,
+      llmResponse:{choices:[{message:{tool_calls:[call]}}]},
+      llmOutputText:mode==='empty'?'':'阿言\n吃过晚饭了吗\n吃过晚饭了吗'} as any;
+    const decision=await amsgHooks.onLLMOutput(ctx) as any;
+    if(mode==='success'){
+      expect(decision.decision).toBe('finish');
+      expect(decision.pushPayloads.map((p:any)=>p.message)).toEqual(['阿言','吃过晚饭了吗','吃过晚饭了吗']);
+      expect(decision.pushPayloads.at(-1).metadata.amsgSelfScheduled).toHaveLength(1);
+    }else{
+      expect(decision.decision).toBe('tool-request');
+      if(mode==='empty')expect(scheduleTask).not.toHaveBeenCalled();
+      const [result]=await amsgHooks.executeToolCalls(decision.toolCalls,ctx);
+      expect(result.tool_call_id).toBe('sched');
+    }
+    expect(scheduleTask).toHaveBeenCalledOnce();
+  });
 
   it('同一个工具跑了两次 → 按第一次出现的顺序压成名字 + 次数，只挂最后一条', async () => {
     const decision = await fireWithTools({

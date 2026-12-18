@@ -8,6 +8,7 @@ import { filterMcpServersForChar } from './mcpFireCore';
 import { buildScheduledNoticeLine } from './amsg2TaskContext';
 import { buildEmotionEvalPrompt } from './emotionEvalPrompt';
 import { isEmotionEvalSkipped } from './devDebug';
+import { awaySeedUuid } from './awayRound';
 import { getLatestAwayInPersonActivity } from './awayPresenceAnchor';
 import { projectPrivateHistory } from './chatReadState';
 import { AMSG_RECALL_FENCE_KEY } from './amsgRecallFence';
@@ -2984,6 +2985,7 @@ export const ActiveMsgClient = {
       dateExitEncounterId?: string;
       /** 离开后消息（见 docs/away-message.md）：不占任务名额，指令换成「对方离开了这么久」那份。 */
       away?: { delayMinutes: number };
+      awayAnchor?: number;
       /** 见面离开提醒（见 docs/date-leave-reminder.md）：同样不占任务名额。 */
       dateLeave?: { delayMinutes: number };
     };
@@ -3030,10 +3032,13 @@ export const ActiveMsgClient = {
       : await buildFirePack(char, userProfile, groups, realtimeConfig);
     // 任务身份：客户端自造 clientTaskId——远端 uuid 要创建成功后才有，而 metadata
     // 必须在创建时就带上归属键；push 原样透传，送达归属全靠它。
-    const clientTaskId = task.away ? `away-${crypto.randomUUID()}` : crypto.randomUUID();
+    const seedUuid = task.away && task.awayAnchor != null
+      ? await awaySeedUuid(globalConfig.userId, char.id, task.awayAnchor, task.away.delayMinutes) : undefined;
+    const clientTaskId = task.away ? `away-${seedUuid ?? crypto.randomUUID()}` : crypto.randomUUID();
 
     const remoteAvatarUrl = toRemoteAvatarUrl(char.avatar);
     const payload: Record<string, any> = {
+      ...(seedUuid ? { uuid: seedUuid } : {}),
       contactName: char.name,
       // 本地 base64 头像过不了 worker 的校验，不合格干脆不带这个字段（见 toRemoteAvatarUrl）。
       ...(remoteAvatarUrl ? { avatarUrl: remoteAvatarUrl } : {}),
@@ -3166,6 +3171,12 @@ export const ActiveMsgClient = {
       response = await postSchedule();
     }
 
+    if (seedUuid && response?.error?.code === 'TASK_UUID_CONFLICT') {
+      const existing = (await this.listRemoteTasksForChar(char.id)).find(row =>
+        row.uuid === seedUuid && row.clientTaskId === clientTaskId && row.status === 'pending');
+      if (existing?.nextSendAt) return { uuid: seedUuid, status: existing.status, clientTaskId,
+        nextSendAt: existing.nextSendAt, firstSendAt: existing.nextSendAt, replacedCancelFailed: false };
+    }
     if (!response?.success) {
       throw new Error(formatAmsgServerError(response, '主动消息 2.0 任务创建失败。'));
     }

@@ -75,10 +75,12 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
   const baseUrl = api.baseUrl.replace(/\/+$/, '');
   const chatEndpoint = normalizeChatApiUrl(baseUrl, api.apiType);
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey || 'sk-none'}` };
+  if (wasLocalAwayTickChecked(char.id, anchor, tick)) return;
+  markLocalAwayTickChecked(char.id, anchor, tick);
   const data = await safeFetchJson(chatEndpoint, {
     method: 'POST', headers,
     body: JSON.stringify({ model: api.model, messages: payload.fullMessages, temperature: api.temperature ?? 0.85, stream: false }),
-  }, 2, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
+  }, 0, 0, { appName: '消息', charId: char.id, charName: char.name, purpose: '离开后消息' });
   const lifeStatus = takeLifeStatus(extractContent(data));
   const silent = lifeStatus.body.trim() === AMSG_SILENT_MARK;
   const segments = silent ? [] : splitAwaySegments(lifeStatus.body, slots.length);

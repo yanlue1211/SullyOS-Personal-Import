@@ -1,3 +1,4 @@
+import './amsgSettings.css';
 import AmsgCloudGenSettings, {mergeCloudGenSwitch} from './AmsgCloudGenSettings';
 import { ApiSecretInput, ApiInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
@@ -260,6 +261,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
   onToggleGlobalEnabled,
   onReenabledAfterConnect,
 }) => {
+  const [section,setSection]=useState(0);
   const [config, setConfig] = useState<ActiveMsg2GlobalConfig | null>(null);
   const [configLoadError, setConfigLoadError] = useState('');
   const configRequestIdRef = useRef(0);
@@ -1213,6 +1215,17 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
             </button>
           </div>
         ) : null}
+
+        <section className="amsg-page-heading bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
+          <strong className="amsg-connection-state"><i style={{background:globallyPaused||!isConnected?'#cd9244':'#56937b'}}/>
+            {globallyPaused?'已暂停':isConnected?'已保存后台连接':'待连接后台'}</strong>
+          <p className="amsg-endpoint mt-2">{(() => {try{return new URL(config.workerUrl||'').hostname}catch{return '在连接页填写 Worker 地址'}})()}</p>
+          <div className="amsg-config-tabs mt-2" role="tablist" aria-label="主动消息设置" style={{'--amsg-accent':'#356f76'} as React.CSSProperties}>
+            {['概览','连接','推送','对话与管理'].map((name,index)=><button key={name} type="button" role="tab" aria-selected={index===section} onClick={()=>setSection(index)}>{name}</button>)}
+          </div>
+        </section>
+        <div hidden={section!==0} className="space-y-4">
+        {!config.workerUrl?.trim()&&<button type="button" onClick={()=>setSection(1)} className="rounded-xl p-3 bg-teal-50 text-teal-800 w-full">填写已有 Worker 地址</button>}
         {config.workerUrl?.trim() ? (
           <div className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${globallyPaused ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
             <div className="min-w-0">
@@ -1340,305 +1353,8 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
           </div>
         ) : null}
 
-        {/* 已经填了 Worker 地址就说明后端装好了，这张卡收起来；重装走「清掉地址再回来」这条路。 */}
-        {config.workerUrl?.trim() ? null : (
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-slate-700">一键部署（推荐）</span>
-            <span className="shrink-0 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-              只要一枚 Token
-            </span>
-          </div>
-
-          <p className="text-xs leading-relaxed text-slate-500">
-            在 Cloudflare 建一枚 API Token 粘进来，建数据库、传后端代码、写密钥、加定时触发
-            全都自动做完。不用 GitHub 账号，手机上也走得完。
-          </p>
-
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-1.5">
-            <p className="text-[11px] font-bold text-slate-600">在 Start from scratch 里选择 Start with an Account policy，再勾选以下权限</p>
-            <ul className="text-[11px] leading-relaxed text-slate-500 space-y-0.5 list-disc list-outside pl-4">
-              <li>Account → <code className="font-mono">Workers Scripts</code>：Read 和 Edit</li>
-              <li>Account → <code className="font-mono">D1</code>：Read 和 Edit</li>
-              <li>Account → <code className="font-mono">Account Settings</code> : Read</li>
-            </ul>
-            <a
-              href={CF_TOKEN_URL}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => trackEvent('打开 2.0 部署外链', { target: 'CF面板' })}
-              className="inline-block mt-1 text-[11px] font-bold text-violet-600"
-            >
-              ↗ 去 Cloudflare 建 Token
-            </a>
-          </div>
-
-          <ApiSecretInput
-
-            value={cfToken}
-            onApply={next => setCfToken(next)}
-            placeholder="粘贴 Cloudflare API Token"
-            autoComplete="off"
-            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-violet-400"
-          />
-
-          {provisionAccounts?.length ? (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-bold text-slate-600">这枚 Token 能用在多个账号上，装到哪个？</p>
-              {provisionAccounts.map((account) => (
-                <button
-                  key={account.id}
-                  type="button"
-                  disabled={provisioning}
-                  onClick={() => void handleOneClickDeploy(account.id)}
-                  className="w-full px-3 py-2.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 text-left active:scale-95 transition-transform disabled:opacity-50"
-                >
-                  {account.name}
-                </button>
-              ))}
-            </div>
-          ) : null}
-
-          {needsSubdomain ? (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-bold text-slate-600">给这个账号起一个 workers.dev 子域名</p>
-              <ApiInput
-                type="text"
-                value={desiredSubdomain}
-                onChange={(e) => setDesiredSubdomain(e.target.value)}
-                placeholder="例如 my-name（全 Cloudflare 唯一）"
-                autoComplete="off"
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm outline-none focus:border-violet-400"
-              />
-              <p className="text-[11px] leading-relaxed text-slate-400">
-                后端地址会长这样：<code className="font-mono">sullyos-amsg.你填的.workers.dev</code>。
-                这个名字定了就是这个账号所有 Worker 共用的，之后不好改。
-              </p>
-            </div>
-          ) : null}
-
-          <button
-            type="button"
-            disabled={provisioning || !cfToken.trim()}
-            onClick={() => void handleOneClickDeploy()}
-            className="w-full py-3 rounded-xl text-sm font-bold bg-violet-500 text-white active:scale-95 transition-transform disabled:opacity-50"
-          >
-            {provisioning ? provisionStep || '部署中…' : '开始部署'}
-          </button>
-
-          {provisionError ? (
-            <p className="text-[11px] leading-relaxed text-rose-600 whitespace-pre-line">{provisionError}</p>
-          ) : null}
-
-          {staleDatabase ? (
-            <button
-              type="button"
-              disabled={provisioning || !cfToken.trim()}
-              onClick={() => {
-                const confirmed = confirm('即将永久清除当前同名 Cloudflare D1 数据库中属于主动消息系统的旧数据，包括已排程消息、云端状态与凭据。\n\n此操作不可撤销，本地角色和聊天数据不会受影响。建议先恢复旧 Master Key。\n\n确认放弃旧云端数据并继续吗？');
-                if (!confirmed) return;
-                void handleOneClickDeploy(staleDatabase.accountId, true);
-              }}
-              className="w-full py-2.5 rounded-xl text-xs font-bold bg-white border border-rose-300 text-rose-600 active:scale-95 transition-transform disabled:opacity-50"
-            >
-              我已确认永久清空旧云端数据，并重新部署
-            </button>
-          ) : null}
-
-          <p className="text-[10px] leading-relaxed text-slate-400">
-            浏览器不能直接调 Cloudflare 的接口（它不给跨域），所以这枚 Token 会经过本站的
-            网络代理 Worker 转发一次。部署完它会作为密钥存进<strong>你自己的</strong> Worker，
-            以后「更新后端」用的就是它；本页不保存。介意的话可以照下面的手动方式装。
-          </p>
         </div>
-        )}
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-          <button
-            type="button"
-            onClick={() => setDeployOpen((prev) => {
-              // 只在展开时记一笔：收起也记的话同一个人会被数两次，漏斗第一格直接虚高一倍。
-              if (!prev) trackEvent('展开 2.0 部署指引', { mode: '主流程' });
-              return !prev;
-            })}
-            className="w-full flex items-center justify-between text-left"
-          >
-            <span className="font-bold text-slate-700">手动部署 Worker（想自己一步步来）</span>
-            <span className="text-xs font-bold text-slate-400">{deployOpen ? '收起' : '展开'}</span>
-          </button>
-
-          {deployOpen ? (
-            <div className="space-y-3">
-              <p className="text-xs leading-relaxed text-slate-500">
-                全程在网页上点，不用装东西也不用敲命令，大约 15 分钟。第一次做建议直接照着
-                <strong>图文教程</strong>走，下面是简版。
-              </p>
-
-              <ol className="text-xs leading-relaxed text-slate-500 space-y-1.5 list-decimal list-outside pl-4">
-                <li>
-                  Fork 后端仓库 <code className="font-mono">sullyos-workers</code>
-                  （页面右上角 Fork → Create fork）。
-                </li>
-                <li>
-                  CF 后台 Storage &amp; databases → <strong>D1 SQLite Database</strong> 建一个库，
-                  把它的 <strong>Database ID</strong> 复制下来。表不用建，下面点「连接」时会自动建好。
-                </li>
-                <li>
-                  CF 后台 Workers &amp; Pages → <strong>Create application</strong> →
-                  <strong> Continue with GitHub</strong>，选中你 fork 的仓库，然后填：
-                  <ul className="mt-1 space-y-0.5 list-disc list-outside pl-4">
-                    <li>Build command：<code className="font-mono">sh ./deploy-prepare.sh</code></li>
-                    <li>Advanced settings → Path：<code className="font-mono">/amsg</code></li>
-                    <li>
-                      Advanced settings 里加一个构建变量
-                      <code className="font-mono"> D1_DATABASE_ID </code>
-                      = 上一步的 Database ID（<strong>别点 Encrypt</strong>，构建时要读它）
-                    </li>
-                  </ul>
-                </li>
-                <li>部署完在 Settings → Variables and secrets 按下面的清单填密钥，再 Deploy 一次。</li>
-              </ol>
-
-              <p className="text-[11px] leading-relaxed text-slate-400">
-                D1 绑定和「每分钟检查一次」的定时触发器都写在仓库里，会自动带上，不用手动加。
-                以后想更新，回你 fork 的仓库点一下 <strong>Sync fork</strong> 就行，CF 会自动重新部署。
-              </p>
-
-              <div className="grid grid-cols-3 gap-2">
-                {/* 三个出口合成一个事件带 target 枚举：它们是部署流程同一步的三条岔路，
-                    拆成三个事件名只是多占清单行数，看漏斗时还得自己加回去。 */}
-                <a
-                  href={WORKERS_REPO_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => trackEvent('打开 2.0 部署外链', { target: 'fork仓库' })}
-                  className="py-2.5 rounded-xl text-xs font-bold bg-violet-500 text-white text-center active:scale-95 transition-transform"
-                >
-                  ↗ Fork 仓库
-                </a>
-                <a
-                  href={SETUP_WALKTHROUGH_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => trackEvent('打开 2.0 部署外链', { target: '图文教程' })}
-                  className="py-2.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 text-center active:scale-95 transition-transform"
-                >
-                  ↗ 图文教程
-                </a>
-                <a
-                  href={buildCloudflareDashboardUrl(config.workerUrl.trim() || undefined)}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => trackEvent('打开 2.0 部署外链', { target: 'CF面板' })}
-                  className="py-2.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 text-center active:scale-95 transition-transform"
-                >
-                  ↗ CF 面板
-                </a>
-              </div>
-
-              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5 text-xs">
-                <p className="font-bold text-slate-700">环境变量清单</p>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <code className="font-mono text-[11px] text-slate-600">AMSG_MASTER_KEY</code>
-                    <button
-                      type="button"
-                      onClick={() => void handleGenerateMasterKey()}
-                      className="shrink-0 px-3 py-1.5 text-[11px] rounded-xl font-bold bg-white border border-slate-200 text-slate-600 active:scale-95 transition-transform"
-                    >
-                      生成并复制
-                    </button>
-                  </div>
-                  {generatedMasterKey ? (
-                    <SecretReveal value={generatedMasterKey} />
-                  ) : (
-                    <p className="text-[11px] text-slate-400">
-                      加密任务内容用的密钥，只存在 Worker 侧。本页不保存。
-                      {copyWholeEnvLine
-                        ? <>复制出来是 <code className="font-mono">变量名=值</code> 整行，粘进 CF 的 Variables 会自动分好两栏。</>
-                        : <>复制出来只有值本身，直接粘进 CF 里那一项的值那一栏。</>}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <code className="font-mono text-[11px] text-slate-600">VAPID_EMAIL / PUBLIC_KEY / PRIVATE_KEY</code>
-                    {onOpenVapid ? (
-                      <button
-                        type="button"
-                        onClick={onOpenVapid}
-                        className="shrink-0 px-3 py-1.5 text-[11px] rounded-xl font-bold bg-white border border-slate-200 text-slate-600 active:scale-95 transition-transform"
-                      >
-                        去推送凭据面板
-                      </button>
-                    ) : null}
-                  </div>
-                  <p className="text-[11px] text-slate-400">
-                    必须和「推送凭据 (VAPID)」面板里的是<strong>同一对</strong>——
-                    整个站点只有一个浏览器推送订阅，Worker 用别的密钥对签推送会 403。
-                  </p>
-                </div>
-
-                <div className="space-y-1">
-                  <code className="font-mono text-[11px] text-slate-600">AMSG_SERVER_TOKEN（可选）</code>
-                  <p className="text-[11px] text-slate-400">
-                    防止别人滥用你的 Worker。值 = 下面「共享密钥」（点「展开」才出现）填的那串，两边一致即可；不配则端点全开。
-                  </p>
-                </div>
-              </div>
-
-              <div className="border-t border-slate-100 pt-2.5">
-                <button
-                  type="button"
-                  onClick={() => setPasteFallbackOpen((prev) => {
-                    if (!prev) trackEvent('展开 2.0 部署指引', { mode: '手动粘贴' });
-                    return !prev;
-                  })}
-                  className="w-full flex items-center justify-between text-left text-[11px] font-bold text-slate-400"
-                >
-                  <span>没有 GitHub 账号？手动粘贴部署</span>
-                  <span>{pasteFallbackOpen ? '收起' : '展开'}</span>
-                </button>
-
-                {pasteFallbackOpen ? (
-                  <div className="mt-2 space-y-2">
-                    <ol className="text-[11px] leading-relaxed text-slate-500 space-y-1.5 list-decimal list-outside pl-4">
-                      <li>
-                        点下面「复制 Worker 代码」，CF 后台 Create → Worker 建一个空 Worker，
-                        进 <strong>Edit code</strong> 全选粘贴覆盖，Deploy。
-                      </li>
-                      <li>
-                        Settings → Bindings 加一个 <strong>D1 database</strong>，
-                        变量名必须是 <code className="font-mono">DB</code>。
-                      </li>
-                      <li>
-                        Settings → Trigger Events 加 <strong>Cron Trigger</strong>：
-                        <code className="font-mono"> * * * * * </code>（每分钟检查一次到点任务）。
-                      </li>
-                      <li>Settings → Variables and secrets 按上面的清单填密钥，然后重新 Deploy 一次。</li>
-                    </ol>
-
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyWorkerBundle()}
-                      className="w-full py-2.5 rounded-xl text-xs font-bold bg-white border border-slate-200 text-slate-600 active:scale-95 transition-transform"
-                    >
-                      复制 Worker 代码
-                    </button>
-
-                    <p className="text-[11px] leading-relaxed text-slate-400">
-                      这条路每次 Worker 更新都要重新粘一遍，D1 绑定和定时触发器也得自己加，容易漏。
-                      能用 GitHub 的话还是走上面的 fork 流程。
-                    </p>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-        </div>
-
+        <div hidden={section!==1} className="space-y-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <span className="font-bold text-slate-700">当前状态</span>
@@ -1957,6 +1673,8 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
           ) : null}
         </div>
 
+        </div>
+        <div hidden={section!==2} className="space-y-4">
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <span className="font-bold text-slate-700">
@@ -2187,6 +1905,8 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
           )}
         </div>
 
+        </div>
+        <div hidden={section!==3} className="space-y-4">
         <AmsgCloudGenSettings prefix="global-cloud" instantOn={!!config.instantChatEnabled} instantDisabled={loading || globallyPaused} onToggleInstant={()=>void handleToggleInstantChat()} cloudGen={config.cloudGen} disabled={loading || globallyPaused} onChangeCloudGen={(purpose,patch)=>void handleCloudGenSwitch(purpose,patch)} />
         {/* 即时对话：聊天本身也交给云端跑。四道门缺一不可，缺哪道就把哪道写出来——
             置灰而不说原因的话，用户只会反复点它。 */}
@@ -2274,6 +1994,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
 
             </div>
           ) : null}
+        </div>
         </div>
       </div>
     </Modal>

@@ -488,6 +488,7 @@ interface FireStash {
   scheduledTaskInput?: Record<string, unknown>;
   allowedToolNames?: Set<string>;
   session: FireSessionState;
+  scheduledReceipt?: {iteration?:number; args:string; content:string};
   toolCtx: AgenticToolCtx;
   proxyWorkerUrl: string | null;
   xhsCookie: string;
@@ -2096,6 +2097,7 @@ export const runMcpFireTool = async (
 
 // export 只为单测（见 index.test.ts）：onBeforeFire 的四道门顺序是这个功能最关键的
 // 决策路径，一个判断写错位就是「该拦的没拦」或「全都不发」，必须有回归守卫钉住。
+import {hasScheduleReply} from '../../../utils/amsg2ToolLoop';
 export const amsgHooks = {
   async onBeforeFire(ctx: FireCtx) {
     ctx.throwIfCancelled?.();
@@ -2466,8 +2468,33 @@ export const amsgHooks = {
       // 本次 fire 的名义时间可能因 Worker 停摆而严重过期，不补烧旧次数。
       // 新任务跳过已错过的节拍，一次仅安排未来一个触发。
       if (typeof ctx.scheduleTask !== 'function') throw fail('Worker 不支持空闲提醒循环排程，请更新云端版本');
-      const effectiveDueMs = Math.max(occurrenceMs, allowedAt);
-      const nextMs = nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
+      let effectiveDueMs = Math.max(occurrenceMs, allowedAt);
+      // serializeBy only prevents overlap. A second UUID can run on the next
+      // cron tick. Share the first chain's successor even for slightly skewed
+      // seeds. Compare nominal times, never the end of a slow generation.
+      const roundKey = 'away_round_v1';
+      const rawRound = charRows.find(row => row.key === roundKey)?.value;
+      const previous = rawRound ? JSON.parse(rawRound) : null;
+      // A manual re-time can move the successor itself earlier without changing
+      // its UUID. It owns the next round and must not collide with itself.
+      if (previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs)
+          && ctx.task.uuid === buildSelfScheduleUuid(`away:${charId}`, previous.nextMs, 0)
+          && effectiveDueMs < previous.nextMs) {
+        const wait = previous.nextMs - ctx.now.getTime();
+        if (wait > 0) return { defer: { afterMs: wait } } as const;
+        effectiveDueMs = previous.nextMs;
+      }
+      const replay = previous?.delayMs === delayMs && Number.isSafeInteger(previous.nextMs)
+        && effectiveDueMs < previous.nextMs && previous.nextMs <= ctx.now.getTime() + delayMs;
+      const skipReplay = async () => {
+        await writeAwayTrace(ctx.readState, ctx.writeState, charId, {
+          id: `${String(ctx.task.uuid || 'unknown')}@${occurrenceMs}`,
+          at: ctx.now.getTime(), occurrenceMs, stage: 'skipped', reason: 'away-round-claimed',
+        });
+        return { skip: true } as const;
+      };
+      if (replay && previous.nextMs <= ctx.now.getTime()) return skipReplay();
+      const nextMs = replay ? previous.nextMs : nextAwayTickMs(effectiveDueMs, delayMs, ctx.now.getTime());
       const nextUuid = buildSelfScheduleUuid(`away:${charId}`, nextMs, 0);
       const nextMetadata = {
         charId,
@@ -2481,8 +2508,8 @@ export const amsgHooks = {
         [AMSG_AWAY_DELAY_META]: minutes,
       };
       try {
-        // 固定 UUID 使同一次 fire 重跑时幂等；不继承 instant-chat 标记。
-        await ctx.scheduleTask({
+        // The unique successor insert is the admission gate, not just a timer.
+        const successor = await ctx.scheduleTask({
           uuid: nextUuid,
           firstSendTime: new Date(nextMs).toISOString(),
           recurrenceType: 'none',
@@ -2491,6 +2518,12 @@ export const amsgHooks = {
           metadata: nextMetadata,
           tzId: typeof pack.tzId === 'string' ? pack.tzId : undefined,
         });
+        if (successor.created === false || replay) return skipReplay();
+        if (!ctx.writeState) throw fail('缺少空闲节拍写入能力');
+        const claimed = await ctx.writeState(amsgStateNamespace(charId), [{
+          key: roundKey, value: JSON.stringify({ delayMs, nextMs }),
+        }]);
+        if (claimed.upserted !== 1) return skipReplay();
       } catch (error) {
         // B方案这次生成最多只尝试一次（省模型额度）。
         // 下条节拍预约失败不应被当成一次「生成失败」终结整条循环：
@@ -3163,7 +3196,7 @@ export const amsgHooks = {
 
     if(stash.wishPrivate) return { decision:'skip-push' as const };
     const narrationCountBeforeWish=session.narrations.length;
-    let decision = processLLMRound(session, content, {
+    const pushBuild = {
       // 名字取 tool_pack 里的那份：它跟着每轮聊天重新上云，改名当天就是新的。
       // ctx.contactName 是排程那一刻冻进任务行的快照，用户改完名字之后，之前排的
       // 任务推送出来横幅还顶着旧名字（上游 update-message 也不让改这个字段）。
@@ -3189,7 +3222,8 @@ export const amsgHooks = {
       // 角色写了 MUSIC_ACTION 的话，把它读到的那首歌一起带给客户端：标签里只有歌单名，
       // 没有这一份的话客户端只能拿「用户此刻在听的那首」凑（补收时多半是空的）。
       sceneSong: stash.sceneSong,
-    },
+    };
+    let decision = processLLMRound(session, content, pushBuild,
     stash.mcpResolve ? { resolve: stash.mcpResolve, nativeToolCalls: nativeCalls.mcp } : null,
     // 传 null = 这次不认排程（老部署没这口子），正文里写了也不当调用。
     // manage 池里可能还有 cancel / renew——它们被认领的前提是声明过（canManageTasks），
@@ -3199,6 +3233,26 @@ export const amsgHooks = {
     ctx.iteration,
     stash.maxToolIterations);
 
+    // A schedule-only mutation doesn't need a second draft. Reuse the normal
+    // tool path for permissions, quotas, self_log, cancellation and tracing.
+    if (decision.decision === 'tool-request' && decision.toolCalls.length === 1
+        && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL
+        && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL)
+        && typeof ctx.scheduleTask === 'function' && nativeCalls.dropped.length === 0
+        && ctx.iteration === 0 && session.toolCalls.length === 0
+        && session.narrations.length > narrationCountBeforeWish
+        && hasScheduleReply(session.narrations.at(-1))) {
+      const call = decision.toolCalls[0];
+      const before = session.toolCalls.length;
+      const [receipt] = await amsgHooks.executeToolCalls([call],ctx);
+      if (session.toolCalls.length > before && session.toolCalls.at(-1)?.ran) {
+        decision = processLLMRound(session, '', pushBuild);
+      } else {
+        // SDK will request execution after we return. Give it the real failure
+        // for correction, never execute a second time to get the same receipt.
+        stash.scheduledReceipt = {iteration:ctx.iteration,args:call.function.arguments,content:receipt.content};
+      }
+    }
     if (decision.decision !== 'tool-request' && lifeStatus.text) {
       const occurredAt = Date.now();
       stash.lifeStatus = {
@@ -3545,6 +3599,12 @@ export const amsgHooks = {
     const stash = getFireStash(ctx.scratch);
     if (!stash) {
       throw new Error('AMSG2_FIRE_STASH_MISSING: executeToolCalls 读不到 ctx.scratch.fire，检查 amsg-server 是否仍共享 scratch');
+    }
+    const ready = stash.scheduledReceipt;
+    delete stash.scheduledReceipt;
+    if (ready && ready.iteration === ctx.iteration && toolCalls.length === 1
+        && toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && toolCalls[0].function.arguments === ready.args) {
+      return [{ role:'tool' as const, tool_call_id:toolCalls[0].id, content:ready.content }];
     }
     // 搜索/Notion/飞书经代理 worker 转发；地址来自前端同步的 tool_config。XHS Lite cookie 同拍注入。
     //
