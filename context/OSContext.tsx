@@ -73,7 +73,7 @@ import { resolveBlobRefsInRequestBody } from '../utils/apiBlobRefs';
 import { collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip } from '../utils/backupBlobs';
 import { recordMissingBackupAsset, writeMissingBackupAssets, type BackupMissingAsset } from '../utils/backupMissingAssets';
 import { stripSingleBackupSettings, backupRow } from '../utils/backupSecrets';
-import { resolveBackupInclude } from '../utils/backupPreferences';
+import { resolveBackupInclude, type BackupPreferences } from '../utils/backupPreferences';
 import { initPwaIcon, clearPwaIcon } from '../utils/appIcon';
 import { LEGACY_DEFAULT_WALLPAPER, isLegacyDefaultWallpaper, shouldPreserveLegacyDefaultWallpaper } from '../utils/wallpaperCompat';
 import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
@@ -362,6 +362,10 @@ export type DeleteCharacterResult = { status: 'deleted'; cloudPending?: boolean;
  * worker 地址去问用户是重试还是照样重置。`failed` = 本地这一步自己炸了（已经提示过）。
  * `done` 的时候页面正在刷新，调用方拿到它基本没机会做别的。
  */
+type SystemExportOptions = Partial<BackupPreferences> & {
+    onMissingAssets?: (items: BackupMissingAsset[]) => void;
+};
+
 /** importSystem 的可选行为。 */
 export interface ImportSystemOptions {
   /**
@@ -512,7 +516,7 @@ interface OSContextType {
   listCloudBackups: () => Promise<CloudBackupFile[]>;
 
   // System
-  exportSystem: (mode: 'text_only' | 'media_only' | 'full', options?: { includeApiKeys?: boolean; includeApiKeys?: boolean; includeBackendConnection?: boolean; onMissingAssets?: (items: BackupMissingAsset[]) => void }) => Promise<Blob>;
+  exportSystem: (mode: 'text_only' | 'media_only' | 'full', options?: SystemExportOptions) => Promise<Blob>;
   importSystem: (fileOrJson: File | string, options?: ImportSystemOptions) => Promise<void>; // Accept File or String
   resetSystem: (options?: { force?: boolean }) => Promise<ResetSystemResult>;
   sysOperation: { status: 'idle' | 'processing', message: string, progress: number }; // Progress state
@@ -4575,7 +4579,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   // --- MODIFIED EXPORT SYSTEM WITH SEPARATED ASSETS ZIP ---
   const exportSystem = async (
       mode: 'text_only' | 'media_only' | 'full',
-      exportOptions: { includeBackendConnection?: boolean; onMissingAssets?: (items: BackupMissingAsset[]) => void } = {},
+      exportOptions: SystemExportOptions = {},
   ): Promise<Blob> => {
       const trace = startStepTrace('singleExport', { 导出样式: mode });
       try {
