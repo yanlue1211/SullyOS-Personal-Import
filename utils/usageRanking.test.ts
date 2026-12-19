@@ -43,5 +43,5 @@ describe('使用情况页的角色排行', () => {
 it('本机统计不上传使用记录',()=>{
  const page=readFileSync(path.resolve(__dirname,'../components/settings/UsageStatsPage.tsx'),'utf8');
  expect(page).not.toContain('trackEvent(');
- expect(readFileSync(path.resolve(__dirname,'../apps/Settings.tsx'),'utf8')).toContain('<LocalUsageDetails />');
+ expect(readFileSync(path.resolve(__dirname,'../apps/Settings.tsx'),'utf8')).toContain('<LocalUsageStats onSpace=');
 });

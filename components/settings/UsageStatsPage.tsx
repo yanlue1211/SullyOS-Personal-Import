@@ -1,3 +1,6 @@
+import StorageUsagePanel from './StorageUsagePanel';
+import WebCacheControl from './WebCacheControl';
+import SpaceManagerIcon from '../os/SpaceManagerIcon';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
 import { readCachedUsageStats, readFeatureCounts, refreshUsageStats, summarizeUsage, type FeatureCount, type FeatureCounts, type UsageStats } from '../../utils/usageStats';
@@ -19,7 +22,45 @@ const Card: React.FC<{ title?: string; children: React.ReactNode }> = ({ title, 
     </section>
 );
 
-export default function UsageStatsPage() {
+export type UsageTab = 'stats' | 'storage';
+const PAGE_TABS: { id: UsageTab; label: string }[] = [{ id: 'stats', label: '统计' }, { id: 'storage', label: '存储用量' }];
+export default function UsageStatsPage({ initialTab="stats", onSpace }: { initialTab?: UsageTab; onSpace: () => void }) {
+
+    const [tab, setTab] = useState<UsageTab>(initialTab);
+    // 统计要扫消息表，第一次切到「统计」才开始算；算过就留着，切回来时间范围不重置
+    const [statsShown, setStatsShown] = useState(initialTab === 'stats');
+    const selectTab = (id: UsageTab) => { setTab(id); if (id === 'stats') setStatsShown(true); };
+    return <div className="space-y-5">
+        <div role="tablist" aria-label="使用情况" className="flex gap-1 rounded-2xl border border-slate-200 bg-slate-100/80 p-1">
+            {PAGE_TABS.map(item => <button key={item.id} type="button" role="tab" id={`usage-tab-${item.id}`} aria-controls={`usage-panel-${item.id}`}
+                aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} onClick={() => selectTab(item.id)}
+                onKeyDown={event => {
+                    // 只有两个页签，左右方向键都是换到另一个
+                    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                    event.preventDefault();
+                    const other = PAGE_TABS.find(t => t.id !== item.id)!.id;
+                    selectTab(other);
+                    document.getElementById(`usage-tab-${other}`)?.focus({ preventScroll: true });
+                }}
+                className={`flex-1 rounded-xl py-2.5 text-sm font-bold transition-all ${tab === item.id ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 active:bg-white/60'}`}>{item.label}</button>)}
+        </div>
+        {statsShown && <div role="tabpanel" id="usage-panel-stats" aria-labelledby="usage-tab-stats" hidden={tab !== 'stats'}><UsageStatsTab /></div>}
+        {tab === 'storage' && <div role="tabpanel" id="usage-panel-storage" aria-labelledby="usage-tab-storage">
+            <button type="button" onClick={onSpace}
+                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-700 active:bg-slate-50">
+                <SpaceManagerIcon className="h-7 w-7" />
+                空间管家
+                <svg aria-hidden="true" width="16" height="16" className="ml-auto text-slate-400" viewBox="0 0 16 16" fill="none">
+                    <path d="m6 3 5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+            </button>
+            <Card><StorageUsagePanel /></Card>
+            <div className="mt-3"><WebCacheControl /></div>
+        </div>}
+    </div>;
+}
+
+function UsageStatsTab() {
     const { characters, groups } = useOS();
     const [range, setRange] = useState<Range>('all');
     const [stats, setStats] = useState<UsageStats | null>(null);

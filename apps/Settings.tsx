@@ -69,10 +69,10 @@ import { flushAmsg2AfterReenable, setAmsg2GlobalEnabled } from '../utils/amsgGlo
 import VersionInfo from '../components/settings/VersionInfo';
 import { isPushVapidReady } from '../utils/pushVapid';
 import ApiCallLogModal from '../components/settings/ApiCallLogModal';
-import StorageUsagePanel from '../components/settings/StorageUsagePanel';
+import SettingsDetailPage from '../components/settings/SettingsDetailPage';
 import { BackupMissingAssetsNotice } from '../components/BackupMissingAssetsNotice';
 import type { BackupMissingAsset } from '../utils/backupMissingAssets';
-import WebCacheControl from '../components/settings/WebCacheControl';
+import UsageLoading from '../components/settings/UsageLoading';
 import McpConnectionConsole from '../components/settings/McpConnectionConsole';
 import { DB } from '../utils/db';
 import { backupCompletionOnce, subscribeToBackupDone, getBackupReminderState, setBackupReminderIntervalDays, daysSinceLastBackup, BACKUP_REMINDER_MIN_DAYS, BACKUP_REMINDER_MAX_DAYS } from '../utils/backupReminder';
@@ -217,13 +217,7 @@ const SettingsSection: React.FC<{
 
 const LocalUsageStats = React.lazy(() => import('../components/settings/UsageStatsPage'));
 
-function LocalUsageDetails() {
-    const [open, setOpen] = useState(false);
-    return <details className="mt-3 mb-4" onToggle={event=>setOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer rounded-xl bg-slate-100 p-3 text-sm font-semibold text-slate-700">本机使用情况 · 聊天与功能统计</summary>
-        {open && <React.Suspense fallback={<p role="status">正在加载统计…</p>}><LocalUsageStats /></React.Suspense>}
-    </details>;
-}
+const SpaceReview = React.lazy(() => import('../components/settings/SpaceReview'));
 
 function SettingsTabGroup({ label, tabs }: {
     label: string;
@@ -255,7 +249,7 @@ function SettingsTabGroup({ label, tabs }: {
     </>;
 }
 
-function SettingsContents({ children }: { children: React.ReactNode }) {
+function SettingsContents({ children,covered }: { children: React.ReactNode;covered:boolean }) {
     const floating = React.useContext(FloatingSettingsContext);
     const titles: Record<string, string[]> = {
         api: ['API 配置'], vision: ['API 配置'],
@@ -267,7 +261,7 @@ function SettingsContents({ children }: { children: React.ReactNode }) {
         if (!React.isValidElement<{ title?: string }>(child)) return false;
         return (titles[floating.entry] || []).includes(child.props.title || '');
     });
-    return <div className={floating ? 'flex-1 overflow-y-auto overscroll-contain p-2 space-y-3' : 'flex-1 overflow-y-auto p-5 space-y-6 no-scrollbar pb-20'}>{visible}</div>;
+    return <div {...(covered?{inert:''}:{})} aria-hidden={covered||undefined} className={floating ? 'flex-1 overflow-y-auto overscroll-contain p-2 space-y-3' : 'flex-1 overflow-y-auto p-5 space-y-6 no-scrollbar pb-20'}>{visible}</div>;
 }
 
 let mcpToolConfigSyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -894,6 +888,8 @@ const Settings: React.FC = () => {
   // 连续 zombie 重置失败次数 — 累计 >= 3 时, "重置订阅" 按钮自动 morph 成
   // "深度重置". 不持久化, 刷新页面归零 (用户原话: "刷新页面正常消失").
   const [ppZombieStreak, setPpZombieStreak] = useState(0);
+  const [showUsage,setShowUsage]=useState(false);
+  const [spaceOpen,setSpaceOpen]=useState(false);
   const [showAmsg2Modal, setShowAmsg2Modal] = useState(floating?.entry === 'amsg2');
   const [showAmsgCloudData, setShowAmsgCloudData] = useState(false);
   const [amsgGlobalConfig, setAmsgGlobalConfig] = useState<{ workerUrl: string; enabled?: boolean; initializedAt?: number } | null>(null);
@@ -2317,7 +2313,7 @@ const Settings: React.FC = () => {
       )}
 
       {/* Header */}
-      {!floating && <div className="bg-[#fffefe] border-b border-slate-200 shrink-0 z-10 sticky top-0" style={{ paddingTop: 'var(--safe-top)' }}>
+      {!floating && <div {...(showUsage?{inert:''}:{})} aria-hidden={showUsage||undefined} className="bg-[#fffefe] border-b border-slate-200 shrink-0 z-10 sticky top-0" style={{ paddingTop: 'var(--safe-top)' }}>
         <div className="flex items-center px-4 py-3">
         <div className="flex items-center gap-2 w-full">
             <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-black/5 active:scale-90 transition-transform">
@@ -2331,7 +2327,7 @@ const Settings: React.FC = () => {
       </div>
 
       }
-      <SettingsContents>
+      <SettingsContents covered={showUsage}>
 
         <NavigationBallSettings characters={characters} loadWorlds={() => DB.getWorlds()} />
         {/* 外观救急入口统一放在设置顶部，无需进入已被错误 CSS 遮住的聊天或日记。 */}
@@ -2395,10 +2391,6 @@ const Settings: React.FC = () => {
 
         </SettingsSection>
 
-        <SettingsSection title="使用情况" icon={<span className="rounded-xl bg-violet-50 text-violet-600 p-2">◔</span>}>
-            <StorageUsagePanel />
-            <LocalUsageDetails />
-        </SettingsSection>
         {/* 数据备份区域 */}
         <SettingsSection
             title="备份与恢复 (ZIP)"
@@ -2410,7 +2402,7 @@ const Settings: React.FC = () => {
         >
             <SettingsTabGroup label="备份与恢复" tabs={[
                 { id: 'primary', label: '本地文件', content: <>
-            <WebCacheControl />
+
             <BackupMissingAssetsNotice items={exportMissingAssets} />
             <label className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer">
                 <input type="checkbox" className="mt-0.5 shrink-0" checked={exportApiKeys}
@@ -3769,6 +3761,11 @@ const Settings: React.FC = () => {
         </SettingsSection>
         )}
 
+        <button title="使用情况" type="button" className="amsg-settings-entry" onClick={() => setShowUsage(true)}>
+            <span className="amsg-entry-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="M10.5 6a7.5 7.5 0 1 0 7.5 7.5h-7.5V6Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 10.5H21A7.5 7.5 0 0 0 13.5 3v7.5Z" /></svg></span>
+            <span className="min-w-0 flex-1 text-left text-sm font-semibold text-slate-600 tracking-wider">使用情况</span>
+            <svg className="amsg-entry-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" /></svg>
+        </button>
         {/* ───────── 主动消息 2.0（定时推送） ───────── */}
         <section className="bg-white/80 rounded-3xl p-5 shadow-sm border border-white/50">
             <div className="flex items-center justify-between mb-3">
@@ -3939,6 +3936,16 @@ const Settings: React.FC = () => {
         <SystemErrorDiagnosticDetails />
 
       </SettingsContents>
+      <SettingsDetailPage isOpen={showUsage} hidden={spaceOpen} title="使用情况" onClose={()=>setShowUsage(false)}>
+        <React.Suspense fallback={<UsageLoading text="正在打开" />}>
+          <LocalUsageStats onSpace={()=>setSpaceOpen(true)}/>
+        </React.Suspense>
+      </SettingsDetailPage>
+      {spaceOpen && <div className="absolute inset-0 z-50 bg-white">
+        <React.Suspense fallback={<UsageLoading text="正在打开" />}>
+          <SpaceReview onClose={()=>setSpaceOpen(false)}/>
+        </React.Suspense>
+      </div>}
 
       {/* 主动消息 Push 加速 · 启用前确认 */}
       <Modal
