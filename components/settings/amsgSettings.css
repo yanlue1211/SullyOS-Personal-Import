@@ -12,3 +12,17 @@
 .amsg-config-tabs button[aria-selected="true"] { color: var(--amsg-accent); border-color: var(--amsg-accent); }
 .amsg-page-heading p { color: #556275; }
 .amsg-config-tabs button[aria-selected="true"] { color: var(--amsg-accent); border-color: var(--amsg-accent); }
+.amsg-status-card {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:18px; background:#fff; border:1px solid #e5edf8; border-radius:18px;
+  box-shadow:0 3px 20px #6186b50a;
+}
+.amsg-status-card button {
+  flex:none; padding:10px 12px; border-radius:14px; color:var(--amsg-accent-strong);
+  background:var(--amsg-accent-wash); font-size:13px; font-weight:600;
+}
+.amsg-personal-panel[hidden] { display:none; }
+.amsg-personal-panel > .bg-slate-50, .amsg-personal-panel > .bg-white {
+  background:white; border-color:#e5edf8; border-radius:18px; box-shadow:0 3px 20px #6186b50a;
+}
+.amsg-personal-panel { overflow-wrap:anywhere; }

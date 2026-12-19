@@ -8,7 +8,7 @@ import type { AudioApiConfig, AudioApiSongQuality, CharacterProfile, CharMusicRe
 import { DB } from './db';
 import { extractContent, safeFetchJson } from './safeApi';
 import { ContextBuilder } from './context';
-import { getBlobForRef, isBlobRef } from './blobRef';
+import { isBlobRef } from './blobRef';
 import { musicApi, type MusicCfg, type Song } from '../context/MusicContext';
 
 export const AUDIO_DESCRIPTION_METADATA_KEY = 'audioDescription';
@@ -306,7 +306,8 @@ export async function describeMelodyWithAudioApi(payload: AudioPayload, config: 
   return result.replace(/\s+\n/g, '\n').trim().slice(0, 7000);
 }
 
-export async function recognizeUserRecording(payload: AudioPayload, config: AudioApiConfig): Promise<RecordingRecognition> {
+export async function recognizeUserRecording(payload: AudioPayload, config: AudioApiConfig, signal?: AbortSignal): Promise<RecordingRecognition> {
+  signal?.throwIfAborted();
   const reference = await loadEnabledVoiceReference();
   const content: any[] = [];
   if (reference) {
@@ -318,7 +319,7 @@ export async function recognizeUserRecording(payload: AudioPayload, config: Audi
   const text = await callAudioModel(config, [
     { role: 'system', content: RECORDING_TRANSCRIPT_SYSTEM },
     { role: 'user', content },
-  ], { purpose: '用户语音原文字幕' }, 3000, AUDIO_RECOGNITION_TEMPERATURE);
+  ], { purpose: '用户语音原文字幕' }, 3000, AUDIO_RECOGNITION_TEMPERATURE, 0, signal);
   return parseRecordingRecognition(text);
 }
 
@@ -477,15 +478,10 @@ export async function materializeAudioDescriptions(messages: Message[], config?:
     if (latest?.content === message.content && readAudioDescription(latest)) { prepared.push(latest); continue; }
     const ref = typeof message.content === 'string' ? message.content : '';
     if (!isBlobRef(ref)) { prepared.push(message); continue; }
-    let pending = inFlightAudio.get(ref);
-    if (!pending) {
-      pending = (async () => {
-        const blob = await getBlobForRef(ref);
-        if (!blob) throw new Error('音频文件已不可用');
-        return recognizeUserRecording(await audioBlobToPayload(blob, message.metadata?.fileName || ''), config);
-      })();
-      inFlightAudio.set(ref, pending);
-    }
+    // The recorder owns recognition and explicit retries. Reading history must
+    // never upload a saved recording, including after failure or page reload.
+    const pending = inFlightAudio.get(ref);
+    if (!pending) { prepared.push(message); continue; }
     try {
       const recognition = await pending;
       const description = recordingContext(recognition);
@@ -499,7 +495,7 @@ export async function materializeAudioDescriptions(messages: Message[], config?:
       console.warn('[audioApi] 音频识别失败，这条按占位发送', error);
       prepared.push(message);
     } finally {
-      inFlightAudio.delete(ref);
+      if (inFlightAudio.get(ref) === pending) inFlightAudio.delete(ref);
     }
   }
   return prepared;

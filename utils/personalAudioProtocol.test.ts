@@ -20,3 +20,19 @@ it('asks for original-language captions separately from analysis for user record
   expect(body.messages[0].role).toBe('system');
   expect(body.messages[0].content).toContain('原语言原话');
 });
+
+it('passes hangup to the subtitle request and ignores late results',async()=>{
+  const controller=new AbortController();
+  const payload={base64:'YQ==',bytes:1,format:'wav' as const};
+  const config={enabled:true,baseUrl:'https://audio.example/v1',apiKey:'test',model:'audio-model'};
+  vi.mocked(safeFetchJson).mockImplementationOnce(async(_,options,retries)=>{
+    expect(options.signal).toBe(controller.signal);
+    expect(retries).toBe(0);
+    controller.abort();
+    return {choices:[{message:{content:'{"transcript":"late","analysis":""}'}}]};
+  });
+  await expect(recognizeUserRecording(payload,config,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+  const calls=vi.mocked(safeFetchJson).mock.calls.length;
+  await expect(recognizeUserRecording(payload,config,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+  expect(vi.mocked(safeFetchJson)).toHaveBeenCalledTimes(calls);
+});
