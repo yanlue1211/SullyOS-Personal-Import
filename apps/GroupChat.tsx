@@ -1758,6 +1758,11 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         onGenerate: () => { void triggerGroupAI(); },
     });
 
+    const groupFineTuneCss = useMemo(() => {
+        const ownWhitebox = (osTheme.chatAvatarLayoutManual || osTheme.chatTimestampLayoutManual) && stripWhiteboxSoundDirective(activeGroup?.chromeCustomCss).trim();
+        return buildChatFineTuneCss(ownWhitebox ? {...osTheme, chatAvatarLayoutManual:false, chatTimestampLayoutManual:false} : osTheme);
+    }, [osTheme, activeGroup?.chromeCustomCss]);
+
     if (view === 'list') {
         return (
             <div className="h-full w-full bg-slate-50 flex flex-col font-light">
@@ -1863,10 +1868,6 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     backgroundImage: 'radial-gradient(circle at 15% 20%, rgba(59,130,246,0.18), transparent 28%), radial-gradient(circle at 85% 15%, rgba(244,114,182,0.18), transparent 24%), radial-gradient(circle at 60% 75%, rgba(45,212,191,0.18), transparent 26%)',
                 }
                 : { backgroundImage: 'none' };
-    const groupFineTuneCss = useMemo(() => {
-        const ownWhitebox = (osTheme.chatAvatarLayoutManual || osTheme.chatTimestampLayoutManual) && stripWhiteboxSoundDirective(activeGroup?.chromeCustomCss).trim();
-        return buildChatFineTuneCss(ownWhitebox ? {...osTheme, chatAvatarLayoutManual:false, chatTimestampLayoutManual:false} : osTheme);
-    }, [osTheme, activeGroup?.chromeCustomCss]);
     const dayStarts = computeTimeSegmentStarts(displayMessages, true);
     const timeSegmentStarts = computeTimeSegmentStarts(displayMessages);
     const finalGroupRootClass = acnh
