@@ -14,10 +14,13 @@ try{space=localStorage.getItem('sully_active_user_space_v1') || 'default';}catch
 export function pinClosetSpace(id){space=id;}
 function runStore(mode,operation,spaceId=space){
   return new Promise((resolve,reject)=>{
-    if(!/^(default|u_[\w-]+)$/.test(spaceId) || JSON.parse(localStorage.getItem('sully_space_deletions_v1') || '{}')[spaceId]){
+    // The personal host pins "personal" for drafts, but shares the original assets store.
+    const storageId=spaceId==='personal'?'default':spaceId;
+    const deleted=JSON.parse(localStorage.getItem('sully_space_deletions_v1') || '{}');
+    if(typeof storageId!=='string' || !/^(default|u_[\w-]+)$/.test(storageId) || deleted[storageId] || deleted[spaceId]){
       throw new Error('当前用户空间不可用');
     }
-    const request=indexedDB.open(spaceId==='default'?'AetherOS_Data':'AetherOS_Data__'+spaceId);
+    const request=indexedDB.open(storageId==='default'?'AetherOS_Data':'AetherOS_Data__'+storageId);
     request.onupgradeneeded=()=>request.result.createObjectStore('assets',{keyPath:'id'});
     request.onerror=()=>reject(request.error);
     request.onsuccess=()=>{
