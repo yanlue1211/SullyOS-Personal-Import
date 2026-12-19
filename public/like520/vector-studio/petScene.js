@@ -1,5 +1,5 @@
 import {noseStyles} from './drawnFinishes.js';
-import {defaultInk,defaultNose,svg,drawPiece,repaintHairPiece,hairPieceColor,hairShape,isHair,isExtra,hairGroup,pose,imageLayer,hairLightStyles,hairLightPaint,styleHairLightImage} from './geometry.js';
+import {defaultInk,defaultNose,svg,drawPiece,repaintHairPiece,hairPieceColor,hairGroupDye,hairShape,isHair,isExtra,hairGroup,pose,imageLayer,hairLightStyles,hairLightPaint,styleHairLightImage} from './geometry.js';
 import {drawEyes,eyePart,eyelidColor,throughLid} from './eyes.js';
 import {drawFigure,figureParts,headPose,hairFit,hairBaseLayer} from './figure.js';
 import {stickerMouths} from './stickerInk.js';
@@ -170,11 +170,13 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
   function drawHair(cat,id,key,shape,mounted){
     // v18 did not store its default strength when the slider was untouched.
     const gradientStrength=project.hairGradientStrength ?? (project.version===18?35:undefined);
-    const color=hairPieceColor(project,id,key);
+    const dye=hairGroupDye(project,cat);
+    const color=dye?.root || hairPieceColor(project,id,key);
     const {hairShineStyle,hairShineColor,hairShineOpacity}=project;
     const edit={gradient:project.hairGradient,gradientStrength,legacyLook:figureData?.legacyLook,
       rearHairLight:project.rearHairLight,hairShine:project.hairHighlights,hairShineStyle,hairShineColor,hairShineOpacity,...editsFor(id,key),color};
-    if(project.hairTipColor && !(project.hairPieceColors && editsFor(id,key).color))edit.hairTipColor=project.hairTipColor;
+    if(dye){edit.hairTipColor=dye.tip;edit.groupDye=true;}
+    else if(project.hairTipColor && !(project.hairPieceColors && editsFor(id,key).color))edit.hairTipColor=project.hairTipColor;
     if(mounted && repaintHairPiece(mounted,shape,edit))return mounted;
     if(customBody() && !figureData?.previousHair && project.hairHighlights && !lights.has(cat)){
       const fit=hairFit(cat);
