@@ -163,10 +163,9 @@
     <h2 id="faceTitle">沿用小人配色</h2>
     <label>从哪里导入<select id="faceSource"></select></label>
     <div id="faceSwatches"></div>
-    <p>默认只换主发色和瞳色。保留单独染过的发片，渐变只取主色。</p>
-    <label><input type="checkbox" id="faceHair"> 一起换发型</label>
-    <label><input type="checkbox" id="faceFeatures"> 一起换眼型和嘴型</label>
-    <label><input type="checkbox" id="faceSkin"> 同步肤色（含身体）</label>
+    <p id="faceHint">默认只换主发色和瞳色。保留单独染过的发片，渐变只取主色。</p>
+    <label><input type="checkbox" id="faceHair"> 一起换发型<small></small></label>
+    <label><input type="checkbox" id="faceFeatures"> 一起换眼型和嘴型<small></small></label>
     <p>只替换能对应的部件。可撤销，保存后才会更新桌宠。</p>
     <form method="dialog"><button value="cancel">取消</button><button value="apply" class="primary" id="faceApply">应用到预览</button></form>
   </dialog>
