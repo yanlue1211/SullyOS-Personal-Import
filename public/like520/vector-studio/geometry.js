@@ -103,7 +103,7 @@ export function defaultHairColor(body,id,color,edit={}){
 export function hairPieceColor(project,id,key){
   const edit=project.edits[id]?.[key];
   if(project.hairPieceColors && edit?.color)return edit.color;
-  if(isLegacyLook(project))return project.hairColor;
+  if(project.hairTipColor || isLegacyLook(project))return project.hairColor;
   return defaultHairColor(project.figure?.body,id,project.hairColor,edit);
 }
 
@@ -118,6 +118,8 @@ export function hairPath(shape,fill){
 const hairStops=[.13,.08,.04,.015,0];
 const hairStrength=(shape,edit)=>(edit.gradientStrength ?? (edit.legacyLook?25:shape.gradientStrength ?? defaultGradientStrength))/25;
 function hairTone(shape,color,edit){
+  // Layered locks share the normal tip gradient, with a small offset on the dye.
+  if(shape.dyeShade)color=blendHair(color,0,shape.dyeShade);
   // Older triangle pieces have no shade metadata. A highlight on a recessed
   // root fades towards the dye, never towards white like an exposed lock.
   if(edit.legacyLook && shape.shade)color=blendHair(color,0,shape.shade);
@@ -125,6 +127,20 @@ function hairTone(shape,color,edit){
   return amount=>shade ? blendHair(color,0,shade*(1-amount)) : amount ? blendHair(color,255,amount) : color;
 }
 export function hairFill(parent,id,shape,color,mode,edit={},category){
+  // Use the same canvas-space endpoints as 3D, including across short locks.
+  if(edit.hairTipColor){
+    const ramp=svg('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:0,x2:0,y1:(units-1)*.1,y2:(units-1)*.7});
+    const strength=mode==='flat'?0:hairStrength(shape,edit);
+    const top=hairTone(shape,color,edit),bottom=hairTone(shape,edit.hairTipColor,edit);
+    for(let i=0;i<=4;i++){
+      const t=i/4,amount=hairStops[mode==='lightTop'?i:4-i]*strength;
+      const a=top(amount),b=bottom(amount);
+      const mixed='#'+[1,3,5].map(k=>Math.round(parseInt(a.slice(k,k+2),16)*(1-t)+parseInt(b.slice(k,k+2),16)*t).toString(16).padStart(2,'0')).join('');
+      ramp.append(svg('stop',{offset:t,'stop-color':mixed}));
+    }
+    parent.append(ramp);
+    return 'url(#'+id+')';
+  }
   // Keep the two inked layers of the original black haircut distinct.
   // A new dye or gradient still follows the regular studio controls.
   if(mode==='flat' && shape.sullyFill && color===shape.color){
@@ -167,7 +183,7 @@ export function hairFill(parent,id,shape,color,mode,edit={},category){
 // Dye and strength do not move any points. Rebuild a lock only when its
 // paint structure changes (e.g. crossing zero) or it uses special artwork.
 export function repaintHairPiece(node,shape,edit){
-  if(edit.texture || edit.highlight || shape.paint || shape.sullyFill)return false;
+  if(edit.hairTipColor || edit.texture || edit.highlight || shape.paint || shape.sullyFill)return false;
   const first=node.firstElementChild;
   const strength=edit.gradient==='flat'?0:hairStrength(shape,edit);
   const tone=hairTone(shape,edit.color,edit);
@@ -353,7 +369,7 @@ export function readSavedProject(data,catalog,includeBodies=true){
 }
 
 export function newProject() {
-  return { format:'sully-vector-studio', version:projectVersion, hideFace:false, eyesOverHair:true, rearHairLight:true, hairBase:true, figure:{body:'original',symmetry:true,clothes:{},edits:{}}, hairColor:'#aaaaaa',hairPieceColors:false,hairOutlines:{},groupOutlines:{}, outlineStyles:{}, hairHighlights:true, hairShineStyle:'band', mouthStyle:'mouth_01', mouth:{...defaultMouth}, nose:{...defaultNose}, hairGradient:defaultHairGradient, selected:{
+  return { format:'sully-vector-studio', version:projectVersion, hideFace:false, eyesOverHair:true, rearHairLight:true, hairBase:true, figure:{body:'original',symmetry:true,clothes:{},edits:{}}, hairColor:'#aaaaaa',hairPieceColors:false,hairOutlines:{},groupOutlines:{}, outlineStyles:{}, hairHighlights:false, hairShineStyle:'band', mouthStyle:'mouth_01', mouth:{...defaultMouth}, nose:{...defaultNose}, hairGradient:defaultHairGradient, selected:{
     fronthair:'fronthair_01', earhair:'earhair_01', back1:'back1_01', back2:null, eyes:'eyes_01', skin:'skin_01',
   }, edits:{} };
 }
@@ -382,6 +398,7 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
   }
   if(data.artwork)project.artwork=readArtwork(data.artwork);
   if(/^#[0-9a-f]{6}$/i.test(data.hairColor))project.hairColor=data.hairColor;
+  if(typeof data.hairTipColor==='string' && /^#[0-9a-f]{6}$/i.test(data.hairTipColor))project.hairTipColor=data.hairTipColor;
   project.hairPieceColors=data.hairPieceColors===true;
   project.hairHighlights=data.hairHighlights===true;
   if(Object.hasOwn(hairLights,data.hairShineStyle) || (data.hairShineStyle==='custom' && project.artwork?.hairshine?.items[project.artwork.hairshine.selected]))project.hairShineStyle=data.hairShineStyle;
