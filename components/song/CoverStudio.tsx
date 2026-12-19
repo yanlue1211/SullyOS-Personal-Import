@@ -1,17 +1,17 @@
 import TaskPlayer from './TaskPlayer';
 import React,{useState,useEffect,useRef} from 'react';
-import {usePersonalPlaylists} from '../../hooks/usePersonalPlaylists';
+import CoverPicker from './CoverPicker';
+import type {Song} from '../../context/MusicContext';
 import {cover,coverSource,takes,forget} from '../../features/songwriting/cover';
 import {freshLink,query,voiceFor} from '../../features/yiyu/singing';
 import {shareOrDownloadBlob} from '../../utils/shareExport';
 
 type Props={characters:{name:string;id:string}[];back:()=>void;colors:Record<'primary'|'bg'|'text'|'soft'|'muted',string>};
 export default function CoverStudio({characters,back,colors:c}:Props){
-  const {playlists,ready,error}=usePersonalPlaylists();
+
   const [reset,setReset]=useState(0);
-  const [list,setList]=useState(''),[track,setTrack]=useState(''),[artist,setArtist]=useState('');
-  const songs=playlists.find(p=>p.id===list)?.songs||[];
-  const song=songs.find(s=>String(s.id)===track),char=characters.find(x=>x.id===artist);
+  const [song,setSong]=useState<Song>(),[artist,setArtist]=useState('');
+  const char=characters.find(x=>x.id===artist);
   const [preview,setPreview]=useState<Awaited<ReturnType<typeof coverSource>>>();
   const [lyrics,setLyrics]=useState(''),[src,setSrc]=useState(''),[link,setLink]=useState({id:'',url:''});
   const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[history,setHistory]=useState(takes);
@@ -21,7 +21,7 @@ export default function CoverStudio({characters,back,colors:c}:Props){
     const url=URL.createObjectURL(preview.blob);setSrc(url);
     return ()=>URL.revokeObjectURL(url);
   },[preview]);
-  useEffect(()=>{setPreview(undefined);setLyrics('');setMessage('')},[list,track,song?.remoteAudioUrl,song?.localAssetKey,song?.name]);
+  useEffect(()=>{setPreview(undefined);setLyrics('');setMessage('')},[song]);
   async function run(fn:()=>Promise<string>){
     if(locked.current)return;
     locked.current=true;setBusy(true);setMessage('');
@@ -38,13 +38,7 @@ export default function CoverStudio({characters,back,colors:c}:Props){
     <main className="overflow-y-auto flex-1 px-4 pb-16 space-y-4">
       <section className="rounded-3xl p-4 space-y-3" style={{background:c.soft}}>
         <h2 className="text-lg font-bold">选一首歌，让 TA 唱</h2>
-        <select aria-label="我的歌单" className={field} disabled={busy} value={list} onChange={e=>{setList(e.target.value);setTrack('')}}>
-          <option value="">我的歌单</option>{playlists.map(p=><option key={p.id} value={p.id}>{p.title} · {p.songs.length} 首</option>)}
-        </select>
-        {error||ready&&!playlists.length&&<p className="text-xs">先在音乐里新建或同步歌单。</p>}
-        <select aria-label="原曲" className={field} disabled={!list||busy} value={track} onChange={e=>setTrack(e.target.value)}>
-          <option value="">选择原曲</option>{songs.map(s=><option key={s.id} value={s.id}>{s.name} · {s.artists}</option>)}
-        </select>
+        <CoverPicker busy={busy} song={song} choose={setSong} color={c.primary}/>
         <select aria-label="翻唱角色" className={field} disabled={busy} value={artist} onChange={e=>setArtist(e.target.value)}>
           <option value="">选择翻唱角色</option>{characters.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
