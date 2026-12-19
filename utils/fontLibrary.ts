@@ -101,3 +101,16 @@ export function acquireSavedFont(id: string): { ready: Promise<string>; release:
         if (--entry!.refs === 0) { if (entry!.face) document.fonts.delete(entry!.face); if (loaded.get(id) === entry) loaded.delete(id); }
     } };
 }
+
+export interface FontUsage { appearance: boolean; presetNames: string[]; subtitleCharIds: string[] }
+export function collectFontUsage(id: string, sources: {
+    themeFont?: string;
+    presets: ReadonlyArray<{ name: string; theme?: { customFont?: string } }>;
+    subtitles: Readonly<Record<string, { font?: string; fontId?: string }>>;
+}): FontUsage {
+    return {
+        appearance: sources.themeFont === id,
+        presetNames: sources.presets.filter(preset => preset.theme?.customFont === id).map(preset => preset.name),
+        subtitleCharIds: Object.entries(sources.subtitles).filter(([, settings]) => settings.font === 'custom' && settings.fontId === id).map(([charId]) => charId),
+    };
+}
