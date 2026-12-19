@@ -1,3 +1,4 @@
+import {ActiveMsgSettingsEntry} from '../components/settings/ActiveMsgSettingsEntry';
 import {DoubaoSpeechSettings,useDoubaoSpeechDraft} from '../components/settings/DoubaoSpeechSettings';
 import {CompanionVideoSettings} from '../components/companion/CompanionVideoSettings';
 import {videoProfilePatch} from '../utils/companion/videoProviders';
@@ -2313,7 +2314,7 @@ const Settings: React.FC = () => {
       )}
 
       {/* Header */}
-      {!floating && <div {...(showUsage?{inert:''}:{})} aria-hidden={showUsage||undefined} className="bg-[#fffefe] border-b border-slate-200 shrink-0 z-10 sticky top-0" style={{ paddingTop: 'var(--safe-top)' }}>
+      {!floating && <div {...(showUsage||showAmsg2Modal?{inert:''}:{})} aria-hidden={showUsage||showAmsg2Modal||undefined} className="bg-[#fffefe] border-b border-slate-200 shrink-0 z-10 sticky top-0" style={{ paddingTop: 'var(--safe-top)' }}>
         <div className="flex items-center px-4 py-3">
         <div className="flex items-center gap-2 w-full">
             <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-black/5 active:scale-90 transition-transform">
@@ -2327,7 +2328,7 @@ const Settings: React.FC = () => {
       </div>
 
       }
-      <SettingsContents covered={showUsage}>
+      <SettingsContents covered={showUsage||showAmsg2Modal}>
 
         <NavigationBallSettings characters={characters} loadWorlds={() => DB.getWorlds()} />
         {/* 外观救急入口统一放在设置顶部，无需进入已被错误 CSS 遮住的聊天或日记。 */}
@@ -3767,62 +3768,13 @@ const Settings: React.FC = () => {
             <svg className="amsg-entry-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" /></svg>
         </button>
         {/* ───────── 主动消息 2.0（定时推送） ───────── */}
-        <section className="bg-white/80 rounded-3xl p-5 shadow-sm border border-white/50">
-            <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                    <div className="p-2 bg-violet-100/60 rounded-xl text-violet-600">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-                        </svg>
-                    </div>
-                    <h2 className="text-sm font-semibold text-slate-600 tracking-wider">主动消息 2.0</h2>
-                </div>
-                <button
-                    onClick={() => { trackEvent('打开主动消息2.0配置'); setShowAmsg2Modal(true); }}
-                    className="text-[10px] bg-violet-100 text-violet-600 px-3 py-1.5 rounded-full font-bold shadow-sm active:scale-95 transition-transform"
-                >
-                    配置
-                </button>
-            </div>
-            <p className="text-xs text-slate-500 leading-relaxed">
-                角色到点自动给你发消息，App 关着也能收。需要你自己部署一个 Cloudflare Worker（自带 D1 数据库 + 定时触发），在配置里填地址即可。聊天上云（即时对话）与定时主动消息都由它承担。
-            </p>
-            {amsgGlobalConfig?.workerUrl?.trim() ? (
-                <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-violet-100 bg-white/80 px-4 py-3">
-                    <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-700">
-                            总开关 · {isAmsg2GloballyEnabled(amsgGlobalConfig) ? '运行中' : '已暂停'}
-                        </div>
-                        <div className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
-                            {isAmsg2GloballyEnabled(amsgGlobalConfig)
-                                ? '关闭后立即暂停本机所有 Worker 请求、状态同步与即时对话，保留全部连接配置。'
-                                : '已暂停本机所有云端请求，聊天回到本地生成，已有连接与角色配置均保留。'}
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={isAmsg2GloballyEnabled(amsgGlobalConfig)}
-                        aria-label="主动消息 2.0 总开关"
-                        disabled={amsgGlobalToggling}
-                        onClick={() => void handleToggleAmsg2Global(!isAmsg2GloballyEnabled(amsgGlobalConfig))}
-                        className={`w-12 h-7 rounded-full transition-colors relative shrink-0 disabled:opacity-50 ${
-                            isAmsg2GloballyEnabled(amsgGlobalConfig) ? 'bg-violet-500' : 'bg-slate-200'
-                        }`}
-                    >
-                        <span
-                            className={`absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full shadow transition-all duration-200 ${
-                                isAmsg2GloballyEnabled(amsgGlobalConfig) ? 'translate-x-5' : 'translate-x-0'
-                            }`}
-                        />
-                    </button>
-                </div>
-            ) : null}
-            <button type="button" onClick={() => setShowAmsgCloudData(true)} className="mt-3 w-full rounded-2xl border border-violet-100 bg-violet-50/60 px-4 py-3 text-left text-xs text-violet-700">
-                <span className="block font-semibold">云端数据管理</span>
-                <span className="mt-1 block text-[11px] text-slate-500">查看 Worker 实际保存的数据，按项清理或彻底移除角色。</span>
-            </button>
-        </section>
+        <ActiveMsgSettingsEntry
+          connected={!!amsgGlobalConfig?.initializedAt}
+          enabled={amsgGlobalConfig?.workerUrl?.trim() ? isAmsg2GloballyEnabled(amsgGlobalConfig) : undefined}
+          toggling={amsgGlobalToggling}
+          onToggle={handleToggleAmsg2Global}
+          onOpen={() => { trackEvent('打开主动消息2.0配置'); setShowAmsg2Modal(true); }}
+        />
 
         {/* 自定义网络代理 — 刻意低调的高级入口。默认折叠，不主动指引基本发现不了。
             普通用户无需配置：默认走作者部署的公共 Worker，所有功能开箱即用。 */}

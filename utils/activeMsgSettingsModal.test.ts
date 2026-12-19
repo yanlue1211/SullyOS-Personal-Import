@@ -91,7 +91,7 @@ describe('主动消息 2.0 配置入口', () => {
     expect(host.textContent).toContain('主动消息 2.0');
     expect(host.textContent).toContain('正在读取本地配置');
     expect(host.querySelector('input')).toBeNull();
-    await click('关闭');
+    await act(async () => { host.querySelector<HTMLButtonElement>('.amsg-back')!.click(); });
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -230,6 +230,7 @@ describe('主动消息 2.0 配置入口', () => {
     });
     await render();
     expect(host.textContent).toContain('主动消息 2.0 总开关 · 已暂停');
+    expect(host.querySelector('[aria-label=功能总览]')?.textContent).not.toContain('不可用');
     expect(client.getCapabilities).not.toHaveBeenCalled();
     expect(client.probeWorkerVersion).not.toHaveBeenCalled();
     expect(client.probeInstantChatSupport).not.toHaveBeenCalled();
@@ -240,4 +241,24 @@ describe('主动消息 2.0 配置入口', () => {
     expect(host.textContent).toContain('共享密钥 · 已填好');
     expect(host.textContent).toContain('总开关已暂停');
   });
+});
+
+it('opens the saved backend first, keeps one visible panel and resets to overview on return',async()=>{
+ client.getGlobalConfig.mockClear();
+ client.getGlobalConfig.mockResolvedValue({...initialConfig,workerUrl:'https://worker.invalid/secret',initializedAt:1});
+ await render();
+ const page=host.querySelector('.amsg-detail-page')!;
+ expect(page.querySelector('.amsg-endpoint')?.textContent).toBe('worker.invalid');
+ expect(page.querySelector('.amsg-connection-state')?.textContent).toBe('后台暂不可达');
+ expect(page.textContent).not.toContain('一键部署');
+ for(const label of ['概览','连接','推送','对话与管理']){
+   await click(label);
+   const visible=page.querySelectorAll('[role=tabpanel]:not([hidden])');
+   expect(visible).toHaveLength(1);
+   expect(page.querySelector('[aria-selected=true]')?.getAttribute('aria-controls')).toBe(visible[0].id);
+ }
+ await render(false);
+ await render();
+ expect(host.querySelector('[aria-selected=true]')?.textContent).toBe('概览');
+ expect(client.getGlobalConfig).toHaveBeenCalledTimes(2);
 });

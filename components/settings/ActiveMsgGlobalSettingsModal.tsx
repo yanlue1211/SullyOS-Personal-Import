@@ -2,7 +2,8 @@ import './amsgSettings.css';
 import AmsgCloudGenSettings, {mergeCloudGenSwitch} from './AmsgCloudGenSettings';
 import { ApiSecretInput, ApiInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
-import Modal from '../os/Modal';
+import SettingsDetailPage from './SettingsDetailPage';
+import AmsgTabBar from './AmsgTabBar';
 import ConfirmDialog from '../os/ConfirmDialog';
 import { ActiveMsg2GlobalConfig, CharacterProfile, RealtimeConfig } from '../../types';
 import {
@@ -162,6 +163,9 @@ const REQUIRED_WORKER_FEATURES = [
 // 3.1.0 修复云端数据清单与清理在分块大值与海量收件箱下的内存/CPU 耗尽；投递或某项清理出错时，
 // 其余库存清理照跑；D1 存储满与每日额度用完的报错带机读代码，界面能说清楚原因。
 const REQUIRED_WORKER_VERSION = '3.1.0';
+// 个人版 SDK 打包版本与最低兼容版本分开。此页未引入 3.2 预发布版专属接口，
+// 继续按上面的 3.1 清理能力和逐项探测判断，不要求用户为界面更新重发 Worker。
+const WORKER_VERSION_LAG_ACK = '3.2.0-next.2';
 
 /** 装着打包好的 worker 代码的部署仓库：fork 它 → 在 Cloudflare 连上 → 以后点 Sync fork 更新。 */
 const WORKERS_REPO_URL = 'https://github.com/Tosd0/sullyos-workers';
@@ -262,6 +266,12 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
   onReenabledAfterConnect,
 }) => {
   const [section,setSection]=useState(0);
+  const prefix = React.useId();
+  const panel = (index: number) => ({
+    id: prefix+'-panel-'+index, role: 'tabpanel', 'aria-labelledby': prefix+'-tab-'+index,
+    hidden: section !== index, className: 'amsg-personal-panel space-y-4',
+  });
+  useEffect(() => { if (isOpen) setSection(0); }, [isOpen]);
   const [config, setConfig] = useState<ActiveMsg2GlobalConfig | null>(null);
   const [configLoadError, setConfigLoadError] = useState('');
   const configRequestIdRef = useRef(0);
@@ -374,15 +384,20 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
    * 拉一次体检。没填地址时不拉——那时候唯一该做的事是把地址填上，
    * 摆一排红灯只会让人以为哪儿坏了。
    */
+  const [checkedEndpoint,setCheckedEndpoint] = useState('');
   const runDiagnostics = async () => {
+    const requestId = configRequestIdRef.current;
+    const endpoint = savedWorkerUrlRef.current;
     setDiagnosing(true);
     try {
       // 两个端点互不依赖，并排拉；细账那边失败不抛，不会拖垮体检本身。
       const [probe, tickReport] = await Promise.all([fetchWorkerDiagnostics(), fetchWorkerTickReport()]);
+      if (requestId !== configRequestIdRef.current || endpoint !== savedWorkerUrlRef.current) return;
+      setCheckedEndpoint(endpoint);
       setDiagnosticsProbe(probe);
       setTickReportResult(tickReport);
     } finally {
-      setDiagnosing(false);
+      if (requestId === configRequestIdRef.current) setDiagnosing(false);
     }
   };
 
@@ -460,6 +475,9 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
     const requestId = ++configRequestIdRef.current;
     ++pushRequestIdRef.current;
     setConfigLoadError('');
+    setDiagnosing(false);
+    setDiagnosticsProbe(null);
+    setTickReportResult(null);
     let nextConfig: ActiveMsg2GlobalConfig;
     try {
       nextConfig = await waitForSettingsCheck(ActiveMsgClient.getGlobalConfig());
@@ -1124,7 +1142,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
 
   if (!config) {
     return (
-      <Modal isOpen={isOpen} title="主动消息 2.0" onClose={onClose}>
+      <SettingsDetailPage isOpen={isOpen} title="主动消息 2.0" onClose={onClose}>
         <div className="space-y-3 text-sm text-slate-600">
           <p role={configLoadError ? 'alert' : 'status'}>
             {configLoadError || '正在读取本地配置…'}
@@ -1139,17 +1157,18 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
             </button>
           ) : null}
         </div>
-      </Modal>
+      </SettingsDetailPage>
     );
   }
 
   const isConnected = Boolean(config.initializedAt);
+  const currentProbe = checkedEndpoint === config.workerUrl ? diagnosticsProbe : null;
 
   // 体检：探测结果 + 「这台设备订阅了没」这个只有前端知道的事实，红绿灯判定全在
   // amsgDiagnostics 那份纯函数里（那边有回归测试钉着）。
-  const diagnosticRows = diagnosticsProbe && pushStatus
+  const diagnosticRows = currentProbe && pushStatus
     ? buildAmsgDiagnosticRows({
-      probe: diagnosticsProbe,
+      probe: currentProbe,
       localPushSubscribed: Boolean(pushStatus?.hasSubscription),
       pushMode: config.pushMode,
       // 跟任务卡片同一种写法：cron 一分钟一跳，秒位没有意义。
@@ -1179,7 +1198,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
   const scheduledCharacters = characters.filter(isAmsg2EnabledForChar);
   const capabilityRows = buildAmsgCapabilityRows({
     enabled: globallyEnabled,
-    worker: workerOutdated ? 'outdated' : diagnosticsProbe?.reachable ? 'ok' : diagnosticsProbe ? 'unreachable' : 'checking',
+    worker: workerOutdated ? 'outdated' : currentProbe?.reachable ? 'ok' : currentProbe ? 'unreachable' : 'checking',
     push: checkingPush ? 'checking' : pushStatus?.hasSubscription ? 'ok' : pushCheckError ? 'error' : 'none',
     cronPaused: cronState?.kind === 'known' && !cronState.enabled,
     instantOn: Boolean(config.instantChatEnabled),
@@ -1191,21 +1210,14 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
   });
   const capabilityLabels = { ok: '可用', bad: '不可用', off: '未开启', checking: '检测中' };
 
+  const connectionLabel = globallyPaused ? '已暂停' : !config.workerUrl?.trim() ? '待连接后台'
+    : currentProbe?.reachable ? '后台可访问' : currentProbe ? '后台暂不可达'
+    : diagnosing && savedWorkerUrlRef.current === config.workerUrl ? '检查连接中…'
+    : isConnected && savedWorkerUrlRef.current === config.workerUrl ? '已保存后台连接' : '待验证连接';
+
   return (
     <>
-    <Modal
-      isOpen={isOpen}
-      title="主动消息 2.0"
-      onClose={onClose}
-      footer={(
-        <button
-          onClick={onClose}
-          className="flex-1 py-3 bg-slate-100 text-slate-500 font-bold rounded-2xl active:scale-95 transition-transform"
-        >
-          关闭
-        </button>
-      )}
-    >
+    <SettingsDetailPage isOpen={isOpen} title="主动消息 2.0" onClose={onClose}>
       <div className="space-y-4 text-sm text-slate-600">
         {configLoadError ? (
           <div role="alert" className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs text-amber-700 space-y-2">
@@ -1216,16 +1228,19 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
           </div>
         ) : null}
 
-        <section className="amsg-page-heading bg-white rounded-3xl p-5 shadow-sm border border-slate-100">
-          <strong className="amsg-connection-state"><i style={{background:globallyPaused||!isConnected?'#cd9244':'#56937b'}}/>
-            {globallyPaused?'已暂停':isConnected?'已保存后台连接':'待连接后台'}</strong>
-          <p className="amsg-endpoint mt-2">{(() => {try{return new URL(config.workerUrl||'').hostname}catch{return '在连接页填写 Worker 地址'}})()}</p>
-          <div className="amsg-config-tabs mt-2" role="tablist" aria-label="主动消息设置" style={{'--amsg-accent':'#356f76'} as React.CSSProperties}>
-            {['概览','连接','推送','对话与管理'].map((name,index)=><button key={name} type="button" role="tab" aria-selected={index===section} onClick={()=>setSection(index)}>{name}</button>)}
+        <section className="amsg-page-heading amsg-status-card">
+          <div className="min-w-0">
+            <strong className="amsg-connection-state" role="status">
+              <i style={{background:globallyPaused||!currentProbe?.reachable?'#cd9244':'#56937b'}}/>
+              {connectionLabel}
+            </strong>
+            <p className="amsg-endpoint mt-1">{(() => {try{return new URL(config.workerUrl||'').hostname}catch{return '填写 Worker 地址'}})()}</p>
           </div>
+          <button type="button" onClick={()=>setSection(1)}>{config.workerUrl?.trim()?'编辑连接':'填写地址'}</button>
         </section>
-        <div hidden={section!==0} className="space-y-4">
-        {!config.workerUrl?.trim()&&<button type="button" onClick={()=>setSection(1)} className="rounded-xl p-3 bg-teal-50 text-teal-800 w-full">填写已有 Worker 地址</button>}
+        <AmsgTabBar tabs={['概览','连接','推送','对话与管理'].map((label,i)=>({id:String(i),label}))}
+          selected={String(section)} onSelect={id=>setSection(Number(id))} label="主动消息设置" prefix={prefix}/>
+        <div {...panel(0)}>
         {config.workerUrl?.trim() ? (
           <div className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${globallyPaused ? 'bg-amber-50 border-amber-200' : 'bg-white border-slate-200'}`}>
             <div className="min-w-0">
@@ -1253,8 +1268,8 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                     <div className="font-medium text-slate-700">{row.label}</div>
                     {row.note && <div className="mt-0.5 text-slate-500">{row.note}</div>}
                   </div>
-                  <span className={row.state === 'ok' ? 'shrink-0 text-emerald-700' : row.state === 'bad' ? 'shrink-0 text-red-700' : 'shrink-0 text-slate-500'}>
-                    {capabilityLabels[row.state]}
+                  <span className={globallyPaused ? 'shrink-0 text-slate-500' : row.state === 'ok' ? 'shrink-0 text-emerald-700' : row.state === 'bad' ? 'shrink-0 text-red-700' : 'shrink-0 text-slate-500'}>
+                    {globallyPaused ? '已暂停' : capabilityLabels[row.state]}
                   </span>
                 </li>
               ))}
@@ -1354,21 +1369,18 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
         ) : null}
 
         </div>
-        <div hidden={section!==1} className="space-y-4">
+        <div {...panel(1)}>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <span className="font-bold text-slate-700">当前状态</span>
-            <span className={`text-xs font-bold ${isConnected ? 'text-emerald-600' : 'text-amber-600'}`}>
-              {isConnected ? '已连接' : '未连接'}
+            <span className={`text-xs font-bold ${!globallyPaused && currentProbe?.reachable ? 'text-emerald-600' : 'text-amber-600'}`}>
+              {connectionLabel}
             </span>
           </div>
 
           {workerOutdated ? (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-xs leading-relaxed text-amber-700">
-              Worker 上跑的还是旧版代码，缺少新特性（大上下文云端存储、服务端工具循环等）。
-              回你 fork 的 <code className="font-mono">sullyos-workers</code> 仓库点一下
-              <strong> Sync fork</strong>，CF 会自动重新部署（当初是手动粘贴部署的话，
-              去下方「部署 Worker」里重新复制一次代码粘贴覆盖）。已有数据和任务不受影响。
+              当前 Worker 版本较旧，部分功能可能不可用。请在下方检查更新。
             </div>
           ) : null}
 
@@ -1467,7 +1479,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
             {serverTokenOpen ? (
               <>
                 <p className="text-[11px] leading-relaxed text-slate-400 pl-1">
-                  一键部署已经自动填好，不用动。改了的话要和 Worker 上的 AMSG_SERVER_TOKEN 保持一致，否则会连不上。
+                  与 Worker 的 AMSG_SERVER_TOKEN 保持一致。
                 </p>
                 <div className="flex gap-2">
                   <ApiSecretInput
@@ -1564,7 +1576,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                 后端自己去取最新代码覆盖自己，你排好的任务和填过的密钥都不动，更新完会自动验证一次。
                 {autoUpdateText
                   ? '平时不用管，想立刻更新就点上面这颗。'
-                  : '用一键部署装的可以直接点，装完以后后端还会自己定期更新；老办法装的第一次点会提示补一把钥匙，就在下面补，补完同样自动更新。'}
+                  : '首次更新如需授权，请在下方补充密钥。'}
               </p>
               {selfUpdateHash ? (
                 <p className="text-xs leading-relaxed text-emerald-600">
@@ -1674,7 +1686,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
         </div>
 
         </div>
-        <div hidden={section!==2} className="space-y-4">
+        <div {...panel(2)}>
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <span className="font-bold text-slate-700">
@@ -1906,7 +1918,22 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
         </div>
 
         </div>
-        <div hidden={section!==3} className="space-y-4">
+        <div {...panel(3)}>
+              {onOpenCloudData ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2">
+                  <div className="font-semibold text-slate-700">云端数据</div>
+                  <p className="text-[11px] leading-relaxed text-slate-500">
+                    直接查看 Worker 保存的任务、上下文、凭据和结果，按实际范围清理。
+                    本机未关联的角色也会显示；其他设备可能还在使用。
+                  </p>
+                  <button
+                    onClick={onOpenCloudData}
+                    className="w-full py-2.5 bg-slate-100 text-slate-700 font-bold rounded-2xl active:scale-95 transition-transform"
+                  >
+                    云端数据管理
+                  </button>
+                </div>
+              ) : null}
         <AmsgCloudGenSettings prefix="global-cloud" instantOn={!!config.instantChatEnabled} instantDisabled={loading || globallyPaused} onToggleInstant={()=>void handleToggleInstantChat()} cloudGen={config.cloudGen} disabled={loading || globallyPaused} onChangeCloudGen={(purpose,patch)=>void handleCloudGenSwitch(purpose,patch)} />
         {/* 即时对话：聊天本身也交给云端跑。四道门缺一不可，缺哪道就把哪道写出来——
             置灰而不说原因的话，用户只会反复点它。 */}
@@ -1973,31 +2000,17 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
                 </div>
               </div>
               <p className="text-[11px] leading-relaxed text-slate-500">
-                Worker 侧的环境变量清单见上面「部署 Worker」一节。发布的 Worker 代码默认 CORS 全开
+                发布的 Worker 代码默认 CORS 全开
                 （<code className="font-mono">origin: '*'</code>），想收紧就把它改成自己站点的域名再部署。
               </p>
-              {onOpenCloudData ? (
-                <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2">
-                  <div className="font-semibold text-slate-700">云端数据</div>
-                  <p className="text-[11px] leading-relaxed text-slate-500">
-                    直接查看 Worker 保存的任务、上下文、凭据和结果，按实际范围清理。
-                    本机未关联的角色也会显示；其他设备可能还在使用。
-                  </p>
-                  <button
-                    onClick={onOpenCloudData}
-                    className="w-full py-2.5 bg-slate-100 text-slate-700 font-bold rounded-2xl active:scale-95 transition-transform"
-                  >
-                    云端数据管理
-                  </button>
-                </div>
-              ) : null}
+
 
             </div>
           ) : null}
         </div>
         </div>
       </div>
-    </Modal>
+    </SettingsDetailPage>
     {/* 摆在 Modal 外面：它自己是全屏 fixed 定位，放进面板里会被面板的动画容器框住。 */}
     <ConfirmDialog
       isOpen={pauseConfirmOpen}
