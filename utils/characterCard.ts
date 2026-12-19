@@ -34,6 +34,7 @@ export const CARD_STRIPPED_FIELDS = [
   'chatSound',
   'chatSoundBound',
   'chatBackground',
+  'chatWhiteboxBackground',
   'dateBackground',
   'dateAvatarOnly',
   'dateEntryBackground',

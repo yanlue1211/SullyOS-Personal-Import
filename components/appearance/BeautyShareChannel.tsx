@@ -1,3 +1,4 @@
+import {embeddedWhiteboxParts} from '../../utils/whiteboxParts';
 import {CollaborationStore} from '../../features/collaboration/store';
 import {COLLABORATION_UI_THEMES,validateCollaborationAppearance,type CollaborationAppearance} from '../../features/collaboration/appearance';
 import {localizeCssImages} from '../../utils/cssImageAssets';
@@ -37,7 +38,7 @@ import { hasBeautyReceiveRequest, clearBeautyReceiveRequest,readBeautyLibraryReq
 import { rememberBeautySource, decorationSourceKey, startBeautyUsage, readBeautyUsage } from '../../utils/beautyUsage';
 import BeautyConfirmDialog from '../share/BeautyConfirmDialog';
 import WardrobeConfirmAction from './WardrobeConfirmAction';
-import {readLibraryDecorations,deleteLibraryDecoration,replaceReceivedDecoration,remixOrigin,type LibraryDecoration} from '../../utils/decorationLibrary';
+import {readLibraryDecorations,recoverWhiteboxBackground,deleteLibraryDecoration,replaceReceivedDecoration,remixOrigin,type LibraryDecoration} from '../../utils/decorationLibrary';
 import BeautySharePanel from '../share/BeautySharePanel';
 import BeautyPresetPicker from '../share/BeautyPresetPicker';
 import BeautyShareContents from '../share/BeautyShareContents';
@@ -128,18 +129,32 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
         for (const id of Object.keys(customIcons)) await setCustomIcon(id, undefined);
       } else if (targetCharacter) {
         const activeBubble = [...customThemes, ...Object.values(PRESET_THEMES)].find(item => item.id === (targetCharacter.bubbleStyle || theme.chatDefaultBubbleStyle || 'default')) || PRESET_THEMES.default;
-        const reset = resetChatDecoration(category, targetCharacter, theme, activeBubble);
+        const rawSlots = await DB.getAsset('decoration_slots_' + targetCharacter.id);
+        const slots: Record<string, string> = rawSlots ? JSON.parse(rawSlots) : {};
+        const backgroundSource = slots['whitebox:background'] || slots.css;
+        const recovered = category==='background' && targetCharacter.chatWhiteboxBackground===undefined && backgroundSource
+          ? await recoverWhiteboxBackground(backgroundSource, [
+              ...[...await readLibraryDecorations(), ...legacyCss].map(preset=>()=>preset),
+              ...BUILTIN_WHITEBOX_PRESETS.map(item=>item.read),
+            ])
+          : undefined;
+        const reset = resetChatDecoration(category, targetCharacter, theme, activeBubble, recovered);
         if (reset.bubble) {
           await addCustomTheme(reset.bubble);
           await writeDecorationOrigin('bubble-' + reset.bubble.id, remixOrigin(await readDecorationOrigin('bubble-' + activeBubble.id)));
         }
         await updateCharacter(targetCharacter.id, reset.character);
-        const rawSlots = await DB.getAsset('decoration_slots_' + targetCharacter.id);
         if (rawSlots) {
-          const slots: Record<string, string> = JSON.parse(rawSlots);
           if (category === 'avatar') { delete slots['css:avatar']; delete slots['css:avatar:user']; delete slots['css:avatar:ai']; }
-          else if (category === 'background') { delete slots['background']; delete slots['css:background']; }
-          else if (category === 'whitebox') { delete slots['css']; delete slots['layout']; delete slots['css:avatar']; delete slots['css:avatar:user']; delete slots['css:avatar:ai']; delete slots['css:background']; }
+          else if (category === 'background') {
+            delete slots.background; delete slots['css:background'];
+            if (backgroundSource && (recovered || slots['whitebox:background']) && reset.character.chatWhiteboxBackground) {
+              slots['whitebox:background']=backgroundSource;
+              slots.background=backgroundSource;
+              if(reset.character.chatWhiteboxBackground.css)slots['css:background']=backgroundSource;
+            }
+          }
+          else if (category === 'whitebox') { delete slots['whitebox:background']; delete slots['css']; delete slots['layout']; delete slots['css:avatar']; delete slots['css:avatar:user']; delete slots['css:avatar:ai']; delete slots['css:background']; }
           else delete slots[category];
           await DB.saveAsset('decoration_slots_' + targetCharacter.id, JSON.stringify(slots));
           if (!Object.keys(slots).length) await DB.saveAsset('decoration_applied_' + targetCharacter.id, '');
@@ -168,6 +183,7 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     const slots=await DB.getAsset('decoration_slots_'+target);
     const parsedSlots:Record<string,string>|null=slots?JSON.parse(slots):null;
     const slotOrigins:Record<string,DecorationOrigin>|undefined=parsedSlots?Object.fromEntries(await Promise.all(Object.entries(parsedSlots).flatMap(([slotKey,sourceKey])=>{
+      if(slotKey==='whitebox:background')return [];
       const mappedKeys=slotKey==='css:avatar'?['avatar:user','avatar:ai']:slotKey.startsWith('css:avatar:')?['avatar:'+slotKey.slice(11)]:slotKey==='css:background'?['background:css']:[slotKey];
       return mappedKeys.map(async mapped=>[mapped,await readDecorationOrigin(sourceKey)] as const);
     }))):undefined;
@@ -244,11 +260,19 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
       await DB.saveAsset('decoration_applied_'+character.id,key);
       const rawSlots=await DB.getAsset('decoration_slots_'+character.id);
       const slots:Record<string,string>=rawSlots?JSON.parse(rawSlots):{};
+      if(!slots['whitebox:background'] && slots.css && (slots.background===slots.css || slots['css:background']===slots.css)) {
+        slots['whitebox:background']=slots.css;
+      }
       const css=appliedPreset.parts.css;
       const componentBlocks=css?[...css.matchAll(/\/\* sully-composer:(avatar|background) \*\/[\s\S]*?\/\* end-sully-composer:\1 \*\//g)]:[];
       const extraCss=css?css.replace(/\/\* sully-composer:(avatar|background) \*\/[\s\S]*?\/\* end-sully-composer:\1 \*\//g,'').trim():'';
       const isFullOutfit=Boolean(appliedPreset.parts.layout||extraCss||Object.keys(appliedPreset.parts).filter(k=>k!=='css').length>1);
       const componentOnly=!isFullOutfit&&componentBlocks.length>0;
+      if(changes.character.chatWhiteboxBackground===null){
+        if(slots.background===slots['whitebox:background'])delete slots.background;
+        delete slots['whitebox:background'];
+      }
+      if(isFullOutfit && (appliedPreset.parts.background || embeddedWhiteboxParts(css||'').has('background')))slots['whitebox:background']=key;
       for(const part of parts){
         if(part==='css'&&componentOnly){
           if(componentBlocks.some(block=>block[1]==='background'))slots['css:background']=key;

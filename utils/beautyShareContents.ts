@@ -7,7 +7,7 @@ const stripSound = (css: string) => css.replace(soundDirective, '');
 const block = (kind:string) => new RegExp(`/\\* sully-composer:${kind} \\*/[\\s\\S]*?/\\* end-sully-composer:${kind} \\*/`, 'g');
 const labels:Record<string,string>={collaboration:'协同工作（主题、头像样式与 CSS）',css:'白框 / 自定义样式',layout:'聊天布局',bubbles:'气泡预设',avatar:'头像框',background:'聊天背景',psyche:'心象',sound:'聊天提示音',date:'见面界面',story:'剧情界面',schedule:'日程表',journal:'交换日记'};
 const appearanceParts:Record<string,string>={css:'chatChromeCustomCss',background:'chatBackground',psyche:'chatPsyche',sound:'chatSound',story:'storyAppearance',schedule:'scheduleCardAppearance',journal:'journalAppearance'};
-const specialChat=new Set([...Object.values(appearanceParts),'chatBackgroundStyle']);
+const specialChat=new Set([...Object.values(appearanceParts),'chatBackgroundStyle','chatWhiteboxBackground']);
 const isLayout=(key:string)=>(key.startsWith('chat')&&!specialChat.has(key))||key==='acnhChatSync';
 function partsOf(pack:any):any {
   if(pack?.format==='sullyos-chat-decoration')return pack.parts||{};
@@ -51,6 +51,7 @@ function selectCss(css:string,selection:BeautyShareSelection):string {
  * Arbitrary handwritten CSS remains one selectable unit, never guessed apart. */
 export function selectBeautyShareContents(value:unknown,selection:BeautyShareSelection=DEFAULT_SHARE_SELECTION):any {
   const pack=structuredClone(value) as any;
+  if(pack?.theme)delete pack.theme.chatWhiteboxBackground;
   const parts=partsOf(pack), embeddedSound=parseWhiteboxSound(parts.css);
   if(pack?.type==='sully_appearance_preset'){
     if(selection.icons===false)delete pack.customIcons;
