@@ -49,6 +49,7 @@ it('binds the submitted snapshot and sends a changed original only after confirm
   await ui.click('就是这份');
   await act(async()=>{const label=Array.from(ui.host.querySelectorAll('label')).find(x=>x.textContent?.includes('包含聊天提示音'));expect(label).toBeTruthy();label!.querySelector('input')!.click();});
   await ui.click('送交审核');
+  await vi.waitFor(async()=>{await act(async()=>{});expect(mocks.assets.has("beauty_binding_test-author_work")).toBe(true);expect(mocks.request).toHaveBeenCalledTimes(2);});
   expect(mocks.request.mock.calls[0][1].body.package.parts.sound).toBeUndefined();
   expect(value.parts.sound.src).toContain('private');
   const key='beauty_binding_test-author_work';expect(JSON.parse(mocks.assets.get(key)!)).toMatchObject({sourceId:'stable-original',revision:'r1',selection:{sound:false}});
@@ -59,6 +60,7 @@ it('binds the submitted snapshot and sends a changed original only after confirm
   value.parts.css='.sully-chat-header{color:green}';
   mocks.request.mockResolvedValueOnce({id:'work',revision:'r2'}).mockResolvedValueOnce({...listing,submissions:[{...item,latestRevision:'r2',pendingRevision:'r2',status:'pending'}]});
   await act(async()=>{Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='提交审核')!.dispatchEvent(new MouseEvent('click',{bubbles:true}));});
+  await vi.waitFor(async()=>{await act(async()=>{});expect(JSON.parse(mocks.assets.get(key)!)).toMatchObject({revision:"r2"});});
   const post=mocks.request.mock.calls[2];expect(post[0]).toBe('/submissions/work');expect(post[1].body.expectedRevision).toBe('r1');expect(post[1].body.package.parts.css).toContain('blue');expect(post[1].body.package.parts.sound).toBeUndefined();
   expect(JSON.parse(mocks.assets.get(key)!)).toMatchObject({revision:'r2'});
   expect(Array.from(ui.host.querySelectorAll('button')).find(b=>b.textContent==='一键更新')?.disabled).toBe(true);
@@ -79,6 +81,7 @@ it('shows every structured section checked by default and submits only the autho
   for(const text of ['包含聊天布局','包含聊天背景','包含心象'])await act(async()=>{Array.from(ui.host.querySelectorAll('label')).find(label=>label.textContent?.includes(text))!.querySelector('input')!.click();});
   mocks.request.mockResolvedValueOnce({}).mockResolvedValueOnce({submissions:[],offset:0,total:0,pageSize:12,nextOffset:null});
   await ui.click('送交审核');
+  await vi.waitFor(()=>expect(mocks.request).toHaveBeenCalled());
   expect(Object.keys(mocks.request.mock.calls[0][1].body.package.parts).sort()).toEqual(['bubbles','css','sound']);expect(value).toEqual(original);
  }finally{await ui.close();}
 });
