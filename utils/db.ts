@@ -1,3 +1,4 @@
+import { restoreBankMedia } from './bank/cafeBackupMedia';
 import {prepareScheduleWrite,readScheduleCover} from './scheduleCover';
 import {createYiyuStore,YIYU_STORE} from '../features/yiyu/schema';
 import { retainConnections, privateAssets, backupRow } from './backupSecrets';
@@ -5417,6 +5418,11 @@ export const DB = {
           if (!hasStore(STORE_BANK_DATA)) return;
           await beforeWrite([data.bankState, data.bankDollhouse], '银行状态', true);
           await withStore(STORE_BANK_DATA, store => {
+              if (mediaOnly) {
+                  if (data.bankState) restoreBankMedia(store, { ...data.bankState, id: 'main_state' });
+                  if (data.bankDollhouse) restoreBankMedia(store, { id: 'dollhouse_state', data: data.bankDollhouse });
+                  return;
+              }
               store.clear();
               if (data.bankState) {
                   store.put({ ...data.bankState, id: 'main_state' });
