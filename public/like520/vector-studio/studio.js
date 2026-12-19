@@ -1,5 +1,4 @@
 import {chibiFace,applyChibiFace} from './chibiFace.js';
-import {setSkinTone} from './figure.js';
 import {loadStudioAssets} from './vectorAssets.js';
 import {thumbnailQueue} from './thumbnailQueue.js';
 import {availableHair,hairName,rollHair,tailType} from './hairChoices.js';
@@ -3311,21 +3310,23 @@ try {
         const face=sources[source.selectedIndex];
         const bar=$('faceSwatches');
         bar.replaceChildren();
-        for(const [key,name] of [['hair','发色'],['left','左眼'],['right','右眼'],['skin','肤色']]){
+        for(const [key,name] of [['hair','发色'],['left','左眼'],['right','右眼']]){
           if(!face[key])continue;
           const item=document.createElement('span'),dot=document.createElement('i');
           dot.style.backgroundColor=face[key];item.append(dot,name);bar.append(item);
         }
+        $('faceHint').textContent=!bar.childElementCount?'没有读到发色或瞳色。可勾选能匹配的款式。':
+          '默认只换主发色和瞳色。保留单独染过的发片，渐变只取主色。';
         for(const [id,available] of [
           ['faceHair',['fronthair','earhair','back1','back2'].some(k=>face.parts[k]&&!activeArt(k))],
-          ['faceFeatures',(face.parts.eyes&&!activeArt('eyes'))||(face.parts.mouth&&!activeArt('mouth'))],
-          ['faceSkin',face.skin&&!activeArt('skin')]
+          ['faceFeatures',(face.parts.eyes&&!activeArt('eyes'))||(face.parts.mouth&&!activeArt('mouth'))]
         ]){
           $(id).checked=false;$(id).disabled=!available;
+          $(id).parentElement.querySelector('small').textContent=available?'':'（无匹配款式或使用了自制贴图）';
         }
         const updateApply=()=>{
           $('faceApply').disabled=!(face.hair || (project.selected.eyes&&!activeArt('eyes')&&(face.left||face.right)) ||
-            $('faceHair').checked || $('faceFeatures').checked || $('faceSkin').checked);
+            $('faceHair').checked || $('faceFeatures').checked);
         };
         dialog.onchange=ev=>ev.target===source?showFace():updateApply();
         updateApply();
@@ -3338,8 +3339,7 @@ try {
       dialog.onclose=()=>{
         if(dialog.returnValue!=='apply')return;
         const {next,keptHighlights}=applyChibiFace(project,sources[source.selectedIndex],{
-          hair:$('faceHair').checked,features:$('faceFeatures').checked,skin:$('faceSkin').checked,
-          skinTone:(state,color)=>setSkinTone(figures,state,color)
+          hair:$('faceHair').checked,features:$('faceFeatures').checked
         },activeArt);
         stopMulti();remember();project=next;
         if($('faceHair').checked){scope='all';handlesVisible=false;tailFilter='all';}

@@ -4,6 +4,7 @@ const hues=[[18,14,30],[28,25,50],[28,36,55],[35,63,40],[42,70,65],[30,72,35],
 const valid=c=>typeof c==='string' && /^#[\da-f]{6}$/i.test(c);
 const hair=['fronthair','earhair','back1','back2'];
 function dye(c){
+  if(valid(c))return c.toLowerCase();
   if(valid(c?.color))return c.color.toLowerCase();
   if(!Number.isInteger(c?.hueIdx)||!hues[c.hueIdx]||!Number.isFinite(c.sat)||!Number.isFinite(c.light))return;
   const [h,l0,s0]=hues[c.hueIdx];
@@ -18,20 +19,22 @@ function dye(c){
 export function chibiFace(source,catalog,mouthStyles){
   const {selected,tintColor:t,hairLinked,flipEyes}=source;
   const parts={};
-  for(const key of [...hair,'eyes','mouth','skin']){
+  for(const key of [...hair,'eyes','mouth']){
     const raw=selected[key];
     if(typeof raw!=='string'||!raw.startsWith(key+'_'))continue;
-    const n=raw.slice(key.length+1);
+    const n=raw.slice(key.length+1).replace(/^0+/,'');
     if(!/^[1-9]\d?$/.test(n)||n==='99')continue;
     const id=key+'_0'+n;
     if(Object.hasOwn(key==='mouth'?mouthStyles:catalog,id))parts[key]=id;
   }
-  const main=hair.find(k=>parts[k]);
-  const eyes=parts.eyes?t.eyes:null;
-  const skin=valid(t.skin?.color)?t.skin.color:catalog[parts.skin]?.find(s=>s.key==='head')?.paint?.[0]?.fill;
-  return {parts,skin:valid(skin)?skin:null,
-    hair:main?dye(hairLinked?.[main]===false?t[main]:t.fronthair):undefined,
-    left:dye(flipEyes?eyes?.R:eyes?.L),right:dye(flipEyes?eyes?.L:eyes?.R)};
+  // A custom or retired part can still carry a perfectly usable tint.
+  const main=hair.find(k=>selected[k]);
+  const eyes=t.eyes;
+  const left=dye(eyes?.L) ?? dye(eyes?.left) ?? dye(eyes);
+  const right=dye(eyes?.R) ?? dye(eyes?.right) ?? (eyes?.linked ? left : dye(eyes));
+  return {parts,
+    hair:dye(main && hairLinked?.[main]===false ? t[main] : t.fronthair) ?? dye(t[main]),
+    left:flipEyes?right:left,right:flipEyes?left:right};
 }
 
 export function applyChibiFace(project,face,options,activeArt){
@@ -66,11 +69,6 @@ export function applyChibiFace(project,face,options,activeArt){
   const eyes=next.selected.eyes;
   if(eyes&&!activeArt('eyes'))for(const side of ['left','right']){
     if(face[side])paint(eyes,side+'-iris',face[side]);
-  }
-  if(options.skin&&face.skin&&!activeArt('skin')){
-    if(next.figure.body==='original'){
-      if(next.selected.skin)for(const k of ['head','body'])paint(next.selected.skin,k,face.skin);
-    }else next.figure=options.skinTone(next.figure,face.skin);
   }
   return {next,keptHighlights:painted.length>0};
 }

@@ -64,7 +64,7 @@ function faceSources(char:CharacterProfile){
         {name:'特别时光 520',state:studio?.like520?.state ?? event?.state},
     ].flatMap(({name,state})=>{
         if(!state?.selected || !state.tintColor)return [];
-        const keys=['fronthair','earhair','back1','back2','eyes','mouth','skin'];
+        const keys=['fronthair','earhair','back1','back2','eyes','mouth'];
         const selected=Object.fromEntries(keys.map(k=>[k,state.selected[k]]));
         const tintColor=Object.fromEntries(keys.map(k=>[k,state.tintColor[k]]));
         return [{name,selected,tintColor,hairLinked:state.hairLinked,flipEyes:!!state.flipped?.eyes}];

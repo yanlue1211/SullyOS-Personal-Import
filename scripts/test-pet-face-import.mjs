@@ -19,6 +19,8 @@ try {
    const frame=document.querySelector('iframe');
    const faces=[{name:'小小窝',selected:{fronthair:'fronthair_3',eyes:'eyes_2',mouth:'mouth_4',back2:'back2_10',skin:'skin_2'},
       tintColor:{fronthair:{color:'#137853'},eyes:{L:{color:'#3388ff'},R:{color:'#cc8844'}}}}];
+   faces.push({...faces[0],name:'彼方',selected:{fronthair:'fronthair_custom',eyes:'eyes_custom'}},
+     {...faces[0],name:'特别时光 520',selected:{fronthair:'fronthair_03',eyes:'eyes_02'}});
    addEventListener('message',e=>{
       if(e.data.type==='vector_pet_ready')frame.contentWindow.postMessage({type:'vector_pet_init',faces,charId:'a',spaceId:'qa',charName:'Test',project:window.reopen},location.origin);
       if(e.data.type==='vector_pet_save')window.saved=e.data.project;
@@ -42,6 +44,25 @@ try {
    await page.waitForTimeout(100);
  };
  const before=await read();
+ await click('#petFace');
+ assert.equal(await f.locator('#faceSkin').count(),0);
+ await f.locator('#faceSource').selectOption({index:2});
+ assert.ok(await f.locator('#faceHair').isEnabled());
+ assert.ok(await f.locator('#faceFeatures').isEnabled());
+ await f.locator('#faceSource').selectOption({index:1});
+ assert.ok(await f.locator('#faceHair').isDisabled());
+ assert.ok(await f.locator('#faceFeatures').isDisabled());
+ await f.locator('#faceApply').click();
+ await f.locator('#faceImport').waitFor({state:'hidden'});
+ const colors=await read();
+ assert.equal(colors.hairColor,'#137853');
+ assert.equal(colors.edits[colors.selected.eyes]['right-iris'].color,'#cc8844');
+ assert.deepEqual(colors.selected,before.selected);
+ assert.deepEqual(colors.figure,before.figure);
+ await click('#undo');
+ await click('#petFace');
+ await f.locator('#faceSource').selectOption({index:0});
+ await f.locator('#faceImport button[value="cancel"]').click();
  await apply(false);
  const first=await read();
  assert.deepEqual(first.selected,before.selected);
