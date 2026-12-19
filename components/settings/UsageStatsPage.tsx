@@ -1,5 +1,4 @@
 import StorageUsagePanel from './StorageUsagePanel';
-import WebCacheControl from './WebCacheControl';
 import SpaceManagerIcon from '../os/SpaceManagerIcon';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
@@ -55,7 +54,6 @@ export default function UsageStatsPage({ initialTab="stats", onSpace }: { initia
                 </svg>
             </button>
             <Card><StorageUsagePanel /></Card>
-            <div className="mt-3"><WebCacheControl /></div>
         </div>}
     </div>;
 }
