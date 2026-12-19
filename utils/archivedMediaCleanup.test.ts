@@ -23,3 +23,18 @@ it('rechecks favorites when an archived attachment is collected after preview',a
  expect((await clearArchivedMedia(before)).cleared).toBe(0);
  expect(await getBlobForRef(a.original)).not.toBeNull();
 });
+
+it('offers the archived video once, previews the original and preserves recognition after confirmation',async()=>{
+ const {inventory,preview,selectable}=await import('./spaceFiles');
+ const {releaseSelected}=await import('./spaceReview');
+ const a=await seed();
+ const rows=await inventory('图片与视频',await DB.getAllCharacters(),new AbortController().signal,()=>{});
+ const targets=rows.filter(selectable);
+ expect(targets.map(t=>t.handle)).toEqual([a.original]);
+ expect(targets[0].video).toBe(true);
+ expect((await preview(targets[0]) as Blob).type).toBe('video/webm');
+ await releaseSelected([targets[0].entry!],()=>{});
+ expect((await DB.getMessageById(a.id))?.metadata?.visionDescription).toBe('小狗在吃东西');
+ expect(await getBlobForRef(a.original)).toBeNull();
+ expect(await getBlobForRef(a.frame)).toBeNull();
+});

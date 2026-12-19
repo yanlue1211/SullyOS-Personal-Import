@@ -1,0 +1,39 @@
+/* 系统设置界面跟随主题色（docs/ui-conventions.md 第二节）：主按钮、开关打开态、选中态、聚焦框都取这几个值 */
+:root {
+  --amsg-accent: hsl(var(--primary-hue), var(--primary-sat), var(--primary-lightness));
+  --amsg-accent-strong: hsl(var(--primary-hue), var(--primary-sat), calc(var(--primary-lightness) - 10%));
+  --amsg-accent-wash: hsl(var(--primary-hue) var(--primary-sat) var(--primary-lightness) / .1);
+}
+.amsg-detail-page {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #f6f7fa;
+  color: #334155;
+  font-family: 'CustomUserFont', 'Quicksand', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  animation: amsg-page-in 160ms ease-out;
+}
+.amsg-detail-page[hidden] { display: none; }
+/* 顶栏和设置首页同一个样子（白底细线、左上返回、左对齐标题），排版写在 SettingsDetailPage 的 class 里 */
+.amsg-detail-header { flex: none; padding-top: var(--chrome-top, var(--safe-top, 0px)); background: #fffefe; border-bottom: 1px solid #e2e8f0; }
+.amsg-back { flex-shrink: 0; }
+.amsg-back:focus-visible { outline: 2px solid var(--amsg-accent); outline-offset: 2px; }
+.amsg-detail-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* Hide only the scrollbar chrome; retain native touch, wheel and keyboard scrolling. */
+.amsg-detail-scroll, .amsg-sidebar, .amsg-config-tabs { scrollbar-width: none; }
+.amsg-detail-scroll::-webkit-scrollbar, .amsg-sidebar::-webkit-scrollbar, .amsg-config-tabs::-webkit-scrollbar { display: none; }
+.amsg-detail-content { max-width: 712px; margin: 0 auto; padding: 20px 20px calc(28px + var(--safe-bottom, 0px)); overflow-wrap: anywhere; }
+.amsg-detail-footer { flex: none; padding: 12px 20px calc(12px + var(--safe-bottom, 0px)); background: #fff; border-top: 1px solid #e2e8f0; }
+.amsg-settings-entry { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 74px; padding: 20px; background: #fffefe; border: 1px solid #e2e8f0cc; border-radius: 24px; box-shadow: 0 8px 24px #0f172a0d; transition: background-color 140ms; }
+.amsg-settings-entry:hover { background: #f8fbff; }
+.amsg-settings-entry-row { position: relative; }
+.amsg-settings-entry[data-has-toggle] { padding-right: 112px; }
+.amsg-settings-entry[data-has-toggle] .amsg-entry-chevron { position: absolute; right: 20px; }
+.amsg-settings-entry-row > .amsg-entry-switch { position: absolute; top: 50%; right: 49px; transform: translateY(-50%); }
+.amsg-entry-icon { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 12px; color: var(--amsg-accent); background: var(--amsg-accent-wash); }
+.amsg-entry-icon svg { width: 16px; height: 16px; }
+.amsg-entry-chevron { width: 18px; height: 18px; flex-shrink: 0; color: #94a3b8; }
+.amsg-detail-page { background: linear-gradient(135deg, #f9fcff 0%, #f5f9fe 58%, #f8fbff 100%); }

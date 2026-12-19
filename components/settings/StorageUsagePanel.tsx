@@ -1,4 +1,3 @@
-import SpaceReview from './SpaceReview';
 /**
  * 本机存储用量面板
  *
@@ -256,11 +255,15 @@ const StorageUsagePanel: React.FC = () => {
         if (expanded) void runBreakdown();
     };
 
+    useEffect(()=>{
+        window.addEventListener('space-cleaned',afterCleanup);
+        return ()=>window.removeEventListener('space-cleaned',afterCleanup);
+    },[afterCleanup]);
     const persisted = overview?.persisted ?? null;
 
     return (
         <div data-testid="storage-usage-panel" className="mb-5 pb-4 border-b border-slate-100">
-            <SpaceReview onChanged={afterCleanup} />
+
             {/* ── 总量 ── */}
             <div className="flex items-baseline justify-between gap-2 mb-1.5">
                 <span className="text-xs font-bold text-slate-600">本机数据</span>
