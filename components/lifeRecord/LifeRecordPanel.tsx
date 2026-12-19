@@ -1,3 +1,5 @@
+import {useConfirmDialog} from '../../hooks/useConfirmDialog';
+import LifeRecordEditor from './LifeRecordEditor';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
@@ -6,7 +8,7 @@ import { isExpense, ledgerTotals, parseLedgerAmount } from '../../utils/bankLedg
 import { BankTransaction, LifeRecord, LifeRecordModule, LifeRecordSettings, MedPlan } from '../../types';
 import {
     DEFAULT_CYCLE_LENGTH, DEFAULT_PERIOD_LENGTH, computePeriodStatus, getPeriodIntervals,
-    buildMedSchedule, lifeAddDays, medFreqLabel, weekStartOf,
+    countsAsWorkout, weeklyWorkoutCount, buildMedSchedule, lifeAddDays, medFreqLabel, weekStartOf,
 } from '../../utils/lifeRecords';
 import { useLocalDateKey } from '../../hooks/useLocalDateKey';
 import { markAmsgStateDirtyForAll } from '../../utils/amsgStateSync';
@@ -308,7 +310,7 @@ const LifeRecordPanel: React.FC = () => {
     useEffect(() => { reload(false); }, []);
 
     const saveSettings = async (patch: Partial<LifeRecordSettings>) => {
-        await DB.saveLifeRecordSettings({ id: 'main', ...(settings || {}), ...patch });
+        await DB.patchLifeRecordSettings(patch);
         await reload();
     };
 
@@ -490,7 +492,7 @@ const LifeRecordPanel: React.FC = () => {
             await DB.deleteLifeRecord(taken.id);
             await reload();
         } else {
-            await addUserRecord('med', 'taken', { name: p.name, planId: p.id, time: p.time }, { date: recordDate });
+            await addUserRecord('med', 'taken', { name: p.name, planId: p.id, time: p.time, dosage: p.dosage }, { date: recordDate });
             addToast(recordDate === today ? `已打卡：${p.name}` : `已补记：${fmtCN(recordDate)} ${p.name}`, 'success');
         }
     };
@@ -551,15 +553,14 @@ const LifeRecordPanel: React.FC = () => {
     const [exDuration, setExDuration] = useState('');
     const exerciseRecords = useMemo(() => effectiveRecords.filter(r => r.module === 'exercise'), [effectiveRecords]);
     const weekStart = useMemo(() => weekStartOf(recordDate), [recordDate]);
-    const weekEnd = useMemo(() => lifeAddDays(weekStart, 6), [weekStart]);
     const weekSessions = useMemo(
-        () => exerciseRecords.filter(r => r.date >= weekStart && r.date <= weekEnd).length,
-        [exerciseRecords, weekStart, weekEnd],
+        () => weeklyWorkoutCount(exerciseRecords,recordDate,today),
+        [exerciseRecords, recordDate, today],
     );
     const weekGoal = settings?.exerciseWeeklyGoal || 0;
     const weekDots = useMemo(() => {
         const names = ['一', '二', '三', '四', '五', '六', '日'];
-        const done = new Set(exerciseRecords.map(r => r.date));
+        const done = new Set(exerciseRecords.filter(countsAsWorkout).map(r => r.date));
         return Array.from({ length: 7 }, (_, i) => {
             const ds = lifeAddDays(weekStart, i);
             return { date: ds, done: done.has(ds), label: names[i], future: ds > today };
@@ -572,8 +573,42 @@ const LifeRecordPanel: React.FC = () => {
             activity: exActivity.trim(),
             ...(exDuration.trim() ? { duration: exDuration.trim() } : {}),
         }, { date: recordDate });
-        setExActivity(''); setExDuration('');
+        setExActivity(''); setExDuration(''); setPlanId('');
         addToast(recordDate === today ? '已记录锻炼' : `已补记：${fmtCN(recordDate)} 锻炼`, 'success');
+    };
+
+    const {requestConfirm, confirmDialog} = useConfirmDialog({portal:true});
+    const [editing, setEditing] = useState<LifeRecord | BankTransaction | null>(null);
+    const [planId, setPlanId] = useState('');
+    const [working, setWorking] = useState(false);
+    const fixed = settings?.exercisePlans || [];
+    const savePlans = async (exercisePlans: NonNullable<LifeRecordSettings['exercisePlans']>) => {
+        if (working) return;
+        setWorking(true);
+        try {
+            await saveSettings({exercisePlans});
+            setPlanId(''); setExActivity(''); setExDuration('');
+        } catch { addToast('固定项目未能保存', 'error'); }
+        finally { setWorking(false); }
+    };
+    const saveFixed = () => {
+        if (!exActivity.trim()) return addToast('请填写运动项目', 'error');
+        const plan = { id: planId || newId('workout'), activity:exActivity.trim(), duration:exDuration.trim() || undefined };
+        void savePlans(planId ? fixed.map(p=>p.id===planId ? plan : p) : [...fixed,plan]);
+    };
+    const editButton = (item: LifeRecord | BankTransaction) => (
+        <button type="button" className="shrink-0 px-1 py-2 text-[11px] text-emerald-800" onClick={()=>{setDaySheet(null); setEditing(item);}}>编辑</button>
+    );
+    const saveEdit = async (next: LifeRecord | BankTransaction) => {
+        if (!editing) throw Error('记录未打开');
+        if ('module' in editing && 'module' in next) await DB.editLifeRecord(editing,next);
+        else if (!('module' in editing) && !('module' in next))
+            await DB.editLifeTransaction(editing,next,records.find(r=>r.bankTxId===editing.id));
+        else throw Error('记录类型已变更');
+        setEditing(null);
+        setRecordDate('module' in next ? next.date : next.dateStr);
+        await reload();
+        addToast('已保存修改','success');
     };
 
     if (!loaded) return <div className="py-16 text-center text-xs text-slate-300" style={{ fontFamily: SERIF }}>翻开记事簿…</div>;
@@ -773,8 +808,9 @@ const LifeRecordPanel: React.FC = () => {
                             <div className="space-y-2">
                                 {duePlans.map(({plan:p, taken, carried, nextDate}) => {
                                     return (
+                                        <div className="flex items-center gap-1" key={p.id}>
                                         <button
-                                            key={p.id}
+
                                             disabled={recordDate > today} onClick={() => handleTogglePlanTaken(p, taken)}
                                             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-[4px] text-left transition-all active:scale-[0.99]"
                                             style={{
@@ -782,10 +818,10 @@ const LifeRecordPanel: React.FC = () => {
                                                 border: `1px solid ${taken ? THEMES.med.accent + '55' : THEMES.med.soft}`,
                                             }}
                                         >
-                                            <span className="text-[11px] tabular-nums shrink-0 w-10" style={{ fontFamily: SERIF, color: THEMES.med.accent }}>{p.time}</span>
+                                            <span className="text-[11px] tabular-nums shrink-0 w-10" style={{ fontFamily: SERIF, color: THEMES.med.accent }}>{taken?.payload.time || p.time}</span>
                                             <span className="min-w-0 flex-1">
                                                 <span className="block text-xs font-bold truncate" style={{ fontFamily: SERIF, color: taken ? THEMES.med.accent : INK }}>
-                                                    {p.name}{p.dosage ? ` · ${p.dosage}` : ''}
+                                                    {taken?.payload.name || p.name}{(taken ? taken.payload.dosage : p.dosage) ? ' · '+(taken ? taken.payload.dosage : p.dosage) : ''}
                                                 </span>
                                                 <span className="text-[9px]" style={{ color: FADE }}>
                                                     {medFreqLabel(p)}{p.planKind === 'course' && p.endDate ? ` · 疗程至${fmtCN(p.endDate)}` : ' · 长期'}
@@ -803,6 +839,8 @@ const LifeRecordPanel: React.FC = () => {
                                                 {taken ? '✓' : ''}
                                             </span>
                                         </button>
+                                        {taken && editButton(taken)}
+                                        </div>
                                     );
                                 })}
                             </div>
@@ -813,6 +851,7 @@ const LifeRecordPanel: React.FC = () => {
                                 {otherMeds.map(r => (
                                     <div key={r.id} className="flex items-center justify-between text-[11px] py-1" style={{ fontFamily: SERIF }}>
                                         <span style={{ color: INK }}>{r.payload.name}<span className="text-[9px]" style={{ color: FAINT }}>{recordedByLabel(r)}</span></span>
+                                        {editButton(r)}
                                         <button onClick={() => removeRecord(r)} className="px-1.5 text-slate-300 hover:text-rose-400">✕</button>
                                     </div>
                                 ))}
@@ -942,6 +981,7 @@ const LifeRecordPanel: React.FC = () => {
                                         style={{ fontFamily: SERIF, borderBottom: `1px dashed ${THEMES.expense.soft}` }}>
                                         <span className="flex-1 truncate" style={{ color: INK }}>{t.note || '未备注'}</span>
                                         <span className="font-bold tabular-nums" style={{ color: isExpense(t) ? THEMES.expense.accent : '#388667' }}>{isExpense(t) ? '支出 −' : '收入 +'}{formatMoney(t.amount)}</span>
+                                        {editButton(t)}
                                         <button
                                             onClick={async () => { await DB.deleteTransaction(t.id); await reload(); addToast('记录已删除', 'success'); }}
                                             className="px-1 text-slate-300 hover:text-rose-400"
@@ -1025,16 +1065,33 @@ const LifeRecordPanel: React.FC = () => {
                                 盖章
                             </button>
                         </div>
+                        <div className="flex items-center gap-2 flex-wrap mt-2 text-[11px]">
+                            <button disabled={working} className="px-2 py-1.5 rounded-full border" onClick={saveFixed}>{planId?'更新固定项目':'存为固定项目'}</button>
+                            {planId && <button onClick={()=>{setPlanId('');setExActivity('');setExDuration('');}}>取消修改</button>}
+                        </div>
+                        {fixed.map(plan=><div key={plan.id} className="flex items-center gap-2 py-2 text-xs">
+                            <button disabled={working} className="flex-1 min-w-0 break-words text-left text-emerald-800" onClick={async()=>{
+                                setWorking(true);
+                                try {
+                                    await addUserRecord('exercise','session',{activity:plan.activity,duration:plan.duration},{date:recordDate});
+                                    addToast('已打卡：'+plan.activity,'success');
+                                } catch {addToast('未能保存打卡','error');}
+                                finally {setWorking(false);}
+                            }}>盖章 · {plan.activity} {plan.duration}</button>
+                            <button disabled={working} onClick={()=>{setPlanId(plan.id);setExActivity(plan.activity);setExDuration(plan.duration||'');}}>修改</button>
+                            <button disabled={working} onClick={async()=>{if(await requestConfirm({title:'移除固定项目？',message:'历史打卡会保留。',confirmText:'移除'}))void savePlans(fixed.filter(p=>p.id!==plan.id));}}>移除</button>
+                        </div>)}
                         {exerciseRecords.length > 0 && (
                             <div className="space-y-0.5 mt-3 pt-2" style={{ borderTop: `1px dashed ${THEMES.exercise.soft}` }}>
-                                {exerciseRecords.slice(0, 14).map(r => (
+                                {exerciseRecords.filter((r,i)=>i<14 || r.date===recordDate).map(r => (
                                     <div key={r.id} className="flex items-center gap-2 py-1.5 text-[11px]"
                                         style={{ fontFamily: SERIF, borderBottom: `1px dashed ${THEMES.exercise.soft}55` }}>
                                         <span aria-hidden className="w-2 h-2 rotate-45 shrink-0" style={{ background: THEMES.exercise.accent, opacity: 0.6 }} />
                                         <span className="flex-1 truncate" style={{ color: INK }}>
-                                            {fmtCN(r.date)} · {r.payload.activity}{r.payload.duration ? ` ${r.payload.duration}` : ''}
+                                            {fmtCN(r.date)} · {!countsAsWorkout(r) && '不计次 · '}{r.payload.activity}{r.payload.duration ? ` ${r.payload.duration}` : ''}
                                             <span className="text-[9px]" style={{ color: FAINT }}>{recordedByLabel(r)}</span>
                                         </span>
+                                        {editButton(r)}
                                         <button onClick={() => removeRecord(r)} className="px-1 text-slate-300 hover:text-rose-400">✕</button>
                                     </div>
                                 ))}
@@ -1043,6 +1100,9 @@ const LifeRecordPanel: React.FC = () => {
                     </TicketCard>
                 </>
             )}
+
+            {confirmDialog}
+            {editing && <LifeRecordEditor item={editing} onClose={()=>setEditing(null)} onSave={saveEdit}/>}
 
             {/* 页脚注释 + 恢复入口 */}
             <div className="text-center space-y-1 pb-1">
@@ -1082,6 +1142,9 @@ const LifeRecordPanel: React.FC = () => {
                                     style={{ fontFamily: SERIF, color: THEMES.period.deep, border: `1px solid ${THEMES.period.soft}`, background: '#ffffff90' }}>
                                     记为生理期结束
                                 </button>
+                                {effectiveRecords.filter(r=>r.module==='period' && r.date===daySheet).map(r=><div key={r.id} className="flex justify-between items-center text-xs">
+                                    <span>{r.kind==='start'?'开始':'结束'}记录</span>{editButton(r)}
+                                </div>)}
                                 {records.some(r => r.module === 'period' && r.date === daySheet) && (
                                     <button onClick={() => clearPeriodDay(daySheet)}
                                         className="w-full py-2 rounded-full text-[12px] font-bold"

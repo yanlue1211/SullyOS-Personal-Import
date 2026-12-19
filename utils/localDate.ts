@@ -72,3 +72,7 @@ export function msUntilNextLocalDay(now: Date = new Date()): number {
     next.setHours(24, 0, 0, 50);
     return Math.max(50, next.getTime() - now.getTime());
 }
+
+export function isRecordableLifeDate(date: string, today = getLocalDateKey()): boolean {
+    return !!parseLocalDateKey(date) && date <= today;
+}
