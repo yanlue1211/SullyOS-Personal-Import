@@ -544,7 +544,8 @@ button,.file-button{touch-action:manipulation}
 
 .pet-duo{margin:6px 0;font-size:13px}
 .pet-duo label{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:0}
-#dualColors:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#dualColors input{width:38px;height:34px;padding:2px;cursor:pointer}
-#dyeSample{flex:1;min-width:24px;height:10px;border-radius:12px}
+#dualColors:not([hidden]),#groupDyeColors:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#dualColors input,#groupDyeColors input{width:38px;height:34px;padding:2px;cursor:pointer}
+#dyeSample,#groupDyeSample{flex:1;min-width:24px;height:10px;border-radius:12px}
+.hair-group-dye{border-block-start:1px solid var(--line,#e8d8e3);padding-block-start:4px}
 #faceImport #faceSwatches{flex-wrap:wrap}

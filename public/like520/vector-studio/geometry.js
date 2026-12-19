@@ -100,6 +100,21 @@ export function defaultHairColor(body,id,color,edit={}){
   }
   return color;
 }
+const dyeHex=value=>typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
+export function readHairGroupDyes(value){
+  const groups={};
+  for(const category of Object.keys(categories).filter(isHair)){
+    const dye=value?.[category];
+    if(dyeHex(dye?.root) && dyeHex(dye?.tip)){
+      groups[category]={follows:dye.follows!==false,root:dye.root.toLowerCase(),tip:dye.tip.toLowerCase()};
+    }
+  }
+  return groups;
+}
+export function hairGroupDye(project,category){
+  const dye=project.hairGroupDyes?.[category];
+  return dye?.follows===false?dye:null;
+}
 export function hairPieceColor(project,id,key){
   const edit=project.edits[id]?.[key];
   if(project.hairPieceColors && edit?.color)return edit.color;
@@ -129,7 +144,10 @@ function hairTone(shape,color,edit){
 export function hairFill(parent,id,shape,color,mode,edit={},category){
   // Use the same canvas-space endpoints as 3D, including across short locks.
   if(edit.hairTipColor){
-    const ramp=svg('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:0,x2:0,y1:(units-1)*.1,y2:(units-1)*.7});
+    const [,topY,,bottomY]=shape.bounds;
+    const local=edit.groupDye && Number.isFinite(topY) && bottomY>topY && Number.isFinite(bottomY);
+    const ramp=svg('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:0,x2:0,
+      y1:local?topY:(units-1)*.1,y2:local?bottomY:(units-1)*.7});
     const strength=mode==='flat'?0:hairStrength(shape,edit);
     const top=hairTone(shape,color,edit),bottom=hairTone(shape,edit.hairTipColor,edit);
     for(let i=0;i<=4;i++){
@@ -399,6 +417,8 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
   if(data.artwork)project.artwork=readArtwork(data.artwork);
   if(/^#[0-9a-f]{6}$/i.test(data.hairColor))project.hairColor=data.hairColor;
   if(typeof data.hairTipColor==='string' && /^#[0-9a-f]{6}$/i.test(data.hairTipColor))project.hairTipColor=data.hairTipColor;
+  const groupDyes=readHairGroupDyes(data.hairGroupDyes);
+  if(Object.keys(groupDyes).length)project.hairGroupDyes=groupDyes;
   project.hairPieceColors=data.hairPieceColors===true;
   project.hairHighlights=data.hairHighlights===true;
   if(Object.hasOwn(hairLights,data.hairShineStyle) || (data.hairShineStyle==='custom' && project.artwork?.hairshine?.items[project.artwork.hairshine.selected]))project.hairShineStyle=data.hairShineStyle;

@@ -12,7 +12,7 @@ import {alignmentGuides,dragPoint} from './alignment.js';
 import {rollLook} from './lookChoices.js';
 import {bodysuit} from './basewear.js';
 import {visibleClothes} from './specialBody.js';
-import {faceFeatures,setHiddenFeatures,defaultInk,defaultNose,defaultMouth,mouthColor,noseOffset,noseRange,arcIris,hairLightStyles,hairLightPaint,defaultHairLightOpacity,hairFill,hairPath,drawHairTone, hairPieceColor, defaultHairColor, hairGradients, defaultGradientStrength, hairGroup, hairShape, hairSourcesMatch, isExtra, isHair, matchesHair, baseColor,categories, controls, defaults, drawPiece, imageLayer, labels, newProject, pose, readProject, usesPreviousHair, shineNames, svg, units} from './geometry.js';
+import {faceFeatures,setHiddenFeatures,defaultInk,defaultNose,defaultMouth,mouthColor,noseOffset,noseRange,arcIris,hairLightStyles,hairLightPaint,defaultHairLightOpacity,hairFill,hairPath,drawHairTone, hairPieceColor, hairGroupDye, defaultHairColor, hairGradients, defaultGradientStrength, hairGroup, hairShape, hairSourcesMatch, isExtra, isHair, matchesHair, baseColor,categories, controls, defaults, drawPiece, imageLayer, labels, newProject, pose, readProject, usesPreviousHair, shineNames, svg, units} from './geometry.js';
 import {acrossHead,mirrorPlacement,twinOf,peerOf,detach,pairedDelta} from './hairMirror.js';
 import {drawEyes, drawEyeShine, paintInheritedEyes, eyePart, eyelidColor, eyeInk} from './eyes.js';
 import {standingBounds,wearFeedback} from './wearFeedback.js';
@@ -1850,6 +1850,18 @@ function syncDyeControls(){
   $('rootDye').value=project.hairColor;
   $('tipDye').value=project.hairTipColor || project.hairColor;
   $('dyeSample').style.background='linear-gradient(90deg,'+$('rootDye').value+','+$('tipDye').value+')';
+  const visible=isHair(category) && Boolean(selection()) && !activeArt(category);
+  $('hairGroupDye').hidden=!visible;
+  if(!visible)return;
+  const own=hairGroupDye(project,category);
+  $('followWholeDyeLabel').textContent=(category==='fronthair'?'刘海':categories[category])+'跟随整体发色';
+  $('followWholeDye').checked=!own;
+  $('groupDyeColors').hidden=!own;
+  if(own){
+    $('groupRootDye').value=own.root;
+    $('groupTipDye').value=own.tip;
+    $('groupDyeSample').style.background='linear-gradient(90deg,'+own.root+','+own.tip+')';
+  }
 }
 $('dualDye').onchange=()=>{
   remember();
@@ -1862,6 +1874,27 @@ for(const [id,key] of [['rootDye','hairColor'],['tipDye','hairTipColor']]){
     if(!project.hairTipColor || project[key]===$(id).value)return;
     remember();project[key]=$(id).value;
     refreshEditor();syncDyeControls();
+  };
+}
+function setGroupDye(next){
+  remember();
+  // Replace instead of mutating so undo snapshots and other body slots stay independent.
+  project.hairGroupDyes={...project.hairGroupDyes,[category]:next};
+  syncDyeControls();
+  renderStage();
+}
+$('followWholeDye').onchange=()=>{
+  if(!isHair(category) || !selection() || activeArt(category))return;
+  const saved=project.hairGroupDyes?.[category];
+  const follows=$('followWholeDye').checked;
+  if(follows===!hairGroupDye(project,category))return;
+  setGroupDye({root:saved?.root || project.hairColor,tip:saved?.tip || project.hairTipColor || project.hairColor,follows});
+};
+for(const [id,key] of [['groupRootDye','root'],['groupTipDye','tip']]){
+  $(id).onchange=()=>{
+    const dye=hairGroupDye(project,category);
+    if(!dye || dye[key]===$(id).value)return;
+    setGroupDye({...dye,[key]:$(id).value});
   };
 }
 function renderHairGradients(){
@@ -1903,7 +1936,7 @@ function renderHairGradients(){
     const label=mixed?'不同':value+'%';
     strength.setAttribute('aria-valuetext',label);
     $('gradientPercent').value=label;
-    $('mobileGradientToggle').textContent=project.hairTipColor?'双色渐变':'渐变 '+(disabled?'关':label);
+    $('mobileGradientToggle').textContent=(project.hairTipColor||hairGroupDye(project,category))?'双色渐变':'渐变 '+(disabled?'关':label);
     reset.disabled=disabled || (all
       ? project.hairGradientStrength==null && !overrides.some(edit=>builtIn(edit) && edit.gradientStrength!=null)
       : targets.every(key=>(editsFor(selection(),key).gradientStrength ?? inheritedFor(key))===presetFor(key)));
