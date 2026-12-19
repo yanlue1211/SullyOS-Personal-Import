@@ -1,5 +1,17 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {setTimeout as delay} from 'node:timers/promises';
+
+// The pinned Playwright waitForFunction sees the Promise from an async
+// predicate as truthy before its IndexedDB read resolves. Await each read.
+async function waitForStoredState(page, description, predicate){
+ const deadline=performance.now()+15000;
+ do{
+  if(await page.evaluate(predicate))return;
+  await delay(75);
+ }while(performance.now()<deadline);
+ throw Error('Timed out waiting for '+description);
+}
 const {chromium}=createRequire(import.meta.url)('playwright');
 const browser=await chromium.launch({headless:true});
 try{
@@ -21,9 +33,13 @@ try{
   const entries=Object.fromEntries(Array.from({length:19},(_,i)=>[i,{uid:i,comment:`旧版${i}`,content:`OLD_CONTENT_${i}`,constant:true,disable:false}]));
   await page.locator('input[type=file]').setInputFiles({name:'旧版测试.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({format:'sullyos-worldbook',version:1,worldbook:{entries}}))});
   await page.getByRole('tab',{name:/全局世界书/}).click();
-  await page.getByRole('switch',{name:'启用世界书 旧版测试',exact:true}).click();
-  await page.waitForFunction(async()=>((await window.qaBooks.DB.getCharacter('qa-book-char')).mountedWorldbooks||[]).filter(b=>b.category==='旧版测试').length===19);
-  await page.evaluate(async()=>{window.qaBooks.stale=await window.qaBooks.DB.getCharacter('qa-book-char');window.qaBooks.oldLibrary=await window.qaBooks.DB.getAllWorldbooks();});
+  await waitForStoredState(page,'all 19 imported entries',async()=>
+   (await window.qaBooks.DB.getAllWorldbooks()).filter(b=>b.category==='旧版测试').length===19);
+  const imported=page.getByRole('heading',{name:'旧版测试',exact:true}).locator('../..');
+  await imported.getByText('19 条',{exact:true}).first().waitFor();
+  await imported.getByRole('switch',{name:'启用世界书 旧版测试',exact:true}).click();
+  await waitForStoredState(page,'all 19 persisted character mounts',async()=>
+   ((await window.qaBooks.DB.getCharacter('qa-book-char')).mountedWorldbooks||[]).filter(b=>b.category==='旧版测试').length===19);
   const heading=page.getByRole('heading',{name:'旧版测试',exact:true});
   // Import opens the package. Reload to test normal collapsed-to-expanded interaction.
   await page.reload();await page.waitForFunction(()=>window.qaBooks?.ready);
@@ -31,9 +47,11 @@ try{
   // Keep old task snapshots outside the tab, then send them back after deletion.
   const stale=await page.evaluate(()=>window.qaBooks.DB.getCharacter('qa-book-char'));
   const oldLibrary=await page.evaluate(()=>window.qaBooks.DB.getAllWorldbooks());
-  await page.getByRole('button',{name:'删除整本',exact:true}).click();
-  await page.getByRole('button',{name:'删除 19 条',exact:true}).click();
-  await page.waitForFunction(async()=>!(await window.qaBooks.DB.getAllWorldbooks()).some(b=>b.category==='旧版测试'));
+  await imported.getByRole('button',{name:'删除整本',exact:true}).click();
+  const confirmation=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'批量删除确认',exact:true})});
+  await confirmation.getByRole('button',{name:'删除 19 条',exact:true}).click();
+  await waitForStoredState(page,'the imported book to be deleted',async()=>
+   !(await window.qaBooks.DB.getAllWorldbooks()).some(b=>b.category==='旧版测试'));
   await page.evaluate(async({stale,oldLibrary})=>{
    const {DB}=window.qaBooks;const {reconcileWorldbookMounts}=await import('/utils/worldbookScope.ts');
    await DB.saveCharacter({...stale,description:'旧任务完成'});
@@ -55,7 +73,8 @@ try{
   await page.getByText('角色独立世界书 · 2 本',{exact:true}).click();
   const legacy=page.getByText('历史旧版残留 · 1 条',{exact:true}).locator('..');
   await legacy.getByRole('button',{name:'删除这些挂载',exact:true}).click();await page.getByRole('button',{name:'确认删除',exact:true}).click();
-  await page.waitForFunction(async()=>!(await window.qaBooks.DB.getCharacter('qa-book-char')).mountedWorldbooks.some(b=>b.id==='detached-old'));
+  await waitForStoredState(page,'the orphan mount to be deleted',async()=>
+   !(await window.qaBooks.DB.getCharacter('qa-book-char')).mountedWorldbooks.some(b=>b.id==='detached-old'));
   result=await check();assert.deepEqual(result.ids,['keep','embedded']);assert(result.text.includes('EMBEDDED_PAYLOAD'));
   // Native transaction orderings: concurrent save and delete, both orders.
   await page.evaluate(async()=>{
