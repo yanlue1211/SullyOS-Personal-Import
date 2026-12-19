@@ -120,3 +120,23 @@ assert.equal(ramp.y1,bounds[1]);
 assert.equal(ramp.y2,bounds[3]);
 assert.deepEqual([ramp.children[0]['stop-color'],ramp.children.at(-1)['stop-color']],[fringe.root,fringe.tip]);
 console.log('Hair group colors persist, keep both independent pairs and leave imported colors unchanged.');
+
+const tailStops=(bounds,edit,category='back2')=>{
+  const node=document.createElementNS();
+  hairFill(node,'tail-ramp',{key:'lock',bounds,shade:0},tail.root,'flat',{hairTipColor:tail.tip,...edit},category);
+  return node.children[0];
+};
+for(const bounds of [[0,30,100,230],[40,100,95,150]]){
+  const [,top,,bottom]=bounds;
+  const dye=tailStops(bounds,{groupDye:true});
+  assert.ok(dye.y1>top+(bottom-top)/2,'upper tail keeps the base color');
+  assert.ok(dye.y2<bottom && dye.y2>top+.95*(bottom-top),'only a small solid patch remains at the tip');
+  assert.deepEqual([dye.children[0]['stop-color'],dye.children.at(-1)['stop-color']],[tail.root,tail.tip]);
+  const follow=tailStops(bounds,{});
+  assert.deepEqual([follow.y1,follow.y2],[(472-1)*.1,(472-1)*.7]);
+  for(const group of ['fronthair','back1','earhair','tuft']){
+    const other=tailStops(bounds,{groupDye:true},group);
+    assert.deepEqual([other.y1,other.y2],[top,bottom]);
+  }
+}
+console.log('Only an independently dyed tail shifts the gradient toward the visible tips.');

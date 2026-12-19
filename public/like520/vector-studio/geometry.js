@@ -146,8 +146,13 @@ export function hairFill(parent,id,shape,color,mode,edit={},category){
   if(edit.hairTipColor){
     const [,topY,,bottomY]=shape.bounds;
     const local=edit.groupDye && Number.isFinite(topY) && bottomY>topY && Number.isFinite(bottomY);
+    // Upper rear lengths are mostly behind the head. Keep the blend on the
+    // visible lower lengths, with a small solid tip. Whole-head dye stays 3D-aligned.
+    const tail=local && category==='back2';
+    const height=local?bottomY-topY:0;
     const ramp=svg('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:0,x2:0,
-      y1:local?topY:(units-1)*.1,y2:local?bottomY:(units-1)*.7});
+      y1:tail?topY+height*.52:local?topY:(units-1)*.1,
+      y2:tail?topY+height*.97:local?bottomY:(units-1)*.7});
     const strength=mode==='flat'?0:hairStrength(shape,edit);
     const top=hairTone(shape,color,edit),bottom=hairTone(shape,edit.hairTipColor,edit);
     for(let i=0;i<=4;i++){
