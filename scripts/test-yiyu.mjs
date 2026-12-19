@@ -470,7 +470,8 @@ for (const width of [320, 390]) {
     });
     await page.evaluate(async()=>{await (await import('/test/fixtures/cover.tsx')).mount()});
     await page.getByLabel('我的歌单').selectOption('one');
-    await page.getByLabel('原曲').selectOption('17');
+    await page.getByLabel('搜索本地歌单').fill('测试');
+    await page.getByRole('button',{name:/测试歌/}).click();
     await page.getByLabel('翻唱角色').selectOption('yiyu-a');
     await page.getByText('载入原曲与歌词').click();
     await page.locator('audio').waitFor();

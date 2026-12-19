@@ -15,6 +15,7 @@ import {
 const SongArchiveApp: React.FC = () => {
   const { closeApp } = useOS();
   const { requestConfirm, confirmDialog } = useConfirmDialog();
+  const settings = React.useRef<HTMLDialogElement>(null);
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [rows, setRows] = useState<SongSoundRecord[]>([]);
@@ -149,17 +150,26 @@ const SongArchiveApp: React.FC = () => {
           <div className="font-bold text-lg truncate">{active ? active.songName : '音迹'}</div>
           <div className="text-xs text-[#9b8d82]">{active ? active.artists : '全角色共享 · 歌曲声音档案馆'}</div>
         </div>
-        <MusicNotes size={25} className="text-[#c68f6d]"/>
+        <button type="button" aria-label="音迹设置" aria-haspopup="dialog" onClick={()=>settings.current?.showModal()}
+          className="p-2 -mr-2 rounded-full text-[#c68f6d] active:bg-[#f4eee8]"><MusicNotes size={25}/></button>
       </div>
 
-      {!active && <label className="mx-5 mt-4 rounded-2xl border border-[#e8ddd1] bg-white/80 p-4 flex items-start gap-3 text-sm">
-        <input type="checkbox" checked={keywords} onChange={async e => { const value = e.target.checked; try { await setSongKeywordsEnabled(value); setKeywords(value); } catch { setNotice('开关保存失败，请重试'); } }}/>
+      <dialog ref={settings} aria-label="音迹设置" className="m-auto w-[92%] max-w-md max-h-[80dvh] overflow-y-auto rounded-3xl bg-[#faf8f4] text-[#554b43] pb-5 backdrop:bg-black/30"
+        onClick={e=>{if(e.target===e.currentTarget)settings.current?.close()}}>
+        <div className="flex items-center justify-between px-5 pt-4">
+          <strong>音迹设置</strong>
+          <button type="button" aria-label="关闭设置" className="p-2 rounded-full bg-white" onClick={()=>settings.current?.close()}><X size={18}/></button>
+        </div>
+      <label className="mx-5 mt-4 rounded-2xl border border-[#e8ddd1] bg-white/80 p-4 flex items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-0.5 w-4 h-4 shrink-0 accent-[#ae775a]" checked={keywords} onChange={async e => { const value = e.target.checked; try { await setSongKeywordsEnabled(value); setKeywords(value); } catch { setNotice('开关保存失败，请重试'); } }}/>
         <span>聊天关键词关联<small className="block mt-1 text-xs leading-relaxed text-[#978579]">歌手全名：补充已存歌名；歌名：补充已保存的歌曲详情。只匹配本轮聊天文字，不读取人设、世界书或记忆。命中后保留详情卡片；总结前不重复弹同一张。</small></span>
-      </label>}
-      {!active && <label className="mx-5 mt-2 rounded-2xl border border-[#e8ddd1] bg-white/80 p-4 flex items-start gap-3 text-sm">
-        <input type="checkbox" checked={lookup} disabled={!lookupReady||lookupSaving} onChange={e=>void changeLookup(e.currentTarget.checked)}/>
+      </label>
+      <label className="mx-5 mt-2 rounded-2xl border border-[#e8ddd1] bg-white/80 p-4 flex items-start gap-3 text-sm">
+        <input type="checkbox" className="mt-0.5 w-4 h-4 shrink-0 accent-[#ae775a]" checked={lookup} disabled={!lookupReady||lookupSaving} onChange={e=>void changeLookup(e.currentTarget.checked)}/>
         <span>允许角色主动搜索并识别歌曲<small className="block mt-1 text-xs leading-relaxed text-[#978579]">仅普通本地私聊，每轮最多一首。已有音迹直接复用；新歌曲使用已配置的音频 API（可能付费），识别完成弹出音迹卡，再生成聊天回复。不自动点播。云端即时对话、主动消息及其他场景暂不接入。</small></span>
-      </label>}
+      </label>
+        {notice.includes('开关') && <p role="status" className="mx-5 mt-3 text-xs">{notice}</p>}
+      </dialog>
       {notice && <div role="status" className="mx-4 mt-3 p-3 rounded-xl bg-[#fff1dd] text-[#87613e] text-xs leading-relaxed">{notice}</div>}
 
       {!active ? (
