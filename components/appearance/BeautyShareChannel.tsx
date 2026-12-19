@@ -229,21 +229,24 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     readLibraryDecorations().then(list=>{if(alive)setSaved(list);}).catch(() => { if (alive) setError('美化预设读取失败，请重新打开此页。'); });
     return () => { alive = false; };
   }, []);
-  const receive = async (data: unknown, share: BeautyShare) => {
+  const receive = async (data: unknown, share: BeautyShare, catalog=false) => {
     setApplyError('');
     if (share.kind === 'appearance') {
       const id = await onImport(new File([JSON.stringify(data)], 'beauty-preset.json', { type: 'application/json' }));
       await rememberBeautySource(id, share);
+      if(catalog)return;
       setCategory(targetCharacterId ? 'all' : 'appearance');
       setReceived({ kind: 'appearance', id, name: (data as AppearancePreset).name }); return;
     }
     const preset = validateDecoration(data);
     await saveLibraryDecoration(preset,{kind:'imported',share});await refreshSaved();
+    if(catalog)return;
     setCategory('all');
     setApplyAll(false);
     setReceived({ kind: 'chat-decoration', preset, name: preset.name });
   };
   const prepareForCharacters = (appliedPreset: DecorationPreset, targets: CharacterProfile[], origin: DecorationOrigin, mode: 'trial'|'apply') => {
+    if(appliedPreset.parts.layout && appliedPreset.parts.css===undefined)appliedPreset={...appliedPreset,parts:{...appliedPreset.parts,css:''}};
     const parts = Object.keys(appliedPreset.parts) as DecorationPart[];
     const available = [...customThemes,...Object.values(PRESET_THEMES)];
     return prepareDecorationApplication(appliedPreset,parts,targets,theme,available,origin,
@@ -427,7 +430,7 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     (onBack || closeApp)();
   };
   useLocalBackHandler(() => { goBack(); return true; }, 20);
-  if(page==='catalog')return <DecorationTrialContext.Provider value={trialContext}><Suspense fallback={<p role="status" className="text-slate-700 p-4">正在打开装扮库…</p>}><BeautyCatalog initialCategory={category} onBack={()=>setPage('library')} onReceive={async(data,share)=>{await receive(data,share);setPage('library');}}/></Suspense></DecorationTrialContext.Provider>;
+  if(page==='catalog')return <DecorationTrialContext.Provider value={trialContext}><Suspense fallback={<p role="status" className="text-slate-700 p-4">正在打开装扮库…</p>}><BeautyCatalog initialCategory={category} onBack={()=>setPage('library')} onReceive={(data,share)=>receive(data,share,true)}/></Suspense></DecorationTrialContext.Provider>;
   return <DecorationTrialContext.Provider value={trialContext}><div className="beauty-wardrobe">
     <div className="wardrobe-navigation">
       <header className="wardrobe-topline">

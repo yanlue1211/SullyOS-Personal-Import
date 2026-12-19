@@ -3953,7 +3953,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // unavailable (initial load, import or last-character deletion). Their position
     // cannot depend on whether this render takes the empty-state return.
     const mergedFineTune = useMemo(() => mergeChatFineTune(osTheme, homePhone?undefined:char?.chatFineTune), [osTheme, char?.chatFineTune,!!homePhone]);
-    const chatFineTuneCss = useMemo(() => buildChatFineTuneCss(mergedFineTune), [mergedFineTune]);
+    const chatFineTuneCss = useMemo(() => buildChatFineTuneCss({...mergedFineTune,chatShowTimestamp:osTheme.chatShowTimestamp}), [mergedFineTune,osTheme.chatShowTimestamp]);
     const selectedAvatarFrameCss=useMemo(()=>avatarFrameLayer([osTheme.chatChromeCustomCss,char?.chromeCustomCss].filter(Boolean).join('\n')),[osTheme.chatChromeCustomCss,char?.chromeCustomCss]);
     // Chat may temporarily have no valid selected character; preserve hook order.
     // 但若 init 期间某个 store 读取失败（数据其实还在 IndexedDB 里），characters 可能暂时为空，

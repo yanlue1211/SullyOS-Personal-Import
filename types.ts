@@ -261,6 +261,8 @@ export interface OSTheme {
   // ── 聊天细节微调（外观 → 聊天细节）。收编自社区白框美化 CSS，全部可选，缺省 = 现状。
   //    经 utils/chatFineTuneCss.ts 生成 CSS 注入 .sully-chat-root；用户自定义白框 CSS 排在其后可覆盖。
   /** 头像显示：双侧 / 隐藏角色侧 / 隐藏用户侧 / 全部隐藏 */
+  chatAvatarLayoutManual?: boolean;
+  chatTimestampLayoutManual?: boolean;
   chatAvatarVisibility?: 'both' | 'hide_ai' | 'hide_user' | 'hide_both';
   /** 头像与气泡的对齐：底部（默认）/ 顶部 / 垂直居中 */
   chatAvatarAlign?: 'bottom' | 'top' | 'center';
@@ -310,13 +312,15 @@ export interface OSTheme {
 /** 聊天细节微调字段（外观 App「聊天细节微调」区块），可整组按角色覆盖。
  *  与 OSTheme 同名字段一一对应，经 utils/chatFineTuneCss.ts 生成 CSS。 */
 export type ChatFineTuneFields = Pick<OSTheme,
-  'chatAvatarVisibility' | 'chatAvatarPlacement' | 'chatAvatarAlign' | 'chatAvatarOffsetY' |
+  'chatAvatarLayoutManual' | 'chatTimestampLayoutManual' | 'chatAvatarVisibility' | 'chatAvatarPlacement' | 'chatAvatarAlign' | 'chatAvatarOffsetY' |
   'chatBubbleFontSize' | 'chatBubbleLineHeight' | 'chatBubbleIndent' | 'chatSnapToEdge' |
   'chatModuleAlign'>;
 
 /** 角色级「聊天装扮」覆盖：enabled=true 才生效；生效时已定义的字段逐个覆盖全局，
  *  未定义的字段跟随全局（合并规则见 utils/chatFineTuneCss.ts 的 mergeChatFineTune）。 */
+export type ChatAvatarChoice = Pick<ChatFineTuneFields, 'chatAvatarLayoutManual'|'chatAvatarVisibility'|'chatAvatarPlacement'|'chatSnapToEdge'>;
 export interface ChatFineTuneOverride extends ChatFineTuneFields {
+  avatarWhileFollowing?: ChatAvatarChoice;
   enabled?: boolean;
 }
 
