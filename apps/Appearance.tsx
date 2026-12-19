@@ -1,3 +1,4 @@
+import FontLibraryPanel from '../components/appearance/FontLibraryPanel';
 import { resolveTimeContractTheme, TIME_CONTRACT_THEMES } from '../utils/timeContract';
 
 import { getReducedBlurPreference, setReducedBlurPreference, useReducedBlur } from '../utils/blurPolicy';
@@ -503,6 +504,7 @@ const Appearance: React.FC = () => {
   const widgetInputRef = useRef<HTMLInputElement>(null);
   const [activeWidgetSlot, setActiveWidgetSlot] = useState<string | null>(null);
   const iconInputRef = useRef<HTMLInputElement>(null);
+  const [fontRefresh, setFontRefresh] = useState(0);
   const fontInputRef = useRef<HTMLInputElement>(null);
   const companionPortraitInputRef = useRef<HTMLInputElement>(null);
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
@@ -790,7 +792,8 @@ const Appearance: React.FC = () => {
               const dataUrl = ev.target?.result as string;
               const { rememberFontDataUrl } = await import('../utils/fontLibrary');
               const saved = await rememberFontDataUrl(dataUrl, file.name.replace(/\.[^.]+$/, ''));
-              updateTheme({ customFont: saved.id });
+              await updateTheme({ customFont: saved.id });
+              setFontRefresh(n => n + 1);
               addToast('系统字体已更新', 'success');
           } catch(err) {
               addToast('字体加载失败', 'error');
@@ -1230,6 +1233,15 @@ const Appearance: React.FC = () => {
                                 </div>
                             </div>
                             <input type="file" ref={fontInputRef} className="hidden" accept=".ttf,.otf,.woff,.woff2" onChange={handleFontUpload} />
+                            <FontLibraryPanel currentFont={theme.customFont} presets={appearancePresets} refreshKey={fontRefresh} addToast={addToast}
+                                onUse={async id => {
+                                    const { readSavedFont } = await import('../utils/fontLibrary');
+                                    if (!await readSavedFont(id)) {
+                                        setFontRefresh(n => n + 1);
+                                        throw new Error('字体文件缺失');
+                                    }
+                                    await updateTheme({ customFont: id });
+                                }} />
                         </>
                     ) : (
                         <div className="space-y-2">

@@ -5,7 +5,7 @@ import { DB, openDB } from './db';
 import { transactionDone } from '../features/workroom/schema';
 import { exportActivityTextAsset } from './activityBackup';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
-import { listSavedFonts, readSavedFont, rememberFontDataUrl, savedFontDataUrl, savedFontObjectUrl } from './fontLibrary';
+import { collectFontUsage, listSavedFonts, readSavedFont, rememberFontDataUrl, savedFontDataUrl, savedFontObjectUrl } from './fontLibrary';
 import { exportSubtitleSettings, importSubtitleSettings, readSubtitleSettings, saveSubtitleSettings, DEFAULT_SUBTITLE_SETTINGS } from './chatTranslationStyle';
 const base64 = readFileSync(new URL('../assets/fonts/subtitle-rounded-bold.woff2', import.meta.url)).toString('base64');
 const source = 'data:font/woff2;base64,' + base64;
@@ -50,4 +50,12 @@ it('media-only font recovery merges bytes and leaves personal activity records a
  const remoteId='font_library_'+'b'.repeat(64);const value=JSON.parse(file!);value.id=remoteId;value.name='恢复字体';
  await DB.importFullData({collaborationBackupMode:'media_only',assets:[{id:remoteId,data:JSON.stringify(value)},{id:'font_library_index_v1',data:JSON.stringify([{id:remoteId,name:value.name}])},{id:'starwish:v1:font-role',data:'must-not-overwrite'}]} as any);
  expect(await DB.getAsset('starwish:v1:font-role')).toBe('private-original');expect(await DB.getAsset(font.id)).toBe(file);expect((await listSavedFonts()).map(f=>f.id).sort()).toEqual([font.id,remoteId].sort());
+});
+
+it('counts only matching theme, presets and active subtitle selections', () => {
+    expect(collectFontUsage('a', {
+        themeFont: 'a',
+        presets: [{ name: '蓝', theme: { customFont: 'a' } }, { name: '绿' }],
+        subtitles: { one: { font: 'custom', fontId: 'a' }, two: { font: 'default', fontId: 'a' }, three: { font: 'custom', fontId: 'b' } },
+    })).toEqual({ appearance: true, presetNames: ['蓝'], subtitleCharIds: ['one'] });
 });
