@@ -32,8 +32,13 @@ export function chibiFace(source,catalog,mouthStyles){
   const eyes=t.eyes;
   const left=dye(eyes?.L) ?? dye(eyes?.left) ?? dye(eyes);
   const right=dye(eyes?.R) ?? dye(eyes?.right) ?? (eyes?.linked ? left : dye(eyes));
+  const base=main && hairLinked?.[main]===false ? t[main] : t.fronthair;
+  const home=source.homeHair;
+  // A palette swatch may differ from the actual adjusted tint.
+  const root=dye(home?.hairTint) ?? dye(home?.hairColor);
+  const tip=root ? home.hairTint?.gradientColor ?? home.hairTipColor : (base ?? t[main])?.gradientColor;
   return {parts,
-    hair:dye(main && hairLinked?.[main]===false ? t[main] : t.fronthair) ?? dye(t[main]),
+    hair:root ?? dye(base) ?? dye(t[main]),tip:valid(tip)?tip.toLowerCase():undefined,
     left:flipEyes?right:left,right:flipEyes?left:right};
 }
 
@@ -62,6 +67,8 @@ export function applyChibiFace(project,face,options,activeArt){
   }
   if(face.hair){
     next.hairColor=face.hair;
+    if(face.tip)next.hairTipColor=face.tip;
+    else delete next.hairTipColor;
     if(next.hairPieceColors)for(const k of hair){
       if(next.selected[k]&&Object.values(next.edits[next.selected[k]]||{}).some(e=>e.color))painted.push(k);
     }

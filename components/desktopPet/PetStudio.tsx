@@ -57,17 +57,20 @@ export async function shareStudioFile(event:MessageEvent,report:(text:string)=>v
 // Pass only the face controls, never full character records or source bitmaps.
 function faceSources(char:CharacterProfile){
     const studio=char.chibiStudio;
+    const home=studio?.home3D;
     const event=char.specialMomentRecords?.like520_2026?.customData?.charChibi as {state?:any}|undefined;
     return [
+        {name:'3D 家园',state:home?.state,homeHair:home?.hair},
         {name:'小小窝',state:studio?.room?.state},
         {name:'彼方',state:studio?.vr?.state ?? char.vrState?.chibi?.state},
         {name:'特别时光 520',state:studio?.like520?.state ?? event?.state},
-    ].flatMap(({name,state})=>{
-        if(!state?.selected || !state.tintColor)return [];
+    ].flatMap(({name,state,homeHair})=>{
+        if(!homeHair && (!state?.selected || !state.tintColor))return [];
         const keys=['fronthair','earhair','back1','back2','eyes','mouth'];
-        const selected=Object.fromEntries(keys.map(k=>[k,state.selected[k]]));
-        const tintColor=Object.fromEntries(keys.map(k=>[k,state.tintColor[k]]));
-        return [{name,selected,tintColor,hairLinked:state.hairLinked,flipEyes:!!state.flipped?.eyes}];
+        const selected=Object.fromEntries(keys.map(k=>[k,state?.selected?.[k]]));
+        const tintColor=Object.fromEntries(keys.map(k=>[k,state?.tintColor?.[k]]));
+        return [{name,selected,tintColor,hairLinked:state?.hairLinked,flipEyes:!!state?.flipped?.eyes,
+            homeHair:homeHair && {hairTint:homeHair.hairTint,hairColor:homeHair.hairColor,hairTipColor:homeHair.hairTipColor}}];
     });
 }
 
