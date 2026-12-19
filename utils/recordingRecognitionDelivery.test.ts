@@ -35,3 +35,24 @@ it('late recognition cannot overwrite a manual correction',async()=>{
  resolve({transcript:'错误字幕',analysis:'错误分析'});
  const [out]=await work;expect(out.metadata?.audioTranscript).toBe('用户修正');
 });
+
+it('does not reload audio for concurrent history reads or after failed recognition',async()=>{
+ const blobs=await import('./blobRef');
+ const ref=await blobs.putImageBlob(new Blob(['sample'],{type:'audio/wav'}));
+ const id=await DB.saveMessage({charId:'offline',role:'user',type:'audio',content:ref});
+ const row=(await DB.getMessageById(id))!;
+ const load=vi.spyOn(blobs,'getBlobForRef');
+ const network=vi.spyOn(globalThis,'fetch').mockRejectedValue(new Error('unexpected upload'));
+ try {
+  let fail!:(reason:Error)=>void;
+  registerRecordingRecognition(ref,new Promise((_,reject)=>{fail=reject;}));
+  const work=materializeAudioDescriptions([row],config);
+  fail(new Error('503'));
+  await work;
+  await Promise.all([1,2].map(()=>materializeAudioDescriptions([row],config)));
+  expect(await materializeAudioDescriptions([row],config)).toEqual([row]);
+  expect(load).not.toHaveBeenCalled();
+  expect(network).not.toHaveBeenCalled();
+  expect((await DB.getMessageById(id))?.content).toBe(ref);
+ } finally {load.mockRestore();network.mockRestore();}
+});

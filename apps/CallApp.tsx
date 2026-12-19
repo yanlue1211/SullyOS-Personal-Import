@@ -3054,7 +3054,7 @@ ${sentencePlan}`;
       const utterance=await captureSpeechTurn(undefined,signal,{manual:true,onStarted:stop=>{capture.stop=stop;},onMeter:value=>{if(!signal.aborted)callMeter.current=value;}});
       signal.throwIfAborted();callMeter.current=null;setIsListening(false);setIsTranscribing(true);
       if(!utterance.audio)return;
-      const recognition=await recognizeUserRecording(await audioBlobToPayload(utterance.audio,'voice.wav'),apiConfig.audioApi);
+      const recognition=await recognizeUserRecording(await audioBlobToPayload(utterance.audio,'voice.wav'),apiConfig.audioApi,signal);
       signal.throwIfAborted();if(!recognition.transcript.trim())throw new Error('没有识别到清楚的话语，请再说一次。');
       const ref=await putImageBlob(utterance.audio);signal.throwIfAborted();
       setRecordedDraft({ref,duration:utterance.duration,analysis:recognition.analysis});setDraftInput(recognition.transcript);
@@ -3074,7 +3074,7 @@ ${sentencePlan}`;
     if (!utterance.audio) return;
     if (callInputMode === 'real') {
       if (!isAudioApiReady(apiConfig.audioApi)) throw new Error('请先配置音频理解 API，或切换为原生识别');
-      const recognition = await recognizeUserRecording(await audioBlobToPayload(utterance.audio, 'voice.wav'), apiConfig.audioApi);
+      const recognition = await recognizeUserRecording(await audioBlobToPayload(utterance.audio, 'voice.wav'), apiConfig.audioApi, signal);
       signal.throwIfAborted();if (!recognition.transcript.trim()) return;
       const ref = await putImageBlob(utterance.audio);signal.throwIfAborted();
       const description = recordingContext(recognition);
