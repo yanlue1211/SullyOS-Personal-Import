@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import 'fake-indexeddb/auto';
+let deleted={};
+globalThis.localStorage={getItem:key=>key==='sully_space_deletions_v1'?JSON.stringify(deleted):null};
+const path='../public/like520/vector-studio/personalCloset.js';
+const closet=await import(path);
+const clothes={headwear:['cloth-302','cloth-305'],coat:'cloth-299'};
+const figure={body:'01',clothes,edits:{'cloth-299:whole':{texture:'data:image/png;base64,AAAA'}}};
+await closet.saveClosetOutfit(figure,'原有收藏','default');
+closet.pinClosetSpace('personal');
+assert.equal((await closet.loadClosetIndex()).rows[0].name,'原有收藏');
+await closet.updateClosetCategories({action:'add',name:'小羊'});
+const id=await closet.saveClosetOutfit(figure,'我的套装',undefined,'小羊');
+const reopened=await import(path+'?reopen');
+reopened.pinClosetSpace('personal');
+const {rows}=await reopened.loadClosetIndex();
+assert.equal(rows.length,2);
+const saved=rows.find(r=>r.id===id);
+assert.equal(saved.category,'小羊');
+const record=await reopened.readClosetEntry(saved);
+assert.deepEqual(record.figure.clothes,clothes);
+assert.deepEqual(record.figure.edits,figure.edits);
+assert.equal((await reopened.loadClosetIndex('personal')).rows.length,2);
+assert.equal((await reopened.loadClosetIndex('default')).rows.length,2);
+assert.deepEqual((await indexedDB.databases()).map(db=>db.name),['AetherOS_Data']);
+assert.equal((await reopened.loadClosetIndex('u_other')).rows.length,0);
+await assert.rejects(reopened.loadClosetIndex('unknown'),/当前用户空间不可用/);
+for(const key of ['personal','default']){
+  deleted={[key]:true};
+  await assert.rejects(reopened.saveClosetOutfit(figure,'拒绝写入'),/当前用户空间不可用/);
+}
+deleted={};
+assert.equal((await reopened.loadClosetIndex()).rows.length,2);
+console.log('Personal closet regression passed');
