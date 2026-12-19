@@ -1,3 +1,4 @@
+import { bankMediaRow } from '../utils/bank/cafeBackupMedia';
 import {emotionPatch, persistEmotionSettings, type EmotionSettings} from '../utils/emotionApiSync';
 import {streamBackup as streamYiyuBackup} from '../features/yiyu/backup';
 import { preserveMemoryOverwrite } from '../utils/memoryPalace/overwriteSnapshot';
@@ -5263,7 +5264,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
 
               // Singleton stores keep their original restore semantics.
-              const storedRows = await DB.getRawStoreData(storeName);
+              const savedRows = await DB.getRawStoreData(storeName);
+              const storedRows = mode === "media_only" && storeName === "bank_data" ? savedRows.map(bankMediaRow) : savedRows;
               const rawData = includeApiKeys ? storedRows : storedRows.map(row=>backupRow(storeName,row));
               const processedData = mode === 'text_only'
                   ? stripTextOnlyMedia(rawData) : processObject(rawData, storeName);

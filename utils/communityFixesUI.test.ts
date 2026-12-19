@@ -85,7 +85,7 @@ it('ledger all-history and month views separate income and export their actual s
  expect(host.textContent).toContain('去年午餐');expect(host.textContent).not.toContain('稿费');
  await click('导出当前范围 CSV');
  expect(vi.mocked(shareOrDownloadFile).mock.calls.at(-1)![0].content).not.toContain('稿费');
- await click('导出全部CSV');
+ await click('导出全部 CSV');
  expect(vi.mocked(shareOrDownloadFile).mock.calls.at(-1)![0].content).toContain('稿费');
 });
 
