@@ -67,6 +67,7 @@ import { ActiveMsgClient } from '../utils/activeMsgClient';
 import { ActiveMsgStore } from '../utils/activeMsgStore';
 import { AMSG_GLOBAL_CONFIG_EVENT, isAmsg2GloballyEnabled } from '../utils/amsgGlobalGate';
 import { flushAmsg2AfterReenable, setAmsg2GlobalEnabled } from '../utils/amsgGlobalSwitch';
+import WebCacheControl from '../components/settings/WebCacheControl';
 import VersionInfo from '../components/settings/VersionInfo';
 import { isPushVapidReady } from '../utils/pushVapid';
 import ApiCallLogModal from '../components/settings/ApiCallLogModal';
@@ -2401,6 +2402,7 @@ const Settings: React.FC = () => {
                 </div>
             }
         >
+            <div className="mb-4"><WebCacheControl /></div>
             <SettingsTabGroup label="备份与恢复" tabs={[
                 { id: 'primary', label: '本地文件', content: <>
 
@@ -4584,9 +4586,6 @@ const Settings: React.FC = () => {
                       }}
                       className="w-full bg-white/90 border border-amber-200 rounded-xl px-3 py-2 text-sm font-mono"
                       placeholder="fc-..."
-
-                      autoCorrect="off"
-
                   />
 
                   <div className="grid grid-cols-2 gap-2">

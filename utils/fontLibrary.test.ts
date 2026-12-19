@@ -5,7 +5,7 @@ import { DB, openDB } from './db';
 import { transactionDone } from '../features/workroom/schema';
 import { exportActivityTextAsset } from './activityBackup';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
-import { collectFontUsage, listSavedFonts, readSavedFont, rememberFontDataUrl, savedFontDataUrl, savedFontObjectUrl } from './fontLibrary';
+import { deleteUnusedFont, collectFontUsage, listSavedFonts, readSavedFont, rememberFontDataUrl, savedFontDataUrl, savedFontObjectUrl } from './fontLibrary';
 import { exportSubtitleSettings, importSubtitleSettings, readSubtitleSettings, saveSubtitleSettings, DEFAULT_SUBTITLE_SETTINGS } from './chatTranslationStyle';
 const base64 = readFileSync(new URL('../assets/fonts/subtitle-rounded-bold.woff2', import.meta.url)).toString('base64');
 const source = 'data:font/woff2;base64,' + base64;
@@ -58,4 +58,29 @@ it('counts only matching theme, presets and active subtitle selections', () => {
         presets: [{ name: '蓝', theme: { customFont: 'a' } }, { name: '绿' }],
         subtitles: { one: { font: 'custom', fontId: 'a' }, two: { font: 'default', fontId: 'a' }, three: { font: 'custom', fontId: 'b' } },
     })).toEqual({ appearance: true, presetNames: ['蓝'], subtitleCharIds: ['one'] });
+});
+
+it('rebuilds missing byte counts from old index without changing files',async()=>{
+ const f=await rememberFontDataUrl(source,'旧字体');
+ await DB.saveAsset('font_library_index_v1',JSON.stringify([{id:f.id,name:f.name}]));
+ const rows=await listSavedFonts();
+ expect(rows[0].bytes).toBe(Buffer.from(base64,'base64').length);
+ expect(JSON.parse((await DB.getAsset('font_library_index_v1'))!)).toEqual(rows);
+ expect(await savedFontDataUrl(f.id)).toBe(source);
+});
+it('checks live references, saved theme and presets before removing only the selected file',async()=>{
+ const f=await rememberFontDataUrl(source,'删除测试');
+ await expect(deleteUnusedFont('unrelated',()=>false)).rejects.toThrow();
+ await expect(deleteUnusedFont(f.id,()=>true)).rejects.toThrow();
+ localStorage.setItem('os_theme',JSON.stringify({customFont:f.id}));
+ await expect(deleteUnusedFont(f.id,()=>false)).rejects.toThrow();
+ localStorage.removeItem('os_theme');
+ await DB.saveAsset('appearance_preset_test',JSON.stringify({theme:{customFont:f.id}}));
+ await expect(deleteUnusedFont(f.id,()=>false)).rejects.toThrow();
+ expect(await savedFontDataUrl(f.id)).toBe(source);
+ await DB.saveAsset('appearance_preset_test','{}');
+ await deleteUnusedFont(f.id,()=>false);
+ expect(await DB.getAsset(f.id)).toBeFalsy();
+ expect(await DB.getAsset('font_library_index_v1')).toBe('[]');
+ expect(await DB.getAsset('appearance_preset_test')).toBe('{}');
 });

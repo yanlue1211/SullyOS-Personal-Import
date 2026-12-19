@@ -8,6 +8,7 @@ import type { APIConfig } from '../types';
 
 vi.mock('../context/OSContext', () => ({ useOS: () => context }));
 vi.mock('../components/os/Modal', () => ({ default: () => null }));
+vi.mock('../components/settings/WebCacheControl', () => ({ default: () => '检查网页更新' }));
 vi.mock('../components/settings/VersionInfo', () => ({ default: () => null }));
 vi.mock('../components/settings/StorageUsagePanel', () => ({ default: () => null }));
 vi.mock('../components/settings/ActiveMsgGlobalSettingsModal', () => ({ default: () => null }));
@@ -21,7 +22,7 @@ let saved: APIConfig;
 const container = document.createElement('div');
 document.body.append(container);
 const root = createRoot(container);
-function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' } = {}) {
+function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' }) {
     const [apiConfig, setApiConfig] = useState(saved);
     context = {
         apiConfig, updateApiConfig: (patch: Partial<APIConfig>) => {
@@ -98,6 +99,7 @@ for (const entry of ['api', 'vision', 'audio', 'backup'] as const) {
     it(`floating ${entry} mounts only the selected existing section and keeps saved credentials`, async () => {
         saved = { baseUrl: 'https://main.test/v1', apiKey: 'saved-key', model: 'saved-model' } as APIConfig;
         await act(async () => root.render(createElement(Harness, { entry })));
+        expect(container.textContent?.includes('检查网页更新')).toBe(entry === 'backup');
         expect(container.textContent).not.toContain('系统设置');
         expect(container.textContent).not.toContain('悬浮球复位抢救');
         if (entry === 'api' || entry === 'vision') {
