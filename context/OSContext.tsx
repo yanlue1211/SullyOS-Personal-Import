@@ -4535,6 +4535,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       // 先深拷贝再把令牌解析回 data:image，保证导出文件自包含可移植。
       const exportPreset = deepCloneForExport(preset);
       await resolveBlobRefsDeep(exportPreset);
+      if (exportPreset.theme) delete exportPreset.theme.chatWhiteboxBackground;
       if (isSavedFontId(exportPreset.theme.customFont)) {
           const font = await savedFontDataUrl(exportPreset.theme.customFont);
           if (!font) throw new Error('预设引用的字体文件缺失，请先恢复字体后导出');

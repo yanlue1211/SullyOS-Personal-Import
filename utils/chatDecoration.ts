@@ -1,5 +1,5 @@
-import { decorationSelection } from './decorationPriority';
-import { followedWhiteboxCss, withdrawWhiteboxParts, type WhiteboxPart } from './whiteboxParts';
+import { decorationSelection,editedWhiteboxBackground } from './decorationPriority';
+import { embeddedWhiteboxParts,followedWhiteboxCss, withdrawWhiteboxParts, type WhiteboxPart } from './whiteboxParts';
 import { validateProfileAppearance, type ChatProfileAppearance } from './chatProfileAppearance';
 import {validateCollaborationAppearance, type CollaborationAppearance} from '../features/collaboration/appearance';
 import {validateMeetingAppearance, type MeetingAppearance} from './meetingAppearance';
@@ -12,6 +12,7 @@ import {mergeChatFineTune} from './chatFineTuneCss';
 import {resolveActiveSound,stripWhiteboxSoundDirective,decodeSoundShare,parseWhiteboxSound,BUILTIN_SOUNDS} from './whiteboxSound';
 import {resolveRefToDataUrl,blobToDataUrl,migrateDataUrlToRef,migrateChatThemeBlobRefs} from './blobRef';
 import {extractShareFromPng,isPng,pngHasShare,SHARE_KINDS} from './pngShare';
+import {decorationCategories} from './beautyCategories';
 import {mergeAvatarFrameCss} from './avatarFrameTarget';
 import {replaceWorkshopCss,workshopBlock} from './decorationWorkshop';
 
@@ -169,16 +170,28 @@ export async function decorationPatches(preset:DecorationPreset,parts:Decoration
  if(parts.includes('sound')&&p.sound!==undefined){const sound=p.sound||{src:'none'};if(scope==='global'){theme.chatSound=sound;theme.chatChromeCustomCss=stripWhiteboxSoundDirective(theme.chatChromeCustomCss??base.chatChromeCustomCss??'');}else{character.chatSound=sound;character.chatSoundBound=false;character.chromeCustomCss=stripWhiteboxSoundDirective(character.chromeCustomCss??char.chromeCustomCss??'');}}
  const selected = parts.filter((part): part is DecorationPart & WhiteboxPart => ['layout','background','bubbles','psyche','profile','date','story','schedule','journal','collaboration'].includes(part));
  const incomingCss = parts.includes('css') ? p.css : undefined;
- return {
-  character: scope==='character' ? decorationSelection(char,character,'character',selected,incomingCss) : character,
-  theme: scope==='global' ? decorationSelection(base,theme,'global',selected,incomingCss) : theme,
-  bubble,
- };
+ // Capture only the wallpaper supplied by this outfit, including localized image references.
+ // An independently selected background can then be removed after the outfit leaves the library.
+ if(decorationCategories({...preset,parts:p}).includes('whitebox')){
+  const hasImage=selected.includes('background');
+  const ownsPaint=incomingCss && embeddedWhiteboxParts(incomingCss).has('background');
+  if(hasImage || ownsPaint){
+   const target=scope==='character'?character:theme;
+   const css=scope==='character'?character.chromeCustomCss:theme.chatChromeCustomCss;
+   target.chatWhiteboxBackground={image:target.chatBackground||'',style:hasImage?p.background!.style||'plain':'plain',
+    css:ownsPaint?followedWhiteboxCss(css||'',['background']):undefined};
+  }
+ }
+ return scope==='character'
+  ? {character:decorationSelection(char,character,scope,selected,incomingCss) as Partial<CharacterProfile>,theme,bubble}
+  : {character,theme:decorationSelection(base,theme,scope,selected,incomingCss) as Partial<OSTheme>,bubble};
 }
 
 /** Replacing CSS alone must not discard an audio track embedded by older presets. */
 export function decorationCssPatch(value:string,scope:'character'|'global',char:CharacterProfile,theme:OSTheme,reset=false):Partial<CharacterProfile>&Partial<OSTheme>{
  const old=parseWhiteboxSound(scope==='global'?theme.chatChromeCustomCss:char.chromeCustomCss);
  const preserve=old&&!parseWhiteboxSound(value);
- return scope==='global'?{chatChromeCustomCss:value,...(preserve?{chatSound:old}:{})}:{chromeCustomCss:value,...(preserve?{chatSound:old,chatSoundBound:false}:{}),...(reset?{chatDecorationCssIsolated:false}:{})};
+ const patch=scope==='global'?{chatChromeCustomCss:value,...(preserve?{chatSound:old}:{})}:{chromeCustomCss:value,...(preserve?{chatSound:old,chatSoundBound:false}:{}),...(reset?{chatDecorationCssIsolated:false}:{})};
+ const previous=scope==='global'?theme:char;
+ return decorationSelection(previous,{...patch,...editedWhiteboxBackground(previous,scope,value,reset)},scope,[],value);
 }
