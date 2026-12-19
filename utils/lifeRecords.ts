@@ -311,7 +311,8 @@ const buildMedSummary = (
     if (duePlans.length > 0) {
         const items = duePlans.map(({ plan: p, taken, carried }) => {
             const course = p.planKind === 'course' && p.endDate ? `，疗程至${fmtCN(p.endDate)}` : '';
-            return `${p.time} ${p.name}${p.dosage ? `(${p.dosage})` : ''}（${medFreqLabel(p)}${course}）${taken ? '✓已打卡' : carried ? '顺延待核对' : '未打卡'}`;
+            const dose = taken ? taken.payload.dosage : p.dosage;
+            return `${taken?.payload.time || p.time} ${taken?.payload.name || p.name}${dose ? `(${dose})` : ''}（${medFreqLabel(p)}${course}）${taken ? '✓已打卡' : carried ? '顺延待核对' : '未打卡'}`;
         });
         lines.push(`- 今日待服：${items.join('；')}。${reminder}`);
     } else {
@@ -353,11 +354,23 @@ export const weekStartOf = (today: string): string => {
     return addDays(today, -((dow + 6) % 7));
 };
 
-/** absolute 见 buildPeriodSummary 的说明：列最近几次锻炼的日期，不写「今日 / 本周」。 */
+export function countsAsWorkout(r: LifeRecord): boolean {
+    if (r.module !== 'exercise' || r.reviewStatus === 'rejected') return false;
+    return r.payload.countsAsWorkout ?? (r.kind !== 'band_summary'
+        || Number(r.payload.activeKcal) > 0 || parseFloat(r.payload.duration) > 0);
+}
+
+export function weeklyWorkoutCount(records: LifeRecord[], date: string, today = lifeToday()) {
+    const start = weekStartOf(date);
+    const end = addDays(start, 6);
+    return records.filter(r => r.date >= start && r.date <= end && r.date <= today && countsAsWorkout(r)).length;
+}
+
+/** absolute 使用原始记录日期。 */
 const buildExerciseSummary = (
     records: LifeRecord[], settings: LifeRecordSettings | null, today: string, absolute = false,
 ): string => {
-    const ex = effective(records).filter(r => r.module === 'exercise');
+    const ex = records.filter(countsAsWorkout);
     const goalNum = settings?.exerciseWeeklyGoal;
     const planNote = (settings?.exercisePlanNote || '').trim();
     if (absolute) {
@@ -375,8 +388,7 @@ const buildExerciseSummary = (
         return s;
     }
     const todayEx = ex.filter(r => r.date === today);
-    const ws = weekStartOf(today);
-    const weekSessions = ex.filter(r => r.date >= ws && r.date <= today).length;
+    const weekSessions = weeklyWorkoutCount(ex, today);
     const todayPart = todayEx.length > 0
         ? `今日已练：${todayEx.map(r => `${r.payload.activity}${r.payload.duration ? ` ${r.payload.duration}` : ''}`).join('、')}`
         : '今日还没练';

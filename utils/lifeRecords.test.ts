@@ -5,7 +5,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import {
     buildLifeRecordInjection, computePeriodStatus, executeLifeDirectives, resolveLifeRecordCard,
-    buildMedSchedule, getPeriodIntervals, isMedPlanDueToday, lifeAddDays, lifeToday,
+    weeklyWorkoutCount, buildMedSchedule, getPeriodIntervals, isMedPlanDueToday, lifeAddDays, lifeToday,
 } from './lifeRecords';
 import { DB } from './db';
 import { CharacterProfile, LifeRecord, MedPlan, Message } from '../types';
@@ -516,4 +516,72 @@ describe('注入文本里的金额只到分位', () => {
         expect(text).toContain('支出 49.86');
         expect(text).not.toMatch(/\d+\.\d{3,}/);
     });
+});
+
+describe('生活记录更正与锻炼周目标', () => {
+    it('按记录计次，兼容无名称的旧手环消耗、时长和手动排除', () => {
+        const date = '2026-12-15';
+        const workout = (payload: LifeRecord['payload'], extra?: Partial<LifeRecord>) =>
+            mkPeriod('start', date, {module:'exercise',kind:'band_summary',payload,...extra});
+        const rows = [
+            workout({activity:'慢跑'}, {kind:'session'}), workout({activity:'慢跑 2'}, {kind:'session'}),
+            workout({activeKcal:120}), workout({duration:'30分钟'}), workout({steps:123,countsAsWorkout:true}),
+            workout({steps:4000}), workout({activeKcal:100,countsAsWorkout:false}),
+            workout({activeKcal:100},{reviewStatus:'rejected'}), workout({activeKcal:100},{date:'2026-12-13'}),
+            workout({activeKcal:100},{date:'2026-12-16'}),
+        ];
+        expect(weeklyWorkoutCount(rows, date, date)).toBe(5);
+        expect(weeklyWorkoutCount(rows, '2026-12-13', date)).toBe(1);
+        expect(weeklyWorkoutCount(rows.slice(1), date, date)).toBe(4);
+    });
+    it('旧表单不能复活已否决或删除的打卡，也不能覆盖新改动',async()=>{
+        const original = mkPeriod('start',lifeToday());
+        const next = {...original,date:lifeAddDays(lifeToday(),-1)};
+        await DB.saveLifeRecord(original);
+        await DB.editLifeRecord(original,next);
+        await expect(DB.editLifeRecord(original,original)).rejects.toThrow();
+        await DB.saveLifeRecord({...original,reviewStatus:'rejected'});
+        await expect(DB.editLifeRecord(original,next)).rejects.toThrow();
+        await DB.deleteLifeRecord(original.id);
+        await expect(DB.editLifeRecord(original,next)).rejects.toThrow();
+        expect(await DB.getLifeRecordById(original.id)).toBeNull();
+    });
+    it('镜像被否决时整笔账目修改回滚',async()=>{
+        const tx = {id:'stale-mirror',category:'general',dateStr:lifeToday(),amount:12,note:'早饭',timestamp:Date.now()};
+        const mirror = mkPeriod('start',lifeToday(),{module:'expense',kind:'expense',bankTxId:tx.id});
+        await DB.saveTransaction(tx);
+        await DB.saveLifeRecord({...mirror,reviewStatus:'rejected'});
+        await expect(DB.editLifeTransaction(tx,{...tx,amount:18},mirror)).rejects.toThrow();
+        expect((await DB.getAllTransactions()).find(t=>t.id===tx.id)).toEqual(tx);
+        await DB.deleteTransaction(tx.id);
+        await DB.deleteLifeRecord(mirror.id);
+    });
+    it('修改收支会同步角色镜像，并保留原流水编号', async () => {
+        const tx = {id:'ledger-edit',category:'general',dateStr:lifeToday(),amount:12,note:'早饭',timestamp:Date.now()};
+        const mirror = mkPeriod('start',lifeToday(),{module:'expense',kind:'expense',bankTxId:tx.id,recordedBy:'alice'});
+        await DB.saveTransaction(tx);
+        await DB.saveLifeRecord(mirror);
+        const next = {...tx,amount:10,note:'退款',type:'income' as const};
+        await DB.editLifeTransaction(tx,next,mirror);
+        expect((await DB.getAllTransactions()).find(t=>t.id===tx.id)).toEqual(next);
+        expect(await DB.getLifeRecordById(mirror.id)).toMatchObject({bankTxId:tx.id,kind:'income',payload:{amount:10,note:'退款'}});
+        await DB.deleteTransaction(tx.id);
+        await DB.deleteLifeRecord(mirror.id);
+    });
+});
+
+it('周目标和快捷项目并发保存不丢字段，移除计划不删历史', async()=>{
+    const exercisePlans=[{id:'quick-run',activity:'慢跑',duration:'25 分钟'}];
+    const rec=mkPeriod('start',lifeToday(),{module:'exercise',kind:'session',payload:{activity:'慢跑',duration:'25 分钟'}});
+    const before=await DB.getLifeRecordSettings();
+    try {
+        await Promise.all([DB.patchLifeRecordSettings({exercisePlans}), DB.patchLifeRecordSettings({exerciseWeeklyGoal:3})]);
+        expect(await DB.getLifeRecordSettings()).toMatchObject({exercisePlans,exerciseWeeklyGoal:3});
+        await DB.saveLifeRecord(rec);
+        await DB.patchLifeRecordSettings({exercisePlans:[]});
+        expect(await DB.getLifeRecordById(rec.id)).toEqual(rec);
+    } finally {
+        await DB.deleteLifeRecord(rec.id);
+        await DB.saveLifeRecordSettings(before||{id:'main'});
+    }
 });

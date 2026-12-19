@@ -4210,6 +4210,7 @@ export interface LifeRecordSettings {
      */
     hiddenModules?: LifeRecordModule[];
     /** 锻炼周计划：每周目标次数（角色会据此监督执行） */
+    exercisePlans?: Array<{ id: string; activity: string; duration?: string }>;
     exerciseWeeklyGoal?: number;
     /** 锻炼周计划：文字规划（如"周一跑步 / 周四力量"），会注入给角色 */
     exercisePlanNote?: string;

@@ -14,3 +14,5 @@
 回归：`lifeRecords.test.ts`、`communityExports.test.ts`、`communityFixesUI.test.ts`、`utils/bank/bankRenovation.test.ts`。本机交互样例：`test/fixtures/community-fixes.html`。
 
 茶席与料理台布局可用 `test/fixtures/bank-layout.html` 复查，店铺数据只在当前页面内存中读写。启动 Vite 后，在可用 Playwright 的环境执行 `pnpm exec node scripts/test-bank-layout.mjs http://127.0.0.1:5173`，地址按实际端口调整。脚本检查长搭档名、顶栏安全区、切页、食材横滑与小屏上架。模拟安全区只能验证布局，摄像头遮挡仍需用真机核对。
+
+生活记录编辑沿用原流水编号和时间戳，日期以 dateStr 为准。角色代记的流水与镜像在同一事务内修改，记录已变更、删除或被否决时不覆盖。保留原卡片的确认与否决入口。快捷运动项目仅用于填入本次打卡，移除项目不会删除历史。按周计次只计有效记录，排除项仍可查阅和编辑。
