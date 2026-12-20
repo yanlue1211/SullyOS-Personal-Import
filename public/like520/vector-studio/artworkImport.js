@@ -56,7 +56,13 @@ export function setupArtworkImport({onApply,template,onResult}){
   const preview=$('artworkPreview'),base=$('artworkBase'),toggle=base.querySelector('input');
   const title=$('artworkSetName'),apply=$('artworkSetApply'),status=$('artworkSetStatus');
   const singleHint=$('artworkHint').textContent;
-  let kind,drafts,baseUrl,job;
+  let kind,drafts,baseUrl,loadingBase,baseVersion=0,job;
+  function discardBase(){
+    baseVersion++;loadingBase=false;
+    if(baseUrl)URL.revokeObjectURL(baseUrl);baseUrl=null;
+  }
+  const source=$('artworkFrame');
+  if(source)source.onchange=()=>{discardBase();if(!set.hidden)draw();};
   const draft=()=>drafts[kind];
   const destinations=()=>Array.from(type.options).filter(o=>kind==='clothes'
     ?o.value.startsWith('cloth:') && o.value!=='cloth:legwear'
@@ -65,9 +71,17 @@ export function setupArtworkImport({onApply,template,onResult}){
   function draw(){
     const images=draft().items.map(previewLayer);
     if(toggle.checked){
-      if(!baseUrl)baseUrl=URL.createObjectURL(template());
-      const img=new Image();img.alt='';img.src=baseUrl;img.style.zIndex=String(behind.length);
-      images.unshift(img);
+      if(baseUrl){
+        const img=new Image();img.alt='';img.src=baseUrl;img.style.zIndex=String(behind.length);
+        images.unshift(img);
+      }else if(!loadingBase){
+        const version=baseVersion;loadingBase=true;
+        Promise.resolve().then(template).then(blob=>{
+          if(version!==baseVersion)return;
+          baseUrl=URL.createObjectURL(blob);loadingBase=false;
+          if(!set.hidden)draw();
+        }).catch(()=>{if(version===baseVersion)status.textContent='底稿预览载入失败，可重新选择底稿重试。';});
+      }
     }
     preview.replaceChildren(...images);
   }
@@ -114,7 +128,7 @@ export function setupArtworkImport({onApply,template,onResult}){
     for(const button of modes)button.setAttribute('aria-pressed',String(button.dataset.artworkKind===kind));
     single.hidden=kind!=='single';
     set.hidden=preview.hidden=base.hidden=!single.hidden;
-    $('artworkHint').textContent=single.hidden?'隐藏底稿，按原画布逐层导出。整套和单件都能用。':singleHint;
+    $('artworkHint').textContent=single.hidden?'请选择绘图时用的底稿，隐藏底稿，按原画布逐层导出，不要裁边。':singleHint;
     if(single.hidden){
       $('artworkSetTitle').textContent=kind==='hair'?'发型名称':'套装名称';
       title.value=draft().name;
@@ -136,7 +150,7 @@ export function setupArtworkImport({onApply,template,onResult}){
     if(job)finish('cancelled');
     drafts={hair:{items:[],name:''},clothes:{items:[],name:''}};
     list.replaceChildren();preview.replaceChildren();
-    if(baseUrl){URL.revokeObjectURL(baseUrl);baseUrl=null;}
+    discardBase();
     files.value=title.value=status.textContent='';
     toggle.checked=true;
   }

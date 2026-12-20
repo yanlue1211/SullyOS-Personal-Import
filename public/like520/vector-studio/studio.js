@@ -8,7 +8,7 @@ import {previewHairFill,frontHairCard,hairCardBox,hairPresetCard} from './hairPr
 import {createPetScene,noseTransform,drawNose,repaintOutline} from './petScene.js';
 import {eyeLights,hairLights,mouthStyles,noseStyles} from './drawnFinishes.js';
 import {mouthShapes} from './mouthShapes.js';
-import {setupArtworkImport} from './artworkImport.js';
+import {setupArtworkImport} from './artworkImport.js?v=portrait-frame1';
 import {artworkCards} from './artworkCards.js';
 import {setupArtworkSharing} from './artworkSharing.js';
 import {wearArtHair,wearingArtHair,withoutArtItem} from './artworkSets.js';
@@ -31,7 +31,7 @@ import {partImage} from './partImages.js';
 import {expandVectorImages,frameVector,isSvgFile,isVector,vectorFile} from './vectorArtwork.js';
 import {preparePortrait,portraitPng} from './portrait.js';
 import {exportStudioFile,portraitFailed,studioSignal} from './studioExport.js';
-import {figureEditor} from './figureEditor.js?v=history1';
+import {figureEditor} from './figureEditor.js?v=portrait-frame1';
 import {pinClosetSpace,wearGarments,deleteUploadedGarment} from './personalCloset.js';
 import {expandLook} from './wardrobeLooks.js';
 import {mobileWorkbench, addNudges, frostHairColor} from './mobileWorkbench.js?v=dye3';
@@ -3004,6 +3004,19 @@ function bodyTemplateFrame(){
   doc.setAttribute('viewBox',[x,y,size,size].join(' '));
   return {doc,toWorld:new DOMMatrix().translate(x,y).scale(size/units)};
 }
+// Cropped PNG/SVG layers retain their original placement in normalized
+// 472-space. Use the reference portrait's world-space crop, not the viewport.
+function portraitArtFrame(exclude){
+  const doc=fullFigure();
+  // The misplaced item itself wasn't part of the drawing reference. Remove
+  // only its scene nodes from this detached copy, not from the user's outfit.
+  if(exclude)for(const part of doc.querySelectorAll('[data-figure-part]')){
+    if(part.dataset.figurePart.split(':')[0]===exclude || part.dataset.trimHost?.split(':')[0]===exclude)part.remove();
+  }
+  const [x,y,size]=figureFrame(doc);
+  return {doc,toWorld:new DOMMatrix().translate(x,y).scale(size/units)};
+}
+const selectedArtFrame=()=>($('artworkFrame')?.value==='portrait'?portraitArtFrame():bodyTemplateFrame());
 async function eyeArtwork(art,kind,valid,toWorld){
   const id=project.selected.eyes || 'eyes_01',edits=project.edits[id] || {};
   const image=isVector(art.png)?null:new Image();
@@ -3055,7 +3068,7 @@ function mountedGarment(key,art,toWorld){
 }
 function installArtworkBatch({kind,name,entries}){
   const setId=crypto.randomUUID(),single=kind==='single';
-  const toWorld=entries.some(e=>!e.art.mount)?bodyTemplateFrame().toWorld:null;
+  const toWorld=entries.some(e=>!e.art.mount)?selectedArtFrame().toWorld:null;
   const layers=entries.map(({key,art},setIndex)=>({key,art:single?art:{...art,setId,setName:name,setIndex}}));
   const first=layers[0].key;
   if(first.startsWith('cloth:')){
@@ -3082,7 +3095,10 @@ function installArtworkBatch({kind,name,entries}){
   message(single?'已添加「'+name+'」':'已添加「'+name+'」和 '+layers.length+' 件单品，可撤销');
 }
 const artworkImport=setupArtworkImport({
-  template:()=>svgBlob(bodyTemplateFrame().doc),
+  template:async()=>{
+    if($('artworkFrame')?.value!=='portrait')return svgBlob(bodyTemplateFrame().doc);
+    const doc=fullFigure();await preparePortrait(doc);return svgBlob(doc);
+  },
   onApply:installArtworkBatch,onResult:studioSignal,
 });
 
@@ -3090,6 +3106,7 @@ $('openArtwork').onclick=()=>openArtwork();
 $('artworkType').onchange=updateArtworkDialog;
 $('bodyTemplate').onclick=()=>run(async()=>{
   const name=bodyName(activeBody()),{doc}=bodyTemplateFrame();
+  const source=$('artworkFrame');if(source){source.value='template';source.dispatchEvent(new Event('change'));}
   const url=URL.createObjectURL(svgBlob(doc));
   try{await exportStudioFile('template',await pngFromImage(url),name+'-人体模板-472.png');}finally{URL.revokeObjectURL(url);}
 });
@@ -3121,7 +3138,7 @@ async function installArtwork(file,drawn=false){
   try{
     const art=await readCanvasArt(file);if(!valid())return;
     failure='apply';
-    const {toWorld}=bodyTemplateFrame();
+    const {toWorld}=drawn?bodyTemplateFrame():selectedArtFrame();
     if(key.startsWith('cloth:')){
       const {meta,id}=mountedGarment(key,art,toWorld);
       focusArtwork('clothes');
@@ -3443,7 +3460,8 @@ try {
   };
   figureData=figures;figures.currentFigure=()=>project.figure;figures.mainHairColor=()=>project.hairColor;
   figureUI=figureEditor({
-    requestClosetDeletion,openArtwork,
+    requestClosetDeletion,openArtwork,portraitArtMount:(part,meta)=>matrixValues(
+      garmentArtPose(figureData,project.figure,meta.group).inverse().multiply(portraitArtFrame(part.garment).toWorld)),
     onTouchDrag:()=>{afterTouchDrag=true;},
     closetHost:()=>portrait.matches?$('workspaceModes'):$('figurePanel'),
     data:figures,guides,placeFlip,placeEditRail,visibleRotation,panel:$('figurePanel'),shelf:$('figureLibrary'),navigation:$('figureNavigation'),stage:character,worePart,get:()=>project.figure || emptyFigure,
