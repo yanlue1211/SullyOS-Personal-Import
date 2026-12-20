@@ -5368,7 +5368,8 @@ export const DB = {
               return;
           }
           await loaded(data.memoryVectors);
-          await clearStore('memory_vectors');
+          // Keep old vectors until the first replacement batch commits successfully.
+          if (!data.memoryVectors.length) await clearStore('memory_vectors');
           const CHUNK_SIZE = 50;
           const total = data.memoryVectors.length;
           for (let i = 0; i < total; i += CHUNK_SIZE) {
@@ -5379,6 +5380,7 @@ export const DB = {
                   return { ...v, vector: new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength) };
               });
               await withStore('memory_vectors', store => {
+                  if (i === 0) store.clear();
                   chunk.forEach((item: any) => store.put(item));
               });
               for (let j = i; j < end; j++) {

@@ -5472,11 +5472,26 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   zip = loadedZip;
                   totalAssetFiles = Object.values(loadedZip.files).filter(file => !file.dir && file.name.startsWith('assets/')).length;
                   data = await openLegacyBackup(loadedZip, {
+                      onVerifyRows: (field, done, total, fraction) => {
+                          const label = field === 'memoryLinks' ? '记忆关系' : field === 'memoryNodes' ? '记忆节点'
+                              : field === 'galleryImages' ? '相册图片' : '聊天记录';
+                          showImportProgress('parsing', '正在校验备份分片…', 5 + 23 * fraction,
+                              { current: label, itemDone: done, itemTotal: total, currentFile: '' });
+                      },
+                      onVectorVerifyProgress: (done, total) => {
+                          showImportProgress('parsing', '正在校验记忆向量…', 28 + 2 * done / Math.max(1, total), {
+                              current: '记忆向量（MiB）', itemDone: Math.ceil(done / 1048576), itemTotal: Math.ceil(total / 1048576),
+                          });
+                      },
                       onYield: () => new Promise<void>(resolve => setTimeout(resolve, 0)),
-                      onShardProgress: (field, idx, total) => {
-                          showImportProgress('parsing', '正在解析备份分片...', 5 + Math.floor(idx / Math.max(1, total) * 25),
+                      onShardProgress: (field, idx, total, fraction) => {
+                          showImportProgress('parsing', '正在解析备份分片...',
+                              field === 'memoryVectors' ? 30 : 5 + 23 * (fraction ?? idx / Math.max(1, total)),
                               { current: `分片 ${field}` });
                       },
+                      // 收藏语音的字节在 JSON 之外：assets 每次读出都把标记换回 Blob。
+                      // 校验阶段就会读一遍，缺文件或被截断在写库前中止。
+                      onFieldReadFor: 'assets',
                       onFieldRead: async (field, rows) => {
                           if (field !== 'assets') return;
                           await restoreVoiceMessageBlobs(rows, async path => loadedZip.file(path)?.async('uint8array') ?? null);
