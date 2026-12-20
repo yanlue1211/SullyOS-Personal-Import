@@ -192,3 +192,12 @@ it('单次生成与空消息同样保留深度条目的角色，概率每次请�
         expect(random).toHaveBeenCalledTimes(2);
     } finally { random.mockRestore(); }
 });
+it('群聊历史为空时，深度条目排在系统配置之后、末尾指令之前，请求仍以 user 收尾', () => {
+    const instruction = { role: 'user', content: '请按以上规则继续本轮群聊。' };
+    const messages = ContextBuilder.buildGroupWorldbookRequest({
+        members: [char([book('tail', { depth: 0, role: 2 })])], user, history: [],
+        render: () => [{ role: 'system', content: '群角色资料' }, { role: 'system', content: '实时状态' }, instruction],
+    });
+    expect(messages.map(m => m.role)).toEqual(['system', 'system', 'assistant', 'user']);
+    expect(messages[messages.length - 1]).toBe(instruction);
+});

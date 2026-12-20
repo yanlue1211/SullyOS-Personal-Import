@@ -2,7 +2,8 @@ import { expect, it, vi } from 'vitest';
 import JSZip from 'jszip';
 import { DB, openDB } from './db';
 import { createBackupArchive } from './backupArchive';
-import { streamBackupArrayStore } from './backupStoreStreaming';
+import { memoryGraphStores, openBackupReadSnapshot } from './backupReadSnapshot';
+import { streamBackupArrayStore, streamBackupVectors } from './backupStoreStreaming';
 import { collectBlobRefs } from './backupBlobs';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
 
@@ -65,4 +66,63 @@ it('转换失败直接拒绝整次备份，不把半张表伪装为完成', asyn
     await expect(streamBackupArrayStore(zip, 'gallery', 'galleryImages', {
         transform: () => { throw new Error('test transformation failure'); },
     })).rejects.toThrow('test transformation failure');
+});
+
+it('打包期间并发替换记忆时，节点、向量、连接都来自同一份快照', async () => {
+    const db = await openDB();
+    const write = (id: string) => new Promise<void>((resolve, reject) => {
+        const tx = db.transaction([...memoryGraphStores], 'readwrite');
+        for (const store of memoryGraphStores) {
+            tx.objectStore(store).clear();
+            tx.objectStore(store).put(store === 'memory_vectors' ? { memoryId: id } : { id });
+        }
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+    });
+    await write('before');
+    const snapshot = openBackupReadSnapshot(db, memoryGraphStores);
+    const nextGeneration = write('after');
+    const keys: IDBValidKey[] = [];
+    try {
+        for (const store of memoryGraphStores) {
+            await snapshot.scan(store, async (_row, key) => {
+                await new Promise(resolve => setTimeout(resolve, 2));
+                keys.push(key);
+            });
+        }
+    } finally { await snapshot.close(); }
+    await nextGeneration;
+    expect(keys).toEqual(['before', 'before', 'before']);
+    expect((await DB.getRawStoreData('memory_vectors'))[0].memoryId).toBe('after');
+});
+
+it('向量只扫描一次，单条跨过 4 MiB 边界时保留视图偏移和原始位模式', async () => {
+    const words = new Uint32Array(1024 * 1024 + 4);
+    words.fill(0x7fc00001); // distinct NaN payload, preserved as raw bytes
+    words[words.length - 2] = 0x80000000;
+    const bytes = new Uint8Array(words.buffer, 4, words.byteLength - 8);
+    const scan = vi.spyOn(DB, 'streamRawStoreData').mockImplementation(async (_store, visit) => {
+        await visit({ memoryId: 'a', charId: 'c', vector: [1] });
+        await visit({ memoryId: 'b', charId: 'c', vector: bytes });
+    });
+    const zip = createBackupArchive();
+    try {
+        const prewrittenVectors = await streamBackupVectors(zip, async (store, visit) => DB.streamRawStoreData(store, row => visit(row, row.memoryId)));
+        expect(scan).toHaveBeenCalledTimes(1);
+        await writeV2Backup(zip, {}, { prewrittenVectors });
+    } finally { scan.mockRestore(); }
+    const loaded = await JSZip.loadAsync(await (await zip.generateBlob()).arrayBuffer(), { checkCRC32: true });
+    const index = JSON.parse(await loaded.file('stores/memory_vectors.index.json')!.async('string'));
+    expect(index[1]).toMatchObject({ memoryId: 'b', byteOffset: 4, byteLength: bytes.length, dimensions: bytes.length / 4 });
+    const bin = await loaded.file('stores/memory_vectors.bin')!.async('uint8array');
+    expect(Buffer.compare(Buffer.from(bin.subarray(4)), Buffer.from(bytes))).toBe(0);
+});
+
+it('遇到不完整的向量时停止，不发布部分数据', async () => {
+    const fileBlob = vi.fn();
+    await expect(streamBackupVectors({ fileBlob }, async (_, visit) => {
+        visit({ memoryId: 'a', vector: [1] }, 'a');
+        visit({ memoryId: 'b', vector: new Uint8Array(3) }, 'b');
+    })).rejects.toThrow('字节长度');
+    expect(fileBlob).not.toHaveBeenCalled();
 });

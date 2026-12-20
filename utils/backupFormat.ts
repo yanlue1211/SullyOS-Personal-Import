@@ -165,6 +165,7 @@ export interface WriteV2Options {
     /** 向量二进制旁路：调用方（OSContext）已把 memory_vectors 归一化拼成 bin + index 时传进来。
      *  写进 memory_vectors.bin（二进制直写）+ .index.json，并在 manifest.vectors 记 count/byteLength。
      *  传了这个就不要再把 memoryVectors 放进 backupData（否则会被当普通数组又分片一遍）。 */
+    prewrittenVectors?: BackupManifest["vectors"];
     vectors?: { bin: Uint8Array; index: VectorIndexEntry[] };
     /**
      * 已由调用方增量写进 zip 的数组字段。大数据量导出可用 createV2ArrayFieldWriter 一批批写，
@@ -313,8 +314,9 @@ export async function writeV2Backup(
 
     // 向量二进制旁路：bin 直写 Uint8Array（不经 base64，bin 多大都不会撞字符串上限），
     // index 是小 JSON。manifest.vectors 记 count/byteLength 供导入端校验。
-    let vectorsMeta: { count: number; byteLength: number } | undefined;
+    let vectorsMeta = options.prewrittenVectors;
     if (options.vectors) {
+        if (vectorsMeta) throw new Error("记忆向量重复打包");
         // embedding 浮点字节近似随机数据，DEFLATE 几乎压不小，却会在手机上消耗大量 CPU/内存。
         // 直接 STORE 保持字节无损，索引和其它 JSON 仍走外层压缩。
         zip.file(VECTOR_BIN_FILE, options.vectors.bin, { compression: 'STORE' });
