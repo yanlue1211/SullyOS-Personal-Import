@@ -68,7 +68,7 @@ const draft={hairColor:'#334455'};
 let changes=0;
 let paints=0;
 const useControls=Function('$','project','remember','refreshEditor','renderStage','category','isHair','selection','activeArt','categories','hairGroupDye',controls);
-const mount=category=>useControls(get,draft,()=>changes++,()=>{},()=>paints++,category,isHair,()=>p.selected.fronthair,()=>false,categories,hairGroupDye);
+const mount=category=>useControls(get,draft,()=>changes++,()=>paints++,()=>{},category,isHair,()=>p.selected.fronthair,()=>false,categories,hairGroupDye);
 mount('fronthair');
 get('dualDye').checked=true;
 get('dualDye').onchange();
@@ -102,7 +102,7 @@ assert.deepEqual(hairGroupDye(draft,'back2'),tail);
 assert.deepEqual(hairGroupDye(draft,'fronthair'),fringe);
 assert.equal(hairGroupDye(draft,'earhair'),null);
 assert.equal(draft.hairColor,'#334455');
-assert.equal(paints,8);
+assert.equal(paints,11);
 const customized=readProject(JSON.parse(JSON.stringify({...next,hairGroupDyes:draft.hairGroupDyes})),catalog);
 const imported=apply(customized,home({hairColor:'#112233',hairTipColor:'#ddeeff'}));
 assert.equal(imported.hairColor,'#112233');
@@ -140,3 +140,14 @@ for(const bounds of [[0,30,100,230],[40,100,95,150]]){
   }
 }
 console.log('Only an independently dyed tail shifts the gradient toward the visible tips.');
+
+const {previewHairFill}=await import('../public/like520/vector-studio/hairPresetCard.js');
+for(const cat of ['fronthair','back2','earhair']){
+  const node=document.createElementNS();
+  const shape={key:'lock',bounds,shade:0};
+  previewHairFill(imported,node,'thumb',shape,'var(--hair-preview)','flat',{},cat);
+  const {root,tip}=hairGroupDye(imported,cat) || {root:imported.hairColor,tip:imported.hairTipColor};
+  const g=node.children[0];
+  assert.deepEqual([g.children[0]['stop-color'],g.children.at(-1)['stop-color']],[root,tip]);
+  if(cat==='back2')assert.ok(g.y1>118 && g.y2<147);
+}
