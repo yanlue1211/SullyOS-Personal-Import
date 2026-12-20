@@ -118,6 +118,35 @@ try {
  assert.equal(dyed.edits.fronthair_04.center.color,'#ee1133');
  assert.equal(dyed.edits.fronthair_04.center.angle,8);
  assert.deepEqual(dyed.selected,highlights.selected);
+ const bow='cloth-8101220:whole';
+ const look=structuredClone(final);
+ look.figure.clothes.bow='cloth-8101220';
+ look.figure.edits[bow]={color:'#123456',regionColors:{tails:'#abcdef'},x:12,angle:20,layer:1};
+ const start=await reopen(look);
+ assert.equal(start.figure.edits[bow].color,'#123456');
+ await click('#sections button:last-child');
+ await click('#figureNavigation button:has-text("领结")');
+ await click('button:has-text("复原颜色")');
+ const unpainted=(await read()).figure.edits[bow];
+ assert.equal(unpainted.color,undefined);assert.equal(unpainted.regionColors,undefined);
+ assert.equal(unpainted.x,12);assert.equal(unpainted.angle,20);
+ await click('#undo');
+ await click('button:has-text("复原形状")');
+ const reset=(await read()).figure.edits[bow];
+ assert.equal(reset.x,undefined);assert.equal(reset.angle,undefined);
+ assert.equal(reset.color,'#123456');assert.equal(reset.regionColors.tails,'#abcdef');
+ assert.equal(reset.layer,1);
+ await page.frames()[1].evaluate(p=>window.restorePetVersion(p),start);
+ assert.equal((await read()).figure.edits[bow].x,12);
+ await click('#undo');
+ assert.equal((await read()).figure.edits[bow].x,undefined);
+ const savedOutfit=await page.frames()[1].evaluate(async p=>{
+   const {petCloset}=await import('./petRuntime.js');
+   const closet=petCloset('personal',p);
+   await closet.save('测试领结');
+   return (await closet.list()).rows.some(row=>row.kind==='outfit' && row.name==='测试领结');
+ },start);
+ assert.equal(savedOutfit,true);
  oldMarkup=true;
  const legacy={...dyed,hairColor:'#bce4ec',hairTipColor:'#e18779',hairBalance:75,
    hairGroupDyes:{fronthair:{root:'#112233',tip:'#445566',balance:22,follows:false}}};

@@ -77,3 +77,22 @@ it('unmounts the active app after an open failure caught by a background caller'
   expect(stopped).toHaveBeenCalledOnce();
   expect(host.querySelector('h1')!.textContent).toBe('暂时无法读取本地数据');
 });
+
+it('已登记的主库从零创建时拦住启动，确认后保留登记，应用重置不误报',async()=>{
+  const {noteDatabaseOpened,noteDatabaseCreated,acknowledgeDatabaseLoss,forgetDatabase,pendingDatabaseLoss}=await import('./databaseHealth');
+  const name='test-rebuilt';
+  try {
+    expect(noteDatabaseCreated(name,false)).toBeNull();
+    noteDatabaseOpened(name);
+    expect(noteDatabaseCreated(name,false)).toBe('inferred');
+    await mount(React.createElement('p',null,'不能挂载的主应用'),Promise.resolve());
+    expect(host.textContent).toContain('本机存档可能已被清空');
+    expect(host.textContent).not.toContain('不能挂载的主应用');
+    acknowledgeDatabaseLoss();
+    expect(pendingDatabaseLoss()).toBeNull();
+    expect(noteDatabaseCreated(name,false)).toBe('inferred');
+    forgetDatabase(name);
+    expect(noteDatabaseCreated(name,false)).toBeNull();
+    expect(noteDatabaseCreated(name,true)).toBe('reported');
+  } finally {forgetDatabase(name);}
+});

@@ -1,3 +1,4 @@
+import {archiveLook} from './lookHistory';
 import type {VectorPetStudioSlot} from '../../types';
 import {trackEvent} from '../analytics';
 import {openDB} from '../db';
@@ -14,12 +15,13 @@ async function writeLook(id:string,slot:VectorPetStudioSlot){
     const db=await openDB();
     await new Promise<void>((resolve,reject)=>{
         const self=isSelfPet(id), table=self?'user_profile':'characters';
-        const tx=db.transaction(table,'readwrite');
+        const tx=db.transaction([table,'assets'],'readwrite');
         const store=tx.objectStore(table), read=store.get(self?'me':id);
         let missing=false;
         read.onsuccess=()=>{
             const owner=read.result ?? (self?{...defaultUserProfile,id:'me'}:null);
             if(!owner){missing=true;tx.abort();return;}
+            archiveLook(tx.objectStore('assets'),id,owner.chibiStudio?.vectorPet,slot);
             store.put({...owner,chibiStudio:{...owner.chibiStudio,vectorPet:slot}});
         };
         tx.oncomplete=()=>resolve();

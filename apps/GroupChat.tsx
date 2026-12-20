@@ -13,7 +13,8 @@ import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
 import { isRunnableAuxiliaryApi } from '../utils/auxiliaryApi';
-import { resolveDialogueApi } from '../utils/characterApi';
+import { isOutputLimitReason, readFinishReason, MIN_FIXED_OUTPUT_TOKENS, outputLimitIncompleteMessage, outputLimitTruncatedNote } from '../utils/outputLimit';
+import { dialogueMaxTokens, resolveDialogueApi } from '../utils/characterApi';
 import {ChatCardSurface} from '../components/chat/ChatCardSurface';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../utils/anniversaryGifts';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -1488,11 +1489,12 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey || 'sk-none'}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: 2000 }),
+                body: JSON.stringify({ model: apiConfig.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: MIN_FIXED_OUTPUT_TOKENS }),
                 __sullyMeta: { appId: 'groupchat', appName: '群聊', purpose: '群话题归档总结' },
             } as RequestInit);
             if (!response.ok) throw new Error(`API 返回 ${response.status}`);
             const data = await safeResponseJson(response);
+            if (isOutputLimitReason(readFinishReason(data))) throw new Error(outputLimitIncompleteMessage(true));
             const parsed = parseGroupTopicBox(data.choices?.[0]?.message?.content || '');
             if (!parsed) throw new Error('总结格式无法解析');
 
@@ -1632,8 +1634,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 body: {
                     model: apiConfig.model,
                     messages: await buildGroupRequestMessages(groupMembers, prompt, history),
-                    temperature: 0.9, // High creativity for banter
-                    max_tokens: 8000
+                    temperature: apiConfig.temperature ?? 0.9,
+                    max_tokens: dialogueMaxTokens(apiConfig)
                 },
                 groupId: activeGroup.id,
                 userName: userProfile.name,
@@ -1657,6 +1659,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             // 严格 JSON → 逐对象抢救 → 按当前群成员姓名恢复掉格式的正文。
             // 时明确提示用户，不再"正在输入…"消失后什么都不发生
             const rawContent = data.choices?.[0]?.message?.content ?? '';
+            if (isOutputLimitReason(readFinishReason(data))) {
+                if (!String(rawContent).trim()) throw new Error(outputLimitIncompleteMessage());
+                addToast(outputLimitTruncatedNote(), 'info');
+            }
             const actions = parseDirectorActions(rawContent, groupMembers);
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.error('Director Parse Error', rawContent);
@@ -1758,7 +1764,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             messages: await buildGroupRequestMessages([member], prompt, history),
                             temperature: dialogueApi.temperature ?? 0.9,
                             stream: dialogueApi.stream ?? false,
-                            max_tokens: 2000
+                            max_tokens: dialogueMaxTokens(dialogueApi)
                         },
                         groupId: activeGroup.id,
                         userName: userProfile.name,
@@ -1781,6 +1787,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         });
                     }
 
+                    if (isOutputLimitReason(readFinishReason(data))) {
+                        if (!String(data.choices?.[0]?.message?.content ?? '').trim()) throw new Error(outputLimitIncompleteMessage());
+                        addToast(outputLimitTruncatedNote(), 'info');
+                    }
                     const { skipped, content } = stripSkipMarker(String(data.choices?.[0]?.message?.content ?? ''), member.name);
                     if (skipped) continue; // 本轮潜水
 

@@ -31,3 +31,22 @@
 @media (max-width:760px) and (min-height:600px) and (orientation:portrait) {
     .pet-studio[data-build-badge] { padding-bottom:calc(var(--safe-bottom,0px) + 46px) }
 }
+
+.pet-look-history {
+    margin:auto; padding:16px; width:min(94vw,420px); max-height:82vh; overflow:auto;
+    overscroll-behavior:contain; border:0; border-radius:22px; color:var(--studio-ink);
+    background:var(--studio-foot); font-size:14px; text-align:left;
+}
+.pet-look-history::backdrop {background:#12163275}
+.pet-look-history :is(header,footer,article) {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.pet-look-history header strong {flex:1;font-size:17px}
+.pet-look-history article {border-top:1px solid #8891bc44;padding:12px 0;gap:10px}
+.pet-look-history article div {flex:1;min-width:0}
+.pet-look-history article :is(img,span) {width:22%;height:84px;object-fit:contain;font-size:12px}
+.pet-look-history p {line-height:1.6;margin:12px 2px;overflow-wrap:anywhere}
+.pet-look-history button,.pet-look-history input {background:#8493cd20;border:0;border-radius:12px;padding:8px;color:inherit;min-height:40px}
+.pet-look-history button:disabled {opacity:.45}
+.pet-look-history button.primary {background:var(--studio-ink);color:var(--studio-cap)}
+.pet-look-history footer {flex-wrap:wrap;margin-top:8px}
+.pet-look-history footer button {flex:1;font-size:13px;padding:6px;white-space:nowrap}
+.pet-look-history input {width:100%}

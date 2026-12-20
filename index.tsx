@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import DatabaseGuard from './components/DatabaseGuard';
 import { openDB } from './utils/db';
-import { checkDatabaseReadable } from './utils/databaseHealth';
+import { checkDatabaseReadable, pendingDatabaseLoss } from './utils/databaseHealth';
 import { startDatabaseOpenDiagnostics, releaseDatabaseDiagnosticPersistence, recordDatabaseOpen } from './utils/databaseOpenDiagnostics';
 import { installTranslateCrashGuard } from './utils/translateCrashGuard';
 import { ActiveMsgRuntime } from './utils/activeMsgRuntime';
@@ -33,6 +33,7 @@ const databaseReady = checkDatabaseReadable(openDB);
 void databaseReady.then(releaseDatabaseDiagnosticPersistence, releaseDatabaseDiagnosticPersistence);
 const keepAliveReady = KeepAlive.init();
 Promise.all([databaseReady, keepAliveReady]).then(() => {
+  if (pendingDatabaseLoss()) return;
   recordDatabaseOpen('background-ready');
   // Resume any active proactive schedule after SW is ready
   ProactiveChat.resume();
