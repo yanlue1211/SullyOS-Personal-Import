@@ -663,6 +663,18 @@ describe('v2 真实链路：向量二进制旁路', () => {
         expect(byId.get('vA').vector).toBeInstanceOf(Uint8Array);
     });
 
+    it('向量首批写入失败保留原表，显式空表仍可恢复', async () => {
+        const old = { memoryId: 'before', charId: 'c1', dimensions: 1, vector: [1] };
+        await seedStore('memory_vectors', [old]);
+        // 缺主键的第二条使同一批的清表和第一条写入一起回滚。
+        await expect(DB.importFullData({ memoryVectors: [
+            { ...old, memoryId: 'replacement' }, { charId: 'c1', dimensions: 1, vector: [2] },
+        ] } as any)).rejects.toThrow();
+        expect(await DB.getRawStoreData('memory_vectors')).toEqual([old]);
+        await DB.importFullData({ memoryVectors: [] } as any);
+        expect(await DB.getRawStoreData('memory_vectors')).toEqual([]);
+    });
+
     it('遗留 number[] 向量导出 v2、再导入逐值一致（R4·F4 / test 18）', async () => {
         // 老数据：vector 还是 raw number[]（未迁移成 Uint8Array）
         await seedStore('memory_vectors', [
