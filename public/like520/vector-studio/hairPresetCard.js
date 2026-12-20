@@ -79,7 +79,7 @@ function hairCard(catalog,head,project,parts,prefix,edits,fringeDyes){
   const face=svg('g',{transform:'translate(76 88) scale('+324/(r-l)+' '+241/(b-t)+') translate('+(-l)+' '+(-t)+')'});
   const headPath=figurePath(head);
   face.append(earLayer(head),svg('path',{d:headPath,fill:defaultStudioSkin,'fill-rule':'evenodd'}));
-  if(project.hairBase)face.append(hairBaseLayer('var(--hair-preview)',headPath,prefix+'-'+parts.fronthair+'-hairline'));
+  if(project.hairBase)face.append(hairBaseLayer(project.hairBalance===0 && project.hairTipColor || 'var(--hair-preview)',headPath,prefix+'-'+parts.fronthair+'-hairline'));
   thumb.append(face);
   layer(parts.earhair);
   layer(parts.fronthair);

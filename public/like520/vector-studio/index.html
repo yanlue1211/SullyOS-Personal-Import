@@ -124,19 +124,17 @@
           <div class="pet-duo">
             <label><input type="checkbox" id="dualDye"> 全头双色渐变</label>
             <div id="dualColors" hidden>
-              <label>发根<input type="color" id="rootDye"></label>
-              <i id="dyeSample"><input type="range" min="1" max="99" value="50" aria-label="全头渐变中点"></i>
-              <label>发梢<input type="color" id="tipDye" aria-label="全头发梢颜色"></label>
-              <input class="tipHex" id="tipDyeHex" type="text" aria-label="全头发梢色号" placeholder="#RRGGBB" spellcheck="false" autocomplete="off">
+              <button type="button" data-dye-input="rootDye">自选色1</button><input hidden type="color" id="rootDye">
+              <i id="dyeSample"><input type="range" min="0" max="100" value="50" aria-label="全头渐变中点"></i>
+              <button type="button" data-dye-input="tipDye">自选色2</button><input hidden type="color" id="tipDye">
             </div>
           </div>
           <div class="pet-duo hair-group-dye" id="hairGroupDye" hidden>
             <label><input type="checkbox" id="followWholeDye" checked><span id="followWholeDyeLabel">跟随整体发色</span></label>
             <div id="groupDyeColors" hidden>
-              <label>发根<input type="color" id="groupRootDye" aria-label="当前发组发根颜色"></label>
-              <i id="groupDyeSample"><input type="range" min="1" max="99" value="50" aria-label="当前发组渐变中点"></i>
-              <label>发梢<input type="color" id="groupTipDye" aria-label="当前发组发梢颜色"></label>
-              <input class="tipHex" id="groupTipDyeHex" type="text" aria-label="当前发组发梢色号" placeholder="#RRGGBB" spellcheck="false" autocomplete="off">
+              <button type="button" data-dye-input="groupRootDye">自选色1</button><input hidden type="color" id="groupRootDye">
+              <i id="groupDyeSample"><input type="range" min="0" max="100" value="50" aria-label="当前发组渐变中点"></i>
+              <button type="button" data-dye-input="groupTipDye">自选色2</button><input hidden type="color" id="groupTipDye">
             </div>
           </div>
           <div class="layer-tools gradient-tools"><h2 id="gradientTitle">发片渐变</h2><select id="gradientScope" aria-label="渐变范围"><option value="picked">所选发片</option><option value="all">全部发片</option></select></div>

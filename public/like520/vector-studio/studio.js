@@ -1,3 +1,4 @@
+import {installDyePicker} from './studioPalette.js';
 import {chibiFace,applyChibiFace} from './chibiFace.js';
 import {loadStudioAssets} from './vectorAssets.js';
 import {thumbnailQueue} from './thumbnailQueue.js';
@@ -1850,11 +1851,14 @@ function placeHairGradients(){
   if(isHair(category) && selection())renderHairGradients();
 }
 portrait.addEventListener('change',placeHairGradients);
+installDyePicker();
 function syncDyeBar(id,root,tip,balance=50){
   const bar=$(id);
   bar.firstElementChild.value=balance;
-  bar.style.background='linear-gradient(90deg,'+$(root).value+','+balance+'%,'+$(tip).value+')';
-  $(tip+'Hex').value=$(tip).value;
+  const radius=Math.min(balance,100-balance);
+  bar.style.background=balance===0?$(tip).value:balance===100?$(root).value:
+    'linear-gradient(90deg,'+$(root).value+' '+(balance-radius)+'%,'+$(tip).value+' '+(balance+radius)+'%)';
+  for(const id of [root,tip])$(id).previousElementSibling.style.setProperty('--dye',$(id).value);
 }
 for(const [id,group] of [['dyeSample',false],['groupDyeSample',true]]){
   const slider=$(id).firstElementChild;
@@ -1874,21 +1878,6 @@ for(const [id,group] of [['dyeSample',false],['groupDyeSample',true]]){
     if(!dragging)return;
     dragging=false;
     refreshEditor();
-  };
-}
-for(const id of ['tipDye','groupTipDye']){
-  const field=$(id+'Hex');
-  field.onkeydown=e=>{
-    if(e.key==='Escape')field.value=$(id).value;
-    if(e.key==='Enter' || e.key==='Escape'){e.preventDefault();field.blur();}
-  };
-  field.onchange=()=>{
-    const value=field.value.trim().replace(/^#/,'').toLowerCase();
-    if(/^[0-9a-f]{6}$/.test(value)){
-      $(id).value='#'+value;
-      $(id).dispatchEvent(new Event('change'));
-    }
-    field.value=$(id).value;
   };
 }
 function syncDyeControls(){
