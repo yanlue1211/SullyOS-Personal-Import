@@ -219,6 +219,7 @@
     width:min(91%,380px)
 }
 .pet-tide-tricks button {min-height:44px;background:var(--tide-soft);border-radius:12px;font-size:13px}
+.pet-tide-tricks button[aria-haspopup="dialog"] {grid-column:1 / -1}
 .pet-tide-line {width:min(100%,440px);height:1px;background:linear-gradient(to right,transparent,var(--tide-tint),transparent);opacity:.6}
 .pet-tide-lineup {
     min-height:60px;width:min(100%,423px);flex:1.2;
