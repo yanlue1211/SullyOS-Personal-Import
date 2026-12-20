@@ -1850,12 +1850,53 @@ function placeHairGradients(){
   if(isHair(category) && selection())renderHairGradients();
 }
 portrait.addEventListener('change',placeHairGradients);
+function syncDyeBar(id,root,tip,balance=50){
+  const bar=$(id);
+  bar.firstElementChild.value=balance;
+  bar.style.background='linear-gradient(90deg,'+$(root).value+','+balance+'%,'+$(tip).value+')';
+  $(tip+'Hex').value=$(tip).value;
+}
+for(const [id,group] of [['dyeSample',false],['groupDyeSample',true]]){
+  const slider=$(id).firstElementChild;
+  let dragging=false;
+  slider.oninput=()=>{
+    const own=group && hairGroupDye(project,category);
+    if(group ? !own : !project.hairTipColor)return;
+    if(!dragging)remember();
+    dragging=true;
+    const balance=slider.valueAsNumber;
+    if(group)project.hairGroupDyes={...project.hairGroupDyes,[category]:{...own,balance}};
+    else project.hairBalance=balance;
+    syncDyeControls();
+    renderStage();
+  };
+  slider.onchange=slider.onblur=slider.onpointercancel=()=>{
+    if(!dragging)return;
+    dragging=false;
+    refreshEditor();
+  };
+}
+for(const id of ['tipDye','groupTipDye']){
+  const field=$(id+'Hex');
+  field.onkeydown=e=>{
+    if(e.key==='Escape')field.value=$(id).value;
+    if(e.key==='Enter' || e.key==='Escape'){e.preventDefault();field.blur();}
+  };
+  field.onchange=()=>{
+    const value=field.value.trim().replace(/^#/,'').toLowerCase();
+    if(/^[0-9a-f]{6}$/.test(value)){
+      $(id).value='#'+value;
+      $(id).dispatchEvent(new Event('change'));
+    }
+    field.value=$(id).value;
+  };
+}
 function syncDyeControls(){
   $('dualDye').checked=!!project.hairTipColor;
   $('dualColors').hidden=!project.hairTipColor;
   $('rootDye').value=project.hairColor;
   $('tipDye').value=project.hairTipColor || project.hairColor;
-  $('dyeSample').style.background='linear-gradient(90deg,'+$('rootDye').value+','+$('tipDye').value+')';
+  syncDyeBar('dyeSample','rootDye','tipDye',project.hairBalance);
   const visible=isHair(category) && Boolean(selection()) && !activeArt(category);
   $('hairGroupDye').hidden=!visible;
   if(!visible)return;
@@ -1866,7 +1907,7 @@ function syncDyeControls(){
   if(own){
     $('groupRootDye').value=own.root;
     $('groupTipDye').value=own.tip;
-    $('groupDyeSample').style.background='linear-gradient(90deg,'+own.root+','+own.tip+')';
+    syncDyeBar('groupDyeSample','groupRootDye','groupTipDye',own.balance);
   }
 }
 $('dualDye').onchange=()=>{
@@ -1894,7 +1935,10 @@ $('followWholeDye').onchange=()=>{
   const saved=project.hairGroupDyes?.[category];
   const follows=$('followWholeDye').checked;
   if(follows===!hairGroupDye(project,category))return;
-  setGroupDye({root:saved?.root || project.hairColor,tip:saved?.tip || project.hairTipColor || project.hairColor,follows});
+  const balance=saved?.balance ?? project.hairBalance;
+  const next={root:saved?.root || project.hairColor,tip:saved?.tip || project.hairTipColor || project.hairColor,follows};
+  if(balance!=null)next.balance=balance;
+  setGroupDye(next);
 };
 for(const [id,key] of [['groupRootDye','root'],['groupTipDye','tip']]){
   $(id).onchange=()=>{
@@ -2353,7 +2397,7 @@ function chooseHairPreset(choice,reset=false){
   const action={all:'preset-hair',front:'preset-front',back:'preset-back'}[hairScope];
   if(wearHair(choice,reset))studioSignal(action);
 }
-const previewDyeKey=()=>JSON.stringify([project.hairGroupDyes,project.hairTipColor,project.hairTipColor && project.hairColor,project.hairPieceColors]);
+const previewDyeKey=()=>JSON.stringify([project.hairGroupDyes,project.hairBalance,project.hairTipColor,project.hairTipColor && project.hairColor,project.hairPieceColors]);
 function showHairPresets(grid){
   const key=[previewDyeKey(),activeBody(),hairScope,project.hairBase,project.rearHairLight,project.hairGradient,project.hairGradientStrength].join('/');
   const label=hairScope==='all'?'整套发型':hairScopes[hairScope];
@@ -2361,7 +2405,7 @@ function showHairPresets(grid){
     const head=figureData.bodies[activeBody()].find(p=>p.key==='head');
     const partName=id=>hairName(items.find(item=>item.id===id));
     const {hairBase,rearHairLight,hairGradient,hairGradientStrength}=project;
-    const preview={hairGroupDyes:project.hairGroupDyes,hairTipColor:project.hairTipColor,hairColor:project.hairColor,figure:{body:activeBody()},hairBase,rearHairLight,hairGradient,hairGradientStrength};
+    const preview={hairBalance:project.hairBalance,hairGroupDyes:project.hairGroupDyes,hairTipColor:project.hairTipColor,hairColor:project.hairColor,figure:{body:activeBody()},hairBase,rearHairLight,hairGradient,hairGradientStrength};
     const cards=hairPresetChoices(hairScope).map((choice,i)=>{
       const {parts,edits}=choice;
       const card=button('',false,()=>chooseHairPreset(choice));

@@ -4,11 +4,11 @@ import {defaultStudioSkin,earLayer,figurePath,hairFit,hairBaseLayer} from './fig
 // Match petScene for independent groups and retain single-piece highlights.
 export function previewHairFill(project,target,id,shape,color,mode,edit,category){
   const group=hairGroupDye(project,category);
-  if(group)return hairFill(target,id,shape,group.root,mode,{...edit,groupDye:true,hairTipColor:group.tip},category);
+  if(group)return hairFill(target,id,shape,group.root,mode,{...edit,groupDye:true,hairBalance:group.balance,hairTipColor:group.tip},category);
   if(project.hairPieceColors && edit.color)color=edit.color;
   else if(project.hairTipColor){
     color=project.hairColor;
-    edit={...edit,hairTipColor:project.hairTipColor};
+    edit={...edit,hairBalance:project.hairBalance,hairTipColor:project.hairTipColor};
   }
   return hairFill(target,id,shape,color,mode,edit,category);
 }
