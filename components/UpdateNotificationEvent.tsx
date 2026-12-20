@@ -636,6 +636,14 @@ const UPDATE_QUEUE: { key: string; render: (props: UpdatePopupProps) => React.Re
 
 export const shouldShowUpdateNotification = (): boolean => UPDATE_QUEUE.some((entry) => !isUpdateSeen(entry.key));
 
+export const UPDATE_POPUP_PROGRESS = 'sullyos_notice_update_popup_progress_v1';
+
+function clearPopupProgress(key: string) {
+    try {
+        if (localStorage.getItem(UPDATE_POPUP_PROGRESS) === key) localStorage.removeItem(UPDATE_POPUP_PROGRESS);
+    } catch { /* Storage may become unavailable. */ }
+}
+
 interface UpdateNotificationControllerProps {
     onClose: () => void;
 }
@@ -643,8 +651,24 @@ interface UpdateNotificationControllerProps {
 export const UpdateNotificationController: React.FC<UpdateNotificationControllerProps> = ({ onClose }) => {
     // 进场时把没看过的挑出来定住。每次渲染重算的话，当前这条一被标记已读就会自己从队列里
     // 消失、直接跳到下一条，用户还没来得及点——推进队列的只能是下面 onDone 那一下。
-    const [pending, setPending] = React.useState(() => UPDATE_QUEUE.filter((entry) => !isUpdateSeen(entry.key)));
+    const [pending, setPending] = React.useState(() => {
+        const queue = UPDATE_QUEUE.filter((entry) => !isUpdateSeen(entry.key));
+        try {
+            if (queue[0]?.key === localStorage.getItem(UPDATE_POPUP_PROGRESS)) return [];
+        } catch { return []; }
+        return queue;
+    });
     const current = pending[0];
+    React.useLayoutEffect(() => {
+        try {
+            if (!current) {
+                localStorage.removeItem(UPDATE_POPUP_PROGRESS);
+                return;
+            }
+            localStorage.setItem(UPDATE_POPUP_PROGRESS, current.key);
+        } catch { return; }
+        return () => clearPopupProgress(current.key);
+    }, [current]);
 
     React.useEffect(() => {
         if (!current) onClose();
@@ -656,7 +680,7 @@ export const UpdateNotificationController: React.FC<UpdateNotificationController
         <React.Fragment key={current.key}>
             {current.render({
                 onDone: () => setPending((rest) => rest.slice(1)),
-                onExit: onClose,
+                onExit: () => { clearPopupProgress(current.key); onClose(); },
             })}
         </React.Fragment>
     );

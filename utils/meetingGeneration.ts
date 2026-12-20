@@ -55,3 +55,33 @@ export async function acceptMeetingReply<T>(generation:MeetingGeneration,request
         throw error;
     }
 }
+
+/** Opening previews have no database row. Only an interrupted preview can be
+ * picked up again, by the same character and opening mode in this tab. */
+type Opening = 'approach' | 'invite';
+type Preview = { mode: Opening; generation: MeetingGeneration; result: Promise<string> };
+const previews = new Map<string, Preview>();
+
+export function discardPreview(charId: string) {
+    previews.get(charId)?.generation.stop('退出');
+    previews.delete(charId);
+}
+
+export function consumePreview(charId: string, preview: Preview) {
+    if (previews.get(charId) === preview) previews.delete(charId);
+}
+
+export function openPreview(charId: string, mode: Opening, request: (g: MeetingGeneration) => Promise<string>) {
+    const previous = previews.get(charId);
+    if (previous?.mode === mode && !previous.generation.signal.aborted) return previous;
+    discardPreview(charId);
+    const generation = new MeetingGeneration('开场');
+    const result = request(generation);
+    const preview = { mode, generation, result };
+    previews.set(charId, preview);
+    result.then(() => {
+        // Give a detached screen time to return without replaying an old preview indefinitely.
+        if (previews.get(charId) === preview) setTimeout(() => consumePreview(charId, preview), 300_000);
+    }, () => consumePreview(charId, preview));
+    return preview;
+}

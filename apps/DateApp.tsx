@@ -1,4 +1,4 @@
-import {acceptMeetingReply, MeetingGeneration, MeetingStoppedError} from '../utils/meetingGeneration';
+import {acceptMeetingReply, MeetingGeneration, MeetingStoppedError, openPreview, consumePreview, discardPreview} from '../utils/meetingGeneration';
 import {reportActivityFailure} from '../features/yiyu/activityErrors';
 import {context as yiyuContext,consume as consumeYiyu} from '../features/yiyu/bridge';
 import {datePendingSceneWishPrompt,sceneWishPrompt,takeSceneWishAction} from '../features/starwish/sceneAction';
@@ -321,7 +321,7 @@ const DateApp: React.FC = () => {
             .sort((a, b) => a.timestamp - b.timestamp);
     };
 
-    useEffect(() => () => { peekRequestRef.current++; peekGeneration.current?.stop('退出'); }, []);
+    useEffect(() => () => { peekRequestRef.current++; }, []);
 
     // --- Navigation Helpers ---
     const handleBack = () => {
@@ -419,9 +419,6 @@ const DateApp: React.FC = () => {
 
     // --- Peek (Generation) Logic ---
     const startPeek = async (c: CharacterProfile, selectedOpening: 'approach' | 'invite' = openingMode) => {
-        peekGeneration.current?.stop('退出');
-        const generation=new MeetingGeneration('开场');
-        peekGeneration.current=generation;
         const requestId = ++peekRequestRef.current;
         setOpeningMode(selectedOpening);
         setActiveCharacterId(c.id);
@@ -431,7 +428,7 @@ const DateApp: React.FC = () => {
         setHasSavedOpening(false);
         trackEvent('进入见面感知页');
 
-        try {
+        const preview = openPreview(c.id, selectedOpening, async generation => {
             const msgs = await loadCharacterContextMessages(c);
             const preparedMsgs = await materializeVisionDescriptions(msgs, apiConfig.visionApi);
             const emojis = await DB.getEmojis();
@@ -443,7 +440,13 @@ const DateApp: React.FC = () => {
                 useVisionDescriptions: apiConfig.visionApi?.enabled === true,
                 openingMode: selectedOpening,
             }));
-            const content = await acceptMeetingReply(generation,()=>requestDateReply(apiConfig,messages,resolveDialogueApi(apiConfig,c).temperature??0.85,c,generation.signal));
+            return acceptMeetingReply(generation,()=>requestDateReply(apiConfig,messages,resolveDialogueApi(apiConfig,c).temperature??0.85,c,generation.signal));
+        });
+        const { generation } = preview;
+        peekGeneration.current = generation;
+        try {
+            const content = await preview.result;
+            if (requestId === peekRequestRef.current) consumePreview(c.id, preview);
             if (requestId === peekRequestRef.current) setPeekStatus(content);
 
         } catch (e: any) {
@@ -1214,6 +1217,7 @@ const DateApp: React.FC = () => {
                 onSettings={() => { setPreviousMode('entry'); setMode('settings'); }}
                 onConfirm={choice => {
                     if (choice !== 'direct') return startPeek(char, choice);
+                    discardPreview(char.id);
                     setAmsgActiveDate(char.id, true, encounterIdRef.current);
                     if (isAmsg2EnabledForChar(char) || char.awayMessage?.enabled) {
                         void ActiveMsgClient.putCharLimits(char).catch(error => console.warn('[DateApp] 见面锁同步失败', error));

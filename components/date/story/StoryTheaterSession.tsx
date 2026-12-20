@@ -1,4 +1,5 @@
-import {MeetingGeneration,acceptMeetingReply} from '../../../utils/meetingGeneration';
+import { beginStoryTurn, pendingStoryTurn, releaseStoryTurn, watchStoryTurns } from '../../../utils/storyPendingTurn';
+import {acceptMeetingReply} from '../../../utils/meetingGeneration';
 import {resolveRecentMemoryRecall} from '../../../utils/memoryPalace/recentRecall';
 import {reportActivityFailure} from '../../../features/yiyu/activityErrors';
 import {anchorCurrentTurn} from '../../../utils/currentTurn';
@@ -311,6 +312,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         // 返回、切应用或打开设置只暂离，不在卸载时解锁。
     }, [entry.id, entry.writesToCharacterMemory, actorKey]);
     const endMeeting = () => {
+        pendingStoryTurn(entry.id)?.generation.stop('退出');
         for (const actor of actors) {
             const encounter = meetingEncounters.current.get(actor.id);
             if (encounter && endStoryMeeting(actor.id, encounter) && isAmsg2EnabledForChar(actor)) {
@@ -336,7 +338,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
-    const [sending, setSending] = useState(false);
+    const turn = React.useSyncExternalStore(watchStoryTurns, () => pendingStoryTurn(entry.id), () => undefined);
+    const sending = !!turn;
     const [mediaDraft,setMediaDraft]=useState<ExperienceMessage|null>(null),[mediaPreparing,setMediaPreparing]=useState(false);
     const [memoryStatus, setMemoryStatus] = useState('');
     const [contextTokens, setContextTokens] = useState(0);
@@ -348,7 +351,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [expandedArchivedIds, setExpandedArchivedIds] = useState<Set<number>>(() => new Set());
     const [exporting, setExporting] = useState(false);
     const [showQuickPreset, setShowQuickPreset] = useState(false);
-    const [rerollingId, setRerollingId] = useState<number | null>(null);
+    const rerollingId = turn?.rerollingId ?? null;
     const [messageMenu, setMessageMenu] = useState<Message | null>(null);
     const [editingMessage, setEditingMessage] = useState<Message | null>(null);
     const [deletingMessage, setDeletingMessage] = useState<Message | null>(null);
@@ -358,19 +361,22 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     // twice before `sending` re-renders the disabled button, creating two billable
     // completions. Keep the state for UI only and use this ref as the real mutex.
     const sendLock = useRef(false);
-    const generationRef = useRef<MeetingGeneration|null>(null);
-    React.useLayoutEffect(()=>()=>{generationRef.current?.stop('退出');},[entry.id]);
+
     const archiveLock = useRef(false);
     const bottomRef = useRef<HTMLDivElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
 
+    const readVersion = useRef(0);
     const loadMessages = useCallback(async () => {
+        const version = ++readVersion.current;
         const rows = await DB.getMessagesByCharId(threadId, true);
+        if (readVersion.current !== version) return;
         setMessages(rows.filter(message => message.metadata?.source === 'story_theater').sort((a, b) => a.id - b.id));
     }, [threadId]);
 
-    useEffect(() => { void loadMessages(); }, [loadMessages]);
+    // A remounted screen must read again after the original sender commits.
+    useEffect(() => { void loadMessages(); }, [loadMessages, sending]);
     useEffect(() => {
         setContextTokens(0);
         setContextTokensExact(false);
@@ -681,12 +687,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         if (sendLock.current || !canStart || mediaPreparing) return;
         const preparedMedia=!rerollTarget&&!continueRequested&&!externalMessage&&mediaDraft?composeMediaMessage(mediaDraft,input):undefined;
         externalMessage=externalMessage||preparedMedia;
+        const generation = beginStoryTurn(entry.id, rerollTarget?.id ?? null);
+        if (!generation) return;
         sendLock.current = true;
-        const generation=new MeetingGeneration('剧情见面');
-        generationRef.current=generation;
         let savedInput=false;
-        setSending(true);
-        setRerollingId(rerollTarget?.id || null);
         try {
             const before = (await DB.getMessagesByCharId(threadId, true))
                 .filter(message => message.metadata?.source === 'story_theater')
@@ -896,7 +900,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setShowAffinityInput(false);
             await loadMessages();
             if (entry.writesToCharacterMemory) void applyActorMemoryPipeline();
-            else void archiveIfNeeded();
+            else await archiveIfNeeded();
         } catch (error: any) {
             if(generation.signal.aborted)return;
             console.error('[StoryTheater] send failed', error);
@@ -912,10 +916,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             );
         } finally {
             if(generation.signal.aborted && savedInput)setInput('');
-            if(generationRef.current===generation)generationRef.current=null;
             sendLock.current = false;
-            setSending(false);
-            setRerollingId(null);
+            releaseStoryTurn(entry.id, generation);
         }
     }, [userProfile,groups,realtimeConfig,apiConfig,updateCharacter,mediaDraft,mediaPreparing,canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
 
@@ -1036,7 +1038,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         </div>}
                     </div>}
                 </div>}
-                {sending&&<button type="button" className="mb-2 rounded-full bg-slate-800 text-white px-4 py-2 text-xs" onClick={()=>{if(generationRef.current?.stop('停止'))addToast('已停止生成','info');else addToast('正在完成保存','info');}}>停止生成</button>}
+                {sending&&<button type="button" className="mb-2 rounded-full bg-slate-800 text-white px-4 py-2 text-xs" onClick={()=>{if(pendingStoryTurn(entry.id)?.generation.stop('停止'))addToast('已停止生成','info');else addToast('正在完成保存','info');}}>停止生成</button>}
                 {mediaDraft&&<MediaDraft message={mediaDraft} disabled={sending} onRemove={()=>setMediaDraft(null)}/>}
                 <div className='flex items-end gap-2 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm'>
                     <button type='button' onClick={() => void send(undefined, true)} disabled={sending || !canStart} className='self-end h-11 shrink-0 px-3 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-xs font-bold active:scale-95 transition-transform disabled:opacity-30' title='本轮不主动行动，让剧情按当前预设继续' aria-label='继续当前剧情'>继续</button>
