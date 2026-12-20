@@ -45,5 +45,24 @@ it('自己没有私聊也可生成预览、手改台词并保存，重读后只�
         expect(localReaction(saved,char.id,'hello')).toBe('自己的问候');
         expect(localReaction(saved,char.id,'pat')).toBe('摸摸头。');
         expect(localReaction(saved,'other','hello')).toBe('同伴的问候');
+        // 已有语料才会走覆盖确认，原生模态框外的按钮无法接收点击。
+        await act(async()=>root.render(createElement(VoiceWorkshop,{key:'reopen',char,state:saved,close})));
+        const edit=host.querySelector('textarea')!;
+        act(()=>{
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(edit,'手改问候');
+            edit.dispatchEvent(new Event('input',{bubbles:true}));
+        });
+        const save=host.querySelector<HTMLButtonElement>('.pv-actions .primary')!;
+        const action=(text:string)=>Array.from(host.querySelectorAll<HTMLButtonElement>('dialog [role="dialog"] button')).find(b=>b.textContent===text)!;
+        await act(async()=>save.click());
+        await act(async()=>action('取消').click());
+        expect(edit.value).toBe('手改问候');
+        expect((await readPets()).corpora?.[char.id]?.hello).toEqual(['自己的问候']);
+        await act(async()=>save.click());
+        await act(async()=>{
+            action('确认保存').click();
+            await vi.waitFor(()=>expect(close).toHaveBeenCalledTimes(2));
+        });
+        expect((await readPets()).corpora?.[char.id]?.hello).toEqual(['手改问候']);
     }finally{act(()=>root.unmount());vi.unstubAllGlobals();}
 });

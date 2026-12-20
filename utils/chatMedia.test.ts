@@ -1,10 +1,16 @@
 // @vitest-environment jsdom
+import { watchChatWallpaper } from './chatWallpaper';
 import { act, createElement as h, Fragment } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatImage from '../components/chat/ChatImage';
 import EmojiImage from '../components/chat/EmojiImage';
-import { ChatTokenImg } from '../components/chat/chatMedia';
+import BlobRefStyle from '../components/chat/BlobRefStyle';
+import { webcrypto } from 'node:crypto';
+import { Blob as NodeBlob } from 'node:buffer';
+import silver from '../presets/chat/silver-halo.css?raw';
+import { resolveHaloDisplayCss } from './silverHaloCompatibility';
+import { acquireChatCssImage, ChatTokenImg } from '../components/chat/chatMedia';
 import { getBlobForRef } from './blobRef';
 import { loadEmojiOriginal } from './emojiOriginals';
 
@@ -134,5 +140,125 @@ describe('聊天历史的图片加载', () => {
         frames.forEach(frame => frame(1));
         expect(img.dataset.chatPending).toBeUndefined();
         expect(list.scrollTop).toBe(top === 400 ? 600 : top);
+    });
+    it('半透明聊天只固定键盘后的壁纸，旋转、失焦后窗口变小和退出时恢复正常', async () => {
+        let resize!: (width: number, height: number) => void;
+        const stop = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(cb: ResizeObserverCallback) {
+                resize = (width, height) => cb([{ contentRect: { width, height } } as ResizeObserverEntry], this);
+            }
+            observe() {}
+            disconnect = stop;
+            unobserve() {}
+        });
+        await act(async () => root.render(h(Fragment, null, h('div'),
+            h('div', {className: 'sully-chat-inputbar'}, h('textarea')))));
+        const wallpaper = list.firstElementChild as HTMLElement;
+        const release = watchChatWallpaper(wallpaper);
+        resize(390, 844);
+        list.querySelector('textarea')!.focus();
+        resize(390, 541);
+        expect(wallpaper.style.minHeight).toBe('844px');
+        expect(list.style.minHeight).toBe('');
+        resize(732, 390);
+        expect(wallpaper.style.minHeight).toBe('390px');
+        list.querySelector('textarea')!.blur();
+        resize(732, 350);
+        expect(wallpaper.style.minHeight).toBe('350px');
+        release!();
+        expect(stop).toHaveBeenCalledOnce();
+        expect(wallpaper.style.minHeight).toBe('');
+    });
+});
+
+describe('银晕比例与纹理', () => {
+    it('只替换原版渐变，保留中间矢量轨道和作者改色、后续覆盖', () => {
+        const result = resolveHaloDisplayCss(silver);
+        expect(result.match(/data:image\/webp;base64,/g)).toHaveLength(2);
+        expect(result).toContain('var(--halo-orbits) top center');
+        expect(result).not.toContain('ellipse 17% 6%');
+        const edited = silver.replace('#999bb529', '#11223344');
+        expect(resolveHaloDisplayCss(edited)).not.toContain('data:image/webp');
+        const override = '.sully-chat-root { background: transparent !important; }';
+        expect(resolveHaloDisplayCss(silver + override)).toContain(override);
+        expect(silver).toContain('ellipse 17% 6%');
+    });
+
+    it('键盘只缩短消息视口，两份银晕共用原有比例，窄屏及横屏仍能适配', async () => {
+        let resize!: (width: number, height: number) => void;
+        const observe = vi.fn(), stop = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(cb: ResizeObserverCallback) {
+                resize = (width, height) => cb([{ contentRect: { width, height } } as ResizeObserverEntry], this);
+            }
+            observe = observe;
+            disconnect = stop;
+            unobserve() {}
+        });
+        list.className = 'sully-chat-root';
+        const skin = (count: number) => h(Fragment, null,
+            ...Array.from({length: count}, (_, key) => h(BlobRefStyle, { css: silver, key })),
+            h('div', {className: 'sully-chat-inputbar'}, h('textarea')));
+        await act(async () => root.render(skin(2)));
+        expect(observe).toHaveBeenCalledTimes(1);
+        const height = () => list.style.getPropertyValue('--sully-halo-height');
+        expect(list.querySelector('style')!.textContent!.split('var(--sully-halo-height, 100cqh)')).toHaveLength(3);
+        resize(390, 844);
+        list.querySelector('textarea')!.focus();
+        resize(390, 541);
+        expect(height()).toBe('844px');
+        await act(async () => root.render(skin(1)));
+        expect(stop).not.toHaveBeenCalled();
+        resize(390, 350);
+        expect(height()).toBe('350px');
+        resize(390, 844);
+        resize(732, 460);
+        expect(height()).toBe('460px');
+        list.querySelector('textarea')!.blur();
+        resize(732, 445);
+        expect(height()).toBe('445px');
+        await act(async () => root.render(skin(0)));
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(height()).toBe('');
+    });
+
+    it('仅为完全相同的银晕纹理使用预绘图，普通图片和改过的 SVG 仍然用原图', async () => {
+        vi.stubGlobal('crypto', webcrypto);
+        const surfaces = [...silver.matchAll(/--halo-(night|psyche|pay):\s*url\("data:image\/svg\+xml,([^"]+)"\)/g)];
+        expect(surfaces).toHaveLength(3);
+        for (const [, name, data] of surfaces) {
+            const source = decodeURIComponent(data);
+            const mockSvg = (text: string) => vi.mocked(getBlobForRef).mockResolvedValueOnce(
+                new NodeBlob([text], { type: 'image/svg+xml' }) as unknown as Blob);
+            const key = 'blobref:' + name;
+            mockSvg(source);
+            const [original, displayed] = await Promise.all([acquireChatCssImage(key), acquireChatCssImage(key, true)]);
+            expect(displayed.url).toMatch(/^data:image\/webp;base64,/);
+            expect(original.url).toMatch(/^blob:chat-/);
+            original.release(); displayed.release();
+            mockSvg(source.replace('seed="18"', 'seed="19"'));
+            const changed = await acquireChatCssImage(key, true);
+            expect(changed.url).toMatch(/^blob:chat-/);
+            changed.release();
+        }
+        expect(revoke).toHaveBeenCalledTimes(6);
+    });
+
+    it('白框、头像框、成员气泡共享同一份本地图片，最后一个卸载后才释放', async () => {
+        const value = 'blobref:frame';
+        const avatar = h(ChatTokenImg, {value});
+        const css = (selector: string) => h(BlobRefStyle, {css: selector + '{background:url("' + value + '")}'});
+        await act(async () => root.render(h(Fragment, null, avatar,
+            css('.sully-chat-avatar-wrap::after'), css('.sully-group-member-theme-1 .sully-bubble-ai'))));
+        expect(getBlobForRef).toHaveBeenCalledTimes(1);
+        expect(create).toHaveBeenCalledTimes(1);
+        const url = list.querySelector('img')!.src;
+        for (const style of list.querySelectorAll('style')) expect(style.sheet!.cssRules[0].cssText).toContain(url);
+        await act(async () => root.render(h(Fragment, null, avatar)));
+        expect(revoke).not.toHaveBeenCalled();
+        await act(async () => root.render(null));
+        expect(revoke).toHaveBeenCalledTimes(1);
+        expect(revoke).toHaveBeenCalledWith(url);
     });
 });

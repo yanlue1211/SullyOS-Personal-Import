@@ -5,7 +5,7 @@ import { resolveBuiltinRoomAssetUrl } from '../../utils/roomTemplateAssets';
 
 // A group header and its normal avatar can both be mounted for custom CSS.
 // Share one read and one browser image resource until the last consumer leaves.
-type Resource = { listeners: Set<() => void>; url?: string; objectUrl?: string; blob?: Blob };
+type Resource = { listeners: Set<() => void>; url?: string; objectUrl?: string; blob?: Blob; ready?: Promise<void>; texture?: Promise<string | undefined> };
 const resources = new Map<string, Resource>();
 
 async function resolveResource(key: string, entry: Resource) {
@@ -28,7 +28,7 @@ function subscribe(key: string, notify: () => void) {
     if (!entry) {
         entry = { listeners: new Set() };
         resources.set(key, entry);
-        void resolveResource(key, entry);
+        entry.ready = resolveResource(key, entry);
     }
     entry.listeners.add(notify);
     return () => {
@@ -43,6 +43,30 @@ function subscribe(key: string, notify: () => void) {
 export function chatOriginal(value: string, url?: string) {
     const entry = resources.get(value);
     return entry && url && entry.url === url ? entry.blob : undefined;
+}
+
+// Repeated SVG noise in a sliced border can stall the first scroll. Only
+// match exact installed artwork, including copies in custom CSS. The shared
+// URL and the portable decoration always point to the author's original.
+async function paperTexture(blob: Blob): Promise<string | undefined> {
+    try {
+        if (!globalThis.crypto?.subtle) return;
+        const { default: textures } = await import('../../presets/chat/silver-halo-textures.generated.json');
+        if (!textures.some(item => item.size === blob.size)) return;
+        const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+        const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+        return textures.find(item => item.sha256 === hash)?.url;
+    } catch { /* An offline cache miss or an old WebView keeps the SVG. */ }
+}
+
+// CSS declarations, avatar frames and bubble fills can all reference the same
+// asset. Give the stylesheet its own lease on the in-flight read and URL.
+export async function acquireChatCssImage(key: string, paper = false) {
+    const release = subscribe(key, () => {});
+    const entry = resources.get(key)!;
+    await entry.ready;
+    const texture = paper && entry.blob?.type.startsWith('image/svg+xml') && entry.blob.size <= 4096 ? await (entry.texture ??= paperTexture(entry.blob)) : undefined;
+    return { url: texture ?? entry.url, release };
 }
 
 const noop = () => {};
