@@ -167,3 +167,38 @@ describe('content favorites reference index', () => {
         expect(await DB.getAssetRaw(retainedAssetId)).toBeNull();
     });
 });
+
+it('群聊收藏重写索引保留群号和发言人，不串到同一人的另一群', async () => {
+    const id = await DB.saveMessage({ charId: CHAR_ID, groupId: 'g1', role: 'assistant', type: 'text', content: '原群' });
+    try {
+        const row = await saveMessageContentFavorite(message({ id, groupId: 'g1', content: '原群' }), '旅行群');
+        if (row.kind !== 'chat') throw Error('expected chat');
+        await DB.saveAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID, [{ ...row, senderName: '小明' }]);
+        await saveMessageContentFavorite(message({ id: id + 1 }), '私聊');
+        const restored = (await listContentFavorites()).find(item => item.id === row.id);
+        expect(restored).toMatchObject({ groupId: 'g1', senderName: '小明' });
+        expect(await resolveContentFavorite({ ...row, groupId: 'g2' })).toMatchObject({ sourceAvailable: false });
+    } finally { await DB.deleteMessage(id); }
+});
+
+it('清空私聊不拆群聊图片引用，删除群消息后独立收藏仍可读', async () => {
+    const content = 'data:image/png;base64,QUJDREVGRw==';
+    const id = await DB.saveMessage({ charId: CHAR_ID, groupId: 'g1', role: 'assistant', type: 'image', content });
+    const row = await saveMessageContentFavorite(message({ id, groupId: 'g1', type: 'image', content }), '旅行群');
+    await DB.clearMessages(CHAR_ID);
+    expect((await listContentFavorites())[0]).toMatchObject({ groupId: 'g1', references: [{ source: 'chat', groupId: 'g1', messageId: id }] });
+    await DB.deleteMessage(id);
+    const saved = (await listContentFavorites())[0];
+    expect(saved).toMatchObject({ id: row.id, groupId: 'g1', references: [{ source: 'favorite_asset' }] });
+    expect(await resolveContentFavorite(saved)).toMatchObject({ imageUrl: content });
+});
+
+it('旧收藏索引无法完整读取时不覆盖，也不放行删除原消息', async () => {
+    const broken = { version: 1, items: [{ kind: 'image', id: 'legacy' }] };
+    await DB.saveAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID, broken);
+    try {
+        await expect(saveMessageContentFavorite(message(), '私聊')).rejects.toThrow('收藏记录无法完整读取');
+        await expect(DB.deleteMessages([701])).rejects.toThrow('收藏记录无法完整读取');
+        expect(await DB.getAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID)).toEqual(broken);
+    } finally { await DB.deleteAsset(CONTENT_FAVORITES_INDEX_ASSET_ID); }
+});

@@ -12,6 +12,7 @@ import { getLocalDateKey } from '../utils/localDate';
 import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
+import { isRunnableAuxiliaryApi } from '../utils/auxiliaryApi';
 import { resolveDialogueApi } from '../utils/characterApi';
 import {ChatCardSurface} from '../components/chat/ChatCardSurface';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../utils/anniversaryGifts';
@@ -904,7 +905,11 @@ const GroupChat: React.FC = () => {
 
     const handleReroll = async () => {
         if (!activeGroup || !canReroll) return;
-        if (activeGroup.replyMode !== 'roundRobin' && !apiConfig.apiKey) {
+        const members = characters.filter(c => activeGroup.members.includes(c.id));
+        const ready = activeGroup.replyMode === 'roundRobin'
+            ? members.length > 0 && members.every(member => isRunnableAuxiliaryApi(resolveDialogueApi(apiConfig, member)))
+            : isRunnableAuxiliaryApi(apiConfig);
+        if (!ready) {
             addToast('请先在设置里填好 API，已保留原回复', 'error');
             return;
         }
@@ -1465,7 +1470,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
     /** 群公共话题盒：每群只调用一次总结 API，不再按开启记忆宫殿的成员分别复制。 */
     const createNextGroupTopicBox = async (force: boolean = false): Promise<boolean> => {
-        if (!activeGroup || topicArchiveLockRef.current || !apiConfig.apiKey) return false;
+        if (!activeGroup || topicArchiveLockRef.current || !isRunnableAuxiliaryApi(apiConfig)) return false;
         const groupForArchive = activeGroup;
         topicArchiveLockRef.current = true;
         if (force) setIsSummarizing(true);
@@ -1482,7 +1487,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const prompt = buildGroupTopicPrompt(groupForArchive, batchPlan.messages, charactersRef.current, userProfile.name);
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey || 'sk-none'}` },
                 body: JSON.stringify({ model: apiConfig.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: 2000 }),
                 __sullyMeta: { appId: 'groupchat', appName: '群聊', purpose: '群话题归档总结' },
             } as RequestInit);
@@ -1577,7 +1582,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
     const triggerDirector = async (currentMsgs: Message[]) => {
 
         if (!activeGroup) return;
-        if (!apiConfig.apiKey) {
+        if (!isRunnableAuxiliaryApi(apiConfig)) {
             addToast('请先在设置里填好 API', 'error');
             return;
         }
@@ -1623,7 +1628,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
             const data = await completeGroupChatWithMcp({
                 url: `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey || 'sk-none'}` },
                 body: {
                     model: apiConfig.model,
                     messages: await buildGroupRequestMessages(groupMembers, prompt, history),
@@ -1717,7 +1722,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 if (abort.signal.aborted) break;
                 try {
                     const dialogueApi = resolveDialogueApi(apiConfig, member);
-                    if (!dialogueApi.baseUrl || !dialogueApi.model) throw new Error("请配置该角色或设置中的 API");
+                    if (!isRunnableAuxiliaryApi(dialogueApi)) throw new Error("请配置该角色或设置中的 API");
                     // 每位成员基于"此刻"的群历史构建上下文——包含本轮先发言成员的新消息
                     const { header, sharedScene } = buildGroupSystemHeader(roundMsgs, groupMembers);
                     const memberBlock = await buildMemberBlock(member, roundMsgs, sharedScene);
