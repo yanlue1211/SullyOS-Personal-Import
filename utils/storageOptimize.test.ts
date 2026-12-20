@@ -1457,7 +1457,8 @@ describe('头像上传：四类聊天主头像均直接保存 data URL', () => {
         expect(body).not.toMatch(/migrateDataUrlToRef\(/);
         // 内存和落库使用同一个原始 data URL，退出重进不回退旧头像。
         expect(body).toMatch(/await updateGroup\(activeGroup.id, \{ avatar \}\)/);
-        expect(body).toMatch(/setActiveGroup\(\{ \.\.\.activeGroup, avatar \}\)/);
+        // 上传完成时只合并到同一群的最新资料，不能切回旧群。
+        expect(body).toContain('setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, avatar } : current)');
     });
 
     it('分角色聊天头像：本地上传保存 data URL，图床外链原样', () => {
