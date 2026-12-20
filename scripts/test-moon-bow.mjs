@@ -20,3 +20,16 @@ for(const body of ['01','02']){
 }
 assert.ok(!(await loadPetAssets({figure:{clothes:{bow:'cloth-12'}}})).figures.clothes.some(g=>g.id===moonBow.id));
 console.log('Moon bow catalog, original outfit, copies and pet loading passed');
+
+// A browser can paint SVG arcs which the studio's portable style exporter
+// cannot sample. Exercise every contour before it reaches recursive sampling.
+const {rings,sampleRings}=await import('../public/like520/vector-studio/curves.js');
+for(const region of moonBow.parts[0].regions){
+  const paths=rings(region.curveD);
+  assert.ok(paths.length && paths.every(ring=>ring.length && ring.flat(2).every(Number.isFinite)),region.key);
+  for(const ring of sampleRings(region.curveD)){
+    assert.ok(ring.length>=4 && ring.flat().every(Number.isFinite),region.key);
+    assert.deepEqual(ring[0],ring.at(-1));
+  }
+}
+console.log('Moon bow portable contours passed');
