@@ -200,7 +200,7 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
     },[char,close,report,tide]);
     return <div className="pet-studio" data-pet-private data-tide={tide} data-phase={phase} data-build-badge={__BUILD_BADGE_VISIBLE__ || undefined}>
         {tools && createPortal(<button type="button" className="studio-voice" disabled={voiceBusy} onClick={voice}>语料工坊</button>,tools)}
-        <iframe key={attempt} ref={frame} title="造型室" onLoad={installTheme} src={studioBase+'index.html?embed=desktop-pet'}/>
+        <iframe key={attempt} ref={frame} title="造型室" onLoad={installTheme} src={studioBase+'index.html?embed=desktop-pet&v=dye3'+(attempt?'&retry='+attempt:'')}/>
         {phase!=='ready' && <div className="pet-studio-wait">
             <button type="button" className="pet-studio-back" aria-label="返回" onClick={close}>
                 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>

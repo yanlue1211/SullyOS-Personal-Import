@@ -1,4 +1,4 @@
-import {installDyePicker} from './studioPalette.js';
+import {installDyePicker} from './studioPalette.js?v=dye3';
 import {chibiFace,applyChibiFace} from './chibiFace.js';
 import {loadStudioAssets} from './vectorAssets.js';
 import {thumbnailQueue} from './thumbnailQueue.js';
@@ -34,7 +34,7 @@ import {exportStudioFile,portraitFailed,studioSignal} from './studioExport.js';
 import {figureEditor} from './figureEditor.js';
 import {pinClosetSpace,wearGarments,deleteUploadedGarment} from './personalCloset.js';
 import {expandLook} from './wardrobeLooks.js';
-import {mobileWorkbench, addNudges, frostHairColor} from './mobileWorkbench.js';
+import {mobileWorkbench, addNudges, frostHairColor} from './mobileWorkbench.js?v=dye3';
 import {panelResize} from './panelResize.js';
 let figureData,figureUI;
 const figureMode=()=>category==='skin' || category==='clothes';
@@ -1858,7 +1858,10 @@ function syncDyeBar(id,root,tip,balance=50){
   const radius=Math.min(balance,100-balance);
   bar.style.background=balance===0?$(tip).value:balance===100?$(root).value:
     'linear-gradient(90deg,'+$(root).value+' '+(balance-radius)+'%,'+$(tip).value+' '+(balance+radius)+'%)';
-  for(const id of [root,tip])$(id).previousElementSibling.style.setProperty('--dye',$(id).value);
+  for(const id of [root,tip]){
+    const button=bar.parentElement.querySelector('[data-dye-input="'+id+'"]');
+    button?.style.setProperty('--dye',$(id).value);
+  }
 }
 for(const [id,group] of [['dyeSample',false],['groupDyeSample',true]]){
   const slider=$(id).firstElementChild;
@@ -3514,6 +3517,7 @@ try {
         }
       }
       try{load(raw);}catch(error){
+        console.error('[造型室] 初始化失败',error?.name,error?.stack?.split('\n').slice(1,5).join('\n'));
         draftKey='';
         studioLoadError(error?.code==='missing-artwork'?'缺少自制贴图，请先恢复对应的媒体备份。':'无法读取这份造型。');
         return;
