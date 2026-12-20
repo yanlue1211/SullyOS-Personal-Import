@@ -1,3 +1,4 @@
+import { useChatDraftText, type ChatDraft } from '../../hooks/useChatDraft';
 import AlbumPhotoPicker from './AlbumPhotoPicker';
 import StarwishLinkButton from './StarwishLinkButton';
 import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
@@ -24,7 +25,7 @@ interface ChatInputAreaProps {
 
     /** Initial page for static decoration previews; does not run menu actions. */
     previewActionsPage?: number;
-    input: string;
+    input: string | ChatDraft;
     setInput: (v: string) => void;
     isTyping: boolean;
     selectionMode: boolean;
@@ -101,7 +102,7 @@ interface ChatInputAreaProps {
 }
 
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
-    input, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false,
+    input: inputSource, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
@@ -134,6 +135,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     chromeStyle = 'soft',
     acnh = false,
 }) => {
+    const input = useChatDraftText(inputSource);
     const chatImageInputRef = useRef<HTMLInputElement>(null);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
