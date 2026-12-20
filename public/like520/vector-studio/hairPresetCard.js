@@ -1,5 +1,17 @@
-import {defaultHairColor,drawHairTone,hairFill,hairGroup,hairPath,hairShape,isExtra,pose,svg} from './geometry.js';
+import {hairGroupDye,defaultHairColor,drawHairTone,hairFill,hairGroup,hairPath,hairShape,isExtra,pose,svg} from './geometry.js';
 import {defaultStudioSkin,earLayer,figurePath,hairFit,hairBaseLayer} from './figure.js';
+
+// Match petScene for independent groups and retain single-piece highlights.
+export function previewHairFill(project,target,id,shape,color,mode,edit,category){
+  const group=hairGroupDye(project,category);
+  if(group)return hairFill(target,id,shape,group.root,mode,{...edit,groupDye:true,hairTipColor:group.tip},category);
+  if(project.hairPieceColors && edit.color)color=edit.color;
+  else if(project.hairTipColor){
+    color=project.hairColor;
+    edit={...edit,hairTipColor:project.hairTipColor};
+  }
+  return hairFill(target,id,shape,color,mode,edit,category);
+}
 
 // Only combination cards supply a reference cap. Single fringes rest
 // directly on the optional scalp so their actual hairline stays visible.
@@ -52,7 +64,7 @@ function hairCard(catalog,head,project,parts,prefix,edits,fringeDyes){
       const edit=override?{...defaults,...override}:defaults;
       const baseColor=change?defaultHairColor(body,id,'var(--hair-preview)',change):color;
       const dye=project.hairPieceColors && edit.color?edit.color:baseColor;
-      const fill=hairFill(target,paintId,shape,dye,edit.gradient ?? project.hairGradient,edit,category);
+      const fill=previewHairFill(project,target,paintId,shape,dye,edit.gradient ?? project.hairGradient,edit,category);
       target.append(hairPath(shape,fill));
       drawHairTone(target,paintId+'-tone',shape,edit,project.rearHairLight);
     }
