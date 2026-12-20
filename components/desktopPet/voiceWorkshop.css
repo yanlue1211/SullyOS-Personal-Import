@@ -61,7 +61,7 @@ dialog.pet-voice,button.pet-voice-badge {
 .pet-voice[open]{display:flex;flex-direction:column}
 .pet-voice::backdrop{background:#10163285}
 .pet-voice section,.pet-voice textarea,.pet-voice .pv-talk span{scrollbar-width:thin;scrollbar-color:var(--pet-line-strong) transparent}
-.pet-voice :is(button,select,input,textarea),.pet-voice-badge,.pet-studio-voice{
+.pet-voice :is(button,select,input,textarea):not(:where([role="dialog"] *)),.pet-voice-badge,.pet-studio-voice{
     color:inherit;font:inherit;cursor:pointer;background:transparent;border:none;
     -webkit-tap-highlight-color:transparent;appearance:none;
 }

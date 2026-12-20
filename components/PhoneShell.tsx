@@ -139,7 +139,8 @@ import { App as CapApp } from '@capacitor/app';
 import { StatusBar as CapStatusBar, Style as StatusBarStyle } from '@capacitor/status-bar';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
-import { isIOSStandaloneWebApp, resolveStatusBarMode } from '../utils/iosStandalone';
+import { watchChatWallpaper } from '../utils/chatWallpaper';
+import { isAndroidDevice, isIOSStandaloneWebApp, resolveStatusBarMode } from '../utils/iosStandalone';
 import { canHideShellBackdropWhenSettled, useReducedBlur } from '../utils/blurPolicy';
 import AppErrorBoundary from './os/AppErrorBoundary';
 import GlobalMiniPlayer from './os/GlobalMiniPlayer';
@@ -935,6 +936,12 @@ const PhoneShell: React.FC = () => {
 
   // 冷启动：先放「世界入场」cinematic（数据没就绪时它持续呼吸等待，绝不出现 spinner）。
   // BootSequence 在「数据就绪 + 停留够时长」后推进退场，再交还控制权给下方的锁屏/桌面。
+  const releaseWallpaper = useRef<(() => void) | undefined>(undefined);
+  const wallpaperRef = React.useCallback((layer: HTMLDivElement | null) => {
+    releaseWallpaper.current?.();
+    releaseWallpaper.current = layer && isAndroidDevice() ? watchChatWallpaper(layer) : undefined;
+  }, []);
+
   if (!bootDone && bootAnimationEnabled) {
     return <BootSequence dataReady={isDataLoaded} wallpaper={theme.wallpaper} style={theme.bootAnimationStyle} onDone={() => setBootDone(true)} />;
   }
@@ -1137,6 +1144,8 @@ const PhoneShell: React.FC = () => {
           进 App 的过渡感统一交给 App 容器的淡入（见下方 animate-fade-in 包裹层）。
           虚化直接落在静态壁纸层上，上层叠纯色柔光遮罩；不透明全屏 App 淡入稳定后隐藏底层纹理。 */}
        <div
+         ref={hasCustomChatChromeCss && (activeApp === AppID.Chat || activeApp === AppID.GroupChat)
+           ? wallpaperRef : undefined}
          className="sully-shell-wallpaper absolute inset-0 bg-cover bg-center transition-opacity duration-500 ease-[cubic-bezier(0.25,0.1,0.25,1)]"
          style={{
              backgroundImage: bgImageValue,

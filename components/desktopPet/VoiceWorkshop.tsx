@@ -40,7 +40,8 @@ export default function VoiceWorkshop({char,state,close}:{char:CharacterProfile;
     const [phase,setPhase]=useState<Phase|null>(null),[message,status]=useState(''),[error,fail]=useState('');
     const [mini,minimize]=useState(false),[saving,save]=useState(false);
     const control=useRef<AbortController|null>(null);
-    const {requestConfirm,confirmDialog}=useConfirmDialog({portal:true,zIndex:10010});
+    // showModal makes everything outside the workshop inert, including body portals.
+    const {requestConfirm,confirmDialog}=useConfirmDialog({portal:false,zIndex:10010});
     const [modelDraft,generated]=useState(false);
     const count=keys.filter(k=>draft[k]?.trim()).length;
     const dirty=keys.some(k=>(draft[k]||'')!==(base[k]?.join('\n')||''));

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { watchChatWallpaper } from './chatWallpaper';
 import { act, createElement as h, Fragment } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -134,5 +135,34 @@ describe('聊天历史的图片加载', () => {
         frames.forEach(frame => frame(1));
         expect(img.dataset.chatPending).toBeUndefined();
         expect(list.scrollTop).toBe(top === 400 ? 600 : top);
+    });
+    it('半透明聊天只固定键盘后的壁纸，旋转、失焦后窗口变小和退出时恢复正常', async () => {
+        let resize!: (width: number, height: number) => void;
+        const stop = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(cb: ResizeObserverCallback) {
+                resize = (width, height) => cb([{ contentRect: { width, height } } as ResizeObserverEntry], this);
+            }
+            observe() {}
+            disconnect = stop;
+            unobserve() {}
+        });
+        await act(async () => root.render(h(Fragment, null, h('div'),
+            h('div', {className: 'sully-chat-inputbar'}, h('textarea')))));
+        const wallpaper = list.firstElementChild as HTMLElement;
+        const release = watchChatWallpaper(wallpaper);
+        resize(390, 844);
+        list.querySelector('textarea')!.focus();
+        resize(390, 541);
+        expect(wallpaper.style.minHeight).toBe('844px');
+        expect(list.style.minHeight).toBe('');
+        resize(732, 390);
+        expect(wallpaper.style.minHeight).toBe('390px');
+        list.querySelector('textarea')!.blur();
+        resize(732, 350);
+        expect(wallpaper.style.minHeight).toBe('350px');
+        release!();
+        expect(stop).toHaveBeenCalledOnce();
+        expect(wallpaper.style.minHeight).toBe('');
     });
 });
