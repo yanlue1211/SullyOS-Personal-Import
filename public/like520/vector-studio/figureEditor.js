@@ -49,7 +49,7 @@ const accessoryGroups=new Map([
 ].flatMap(([key,ids])=>ids.map(id=>['cloth-'+id,key])));
 const accessoryType=item=>item.art?'custom':accessoryGroups.get(item.id) || (item.slot==='back'?'garments':'ornaments');
 
-export function figureEditor({data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork}){
+export function figureEditor({data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount}){
   let frame=0;
   const paint=(visible=true)=>{if(!frame)frame=requestAnimationFrame(()=>{
     frame=0;
@@ -972,6 +972,21 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
         const control=button('复原'+kind,()=>resetWearable(kind));
         control.title='仅复原当前单件的'+kind+'，保留贴图和其他穿搭';
         resets.append(control);
+      }
+      const meta=current.customArt && get().edits[current.id]?.garmentArt;
+      if(meta?.group==='headwear' && portraitArtMount){
+        const align=button('按立绘对齐',()=>{
+          const state=get(),item=part(),previous=state.edits[item.id];
+          const mount=portraitArtMount(item,previous.garmentArt);
+          const next={...previous,garmentArt:{...previous.garmentArt,mount}};
+          // Reset only the selected instance's placement. Keep its art,
+          // stack order, visibility, outline and every other garment.
+          for(const key of ['x','y','width','height','angle','flipX'])delete next[key];
+          clearEdge();set({...state,edits:{...state.edits,[item.id]:next}});render();show();
+          report('已按当前立绘对齐，可撤销');
+        });
+        align.title='用当前造型的透明立绘取景重新放置这件头饰，可撤销';
+        align.dataset.alignPortrait='';resets.append(align);
       }
       panel.append(resets);
     }

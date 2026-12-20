@@ -357,7 +357,9 @@ export function figureParts(data,state){
           planeCut:cuttingPlane(state.body,target,template.cut,settings)};
       }
       if(template.art){
-        const mount=garmentArtPose(data,state,template.art.group).multiply(new DOMMatrix(template.art.mount));
+        // Respect a saved copy's own alignment instead of the catalog original's.
+        const art=edit.garmentArt || template.art;
+        const mount=garmentArtPose(data,state,art.group).multiply(new DOMMatrix(art.mount));
         const m=figureLayout(state).inverse().multiply(mount);
         return {...source,id:key,slot,garment:id,customArt:true,fit:[m.a,m.b,m.c,m.d,m.e,m.f],stackOffset:index/wornStyles(worn).length*3};
       }
