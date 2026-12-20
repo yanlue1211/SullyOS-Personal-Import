@@ -1,3 +1,4 @@
+import {adaptHaloTextSpacing} from '../../utils/silverHaloCompatibility';
 import {renderCollaborationBeautySample} from '../../features/collaboration/CollaborationBeautySample';
 import {avatarFrameLayer,readAvatarFrameSlots} from '../../utils/avatarFrameTarget';
 import JournalThemeArtwork from '../journal/JournalThemeArtwork';
@@ -100,7 +101,7 @@ export function renderChatDecorationSample(value:unknown,sceneId:string,thumbnai
  ${buildChatFineTuneCss(l)}
  .sample-chat{--sully-emoji-size:${{small:96,medium:128,large:160}[l.chatEmojiSize||'small']}px}
  ${p.psyche?.customCss||''}
- ${p.css||''}
+ ${adaptHaloTextSpacing(p.css||'')}
  ${p.bubbles?.customCss||''}
  ${avatarFrameLayer(p.css||'')}
  .sample-chat .sample-messages,.sample-chat .no-scrollbar{scrollbar-width:none!important;-ms-overflow-style:none}

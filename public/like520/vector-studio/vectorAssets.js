@@ -1,3 +1,4 @@
+import {moonBow} from './moonBow.js';
 import {index} from './pieces/index.js';
 import {isLegacyLook} from './geometry.js';
 import {sullyHair} from './sullyParts.js';
@@ -119,7 +120,7 @@ async function fullCatalog(){
 export function loadStudioAssets(){
   if(!opening)opening=Promise.all([fullCatalog(),import('./animalParts.js')]).then(([data,{animalItems}])=>{
     Object.assign(data[0],sullyCatalog);
-    data[2].clothes.push(...animalItems);
+    data[2].clothes.push(...animalItems,moonBow);
     return data;
   }).finally(()=>{opening=null});
   return opening;
@@ -141,6 +142,7 @@ const animalIds=new Set([188,189,266,267,270,271,272,273,274,300,301,302,303,304
 export async function loadPetAssets(project){
   const selected={skin:'skin_01',...project?.selected};
   const clothes=new Set(),animals=new Set();
+  let hasMoonBow=false;
   // readProject validates edits on every loaded style (including Sully's),
   // and uses eyes_01 as its slot schema even when both eyes were removed.
   const heads=new Set(['eyes_01',...Object.keys(sullyCatalog)]);
@@ -159,6 +161,7 @@ export async function loadPetAssets(project){
     if(typeof worn!=='string')continue;
     const id=worn.split('-copy-')[0];
     if(garmentIds.has(id))clothes.add(id);
+    if(id===moonBow.id)hasMoonBow=true;
     if(animalIds.has(id))animals.add(id);
   }
   const ids=['bodies',...heads,...clothes];
@@ -178,6 +181,7 @@ export async function loadPetAssets(project){
   const catalog={...sullyCatalog};
   for(const id of heads)catalog[id]=rows.get(id).shapes || rows.get(id);
   const garments=[...clothes].map(id=>rows.get(id));
+  if(hasMoonBow)garments.push(moonBow);
   if(animals.size){
     const {animalItems}=await import('./animalParts.js');
     garments.push(...animalItems.filter(g=>animals.has(g.id)));
