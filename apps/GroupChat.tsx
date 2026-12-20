@@ -52,6 +52,9 @@ import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } fr
 // master 上给旧内联表情抽屉加的增量渲染随旧抽屉一并退役。
 import { UsersThree, Money, GearSix, Image as ImageIcon, ArrowsClockwise, PaintBrush, BellSimpleRinging, Code, Question } from '@phosphor-icons/react';
 import ChatHeaderShell from '../components/chat/ChatHeaderShell';
+import { useChatDraft } from '../hooks/useChatDraft';
+import { useChatDecorationViewport, useChatViewportAnchor } from '../utils/useChatViewportAnchor';
+import { hasDecorationMotion } from '../utils/chatDecorationViewport';
 import ChatInputArea from '../components/chat/ChatInputArea';
 import { loadChatInputPreferences, saveChatInputPreferences } from '../utils/chatInputPreferences';
 import ChatInputSettings from '../components/chat/ChatInputSettings';
@@ -559,7 +562,9 @@ const GroupChat: React.FC = () => {
     const [totalMsgCount, setTotalMsgCount] = useState(0);
     const MESSAGE_PAGE_SIZE = 50;
     const [visibleCount, setVisibleCount] = useState(MESSAGE_PAGE_SIZE);
-    const [input, setInput] = useState('');
+    const draft = useChatDraft(activeGroup?.id);
+    const setInput = draft.set;
+    const hasDraft = React.useSyncExternalStore(draft.subscribe, draft.hasText, draft.hasText);
     const [inputPreferences, setInputPreferences] = useState(loadChatInputPreferences);
     const [settingsInputPreferences, setSettingsInputPreferences] = useState(loadChatInputPreferences);
     const [isInputFocused, setIsInputFocused] = useState(false);
@@ -677,28 +682,28 @@ const GroupChat: React.FC = () => {
     const SOUND_ROUND_GAP_MS = 3000;
     const soundSyncRef = useRef<{ groupId: string | null; maxId: number | null; lastAt: number | null }>({ groupId: null, maxId: null, lastAt: null });
 
-    // Initial Load
-    useEffect(() => {
-        if (activeGroup) {
-            setVisibleCount(MESSAGE_PAGE_SIZE);
-            DB.getRecentGroupMessagesWithCount(activeGroup.id, MESSAGE_PAGE_SIZE).then(({ messages: msgs, totalCount }) => {
-                setMessages(msgs);
-                setTotalMsgCount(totalCount);
-            });
-            // Fetch emojis AND categories
-            Promise.all([DB.getEmojis(), DB.getEmojiCategories()]).then(([es, cats]) => {
-                setEmojis(es);
-                setCategories(cats);
-            });
-        }
-    }, [activeGroup]);
-
-    // Auto Scroll
+    // Keep both the page size and read order scoped to the current group.
+    const pageRef = useRef({ id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 });
     useLayoutEffect(() => {
-        if (scrollRef.current && !selectionMode) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-        }
-    }, [messages.length, activeGroup, showPanel, isTyping, selectionMode]);
+        pageRef.current = { id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 };
+        setMessages([]);
+        setTotalMsgCount(0);
+        setVisibleCount(MESSAGE_PAGE_SIZE);
+        setReplyTarget(null);
+        setShowPanel('none');
+        setIsInputFocused(false);
+        setSelectionMode(false);
+        setSelectedMsgIds(new Set());
+    }, [activeGroup?.id]);
+
+    useEffect(() => {
+        if (!activeGroup || view !== 'chat') return;
+        void refreshMessages(activeGroup.id, true);
+        Promise.all([DB.getEmojis(), DB.getEmojiCategories()]).then(([es, cats]) => {
+            setEmojis(es);
+            setCategories(cats);
+        });
+    }, [activeGroup?.id, view]);
 
     // 白框提示音：成员新发的消息成为群里最后一条时响一次（用户自己/翻旧消息不响）。
     // 逻辑对齐私聊 Chat.tsx——切群只记基线不播、回合内多气泡只响首条、基线只增不减。
@@ -771,8 +776,13 @@ const GroupChat: React.FC = () => {
     // 发消息/派发气泡后刷新消息窗口：只取"当前窗口 + 新增"这么多条并同步总数。
     // 之前每条气泡都 getGroupMessages 全表读，且 totalMsgCount 不更新，
     // 导致发送后"加载历史消息"按钮的计数失真（甚至消失）
-    const refreshMessages = async (groupId: string) => {
-        const { messages: msgs, totalCount } = await DB.getRecentGroupMessagesWithCount(groupId, visibleCount);
+    const refreshMessages = async (groupId: string, initial = false) => {
+        const page = pageRef.current;
+        const current = page.id === groupId;
+        const request = current ? ++page.request : 0;
+        const { messages: msgs, totalCount } = await DB.getRecentGroupMessagesWithCount(groupId, current ? page.limit : visibleCount);
+        if (!current || pageRef.current !== page || request !== page.request) return msgs;
+        if (initial) soundSyncRef.current = { groupId, maxId: msgs.at(-1)?.id ?? null, lastAt: null };
         setMessages(msgs);
         setTotalMsgCount(totalCount);
         return msgs;
@@ -909,7 +919,8 @@ const GroupChat: React.FC = () => {
         await updateGroup(activeGroup.id, updates);
         saveChatInputPreferences(settingsInputPreferences);
         setInputPreferences(settingsInputPreferences);
-        setActiveGroup({ ...activeGroup, ...updates });
+        if (pageRef.current.id !== activeGroup.id) return;
+        setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, ...updates } : current);
         setModalType('none');
         addToast('群信息已更新', 'success');
     };
@@ -924,7 +935,7 @@ const GroupChat: React.FC = () => {
             // 走 context 的 updateGroup：同步内存 groups + DB，
             // 否则只改了本地 activeGroup，退出回列表/再次进群会读回旧头像（恢复默认）
             await updateGroup(activeGroup.id, { avatar });
-            setActiveGroup({ ...activeGroup, avatar });
+            setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, avatar } : current);
             addToast('群头像已修改', 'success');
         } catch (err: any) {
             addToast('图片处理失败', 'error');
@@ -1049,7 +1060,7 @@ const GroupChat: React.FC = () => {
             markGroupMembersDirty(activeGroup.members);
 
             // Close panels
-            if (type !== 'text' && !inputPreferences.autoReply) {
+            if (pageRef.current.id === activeGroup.id && type !== 'text' && !inputPreferences.autoReply) {
                 setShowPanel('none');
             }
             // 表情联想发送复用这里；表情发出后保留尚未发送的文字草稿。
@@ -1196,6 +1207,30 @@ const GroupChat: React.FC = () => {
         });
         return chunks.filter(Boolean).join('\n');
     }, [userBubbleTheme.customCss, memberBubbleThemes, memberThemeScopeClasses]);
+
+    const animatedDecorations = useMemo(() => hasDecorationMotion(
+        osTheme.chatChromeCustomCss, activeGroup?.chromeCustomCss, groupBubbleCustomCss,
+    ), [osTheme.chatChromeCustomCss, activeGroup?.chromeCustomCss, groupBubbleCustomCss]);
+    useChatDecorationViewport(scrollRef, activeGroup?.id, view === 'chat' && animatedDecorations);
+    const tail = useRef<{ group?: string; id?: number }>();
+    useLayoutEffect(() => {
+        const list = scrollRef.current;
+        if (!list) { tail.current = undefined; return; }
+        const last = messages.at(-1);
+        const previous = tail.current;
+        tail.current = { group: activeGroup?.id, id: last?.id };
+        if (selectionMode || !last) return;
+        if (!previous || previous.group !== activeGroup?.id || previous.id !== last.id) {
+            list.scrollTop = list.scrollHeight;
+        }
+    }, [messages, activeGroup?.id, selectionMode, view]);
+    useLayoutEffect(() => {
+        const list = scrollRef.current;
+        if (isTyping && list && !selectionMode && list.scrollHeight - list.clientHeight - list.scrollTop <= 96) {
+            list.scrollTop = list.scrollHeight;
+        }
+    }, [isTyping, selectionMode]);
+    useChatViewportAnchor(scrollRef, activeGroup?.id, view === 'chat' && !selectionMode);
 
     // 表情面板按分类过滤（对齐私聊 ChatInputArea 的行为）
     const filteredEmojis = useMemo(() => emojis.filter(e => {
@@ -1406,7 +1441,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 topicBoxes: updatedGroup.topicBoxes,
                 archivedThroughMessageId: updatedGroup.archivedThroughMessageId,
             });
-            setActiveGroup(updatedGroup);
+            setActiveGroup(current => current && current.id === updatedGroup.id ? {
+                ...current, topicBoxes: updatedGroup.topicBoxes, archivedThroughMessageId: updatedGroup.archivedThroughMessageId,
+            } : current);
 
             // 成盒时给所有当前成员一张私聊卡。正文可被私聊上下文/归档正常解析；
             // metadata 保留引用，后续编辑/删除公共盒时同步这些卡片。
@@ -1446,9 +1483,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         const nextBoxes = (activeGroup.topicBoxes || []).map(box => box.id === boxId
             ? { ...box, title: topicTitleDraft.trim(), summary: topicSummaryDraft.trim(), updatedAt: now }
             : box);
-        const updated = { ...activeGroup, topicBoxes: nextBoxes };
         await updateGroup(activeGroup.id, { topicBoxes: nextBoxes });
-        setActiveGroup(updated);
+        setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, topicBoxes: nextBoxes } : current);
         const edited = nextBoxes.find(box => box.id === boxId)!;
         const deliveredIds = (activeGroup.topicBoxes || []).find(box => box.id === boxId)?.deliveredMemberIds || activeGroup.members;
         await Promise.all(deliveredIds.map(async memberId => {
@@ -1467,7 +1503,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         if (!activeGroup) return;
         const nextBoxes = (activeGroup.topicBoxes || []).filter(box => box.id !== boxId);
         await updateGroup(activeGroup.id, { topicBoxes: nextBoxes });
-        setActiveGroup({ ...activeGroup, topicBoxes: nextBoxes });
+        setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, topicBoxes: nextBoxes } : current);
         const deliveredIds = (activeGroup.topicBoxes || []).find(box => box.id === boxId)?.deliveredMemberIds || activeGroup.members;
         await Promise.all(deliveredIds.map(async memberId => {
             const msgs = await DB.getMessagesByCharId(memberId, true);
@@ -1756,7 +1792,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         enabled: inputPreferences.autoReply,
         conversationId: activeGroup?.id || null,
         active: view === 'chat' && !!activeGroup,
-        blocked: isInputFocused || !!input.trim() || showPanel !== 'none' || modalType !== 'none'
+        blocked: isInputFocused || hasDraft || showPanel !== 'none' || modalType !== 'none'
             || selectionMode || isSummarizing,
         generating: isTyping,
         onGenerate: () => { void triggerGroupAI(); },
@@ -1987,11 +2023,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 {collapsedCount > 0 && activeGroup && (
                     <div className="flex justify-center mb-6">
                         <button onClick={async () => {
-                            const nextVisibleCount = visibleCount + MESSAGE_PAGE_SIZE;
-                            setVisibleCount(nextVisibleCount);
-                            const { messages: moreMsgs, totalCount } = await DB.getRecentGroupMessagesWithCount(activeGroup.id, nextVisibleCount);
-                            setMessages(moreMsgs);
-                            setTotalMsgCount(totalCount);
+                            const page = pageRef.current;
+                            page.limit += MESSAGE_PAGE_SIZE;
+                            setVisibleCount(page.limit);
+                            await refreshMessages(activeGroup.id);
                         }} className="px-4 py-2 bg-white/60 rounded-full text-xs text-slate-500 shadow-sm border border-white hover:bg-white transition-colors">
                             加载历史消息 ({collapsedCount})
                         </button>
@@ -2071,13 +2106,14 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             <input type="file" ref={videoInputRef} className="hidden" accept="video/*" onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void handleVideoSelect(file);}}/>
             {videoProgress&&<div role="status" className="px-4 py-2 text-xs text-slate-500">视频处理中 {videoProgress.done}/{videoProgress.total}<button onClick={()=>{videoRunRef.current?.abort();setVideoProgress(null);}} className="ml-4">取消</button></div>}
             <ChatInputArea
-                input={input}
+                key={activeGroup?.id}
+                input={draft}
                 setInput={setInput}
                 isTyping={isTyping}
                 selectionMode={selectionMode}
                 showPanel={showPanel}
                 setShowPanel={setShowPanel}
-                onSend={() => handleSendMessage(input)}
+                onSend={() => handleSendMessage(draft.read())}
                 onGenerate={() => { void triggerGroupAI(); }}
                 sendButtonGenerates={inputPreferences.sendButtonGenerates}
                 enterToSend={inputPreferences.enterToSend}

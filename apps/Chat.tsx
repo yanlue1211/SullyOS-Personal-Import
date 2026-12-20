@@ -52,7 +52,8 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { isVisibleChatMessage, orderChatMessagesAroundKanata } from '../utils/chatMessageVisibility';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
-import { useChatViewportAnchor } from '../utils/useChatViewportAnchor';
+import { hasDecorationMotion } from '../utils/chatDecorationViewport';
+import { useChatDecorationViewport, useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
 import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
@@ -1470,6 +1471,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (val.trim()) localStorage.setItem(draftKey, val);
         else localStorage.removeItem(draftKey);
     };
+
+    const animatedDecorations = useMemo(() => hasDecorationMotion(
+        osTheme.chatChromeCustomCss, char?.chromeCustomCss, activeTheme.customCss,
+    ), [osTheme.chatChromeCustomCss, char?.chromeCustomCss, activeTheme.customCss]);
+    useChatDecorationViewport(scrollRef, activeCharacterId ?? undefined, !!char && animatedDecorations);
 
     useLayoutEffect(() => {
         if (!scrollRef.current || selectionMode) return;
