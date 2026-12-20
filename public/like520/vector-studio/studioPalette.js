@@ -187,6 +187,30 @@ function createMixer(custom,apply){
 // Keep the editor outside both responsive drawers. A keyboard resize can
 // move the gradient controls between them while a colour is being typed.
 export function installDyePicker(){
+  // Older embedded HTML wrapped each native input in a label and may
+  // only have a decorative bar. Upgrade the UI before loading any project.
+  for(const [barId,root,tip] of [['dyeSample','rootDye','tipDye'],['groupDyeSample','groupRootDye','groupTipDye']]){
+    const bar=document.getElementById(barId);
+    bar.removeAttribute('aria-hidden');
+    const slider=bar.querySelector('input') || bar.appendChild(document.createElement('input'));
+    slider.type='range';
+    slider.min='0';
+    slider.max='100';
+    slider.setAttribute('aria-label',barId==='dyeSample'?'全头渐变中点':'当前发组渐变中点');
+    document.getElementById(tip+'Hex')?.remove();
+    for(const id of [root,tip]){
+      const input=document.getElementById(id);
+      const label=input.closest('label');
+      if(label){
+        const button=document.createElement('button');
+        button.type='button';
+        button.dataset.dyeInput=id;
+        button.textContent=id===root?'自选色1':'自选色2';
+        input.hidden=true;
+        label.replaceWith(button,input);
+      }
+    }
+  }
   const dialog=document.createElement('dialog');
   dialog.id='dyePicker';
   dialog.setAttribute('aria-labelledby','dyeTitle');

@@ -73,7 +73,7 @@ for(const specialBody of ['deer','snake']){
 }
 const code=readFileSync(new URL('../public/like520/vector-studio/studio.js',import.meta.url),'utf8');
 const controls=code.slice(code.indexOf('function syncDyeBar('),code.indexOf('function renderHairGradients()'));
-const nodes={},get=id=>nodes[id]??={style:{},firstElementChild:{},previousElementSibling:{style:{setProperty(){}}}};
+const nodes={},get=id=>nodes[id]??={style:{},firstElementChild:{},parentElement:{querySelector(){return null;}}};
 const draft={hairColor:'#334455'};
 let changes=0;
 let paints=0;
