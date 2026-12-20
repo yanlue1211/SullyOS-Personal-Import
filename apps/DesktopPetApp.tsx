@@ -284,7 +284,7 @@ export default function DesktopPetApp() {
             .catch(e => os.addToast(e.message, 'error'));
 
     const openStudio = characters.find(c => c.id === studio);
-    if (openStudio) return <>{workshop}<PetStudio tide={state?.tide || 'day'} char={openStudio} close={() => setStudio('')} report={os.addToast}
+    if (openStudio) return <>{workshop}<PetStudio key={openStudio.id} tide={state?.tide || 'day'} char={openStudio} close={() => setStudio('')} report={os.addToast}
         voice={()=>openVoice(openStudio.id)} voiceBusy={!!voiceChar}/></>;
 
     if (!state || loadingLook) {

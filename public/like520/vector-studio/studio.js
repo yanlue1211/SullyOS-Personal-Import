@@ -3463,6 +3463,13 @@ try {
       if(!draftKey || !dirty)return;
       try{sessionStorage.setItem(draftKey,JSON.stringify(project));}catch{message('草稿空间不足，请及时保存为桌宠');}
     };
+    window.restorePetVersion=raw=>{
+      const next=readProject(raw,catalog);
+      stopMulti();gesture=null;drag=null;
+      remember();project=next;
+      figureUI.clearEdge();scope='all';refreshEditor();saveDraft();
+      message('已载入历史造型，可撤销。点保存后替换当前桌宠');
+    };
     window.addEventListener('pagehide',saveDraft);
     for(const event of ['pointerup','input','keyup'])document.addEventListener(event,()=>{
       clearTimeout(timer);timer=setTimeout(saveDraft,300);

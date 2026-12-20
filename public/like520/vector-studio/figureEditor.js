@@ -944,7 +944,38 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
     const title=document.createElement('h2');title.textContent=part().name || figureNames[part().key];
     const tools=document.createElement('div');tools.className='figure-tools';tools.append(title);panel.append(tools);
     const skin=mode()==='body' && !current.trim;
-    const resetPart=button(skin?'还原部位':'还原形状',()=>{
+    // Reset only the selected wearable instance (including its layered pieces).
+    // Keep custom artwork, layer order, visibility, and independently added trims.
+    if(!skin && !(outfitColors && paintWhole)){
+      const resetWearable=kind=>{
+        const state=get(),edits={...state.edits},active=part();
+        const targets=active.trim?[active,get().symmetry!==false && peer()].filter(Boolean).map(p=>p.id)
+          :Object.keys(edits).filter(id=>id.startsWith(active.garment+':'));
+        const fields=kind==='颜色'
+          ? ['color','regionColors','unifiedRegions','followHair','trimInsideColor']
+          : ['width','height','x','y','angle','flipX','points','bends','waves','edge','edgeProfiles',
+            'outlineVersion','flare','tailBend','trimControl','trimPoints','trimDepth','trimCount',
+            'trimBend','trimStroke','wave','foldWidth','foldDepth','fitWaist','originalHeadwearFit',...Object.keys(cutFields)];
+        let changed=false;
+        for(const id of targets){
+          const next={...edits[id]};
+          for(const key of fields)if(Object.hasOwn(next,key)){delete next[key];changed=true;}
+          if(Object.keys(next).length)edits[id]=next;else delete edits[id];
+        }
+        if(!changed){report('已是原始'+kind);return;}
+        clearEdge();pointIndex=0;set({...state,edits});render();show();
+        report('已复原'+kind+'，可撤销');
+      };
+      const resets=document.createElement('div');
+      resets.className='figure-modes';resets.setAttribute('aria-label','当前单件复原');
+      for(const kind of ['颜色','形状']){
+        const control=button('复原'+kind,()=>resetWearable(kind));
+        control.title='仅复原当前单件的'+kind+'，保留贴图和其他穿搭';
+        resets.append(control);
+      }
+      panel.append(resets);
+    }
+    const resetPart=button(skin?'还原部位':'还原局部',()=>{
       const state=get(),edits={...state.edits};
       const targets=[part(),get().symmetry!==false && peer()].filter(Boolean);
       const geometry=['width','height','x','y','angle','flipX','points','bends','waves','edge','edgeProfiles',

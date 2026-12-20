@@ -31,7 +31,7 @@ import { readLocalCursor } from './localRead';
 import {isPetBackdropId,parsePetRecord} from './desktopPet/petRecord';
 import { withoutPetObservation, applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isTextOnlyActivityAsset, isPersonalTextAsset } from './activityBackup';
 import { compactMemoryLink } from './memoryPalace/linkPrecision';
-import { reportDatabaseFailure } from './databaseHealth';
+import { forgetDatabase, noteDatabaseCreated, noteDatabaseOpened, reportDatabaseFailure } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
 import {migrateLegacyWhiteboxPresets} from './legacyWhiteboxPresets';
 import {restoreDecorationMedia} from './decorationMediaBackup';
@@ -232,6 +232,7 @@ export const openDB = (): Promise<IDBDatabase> => {
                 const db = fb.result;
                 if (settled) { db.close(); return; }
                 clearTimeout(openTimer);
+                noteDatabaseOpened(DB_NAME);
                 associateDatabaseOpen(db, diagnosticRequest, DB_VERSION);
                 recordDatabaseOpen('open-ready', { ...openVersions, actualVersion: db.version });
                 // 与正常路径一致地挂上失效自愈回调 (另一 tab 升级 / 浏览器强关连接)。
@@ -274,6 +275,7 @@ export const openDB = (): Promise<IDBDatabase> => {
             try { db.close(); } catch { /* ignore */ }
             return;
         }
+        noteDatabaseOpened(DB_NAME);
         associateDatabaseOpen(db, diagnosticRequest, DB_VERSION);
         recordDatabaseOpen('open-ready', { ...openVersions, actualVersion: db.version });
         // 另一个 tab 触发版本升级时必须主动 close 让位, 否则对方 open 会被 block;
@@ -317,6 +319,9 @@ export const openDB = (): Promise<IDBDatabase> => {
       const db = (event.target as IDBOpenDBRequest).result;
       const upgradeVersions = { ...openVersions, fromVersion: event.oldVersion, actualVersion: db.version };
       recordDatabaseOpen('upgrade-started', upgradeVersions);
+      if (event.oldVersion === 0) {
+          noteDatabaseCreated(DB_NAME, (event as IDBVersionChangeEvent & { dataLoss?: string }).dataLoss === 'total');
+      }
       const upgradeTransaction = request.transaction!;
       upgradeTransaction.addEventListener('complete', () => recordDatabaseOpen('upgrade-committed', upgradeVersions));
       upgradeTransaction.addEventListener('abort', () => recordDatabaseOpen('upgrade-aborted', upgradeVersions, upgradeTransaction.error));
@@ -635,7 +640,7 @@ export const DB = {
       }
       return new Promise((resolve, reject) => {
           const req = indexedDB.deleteDatabase(DB_NAME);
-          req.onsuccess = () => resolve();
+          req.onsuccess = () => { forgetDatabase(DB_NAME); resolve(); };
           req.onerror = () => reject(req.error);
           req.onblocked = () => console.warn('Delete blocked');
       });

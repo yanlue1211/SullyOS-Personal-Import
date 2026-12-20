@@ -1,3 +1,4 @@
+import {PetLookHistory} from './PetLookHistory';
 import {BUILTIN_SULLY_ID} from '../../utils/sullyIdentity';
 import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -124,6 +125,7 @@ function dressStudio(doc:Document,tide:Tide){
 export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:()=>void;voiceBusy:boolean;char:CharacterProfile;close:()=>void;report:(text:string)=>void;tide?:Tide}){
     const frame=useRef<HTMLIFrameElement>(null),saving=useRef(false);
     const [tools,setTools]=useState<HTMLElement|null>(null);
+    const [history,setHistory]=useState(false);
     const [attempt,setAttempt]=useState(0);
     const [phase,setPhase]=useState<'loading'|'ready'|'error'>('loading');
     const [failure,setFailure]=useState('');
@@ -199,7 +201,16 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
         window.addEventListener('message',message);return ()=>window.removeEventListener('message',message);
     },[char,close,report,tide]);
     return <div className="pet-studio" data-pet-private data-tide={tide} data-phase={phase} data-build-badge={__BUILD_BADGE_VISIBLE__ || undefined}>
-        {tools && createPortal(<button type="button" className="studio-voice" disabled={voiceBusy} onClick={voice}>语料工坊</button>,tools)}
+        {tools && createPortal(<>
+            <button type="button" className="studio-voice" onClick={()=>{if(!saving.current)setHistory(true);}}>历史版本</button>
+            <button type="button" className="studio-voice" disabled={voiceBusy} onClick={voice}>语料工坊</button>
+        </>,tools)}
+        {history && <PetLookHistory id={char.id} name={char.name} close={()=>setHistory(false)} restore={project=>{
+            const child=frame.current?.contentWindow as (Window & {restorePetVersion?:(value:unknown)=>void}) | null;
+            if(!child?.restorePetVersion)throw Error('请重新打开造型室');
+            child.restorePetVersion(project);
+            setHistory(false);
+        }}/> }
         <iframe key={attempt} ref={frame} title="造型室" onLoad={installTheme} src={studioBase+'index.html?embed=desktop-pet'}/>
         {phase!=='ready' && <div className="pet-studio-wait">
             <button type="button" className="pet-studio-back" aria-label="返回" onClick={close}>

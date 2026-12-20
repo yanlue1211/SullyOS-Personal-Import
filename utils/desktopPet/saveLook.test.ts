@@ -77,3 +77,25 @@ it('缺贴图、无效工程、角色已移除和存储失败不误报成功，�
     expect(vi.mocked(trackEvent).mock.calls).toEqual(['缺少贴图','造型渲染','角色不存在','空间不足','本地写入']
         .map(原因=>['保存桌宠造型',{结果:'失败',原因}]));
 });
+
+it('每次更换保留覆盖前的版本，相同造型不重复，单删与清空仅限当前角色',async()=>{
+    const {listLooks,readLook,deleteLooks}=await import('./lookHistory');
+    await deleteLooks(char.id,await listLooks(char.id));
+    thumbnail.mockResolvedValue('新图');
+    const first=await saveVectorPet(char.id,project);
+    await saveVectorPet(char.id,project);
+    const [original]=await listLooks(char.id);
+    expect(await listLooks(char.id)).toHaveLength(1);
+    expect(await readLook(char.id,original)).toMatchObject(char.chibiStudio!.vectorPet!);
+    await saveVectorPet(char.id,{...project,hairColor:'#abcdef'});
+    const keys=await listLooks(char.id);
+    expect(keys).toHaveLength(2);
+    const previous=keys.find(key=>key!==original)!;
+    expect(await readLook(char.id,previous)).toMatchObject(first);
+    await expect(deleteLooks(SELF_PET_ID,keys)).rejects.toThrow('归属');
+    await deleteLooks(char.id,[previous]);
+    expect(await listLooks(char.id)).toEqual([original]);
+    await deleteLooks(char.id,await listLooks(char.id));
+    expect(await listLooks(char.id)).toHaveLength(0);
+    expect((await db.DB.getCharacter(char.id))?.chibiStudio?.vectorPet?.project.hairColor).toBe('#abcdef');
+});

@@ -1,11 +1,12 @@
 import DatabaseRescueActions from './DatabaseRescueActions';
 import React, { useEffect, useState } from 'react';
 import { openDB } from '../utils/db';
-import { checkDatabaseReadable, databaseFailure, subscribeDatabaseFailure, type DatabaseFailure } from '../utils/databaseHealth';
+import { acknowledgeDatabaseLoss, pendingDatabaseLoss, subscribeDatabaseLoss, checkDatabaseReadable, databaseFailure, subscribeDatabaseFailure, type DatabaseFailure } from '../utils/databaseHealth';
 import DatabaseDiagnosticDetails from './DatabaseDiagnosticDetails';
 import './DatabaseGuard.css';
 
 export default function DatabaseGuard({ children, readiness }: { children: React.ReactNode; readiness?: Promise<void> }) {
+  const [loss, setLoss] = useState(pendingDatabaseLoss);
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<DatabaseFailure | null>(null);
   useEffect(() => {
@@ -17,12 +18,31 @@ export default function DatabaseGuard({ children, readiness }: { children: React
       setReady(false);
     };
     const unsubscribe = subscribeDatabaseFailure(fail);
+    const refreshLoss = () => setLoss(pendingDatabaseLoss());
+    const unwatch = subscribeDatabaseLoss(refreshLoss);
+    refreshLoss();
     void (readiness || checkDatabaseReadable(openDB)).then(() => {
       if (active && !failed) setReady(true);
     }, fail);
-    return () => { active = false; unsubscribe(); };
+    return () => { active = false; unsubscribe(); unwatch(); };
   }, [readiness]);
 
+  if (loss && !failure) return <main className="database-guard">
+    <section aria-labelledby="database-loss-title">
+      <span className="database-guard-label">糯米机 · 本地存档</span>
+      <h1 id="database-loss-title">本机存档可能已被清空</h1>
+      <p role="alert">{loss === 'reported' ? '浏览器报告了数据丢失。' : '这个网址曾打开过存档，现在浏览器却重新创建了空库。'}已暂停进入主界面。</p>
+      <ul>
+        <li>先核对浏览器和网址。不要清除网站数据，也不要用新备份覆盖旧的云端或本地备份。</li>
+        <li>如有需要，先尝试下方只读抢救。使用主动消息的请保留 Worker 上的数据，恢复前避免重新同步空配置。</li>
+        <li>确认后进入设置中的备份与恢复，从已有备份导入。继续进入本身不会恢复旧存档。</li>
+      </ul>
+      <DatabaseRescueActions />
+      <div className="database-guard-actions">
+        <button type="button" onClick={() => { acknowledgeDatabaseLoss(); location.reload(); }}>我已了解，继续进入</button>
+      </div>
+    </section>
+  </main>;
   if (ready && !failure) return <>{children}</>;
   // Keep a mounted marker for the pre-React startup watchdog while storage is checked silently.
   if (!failure) return <div hidden data-database-pending aria-busy="true" />;

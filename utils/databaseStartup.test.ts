@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ check: vi.fn(), register: vi.fn(), proactive: vi.fn(), scheduler: vi.fn(), active: vi.fn(), render: vi.fn(), release: vi.fn() }));
+const mocks = vi.hoisted(() => ({ loss: vi.fn(), check: vi.fn(), register: vi.fn(), proactive: vi.fn(), scheduler: vi.fn(), active: vi.fn(), render: vi.fn(), release: vi.fn() }));
 vi.mock('../App', () => ({ default: () => null }));
 vi.mock('../components/DatabaseGuard', () => ({ default: () => null }));
 vi.mock('react-dom/client', () => ({ default: { createRoot: () => ({ render: mocks.render }) } }));
 vi.mock('./db', () => ({ openDB: vi.fn() }));
-vi.mock('./databaseHealth', () => ({ checkDatabaseReadable: mocks.check }));
+vi.mock('./databaseHealth', () => ({ checkDatabaseReadable: mocks.check, pendingDatabaseLoss: mocks.loss }));
 vi.mock('./databaseOpenDiagnostics', () => ({ startDatabaseOpenDiagnostics: vi.fn(), recordDatabaseOpen: vi.fn(), releaseDatabaseDiagnosticPersistence: mocks.release }));
 vi.mock('./keepAlive', () => ({ KeepAlive: { init: mocks.register } }));
 vi.mock('./proactiveChat', () => ({ ProactiveChat: { resume: mocks.proactive } }));
@@ -71,4 +71,16 @@ it('does not make rendering wait for a failed SW initializer', async () => {
   await boot();
   expect(mocks.render).toHaveBeenCalledOnce();
   expect(mocks.proactive).not.toHaveBeenCalled();
+});
+
+it('does not resume background writers while a recreated database awaits acknowledgement', async () => {
+  mocks.check.mockResolvedValue(undefined);
+  mocks.register.mockResolvedValue(undefined);
+  mocks.loss.mockReturnValue('inferred');
+  await boot();
+  await Promise.resolve();
+  expect(mocks.loss).toHaveBeenCalled();
+  expect(mocks.proactive).not.toHaveBeenCalled();
+  expect(mocks.scheduler).not.toHaveBeenCalled();
+  expect(mocks.active).not.toHaveBeenCalled();
 });
