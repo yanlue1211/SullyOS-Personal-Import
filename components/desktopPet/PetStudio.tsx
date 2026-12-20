@@ -70,7 +70,14 @@ function faceSources(char:CharacterProfile){
         const keys=['fronthair','earhair','back1','back2','eyes','mouth'];
         const selected=Object.fromEntries(keys.map(k=>[k,state?.selected?.[k]]));
         const tintColor=Object.fromEntries(keys.map(k=>[k,state?.tintColor?.[k]]));
-        return [{name,selected,tintColor,hairLinked:state?.hairLinked,flipEyes:!!state?.flipped?.eyes,
+        // Home face overrides are already in screen order. Only pass dye controls.
+        const face=homeHair?.face;
+        const base=face?.useBaseEyes || face?.eyeArtwork==='sully';
+        const homeEyes=face && (face.enabled!==false || face.useBaseEyes) ? {
+            colors:face.irisColors,tints:face.irisTints,tint:face.irisTint,
+            common:base ? face.baseIrisColor : face.irisColor,
+        } : undefined;
+        return [{name,selected,tintColor,homeEyes,hairLinked:state?.hairLinked,flipEyes:!!state?.flipped?.eyes,
             homeHair:homeHair && {hairTint:homeHair.hairTint,hairColor:homeHair.hairColor,hairTipColor:homeHair.hairTipColor}}];
     });
 }

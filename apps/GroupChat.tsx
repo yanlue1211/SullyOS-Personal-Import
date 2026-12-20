@@ -24,6 +24,9 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { Message, GroupProfile, CharacterProfile, MessageType, ChatTheme, BubbleStyle, EmojiCategory } from '../types';
 import { safeResponseJson } from '../utils/safeApi';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
+import ChatHistoryCleanupModal from '../components/chat/ChatHistoryCleanupModal';
+import type { ChatCleanupPlan } from '../utils/chatHistoryCleanup';
 import Modal from '../components/os/Modal';
 import DialogueVoicePanel from '../components/voice/DialogueVoicePanel';
 import type { DialogueLine } from '../utils/elevenLabsStream';
@@ -540,6 +543,9 @@ const GroupMessageItem = React.memo(({
 // --- Main Component ---
 
 const GroupChat: React.FC = () => {
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true, zIndex: 10010 });
+    const [confirming, setConfirming] = useState(false);
+    const [cleanupGroup, setCleanupGroup] = useState<string | null>(null);
     const playChatNotificationSound = useChatNotificationSound();
     const { closeApp, groups, createGroup, updateGroup, deleteGroup, characters, apiConfig, addToast, userProfile, virtualTime, characterGroups, theme: osTheme, customThemes, realtimeConfig } = useOS();
     const reducedBlur = useReducedBlur();
@@ -687,6 +693,7 @@ const GroupChat: React.FC = () => {
     useLayoutEffect(() => {
         pageRef.current = { id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 };
         setMessages([]);
+        setCleanupGroup(null);
         setTotalMsgCount(0);
         setVisibleCount(MESSAGE_PAGE_SIZE);
         setReplyTarget(null);
@@ -817,9 +824,39 @@ const GroupChat: React.FC = () => {
         }
     };
 
+    const confirmGroupAction = async (title: string, message: string, confirmText: string) => {
+        const page = pageRef.current;
+        if (!activeGroup || page.id !== activeGroup.id) return false;
+        setConfirming(true);
+        try {
+            const ok = await requestConfirm({ title, message, confirmText });
+            return ok && pageRef.current === page;
+        } finally {
+            setConfirming(false);
+        }
+    };
+
+    const handleHistoryCleanupDone = async (plan: ChatCleanupPlan) => {
+        const group = groups.find(g => g.id === plan.groupId);
+        if (group) markGroupMembersDirty(group.members, 'invalidate');
+        if (!plan.groupId || pageRef.current.id !== plan.groupId) return;
+        autoReply.cancel();
+        setSelectedMessage(null);
+        setReplyTarget(null);
+        setSelectionMode(false);
+        setSelectedMsgIds(new Set());
+        pageRef.current.limit = MESSAGE_PAGE_SIZE;
+        setVisibleCount(MESSAGE_PAGE_SIZE);
+        await refreshMessages(plan.groupId, true);
+    };
+
     const handleDeleteSingleMessage = async () => {
         if (!selectedMessage) return;
+        if (!activeGroup || !await confirmGroupAction('删除这条群消息？', '删除后不可恢复。', '删除')) return;
         await DB.deleteMessage(selectedMessage.id);
+        markGroupMembersDirty(activeGroup.members, 'invalidate');
+        if (pageRef.current.id !== activeGroup.id) return;
+        setTotalMsgCount(prev => Math.max(0, prev - 1));
         setMessages(prev => prev.filter(m => m.id !== selectedMessage.id));
         setModalType('none');
         setSelectedMessage(null);
@@ -854,7 +891,11 @@ const GroupChat: React.FC = () => {
 
     const deleteSelectedMessages = async () => {
         if (selectedMsgIds.size === 0) return;
+        if (!activeGroup || !await confirmGroupAction('删除选中的 ' + selectedMsgIds.size + ' 条群消息？', '删除后不可恢复。', '确认删除')) return;
         await DB.deleteMessages(Array.from(selectedMsgIds));
+        markGroupMembersDirty(activeGroup.members, 'invalidate');
+        if (pageRef.current.id !== activeGroup.id) return;
+        setTotalMsgCount(prev => Math.max(0, prev - selectedMsgIds.size));
         setMessages(prev => prev.filter(m => !selectedMsgIds.has(m.id)));
         setSelectionMode(false);
         setSelectedMsgIds(new Set());
@@ -862,8 +903,11 @@ const GroupChat: React.FC = () => {
     };
 
     const handleReroll = async () => {
-        if (!canReroll) return;
-        autoReply.cancel();
+        if (!activeGroup || !canReroll) return;
+        if (activeGroup.replyMode !== 'roundRobin' && !apiConfig.apiKey) {
+            addToast('请先在设置里填好 API，已保留原回复', 'error');
+            return;
+        }
         
         const lastMsg = messages[messages.length - 1];
         if (lastMsg.role !== 'assistant') return;
@@ -878,7 +922,16 @@ const GroupChat: React.FC = () => {
 
         if (toDeleteIds.length === 0) return;
 
+        if (!await confirmGroupAction('重新生成上一轮群聊回复？', '将删除最后 ' + toDeleteIds.length + ' 条成员回复并重新生成。', '重新生成')) return;
+        if (abortRef.current || messagesRef.current !== messages) {
+            addToast('群聊已有变化，请重新选择', 'info');
+            return;
+        }
+        autoReply.cancel();
         await DB.deleteMessages(toDeleteIds);
+        markGroupMembersDirty(activeGroup.members, 'invalidate');
+        if (pageRef.current.id !== activeGroup.id) return;
+        setTotalMsgCount(prev => Math.max(0, prev - toDeleteIds.length));
         const newHistory = messages.slice(0, index + 1);
         setMessages(newHistory);
         addToast('回溯对话中...', 'info');
@@ -950,6 +1003,14 @@ const GroupChat: React.FC = () => {
     };
 
     const handleDeleteGroup = async (id: string) => {
+        const targetGroup = groups.find(g => g.id === id);
+        if (abortRef.current || topicArchiveLockRef.current) {
+            addToast('请等本轮群聊或话题整理结束后再解散', 'info');
+            return;
+        }
+        if (!targetGroup || !await confirmGroupAction('解散群聊「' + targetGroup.name + '」？',
+            '解散后无法再打开本群，群记忆和成员私聊中关联的话题盒卡片会被清除。此操作不可撤销。', '解散群聊')) return;
+        autoReply.cancel();
         // 清理旧版本可能留下的群记忆副本，以及公共话题盒投递到成员私聊的卡片。
         try {
             const result = await deleteGroupMemoriesByGroupId(id);
@@ -959,7 +1020,6 @@ const GroupChat: React.FC = () => {
         } catch (err) {
             console.warn('🗑️ [GroupChat] 清理群记忆失败（不影响解散）:', err);
         }
-        const targetGroup = groups.find(g => g.id === id);
         if (targetGroup) {
             // 扫全部角色而非只扫当前成员：已经退群的人也可能留有早期成盒卡片。
             await Promise.all(characters.map(async ({ id: memberId }) => {
@@ -969,7 +1029,11 @@ const GroupChat: React.FC = () => {
             }));
         }
         await deleteGroup(id);
-        if (activeGroup?.id === id) setView('list');
+        if (pageRef.current.id === id) {
+            setModalType('none');
+            setActiveGroup(null);
+            setView('list');
+        }
         addToast('群聊已解散', 'success');
     };
 
@@ -979,31 +1043,27 @@ const GroupChat: React.FC = () => {
         // Fetch ALL messages from DB, not just the loaded subset
         const allGroupMsgs = await DB.getGroupMessages(activeGroup.id);
 
-        let msgsToDelete = allGroupMsgs;
-        let keepCount = 0;
-
-        if (preserveContext) {
-            msgsToDelete = allGroupMsgs.slice(0, -10);
-            keepCount = Math.min(allGroupMsgs.length, 10);
-        }
+        const msgsToDelete = preserveContext ? allGroupMsgs.slice(0, -10) : allGroupMsgs;
 
         if (msgsToDelete.length === 0) {
             addToast('消息太少，无需清理', 'info');
             return;
         }
 
+        if (!await confirmGroupAction('清空群聊「' + activeGroup.name + '」？',
+            '将永久删除 ' + msgsToDelete.length + ' 条群消息' + (preserveContext ? '，保留最近 10 条。' : '。'), '确认清空')) return;
+        autoReply.cancel();
         await DB.deleteMessages(msgsToDelete.map(m => m.id));
-
-        // Refresh local state
-        const remaining = preserveContext ? allGroupMsgs.slice(-10) : [];
-        setMessages(remaining);
-        setTotalMsgCount(remaining.length);
 
         // 群里说过的话会进每个成员私聊 fire_pack 的【群聊背景】块，所以清空群聊之后，
         // 成员在云端那份快照里还带着这段刚被删掉的群聊。这条路以前一次打脏都没有，
         // 用 invalidate 是因为没有待触发任务的成员轮不到重传，普通打脏会被门丢掉。
         markGroupMembersDirty(activeGroup.members || [], 'invalidate');
 
+        if (pageRef.current.id !== activeGroup.id) return;
+        setReplyTarget(null);
+        await refreshMessages(activeGroup.id, true);
+        if (pageRef.current.id !== activeGroup.id) return;
         addToast(`已清理 ${msgsToDelete.length} 条记录${preserveContext ? ' (保留最近10条)' : ''}`, 'success');
         trackEvent('清空群聊记录', { preserve: preserveContext ? 'on' : 'off' });
         setModalType('none');
@@ -1501,6 +1561,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
     const deleteTopicBox = async (boxId: string) => {
         if (!activeGroup) return;
+        if (!await confirmGroupAction('删除这个公共话题盒？', '成员私聊里同步的话题盒卡片也会一并移除。', '删除')) return;
         const nextBoxes = (activeGroup.topicBoxes || []).filter(box => box.id !== boxId);
         await updateGroup(activeGroup.id, { topicBoxes: nextBoxes });
         setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, topicBoxes: nextBoxes } : current);
@@ -1793,7 +1854,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         conversationId: activeGroup?.id || null,
         active: view === 'chat' && !!activeGroup,
         blocked: isInputFocused || hasDraft || showPanel !== 'none' || modalType !== 'none'
-            || selectionMode || isSummarizing,
+            || selectionMode || isSummarizing || !!cleanupGroup || confirming,
         generating: isTyping,
         onGenerate: () => { void triggerGroupAI(); },
     });
@@ -2476,6 +2537,11 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             </button>
                             <button onClick={() => { if(activeGroup) handleDeleteGroup(activeGroup.id); }} className="flex-1 py-3 text-white bg-red-500 hover:bg-red-600 rounded-2xl text-xs font-bold transition-colors shadow-lg shadow-red-200">解散群聊</button>
                         </div>
+                        <button type="button" disabled={isTyping || isSummarizing} onClick={() => {
+                            if (!activeGroup) return;
+                            setModalType('none');
+                            setCleanupGroup(activeGroup.id);
+                        }} className="mt-2 w-full rounded-2xl border border-red-100 bg-red-50 py-3 text-xs font-bold text-red-700 disabled:opacity-50">清理指定范围 / 保留最近 N 条</button>
                     </div>
                 </div>
             </Modal>
@@ -2758,6 +2824,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 </div>
             </Modal>
 
+            {confirmDialog}
+            {activeGroup && cleanupGroup === activeGroup.id && <ChatHistoryCleanupModal key={cleanupGroup}
+                character={{ id: activeGroup.id, name: activeGroup.name }} group={{ nameOf }}
+                onClose={() => setCleanupGroup(null)} onDeleted={handleHistoryCleanupDone} />}
             {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>

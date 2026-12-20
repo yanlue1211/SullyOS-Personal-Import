@@ -32,6 +32,9 @@ export function chibiFace(source,catalog,mouthStyles){
   const eyes=t.eyes;
   const left=dye(eyes?.L) ?? dye(eyes?.left) ?? dye(eyes);
   const right=dye(eyes?.R) ?? dye(eyes?.right) ?? (eyes?.linked ? left : dye(eyes));
+  const homeEyes=source.homeEyes;
+  const iris=side=>dye(homeEyes?.tints?.[side]) ?? dye(homeEyes?.colors?.[side]) ??
+    dye(homeEyes?.tint) ?? dye(homeEyes?.common);
   const base=main && hairLinked?.[main]===false ? t[main] : t.fronthair;
   const home=source.homeHair;
   // A palette swatch may differ from the actual adjusted tint.
@@ -39,7 +42,7 @@ export function chibiFace(source,catalog,mouthStyles){
   const tip=root ? home.hairTint?.gradientColor ?? home.hairTipColor : (base ?? t[main])?.gradientColor;
   return {parts,
     hair:root ?? dye(base) ?? dye(t[main]),tip:valid(tip)?tip.toLowerCase():undefined,
-    left:flipEyes?right:left,right:flipEyes?left:right};
+    left:iris('L') ?? (flipEyes?right:left),right:iris('R') ?? (flipEyes?left:right)};
 }
 
 export function applyChibiFace(project,face,options,activeArt){
