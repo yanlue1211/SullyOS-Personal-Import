@@ -283,6 +283,12 @@ export async function scanPictureInventory(characters:CharacterProfile[], signal
         progress?.(tables.length,tables.length+2);
         const files=await inspectHandles(handles,signal);
         const identityOf = (handle:string) => files.get(handle)?.identity ?? legacyCovers.get(handle) ?? handle;
+        // Index and detached image rows need not arrive in owner order.
+        for (const pic of pictures) {
+            if (pic.source.store !== 'assets') continue;
+            const owner = independentOwners.get(String(pic.source.key));
+            if (owner) Object.assign(pic.source, owner);
+        }
         const favorites=new Set([...favoriteHandles].map(identityOf));
         const chat=new Map<number,Picture>(), pairs=new Set<Picture>();
         for(const pic of pictures){

@@ -131,6 +131,8 @@ it('旧收藏无快照时补读原消息，群聊与同一发言人的私聊分�
     expect(rows()).toHaveLength(0);
     await choose('group:g');
     expect(rows()[0]).toContain('旧版原话');
+    await click('article:last-child button');
+    expect(jump).toHaveBeenCalledWith('private-a', 10, 'g');
 });
 
 it('联合搜索结果下载原文件，取消后可重试且不删除收藏', async () => {

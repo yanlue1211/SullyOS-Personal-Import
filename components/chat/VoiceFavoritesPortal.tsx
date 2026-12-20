@@ -66,7 +66,7 @@ function favoriteOwners(items: Favorite[]) {
 interface FavoritesPortalProps {
     inline?: boolean;
     onClose: () => void;
-    onJumpToMessage?: (charId: string, messageId: number) => void;
+    onJumpToMessage?: (charId: string, messageId: number, groupId?: string) => void;
 }
 
 const voiceFilters: Array<{ value: VoiceSourceFilter; label: string }> = [
@@ -316,6 +316,10 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
     if (searchActive) tabs.unshift({ value: 'all', label: '全部', count: searchedChatItems.length + searchedVoices.length, icon: <MagnifyingGlass size={16} /> });
     else tabs.push({ value: 'image', label: '图片', count: imageItems.length, icon: <Image size={16} weight="fill" /> });
 
+    const jumpToSource = (source: { charId: string; messageId: number; groupId?: string }) => {
+        if (source.groupId) onJumpToMessage?.(source.charId, source.messageId, source.groupId);
+        else onJumpToMessage?.(source.charId, source.messageId);
+    };
     const renderChat = (item: ChatContentFavorite) => {
         const resolved = resolvedItems[item.id];
         const resolvedMessage = resolved && 'message' in resolved ? resolved.message : null;
@@ -341,7 +345,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                                     : <p className="mt-1 text-sm whitespace-pre-wrap break-words">{entry.content || '（无文字内容）'}</p>}
                             </li>)}
                         </ol>
-                        {sourceAvailable && onJumpToMessage && <button type="button" className="mt-3 text-xs text-violet-600" onClick={() => onJumpToMessage(item.charId, item.messageId)}>跳回原聊天</button>}
+                        {sourceAvailable && onJumpToMessage && <button type="button" className="mt-3 text-xs text-violet-600" onClick={() => jumpToSource(item)}>跳回原聊天</button>}
                     </details>
                     <button type="button" onClick={() => void removeContent(item)} className="shrink-0 w-9 h-9 grid place-items-center rounded-full text-slate-400 active:text-rose-500" aria-label="取消收藏"><Trash size={16} /></button>
                 </div>
@@ -352,7 +356,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                 <button
                     type="button"
                     disabled={!sourceAvailable || !onJumpToMessage}
-                    onClick={() => sourceAvailable && onJumpToMessage?.(item.charId, item.messageId)}
+                    onClick={() => sourceAvailable && jumpToSource(item)}
                     className="min-w-0 flex-1 text-left disabled:cursor-default"
                 >
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500">
@@ -451,7 +455,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                             <div className="truncate text-[11px] font-bold text-slate-700">{item.charName}</div>
                             <div className="mt-0.5 text-[9px] text-slate-400">{formatTime(item.sourceTimestamp)} · {reference?.source === 'gallery' ? '相册引用' : reference?.source === 'chat' ? '聊天引用' : '收藏保留'}</div>
                             {reference?.source === 'chat' && onJumpToMessage && (
-                                <button type="button" onClick={() => onJumpToMessage(reference.charId, reference.messageId)} className="mt-1.5 text-[10px] font-bold text-violet-600">查看原聊天</button>
+                                <button type="button" onClick={() => jumpToSource(reference)} className="mt-1.5 text-[10px] font-bold text-violet-600">查看原聊天</button>
                             )}
                         </div>
                         <button type="button" onClick={() => void removeContent(item)} className="absolute right-1.5 bottom-1.5 w-8 h-8 grid place-items-center rounded-full bg-white/90 text-slate-400 shadow-sm active:text-rose-500" aria-label="取消收藏">

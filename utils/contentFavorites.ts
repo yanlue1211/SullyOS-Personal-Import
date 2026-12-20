@@ -6,7 +6,8 @@ export const CONTENT_FAVORITES_INDEX_ASSET_ID = 'content_favorites_index_v1';
 export const CONTENT_FAVORITES_CHANGED_EVENT = 'sully:content-favorites-changed';
 
 export type ContentFavoriteReference =
-    | { source: 'chat'; charId: string; messageId: number }
+    // groupId：群聊里的图片，跳回原聊天时去群聊而不是 charId 的私聊
+    | { source: 'chat'; charId: string; messageId: number; groupId?: string }
     | { source: 'gallery'; charId: string; galleryImageId: string }
     | { source: 'favorite_asset'; assetId: string };
 
@@ -24,11 +25,15 @@ interface ContentFavoriteBase {
     charName: string;
     sourceTimestamp: number;
     favoritedAt: number;
+    /** 群聊收藏的单条发言人；charName 此时是群名。 */
+    senderName?: string;
 }
 
 export interface ChatContentFavorite extends ContentFavoriteBase {
     kind: 'chat';
     messageId: number;
+    /** 来自群聊时有值；charId 是锚点消息的发言人编号（用户发的是 'user'），charName 是群名。 */
+    groupId?: string;
     /** 文字/卡片的轻量收藏副本；不包含 metadata，更不用于图片消息。 */
     snapshot?: ChatFavoriteSnapshot;
     /** 合并收藏的当时快照；图片使用 blobref，不把 Base64 塞进索引。 */
@@ -37,6 +42,7 @@ export interface ChatContentFavorite extends ContentFavoriteBase {
 
 export interface ImageContentFavorite extends ContentFavoriteBase {
     kind: 'image';
+    groupId?: string;
     /** 仅保存不可逆短指纹用于去重，不保存 URL、Base64、Blob 或图片副本。 */
     fingerprint: string;
     references: ContentFavoriteReference[];
@@ -91,7 +97,8 @@ const sanitizeReference = (value: unknown): ContentFavoriteReference | null => {
         && typeof reference.charId === 'string'
         && typeof reference.messageId === 'number'
         && Number.isSafeInteger(reference.messageId)) {
-        return { source: 'chat', charId: reference.charId, messageId: reference.messageId };
+        return { source: 'chat', charId: reference.charId, messageId: reference.messageId,
+            ...(typeof reference.groupId === 'string' && reference.groupId ? { groupId: reference.groupId } : {}) };
     }
     if (reference.source === 'gallery'
         && typeof reference.charId === 'string'
@@ -133,6 +140,8 @@ const sanitizeFavorite = (value: unknown): ContentFavorite | null => {
         charName: item.charName || '未知角色',
         sourceTimestamp: normalizeTimestamp(item.sourceTimestamp, now),
         favoritedAt: normalizeTimestamp(item.favoritedAt, now),
+        ...(typeof item.groupId === 'string' && item.groupId ? { groupId: item.groupId } : {}),
+        ...(typeof item.senderName === 'string' && item.senderName ? { senderName: item.senderName } : {}),
     };
     if (item.kind === 'chat' && typeof item.messageId === 'number' && Number.isSafeInteger(item.messageId)) {
         const conversation = Array.isArray(item.conversation) ? item.conversation.flatMap(entry => {
@@ -155,7 +164,9 @@ const sanitizeFavorite = (value: unknown): ContentFavorite | null => {
                 return true;
             });
         if (!references.length) return null;
-        return { ...base, kind: 'image', fingerprint: item.fingerprint, references };
+        const groupIds = new Set(references.flatMap(ref => ref.source === 'chat' && ref.groupId ? [ref.groupId] : []));
+        return { ...base, kind: 'image', fingerprint: item.fingerprint, references,
+            ...(!base.groupId && groupIds.size === 1 ? { groupId: [...groupIds][0] } : {}) };
     }
     return null;
 };
@@ -212,6 +223,8 @@ export const saveConversationContentFavorite = async (
     const selected = [...new Map(messages.filter(message => message.charId === charId && Number.isSafeInteger(message.id))
         .map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
     if (!selected.length) throw new Error('请先选择要收藏的聊天消息');
+    const groupId = selected[0].groupId;
+    if (selected.some(row => row.groupId !== groupId)) throw new Error('不同聊天的消息不能合并收藏');
     const conversation = await Promise.all(selected.map(async message => ({
         messageId: message.id, senderName: message.role === 'user' ? (userName || '我') : message.role === 'assistant' ? charName : '系统',
         role: message.role, type: message.type,
@@ -219,10 +232,11 @@ export const saveConversationContentFavorite = async (
             ? await migrateDataUrlToRef(message.content) : message.content,
         timestamp: message.timestamp, replyTo: message.replyTo,
     })));
-    const current = await loadIndex();
+    const current = await loadIndex(true);
     const id = `conversation_${compactHash(JSON.stringify([charId, selected.map(message => message.id)]))}`;
     const favorite: ChatContentFavorite = {
         id, kind: 'chat', charId, charName, messageId: selected[0].id,
+        ...(groupId ? { groupId } : {}),
         sourceTimestamp: selected[0].timestamp, favoritedAt: current.find(item => item.id === id)?.favoritedAt || Date.now(),
         conversation,
         snapshot: { role: 'system', type: 'text', timestamp: selected[0].timestamp,
@@ -238,14 +252,15 @@ export const saveMessageContentFavorite = async (
     charName: string,
 ): Promise<ContentFavorite> => withWriteLock(async () => {
     const now = Date.now();
-    const current = await loadIndex();
+    const current = await loadIndex(true);
     const id = contentFavoriteIdForMessage(message);
     const existing = current.find(item => item.id === id);
 
     let favorite: ContentFavorite;
     let obsoleteImageAssetIds: string[] = [];
     if (message.type === 'image') {
-        const reference: ContentFavoriteReference = { source: 'chat', charId: message.charId, messageId: message.id };
+        const reference: ContentFavoriteReference = { source: 'chat', charId: message.charId, messageId: message.id,
+            ...(message.groupId ? { groupId: message.groupId } : {}) };
         const linkedGalleryImage = await DB.findGalleryImageBySourceMessageId(message.charId, message.id).catch(() => null)
             || await DB.findGalleryImageByUrl(message.charId, message.content).catch(() => null);
         const existingReferences = existing?.kind === 'image' ? existing.references : [];
@@ -268,6 +283,7 @@ export const saveMessageContentFavorite = async (
             fingerprint: imageFingerprint(message.content),
             references,
             charId: message.charId,
+            ...(message.groupId ? { groupId: message.groupId } : {}),
             charName: charName || '未知角色',
             sourceTimestamp: normalizeTimestamp(message.timestamp, now),
             favoritedAt: existing?.favoritedAt || now,
@@ -278,6 +294,7 @@ export const saveMessageContentFavorite = async (
             kind: 'chat',
             messageId: message.id,
             charId: message.charId,
+            ...(message.groupId ? { groupId: message.groupId } : {}),
             charName: charName || '未知角色',
             sourceTimestamp: normalizeTimestamp(message.timestamp, now),
             favoritedAt: existing?.favoritedAt || now,
@@ -302,7 +319,7 @@ export const saveGalleryImageContentFavorite = async (
     charName: string,
 ): Promise<ImageContentFavorite> => withWriteLock(async () => {
     const now = Date.now();
-    const current = await loadIndex();
+    const current = await loadIndex(true);
     if (image.url.startsWith('blobref:')) {
         const live = await DB.getGalleryImageById(image.id);
         if (live?.url !== image.url || live.charId !== image.charId) throw Error('相册照片已变化，请重新打开相册');
@@ -320,7 +337,7 @@ export const saveGalleryImageContentFavorite = async (
         ...existingReferences.filter(candidate => candidate.source !== 'favorite_asset'),
         { source: 'gallery' as const, charId: image.charId, galleryImageId: image.id },
         ...(linkedMessage?.charId === image.charId && linkedMessage.type === 'image' && linkedMessage.content === image.url
-            ? [{ source: 'chat' as const, charId: image.charId, messageId: linkedMessage.id }]
+            ? [{ source: 'chat' as const, charId: image.charId, messageId: linkedMessage.id, ...(linkedMessage.groupId ? { groupId: linkedMessage.groupId } : {}) }]
             : []),
     ];
     const references = referenceCandidates.filter((candidate, index, all) => (
@@ -343,7 +360,7 @@ export const saveGalleryImageContentFavorite = async (
 });
 
 export const removeContentFavoriteById = async (id: string): Promise<boolean> => withWriteLock(async () => {
-    const current = await loadIndex();
+    const current = await loadIndex(true);
     const existing = current.find(item => item.id === id);
     if (!existing) return false;
     await saveIndex(current.filter(item => item.id !== id));
@@ -373,7 +390,8 @@ const resolveImageReference = async (reference: ContentFavoriteReference): Promi
         return image?.charId === reference.charId ? image.url : null;
     }
     const message = await DB.getMessageById(reference.messageId).catch(() => null);
-    return message?.charId === reference.charId && message.type === 'image' ? message.content : null;
+    return message?.charId === reference.charId && (!reference.groupId || reference.groupId === message.groupId)
+        && message.type === 'image' ? message.content : null;
 };
 
 type DeletionIntent<T> = { ids?: T[]; charId?: string };
@@ -384,7 +402,8 @@ const referenceMatchesDeletion = (
     intent: DeletionIntent<number | string>,
 ): boolean => {
     if (reference.source !== source) return false;
-    if (intent.charId && reference.charId === intent.charId) return true;
+    // DB.clearMessages(charId) only clears private messages. Group cleanup uses explicit IDs.
+    if (intent.charId && reference.charId === intent.charId && !(reference.source === 'chat' && reference.groupId)) return true;
     if (!intent.ids?.length) return false;
     return reference.source === 'chat'
         ? intent.ids.includes(reference.messageId)
@@ -396,7 +415,7 @@ const preserveImageFavoritesBeforeDeletion = async (
     intent: DeletionIntent<number | string>,
     commit?: () => Promise<void>,
 ): Promise<void> => withWriteLock(async () => {
-    const current = await loadIndex(source === 'gallery');
+    const current = await loadIndex(true);
     let changed = false;
     const nextItems: ContentFavorite[] = [];
 
@@ -435,7 +454,10 @@ const preserveImageFavoritesBeforeDeletion = async (
         }
 
         changed = true;
-        nextItems.push({ ...item, references: surviving });
+        const groups = new Set(affected.flatMap(ref => ref.source === 'chat' && ref.groupId ? [ref.groupId] : []));
+        const detached = surviving.every(ref => ref.source === 'favorite_asset');
+        nextItems.push({ ...item, references: surviving,
+            ...(detached && !item.groupId && groups.size === 1 ? { groupId: [...groups][0] } : {}) });
     }
 
     if (changed) {
@@ -459,7 +481,8 @@ export const preserveContentFavoritesBeforeGalleryDeletion = async (
 export const resolveContentFavorite = async (favorite: ContentFavorite): Promise<ResolvedContentFavorite> => {
     if (favorite.kind === 'chat') {
         const message = await DB.getMessageById(favorite.messageId).catch(() => null);
-        const sourceMessage = message?.charId === favorite.charId ? message : null;
+        const sourceMessage = message?.charId === favorite.charId && (!favorite.groupId || favorite.groupId === message.groupId)
+            ? message : null;
         const snapshotMessage: Message | null = favorite.snapshot ? {
             id: favorite.messageId,
             charId: favorite.charId,

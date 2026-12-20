@@ -54,6 +54,7 @@ import { isVisibleChatMessage, orderChatMessagesAroundKanata } from '../utils/ch
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { hasDecorationMotion } from '../utils/chatDecorationViewport';
 import { useChatDecorationViewport, useChatViewportAnchor } from '../utils/useChatViewportAnchor';
+import { appShortcutLaunch } from '../utils/appShortcutLaunch';
 import { AppID, Message, MessageType, MemoryFragment, Emoji, EmojiCategory, DailySchedule, ScheduleSlot } from '../types';
 import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
@@ -3094,7 +3095,23 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     };
 
-    const handleOpenFavoriteMessage = (charId: string, messageId: number) => {
+    const handleOpenFavoriteMessage = async (charId: string, messageId: number, groupId?: string) => {
+        // An older index may have lost its group. Never route by sender alone.
+        const original = await DB.getMessageById(messageId).catch(() => null);
+        if (!original || original.charId !== charId || (groupId && groupId !== original.groupId)) {
+            addToast('原消息已不存在或归属已变化', 'info');
+            return;
+        }
+        if (original.groupId) {
+            if (homePhone || !groups.some(group => group.id === original.groupId)) {
+                addToast(homePhone ? '请在正式聊天中打开群聊收藏' : '原群聊已不存在', 'info');
+                return;
+            }
+            setFavoritesOpen(false);
+            appShortcutLaunch.request({ appId: AppID.GroupChat, resourceId: original.groupId });
+            openApp(AppID.GroupChat);
+            return;
+        }
         setFavoritesOpen(false);
         if (activeCharIdRef.current === charId) {
             void handleJumpToMessageInChat(messageId);
