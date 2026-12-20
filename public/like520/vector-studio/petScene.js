@@ -176,8 +176,8 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
     const {hairShineStyle,hairShineColor,hairShineOpacity}=project;
     const edit={gradient:project.hairGradient,gradientStrength,legacyLook:figureData?.legacyLook,
       rearHairLight:project.rearHairLight,hairShine:project.hairHighlights,hairShineStyle,hairShineColor,hairShineOpacity,...editsFor(id,key),color};
-    if(dye){edit.hairTipColor=dye.tip;edit.groupDye=true;}
-    else if(project.hairTipColor && !(project.hairPieceColors && editsFor(id,key).color))edit.hairTipColor=project.hairTipColor;
+    if(dye){edit.hairBalance=dye.balance;edit.hairTipColor=dye.tip;edit.groupDye=true;}
+    else if(project.hairTipColor && !(project.hairPieceColors && editsFor(id,key).color)){edit.hairBalance=project.hairBalance;edit.hairTipColor=project.hairTipColor;}
     if(mounted && repaintHairPiece(mounted,shape,edit))return mounted;
     if(customBody() && !figureData?.previousHair && project.hairHighlights && !lights.has(cat)){
       const fit=hairFit(cat);

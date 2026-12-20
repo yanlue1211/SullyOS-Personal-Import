@@ -101,12 +101,14 @@ export function defaultHairColor(body,id,color,edit={}){
   return color;
 }
 const dyeHex=value=>typeof value==='string' && /^#[0-9a-f]{6}$/i.test(value);
+const dyeBalance=value=>Number.isFinite(value)?Math.max(1,Math.min(99,Math.round(value))):50;
 export function readHairGroupDyes(value){
   const groups={};
   for(const category of Object.keys(categories).filter(isHair)){
     const dye=value?.[category];
     if(dyeHex(dye?.root) && dyeHex(dye?.tip)){
       groups[category]={follows:dye.follows!==false,root:dye.root.toLowerCase(),tip:dye.tip.toLowerCase()};
+      if(Number.isFinite(dye.balance))groups[category].balance=dyeBalance(dye.balance);
     }
   }
   return groups;
@@ -155,11 +157,14 @@ export function hairFill(parent,id,shape,color,mode,edit={},category){
       y2:tail?topY+height*.97:local?bottomY:(units-1)*.7});
     const strength=mode==='flat'?0:hairStrength(shape,edit);
     const top=hairTone(shape,color,edit),bottom=hairTone(shape,edit.hairTipColor,edit);
+    // Redistribute the original stops around the selected midpoint.
+    const mid=dyeBalance(edit.hairBalance)/100;
     for(let i=0;i<=4;i++){
       const t=i/4,amount=hairStops[mode==='lightTop'?i:4-i]*strength;
       const a=top(amount),b=bottom(amount);
       const mixed='#'+[1,3,5].map(k=>Math.round(parseInt(a.slice(k,k+2),16)*(1-t)+parseInt(b.slice(k,k+2),16)*t).toString(16).padStart(2,'0')).join('');
-      ramp.append(svg('stop',{offset:t,'stop-color':mixed}));
+      const offset=t<=.5?2*t*mid:mid+(2*t-1)*(1-mid);
+      ramp.append(svg('stop',{offset,'stop-color':mixed}));
     }
     parent.append(ramp);
     return 'url(#'+id+')';
@@ -422,6 +427,7 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
   if(data.artwork)project.artwork=readArtwork(data.artwork);
   if(/^#[0-9a-f]{6}$/i.test(data.hairColor))project.hairColor=data.hairColor;
   if(typeof data.hairTipColor==='string' && /^#[0-9a-f]{6}$/i.test(data.hairTipColor))project.hairTipColor=data.hairTipColor;
+  if(Number.isFinite(data.hairBalance))project.hairBalance=dyeBalance(data.hairBalance);
   const groupDyes=readHairGroupDyes(data.hairGroupDyes);
   if(Object.keys(groupDyes).length)project.hairGroupDyes=groupDyes;
   project.hairPieceColors=data.hairPieceColors===true;
