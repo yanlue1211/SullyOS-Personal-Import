@@ -81,13 +81,13 @@ import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
 import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation';
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { exportStoryTheaterAppearanceSetting, restoreStoryTheaterAppearanceSetting } from '../utils/storyTheaterBackup';
-import { isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
+import { isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
 import { ensureCompanionVoiceAssetIdsForBackup, isCompanionVoiceAssetId } from '../utils/companionVoiceAssets';
 import { collectCharacterCompanionVoiceAssetIds } from '../utils/companionPresets';
-import { encodeVectorsForBackupChunked } from '../utils/memoryPalace/db';
+import { memoryGraphStores, openBackupReadSnapshot } from '../utils/backupReadSnapshot';
 import { createBackupArchive } from '../utils/backupArchive';
-import { streamBackupArrayStore } from '../utils/backupStoreStreaming';
+import { streamBackupArrayStore, streamBackupVectors } from '../utils/backupStoreStreaming';
 import { ProactiveChat } from '../utils/proactiveChat';
 import { extractInnerVoice } from '../features/personal/innerVoice/protocol';
 import { VRScheduler, type VRSessionOutcome } from '../utils/vrWorld/scheduler';
@@ -4591,6 +4591,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       exportOptions: SystemExportOptions = {},
   ): Promise<Blob> => {
       const trace = startStepTrace('singleExport', { 导出样式: mode });
+      let graphSnapshot: ReturnType<typeof openBackupReadSnapshot> | undefined;
       try {
           trace.step('读取外观与设置');
           setSysOperation({ status: 'processing', message: '正在初始化打包引擎...', progress: 0 });
@@ -5152,7 +5153,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if(mode === 'full' || mode === 'text_only') Object.assign(prewrittenStores,await streamYiyuBackup(await openDB(),zip as unknown as ZipFileWriter,collectSerialized,id=>workroomOwnerIds.add(id)));
           if(mode === 'full' || mode === 'text_only') Object.assign(prewrittenStores,await streamMoments(await openDB(),zip as unknown as ZipFileWriter,collectSerialized));
           // Vectors retain the existing binary format, read one record at a time.
-          let vectorPayload: Awaited<ReturnType<typeof encodeVectorsForBackupChunked>> | undefined;
+          let prewrittenVectors: BackupManifest['vectors'];
           // Only voice Blobs reachable from the exported Live2D settings are portable.
           // Orphaned/cancelled companion generations must not silently bloat a backup.
           const companionVoiceAssetIdsForBackup = new Set<string>();
@@ -5166,11 +5167,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   progress: (currentStep / totalSteps) * 100
               });
 
+              if (storeName === 'memory_nodes') {
+                  graphSnapshot = openBackupReadSnapshot(await openDB(), memoryGraphStores);
+              }
               if (storeName === 'memory_vectors') {
-                  vectorPayload = await encodeVectorsForBackupChunked(async (onBatch) => {
-                      await DB.streamRawStoreData(storeName, item => onBatch([item]));
-                  });
-                  await new Promise(resolve => setTimeout(resolve, 0));
+                  if (!graphSnapshot) throw new Error('记忆备份快照未就绪');
+                  prewrittenVectors = await streamBackupVectors(zip, graphSnapshot.scan);
                   continue;
               }
 
@@ -5179,6 +5181,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   const field = storeName === 'characters' && mode === 'media_only' ? 'mediaAssets'
                       : storeName === 'assets' && mode === 'text_only' ? 'activityTextAssets' : arrayField;
                   prewrittenStores[field] = await streamBackupArrayStore(zip, storeName, field, {
+                      scan: graphSnapshot?.scan,
                       onSerialized: collectSerialized,
                       transform: (item, index) => {
                           if (!includeApiKeys) {
@@ -5255,6 +5258,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           return processObject(item, `${storeName}[${index}]`);
                       },
                   });
+                  if (storeName === 'memory_links') {
+                      await graphSnapshot?.close();
+                      graphSnapshot = undefined;
+                  }
                   // mediaAssets starts as [] in metadata; don't serialize it twice.
                   delete (backupData as Record<string, unknown>)[field];
                   if (storeName === 'characters' && mode !== 'text_only') {
@@ -5311,14 +5318,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   mode,
                   createdAt: Date.now(),
                   assetCount,
-                  vectors: vectorPayload,
+                  prewrittenVectors,
                   prewrittenStores,
                   onYield: () => new Promise<void>(r => setTimeout(r, 0)),
                   onSerialized: collectSerialized,
               },
           );
 
-          vectorPayload = undefined; // archive now owns a Blob snapshot of the binary vectors
           assetDedupMap.clear(); // release old base64 dedup keys before compression
 
           // v3 blob 旁路收尾：被引用令牌的 Blob 直写 blobs/<id>（原文件字节，全程不经
@@ -5387,6 +5393,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           setSysOperation({ status: 'idle', message: '', progress: 0 });
           throw new Error("导出失败: " + e.message);
       } finally {
+          await graphSnapshot?.close().catch(() => undefined);
           trace.clear();
       }
   };
