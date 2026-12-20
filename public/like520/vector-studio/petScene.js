@@ -314,7 +314,7 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
         const body=drawFigure(figureData,project.figure,scope==='piece' && category==='skin'?figureUI.selected():null,'body',undefined,preparedParts,dressed);
         if(project.hairBase && !template && scope==='all'){
           const face=body.querySelector('[data-figure-part$=":head"] > path');
-          if(face)face.parentNode.append(hairBaseLayer(project.hairColor,face.getAttribute('d'),'studio-hairline'));
+          if(face)face.parentNode.append(hairBaseLayer(project.hairBalance===0 && project.hairTipColor || project.hairColor,face.getAttribute('d'),'studio-hairline'));
         }
         content.append(body);
         continue;

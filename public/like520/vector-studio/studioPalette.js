@@ -45,8 +45,46 @@ export function studioPalette({panel,custom,target,pieceRail,apply}){
     if(event.target===(divided()?split.lastElementChild:split.firstElementChild))event.stopImmediatePropagation();
   },true);
 
-  const mixer=document.createElement('div');
+  const {mixer,read:readMixer}=createMixer(custom,apply);
   mixer.id='studioMixer';
+  panel.append(mixer);
+  function read(value){
+    readMixer(value);
+    panel.style.setProperty('--picked',value);
+    switcher.style.setProperty('--picked',value);
+    const piece=pieceRail.querySelector('[aria-pressed=true]');
+    if(piece && !split.hidden)piece.style.setProperty('--piece',value);
+  }
+  function mode(open){
+    mixer.hidden=!open;
+    panel.dataset.mixing=String(open);
+    switcher.setAttribute('aria-expanded',String(open));
+    switcher.textContent=open?'返回色板':'自选色';
+    panel.scrollTop=0;
+  }
+  mode(false);
+  switcher.onclick=()=>mode(mixer.hidden);
+
+  function context(hair){
+    switcher.hidden=false;
+    const isHair=!split.hidden;
+    target.hidden=isHair || target.options.length<=1;
+    target.parentElement.hidden=split.hidden && target.hidden;
+    contextRow.hidden=target.parentElement.hidden && pieceRail.hidden;
+    contextRow.dataset.hair=String(isHair);
+    if(isHair && !divided())cap.textContent='全部头发';
+    if(hair.length && !hair.some(item=>item.current))cap.textContent='当前发组';
+  }
+  function close(){
+    switcher.hidden=true;
+    if(!mixer.hidden)mode(false);
+  }
+  return {read,context,close};
+}
+
+function createMixer(custom,apply){
+  const mixer=document.createElement('div');
+  mixer.className='studio-mixer';
   mixer.hidden=true;
   mixer.innerHTML=`
     <div class="mix-surface">
@@ -59,7 +97,7 @@ export function studioPalette({panel,custom,target,pieceRail,apply}){
       <label>明度<input type="number" inputmode="numeric" min="0" max="100" aria-label="明度"><span>%</span></label>
       <div class="mix-hex"><input type="text" aria-label="HEX 色值" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7"></div>
     </div>`;
-  panel.append(mixer);
+
   const nativeLabel=custom.parentElement;
   nativeLabel.replaceChildren(custom);
   nativeLabel.title='系统取色';
@@ -88,10 +126,7 @@ export function studioPalette({panel,custom,target,pieceRail,apply}){
       value=next;
       if(encode(hsv)!==value)hsv=decode(value,hsv);
     }
-    panel.style.setProperty('--picked',value);
-    switcher.style.setProperty('--picked',value);
-    const piece=pieceRail.querySelector('[aria-pressed=true]');
-    if(piece && !split.hidden)piece.style.setProperty('--piece',value);
+    mixer.style.setProperty('--picked',value);
     redraw();
   }
   function edit(event){
@@ -99,16 +134,6 @@ export function studioPalette({panel,custom,target,pieceRail,apply}){
     if(next!==value || event==='change')apply(next,event);
     else redraw();
   }
-  function mode(open){
-    mixer.hidden=!open;
-    panel.dataset.mixing=String(open);
-    switcher.setAttribute('aria-expanded',String(open));
-    switcher.textContent=open?'返回色板':'自选色';
-    panel.scrollTop=0;
-  }
-  mode(false);
-  switcher.onclick=()=>mode(mixer.hidden);
-
   function locate(point){
     const box=square.getBoundingClientRect();
     if(!box.width || !box.height)return;
@@ -156,19 +181,42 @@ export function studioPalette({panel,custom,target,pieceRail,apply}){
     apply('#'+full.toLowerCase(),'change');
   };
 
-  function context(hair){
-    switcher.hidden=false;
-    const isHair=!split.hidden;
-    target.hidden=isHair || target.options.length<=1;
-    target.parentElement.hidden=split.hidden && target.hidden;
-    contextRow.hidden=target.parentElement.hidden && pieceRail.hidden;
-    contextRow.dataset.hair=String(isHair);
-    if(isHair && !divided())cap.textContent='全部头发';
-    if(hair.length && !hair.some(item=>item.current))cap.textContent='当前发组';
+  return {mixer,read};
+}
+
+// Keep the editor outside both responsive drawers. A keyboard resize can
+// move the gradient controls between them while a colour is being typed.
+export function installDyePicker(){
+  const dialog=document.createElement('dialog');
+  dialog.id='dyePicker';
+  dialog.setAttribute('aria-labelledby','dyeTitle');
+  dialog.innerHTML='<div class="dye-heading"><button type="button">取消</button><strong id="dyeTitle"></strong><button type="button">确定</button></div><label><input type="color"></label>';
+  const custom=dialog.querySelector('input');
+  const [cancel,confirm]=dialog.querySelectorAll('button');
+  const title=dialog.querySelector('strong');
+  let target;
+  const {mixer,read}=createMixer(custom,next=>{
+    custom.value=next;
+    read(next);
+  });
+  custom.oninput=custom.onchange=()=>read(custom.value);
+  mixer.hidden=false;
+  dialog.append(mixer);
+  document.body.append(dialog);
+  cancel.onclick=()=>dialog.close();
+  confirm.onclick=()=>{
+    dialog.querySelector('input:focus')?.blur();
+    target.value=custom.value;
+    dialog.close();
+    target.dispatchEvent(new Event('change'));
+  };
+  for(const button of document.querySelectorAll('[data-dye-input]')){
+    button.onclick=()=>{
+      target=document.getElementById(button.dataset.dyeInput);
+      title.textContent=button.textContent+' · '+(/root/i.test(target.id)?'发根':'发梢');
+      custom.value=target.value;
+      read(target.value);
+      dialog.showModal();
+    };
   }
-  function close(){
-    switcher.hidden=true;
-    if(!mixer.hidden)mode(false);
-  }
-  return {read,context,close};
 }

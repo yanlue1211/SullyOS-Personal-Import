@@ -73,7 +73,7 @@ for(const specialBody of ['deer','snake']){
 }
 const code=readFileSync(new URL('../public/like520/vector-studio/studio.js',import.meta.url),'utf8');
 const controls=code.slice(code.indexOf('function syncDyeBar('),code.indexOf('function renderHairGradients()'));
-const nodes={},get=id=>nodes[id]??={style:{},firstElementChild:{},dispatchEvent(){this.onchange();}};
+const nodes={},get=id=>nodes[id]??={style:{},firstElementChild:{},previousElementSibling:{style:{setProperty(){}}}};
 const draft={hairColor:'#334455'};
 let changes=0;
 let paints=0;
@@ -166,10 +166,6 @@ mount('fronthair');
 follow(true);
 get('dualDye').checked=true;
 get('dualDye').onchange();
-dye('tipDyeHex',' FF8811 ');
-assert.equal(draft.hairTipColor,'#ff8811');
-dye('tipDyeHex','#bad!');
-assert.equal(get('tipDyeHex').value,'#ff8811');
 function slide(id,value){
   const slider=get(id).firstElementChild,before=changes;
   for(const v of [40,value]){slider.valueAsNumber=v;slider.oninput();}
@@ -179,15 +175,15 @@ function slide(id,value){
 slide('dyeSample',20);
 follow(false);
 slide('groupDyeSample',80);
-dye('groupTipDyeHex','#112233');
+dye('groupTipDye','#112233');
 assert.equal(draft.hairGroupDyes.fronthair.tip,'#112233');
 assert.equal(draft.hairBalance,20);
 assert.equal(draft.hairGroupDyes.fronthair.balance,80);
 for(const mid of [1,20,50,80,99]){
   const stops=tailStops(bounds,{hairBalance:mid}).children;
   assert.equal(stops[2].offset,mid/100);
-  assert.equal(stops[0].offset,0);
-  assert.equal(stops.at(-1).offset,1);
+  assert.ok(Math.abs(stops[0].offset-Math.max(0,mid/50-1))<1e-9);
+  assert.ok(Math.abs(stops.at(-1).offset-Math.min(1,mid/50))<1e-9);
 }
 const restored=readProject(JSON.parse(JSON.stringify({...next,...draft})),catalog);
 assert.equal(restored.hairBalance,20);
@@ -196,4 +192,16 @@ for(const [cat,mid] of [['fronthair',.8],['earhair',.2]]){
   const node=document.createElementNS();
   previewHairFill(restored,node,'thumb',{key:'lock',bounds,shade:0},'#111111','flat',{},cat);
   assert.equal(node.children[0].children[2].offset,mid);
+}
+for(const balance of [0,100]){
+  slide('dyeSample',balance);
+  slide('groupDyeSample',balance);
+  const look=readProject(JSON.parse(JSON.stringify({...next,...draft})),catalog);
+  for(const cat of ['fronthair','earhair']){
+    const node=document.createElementNS();
+    previewHairFill(look,node,'thumb',{key:'lock',bounds,shade:0},'#111111','flat',{},cat);
+    const group=hairGroupDye(look,cat);
+    const expected=balance===0?(group?.tip || look.hairTipColor):(group?.root || look.hairColor);
+    assert.deepEqual(node.children[0].children.map(s=>s['stop-color']),Array(5).fill(expected));
+  }
 }
