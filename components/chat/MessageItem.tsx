@@ -41,7 +41,9 @@ import { trackEvent } from '../../utils/analytics';
 import { resolveBubbleCornerRadii, shouldHideBubbleTail } from '../../utils/bubbleAppearance';
 import { formatChatTimeDivider, formatChatTimestamp } from '../../utils/chatMessageGrouping';
 import { isReducedBlurActive } from '../../utils/blurPolicy';
-import { isImageValue, useBlobRefUrl } from '../../utils/blobRef';
+import EmojiImage from './EmojiImage';
+import { ChatTokenImg, useChatMediaUrl } from './chatMedia';
+import { isImageValue } from '../../utils/blobRef';
 import { buildReplySnapshotContent } from '../../utils/applyAssistantPostProcessing';
 import { stripLeakedSourceTags } from '../../utils/sanitize';
 import TokenImg from '../os/TokenImg';
@@ -1321,7 +1323,7 @@ const MessageItem = React.memo(({
     const styleConfig = isUser ? activeTheme.user : activeTheme.ai;
     // 气泡底纹画在 CSS background-image 上，拿不到 <img> 那层的自动解析，只能在顶层
     // 无条件解析一次（hook 不能进条件分支）。挂件/头像挂件走 TokenImg，各自组件内解析。
-    const bubbleBgUrl = useBlobRefUrl(styleConfig.backgroundImage);
+    const bubbleBgUrl = useChatMediaUrl(m.type === 'image' || m.type === 'emoji' ? undefined : styleConfig.backgroundImage);
     const [showVoiceText, setShowVoiceText] = useState(previewExpanded);
     const [showSarTruth, setShowSarTruth] = useState(false);
     const [openingCollaborationFile, setOpeningCollaborationFile] = useState(false);
@@ -1473,7 +1475,7 @@ const MessageItem = React.memo(({
                             alt="avatar"
                         />
                         {styleConfig.avatarDecoration && (
-                            <TokenImg
+                            <ChatTokenImg
                                 value={styleConfig.avatarDecoration}
                                 className="sully-chat-avatar-frame absolute pointer-events-none z-10 max-w-none"
                                 style={avatarDecorationImageStyle(styleConfig, avatarSizePx)}
@@ -3352,7 +3354,7 @@ const MessageItem = React.memo(({
     if (m.type === 'emoji') {
         return commonLayout(
             m.content ? (
-                <TokenImg value={m.content} className="sully-emoji-msg max-w-[var(--sully-emoji-size,96px)] max-h-[var(--sully-emoji-size,96px)] w-auto h-auto object-contain hover:scale-105 transition-transform drop-shadow-md active:scale-95" loading="lazy" decoding="async" />
+                <EmojiImage value={m.content} inMessage={!!onMediaLoad} eager={isLatestMessage} className="sully-emoji-msg max-w-[var(--sully-emoji-size,96px)] max-h-[var(--sully-emoji-size,96px)] w-auto h-auto object-contain hover:scale-105 transition-transform drop-shadow-md active:scale-95" loading={isLatestMessage ? 'eager' : 'lazy'} decoding="async" />
             ) : (
                 <div className="px-3 py-2 rounded-2xl bg-slate-100 text-slate-400 text-xs italic">[表情已丢失]</div>
             )
@@ -3378,6 +3380,7 @@ const MessageItem = React.memo(({
             <div className="relative group">
                 {m.content ? (
                     <ChatImage
+                        inMessage={!!onMediaLoad}
                         value={m.content}
                         selectionMode={selectionMode}
                         eager={isLatestMessage}
@@ -3633,7 +3636,7 @@ const MessageItem = React.memo(({
 
             {/* Layer 2: Decoration Sticker (Custom Position) */}
             {styleConfig.decoration && (
-                <TokenImg
+                <ChatTokenImg
                     value={styleConfig.decoration}
                     className="absolute z-10 w-8 h-8 object-contain drop-shadow-sm pointer-events-none"
                     style={{

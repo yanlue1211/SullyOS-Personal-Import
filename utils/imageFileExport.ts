@@ -24,7 +24,7 @@ export function imageExportName(name: string | undefined, mimeType: string): str
 }
 
 /** 预览时先读取原始文件，保存点击直接调用 Web Share，避免异步读取耗尽用户手势。 */
-export function useImageFileExport(value: string | undefined, name?: string) {
+export function useImageFileExport(value: string | undefined, name?: string, original?: Blob) {
     const [prepared, setPrepared] = useState<{ value: string; blob: Blob | null }>();
     const [saving, setSaving] = useState(false);
     const [status, setStatus] = useState('');
@@ -32,12 +32,14 @@ export function useImageFileExport(value: string | undefined, name?: string) {
         let active = true;
         setStatus('');
         setPrepared(undefined);
-        if (value) readImageForExport(value).then(
+        if (value && original?.size && /^image\//i.test(original.type)) {
+            setPrepared({ value, blob: original });
+        } else if (value) readImageForExport(value).then(
             blob => { if (active) setPrepared({ value, blob }); },
             () => { if (active) setPrepared({ value, blob: null }); },
         );
         return () => { active = false; };
-    }, [value]);
+    }, [value, original]);
     const current = prepared?.value === value ? prepared : undefined;
     const save = async () => {
         if (!current?.blob || saving) return;

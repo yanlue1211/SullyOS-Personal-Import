@@ -58,7 +58,9 @@ import ChatInputSettings from '../components/chat/ChatInputSettings';
 import { useChatAutoReply } from '../hooks/useChatAutoReply';
 import TokenImg from '../components/os/TokenImg';
 import { ImageViewer } from '../components/chat/ChatImage';
-import { useBlobRefUrl, migrateDataUrlToRef } from '../utils/blobRef';
+import EmojiImage from '../components/chat/EmojiImage';
+import { ChatTokenImg, MessageImage, useChatMediaUrl } from '../components/chat/chatMedia';
+import { migrateDataUrlToRef } from '../utils/blobRef';
 import { buildReplySnapshotContent } from '../utils/applyAssistantPostProcessing';
 import ChromeCssEditor from '../components/chat/ChromeCssEditor';
 import WhiteboxSoundEditor from '../components/chat/WhiteboxSoundEditor';
@@ -160,6 +162,7 @@ const GroupMessageItem = React.memo(({
     themeScopeClass,
     isFirstInGroup,
     isLastInGroup,
+    isLatestMessage,
     avatarShape = 'circle',
     avatarSize = 'medium',
     avatarMode = 'grouped',
@@ -188,6 +191,7 @@ const GroupMessageItem = React.memo(({
     themeScopeClass: string,
     isFirstInGroup: boolean,
     isLastInGroup: boolean,
+    isLatestMessage: boolean,
     avatarShape?: 'circle' | 'rounded' | 'square',
     avatarSize?: 'small' | 'medium' | 'large',
     avatarMode?: 'grouped' | 'every_message',
@@ -239,7 +243,7 @@ const GroupMessageItem = React.memo(({
     };
     // 气泡底纹画在 CSS background-image 上，拿不到 <img> 那层的自动解析，只能在顶层
     // 无条件解析一次（hook 不能进条件分支）。挂件/头像挂件走 TokenImg，各自组件内解析。
-    const bubbleBgUrl = useBlobRefUrl(styleConfig.backgroundImage);
+    const bubbleBgUrl = useChatMediaUrl(msg.type === 'image' || msg.type === 'emoji' ? undefined : styleConfig.backgroundImage);
 
     // pointer-event 手势（对齐私聊 MessageItem 的方案）：600ms 长按 → 操作菜单；
     // 触屏左滑 ≤-52px → 引用回复（带位移动画）；鼠标右键 → 操作菜单
@@ -349,7 +353,7 @@ const GroupMessageItem = React.memo(({
         <div className={`relative ${avatarSizeClass} z-0 sully-chat-message-avatar`}>
             {(forceVisible || shouldShowAvatar) && (
                 <>
-                    <TokenImg
+                    <ChatTokenImg
                         value={avatar}
                         style={isAnniversaryFrame(styleConfig.avatarDecoration) ? { borderRadius: "50%" } : undefined}
                         className={`sully-chat-message-avatar-img w-full h-full ${avatarRadiusClass} object-cover shadow-sm ring-1 ring-black/5 relative z-0`}
@@ -358,7 +362,7 @@ const GroupMessageItem = React.memo(({
                         decoding="async"
                     />
                     {styleConfig.avatarDecoration && (
-                        <TokenImg
+                        <ChatTokenImg
                             value={styleConfig.avatarDecoration}
                             className="absolute pointer-events-none z-10 max-w-none"
                             style={avatarDecorationImageStyle(styleConfig, avatarSizePx)}
@@ -380,12 +384,12 @@ const GroupMessageItem = React.memo(({
                         if (selectionMode) handleClick(e);
                         else { e.stopPropagation(); onImageClick(msg.content); }
                     }}>
-                        <TokenImg value={msg.content} className="max-w-[200px] max-h-[200px] rounded-xl shadow-sm border border-black/5" loading="lazy" />
+                        <MessageImage value={msg.content} eager={isLatestMessage} decoding="async" className="max-w-[200px] max-h-[200px] rounded-xl shadow-sm border border-black/5" loading={isLatestMessage ? 'eager' : 'lazy'} />
                     </div>
                 );
             case 'emoji':
                 // 尺寸跟随外观 → 表情包大小（--sully-emoji-size 三挡，默认 96px = 原 w-24）
-                return <TokenImg value={msg.content} className="sully-emoji-msg max-w-[var(--sully-emoji-size,96px)] max-h-[var(--sully-emoji-size,96px)] object-contain drop-shadow-sm hover:scale-110 transition-transform" />;
+                return <EmojiImage value={msg.content} inMessage eager={isLatestMessage} decoding="async" className="sully-emoji-msg max-w-[var(--sully-emoji-size,96px)] max-h-[var(--sully-emoji-size,96px)] object-contain drop-shadow-sm hover:scale-110 transition-transform" />;
             case 'transfer':
                 return (
                     <div onClick={(e) => { if (selectionMode) handleClick(e); }}>
@@ -420,7 +424,7 @@ const GroupMessageItem = React.memo(({
                             />
                         )}
                         {styleConfig.decoration && (
-                            <TokenImg
+                            <ChatTokenImg
                                 value={styleConfig.decoration}
                                 className="absolute z-10 w-8 h-8 object-contain drop-shadow-sm pointer-events-none"
                                 style={{
@@ -1979,7 +1983,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     setVoiceDialogueLines(lines);
                 }}>{selectionMode ? `为所选角色消息配音` : '选择消息配音'}</button>
             </div>}
-            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" ref={scrollRef} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
                 {collapsedCount > 0 && activeGroup && (
                     <div className="flex justify-center mb-6">
                         <button onClick={async () => {
@@ -2027,6 +2031,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             themeScopeClass={isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme')}
                             isFirstInGroup={isFirstInGroup}
                             isLastInGroup={isLastInGroup}
+                            isLatestMessage={!nextMessage}
                             avatarShape={osTheme.chatAvatarShape}
                             avatarSize={osTheme.chatAvatarSize}
                             avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
