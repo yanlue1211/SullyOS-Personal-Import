@@ -1,5 +1,5 @@
 // Phone-only controls edit through the same inputs as the full inspector.
-import {studioPalette} from './studioPalette.js';
+import {studioPalette} from './studioPalette.js?v=dye3';
 import {defaultStudioSkin} from './figure.js';
 
 const paperColors=[

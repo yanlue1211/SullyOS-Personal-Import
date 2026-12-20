@@ -546,6 +546,11 @@ button,.file-button{touch-action:manipulation}
 .pet-duo label{display:inline-flex;align-items:center;gap:6px;min-height:36px;margin:0}
 #dualColors:not([hidden]),#groupDyeColors:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #dualColors input,#groupDyeColors input{width:38px;height:34px;padding:2px;cursor:pointer}
-#dyeSample,#groupDyeSample{flex:1;min-width:24px;height:10px;border-radius:12px}
+#dyeSample,#groupDyeSample{flex:1;min-width:48px;height:10px;border-radius:12px;position:relative}
+#dualColors input[type=range],#groupDyeColors input[type=range]{appearance:none;position:absolute;inset:-14px -10px;width:calc(100% + 20px);height:38px;padding:0;margin:0;border:0;background:transparent;touch-action:pan-y}
+.pet-duo input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border:2px solid var(--accent);border-radius:50%;background:white;box-shadow:0 1px 4px #23325144}
+#hairGradientTools button[data-dye-input]{display:inline-flex;align-items:center;gap:5px;padding:4px;min-height:40px;background:none;color:var(--accent-ink);font-size:14px;border:0;box-shadow:none}
+#hairGradientTools button[data-dye-input]::before{content:'';width:23px;height:23px;border-radius:50%;background:var(--dye);box-shadow:inset 0 0 0 1px #77799238}
+#dualColors:not([hidden]),#groupDyeColors:not([hidden]){gap:12px}
 .hair-group-dye{border-block-start:1px solid var(--line,#e8d8e3);padding-block-start:4px}
 #faceImport #faceSwatches{flex-wrap:wrap}

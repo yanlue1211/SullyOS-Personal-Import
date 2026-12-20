@@ -190,6 +190,21 @@ try{
       await resize(390,844);
       await click(page.locator('#studioPaletteSwitch'));
       await page.locator('#mobileGradientToggle').waitFor({state:'visible'});
+      await click(page.locator('#mobileGradientToggle'));
+      await page.locator('#dualDye').check();
+      for(const [id,color] of [['rootDye','BCE4EC'],['tipDye','E18779']]){
+        await click(page.locator('[data-dye-input="'+id+'"]'));
+        const field=page.locator('#dyePicker input[type=text]');
+        await click(field);
+        await resize(390,380);
+        assert.ok(await field.evaluate(el=>el===document.activeElement && el.getBoundingClientRect().bottom<=innerHeight));
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type(color);
+        await click(page.locator('#dyePicker button:last-child'));
+        await resize(390,844);
+        assert.equal(await page.locator('#'+id).inputValue(),'#'+color.toLowerCase());
+      }
+      await click(page.locator('#mobileGradientToggle'));
       await page.locator('#open').setInputFiles({name:'color.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(painted))});
       await page.waitForFunction(()=>document.querySelector('#status').textContent==='已打开作品');
       assert.equal((await save()).hairColor,'#345abc');

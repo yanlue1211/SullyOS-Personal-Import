@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>造型室 · SullyOS</title>
-  <link rel="stylesheet" href="studio.css">
+  <link rel="stylesheet" href="studio.css?v=dye3">
   <link rel="stylesheet" href="studio-layout.css">
-  <link rel="stylesheet" href="studioPalette.css">
+  <link rel="stylesheet" href="studioPalette.css?v=dye3">
   <link rel="stylesheet" href="closetPage.css">
   <link rel="stylesheet" href="artworkImport.css">
   <link rel="stylesheet" href="artworkCards.css">
@@ -124,17 +124,17 @@
           <div class="pet-duo">
             <label><input type="checkbox" id="dualDye"> 全头双色渐变</label>
             <div id="dualColors" hidden>
-              <label>发根<input type="color" id="rootDye"></label>
-              <i id="dyeSample" aria-hidden="true"></i>
-              <label>发梢<input type="color" id="tipDye"></label>
+              <button type="button" data-dye-input="rootDye">自选色1</button><input hidden type="color" id="rootDye">
+              <i id="dyeSample"><input type="range" min="0" max="100" value="50" aria-label="全头渐变中点"></i>
+              <button type="button" data-dye-input="tipDye">自选色2</button><input hidden type="color" id="tipDye">
             </div>
           </div>
           <div class="pet-duo hair-group-dye" id="hairGroupDye" hidden>
             <label><input type="checkbox" id="followWholeDye" checked><span id="followWholeDyeLabel">跟随整体发色</span></label>
             <div id="groupDyeColors" hidden>
-              <label>发根<input type="color" id="groupRootDye" aria-label="当前发组发根颜色"></label>
-              <i id="groupDyeSample" aria-hidden="true"></i>
-              <label>发梢<input type="color" id="groupTipDye" aria-label="当前发组发梢颜色"></label>
+              <button type="button" data-dye-input="groupRootDye">自选色1</button><input hidden type="color" id="groupRootDye">
+              <i id="groupDyeSample"><input type="range" min="0" max="100" value="50" aria-label="当前发组渐变中点"></i>
+              <button type="button" data-dye-input="groupTipDye">自选色2</button><input hidden type="color" id="groupTipDye">
             </div>
           </div>
           <div class="layer-tools gradient-tools"><h2 id="gradientTitle">发片渐变</h2><select id="gradientScope" aria-label="渐变范围"><option value="picked">所选发片</option><option value="all">全部发片</option></select></div>
@@ -288,6 +288,6 @@
     <div id="inkSwatches" aria-label="描边预设色" role="group"><label class="ink-custom" title="自选颜色"><input type="color" id="inkColor" aria-label="自选描边颜色"></label></div>
   </div>
   <div id="status" role="status" aria-live="polite">正在载入部件…</div>
-  <script type="module" src="studio.js"></script>
+  <script type="module" src="studio.js?v=dye3-history1"></script>
 </body>
 </html>

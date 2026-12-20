@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {resolve,sep} from 'node:path';
 import {chromium} from 'playwright';
@@ -5,13 +6,20 @@ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
 try {
  const root=resolve('public'),origin='https://face.invalid';
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ let oldMarkup=false;
  const errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
  page.setDefaultTimeout(8000);
- await page.route('**/*',route=>{
+ await page.route('**/*',async route=>{
    const url=new URL(route.request().url()),path=resolve(root,'.'+url.pathname);
    if(url.origin!==origin||!path.startsWith(root+sep))return route.abort();
    if(url.pathname==='/host')return route.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><iframe style="width:100%;height:800px;border:none"></iframe>'});
+   if(oldMarkup && url.pathname.endsWith('/vector-studio/index.html')){
+     const html=(await readFile(path,'utf8')).replace(/<button type="button" data-dye-input="(\w+)">[^<]+<\/button><input hidden type="color" id="\1">/g,
+       '<label>旧色<input type="color" id="$1"></label>').replaceAll('min="0" max="100" value="50" aria-label="全头渐变中点"','min="1" max="99" value="50" aria-label="全头渐变中点"');
+     assert.ok(html.includes('旧色'));
+     return route.fulfill({contentType:'text/html',body:html});
+   }
    return route.fulfill({path}).catch(()=>route.abort());
  });
  await page.goto(origin+'/host');
@@ -139,6 +147,18 @@ try {
    return (await closet.list()).rows.some(row=>row.kind==='outfit' && row.name==='测试领结');
  },start);
  assert.equal(savedOutfit,true);
+ oldMarkup=true;
+ const legacy={...dyed,hairColor:'#bce4ec',hairTipColor:'#e18779',hairBalance:75,
+   hairGroupDyes:{fronthair:{root:'#112233',tip:'#445566',balance:22,follows:false}}};
+ const upgraded=await reopen(legacy);
+ assert.equal(await f.locator('[data-dye-input]').count(),4);
+ assert.equal(await f.locator('#dyeSample input').getAttribute('max'),'100');
+ oldMarkup=false;
+ const current=await reopen(upgraded);
+ for(const look of [upgraded,current]){
+   for(const key of ['hairColor','hairTipColor','hairBalance','hairGroupDyes','selected'])
+     assert.deepEqual(look[key],legacy[key]);
+ }
  assert.deepEqual(errors,[]);
  console.log('Face import mobile passed');
 }finally{await browser.close()}
