@@ -1,3 +1,4 @@
+import {tailIds,tailNumber} from './tailDye.js';
 import {legwearItems} from './glassLeg.js';
 import {specialBodies,drawSpecialBody,legSlots,visibleClothes} from './specialBody.js';
 import {thumbnailQueue} from './thumbnailQueue.js';
@@ -45,11 +46,11 @@ const accessoryGroups=new Map([
   ['horns',[300,301,302,303,304]],
   ['audio',[38,101]],
   ['wings',[76,77,78]],
-  ['tails',[79,90,91,189,273,274,307]],
+  ['tails',tailIds],
 ].flatMap(([key,ids])=>ids.map(id=>['cloth-'+id,key])));
 const accessoryType=item=>item.art?'custom':accessoryGroups.get(item.id) || (item.slot==='back'?'garments':'ornaments');
 
-export function figureEditor({data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount}){
+export function figureEditor({data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount,tailPanel=()=>{}}){
   let frame=0;
   const paint=(visible=true)=>{if(!frame)frame=requestAnimationFrame(()=>{
     frame=0;
@@ -239,6 +240,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
         const next=inside?updated.trimInsideColor || trimInsideDefault:(rSpec?regionColor(target,rSpec,updated):null) || updated.color || target.color;
         if(swatch.value!==next.toLowerCase())swatch.value=next;
       }
+      if(tailNumber(owner))syncTail();
       const hasDefaultRegions=target.regions?.some(r=>r.defaultColor);
       const unify=panel.querySelector('[data-unify-colors]');if(unify)unify.disabled=!Object.keys(edit().regionColors || {}).length && !(hasDefaultRegions && !edit().unifiedRegions);
       paint();
@@ -836,7 +838,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
         const state=get(),colors=state.specialColors?.[style];
         if(!input.isConnected || (colors?.[key] || defaultColor)===input.value)return;
         set({...state,specialColors:{...state.specialColors,[style]:{...colors,[key]:input.value}}},!recorded);
-        recorded=true;render(false);
+        recorded=true;syncTail();render(false);
       };
       input.oninput=apply;input.onchange=()=>{apply();recorded=false;};input.onblur=()=>{recorded=false;};
       label.className='figure-color';label.append(name,input);panel.append(label);
@@ -886,7 +888,31 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
     });
     panel.append(label,bar);
   }
+  function syncTail(){
+    if(!active())return tailPanel(null);
+    if(mode()==='body'){
+      const style=get().specialBody;
+      if(bodyPicker()!=='special' || !style || bodyTab()!=='color')return tailPanel(null);
+      const key=style==='deer'?'tuft':'coil';
+      const [name,fallback]=specialBodies[style].colors[key];
+      return tailPanel({id:style,name,root:get().specialColors?.[style]?.[key] || fallback,
+        dye:get().specialTailDyes?.[style],apply(dye,root,record){
+          const state=get();
+          if(state.specialBody!==style)return;
+          const next={...state,specialTailDyes:{...state.specialTailDyes,[style]:dye}};
+          if(root)next.specialColors={...state.specialColors,[style]:{...state.specialColors?.[style],[key]:root}};
+          set(next,record);
+        }});
+    }
+    const p=part();
+    if(!tailNumber(p?.id) || outfitColors && paintWhole)return tailPanel(null);
+    tailPanel({id:p.id,name:'尾巴',root:edit().color || p.color,dye:edit().tailDye,
+      apply(dye,root,record){
+        if(part()?.id===p.id)change(root?{tailDye:dye,color:root}:{tailDye:dye},record);
+      }});
+  }
   function show(){
+    tailPanel(null);
     const linked=get().symmetry!==false;
     symmetry.setAttribute('aria-pressed',String(linked));
     symmetry.querySelector('span').textContent=linked?'开':'关';
@@ -918,7 +944,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
         return picker==='ears'?earLibrary():bodyLibrary();
       }
       if(bodyTab()==='color' && (picker || get().body==='original' || !part()?.trim)){
-        if(picker==='special' && get().specialBody)specialColors();
+        if(picker==='special' && get().specialBody){specialColors();syncTail();}
         return bodyColors();
       }
       if(get().body==='original')return;
@@ -952,7 +978,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
         const targets=active.trim?[active,get().symmetry!==false && peer()].filter(Boolean).map(p=>p.id)
           :Object.keys(edits).filter(id=>id.startsWith(active.garment+':'));
         const fields=kind==='颜色'
-          ? ['color','regionColors','unifiedRegions','followHair','trimInsideColor']
+          ? ['color','regionColors','unifiedRegions','followHair','trimInsideColor','tailDye']
           : ['width','height','x','y','angle','flipX','points','bends','waves','edge','edgeProfiles',
             'outlineVersion','flare','tailBend','trimControl','trimPoints','trimDepth','trimCount',
             'trimBend','trimStroke','wave','foldWidth','foldDepth','fitWaist','originalHeadwearFit',...Object.keys(cutFields)];
@@ -1077,6 +1103,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
     if(current.hairLinked || current.optionalHair)tools.append(button('跟随主发色',()=>{
       change({color:undefined,regionColors:{},unifiedRegions:false,...(current.optionalHair && {followHair:true})});render();show();
     },current.hairLinked && !edit().color));
+    if(!skin)syncTail();
     trimUI.attachments(panel,current);
     if(part().waist){
       const label=document.createElement('label'),check=document.createElement('input');label.className='waist-fit';check.type='checkbox';check.checked=edit().fitWaist!==false;
@@ -1364,7 +1391,9 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
       g.append(svg('rect',{x:cx-w/2,y:cy-h/2,width:w,height:h,fill:'none',stroke:'#d64578','stroke-dasharray':'4 3','vector-effect':'non-scaling-stroke','pointer-events':'none'}));
       // A bow may also have a gap at its centre. Custom garments already
       // have a rectangular, transparent hit path.
-      if(!p.customArt && (w>bounds.width || h>bounds.height || !path.isPointInFill(new DOMPoint(cx,cy)))){
+      const center=path.ownerSVGElement.createSVGPoint();
+      center.x=cx;center.y=cy;
+      if(!p.customArt && (w>bounds.width || h>bounds.height || !path.isPointInFill(center))){
         const radius=(minimum-24)/2;
         g.append(svg('rect',{'data-figure-move':'',x:cx-radius/sx,y:cy-radius/sy,width:2*radius/sx,height:2*radius/sy,fill:'transparent',cursor:'move'}));
       }

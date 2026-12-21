@@ -237,7 +237,7 @@ export function installDyePicker(){
   for(const button of document.querySelectorAll('[data-dye-input]')){
     button.onclick=()=>{
       target=document.getElementById(button.dataset.dyeInput);
-      title.textContent=button.textContent+' · '+(/root/i.test(target.id)?'发根':'发梢');
+      title.textContent=button.textContent+' · '+(target.id.startsWith('tail')?(/root/i.test(target.id)?'尾根':'尾尖'):(/root/i.test(target.id)?'发根':'发梢'));
       custom.value=target.value;
       read(target.value);
       dialog.showModal();

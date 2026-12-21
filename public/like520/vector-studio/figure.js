@@ -1,3 +1,4 @@
+import {tailNumber,readTailDye,tailPaint} from './tailDye.js';
 import {drawGlassLeg,legwearItems,isLegwearPart,readGlass} from './glassLeg.js';
 import {drawSpecialBody,readSpecialBody,visibleClothes,legPart} from './specialBody.js';
 import {basewearItems,cutFields,cuttingPlane,cutPath} from './basewear.js';
@@ -299,6 +300,10 @@ export function readFigure(value,{saved=false}={}){
     if(typeof edit.fitWaist==='boolean')clean.fitWaist=edit.fitWaist;
     if(edit.originalHeadwearFit===true && isHeadphoneKey(key))clean.originalHeadwearFit=true;
     if(edit.followHair===true)clean.followHair=true;
+    if(edit.tailDye && tailNumber(key)){
+      const dye=readTailDye(edit.tailDye);
+      if(dye)clean.tailDye=dye;
+    }
     if(typeof edit.unifiedRegions==='boolean')clean.unifiedRegions=edit.unifiedRegions;
     if(edit.regionColors && typeof edit.regionColors==='object' && !Array.isArray(edit.regionColors)){
       clean.regionColors={};
@@ -1049,7 +1054,9 @@ export function drawFigure(data,state,only,kind,plane,preparedParts,dressed=true
     if(part.trim?.kind==='hem-fold-1' && edit.trimInside!==false){
       const inside=svg('g',{'data-trim-inside':''});inside.append(svg('path',{d:hemFoldPaths(part,edit).inside,fill:edit.trimInsideColor || trimInsideDefault}));node.append(inside);
     }
-    node.append(svg('path',{d,...(part.trim?trimInk(part,edit,color):{fill:part.customArt?'transparent':color,'fill-rule':'evenodd'})}));
+    const dye=edit.tailDye?.enabled && tailNumber(part.id);
+    const fill=dye?tailPaint(svg,node,'tail-dye-'+part.id,dye,color,edit.tailDye):color;
+    node.append(svg('path',{d,...(part.trim?trimInk(part,edit,color):{fill:part.customArt?'transparent':fill,'fill-rule':'evenodd'})}));
     if(part.trim?.kind.startsWith('flower-'))node.append(svg('path',flowerCenter(part,edit)));
     // Keep the fin light separate from the dye. Object bounds follow the
     // tail pose and contour edits, including at either bend limit.
@@ -1062,7 +1069,7 @@ export function drawFigure(data,state,only,kind,plane,preparedParts,dressed=true
       node.append(light,svg('path',{d,fill:'url(#'+id+')','fill-rule':'evenodd','pointer-events':'none'}));
     }
     const neckShadow=!data.legacyLook && !part.slot && part.key==='neck' && studioBodies.includes(state.body);
-    if(neckShadow || part.regions?.some(region=>region.raised || regionColor(part,region,edit))){
+    if(neckShadow || !dye && part.regions?.some(region=>region.raised || regionColor(part,region,edit))){
       const id='figure-regions-'+part.id,clip=svg('clipPath',{id});clip.append(svg('path',{d,'clip-rule':'evenodd'}));
       const regions=svg('g',{'clip-path':`url(#${id})`,'pointer-events':'none'});
       node.append(clip,regions);

@@ -1,3 +1,4 @@
+import {readTailDye,tailPaint} from './tailDye.js';
 import {svg} from './geometry.js';
 
 // Hand-fitted to the two hidden lower-body groups in 补充.psd. Coordinates
@@ -16,6 +17,8 @@ export function readSpecialBody(value,result){
   if(result.body==='original')return;
   if(typeof value.specialBody==='string' && Object.hasOwn(specialBodies,value.specialBody))result.specialBody=value.specialBody;
   for(const [style,{colors}] of Object.entries(specialBodies)){
+    const dye=readTailDye(value.specialTailDyes?.[style]);
+    if(dye)(result.specialTailDyes ??= {})[style]=dye;
     const saved=value.specialColors?.[style];
     if(!saved)continue;
     for(const key of Object.keys(colors)){
@@ -92,6 +95,8 @@ export function drawSpecialBody(state,skin,pose,prefix='studio'){
   const scaleX=small?.201:.24,scaleY=(ankle-hip)/((style==='deer'?1116:1110)-390);
   const layer=svg('g',{'data-special-body':style,'data-body-prefix':prefix+'-'+style+'-','data-figure-part':state.body+':special','pointer-events':'none',
     transform:pose.translate(233.15,hip).scale(scaleX,scaleY).translate(-612,-390).toString()});
+  const key=style==='deer'?'tuft':'coil';
+  color[key]=tailPaint(svg,layer,layer.dataset.bodyPrefix+'tail',style,color[key],state.specialTailDyes?.[style]);
   if(style==='deer')deer(layer,color,skin);else snake(layer,color);
   return layer;
 }

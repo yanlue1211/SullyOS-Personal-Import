@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>造型室 · SullyOS</title>
-  <link rel="stylesheet" href="studio.css?v=dye3">
+  <link rel="stylesheet" href="studio.css?v=tail1">
   <link rel="stylesheet" href="studio-layout.css">
   <link rel="stylesheet" href="studioPalette.css?v=dye3">
   <link rel="stylesheet" href="closetPage.css">
@@ -177,6 +177,14 @@
       <section id="mobileColors" aria-label="部件配色" hidden>
         <button id="mobileGradientToggle" type="button" aria-controls="paintGradients" aria-expanded="false" hidden>渐变</button>
         <div id="paintGradients" hidden></div>
+        <div id="tailDyeTools" class="pet-duo" hidden>
+          <label><input type="checkbox" id="dualTail"><span id="tailDyeName">尾巴双色渐变</span></label>
+          <div id="tailColors" hidden>
+            <button type="button" data-dye-input="tailRootDye">自选色1</button><input hidden type="color" id="tailRootDye">
+            <i id="tailSample"><input type="range" min="0" max="100" value="50" aria-label="尾巴渐变中点"></i>
+            <button type="button" data-dye-input="tailTipDye">自选色2</button><input hidden type="color" id="tailTipDye">
+          </div>
+        </div>
         <div class="paint-target"><select aria-label="配色部位"></select><button id="mobileHairSplit" type="button" aria-pressed="false" hidden>发片分色</button><label>自选色<input type="color" aria-label="调配自选色"></label></div>
         <div class="paint-swatches" role="group" aria-label="色样"></div>
         <div class="paint-recent" hidden><span>刚用过</span><div class="paint-swatches" role="group" aria-label="最近使用的颜色"></div></div>
@@ -289,6 +297,6 @@
     <div id="inkSwatches" aria-label="描边预设色" role="group"><label class="ink-custom" title="自选颜色"><input type="color" id="inkColor" aria-label="自选描边颜色"></label></div>
   </div>
   <div id="status" role="status" aria-live="polite">正在载入部件…</div>
-  <script type="module" src="studio.js?v=portrait-frame1"></script>
+  <script type="module" src="studio.js?v=tail1"></script>
 </body>
 </html>
