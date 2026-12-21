@@ -488,7 +488,7 @@ interface FireStash {
   scheduledTaskInput?: Record<string, unknown>;
   allowedToolNames?: Set<string>;
   session: FireSessionState;
-  scheduledReceipt?: {iteration?:number; args:string; content:string};
+  scheduledReceipt?: {iteration?:number; name:string; args:string; content:string};
   toolCtx: AgenticToolCtx;
   proxyWorkerUrl: string | null;
   xhsCookie: string;
@@ -2097,7 +2097,7 @@ export const runMcpFireTool = async (
 
 // export 只为单测（见 index.test.ts）：onBeforeFire 的四道门顺序是这个功能最关键的
 // 决策路径，一个判断写错位就是「该拦的没拦」或「全都不发」，必须有回归守卫钉住。
-import {hasScheduleReply} from '../../../utils/amsg2ToolLoop';
+import {hasScheduleReply, hasRetainedReply, RETAINED_REPLY_NOTICE} from '../../../utils/amsg2ToolLoop';
 export const amsgHooks = {
   async onBeforeFire(ctx: FireCtx) {
     ctx.throwIfCancelled?.();
@@ -3236,8 +3236,8 @@ export const amsgHooks = {
     // A schedule-only mutation doesn't need a second draft. Reuse the normal
     // tool path for permissions, quotas, self_log, cancellation and tracing.
     if (decision.decision === 'tool-request' && decision.toolCalls.length === 1
-        && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL
-        && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL)
+        && [AMSG_FIRE_SCHEDULE_TOOL, AMSG_FIRE_CANCEL_TOOL, AMSG_FIRE_RENEW_TOOL].includes(decision.toolCalls[0].function.name)
+        && stash.selfScheduleAllowed && stash.allowedToolNames?.has(decision.toolCalls[0].function.name)
         && typeof ctx.scheduleTask === 'function' && nativeCalls.dropped.length === 0
         && ctx.iteration === 0 && session.toolCalls.length === 0
         && session.narrations.length > narrationCountBeforeWish
@@ -3250,7 +3250,7 @@ export const amsgHooks = {
       } else {
         // SDK will request execution after we return. Give it the real failure
         // for correction, never execute a second time to get the same receipt.
-        stash.scheduledReceipt = {iteration:ctx.iteration,args:call.function.arguments,content:receipt.content};
+        stash.scheduledReceipt = {iteration:ctx.iteration,name:call.function.name,args:call.function.arguments,content:receipt.content};
       }
     }
     if (decision.decision !== 'tool-request' && lifeStatus.text) {
@@ -3603,7 +3603,7 @@ export const amsgHooks = {
     const ready = stash.scheduledReceipt;
     delete stash.scheduledReceipt;
     if (ready && ready.iteration === ctx.iteration && toolCalls.length === 1
-        && toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && toolCalls[0].function.arguments === ready.args) {
+        && toolCalls[0].function.name === ready.name && toolCalls[0].function.arguments === ready.args) {
       return [{ role:'tool' as const, tool_call_id:toolCalls[0].id, content:ready.content }];
     }
     // 搜索/Notion/飞书经代理 worker 转发；地址来自前端同步的 tool_config。XHS Lite cookie 同拍注入。
@@ -3707,6 +3707,9 @@ export const amsgHooks = {
     if (feedsFinalRound(ctx.iteration, stash.maxToolIterations) && results.length > 0) {
       const last = results[results.length - 1];
       last.content = `${last.content}\n${FINAL_ROUND_NOTICE}`;
+    }
+    if (results.length && stash.session.narrations.some(hasRetainedReply)) {
+      results[results.length - 1].content += '\n' + RETAINED_REPLY_NOTICE;
     }
     return results;
   },

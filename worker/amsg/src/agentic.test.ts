@@ -802,6 +802,21 @@ describe('processLLMRound — 排程池混入 cancel / renew', () => {
     expect(state.narrations.join('')).not.toContain(`${AMSG_FIRE_SCHEDULE_TOOL}(`);
   });
 
+  it('工具前后文字和语音相同、心声不同，只推一组，收尾心声不进横幅', () => {
+    const state = createFireSessionState();
+    const call = rawCall(AMSG_FIRE_SCHEDULE_TOOL, '{"send_at":"2026-07-22 09:00"}');
+    const reply = (thoughts: string) => '刚练完一段旋律\n<语音>你吃过午饭了吗？</语音>\n<心声>' +
+      JSON.stringify({state:'练习', thoughts, undercurrent:''}) + '</心声>';
+    expect(processLLMRound(state, reply('第一轮'), build, null, {nativeToolCalls:[call]}).decision).toBe('tool-request');
+    const out = processLLMRound(state, reply('第二轮'), build);
+    expect(out.decision).toBe('finish');
+    if (out.decision !== 'finish') return;
+    expect(out.pushPayloads.map(p => p.message)).toEqual(['刚练完一段旋律','<语音>你吃过午饭了吗？</语音>']);
+    expect(out.pushPayloads[0].metadata).not.toHaveProperty('amsgInnerVoice');
+    expect(out.pushPayloads[1].metadata).toHaveProperty('amsgInnerVoice.thoughts', '第二轮');
+    expect(out.pushPayloads.map(p => p.notification?.body).join('')).not.toMatch(/心声|第.轮/);
+  });
+
   it('多轮工具循环里收尾轮原样复读了前序旁白 → 去重不发两遍；不同内容照常拼合', () => {
     const dupState = createFireSessionState();
     const nativeSchedule = rawCall(AMSG_FIRE_SCHEDULE_TOOL, '{"send_at":"2026-07-22 09:00"}');

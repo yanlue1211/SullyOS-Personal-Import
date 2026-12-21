@@ -98,3 +98,23 @@ describe('纯预约成功且第一轮已有正文可省一轮 API', () => {
     expect(shouldFinishAmsg2ScheduleInOneCall({ ...base, content: 'schedule_active_message({"send_at":"tomorrow"})' })).toBe(false);
   });
 });
+
+describe('同一次工具续答的正文和心声', () => {
+  const body = '刚练完一段旋律\n<语音>你吃过午饭了吗？</语音>';
+  const heart = (thoughts: string) => '<心声>' + JSON.stringify({ state: '练习', thoughts, undercurrent: '' }) + '</心声>';
+  it.each([heart('后来'), '', '<心声>{oops'])('第二轮换心声、缺失或截断时只保留一组正文 %s', tail => {
+    expect(mergeToolRoundLeadIns([body + heart('起初')], body + tail))
+      .toBe(body + '\n' + (tail === heart('后来') ? tail : heart('起初')));
+  });
+  it('新信息、同一轮自己重复的气泡保留，心声仅随末条', () => {
+    expect(mergeToolRoundLeadIns(['走啦\n走啦' + heart('起初')], '明天见')).toBe('走啦\n走啦\n明天见\n' + heart('起初'));
+    expect(mergeToolRoundLeadIns([body], body + '\n还有个好消息' + heart('后来'))).toBe(body + '\n还有个好消息\n' + heart('后来'));
+  });
+  it.each(['renew_active_message', 'cancel_active_message'])('首轮单独操作 %s 只在对应操作成功且有正文时结束', tool => {
+    const base = { toolNames: [tool], outcomes: [{ tool, status: 'done' as const }], content: '明天再找你' };
+    expect(shouldFinishAmsg2ScheduleInOneCall(base)).toBe(true);
+    expect(shouldFinishAmsg2ScheduleInOneCall({...base, content: heart('话没说')})).toBe(false);
+    expect(shouldFinishAmsg2ScheduleInOneCall({...base, outcomes: [{tool, status: 'error'}]})).toBe(false);
+    expect(shouldFinishAmsg2ScheduleInOneCall({...base, hasOtherTools: true})).toBe(false);
+  });
+});

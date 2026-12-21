@@ -11,6 +11,7 @@
  */
 
 import type { Amsg2ToolOutcome } from './amsg2ToolBridge';
+import { extractInnerVoice, type InnerVoice } from '../features/personal/innerVoice/protocol';
 import { splitInlineThinking } from './assistantThinking';
 
 /**
@@ -21,6 +22,8 @@ export const TOOL_ROUND_PLACEHOLDER = '(调用工具中)';
 
 /** 连着这么多轮主动消息工具一件事都没办成，就逼模型收尾。 */
 export const AMSG2_MAX_STALLED_ROUNDS = 2;
+
+export const RETAINED_REPLY_NOTICE = '[系统提醒：先读你在本次工具调用前写过的话。已有的文字、语音和动作都已保留，会和这次新增内容一起发出。只补充新信息、接完未说完的话，或按实际结果自然改口。不要复述、改写或重复发送已有内容和标签。话已说完且无需修正时，直接留空结束。]';
 
 /** 排程连着撞墙、或者转到循环上限，且前面工具轮还没写过对白时，末尾追加的收尾提示（不带 tools）。 */
 export const AMSG2_WRAP_UP_PROMPT = '[系统消息：主动消息的排程先到此为止，不要再调用工具。'
@@ -127,8 +130,17 @@ const appendWithoutBoundaryOverlap = (accLines: string[], nextText: string): voi
  * 相邻轮次在衔接处重复抄写的尾行/首行也在拼接时去重。
  */
 export const mergeToolRoundLeadIns = (leadIns: string[], finalContent: string): string => {
+  // Only compare turns within this response. Strip private blocks before comparison
+  // and keep the last valid one even if a later draft has a truncated block.
+  let heart: InnerVoice | undefined;
   const segments = [...leadIns, finalContent]
     .map(extractToolRoundLeadIn)
+    .map(part => {
+      if (!part.includes('<心声')) return part;
+      const parsed = extractInnerVoice(part);
+      if (parsed.innerVoice) heart = parsed.innerVoice;
+      return parsed.text.trim();
+    })
     .filter(Boolean);
   const kept: string[] = [];
   for (let i = 0; i < segments.length; i++) {
@@ -141,6 +153,7 @@ export const mergeToolRoundLeadIns = (leadIns: string[], finalContent: string): 
   for (const segment of kept) {
     appendWithoutBoundaryOverlap(mergedLines, segment);
   }
+  if (heart) mergedLines.push(`<心声>${JSON.stringify(heart)}</心声>`);
   return mergedLines.join('\n');
 };
 
@@ -169,7 +182,7 @@ export const createAmsg2StallTracker = () => {
  * Native function calling normally has a follow-up model round for tool results.
  * Only pure schedules that ALL succeeded, when the initial reply already has
  * user-visible content, can end immediately without a second paid model call.
- * Query/renew/cancel/MCP/commerce responses must still be shown to the model.
+ * Query/mixed/MCP/commerce responses must still be shown to the model.
  */
 export const shouldFinishAmsg2ScheduleInOneCall = (input: {
   toolNames: readonly string[];
@@ -179,14 +192,16 @@ export const shouldFinishAmsg2ScheduleInOneCall = (input: {
 }): boolean => {
   if (input.hasOtherTools || input.toolNames.length === 0
     || input.outcomes.length !== input.toolNames.length
-    || !input.toolNames.every((name) => name === 'schedule_active_message')
-    || !input.outcomes.every((o) => o.tool === 'schedule_active_message' && o.status === 'done')) {
+    || !input.toolNames.every((name, i) =>
+      (name === 'schedule_active_message' || (input.toolNames.length === 1 &&
+        (name === 'cancel_active_message' || name === 'renew_active_message'))) &&
+      input.outcomes[i].tool === name && input.outcomes[i].status === 'done')) {
     return false;
   }
   return hasScheduleReply(input.content);
 };
 
-export const hasScheduleReply = (content: unknown): boolean => {
+const visibleReply = (content: unknown): string => {
   const raw = extractToolRoundLeadIn(content);
   const visible = raw
     .replace(/\[\[(?!VOICE|SEND_VOICE|SEND_EMOJI)[\s\S]*?\]\]/gi, '')
@@ -194,6 +209,10 @@ export const hasScheduleReply = (content: unknown): boolean => {
     .replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*$/gi, '')
     .replace(/<[^>]*>/g, '')
     .trim();
-  if (/\b(?:schedule_active_message|cancel_active_message|renew_active_message)\s*\(/.test(visible)) return false;
-  return visible.length >= 4 && /[\p{L}\p{N}]/u.test(visible);
+  if (/\b(?:schedule_active_message|cancel_active_message|renew_active_message)\s*\(/.test(visible)) return '';
+  return /[\p{L}\p{N}]/u.test(visible) ? visible : '';
 };
+
+// Short replies also need the reminder, but don't loosen the early finish condition.
+export const hasRetainedReply = (content: unknown) => visibleReply(content).length > 0;
+export const hasScheduleReply = (content: unknown) => visibleReply(content).length >= 4;

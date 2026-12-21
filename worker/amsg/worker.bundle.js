@@ -20393,6 +20393,7 @@ init_amsgFirePack();
 
 // utils/amsg2ToolLoop.ts
 var TOOL_ROUND_PLACEHOLDER = "(\u8C03\u7528\u5DE5\u5177\u4E2D)";
+var RETAINED_REPLY_NOTICE = "[\u7CFB\u7EDF\u63D0\u9192\uFF1A\u5148\u8BFB\u4F60\u5728\u672C\u6B21\u5DE5\u5177\u8C03\u7528\u524D\u5199\u8FC7\u7684\u8BDD\u3002\u5DF2\u6709\u7684\u6587\u5B57\u3001\u8BED\u97F3\u548C\u52A8\u4F5C\u90FD\u5DF2\u4FDD\u7559\uFF0C\u4F1A\u548C\u8FD9\u6B21\u65B0\u589E\u5185\u5BB9\u4E00\u8D77\u53D1\u51FA\u3002\u53EA\u8865\u5145\u65B0\u4FE1\u606F\u3001\u63A5\u5B8C\u672A\u8BF4\u5B8C\u7684\u8BDD\uFF0C\u6216\u6309\u5B9E\u9645\u7ED3\u679C\u81EA\u7136\u6539\u53E3\u3002\u4E0D\u8981\u590D\u8FF0\u3001\u6539\u5199\u6216\u91CD\u590D\u53D1\u9001\u5DF2\u6709\u5185\u5BB9\u548C\u6807\u7B7E\u3002\u8BDD\u5DF2\u8BF4\u5B8C\u4E14\u65E0\u9700\u4FEE\u6B63\u65F6\uFF0C\u76F4\u63A5\u7559\u7A7A\u7ED3\u675F\u3002]";
 var extractToolRoundLeadIn = (content) => {
   if (typeof content !== "string") return "";
   const withoutThinking = splitInlineThinking(content).content;
@@ -20446,7 +20447,13 @@ var appendWithoutBoundaryOverlap = (accLines, nextText) => {
   accLines.push(...nextLines.slice(overlap));
 };
 var mergeToolRoundLeadIns = (leadIns, finalContent) => {
-  const segments = [...leadIns, finalContent].map(extractToolRoundLeadIn).filter(Boolean);
+  let heart;
+  const segments = [...leadIns, finalContent].map(extractToolRoundLeadIn).map((part) => {
+    if (!part.includes("<\u5FC3\u58F0")) return part;
+    const parsed = extractInnerVoice(part);
+    if (parsed.innerVoice) heart = parsed.innerVoice;
+    return parsed.text.trim();
+  }).filter(Boolean);
   const kept = [];
   for (let i = 0; i < segments.length; i++) {
     const text3 = segments[i];
@@ -20458,14 +20465,17 @@ var mergeToolRoundLeadIns = (leadIns, finalContent) => {
   for (const segment of kept) {
     appendWithoutBoundaryOverlap(mergedLines, segment);
   }
+  if (heart) mergedLines.push(`<\u5FC3\u58F0>${JSON.stringify(heart)}</\u5FC3\u58F0>`);
   return mergedLines.join("\n");
 };
-var hasScheduleReply = (content) => {
+var visibleReply = (content) => {
   const raw = extractToolRoundLeadIn(content);
   const visible2 = raw.replace(/\[\[(?!VOICE|SEND_VOICE|SEND_EMOJI)[\s\S]*?\]\]/gi, "").replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>/gi, "").replace(/<(think|thinking|thought|心声|状态)(?:\s[^>]*)?>[\s\S]*$/gi, "").replace(/<[^>]*>/g, "").trim();
-  if (/\b(?:schedule_active_message|cancel_active_message|renew_active_message)\s*\(/.test(visible2)) return false;
-  return visible2.length >= 4 && /[\p{L}\p{N}]/u.test(visible2);
+  if (/\b(?:schedule_active_message|cancel_active_message|renew_active_message)\s*\(/.test(visible2)) return "";
+  return /[\p{L}\p{N}]/u.test(visible2) ? visible2 : "";
 };
+var hasRetainedReply = (content) => visibleReply(content).length > 0;
+var hasScheduleReply = (content) => visibleReply(content).length >= 4;
 
 // utils/vrWorld/sarEnvelopeCore.ts
 var planFromSARModuleSnapshot = (snapshot) => {
@@ -20868,7 +20878,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-18.2";
+var AMSG_BUNDLE_VERSION = "2026-12-21";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -25052,18 +25062,18 @@ var buildToolResultMessage = (opts) => {
   return [
     ...head,
     `[\u7CFB\u7EDF: \u672C\u6B21\u5DF2\u7ECF\u7528\u8FC7\u7684\u5DE5\u5177\uFF1A${used.join("\u3001")}\u3002\u7ED3\u679C\u90FD\u5728\u4E0A\u9762\u4E86\uFF0C\u540C\u6837\u7684\u8C03\u7528\u4E0D\u8981\u518D\u6765\u4E00\u904D\u3002`,
-    "\u63A5\u4E0B\u6765\u53EA\u6709\u4E24\u6761\u8DEF\uFF1A\u76F4\u63A5\u628A\u8981\u53D1\u7684\u6D88\u606F\u5199\u51FA\u6765\uFF0C\u6216\u8005\u7528\u4E00\u4E2A\u8FD8\u6CA1\u7528\u8FC7\u7684\u5DE5\u5177\u3002",
+    "\u524D\u9762\u8FD8\u6CA1\u5199\u8FC7\u5BF9\u767D\u65F6\uFF0C\u76F4\u63A5\u628A\u8981\u53D1\u7684\u6D88\u606F\u5199\u51FA\u6765\u3002\u786E\u6709\u9700\u8981\u624D\u7EE7\u7EED\u7528\u5176\u4ED6\u5DE5\u5177\u3002",
     // 「把要发的消息写出来」很容易被读成「从头再写一遍」：模型会把已经说出去的几句连同
     // 里面的标记一起重抄，下游照着标记再执行一次（转账就会真的发两次）。
     "\u524D\u9762\u5DF2\u7ECF\u8BF4\u51FA\u53BB\u7684\u5185\u5BB9\u548C\u6807\u7B7E\u4E0D\u8981\u91CD\u5199\uFF0C\u63A5\u7740\u5F80\u4E0B\u5199\u5C31\u884C\u2014\u2014\u91CD\u5199\u4E00\u904D\uFF0C\u7528\u6237\u90A3\u8FB9\u5C31\u4F1A\u518D\u6536\u5230\u4E00\u904D\u3002",
-    "\u522B\u628A\u5DE5\u5177\u8C03\u7528\u5F53\u6210\u56DE\u7B54\u2014\u2014\u7528\u6237\u7B49\u7684\u662F\u4F60\u8BF4\u7684\u8BDD\u3002]"
+    "\u5DF2\u6709\u56DE\u590D\u5B8C\u6574\u4E14\u65E0\u9700\u4FEE\u6B63\u65F6\uFF0C\u53EF\u4EE5\u7559\u7A7A\u7ED3\u675F\u3002]"
   ].join("\n");
 };
 var buildDuplicateToolMessage = (name) => [
   `[\u7CFB\u7EDF: \u4F60\u521A\u521A\u5DF2\u7ECF${describeTool(name)}\u8FC7\u4E00\u6B21\u4E86\uFF0C\u53C2\u6570\u5B8C\u5168\u76F8\u540C\uFF0C\u7ED3\u679C\u5C31\u5728\u4E0A\u9762\u3002]`,
   // 说「没有再执行」而不是「没有再去查」：这段话现在也管排程/取消/改期这类不是查询的
   // 工具，说成「查」的话，角色收到的交代跟它刚做的事对不上。
-  "[\u7CFB\u7EDF: \u8FD9\u4E00\u6B21\u6CA1\u6709\u518D\u6267\u884C\u3002\u522B\u518D\u91CD\u590D\u540C\u6837\u7684\u8C03\u7528\u4E86\u2014\u2014\u73B0\u5728\u628A\u8981\u53D1\u7684\u6D88\u606F\u5199\u51FA\u6765\uFF0C",
+  "[\u7CFB\u7EDF: \u8FD9\u4E00\u6B21\u6CA1\u6709\u518D\u6267\u884C\u3002\u522B\u518D\u91CD\u590D\u540C\u6837\u7684\u8C03\u7528\u4E86\u3002\u8FD8\u6CA1\u56DE\u590D\u5C31\u76F4\u63A5\u5199\u6D88\u606F\uFF0C\u5DF2\u7ECF\u8BF4\u5B8C\u53EF\u4EE5\u7559\u7A7A\u7ED3\u675F\uFF0C",
   "\u6216\u8005\u6362\u4E00\u4E2A\u8FD8\u6CA1\u7528\u8FC7\u7684\u5DE5\u5177\u3002\u524D\u9762\u5DF2\u7ECF\u8BF4\u51FA\u53BB\u7684\u5185\u5BB9\u548C\u6807\u7B7E\u4E0D\u8981\u91CD\u5199\uFF0C\u63A5\u7740\u5F80\u4E0B\u5199\u5C31\u884C\u3002]"
 ].join("\n");
 
@@ -27342,14 +27352,14 @@ ${userHoliday}` });
       ctx.iteration,
       stash.maxToolIterations
     );
-    if (decision.decision === "tool-request" && decision.toolCalls.length === 1 && decision.toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && stash.selfScheduleAllowed && stash.allowedToolNames?.has(AMSG_FIRE_SCHEDULE_TOOL) && typeof ctx.scheduleTask === "function" && nativeCalls.dropped.length === 0 && ctx.iteration === 0 && session.toolCalls.length === 0 && session.narrations.length > narrationCountBeforeWish && hasScheduleReply(session.narrations.at(-1))) {
+    if (decision.decision === "tool-request" && decision.toolCalls.length === 1 && [AMSG_FIRE_SCHEDULE_TOOL, AMSG_FIRE_CANCEL_TOOL, AMSG_FIRE_RENEW_TOOL].includes(decision.toolCalls[0].function.name) && stash.selfScheduleAllowed && stash.allowedToolNames?.has(decision.toolCalls[0].function.name) && typeof ctx.scheduleTask === "function" && nativeCalls.dropped.length === 0 && ctx.iteration === 0 && session.toolCalls.length === 0 && session.narrations.length > narrationCountBeforeWish && hasScheduleReply(session.narrations.at(-1))) {
       const call = decision.toolCalls[0];
       const before = session.toolCalls.length;
       const [receipt] = await amsgHooks.executeToolCalls([call], ctx);
       if (session.toolCalls.length > before && session.toolCalls.at(-1)?.ran) {
         decision = processLLMRound(session, "", pushBuild);
       } else {
-        stash.scheduledReceipt = { iteration: ctx.iteration, args: call.function.arguments, content: receipt.content };
+        stash.scheduledReceipt = { iteration: ctx.iteration, name: call.function.name, args: call.function.arguments, content: receipt.content };
       }
     }
     if (decision.decision !== "tool-request" && lifeStatus.text) {
@@ -27625,7 +27635,7 @@ ${userHoliday}` });
     }
     const ready = stash.scheduledReceipt;
     delete stash.scheduledReceipt;
-    if (ready && ready.iteration === ctx.iteration && toolCalls.length === 1 && toolCalls[0].function.name === AMSG_FIRE_SCHEDULE_TOOL && toolCalls[0].function.arguments === ready.args) {
+    if (ready && ready.iteration === ctx.iteration && toolCalls.length === 1 && toolCalls[0].function.name === ready.name && toolCalls[0].function.arguments === ready.args) {
       return [{ role: "tool", tool_call_id: toolCalls[0].id, content: ready.content }];
     }
     if (stash.proxyWorkerUrl) setProxyWorkerUrlOverride(stash.proxyWorkerUrl);
@@ -27695,6 +27705,9 @@ ${userHoliday}` });
       const last = results[results.length - 1];
       last.content = `${last.content}
 ${FINAL_ROUND_NOTICE}`;
+    }
+    if (results.length && stash.session.narrations.some(hasRetainedReply)) {
+      results[results.length - 1].content += "\n" + RETAINED_REPLY_NOTICE;
     }
     return results;
   }
