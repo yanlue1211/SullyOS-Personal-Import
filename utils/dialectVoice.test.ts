@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { adaptDialectCues, dialectInput, dialectProfile, dialectSpeech, routedDialect, voiceStatus, markedDialect, dialectText, punctuate, dialects } from './dialectVoice';
+import { selectedDialects, dialectPrompt, voiceStatusText, adaptDialectCues, dialectInput, dialectProfile, dialectSpeech, routedDialect, voiceStatus, markedDialect, dialectText, punctuate, dialects } from './dialectVoice';
 
 describe('方言语音条',()=>{
     it('只认语音开标签中的四种方言，不猜普通话或其他文本',()=>{
@@ -45,5 +45,37 @@ describe('方言语音条',()=>{
             expect(send.mock.calls.map(c=>JSON.parse(String(c[1].body)).model)).toEqual(['qwen-audio-3.1-tts-plus','qwen-audio-3.1-tts-flash']);
             await expect(voiceStatus('f',plus)).rejects.toThrow('Plus');
         }finally{vi.unstubAllGlobals();}
+    });
+    it('旧单选兼容，取消全部不会从旧字段复活',()=>{
+        expect(selectedDialects(d)).toEqual(['重庆话']);
+        expect(selectedDialects({...d,languages:[]})).toEqual([]);
+        expect(selectedDialects({...d,languages:['四川话','四川话']})).toEqual(['四川话']);
+    });
+    it('私聊和通话只注入已选口音，混用时只走一次主口音合成',async()=>{
+        vi.stubGlobal('localStorage',{getItem:()=>JSON.stringify({workspace:'test',key:'mock'})});
+        const both: import('./dialectVoice').SecondVoice={...plus,languages:['四川话','重庆话'],plusRates:{四川话:1.15,重庆话:.95}};
+        const char={secondVoice:both} as import('../types').CharacterProfile;
+        const send=vi.fn(async (_url:string,_init:RequestInit)=>new Response(JSON.stringify({output:{audio:{url:'https://example.org/sample.mp3'}}})));
+        vi.stubGlobal('fetch',send);
+        try{
+            for(const call of [false,true]){
+                const prompt=dialectPrompt(char,call);
+                expect(prompt).toContain('四川话、重庆话');
+                expect(prompt).toContain('混用');
+                expect(prompt).not.toContain('山东话');
+            }
+            expect(routedDialect('<语音 dialect="山东话">嗯</语音>',both)).toBeUndefined();
+            expect(routedDialect('<语音 dialect="重庆话">嗯</语音>',both)).toBe('重庆话');
+            const main=routedDialect('<语音 dialect="四川话">啷个嘛</语音>',both);
+            expect(main).toBe('四川话');
+            await dialectSpeech('啷个嘛',main!,both);
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(String(send.mock.calls[0][1].body)).input).toMatchObject({voice:'p',rate:1.15,instruction:'请讲四川话。'});
+        }finally{vi.unstubAllGlobals();}
+    });
+    it('音色状态说明区分审核中、成功和失败',()=>{
+        expect(voiceStatusText('DEPLOYING')).toContain('无需重复复刻');
+        expect(voiceStatusText('OK')).toContain('已就绪');
+        expect(voiceStatusText('UNDEPLOYED')).toContain('未通过');
     });
 });
