@@ -25,6 +25,8 @@ import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { Message, GroupProfile, CharacterProfile, MessageType, ChatTheme, BubbleStyle, EmojiCategory } from '../types';
+import { directorPreviewBubbles, type GroupPreviewBubble } from '../utils/groupChat/streamPreview';
+import { STREAM_PREVIEW_INTERVAL_MS, createCoalescedRunner } from '../utils/chatPerfHelpers';
 import { safeResponseJson } from '../utils/safeApi';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import ChatHistoryCleanupModal from '../components/chat/ChatHistoryCleanupModal';
@@ -691,9 +693,15 @@ const GroupChat: React.FC = () => {
     const soundSyncRef = useRef<{ groupId: string | null; maxId: number | null; lastAt: number | null }>({ groupId: null, maxId: null, lastAt: null });
 
     // Keep both the page size and read order scoped to the current group.
+    const [directorPreview, setDirectorPreview] = useState<{
+        groupId: string; bubbles: GroupPreviewBubble[]; handoverAfterId?: number;
+    } | null>(null);
+    const preview = directorPreview?.groupId === activeGroup?.id ? directorPreview : null;
+    const followPreview = useRef(false);
     const pageRef = useRef({ id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 });
     useLayoutEffect(() => {
         pageRef.current = { id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 };
+        setDirectorPreview(null);
         setMessages([]);
         setCleanupGroup(null);
         setTotalMsgCount(0);
@@ -739,6 +747,9 @@ const GroupChat: React.FC = () => {
     }, [messages, activeGroup?.id, activeGroup?.chromeCustomCss, activeGroup?.chatSound, osTheme.chatChromeCustomCss, osTheme.chatSound]);
 
     const displayMessages = useMemo(() => messages.slice(-visibleCount), [messages, visibleCount]);
+    const handover = preview?.handoverAfterId;
+    const renderedMessages = useMemo(() => handover == null ? displayMessages
+        : displayMessages.filter(m => m.role !== 'assistant' || m.id <= handover), [displayMessages, handover]);
     const collapsedCount = Math.max(0, totalMsgCount - messages.length);
 
     const canReroll = useMemo(() => {
@@ -1296,6 +1307,10 @@ const GroupChat: React.FC = () => {
             list.scrollTop = list.scrollHeight;
         }
     }, [isTyping, selectionMode]);
+    useLayoutEffect(() => {
+        const list = scrollRef.current;
+        if (list && preview && followPreview.current && !selectionMode) list.scrollTop = list.scrollHeight;
+    }, [preview, selectionMode]);
     useChatViewportAnchor(scrollRef, activeGroup?.id, view === 'chat' && !selectionMode);
 
     // 表情面板按分类过滤（对齐私聊 ChatInputArea 的行为）
@@ -1591,6 +1606,26 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         setIsTyping(true);
         const abort = new AbortController();
         abortRef.current = abort;
+        const page = pageRef.current;
+        let fullText = '';
+        let shown = false;
+        let last: GroupPreviewBubble[] = [];
+        const pump = createCoalescedRunner(() => {
+            if (abort.signal.aborted || page.id !== activeGroup.id || pageRef.current !== page || abortRef.current !== abort) return;
+            const bubbles = directorPreviewBubbles(fullText, activeGroup.members);
+            if (bubbles.length === last.length && bubbles.every((b, i) =>
+                b.charId === last[i].charId && b.text === last[i].text)) return;
+            const list = scrollRef.current;
+            followPreview.current = !!list && list.scrollHeight - list.clientHeight - list.scrollTop <= 96;
+            last = bubbles;
+            shown = bubbles.length > 0;
+            setDirectorPreview(shown ? { groupId: activeGroup.id, bubbles } : null);
+        }, STREAM_PREVIEW_INTERVAL_MS);
+        const discard = () => {
+            pump.stop();
+            if (abortRef.current === abort) setDirectorPreview(null);
+        };
+        abort.signal.addEventListener('abort', discard, { once: true });
 
         try {
             // 1. Prepare Group Context
@@ -1640,9 +1675,16 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 groupId: activeGroup.id,
                 userName: userProfile.name,
                 signal: abort.signal,
+                previewHooks: apiConfig.stream ? {
+                    onDelta: (_delta, text) => { fullText = text; pump.schedule(); },
+                } : undefined,
                 onStatus: setMcpStatus,
                 meta: { appId: 'groupchat', appName: '群聊', purpose: '群聊导演回复' },
             });
+
+            pump.flush();
+            pump.stop();
+            if (abort.signal.aborted) return;
 
             // Token 统计：从导演响应里读 usage（兼容 OpenAI 兼容接口的标准字段）
             if (data.usage?.total_tokens) {
@@ -1671,7 +1713,13 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
             // Execute Actions（PRIVATE 侧信道/表情/气泡分段/打字延迟在 utils/groupChat/dispatch.ts）
             const spokeAt = Date.now();
+            const instant = shown && pageRef.current === page && abortRef.current === abort;
+            if (instant) {
+                const baseline = messagesRef.current.at(-1)?.id ?? 0;
+                setDirectorPreview(prev => prev ? { ...prev, handoverAfterId: baseline } : prev);
+            }
             await dispatchMemberActions(actions, {
+                instant,
                 onMemberSpoke: async id => {
                     const speaker = characters.find(item => item.id === id);
                     if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
@@ -1697,6 +1745,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 addToast(`群聊生成失败: ${e.message || e}`, 'error');
             }
         } finally {
+            abort.signal.removeEventListener('abort', discard);
+            discard();
             setIsTyping(false);
             setMcpStatus('');
             abortRef.current = null;
@@ -1984,8 +2034,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     backgroundImage: 'radial-gradient(circle at 15% 20%, rgba(59,130,246,0.18), transparent 28%), radial-gradient(circle at 85% 15%, rgba(244,114,182,0.18), transparent 24%), radial-gradient(circle at 60% 75%, rgba(45,212,191,0.18), transparent 26%)',
                 }
                 : { backgroundImage: 'none' };
-    const dayStarts = computeTimeSegmentStarts(displayMessages, true);
-    const timeSegmentStarts = computeTimeSegmentStarts(displayMessages);
+    const dayStarts = computeTimeSegmentStarts(renderedMessages, true);
+    const timeSegmentStarts = computeTimeSegmentStarts(renderedMessages);
     const finalGroupRootClass = acnh
         ? 'h-full w-full flex flex-col overflow-hidden font-sans relative transition-[background-color] duration-500'
         : groupChatRootClass;
@@ -2108,11 +2158,11 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         </button>
                     </div>
                 )}
-                {displayMessages.map((m, i) => {
+                {renderedMessages.map((m, i) => {
                     const isUser = m.role === 'user';
                     const char = characters.find(c => c.id === m.charId);
-                    const prevMessage = i > 0 ? displayMessages[i - 1] : null;
-                    const nextMessage = i < displayMessages.length - 1 ? displayMessages[i + 1] : null;
+                    const prevMessage = i > 0 ? renderedMessages[i - 1] : null;
+                    const nextMessage = i < renderedMessages.length - 1 ? renderedMessages[i + 1] : null;
                     const messageGroupGapMs = 30 * 60 * 1000;
                     const sameSpeaker = (other: Message | null) => !!other
                         && other.role === m.role
@@ -2155,6 +2205,26 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         />
                     );
                 })}
+                {!selectionMode && preview?.bubbles.map((bubble, i, all) => (
+                    <div key={`director-preview-${i}`} data-stream-preview={i} style={{ pointerEvents: 'none' }}>
+                        <GroupMessageItem
+                            msg={{ id: -1 - i, role: 'assistant', charId: bubble.charId, type: 'text', content: bubble.text, timestamp: Date.now() }}
+                            isUser={false} char={characters.find(c => c.id === bubble.charId)}
+                            userAvatar={userProfile.avatar} nameOf={nameOf}
+                            onImageClick={() => {}} onPacketClick={() => {}} onLongPress={() => {}}
+                            onReply={() => {}} onToggleSelect={() => {}} selectionMode={false} isSelected={false}
+                            styleConfig={memberBubbleThemes.get(bubble.charId)?.ai || PRESET_THEME_GROUP.ai}
+                            themeScopeClass={memberThemeScopeClasses.get(bubble.charId) || 'sully-group-default-theme'}
+                            isFirstInGroup={all[i - 1]?.charId !== bubble.charId}
+                            isLastInGroup={all[i + 1]?.charId !== bubble.charId}
+                            isLatestMessage={i === all.length - 1}
+                            avatarShape={osTheme.chatAvatarShape} avatarSize={osTheme.chatAvatarSize}
+                            avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
+                            bubbleVariant={osTheme.chatBubbleStyle} messageSpacing={osTheme.chatMessageSpacing}
+                            showTimestamp="never"
+                        />
+                    </div>
+                ))}
                 {isTyping && (
                     <div className="flex items-center gap-2 pl-4 py-2 animate-pulse opacity-70">
                         <div className="flex -space-x-1">

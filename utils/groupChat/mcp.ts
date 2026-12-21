@@ -1,4 +1,4 @@
-import { safeResponseJson } from '../safeApi';
+import { safeResponseJson, safeFetchJson, type StreamHooks } from '../safeApi';
 import type { ApiCallMeta } from '../apiCallLog';
 import { callMcpTool, getMcpUseNativeTools } from '../mcpClient';
 import {
@@ -25,6 +25,7 @@ interface GroupMcpCompletionOptions {
     signal?: AbortSignal;
     onStatus?: (status: string) => void;
     meta?: ApiCallMeta;
+    previewHooks?: StreamHooks;
 }
 
 const mergeUsage = (total: Record<string, number>, usage: any) => {
@@ -68,6 +69,12 @@ export async function completeGroupChatWithMcp(options: GroupMcpCompletionOption
     };
 
     // 没有对本群可见的服务器时完全沿用群聊原请求。
+    if (!tools.length && options.previewHooks) {
+        return safeFetchJson(options.url, {
+            method: 'POST', headers: options.headers, signal: options.signal,
+            body: JSON.stringify({ ...options.body, stream: true, stream_options: { include_usage: true } }),
+        }, 0, 0, { appId: 'groupchat', appName: '群聊', ...options.meta }, options.previewHooks);
+    }
     if (!tools.length) return request(options.body);
 
     const mcpBlock = buildMcpSystemBlock(options.userName, options.groupId);

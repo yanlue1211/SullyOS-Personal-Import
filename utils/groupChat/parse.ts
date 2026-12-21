@@ -209,3 +209,40 @@ export function parseSummaryYaml(raw: string): string {
         .replace(/^["'“”]+|["'“”]+$/g, '')
         .trim();
 }
+
+export function extractStreamingDirectorActions(fullText: string): DirectorAction[] {
+    const text = stripFences(fullText);
+    const start = text.indexOf('[');
+    if (start < 0) return [];
+    const actions: DirectorAction[] = [];
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let elementStart = -1;
+    for (let i = start; i < text.length; i++) {
+        const ch = text[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === '\\') escaped = true;
+            else if (ch === '"') inString = false;
+            continue;
+        }
+        if (ch === '"') {
+            inString = true;
+        } else if (ch === '[' || ch === '{') {
+            depth++;
+            if (depth === 2 && ch === '{') elementStart = i;
+        } else if (ch === ']' || ch === '}') {
+            depth--;
+            if (depth === 1 && ch === '}' && elementStart >= 0) {
+                try {
+                    const action = normalizeAction(JSON.parse(text.slice(elementStart, i + 1)));
+                    if (action) actions.push(action);
+                } catch { /* 坏掉的元素不预览，落库时由抢救层处理 */ }
+                elementStart = -1;
+            }
+            if (depth <= 0) break;
+        }
+    }
+    return actions;
+}
