@@ -55,7 +55,7 @@ describe('processLLMRound — 纯文本 finish', () => {
     expect(out.pushPayloads.map(p => p.message)).toEqual(['刚过安检', '落地找你']);
     expect(out.pushPayloads[0].metadata).not.toHaveProperty('amsgInnerVoice');
     expect(out.pushPayloads[1].metadata).toHaveProperty('amsgInnerVoice', voice);
-    expect(out.pushPayloads.map(p => p.notification?.body).join('')).not.toMatch(/心声|困了/);
+    expect(JSON.stringify(out.pushPayloads.map(p => p.notification))).not.toMatch(/心声|困了/);
   });
   it('private-only or malformed private trailers never create a standalone notification', () => {
     const voice = { state: '候机', thoughts: '困了', undercurrent: '' };
@@ -814,7 +814,7 @@ describe('processLLMRound — 排程池混入 cancel / renew', () => {
     expect(out.pushPayloads.map(p => p.message)).toEqual(['刚练完一段旋律','<语音>你吃过午饭了吗？</语音>']);
     expect(out.pushPayloads[0].metadata).not.toHaveProperty('amsgInnerVoice');
     expect(out.pushPayloads[1].metadata).toHaveProperty('amsgInnerVoice.thoughts', '第二轮');
-    expect(out.pushPayloads.map(p => p.notification?.body).join('')).not.toMatch(/心声|第.轮/);
+    expect(JSON.stringify(out.pushPayloads.map(p => p.notification))).not.toMatch(/心声|第.轮/);
   });
 
   it('多轮工具循环里收尾轮原样复读了前序旁白 → 去重不发两遍；不同内容照常拼合', () => {
