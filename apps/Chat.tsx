@@ -1,4 +1,4 @@
-import { markedDialect, dialectSpeech, dialectText } from '../utils/dialectVoice';
+import { dialectSpeech, dialectText, adaptDialectCues, routedDialect } from '../utils/dialectVoice';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
 import ThinkingTranslationSettings from '../components/chat/ThinkingTranslationSettings';
@@ -788,8 +788,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         const preserveRawMarkup = providerUsesRawVoiceMarkup(apiConfig);
         const voiceTagContent = parsedVoice.hasVoiceTag ? (preserveRawMarkup ? parsedVoice.rawSpeech : parsedVoice.speech) : '';
         const voiceEmotion = parsedVoice.emotion;
-        const dialect = parsedVoice.hasVoiceTag && ttsProvider === 'minimax' && !char.chatVoiceLang
-            && char.secondVoice?.enabled ? markedDialect(voiceSourceContent) : undefined;
+        const dialect = parsedVoice.hasVoiceTag && ttsProvider === 'minimax'
+            ? routedDialect(voiceSourceContent, char.secondVoice, char.chatVoiceLang) : undefined;
 
         // Auto-TTS: only generate voice when AI explicitly used <语音> tag
         if (autoTriggered && !parsedVoice.hasVoiceTag) return null;
@@ -875,7 +875,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 }
             }
 
-            if (dialect) spokenText = dialectText(parsedVoice.rawSpeech).replace(/\[(laughing|sighing)\]/g, '').trim() || '…';
+            if (dialect) spokenText = adaptDialectCues(dialectText(parsedVoice.rawSpeech)).trim() || '…';
             if (!spokenText || (!dialect && spokenText.length < 2)) return null;
 
             if (ttsProvider === 'elevenlabs' && (abort.signal.aborted || epoch !== voiceQueueEpoch.current || activeCharIdRef.current !== msg.charId)) return null;
@@ -891,7 +891,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             } else if (ttsProvider === 'elevenlabs') {
                 recording = await streamElevenLabsSpeech(spokenText, char, apiConfig, { messageLookup, signal: abort.signal, languageBoost: voiceLang || undefined, emotion: voiceEmotion });
             }
-            const { url: blobUrl, blob } = dialect ? await dialectSpeech(parsedVoice.rawSpeech, dialect, char.secondVoice) : recording ? { url: URL.createObjectURL(recording.blob), blob: recording.blob } : await synthesizeSpeechDetailed(spokenText, char, apiConfig, {
+            const { url: blobUrl, blob } = dialect ? await dialectSpeech(parsedVoice.rawSpeech, dialect, char.secondVoice, voiceEmotion) : recording ? { url: URL.createObjectURL(recording.blob), blob: recording.blob } : await synthesizeSpeechDetailed(spokenText, char, apiConfig, {
                 languageBoost: voiceLang || undefined,
                 messageLookup,
                 groupId: apiConfig.minimaxGroupId || undefined,

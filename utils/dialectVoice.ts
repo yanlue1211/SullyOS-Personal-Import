@@ -5,10 +5,21 @@ export type Dialect = typeof dialects[number];
 export type SecondVoice = {
     enabled?: boolean;
     language?: Dialect;
-    voiceId?: string;
+    model?: 'flash' | 'plus';
+    voiceId?: string; // 旧配置始终属于 Flash
+    plusVoiceId?: string;
+    plusRates?: Partial<Record<Dialect, number>>;
     rates?: Partial<Record<Dialect, number>>;
 };
-const model = 'qwen-audio-3.1-tts-flash';
+export function dialectProfile(d?: SecondVoice) {
+    const plus = d?.model === 'plus';
+    return {
+        name: plus ? 'Plus' : 'Flash',
+        model: plus ? 'qwen-audio-3.1-tts-plus' : 'qwen-audio-3.1-tts-flash',
+        id: (plus ? d?.plusVoiceId : d?.voiceId)?.trim() || '',
+        rates: plus ? d?.plusRates : d?.rates,
+    };
+}
 const slot = 'personal.qwenDialect.beijing.v1';
 export function credentials(): { workspace: string; key: string } {
     try {
@@ -23,25 +34,64 @@ export function configure(workspace: string, key: string) {
     localStorage.setItem(slot, JSON.stringify({workspace, key:key.trim()}));
 }
 export function forgetCredentials() { localStorage.removeItem(slot); }
-export function dialectPrompt(char: CharacterProfile) {
-    const d = char.secondVoice;
-    if (!d?.enabled || !d.language || !dialects.includes(d.language) || !d.voiceId?.trim() || !credentials().key || char.chatVoiceLang) return '';
-    return '\n第二语言是'+d.language+'。仍按平时习惯决定要不要发语音，普通语音格式不变。只有自己想讲'+d.language+'时才用 <语音 dialect="'+d.language+'">方言口语台词</语音>，不必轮换或刻意展示。方言条只写自然口语和标点，保留嗯、哎等口头语，不用表演标签、情绪属性、停顿代码或括号动作。';
+export function availableDialect(d?: SecondVoice) {
+    return d?.enabled && d.language && dialects.includes(d.language) && dialectProfile(d).id && credentials().key ? d.language : undefined;
+}
+export function routedDialect(raw:string,d?:SecondVoice,foreign?:string) {
+    if(foreign)return;
+    const tag=markedDialect(raw);
+    return tag && tag===availableDialect(d) ? tag : undefined;
+}
+export function dialectPrompt(char: CharacterProfile, call=false) {
+    const lang = availableDialect(char.secondVoice);
+    if (!lang || !char.secondVoice?.enabled || (!call && char.chatVoiceLang)) return '';
+    return '\n第二语言是'+lang+'。平时照常说普通话，想自然地说'+lang+'时才用 <语音 dialect="'+lang+'" emotion="happy">方言口语台词</语音>。情绪可省，按当下语气选，不必轮换或刻意展示。'
+        +(call?'一次回复只选一种口音，选方言时只把说出口的台词放在一个语音标签里，不重复台词，旁白留在外面。':'仍按平时习惯决定要不要发语音，普通语音格式不变。')
+        +'方言沿用平时的情绪和拟声标记，保留嗯、哎等口头语。另外仅在方言台词内可偶尔用 [mischievously] 调皮、[sarcastic] 讽刺、[reluctantly] 不情愿、[whispers] 耳语、[tired] 疲倦、[curious] 好奇。按需使用，不堆标签。';
 }
 export function markedDialect(text: string): Dialect | undefined {
     const tag = text?.match(/<[语語]音[^>]*>/)?.[0];
     const value = tag?.match(/\sdialect\s*=\s*["'“”]?([^"'“”\s>]+)/i)?.[1];
     return dialects.find(x=>x===value);
 }
+const styles = new Set('sad|amazed|deep and loud shouting|trembling|angry|excited|sarcastic|curious|like dracula|bored|tired|scornful|shouting|asmr|panicked|mischievously|empathetic|whispers|reluctantly|crying|serious|very slowly|very fast'.split('|'));
+const sounds = new Map(Object.entries({
+    chuckle:'giggles', laughs:'laughing', sighs:'sighing', coughs:'cough',
+    'clear-throat':'clears throat', gasps:'gasp', snorts:'snorts',
+}));
+const reverseSounds = new Map([...sounds].map(([key,value])=>[value,key] as const));
+const emotions = new Map(Object.entries({
+    happy:'开心自然，带点笑意。', calm:'平静自然地说。', fluent:'自然流畅地说。',
+    fearful:'语气有些害怕。', disgusted:'语气有点嫌弃。', surprised:'语气惊讶。', sad:'语气难过。', angry:'语气生气。',
+}));
+const cuePattern = /[\[【［]\s*([a-z][a-z -]{0,44}?)\s*[\]】］]/gi;
+export function adaptDialectCues(text:string, mini=false) {
+    return text.replace(cuePattern,(whole,raw:string)=>{
+        const tag=raw.trim().toLowerCase();
+        const sound=reverseSounds.get(tag) || (sounds.has(tag)?tag:'');
+        if(sound)return mini?'('+sound+')':'';
+        return styles.has(tag)||emotions.has(tag)?'':whole;
+    });
+}
 export function dialectText(raw: string) {
-    return raw.replace(/<[^>]*>|\[[^\]]*\]/g,'')
-        .replace(/[（(]([^()（）]*)[）)]/g, (_,cue:string)=>{
-            switch(cue.trim().toLowerCase()){
-                case 'laughs': return '[laughing]';
-                case 'sighs': return '[sighing]';
-                default: return '';
-            }
+    return raw.replace(/<[^>]*>/g,'')
+        .replace(/[\[【［(（]([^\]】］)）]*)[\]】］)）]/g, (_,cue:string)=>{
+            const key=cue.trim().toLowerCase();
+            const tag=sounds.get(key) || key;
+            return styles.has(tag)||reverseSounds.has(tag)?'['+tag+']':'';
         }).trim();
+}
+export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,emotion?:string) {
+    const profile=dialectProfile(d);
+    const text=dialectText(raw);
+    if(!adaptDialectCues(text).trim())throw Error('方言语音缺少台词');
+    const rate=Math.max(.5,Math.min(1.5,profile.rates?.[lang]||1));
+    const lead=raw.trim().match(/^[\[【［]\s*([a-z]+)\s*[\]】］]/i)?.[1]?.toLowerCase();
+    const mood=emotions.get(lead||'') || emotions.get(emotion||'') || '';
+    const hasStyle=[...text.matchAll(cuePattern)].some(m=>styles.has(m[1]));
+    // 带标签时沿用试听页的纯文本模式，避免 SSML 与标签解析相互影响。
+    return {voice:profile.id,rate,instruction:'请讲'+lang+'。'+(hasStyle?'':mood),
+        ...(text.includes('[')?{text}:{text:punctuate(text),enable_ssml:true}),format:'mp3',sample_rate:24000};
 }
 export function punctuate(text: string) {
     const chunks = text.split(/([，,、：:；;。！？!?…\n]+[”’」』]*|\.+(?![.\d]))/);
@@ -51,23 +101,24 @@ export function punctuate(text: string) {
         return s+'<break time="'+(/[。！？!?…\n.]/.test(s)?240:110)+'ms"/>';
     }).join('')+'</speak>';
 }
-async function request(input: Record<string,unknown>, speech=false) {
+async function request(input: Record<string,unknown>, model?:string) {
     const {workspace,key}=credentials();
     if(!key)throw Error('请在神经连接的第二语言中配置百炼');
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),90000);
     try {
-        const res=await fetch('https://'+workspace+'.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/'+(speech?'SpeechSynthesizer':'customization'),{
+        const res=await fetch('https://'+workspace+'.cn-beijing.maas.aliyuncs.com/api/v1/services/audio/tts/'+(model?'SpeechSynthesizer':'customization'),{
             method:'POST', redirect:'error',signal:controller.signal,
-            headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...(speech?{'X-DashScope-SSE':'enable'}:{})},
-            body:JSON.stringify({model:speech?model:'voice-enrollment',input})
+            headers:{'Content-Type':'application/json',Authorization:'Bearer '+key,...(model?{'X-DashScope-SSE':'enable'}:{})},
+            body:JSON.stringify({model:model||'voice-enrollment',input})
         });
         const raw=(await res.text()).trim();
         if(!res.ok)throw Error('百炼请求失败 '+res.status+'，请检查密钥、音色与额度');
         return raw;
     } finally { clearTimeout(timer); }
 }
-export async function enrollVoice(blob: Blob) {
+export async function enrollVoice(blob: Blob,d?:SecondVoice) {
+    const {model}=dialectProfile(d);
     const audio=await new Promise<string>((ok,fail)=>{
         const reader=new FileReader();
         reader.onload=()=>ok(String(reader.result).replace(/^data:[^,]*,/, 'data:audio/mpeg;base64,'));
@@ -78,17 +129,16 @@ export async function enrollVoice(blob: Blob) {
     if(typeof id!=='string'||!id)throw Error('未收到音色 ID，请先到百炼核实');
     return id;
 }
-export async function voiceStatus(id:string){
+export async function voiceStatus(id:string,d?:SecondVoice){
+    const {model,name}=dialectProfile(d);
     const out=JSON.parse(await request({action:'query_voice',voice_id:id})).output;
-    if(out?.target_model && out.target_model!==model)throw Error('请使用千问 3.1 Flash 音色');
+    if(out?.target_model && out.target_model!==model)throw Error('请使用千问 3.1 '+name+' 音色');
     return out?.status==='OK'?'音色已就绪':'音色状态：'+(out?.status||'待确认');
 }
-export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice) {
-    if(!d?.enabled||!d.voiceId?.trim())throw Error('请先启用第二语言并绑定千问音色');
-    const text=dialectText(raw);
-    if(!text)throw Error('方言语音缺少台词');
-    const rate=Math.max(.5,Math.min(1.5,d.rates?.[lang]||1));
-    const data=await request({voice:d.voiceId.trim(),text:punctuate(text),enable_ssml:true,rate,instruction:'请讲'+lang+'。',format:'mp3',sample_rate:24000},true);
+export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,emotion?:string) {
+    const {model,id}=dialectProfile(d);
+    if(!d?.enabled||!id)throw Error('请先启用第二语言并绑定所选模型音色');
+    const data=await request(dialectInput(raw,lang,d,emotion),model);
     const events=data.startsWith('{')?[data]:data.split(/\r?\n/).filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trim()).filter(x=>x&&x!=='[DONE]');
     const parts: ArrayBuffer[]=[];
     let done=false,url='';

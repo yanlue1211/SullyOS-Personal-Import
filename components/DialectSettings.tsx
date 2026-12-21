@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import type { APIConfig, CharacterProfile } from '../types';
-import { configure, credentials, dialects, enrollVoice, forgetCredentials, voiceStatus, type Dialect, type SecondVoice } from '../utils/dialectVoice';
+import { configure, credentials, dialectProfile, dialects, enrollVoice, forgetCredentials, voiceStatus, type Dialect, type SecondVoice } from '../utils/dialectVoice';
 import { synthesizeSpeechDetailed } from '../utils/minimaxTts';
 
 export function DialectSettings({char,config,change}:{
@@ -8,7 +8,9 @@ export function DialectSettings({char,config,change}:{
 }){
     const d=char.secondVoice||{};
     const lang=d.language;
-    const initiallyEmpty=useRef(!d.voiceId);
+    const profile=dialectProfile(d);
+    const plus=d.model==='plus';
+    const voicePatch=(id:string)=>plus?{plusVoiceId:id}:{voiceId:id};
     const [workspace,setWorkspace]=useState(()=>credentials().workspace);
     const [secret,setSecret]=useState('');
     const [ready,setReady]=useState(()=>!!credentials().key);
@@ -22,7 +24,7 @@ export function DialectSettings({char,config,change}:{
         lock.current=true;setBusy(true);
         try {
             if(!credentials().key)throw Error('请先配置百炼');
-            let id=d.voiceId?.trim();
+            let id=profile.id;
             if(!id){
                 if(!char.voiceProfile?.voiceId?.trim())throw Error('请先填写 MiniMax 音色');
                 setStatus('正在用当前 MiniMax 音色生成样音…');
@@ -36,11 +38,11 @@ export function DialectSettings({char,config,change}:{
                         blob=await res.blob();
                     }
                     setStatus('正在复刻，请留在本页…');
-                    id=await enrollVoice(blob);
-                    patch({voiceId:id});
+                    id=await enrollVoice(blob,d);
+                    patch(voicePatch(id));
                 } finally {if(sample.url.startsWith('blob:'))URL.revokeObjectURL(sample.url);}
             }
-            setStatus(await voiceStatus(id));
+            setStatus(await voiceStatus(id,d));
         }catch(e){setStatus(e instanceof Error?e.message:'请求失败，请检查网络');}
         finally{lock.current=false;setBusy(false);}
     }
@@ -49,14 +51,21 @@ export function DialectSettings({char,config,change}:{
             <input type="checkbox" className="accent-primary w-5 h-5" checked={!!d.enabled} onChange={e=>patch({enabled:e.target.checked})}/>
         </label>
         {d.enabled && <>
+            <label>千问 3.1 · 方言模型
+                <select className={field} value={plus?'plus':'flash'} onChange={e=>{setStatus('');patch({model:e.target.value==='plus'?'plus':'flash'});}}>
+                    <option value="flash">Flash · 快速</option>
+                    <option value="plus">Plus · 高音质</option>
+                </select>
+            </label>
+            <p>音色与语速分开保存。私聊、语音和视频通话共用所选模型。</p>
             <select className={field} aria-label="角色方言" value={lang||''} onChange={e=>patch({language:e.target.value as Dialect})}>
                 <option value="" disabled>选择方言</option>
                 {dialects.map(x=><option key={x}>{x}</option>)}
             </select>
             {lang && <>
-                <label className="flex justify-between">{lang}语速<span>{(d.rates?.[lang]??1).toFixed(2)}×</span></label>
-                <input aria-label={lang+'语速'} type="range" className="w-full accent-primary" min={0.5} max={1.5} step={0.05} value={d.rates?.[lang]??1} onChange={e=>patch({rates:{...d.rates,[lang]:Number(e.target.value)}})}/>
-                <p>{char.chatVoiceLang?'请先关闭外语语音，方言才会生效。':!char.chatVoiceEnabled?'开启聊天语音后生效。':'角色想说方言时才用千问。'}</p>
+                <label className="flex justify-between">{lang}语速<span>{(profile.rates?.[lang]??1).toFixed(2)}×</span></label>
+                <input aria-label={lang+'语速'} type="range" className="w-full accent-primary" min={0.5} max={1.5} step={0.05} value={profile.rates?.[lang]??1} onChange={e=>patch({[plus?"plusRates":"rates"]:{...profile.rates,[lang]:Number(e.target.value)}})}/>
+                <p>普通话沿用 MiniMax。{char.chatVoiceLang?'私聊已设外语。':!char.chatVoiceEnabled?'私聊需开启语音。':''}通话选择外语时不启用方言。</p>
                 <details open={!ready} className="space-y-2">
                     <summary>百炼 · 北京（{ready?'本机已配置':'待配置'}）</summary>
                     <input className={field} placeholder="业务空间 ID 或 Base URL" value={workspace} onChange={e=>setWorkspace(e.target.value)}/>
@@ -65,11 +74,11 @@ export function DialectSettings({char,config,change}:{
                     <button type="button" className="mr-4 text-primary" onClick={()=>{try{configure(workspace,secret);setSecret('');setReady(true);setStatus('已保存百炼配置');}catch{setStatus('请检查业务空间、密钥和浏览器存储');}}}>保存配置</button>
                     {ready&&<button type="button" onClick={()=>{forgetCredentials();setReady(false);setSecret('');setStatus('已清除本机百炼配置');}}>清除配置</button>}
                 </details>
-                <details open={initiallyEmpty.current} className="space-y-2">
-                    <summary>千问音色 · {d.voiceId?'已绑定':'待绑定'}</summary>
-                    <input className={field} placeholder="已有千问 3.1 Flash 音色 ID 可直接填" value={d.voiceId||''} onChange={e=>{patch({voiceId:e.target.value.trim()});setStatus('');}}/>
-                    {!d.voiceId&&<p>用当前 MiniMax 音色生成样音并提交百炼，可能计费。仅使用有权复刻的声音。</p>}
-                    <button type="button" className="text-primary py-2" disabled={!ready||busy} onClick={bind}>{d.voiceId?'检查音色状态':'从 MiniMax 一键复刻'}</button>
+                <details key={profile.model} open className="space-y-2">
+                    <summary>{profile.name} 音色 · {profile.id?'已绑定':'待绑定'}</summary>
+                    <input className={field} placeholder={'已有千问 3.1 '+profile.name+' 音色 ID 可直接填'} value={profile.id||''} onChange={e=>{patch(voicePatch(e.target.value.trim()));setStatus('');}}/>
+                    {!profile.id&&<p>用当前 MiniMax 音色生成样音并提交百炼，可能计费。仅使用有权复刻的声音。</p>}
+                    <button type="button" className="text-primary py-2" disabled={!ready||busy} onClick={bind}>{profile.id?'检查音色状态':'从 MiniMax 一键复刻'}</button>
                 </details>
                 <p role="status">{status}</p>
             </>}
