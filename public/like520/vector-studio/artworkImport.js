@@ -1,4 +1,4 @@
-import {readCanvasArt} from './customArtwork.js';
+import {readCanvasArt} from './customArtwork.js?v=hd1';
 import {isSvgFile,isVector} from './vectorArtwork.js';
 
 const maxLayers=16,mb=1024*1024;
@@ -63,6 +63,11 @@ export function setupArtworkImport({onApply,template,onResult}){
   }
   const source=$('artworkFrame');
   if(source)source.onchange=()=>{discardBase();if(!set.hidden)draw();};
+  const hd=$('artworkHD');
+  function showQuality(){
+    hd.parentElement.hidden=!single.hidden && type.value.startsWith('eye:');
+  }
+  type.addEventListener('change',showQuality);
   const draft=()=>drafts[kind];
   const destinations=()=>Array.from(type.options).filter(o=>kind==='clothes'
     ?o.value.startsWith('cloth:') && o.value!=='cloth:legwear'
@@ -131,6 +136,7 @@ export function setupArtworkImport({onApply,template,onResult}){
     $('artworkPacks').open=false;
     for(const button of modes)button.setAttribute('aria-pressed',String(button.dataset.artworkKind===kind));
     single.hidden=kind!=='single';
+    showQuality();
     set.hidden=preview.hidden=base.hidden=!single.hidden;
     $('artworkHint').textContent=single.hidden?'请选择绘图时用的底稿，隐藏底稿，按原画布逐层导出，不要裁边。':singleHint;
     if(single.hidden){
@@ -141,6 +147,7 @@ export function setupArtworkImport({onApply,template,onResult}){
   }
   function busy(value){
     for(const button of modes)button.disabled=value;
+    hd.disabled=value;
     $('artworkPackFile').disabled=value;
     for(const input of set.querySelectorAll('select,input,button'))input.disabled=value;
     set.setAttribute('aria-busy',String(value));
@@ -175,6 +182,7 @@ export function setupArtworkImport({onApply,template,onResult}){
   files.onchange=async()=>{
     const batch=Array.from(files.files);files.value='';
     if(!batch.length || job || set.hidden)return;
+    const highResolution=hd.checked;
     const {items}=draft(),options=destinations(),pending=[];
     const current=job={format:batch.every(isSvgFile) && items.every(i=>isVector(i.art.png))?'svg':'bitmap'};
     busy(true);
@@ -186,7 +194,7 @@ export function setupArtworkImport({onApply,template,onResult}){
       for(const file of batch){
         status.textContent='正在读取 '+(pending.length+1)+' / '+batch.length;
         reading=file;
-        const art=await readCanvasArt(file);
+        const art=await readCanvasArt(file,highResolution);
         reading=null;
         if(job!==current || !dialog.open)return;
         size+=art.png.length;

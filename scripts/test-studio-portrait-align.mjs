@@ -126,6 +126,20 @@ try{
   await at('#artworkSetApply').tap();await at('#artworkDialog').waitFor({state:'hidden'});
   const layered=await save(),setId=Object.keys(layered.figure.edits).find(k=>layered.figure.edits[k].garmentArt?.setId);
   assert.deepEqual(layered.figure.edits[setId].garmentArt.mount,corrected.figure.edits[key].garmentArt.mount);
+  // Keep the original 10px mark in both import paths and across a save.
+  await reopen(base);await click(slot);await click('[data-garment-action=layer]');await click('#openArtwork');
+  await click('[data-artwork-kind=single]');await at('#artworkType').selectOption('cloth:headwear');
+  assert.equal(await at('#artworkHD').isChecked(),false);
+  await at('#artworkHD').check();await at('#artworkFrame').selectOption('portrait');
+  await at('#artworkFile').setInputFiles(file);await at('#artworkDialog').waitFor({state:'hidden'});
+  const hd=await save(),texture=Object.values(hd.figure.edits).find(edit=>edit.garmentArt?.group==='headwear').texture;
+  const width=async src=>page.evaluate(async src=>{const img=new Image();img.src=src;await img.decode();return img.width;},src);
+  assert.ok(await width(texture)>=10);
+  await reopen(hd);assert.ok(gap(await mark())<2.5);
+  await reopen(base);await click('#openArtwork');await click('[data-artwork-kind=clothes]');
+  await at('#artworkHD').check();await at('#artworkSetFiles').setInputFiles(file);
+  await at('#artworkSetApply:enabled').waitFor();
+  assert.equal(await at('#artworkLayers img').first().getAttribute('src'),texture);
   assert.deepEqual(errors,[]);
   console.log('PASS 390px: portrait '+frame.join(',')+'; reference '+[x,y]+'; legacy '+before.map(n=>n.toFixed(2))+'; aligned '+fixed.map(n=>n.toFixed(2))+'; undo/redo, reopen, unchanged layer order and texture');
 }finally{await browser.close();}

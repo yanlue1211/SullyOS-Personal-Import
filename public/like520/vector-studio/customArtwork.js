@@ -89,13 +89,49 @@ export function uploadedGarments(state){
   }
   const list=[...byId.values()];catalogCache.set(edits,list);return list;
 }
+// Keep the 472-unit mount independent of texture resolution. Scan strips so
+// transparent margins don't require another full-size RGBA buffer on mobile.
+function highResolutionArt(image,name){
+  const w=image.naturalWidth,h=image.naturalHeight,side=Math.max(w,h);
+  if(side>4096)throw Error('高清导入支持长边最多 4096 像素，请缩小原图或取消高清导入。');
+  const canvas=document.createElement('canvas');
+  try{
+    canvas.width=w;canvas.height=Math.min(128,h);
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    let l=w,t=h,r=0,b=0;
+    for(let y=0;y<h;y+=canvas.height){
+      const rows=Math.min(canvas.height,h-y);
+      ctx.clearRect(0,0,w,rows);
+      ctx.drawImage(image,0,y,w,rows,0,0,w,rows);
+      const pixels=ctx.getImageData(0,0,w,rows).data;
+      for(let i=3;i<pixels.length;i+=4)if(pixels[i]){
+        const n=i>>2,x=n%w,line=y+Math.floor(n/w);
+        l=Math.min(l,x);t=Math.min(t,line);r=Math.max(r,x+1);b=Math.max(b,line+1);
+      }
+    }
+    if(r<=l)throw Error('图片完全透明，请选择画有内容的图层');
+    const scale=472/side,dx=(side-w)/2,dy=(side-h)/2;
+    const bounds=[Math.floor((l+dx)*scale),Math.floor((t+dy)*scale),
+      Math.min(472,Math.ceil((r+dx)*scale)),Math.min(472,Math.ceil((b+dy)*scale))];
+    // Include the fractional margins of the logical box, rounded to source pixels.
+    const x=Math.round(bounds[0]/scale-dx),y=Math.round(bounds[1]/scale-dy);
+    canvas.width=Math.round(bounds[2]/scale-dx)-x;
+    canvas.height=Math.round(bounds[3]/scale-dy)-y;
+    ctx.drawImage(image,-x,-y);
+    const png=canvas.toDataURL('image/png');
+    if(!isArtworkPng(png))throw Error('高清贴图过大，请缩小原图或取消高清导入后重试。');
+    return {name,bounds,png};
+  }finally{canvas.width=canvas.height=0;}
+}
+
 // Preserve placement on the template, trimming transparent margins.
-export async function readCanvasArt(file){
+export async function readCanvasArt(file,hd=false){
   const vector=isSvgFile(file);
   if(!vector && !['image/png','image/webp','image/jpeg'].includes(file.type))throw Error('请选择 SVG、PNG、WebP 或 JPG 图片');
   const url=vector?await vectorFile(file):URL.createObjectURL(file);
   try{
     const image=new Image();image.src=url;await image.decode();
+    if(hd && !vector && Math.max(image.naturalWidth,image.naturalHeight)>472)return highResolutionArt(image,file.name.replace(/\.[^.]+$/,'').slice(0,80) || '自制贴图');
     const canvas=document.createElement('canvas');canvas.width=canvas.height=472;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const scale=472/Math.max(image.width,image.height),w=image.width*scale,h=image.height*scale;
