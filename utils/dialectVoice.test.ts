@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { selectedDialects, dialectPrompt, voiceStatusText, adaptDialectCues, dialectInput, dialectProfile, dialectSpeech, routedDialect, voiceStatus, markedDialect, dialectText, punctuate, dialects } from './dialectVoice';
 
 describe('方言语音条',()=>{
-    it('只认语音开标签中的四种方言，不猜普通话或其他文本',()=>{
+    it('只认语音开标签中的已支持的方言，不猜普通话或其他文本',()=>{
         for(const x of dialects)expect(markedDialect('<语音 dialect="'+x+'">嗯</语音>')).toBe(x);
         expect(markedDialect('<语音 emotion="happy">啷个嘛</语音>')).toBeUndefined();
         expect(markedDialect('<语音 dialect="粤语">嗯</语音>')).toBeUndefined();
@@ -77,5 +77,13 @@ describe('方言语音条',()=>{
         expect(voiceStatusText('DEPLOYING')).toContain('无需重复复刻');
         expect(voiceStatusText('OK')).toContain('已就绪');
         expect(voiceStatusText('UNDEPLOYED')).toContain('未通过');
+    });
+    it('青岛话与山东话分开选择和调速，共用同一音色',()=>{
+        const cfg={...plus,plusRates:{山东话:1.05,青岛话:.9}};
+        const qd=dialectInput('去哪儿','青岛话',cfg);
+        expect(markedDialect('<语音 dialect="青岛话">去哪儿</语音>')).toBe('青岛话');
+        expect(qd).toMatchObject({rate:.9,voice:'p'});
+        expect(qd.instruction).toContain('青岛本地口音');
+        expect(dialectInput('去哪儿','山东话',cfg)).toMatchObject({rate:1.05,voice:'p',instruction:'请讲山东话。'});
     });
 });
