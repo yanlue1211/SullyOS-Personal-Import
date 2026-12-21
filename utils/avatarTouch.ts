@@ -10,7 +10,9 @@ import type {
 import { ContextBuilder } from './context';
 import { DB } from './db';
 import { ChatPrompts } from './chatPrompts';
-import { extractContent, extractJson, safeFetchJson } from './safeApi';
+import { fetchCompanionFixedJson } from './companion/fixedOutput';
+import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
+import { extractContent, extractJson } from './safeApi';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { parseCallAssistantMessage, stripCallTextFormatting } from './callReplyFormat';
 import {
@@ -481,7 +483,7 @@ export const requestAvatarTouchReply = async (options: {
     hit,
     modelActions,
   );
-  const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
+  const data = await fetchCompanionFixedJson(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -495,7 +497,7 @@ export const requestAvatarTouchReply = async (options: {
         { role: 'user', content: eventText },
       ])),
       temperature: 0.9,
-      max_tokens: 1200,
+      max_tokens: MIN_FIXED_OUTPUT_TOKENS,
       stream: false,
     }),
   }, 1, 45_000, {
@@ -880,7 +882,7 @@ export const requestAvatarTouchReactionPack = async (options: {
     voiceLanguage,
     outputMode,
   );
-  const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
+  const data = await fetchCompanionFixedJson(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
