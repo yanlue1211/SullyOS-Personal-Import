@@ -4,7 +4,19 @@ import { Message, CharacterProfile, EmojiCategory } from '../../types';
 import { stickerNameFromUrl } from '../messageFormat';
 import { isBlobRef } from '../blobRef';
 import { packetHistoryLine } from './redpacket';
+import { cleanApiMessages } from '../promptMessageCleanup';
+import { normalizeVoiceTags } from '../sanitize';
 import { formatRelativeAge } from './relativeTime';
+
+/**
+ * 一条群消息正文进模型历史时的写法，和私聊历史同一口径：双语消息只取原文侧、<翻译> 只留 <原文>
+ * （私聊 cleanApiMessages）；成员消息里的语音标签按规范写法呈现（私聊 buildMessageHistory 的 normalizeVoiceTags），
+ * <语音>…</语音><字幕>…</字幕> 原样留着，行首已经带说话人。
+ */
+export function groupHistoryContent(role: Message['role'], text: string): string {
+    const cleaned = cleanApiMessages([{ role, content: text }])[0].content as string;
+    return role === 'assistant' ? normalizeVoiceTags(cleaned) : cleaned;
+}
 
 /** 群独立设置；旧群和新群未设置时保持原行为。 */
 export const usesGroupHumanStyle = (group?: { humanStyleEnabled?: boolean } | null): boolean =>
@@ -169,11 +181,11 @@ export function buildGroupHistoryBlock(
             // 令牌也算媒体：漏认会把它当正文内联进 prompt，出门时还被还原成整段 data URL
             content = '[媒体]';
         } else {
-            content = rawText;
+            content = groupHistoryContent(m.role, rawText);
         }
         // 引用回复：对齐私聊 chatPrompts 的格式——被引用原话独立成行，新回复另起一行突出
         if (m.replyTo) {
-            const rawQuote = typeof m.replyTo.content === 'string' ? m.replyTo.content : '';
+            const rawQuote = typeof m.replyTo.content === 'string' ? groupHistoryContent('user', m.replyTo.content) : '';
             // 被引用的可能本来就是一条图片消息 —— 此时 rawQuote 是 data URL / 外链 / blobref
             // 令牌，截 60 字只会切出一段没意义的 base64 碎片，令牌更是整条活着进 prompt。
             const quoted = isMediaValue(rawQuote)

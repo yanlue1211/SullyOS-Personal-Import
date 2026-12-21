@@ -2180,6 +2180,8 @@ describe('云端工具痕迹随末条 push 回客户端', () => {
       if(mode==='empty')expect(scheduleTask).not.toHaveBeenCalled();
       const [result]=await amsgHooks.executeToolCalls(decision.toolCalls,ctx);
       expect(result.tool_call_id).toBe('sched');
+      if (mode === 'empty') expect(result.content).not.toContain('已有的文字');
+      else expect(result.content).toContain('已有的文字');
     }
     expect(scheduleTask).toHaveBeenCalledOnce();
   });
@@ -3358,6 +3360,30 @@ describe('fire 侧取消 / 改期任务', () => {
     renewed: true as const, uuid, nextSendAt,
   }));
   const newSendAt = new Date(NOW_MS + 2 * 3600_000).toISOString();
+
+  it.each(['cancel_active_message', 'renew_active_message'])('单个 %s 成功保留正文与操作回执，不再续写', async name => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(NOW_MS);
+      const stash = makeStash({
+        pendingTasks: [taskRec('u-only')], selfScheduleAllowed: true,
+        fireToolNames: new Set([name]), allowedToolNames: new Set([name]),
+      });
+      const cancelTask = okCancel(), renewTask = okRenew();
+      const call = { id:'manage', type:'function', function: { name, arguments:JSON.stringify(name.startsWith('renew') ? {send_at: newSendAt} : {}) } };
+      const decision = await amsgHooks.onLLMOutput({
+        sessionId: 'sess_task_42', taskId: FIRE_TASK_ID, taskUuid: TASK_UUID, iteration: 0,
+        llmResponse: {choices:[{message:{tool_calls:[call]}}]}, llmOutputText: '明天再找你', contactName: 'Nyah',
+        metadata: { charId: CHAR_ID, amsgClientTaskId: 'ct-1', amsgMode: 'auto' },
+        scratch: {fire: stash}, cancelTask, renewTask, scheduleTask: vi.fn(),
+        writeState: vi.fn(async () => ({ upserted: 1, skipped: 0, deleted: 0 })),
+      } as any) as any;
+      expect(decision.decision).toBe('finish');
+      expect(decision.pushPayloads.map((p:any) => p.message)).toEqual(['明天再找你']);
+      expect(name.startsWith('renew') ? renewTask : cancelTask).toHaveBeenCalledOnce();
+      expect(decision.pushPayloads[0].metadata.amsgTaskMutations).toBeDefined();
+    } finally { vi.useRealTimers(); }
+  });
 
   it('短 id 找目标、全 uuid 传给 ctx.cancelTask，账记进 cancelledTasks', async () => {
     const cancel = okCancel();
@@ -4778,8 +4804,9 @@ describe('onBeforeFire — 即时对话分支', () => {
 
     const tool = result.tools?.find((t) => t.function.name === AMSG_FIRE_SCHEDULE_TOOL);
     if (native) {
-      expect(tool?.function.description).toContain('惦记');
-      expect(tool?.function.description).not.toContain('你现在正在发一条主动消息');
+      const description = tool && 'description' in tool.function ? tool.function.description : undefined;
+      expect(description).toContain('惦记');
+      expect(description).not.toContain('你现在正在发一条主动消息');
       expect(text).not.toContain('({"send_at"');
     } else {
       expect(tool).toBeUndefined();

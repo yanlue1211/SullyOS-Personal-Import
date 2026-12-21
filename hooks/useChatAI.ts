@@ -68,7 +68,7 @@ import { INSTANT_TOTAL_TIMEOUT_MS } from '../worker/amsg/src/instantChat';
 import { appendInstantTraceEntry } from '../utils/instantTraceLog';
 import { AMSG2_TOOL_NAMES, buildAmsg2Tools, createAmsg2ToolSession, executeAmsg2ToolWithOutcome, isAmsg2GlobalReady, type Amsg2ToolOutcome } from '../utils/amsg2ToolBridge';
 import {scheduleContinuation} from '../utils/scheduleContinuation';
-import { AMSG2_EMPTY_REPLY_PROMPT, buildAmsg2WrapUpPrompt, formatToolRoundHistoryContent, createAmsg2StallTracker, extractToolRoundLeadIn, mergeToolRoundLeadIns, shouldFinishAmsg2ScheduleInOneCall } from '../utils/amsg2ToolLoop';
+import { RETAINED_REPLY_NOTICE, hasRetainedReply, AMSG2_EMPTY_REPLY_PROMPT, buildAmsg2WrapUpPrompt, formatToolRoundHistoryContent, createAmsg2StallTracker, extractToolRoundLeadIn, mergeToolRoundLeadIns, shouldFinishAmsg2ScheduleInOneCall } from '../utils/amsg2ToolLoop';
 import { buildReplyScopeRule } from '../utils/replyScope';
 import { buildLimitsBrief, resolveAmsgLimits } from '../utils/amsgLimits';
 import { shouldSendThinkingParams } from '../utils/thinkingGate';
@@ -1767,7 +1767,7 @@ export const useChatAI = ({
                             if (leadIn) amsg2LeadIns.push(leadIn);
                         }
                     }
-                    // 纯预约工具：模型已在同一个响应写完聊天正文、且预约真正成功时，
+                    // 纯排程操作（预约、取消、改期）：模型已在同一个响应写完聊天正文、且操作真正成功时，
                     // 直接用这段回复，不再额外请求一次续答。空正文、失败及其他工具仍续答。
                     if (shouldFinishAmsg2ScheduleInOneCall({
                         toolNames: toolCalls.map((tc: any) => tc.function?.name || ''),
@@ -1789,6 +1789,11 @@ export const useChatAI = ({
                                 : choice),
                         };
                         break;
+                    }
+                    const lastResult = loopMessages.at(-1);
+                    if (amsg2Outcomes.length && amsg2LeadIns.some(hasRetainedReply)
+                        && lastResult?.role === 'tool' && typeof lastResult.content === 'string') {
+                        lastResult.content += '\n' + RETAINED_REPLY_NOTICE;
                     }
                     const amsg2Stalled = amsg2Stall.record(amsg2Outcomes);
                     // 转到上限还在要工具的话，最后那份响应里只有 tool_calls、没有正文——所以只要
