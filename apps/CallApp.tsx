@@ -946,6 +946,9 @@ const CallApp: React.FC = () => {
   const callLongPressTriggeredRef = useRef(false);
   const callTouchStartPos = useRef({ x: 0, y: 0 });
   const idleNudgeCountRef = useRef(0);
+  // 一轮从点发送到进入 connecting 之间要先存快照、存用户消息，callState 这段时间还没变，
+  // 连点会再走一遍、存出两条用户消息，所以这段用 ref 同步上锁，结束或出错都释放。
+  const turnStartingRef = useRef(false);
   // VRM 模型的自定义表情名（加载时由画布回传），喂给基础版主模型或高质量导演。
   const vrmExpressionsRef = useRef<string[]>([]);
   const selectedChar = useMemo(() => characters.find(c => c.id === selectedCharId) || null, [characters, selectedCharId]);
@@ -2802,6 +2805,16 @@ ${sentencePlan}`;
     avatarTouchEffectTimersRef.current = [];
   }, []);
   const handleTurn = async (recorded?: { text: string; ref: string; duration: number; description: string; transcript: string; analysis: string }, automaticText?: string) => {
+    if (turnStartingRef.current) return;
+    turnStartingRef.current = true;
+    try {
+      await runTurn(recorded, automaticText);
+    } finally {
+      turnStartingRef.current = false;
+    }
+  };
+
+  const runTurn = async (recorded?: { text: string; ref: string; duration: number; description: string; transcript: string; analysis: string }, automaticText?: string) => {
     if (callRecordingBusy && !recorded) return;
     if (isListening) { sttSessionRef.current?.stop(); setIsListening(false); }
     const typedInput = recorded?.text || automaticText?.trim() || draftInput.trim();
@@ -2906,7 +2919,8 @@ ${sentencePlan}`;
           console.warn('[camera-snapshot] failed to update the retried call turn:', error);
         }
       }
-      await pruneCallSnapshots(selectedChar.id, currentSessionId);
+      // 清旧快照只是腾地方，失败了下一轮再清，不能拦住这一轮通话
+      await pruneCallSnapshots(selectedChar.id, currentSessionId).catch(error => console.warn('[camera-snapshot] 旧快照清理失败，下一轮再试', error));
     }
     if (!callStartedAt) setCallStartedAt(Date.now());
     setCallState('connecting');
@@ -3059,6 +3073,7 @@ ${sentencePlan}`;
     finally{if(manualCallCapture.current===capture){manualCallCapture.current=undefined;callMeter.current=null;setCallRecordingBusy(false);setIsListening(false);setIsTranscribing(false);}}
   };
   const sendCallDraft = async () => {
+    if (turnStartingRef.current || ['connecting', 'thinking'].includes(callState)) return;
     if(!recordedDraft){await handleTurn();return;}
     const transcript=draftInput.trim();if(!transcript)return;
     const description=recordingContext({transcript,analysis:recordedDraft.analysis});
@@ -3177,6 +3192,7 @@ ${sentencePlan}`;
       } : b));
       if (bubble.dbId) {
         await DB.updateMessage(bubble.dbId, rerolled);
+        // 新台词已经存好，表演提示和思考链写不进去只是少了附带记录，不算重 roll 失败
         await DB.updateMessageMetadata(bubble.dbId, (previous: any) => {
           const next = {
             ...(previous || {}),
@@ -3187,7 +3203,7 @@ ${sentencePlan}`;
           if (rerollReply.thinkingChain) next.thinkingChain = rerollReply.thinkingChain;
           else delete next.thinkingChain;
           return next;
-        });
+        }).catch(error => console.warn('[call] 重 roll 的表演记录写入失败', { messageId: bubble.dbId, error }));
       }
       addToast('台词已重 roll', 'success');
       runCallMemoryPalaceHook(selectedChar);

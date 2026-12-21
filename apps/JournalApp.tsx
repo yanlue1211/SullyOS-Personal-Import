@@ -147,30 +147,41 @@ const JournalApp: React.FC = () => {
             if (initial) {
                 setSelectedChar(initial);
                 setMode('calendar');
-                loadDiaries(initial.id);
+                loadDiaries(initial.id, true);
             }
         }
         // Load custom stickers from new journal store
         DB.getJournalStickers().then(setCustomStickers);
     }, [activeCharacterId]);
 
-    const loadDiaries = async (charId: string) => {
+    const diaryListRequest = useRef(0);
+    const loadDiaries = async (charId: string, switching = false) => {
+        if (!switching && visibleCharId.current !== charId) return;
+        const request = ++diaryListRequest.current;
+        if (switching) {
+            visibleCharId.current = charId;
+            setCurrentEntry(null);
+            setDiaries([]);
+        }
         const list = await DB.getDiariesByCharId(charId);
+        if (request !== diaryListRequest.current || visibleCharId.current !== charId) return;
         setDiaries(list.sort((a, b) => b.date.localeCompare(a.date)));
     };
 
     const handleCharSelect = (char: CharacterProfile) => {
         setSelectedChar(char);
         setMode('calendar');
-        loadDiaries(char.id);
+        loadDiaries(char.id, true);
     };
     useAppShortcut(ShortcutAppID.Journal, (intent, isCurrent) => {
         const target = characters.find(c => c.id === intent.characterId);
+        const request = ++diaryListRequest.current;
+        visibleCharId.current = target?.id;
         setSelectedChar(target || null); setCurrentEntry(null); setDiaries([]);
         setMode(target ? 'calendar' : 'select');
         if (target) void DB.getDiariesByCharId(target.id).then(items => {
-            if (isCurrent()) setDiaries(items.sort((a, b) => b.date.localeCompare(a.date)));
-        }).catch(() => { if (isCurrent()) addToast('日记读取失败，请重试', 'error'); });
+            if (request === diaryListRequest.current && isCurrent()) setDiaries(items.sort((a, b) => b.date.localeCompare(a.date)));
+        }).catch(() => { if (request === diaryListRequest.current && isCurrent()) addToast('日记读取失败，请重试', 'error'); });
     });
 
     const openEntry = (date: string, kind: 'exchange' | 'character' = 'exchange', entryId?: string) => {
@@ -332,7 +343,7 @@ const JournalApp: React.FC = () => {
             toSave = await syncDiaryCardToChat(currentEntry, selectedChar);
         }
         await DB.saveDiary(toSave);
-        if (toSave !== currentEntry) setCurrentEntry(toSave);
+        if (toSave !== currentEntry && visibleCharId.current === toSave.charId) setCurrentEntry(prev => prev === currentEntry ? toSave : prev);
         await loadDiaries(toSave.charId);
         if (!options.silent) addToast('日记已保存', 'success');
     };
@@ -587,7 +598,7 @@ Structure:
             if (currentEntry.chatCardMessageId) discardAmsgPendingState(selectedChar.id);
             const latestChar = await DB.getCharacter(selectedChar.id).catch(() => null);
             if (latestChar) markAmsgStateDirty({ char: latestChar, userProfile, groups, realtimeConfig }, currentEntry.chatCardMessageId ? 'invalidate' : 'refresh');
-            if (visibleEntryId.current === synced.id) {
+            if (visibleCharId.current === synced.charId && visibleEntryId.current === synced.id) {
                 setCurrentEntry(synced);
                 setActiveTab('char');
             }
@@ -727,7 +738,7 @@ ${charPart}
             // 4. 标记 isArchived 防止重复
             const updatedDiary: DiaryEntry = { ...diary, isArchived: true };
             await DB.saveDiary(updatedDiary);
-            if (currentEntry?.id === diary.id) setCurrentEntry(updatedDiary);
+            if (visibleCharId.current === diary.charId && visibleEntryId.current === diary.id) setCurrentEntry(updatedDiary);
             await loadDiaries(selectedChar.id);
 
             // 5. 弹窗展示归档全貌

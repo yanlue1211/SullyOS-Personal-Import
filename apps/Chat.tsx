@@ -235,6 +235,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const pendingTextId = useRef(-1000000);
     // Keep the already painted React key when the committed DB ID arrives.
     const previewIdentityRef = useRef(new Map<number, number>());
+    const sendInputLocks = useRef(new Set<string>());
+    const fullArchiveLockRef = useRef(false);
     const manualAfterSend = useRef<string | null>(null);
     const changePendingText = (change: (previous: PendingChatText[]) => PendingChatText[]) => {
         pendingTextRef.current = change(pendingTextRef.current);
@@ -1665,8 +1667,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return;
         }
 
-        if (!customContent) { setInput(''); localStorage.removeItem(draftKey); }
-        
         // 图片 / 表情消息存的是短令牌，图片二进制单独躺在 blob_assets 里，省掉 base64 那 ~33%
         // 的膨胀。同一张图之前存过就直接复用它的令牌；转不动时原样还回这条 data URL，图不会丢。
         // http 外链（网络表情）和已经是令牌的值都原样通过。
@@ -1693,6 +1693,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         // Only ordinary keyboard text takes this fast visual path. Media and links keep their existing card processing.
         const previewId = !customContent && type === 'text' && !metadata && !detectFirstUrl(text) && !detectXhsShortUrl(text) && !extractXhsNoteLink(text) && !parseChatLocation(text)
             ? pendingTextId.current-- : null;
+        if (!customContent) {
+            if (sendInputLocks.current.has(char.id)) return false;
+            sendInputLocks.current.add(char.id);
+            setInput('');
+            try { localStorage.removeItem(draftKey); } catch { /* Keep sending when draft storage is full. */ }
+        }
         const timestamp = Date.now();
         if (previewId !== null) {
             msgPayload.timestamp = timestamp;
@@ -1710,7 +1716,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
         savedUserMsgId = await DB.saveMessage(msgPayload);
         } catch (error) {
-            if (previewId === null) throw error;
+            if (customContent) {
+                if (activeCharIdRef.current === char.id && replyTarget) setReplyTarget(previous => previous || replyTarget);
+                throw error;
+            }
             if (manualAfterSend.current === char.id) manualAfterSend.current = null;
             // Return unsaved text to its own character's draft, without replacing any subsequent typing.
             try {
@@ -1722,9 +1731,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 if (activeCharIdRef.current === char.id) setInput(previous => previous ? text + '\n' + previous : text);
             }
             if (activeCharIdRef.current === char.id && replyTarget) setReplyTarget(previous => previous || replyTarget);
-            changePendingText(previous => previous.filter(item => item.message.id !== previewId));
+            if (previewId !== null) changePendingText(previous => previous.filter(item => item.message.id !== previewId));
             addToast('消息未能保存，已尝试恢复草稿，请重新发送', 'error');
             return false;
+        } finally {
+            if (!customContent) sendInputLocks.current.delete(char.id);
         }
         if (previewId !== null) {
             // Establish visual identity before a refresh can expose the real ID.
@@ -1911,7 +1922,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         // 即时对话未销账时的 fire_pack 保护由 amsgStateSync 原有逻辑负责。
         markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
         // 自动回复模式下允许连续挑表情，用户主动收起加号等面板后才计时。
-        if (!inputPreferences.autoReply) setShowPanel('none');
+        if (activeCharIdRef.current === char.id && !inputPreferences.autoReply) setShowPanel('none');
 
         return true;
     };
@@ -3154,6 +3165,16 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     };
 
     const handleFullArchive = async () => {
+        if (fullArchiveLockRef.current) return;
+        fullArchiveLockRef.current = true;
+        try {
+            await runFullArchive();
+        } finally {
+            fullArchiveLockRef.current = false;
+        }
+    };
+
+    const runFullArchive = async () => {
         if (!apiConfig.apiKey || !char) {
             addToast('请先配置 API Key', 'error');
             return;
@@ -3872,13 +3893,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     // 预览整组交接前，不把同一批逐条落库的正式气泡再画一遍。
     // 仅处理本轮已匹配的 ID；旧回复、未预览的卡片和二次回复仍正常显示。
+    const streamPreviewActive = streamingBubbles.length > 0 || !!streamingThinking;
     const renderedMessages = useMemo(() => {
         const visible = selectionMode || windowedFocusMsgId !== null
             ? displayMessages : appendPendingChatText(displayMessages, pendingText, activeCharacterId);
-        if (selectionMode || (!streamingBubbles.length && !streamingThinking)) return visible;
+        if (selectionMode || !streamPreviewActive || !streamingHandoverIds.length) return visible;
         const pending = new Set(streamingHandoverIds);
         return visible.filter(message => !pending.has(message.id));
-    }, [displayMessages, streamingBubbles, streamingThinking, streamingHandoverIds, selectionMode, windowedFocusMsgId, pendingText, activeCharacterId]);
+    }, [displayMessages, streamPreviewActive, streamingHandoverIds, selectionMode, windowedFocusMsgId, pendingText, activeCharacterId]);
 
     const timeSegmentStarts = useMemo(() => computeTimeSegmentStarts(renderedMessages), [renderedMessages]);
     const lastNonSystemRenderedMessage = useMemo(() => {
