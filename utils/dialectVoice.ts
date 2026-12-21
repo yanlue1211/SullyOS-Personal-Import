@@ -4,7 +4,8 @@ export const dialects = ['重庆话','四川话','山东话','河南话'] as con
 export type Dialect = typeof dialects[number];
 export type SecondVoice = {
     enabled?: boolean;
-    language?: Dialect;
+    language?: Dialect; // 旧版单选及回退读取
+    languages?: Dialect[];
     model?: 'flash' | 'plus';
     voiceId?: string; // 旧配置始终属于 Flash
     plusVoiceId?: string;
@@ -34,18 +35,24 @@ export function configure(workspace: string, key: string) {
     localStorage.setItem(slot, JSON.stringify({workspace, key:key.trim()}));
 }
 export function forgetCredentials() { localStorage.removeItem(slot); }
-export function availableDialect(d?: SecondVoice) {
-    return d?.enabled && d.language && dialects.includes(d.language) && dialectProfile(d).id && credentials().key ? d.language : undefined;
+export function selectedDialects(d?: SecondVoice): Dialect[] {
+    const list = Array.isArray(d?.languages) ? d.languages : d?.language ? [d.language] : [];
+    return [...new Set(list.filter(x=>dialects.includes(x)))];
+}
+function availableDialects(d?: SecondVoice): Dialect[] {
+    return d?.enabled && dialectProfile(d).id && credentials().key ? selectedDialects(d) : [];
 }
 export function routedDialect(raw:string,d?:SecondVoice,foreign?:string) {
     if(foreign)return;
     const tag=markedDialect(raw);
-    return tag && tag===availableDialect(d) ? tag : undefined;
+    return tag && availableDialects(d).includes(tag) ? tag : undefined;
 }
 export function dialectPrompt(char: CharacterProfile, call=false) {
-    const lang = availableDialect(char.secondVoice);
-    if (!lang || !char.secondVoice?.enabled || (!call && char.chatVoiceLang)) return '';
-    return '\n第二语言是'+lang+'。平时照常说普通话，想自然地说'+lang+'时才用 <语音 dialect="'+lang+'" emotion="happy">方言口语台词</语音>。情绪可省，按当下语气选，不必轮换或刻意展示。'
+    const langs = availableDialects(char.secondVoice);
+    if (!langs.length || (!call && char.chatVoiceLang)) return '';
+    const mixed = langs.includes('四川话') && langs.includes('重庆话');
+    return '\n可用方言：'+langs.join('、')+'。平时照常说普通话，想说方言时随语境自然选择，不必轮换或刻意展示。每条语音只选一种主口音，用 <语音 dialect="'+langs[0]+'">方言口语台词</语音>，dialect 填本条实际选用的方言全名。可按当下语气加 emotion 属性。'
+        +(mixed?'四川话和重庆话的口头语、用词可以在同一句里自然混用，仍只标一个主口音，不拆句。':'')
         +(call?'一次回复只选一种口音，选方言时只把说出口的台词放在一个语音标签里，不重复台词，旁白留在外面。':'仍按平时习惯决定要不要发语音，普通语音格式不变。')
         +'方言沿用平时的情绪和拟声标记，保留嗯、哎等口头语。另外仅在方言台词内可偶尔用 [mischievously] 调皮、[sarcastic] 讽刺、[reluctantly] 不情愿、[whispers] 耳语、[tired] 疲倦、[curious] 好奇。按需使用，不堆标签。';
 }
@@ -133,7 +140,15 @@ export async function voiceStatus(id:string,d?:SecondVoice){
     const {model,name}=dialectProfile(d);
     const out=JSON.parse(await request({action:'query_voice',voice_id:id})).output;
     if(out?.target_model && out.target_model!==model)throw Error('请使用千问 3.1 '+name+' 音色');
-    return out?.status==='OK'?'音色已就绪':'音色状态：'+(out?.status||'待确认');
+    return voiceStatusText(out?.status);
+}
+export function voiceStatusText(status?:string) {
+    switch(status){
+        case 'OK': return '音色已就绪，可以使用';
+        case 'DEPLOYING': return '音色正在审核或处理中，稍后再检查即可，无需重复复刻';
+        case 'UNDEPLOYED': return '音色未通过审核，暂不可用，请到百炼查看';
+        default: return '音色状态待确认，请稍后再检查'+(status?'（'+status+'）':'');
+    }
 }
 export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,emotion?:string) {
     const {model,id}=dialectProfile(d);

@@ -1,13 +1,13 @@
 import React, { useState, useRef } from 'react';
 import type { APIConfig, CharacterProfile } from '../types';
-import { configure, credentials, dialectProfile, dialects, enrollVoice, forgetCredentials, voiceStatus, type Dialect, type SecondVoice } from '../utils/dialectVoice';
+import { configure, credentials, dialectProfile, dialects, enrollVoice, forgetCredentials, voiceStatus, selectedDialects, type SecondVoice } from '../utils/dialectVoice';
 import { synthesizeSpeechDetailed } from '../utils/minimaxTts';
 
 export function DialectSettings({char,config,change}:{
     char:CharacterProfile; config:APIConfig; change:(value:SecondVoice)=>void;
 }){
     const d=char.secondVoice||{};
-    const lang=d.language;
+    const languages=selectedDialects(d);
     const profile=dialectProfile(d);
     const plus=d.model==='plus';
     const voicePatch=(id:string)=>plus?{plusVoiceId:id}:{voiceId:id};
@@ -58,13 +58,24 @@ export function DialectSettings({char,config,change}:{
                 </select>
             </label>
             <p>音色与语速分开保存。私聊、语音和视频通话共用所选模型。</p>
-            <select className={field} aria-label="角色方言" value={lang||''} onChange={e=>patch({language:e.target.value as Dialect})}>
-                <option value="" disabled>选择方言</option>
-                {dialects.map(x=><option key={x}>{x}</option>)}
-            </select>
-            {lang && <>
+            <p>角色方言 · 可多选，同一模型共用一个音色</p>
+            <div className="grid grid-cols-2 gap-2">
+                {dialects.map(lang=><label key={lang} className={field+' flex items-center gap-2'}>
+                    <input type="checkbox" className="accent-primary w-4 h-4" checked={languages.includes(lang)}
+                        onChange={e=>{
+                            const next=e.target.checked?[...languages,lang]:languages.filter(x=>x!==lang);
+                            patch({languages:next,language:next[0]});
+                        }}/>
+                    {lang}
+                </label>)}
+            </div>
+            {languages.includes('四川话') && languages.includes('重庆话') && <p>川渝用词可混用，每条语音选一种主口音。</p>}
+            {!languages.length && <p>请勾选方言，未选择时沿用普通语音。</p>}
+            {languages.length>0 && <>
+                {languages.map(lang=><div key={lang} className="space-y-1">
                 <label className="flex justify-between">{lang}语速<span>{(profile.rates?.[lang]??1).toFixed(2)}×</span></label>
                 <input aria-label={lang+'语速'} type="range" className="w-full accent-primary" min={0.5} max={1.5} step={0.05} value={profile.rates?.[lang]??1} onChange={e=>patch({[plus?"plusRates":"rates"]:{...profile.rates,[lang]:Number(e.target.value)}})}/>
+                </div>)}
                 <p>普通话沿用 MiniMax。{char.chatVoiceLang?'私聊已设外语。':!char.chatVoiceEnabled?'私聊需开启语音。':''}通话选择外语时不启用方言。</p>
                 <details open={!ready} className="space-y-2">
                     <summary>百炼 · 北京（{ready?'本机已配置':'待配置'}）</summary>
@@ -75,7 +86,7 @@ export function DialectSettings({char,config,change}:{
                     {ready&&<button type="button" onClick={()=>{forgetCredentials();setReady(false);setSecret('');setStatus('已清除本机百炼配置');}}>清除配置</button>}
                 </details>
                 <details key={profile.model} open className="space-y-2">
-                    <summary>{profile.name} 音色 · {profile.id?'已绑定':'待绑定'}</summary>
+                    <summary>{profile.name} 音色 · {profile.id?'已填 ID':'待绑定'}</summary>
                     <input className={field} placeholder={'已有千问 3.1 '+profile.name+' 音色 ID 可直接填'} value={profile.id||''} onChange={e=>{patch(voicePatch(e.target.value.trim()));setStatus('');}}/>
                     {!profile.id&&<p>用当前 MiniMax 音色生成样音并提交百炼，可能计费。仅使用有权复刻的声音。</p>}
                     <button type="button" className="text-primary py-2" disabled={!ready||busy} onClick={bind}>{profile.id?'检查音色状态':'从 MiniMax 一键复刻'}</button>
