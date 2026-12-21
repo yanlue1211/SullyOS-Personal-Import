@@ -1,3 +1,4 @@
+import { EMPTY_CHAT_STREAMING, patchChatStreaming, setSessionEntry, type ChatStreamingPreview, type SessionKeyedState } from '../utils/sessionKeyedState';
 import { createCoalescedRunner, STREAM_PREVIEW_INTERVAL_MS, CHAT_REFRESH_FULL_LIMIT } from '../utils/chatPerfHelpers';
 import { stripFireScheduleTextCalls } from '../utils/amsgFireSchedule';
 import { parseArrivalAppointmentRequest } from '../utils/arrivalAppointment';
@@ -281,7 +282,7 @@ export const useChatAI = ({
     categories,
     addToast,
     showError,
-    setMessages,
+    setMessages: displayMessages,
     loadRefreshMessages,
     onStreamPreviewHandover,
     realtimeConfig,  // 新增
@@ -296,23 +297,19 @@ export const useChatAI = ({
     worldbookScene,
 }: UseChatAIProps) => {
     
-    const streamPreviewPumpRef = useRef<ReturnType<typeof createCoalescedRunner> | null>(null);
-    useEffect(() => () => streamPreviewPumpRef.current?.stop(), []);
-
-    const [localTyping, setLocalTyping] = useState(false);
-    const characterTyping = useSyncExternalStore(subscribeChatReplies, () => isChatReplyActive(char?.id), () => false);
-    // 同一挂载实例仍串行使用流式预览状态；跨页面重进则读取角色的后台占位。
-    const isTyping = localTyping || characterTyping;
-    // 流式预览气泡：stream 开启时，已完成行与安全尾句随增量以临时气泡上屏。
-    // 流结束后由 applyAssistantPostProcessing 正常落库，整轮完成才清预览 —— 只影响展示，不改持久化。
-    const [streamingBubbles, setStreamingBubbles] = useState<string[]>([]);
-    const [streamingThinking, setStreamingThinking] = useState('');
-    // 预览仍在场时，这些已落库消息暂不上屏；每轮单独记录，避免隐藏以前的回复。
-    const [streamingHandoverIds, setStreamingHandoverIds] = useState<number[]>([]);
-    const [recallStatus, setRecallStatus] = useState<string>('');
+    const previewPumps = useRef(new Set<ReturnType<typeof createCoalescedRunner>>());
+    useEffect(() => () => {
+        for (const pump of previewPumps.current) pump.stop();
+        previewPumps.current.clear();
+    }, []);
+    const isTyping = useSyncExternalStore(subscribeChatReplies, () => isChatReplyActive(char?.id), () => false);
+    const [streamingByChar, setStreamingByChar] = useState<SessionKeyedState<ChatStreamingPreview>>({});
+    const currentStreaming = (char?.id && streamingByChar[char.id]) || EMPTY_CHAT_STREAMING;
+    const streamingBubbles = currentStreaming.bubbles;
+    const streamingThinking = currentStreaming.thinking;
+    const streamingHandoverIds = currentStreaming.handoverIds;
     const [inboxWait, setInboxWait] = useState<{ charId: string; token: object } | null>(null);
     const inboxStatus = inboxWait && inboxWait.charId === char?.id ? '正在接收刚到的消息…' : '';
-    const [searchStatus, setSearchStatus] = useState<string>('');
     // 临时工具气泡只属于当前角色，不写入聊天、上下文或备份。
     const [arrivalToolFeedback, setArrivalToolFeedback] = useState<{ charId: string; phase: 'running' | 'success' | 'error'; text: string } | null>(null);
     const arrivalToolStatus = arrivalToolFeedback?.charId === char?.id ? arrivalToolFeedback : null;
@@ -321,9 +318,31 @@ export const useChatAI = ({
         const timer = setTimeout(() => setArrivalToolFeedback(current => current === arrivalToolFeedback ? null : current), 2200);
         return () => clearTimeout(timer);
     }, [arrivalToolFeedback]);
-    const [diaryStatus, setDiaryStatus] = useState<string>('');
-    const [xhsStatus, setXhsStatus] = useState<string>('');
-    const [emotionStatus, setEmotionStatus] = useState<string>('');
+    const [recallStatusByChar, setRecallStatusByChar] = useState<SessionKeyedState<string>>({});
+    const recallStatus = (char?.id && recallStatusByChar[char.id]) || '';
+    const setRecallStatus = (text: string) => {
+        if (char?.id) setRecallStatusByChar(all => setSessionEntry(all, char.id, text || null));
+    };
+    const [searchStatusByChar, setSearchStatusByChar] = useState<SessionKeyedState<string>>({});
+    const searchStatus = (char?.id && searchStatusByChar[char.id]) || '';
+    const setSearchStatus = (text: string) => {
+        if (char?.id) setSearchStatusByChar(all => setSessionEntry(all, char.id, text || null));
+    };
+    const [diaryStatusByChar, setDiaryStatusByChar] = useState<SessionKeyedState<string>>({});
+    const diaryStatus = (char?.id && diaryStatusByChar[char.id]) || '';
+    const setDiaryStatus = (text: string) => {
+        if (char?.id) setDiaryStatusByChar(all => setSessionEntry(all, char.id, text || null));
+    };
+    const [xhsStatusByChar, setXhsStatusByChar] = useState<SessionKeyedState<string>>({});
+    const xhsStatus = (char?.id && xhsStatusByChar[char.id]) || '';
+    const setXhsStatus = (text: string) => {
+        if (char?.id) setXhsStatusByChar(all => setSessionEntry(all, char.id, text || null));
+    };
+    const [emotionStatusByChar, setEmotionStatusByChar] = useState<SessionKeyedState<string>>({});
+    const emotionStatus = (char?.id && emotionStatusByChar[char.id]) || '';
+    const setEmotionStatus = (text: string) => {
+        if (char?.id) setEmotionStatusByChar(all => setSessionEntry(all, char.id, text || null));
+    };
     const [memoryPalaceStatus, setMemoryPalaceStatus] = useState<string>('');
     const [memoryPalaceResult, setMemoryPalaceResult] = useState<import('../utils/memoryPalace/pipeline').PipelineResult | null>(null);
     const memoryPalaceStatusRef = useRef(memoryPalaceStatus);
@@ -386,9 +405,8 @@ export const useChatAI = ({
         // 上云的评估有结论了（worker 推回后由 activeMsgRuntime / 收尾判定派发）→ 熄灭 "情绪更新中".
         const emotionDoneHandler = (e: Event) => {
             const detail = (e as CustomEvent).detail;
-            if (detail?.charId !== charIdAtMount) return;
-            // 安全网定时器由模块级监听按 charId 清（切走了也清得到），这里只管当前页的徽章。
-            setEmotionStatus('');
+            const id = detail?.charId;
+            if (typeof id === 'string') setEmotionStatusByChar(all => setSessionEntry(all, id, null));
         };
         window.addEventListener(CHAT_GEN_EVENTS.emotionDone, emotionDoneHandler);
 
@@ -410,7 +428,7 @@ export const useChatAI = ({
     const commentParentIdCacheRef = useRef<Map<string, string>>(new Map());
 
     const updateTokenUsage = (data: any, msgCount: number, pass: string) => {
-        if (data.usage?.total_tokens) {
+        if (currentCharIdRef.current === char?.id && data.usage?.total_tokens) {
             setLastTokenUsage(data.usage.total_tokens);
             const breakdown = {
                 prompt: data.usage.prompt_tokens || 0,
@@ -465,7 +483,17 @@ export const useChatAI = ({
         amsg2Session.signal = replyRun.signal;
         const replyStep = <T>(operation: () => Promise<T>) => withReplyCancellation(replyRun, operation);
         let streamPreviewPump: ReturnType<typeof createCoalescedRunner> | undefined;
-        setLocalTyping(true);
+        const replyCharId = char.id;
+        // Empty refreshes also belong to the originating conversation.
+        const setMessages = (rows: Message[]) => {
+            if (currentCharIdRef.current === replyCharId) displayMessages(rows);
+        };
+        const setStreamingBubbles = (update: string[] | ((prev: string[]) => string[])) =>
+            setStreamingByChar(all => patchChatStreaming(all, replyCharId, 'bubbles', update));
+        const setStreamingThinking = (update: string | ((prev: string) => string)) =>
+            setStreamingByChar(all => patchChatStreaming(all, replyCharId, 'thinking', update));
+        const setStreamingHandoverIds = (ids: number[]) =>
+            setStreamingByChar(all => patchChatStreaming(all, replyCharId, 'handoverIds', ids));
         setArrivalToolFeedback(null);
         setStreamingBubbles([]);
         setStreamingThinking('');
@@ -779,7 +807,7 @@ export const useChatAI = ({
             console.log(`📊 [Context Debug] system_prompt_chars=${systemPromptLength} | history_msgs=${historyMsgCount} | history_chars=${historyTotalChars} | total_msgs_in_array=${fullMessages.length} | contextLimit=${limit}`);
 
             // Save for dev debug viewer
-            setLastSystemPrompt(systemPrompt);
+            if (currentCharIdRef.current === char.id) setLastSystemPrompt(systemPrompt);
 
             // 3. 情绪评估 (副 API). 直接复用已 build 好的 systemPrompt 和 cleanedApiMessages，确保情绪
             //    评估和主 API 看到的上下文完全一致；同时产出 innerState（意识流），注入下一轮 system prompt。
@@ -808,7 +836,7 @@ export const useChatAI = ({
                 evaluateEmotionBackground(charForGen, userProfile, systemPrompt, cleanedApiMessages, emotionApi, replyRun.signal,
                     replyRun.secretSourceIds.then(ids => ids.length ? {source: 'chat' as const, messageIds: ids} : undefined))
                     .then((innerState) => {
-                        if (innerState) setEvolvedNarrative(innerState);
+                        if (innerState && currentCharIdRef.current === char.id) setEvolvedNarrative(innerState);
                     })
                     .finally(() => {
                         setEmotionStatus('');
@@ -885,7 +913,7 @@ export const useChatAI = ({
                         }
                         // 徽章只熄「布防那个角色」的：用户已切到别的角色时，这个 setter
                         // 管的是人家的徽章，不能碰。
-                        if (currentCharIdRef.current === charIdAtArm) setEmotionStatus('');
+                        setEmotionStatus('');
                         // 超时无回音最常见的原因是用户部署的 worker 版本过旧（不支持情绪评估、
                         // 压根不会推结果回来），其次是 worker 被杀/推送丢失。过去这里
                         // 静默熄灯, 用户只看到「情绪永远不更新」—— 给一条可操作的提示。
@@ -1245,7 +1273,7 @@ export const useChatAI = ({
                 publishStreamingThinking();
             }, STREAM_PREVIEW_INTERVAL_MS);
             streamPreviewPump = previewPump;
-            streamPreviewPumpRef.current = previewPump;
+            previewPumps.current.add(previewPump);
             const streamHooks = (streamPreviewEligible || streamThinkingEligible) ? {
                 onDelta: (_delta: string, fullText: string) => {
                     if (replyRun.signal.aborted) return;
@@ -2224,7 +2252,6 @@ export const useChatAI = ({
             } catch (error) {
                 console.error('[chat-stop] 回复收尾失败', error);
             } finally { releaseReply(); }
-            setLocalTyping(false);
             KeepAlive.stop();
             // 本轮生成结束（成功/失败/中断都经过）→ 停止本地续租；远端靠 45s TTL 自然失效。
             // 未开过租约（即时对话 / 非 amsg2 角色）时是幂等 no-op。
@@ -2233,7 +2260,7 @@ export const useChatAI = ({
             // 覆盖失败前可能已落库的真实回复）。
             announceChatGen(CHAT_GEN_EVENTS.replyEnd, { charId: char.id, charName: char.name });
             streamPreviewPump?.stop();
-            if (streamPreviewPumpRef.current === streamPreviewPump) streamPreviewPumpRef.current = null;
+            if (streamPreviewPump) previewPumps.current.delete(streamPreviewPump);
             setStreamingBubbles([]);  // 错误/中断路径兜底清预览
             setStreamingThinking('');
             setStreamingHandoverIds([]);
