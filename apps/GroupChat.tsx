@@ -1919,7 +1919,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         }
     };
 
-    // 同步占位先于第一次读库。只有明确点击停止才打断已有回复。
+    // 触发入口：按群设置分发到导演/轮询，同步占位先于第一次读库。只有明确点击停止才打断已有回复。
     const triggerGroupAI = async (_msgs?: Message[], stopIfBusy = false) => {
         autoReply.cancel();
         unlockWhiteboxAudio();
