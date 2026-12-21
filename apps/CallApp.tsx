@@ -1,3 +1,4 @@
+import { adaptDialectCues, routedDialect, dialectPrompt, dialectSpeech } from '../utils/dialectVoice';
 import { fitChatImagesToBudget } from '../utils/chatImageBudget';
 import {selectedVideoApi} from '../utils/videoUnderstanding';
 import { afterReplyPaint } from '../features/personal/calls/incoming';
@@ -342,12 +343,12 @@ const CALL_SPARKLES = [
 export const extractVoiceTag = (text: string): { display: string; speech: string; voiceText: string; emotion?: string; voiceIsVisible?: boolean } => {
   text = normalizeVoiceTags(text);
   const match = text.match(/<[语語]音(?:[^>]*?emotion\s*=\s*["']?([a-zA-Z]+)["']?)?[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>/);
-  if (!match) return { display: text, speech: '', voiceText: '', emotion: undefined };
+  if (!match) return { display: adaptDialectCues(text), speech: '', voiceText: '', emotion: undefined };
   const rawEmotion = (match[1] || '').trim().toLowerCase();
   const emotion = VALID_EMOTIONS.has(rawEmotion) ? rawEmotion : undefined;
   const voiceText = match[2].trim();
   const separateDisplay = text.replace(/<[语語]音[^>]*>[\s\S]*?<\/\s*[语語]音\s*>/g, '').trim();
-  const display = callVoiceTagDisplay(text, separateDisplay, body => stripCallTextFormatting(body));
+  const display = adaptDialectCues(callVoiceTagDisplay(text, separateDisplay, body => stripCallTextFormatting(body)));
   return { display, speech: voiceText, voiceText, emotion, voiceIsVisible: !hasCallDisplayDialogue(separateDisplay) };
 };
 const splitTextForTts = (rawText: string, maxChunkLen = 120): string[] => {
@@ -1363,6 +1364,12 @@ const CallApp: React.FC = () => {
       });
       return { url: url || '', traceIds: [] };
     }
+    const language = routedDialect(rawText, selectedChar?.secondVoice, voiceLang);
+    if (language) {
+      const tag = extractVoiceTag(rawText);
+      const { url } = await dialectSpeech(tag.voiceText, language, selectedChar?.secondVoice, tag.emotion || emotion);
+      return { url, traceIds: [] };
+    }
     const minimaxApiKey = resolveMiniMaxApiKey(apiConfig);
     const voiceId = resolveVoiceId();
     const groupId = resolveGroupId();
@@ -2177,6 +2184,7 @@ ${sentencePlan}`;
         ?? buildCallPrompt(userName, undefined, undefined, voiceLang || undefined, callMode);
       const baseSystemPrompt = [
         baseCallPrompt,
+        activeTtsProvider === 'minimax' && selectedChar && !voiceLang ? dialectPrompt(selectedChar, true) : '',
         allowHangup ? '你可以自行结束这通电话。先自然说完最后一句，再另起一行输出 [[CALL_HANGUP]]。仅在决定现在挂断时使用。' : '',
         callMode === 'video' && !highQualityPerformance ? buildAvatarPerformancePrompt(allowedModelActions) : '',
         userCameraEmotionContext,

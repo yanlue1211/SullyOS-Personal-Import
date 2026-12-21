@@ -1,3 +1,4 @@
+import { adaptDialectCues } from './dialectVoice';
 /**
  * Shared MiniMax TTS utility — used by ChatApp, DateApp, and CallApp
  */
@@ -124,7 +125,7 @@ export const stripEmotionTags = (text: string): string => (text || '').replace(E
  */
 export const cleanVoiceMarkupForDisplay = (text?: string | null): string => {
   if (!text) return '';
-  return text
+  return adaptDialectCues(text)
     .replace(/<#\s*[\d.]+\s*#>/g, '')                 // 停顿标记 <#0.4#>
     .replace(/\(([^)]{1,40})\)/g, (m, inner: string) =>
       VALID_INTERJECTION_TAGS.has(inner.trim().toLowerCase()) ? '' : m) // 动作词，仅删白名单
@@ -147,7 +148,7 @@ export const cleanVoiceMarkupForDisplay = (text?: string | null): string => {
  * LLM 现在被要求直接写官方英文 sound tag，所以这里不再翻译中文提示词。
  */
 const stripParensPreservingTags = (text: string): string => {
-  return stripEmotionTags(text)
+  return adaptDialectCues(stripEmotionTags(text), true)
     // 中文括号舞台指示：一律删除
     .replace(/（[^）]{0,48}）/g, '')
     // 西文括号：仅保留白名单 sound tag，其余删除
