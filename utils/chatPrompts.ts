@@ -1039,10 +1039,17 @@ ${xhsEnabled ? `${[notionEnabled, feishuEnabled, notionNotesEnabled].filter(Bool
 
         // Voice message prompt injection
         if (char.chatVoiceEnabled) {
+            const voiceChoice = `### 语音消息
+
+打字还是发语音，随你当下的心情和表达习惯。想撒娇、吐槽、懒得打字，或者单纯想让对方听听你的声音，都可以发语音。
+
+不用每轮都发语音，也不用刻意控制频率。上一轮怎么聊，不影响这一轮的选择。
+
+语音也可以很短，随口应一声、笑着回几个字就能发。想说多少就说多少，真有一肚子话想讲，也可以慢慢讲。`;
             const voiceLang = char.chatVoiceLang || '';
             const langLabel = voiceLang ? voiceLanguagePromptLabel(voiceLang) : '';
             if (voiceLang) {
-                chatRules += `\n\n### 日常聊天默认打字，语音可选
+                chatRules += `\n\n${voiceChoice}
 
 只有选择发语音时才使用以下格式。语音语种为：${langLabel}（${voiceLang}）。
 
@@ -1068,13 +1075,10 @@ ${getTtsProvider() === 'minimax' ? `<语音>I don't feel like moving. I think I'
 - <语音> 里的${langLabel}要自然口语化，符合你的性格，不要机翻味
 - <语音> 里想要笑、叹气等真实语气用官方英文标签 (laughs)/(sighs)/(chuckle)/(gasps) 等，**不要写中文（轻笑）这类舞台指示**（中文括号会被直接删掉、不朗读）
 - 每条消息最多一个 <语音> + <字幕> 组合
-- 语音也可以很短，随口应一声、笑着回几个字就能发。说完就停，不用为了发语音再凑几句。真有一肚子话想讲，聊长一点也自然。
 
-${voiceActingGuide()}
-
-平时随手打字就好，连续很多轮只发文字也很自然。上一轮用了语音，不代表这一轮也要接着发。只有你这会儿真想开口说、想让对方听听你的语气，或对方想听时才发语音。文字说完了就不用再补一条语音。`;
+${voiceActingGuide()}`;
             } else {
-                chatRules += `\n\n### 日常聊天默认打字，语音可选
+                chatRules += `\n\n${voiceChoice}
 
 以下格式只在你决定发语音时使用。
 同一个信息只发一次。语音已有内置转文字，无需在标签外抄写或改写语音内容。
@@ -1092,13 +1096,10 @@ ${getTtsProvider() === 'minimax' ? '<语音>(laughs)你快去看，最后那一�
 要求：
 - <语音> 里只写会被朗读的文字，不要写中文舞台指示/括号动作；想要笑、叹气等真实语气，用官方英文标签 (laughs)/(sighs)/(chuckle)/(gasps) 等（中文括号会被直接删掉、不朗读）
 - 每条消息最多一个 <语音> 标签
-- 语音也可以很短，随口应一声、笑着回几个字就能发。说完就停，不用为了发语音再凑几句。真有一肚子话想讲，聊长一点也自然。
 - 标签外的文字会正常显示为文本消息
 - **【重要】语音和文字是两种不同的表达方式，不要复读！** 如果你同时发了文字和语音，语音的内容不能是文字的重复或复述。要么单独发语音（不带文字），要么文字和语音表达不同的内容（比如文字聊正事，语音补一句吐槽/撒娇；或者文字发完一段话后，语音单独补充一个新的想法）。你不会打完字又发一条语音把同样的话再说一遍的——那很奇怪。
 
-${voiceActingGuide()}
-
-平时随手打字就好，连续很多轮只发文字也很自然。上一轮用了语音，不代表这一轮也要接着发。只有你这会儿真想开口说、想让对方听听你的语气，或对方想听时才发语音。文字说完了就不用再补一条语音。`;
+${voiceActingGuide()}`;
             }
         } else {
             // Voice is disabled — explicitly prohibit voice tags to prevent inertia from call/date history
