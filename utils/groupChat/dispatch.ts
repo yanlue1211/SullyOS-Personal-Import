@@ -30,6 +30,7 @@ export interface DispatchContext {
     addToast: (message: string, type?: Toast['type']) => void;
     /** 中途取消：每次延迟/落库前检查，aborted 后提前返回 */
     signal?: AbortSignal;
+    instant?: boolean;
     /** [[QUOTE: 原话片段]] 解析：按片段找被引用消息，找不到返回 undefined（标记静默剥除） */
     resolveQuote?: (snippet: string) => { id: number; content: string; name: string } | undefined;
     /** 用户显示名——红包目标解析（direct:用户名）与回执命名用 */
@@ -140,7 +141,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                     content: foundEmoji.url
                 });
                 await refresh();
-                await new Promise(r => setTimeout(r, 800)); // Delay after emoji
+                if (!ctx.instant) await new Promise(r => setTimeout(r, 800)); // Delay after emoji
             }
         }
 
@@ -161,7 +162,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                     metadata: { htmlSource: block.html, htmlTextPreview: block.textPreview },
                 });
                 await refresh();
-                await new Promise(r => setTimeout(r, 300));
+                if (!ctx.instant) await new Promise(r => setTimeout(r, 300));
             }
         }
 
@@ -194,7 +195,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                 if (signal?.aborted) return;
                 // Typing delay
                 const delay = Math.max(500, chunk.length * 50 + Math.random() * 200);
-                await new Promise(r => setTimeout(r, delay));
+                if (!ctx.instant) await new Promise(r => setTimeout(r, delay));
                 if (signal?.aborted) return;
 
                 await savePublicMessage({
