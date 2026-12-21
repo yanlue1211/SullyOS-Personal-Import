@@ -3177,6 +3177,7 @@ export interface RecentMemoryRecallConfig {
 }
 
 export interface CharacterProfile {
+  secondVoice?: import('./utils/dialectVoice').SecondVoice;
   lifeStatus?: import('./utils/characterLifeStatus').CharacterLifeStatus;
   /** Controls new workroom chat abilities; historical events remain readable. */
   workroomLinkEnabled?: boolean;

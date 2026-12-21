@@ -1,3 +1,4 @@
+import { DialectSettings } from '../components/DialectSettings';
 import { GlobalWorldbookSettings } from '../components/character/GlobalWorldbookSettings';
 import { worldbookScope } from '../utils/worldbookScope';
 import CharacterApiPanel from '../components/character/CharacterApiPanel';
@@ -1778,6 +1779,9 @@ ${isInitialGeneration ? `
                                            : '越小越慢、越像娓娓道来。1.0 正常；觉得“赶”就拉到 0.85–0.95。MiniMax、鱼声与支持语速参数的 ElevenLabs 模型共用该角色的语速。'}
                                    </p>
                                </div>
+
+                               <DialectSettings key={formData.id} char={formData} config={apiConfig}
+                                   change={secondVoice => setFormData(prev => prev?.id === formData.id ? {...prev, secondVoice} : prev)} />
 
                                {(voiceOptions.system.length + voiceOptions.voice_cloning.length + voiceOptions.voice_generation.length) > 0 && (
                                    <div className="space-y-2 pt-1">

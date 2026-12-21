@@ -1,3 +1,4 @@
+import { dialectPrompt } from './dialectVoice';
 import {USER_NIGHT} from './userNight';
 import {loadRelationshipContext} from '../features/interweave/request';
 import { CHAT_BUBBLE_FORMAT_RULES } from './chatBubbleFormatRules';
@@ -1100,6 +1101,7 @@ ${getTtsProvider() === 'minimax' ? '<语音>(laughs)你快去看，最后那一�
 - **【重要】语音和文字是两种不同的表达方式，不要复读！** 如果你同时发了文字和语音，语音的内容不能是文字的重复或复述。要么单独发语音（不带文字），要么文字和语音表达不同的内容（比如文字聊正事，语音补一句吐槽/撒娇；或者文字发完一段话后，语音单独补充一个新的想法）。你不会打完字又发一条语音把同样的话再说一遍的——那很奇怪。
 
 ${voiceActingGuide()}`;
+                if (getTtsProvider() === 'minimax') chatRules += dialectPrompt(char);
             }
         } else {
             // Voice is disabled — explicitly prohibit voice tags to prevent inertia from call/date history

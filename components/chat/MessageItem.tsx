@@ -1,3 +1,4 @@
+import { markedDialect } from '../../utils/dialectVoice';
 import { MessageReplyQuote } from './MessageReplyQuote';
 import { stickerCard } from '../../utils/desktopPet/stickerCard';
 import ThinkingActionsMenu from './ThinkingActionsMenu';
@@ -3711,6 +3712,7 @@ const MessageItem = React.memo(({
                 const isVoiceOnly = !!voiceData?.url && (!displayContent || isForeignVoiceMsg);
                 return (
                 <div className={`sully-voice-bar-shell relative z-10 ${isVoiceOnly ? '' : 'mt-2.5'}`}>
+                    {!isUser && markedDialect(m.content) && <span className="inline-block rounded-full px-2 py-0.5 text-[10px] bg-emerald-500/10 text-emerald-600 mb-1">{markedDialect(m.content)}</span>}
                     {voiceData?.url ? (
                         <div className="max-w-[260px]">
                             <button
