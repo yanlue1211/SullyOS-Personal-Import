@@ -3707,12 +3707,19 @@ const MessageItem = React.memo(({
                 const vbBtn = styleConfig.voiceBarBtnColor;
                 const vbWave = styleConfig.voiceBarWaveColor;
                 const vbText = styleConfig.voiceBarTextColor;
+                const dialect = !isUser && markedDialect(voiceMarkupContent);
+                const dialectBadge = dialect ? (
+                    <span className="sully-voice-transcript-dialect relative inline-block whitespace-nowrap align-middle rounded-md px-1.5 text-[10px] leading-4 font-medium"
+                        style={{ marginInlineEnd: '0.45em', color: 'inherit' }}>
+                        <span aria-hidden="true" className="absolute inset-0 rounded-md bg-current" style={{ opacity: 0.09 }} />
+                        {dialect}
+                    </span>
+                ) : null;
                 // Voice-only mode: no visible text, voice bar is primary content.
                 // 外语语音消息顶部正文已隐藏（交给语音条渲染），同样按纯语音处理，去掉多余上间距。
                 const isVoiceOnly = !!voiceData?.url && (!displayContent || isForeignVoiceMsg);
                 return (
                 <div className={`sully-voice-bar-shell relative z-10 ${isVoiceOnly ? '' : 'mt-2.5'}`}>
-                    {!isUser && markedDialect(m.content) && <span className="inline-block rounded-full px-2 py-0.5 text-[10px] bg-emerald-500/10 text-emerald-600 mb-1">{markedDialect(m.content)}</span>}
                     {voiceData?.url ? (
                         <div className="max-w-[260px]">
                             <button
@@ -3787,7 +3794,7 @@ const MessageItem = React.memo(({
                                         {/* When foreign lang voice: show spoken text first, then Chinese translation */}
                                         {voiceData.lang && voiceData.spokenText ? (
                                             <>
-                                                <div className="whitespace-pre-wrap">{generatedVoiceText}</div>
+                                                <div className="whitespace-pre-wrap">{dialectBadge}{generatedVoiceText}</div>
                                                 {(generatedVoiceSubtitle || displayContent) && (
                                                     <div
                                                         style={{ opacity: 0.65 }}
@@ -3801,14 +3808,14 @@ const MessageItem = React.memo(({
                                             <>
                                                 {/* Default: show original text */}
                                                 {(generatedVoiceSubtitle || displayContent) && (
-                                                    <div className="whitespace-pre-wrap">{generatedVoiceSubtitle || displayContent}</div>
+                                                    <div className="whitespace-pre-wrap">{dialectBadge}{generatedVoiceSubtitle || displayContent}</div>
                                                 )}
                                                 {generatedVoiceText && (
                                                     <div
                                                         style={{ opacity: (generatedVoiceSubtitle || displayContent) ? 0.55 : 1 }}
                                                         className={`whitespace-pre-wrap ${(generatedVoiceSubtitle || displayContent) ? 'text-[10px] mt-1 pt-1 border-t border-current/10' : ''}`}
                                                     >
-                                                        {generatedVoiceText}
+                                                        {!(generatedVoiceSubtitle || displayContent) && dialectBadge}{generatedVoiceText}
                                                     </div>
                                                 )}
                                             </>
@@ -3874,7 +3881,7 @@ const MessageItem = React.memo(({
                                         border: '1px solid rgba(0,0,0,0.04)',
                                     }}
                                 >
-                                    {voiceTagText || displayContent}
+                                    {dialectBadge}{voiceTagText || displayContent}
                                 </div>
                             )}
                         </div>

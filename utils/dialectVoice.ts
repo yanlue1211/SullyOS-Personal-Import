@@ -1,6 +1,6 @@
 import type { CharacterProfile } from '../types';
 
-export const dialects = ['重庆话','四川话','山东话','河南话'] as const;
+export const dialects = ['重庆话','四川话','山东话','青岛话','河南话'] as const;
 export type Dialect = typeof dialects[number];
 export type SecondVoice = {
     enabled?: boolean;
@@ -52,6 +52,7 @@ export function dialectPrompt(char: CharacterProfile, call=false) {
     if (!langs.length || (!call && char.chatVoiceLang)) return '';
     const mixed = langs.includes('四川话') && langs.includes('重庆话');
     return '\n可用方言：'+langs.join('、')+'。平时照常说普通话，想说方言时随语境自然选择，不必轮换或刻意展示。每条语音只选一种主口音，用 <语音 dialect="'+langs[0]+'">方言口语台词</语音>，dialect 填本条实际选用的方言全名。可按当下语气加 emotion 属性。'
+        +(langs.includes('青岛话')?'选择青岛话时，用青岛本地人日常聊天的说法，口头语随语境自然带出。':'')
         +(mixed?'四川话和重庆话的口头语、用词可以在同一句里自然混用，仍只标一个主口音，不拆句。':'')
         +(call?'一次回复只选一种口音，选方言时只把说出口的台词放在一个语音标签里，不重复台词，旁白留在外面。':'仍按平时习惯决定要不要发语音，普通语音格式不变。')
         +'方言沿用平时的情绪和拟声标记，保留嗯、哎等口头语。另外仅在方言台词内可偶尔用 [mischievously] 调皮、[sarcastic] 讽刺、[reluctantly] 不情愿、[whispers] 耳语、[tired] 疲倦、[curious] 好奇。按需使用，不堆标签。';
@@ -97,7 +98,7 @@ export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,emotion?:stri
     const mood=emotions.get(lead||'') || emotions.get(emotion||'') || '';
     const hasStyle=[...text.matchAll(cuePattern)].some(m=>styles.has(m[1]));
     // 带标签时沿用试听页的纯文本模式，避免 SSML 与标签解析相互影响。
-    return {voice:profile.id,rate,instruction:'请讲'+lang+'。'+(hasStyle?'':mood),
+    return {voice:profile.id,rate,instruction:(lang==='青岛话'?'请讲地道的青岛话，青岛本地口音明显一些，像街坊日常聊天。':'请讲'+lang+'。')+(hasStyle?'':mood),
         ...(text.includes('[')?{text}:{text:punctuate(text),enable_ssml:true}),format:'mp3',sample_rate:24000};
 }
 export function punctuate(text: string) {
