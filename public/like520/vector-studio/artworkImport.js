@@ -79,8 +79,12 @@ export function setupArtworkImport({onApply,template,onResult}){
         Promise.resolve().then(template).then(blob=>{
           if(version!==baseVersion)return;
           baseUrl=URL.createObjectURL(blob);loadingBase=false;
+          if(status.textContent.startsWith('底稿预览载入失败'))status.textContent='';
           if(!set.hidden)draw();
-        }).catch(()=>{if(version===baseVersion)status.textContent='底稿预览载入失败，可重新选择底稿重试。';});
+        }).catch(()=>{if(version===baseVersion){
+          loadingBase=false;
+          status.textContent='底稿预览载入失败，可重新勾选显示底稿重试。';
+        }});
       }
     }
     preview.replaceChildren(...images);

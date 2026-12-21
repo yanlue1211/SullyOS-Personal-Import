@@ -1,4 +1,4 @@
-import {installDyePicker} from './studioPalette.js?v=dye3';
+import {installDyePicker} from './studioPalette.js?v=tail1';
 import {chibiFace,applyChibiFace} from './chibiFace.js';
 import {loadStudioAssets} from './vectorAssets.js';
 import {thumbnailQueue} from './thumbnailQueue.js';
@@ -8,7 +8,7 @@ import {previewHairFill,frontHairCard,hairCardBox,hairPresetCard} from './hairPr
 import {createPetScene,noseTransform,drawNose,repaintOutline} from './petScene.js';
 import {eyeLights,hairLights,mouthStyles,noseStyles} from './drawnFinishes.js';
 import {mouthShapes} from './mouthShapes.js';
-import {setupArtworkImport} from './artworkImport.js?v=portrait-frame1';
+import {setupArtworkImport} from './artworkImport.js?v=tail1';
 import {artworkCards} from './artworkCards.js';
 import {setupArtworkSharing} from './artworkSharing.js';
 import {wearArtHair,wearingArtHair,withoutArtItem} from './artworkSets.js';
@@ -31,10 +31,10 @@ import {partImage} from './partImages.js';
 import {expandVectorImages,frameVector,isSvgFile,isVector,vectorFile} from './vectorArtwork.js';
 import {preparePortrait,portraitPng} from './portrait.js';
 import {exportStudioFile,portraitFailed,studioSignal} from './studioExport.js';
-import {figureEditor} from './figureEditor.js?v=portrait-frame1';
+import {figureEditor} from './figureEditor.js?v=tail1';
 import {pinClosetSpace,wearGarments,deleteUploadedGarment} from './personalCloset.js';
 import {expandLook} from './wardrobeLooks.js';
-import {mobileWorkbench, addNudges, frostHairColor} from './mobileWorkbench.js?v=dye3';
+import {mobileWorkbench, addNudges, frostHairColor} from './mobileWorkbench.js?v=tail1';
 import {panelResize} from './panelResize.js';
 let figureData,figureUI;
 const figureMode=()=>category==='skin' || category==='clothes';
@@ -1852,6 +1852,44 @@ function placeHairGradients(){
 }
 portrait.addEventListener('change',placeHairGradients);
 installDyePicker();
+const tailTools=$('tailDyeTools');
+let tailOwner,tailDrag=false;
+function tailPanel(owner){
+  if(!tailTools)return;
+  if(tailOwner?.id!==owner?.id)tailDrag=false;
+  tailOwner=owner;
+  tailTools.hidden=!owner;
+  if(!owner)return;
+  const parent=portrait.matches?$('mobileColors'):$('figurePanel');
+  if(tailTools.parentElement!==parent){
+    if(portrait.matches)$('paintGradients').after(tailTools);
+    else parent.append(tailTools);
+  }
+  $('tailDyeName').textContent=owner.name+'双色渐变';
+  $('dualTail').checked=!!owner.dye?.enabled;
+  $('tailColors').hidden=!owner.dye?.enabled;
+  $('tailRootDye').value=owner.root;
+  $('tailTipDye').value=owner.dye?.tip || (owner.root==='#eed6aa'?'#875b46':'#eed6aa');
+  syncDyeBar('tailSample','tailRootDye','tailTipDye',owner.dye?.balance ?? 50);
+}
+if(tailTools){
+  const slider=$('tailSample').firstElementChild;
+  const update=(drag=false,root)=>{
+    if(!tailOwner)return;
+    const dye={enabled:$('dualTail').checked,tip:$('tailTipDye').value,balance:slider.valueAsNumber};
+    tailOwner.apply(dye,root,!drag || !tailDrag);
+    tailDrag=drag;
+    if(drag){
+      tailOwner.dye=dye;
+      syncDyeBar('tailSample','tailRootDye','tailTipDye',dye.balance);
+      renderStage();
+    }else refreshEditor();
+  };
+  $('dualTail').onchange=$('tailTipDye').onchange=()=>update();
+  $('tailRootDye').onchange=()=>update(false,$('tailRootDye').value);
+  slider.oninput=()=>update(true);
+  slider.onchange=slider.onblur=slider.onpointercancel=()=>{tailDrag=false;};
+}
 function syncDyeBar(id,root,tip,balance=50){
   const bar=$(id);
   bar.firstElementChild.value=balance;
@@ -2136,7 +2174,7 @@ function renderPanel() {
   if(figureMode()){
     if($('styles').childElementCount)mountStyles([]);
     figureUI.show();
-  }else figureUI.stopPreviews();
+  }else{tailPanel(null);figureUI.stopPreviews();}
   document.body.classList.toggle('hair-workspace',hair || lights);
   document.body.classList.toggle('hair-light-workspace',lights);
   const sectionIcons={
@@ -3136,9 +3174,10 @@ async function installArtwork(file,drawn=false){
   const format=drawn?'draw':isSvgFile(file)?'svg':'bitmap';
   let result='cancelled',failure='read';
   try{
+    const frame=drawn?'template':$('artworkFrame')?.value;
     const art=await readCanvasArt(file);if(!valid())return;
     failure='apply';
-    const {toWorld}=drawn?bodyTemplateFrame():selectedArtFrame();
+    const {toWorld}=frame==='portrait'?portraitArtFrame():bodyTemplateFrame();
     if(key.startsWith('cloth:')){
       const {meta,id}=mountedGarment(key,art,toWorld);
       focusArtwork('clothes');
@@ -3460,7 +3499,7 @@ try {
   };
   figureData=figures;figures.currentFigure=()=>project.figure;figures.mainHairColor=()=>project.hairColor;
   figureUI=figureEditor({
-    requestClosetDeletion,openArtwork,portraitArtMount:(part,meta)=>matrixValues(
+    tailPanel,requestClosetDeletion,openArtwork,portraitArtMount:(part,meta)=>matrixValues(
       garmentArtPose(figureData,project.figure,meta.group).inverse().multiply(portraitArtFrame(part.garment).toWorld)),
     onTouchDrag:()=>{afterTouchDrag=true;},
     closetHost:()=>portrait.matches?$('workspaceModes'):$('figurePanel'),

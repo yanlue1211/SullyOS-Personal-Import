@@ -1,5 +1,5 @@
 // Phone-only controls edit through the same inputs as the full inspector.
-import {studioPalette} from './studioPalette.js?v=dye3';
+import {studioPalette} from './studioPalette.js?v=tail1';
 import {defaultStudioSkin} from './figure.js';
 
 const paperColors=[
@@ -34,7 +34,7 @@ export function mobileWorkbench({portrait,colorInputs,paintPieces,paintHair,grad
   pieceRail.setAttribute('aria-label','正在配色的衣物');
   pieceRail.hidden=true;
   panel.prepend(pieceRail);
-  const target=panel.querySelector('select'),custom=panel.querySelector('input');
+  const target=panel.querySelector('select'),custom=panel.querySelector('.paint-target input[type=color]');
   const recentRow=panel.querySelector('.paint-recent'),recent=[];
   const pair=document.getElementById('browsePair');
   const colorTab=document.querySelector('#workspaceModes [data-workspace-mode="color"]');
