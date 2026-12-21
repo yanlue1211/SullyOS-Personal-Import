@@ -59,6 +59,8 @@ import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } fr
 // master 上给旧内联表情抽屉加的增量渲染随旧抽屉一并退役。
 import { UsersThree, Money, GearSix, Image as ImageIcon, ArrowsClockwise, PaintBrush, BellSimpleRinging, Code, Question } from '@phosphor-icons/react';
 import ChatHeaderShell from '../components/chat/ChatHeaderShell';
+import { subscribeChatReplies } from '../utils/chatReplyLock';
+import { isGroupReplyActive, notifyGroupMessagesSaved, runGroupRound, subscribeGroupMessages } from '../utils/groupChat/roundRegistry';
 import { useChatDraft } from '../hooks/useChatDraft';
 import { useChatDecorationViewport, useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { hasDecorationMotion } from '../utils/chatDecorationViewport';
@@ -546,6 +548,9 @@ const GroupMessageItem = React.memo(({
 
 // --- Main Component ---
 
+// A reply can outlive the page that started it.
+let visibleGroupId: string | undefined;
+
 const GroupChat: React.FC = () => {
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true, zIndex: 10010 });
     const [confirming, setConfirming] = useState(false);
@@ -578,8 +583,20 @@ const GroupChat: React.FC = () => {
     const [inputPreferences, setInputPreferences] = useState(loadChatInputPreferences);
     const [settingsInputPreferences, setSettingsInputPreferences] = useState(loadChatInputPreferences);
     const [isInputFocused, setIsInputFocused] = useState(false);
-    const [isTyping, setIsTyping] = useState(false);
-    const [mcpStatus, setMcpStatus] = useState('');
+    const groupId = activeGroup?.id;
+    const isTyping = React.useSyncExternalStore(subscribeChatReplies,
+        () => !!groupId && isGroupReplyActive(groupId), () => false);
+    const [progress, setProgress] = useState<Record<string, string>>({});
+    const mcpStatus = groupId ? progress[groupId] || '' : '';
+    const setMcpStatus = (status: string) => {
+        if (groupId) setProgress(prev => ({ ...prev, [groupId]: status }));
+    };
+    useLayoutEffect(() => {
+        visibleGroupId = view === 'chat' ? groupId : undefined;
+        return () => { if (visibleGroupId === groupId) visibleGroupId = undefined; };
+    }, [view, groupId]);
+    const roundToast: typeof addToast = (message, type) =>
+        addToast(activeGroup && visibleGroupId !== activeGroup.id ? '「' + activeGroup.name + '」' + message : message, type);
     // 世界书只由公共管线解析一次，群历史保留独立消息边界；附图仍由原有流程处理。
     const buildGroupRequestMessages = async (members: CharacterProfile[], prompt: string, history: GroupHistoryBlock) => {
         await DB.refreshWorldbookDeletions();
@@ -619,8 +636,13 @@ const GroupChat: React.FC = () => {
     }, [userProfile, groups, realtimeConfig]);
 
     // Token 统计 — 对齐私聊 ChatHeader 的 token badge
-    const [lastTokenUsage, setLastTokenUsage] = useState<number | null>(null);
-    const [tokenBreakdown, setTokenBreakdown] = useState<{ prompt: number; completion: number; total: number; msgCount: number; pass: string } | null>(null);
+    type Usage = { prompt: number; completion: number; total: number; msgCount: number; pass: string };
+    const [usage, setUsage] = useState<Record<string, Usage>>({});
+    const tokenBreakdown = groupId ? usage[groupId] ?? null : null;
+    const lastTokenUsage = tokenBreakdown?.total ?? null;
+    const setTokenBreakdown = (value: Usage) => {
+        if (groupId) setUsage(prev => ({ ...prev, [groupId]: value }));
+    };
     
     // UI State — 面板状态对齐私聊 ChatInputArea 的 showPanel 约定
     const [showPanel, setShowPanel] = useState<'none' | 'actions' | 'emojis' | 'chars'>('none');
@@ -685,8 +707,7 @@ const GroupChat: React.FC = () => {
     const scrollRef = useRef<HTMLDivElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const groupAvatarInputRef = useRef<HTMLInputElement>(null);
-    // 生成中的取消句柄：非空 = 正在生成，再点触发按钮 = 停止
-    const abortRef = useRef<AbortController | null>(null);
+    const textSends = useRef(new Set<string>());
     const topicArchiveLockRef = useRef(false);
     // 白框提示音回合计时（对齐私聊 Chat.tsx 的 soundSyncRef 方案）
     const SOUND_ROUND_GAP_MS = 3000;
@@ -807,6 +828,11 @@ const GroupChat: React.FC = () => {
         setTotalMsgCount(totalCount);
         return msgs;
     };
+
+    useLayoutEffect(() => {
+        if (view !== 'chat' || !groupId) return;
+        return subscribeGroupMessages(id => id === groupId ? refreshMessages(id) : undefined);
+    }, [groupId, view]);
 
     // --- Logic: Selection & Deletion ---
 
@@ -940,7 +966,7 @@ const GroupChat: React.FC = () => {
         if (toDeleteIds.length === 0) return;
 
         if (!await confirmGroupAction('重新生成上一轮群聊回复？', '将删除最后 ' + toDeleteIds.length + ' 条成员回复并重新生成。', '重新生成')) return;
-        if (abortRef.current || messagesRef.current !== messages) {
+        if (isGroupReplyActive(activeGroup.id) || pageRef.current.id !== activeGroup.id || messagesRef.current !== messages) {
             addToast('群聊已有变化，请重新选择', 'info');
             return;
         }
@@ -1021,12 +1047,16 @@ const GroupChat: React.FC = () => {
 
     const handleDeleteGroup = async (id: string) => {
         const targetGroup = groups.find(g => g.id === id);
-        if (abortRef.current || topicArchiveLockRef.current) {
+        if (isGroupReplyActive(id) || topicArchiveLockRef.current) {
             addToast('请等本轮群聊或话题整理结束后再解散', 'info');
             return;
         }
         if (!targetGroup || !await confirmGroupAction('解散群聊「' + targetGroup.name + '」？',
             '解散后无法再打开本群，群记忆和成员私聊中关联的话题盒卡片会被清除。此操作不可撤销。', '解散群聊')) return;
+        if (isGroupReplyActive(id) || topicArchiveLockRef.current) {
+            addToast('请等本轮群聊或话题整理结束后再解散', 'info');
+            return;
+        }
         autoReply.cancel();
         // 清理旧版本可能留下的群记忆副本，以及公共话题盒投递到成员私聊的卡片。
         try {
@@ -1103,8 +1133,15 @@ const GroupChat: React.FC = () => {
     const handleSendMessage = async (content: string, type: MessageType = 'text', metadata?: any) => {
         if (!activeGroup) return;
         if (type === 'text' && !content.trim()) return;
+        // Video descriptions also travel as text, but don't own the composer.
+        const fromDraft = type === 'text' && metadata === undefined;
+        if (fromDraft && textSends.current.has(activeGroup.id)) return;
         const finishSend = autoReply.beginSend(activeGroup.id);
         let sent = false;
+        if (fromDraft) {
+            textSends.current.add(activeGroup.id);
+            setInput(current => current === content ? '' : current);
+        }
         try {
             // 借用户"发送"手势解锁音频上下文（移动端自动播放策略），稍后 AI 回复时提示音才响得了
             unlockWhiteboxAudio();
@@ -1131,19 +1168,26 @@ const GroupChat: React.FC = () => {
                 setReplyTarget(null);
             }
 
-            await DB.saveMessage(newMessage);
+            try {
+                await DB.saveMessage(newMessage);
+            } catch (error) {
+                if (replyTarget && pageRef.current.id === activeGroup.id) setReplyTarget(current => current ?? replyTarget);
+                if (!fromDraft) throw error;
+                console.warn('[GroupChat] 发送写库失败', error);
+                setInput(current => current || content);
+                roundToast('发送失败，请重试', 'error');
+                return;
+            }
             sent = true;
-            await refreshMessages(activeGroup.id);
             markGroupMembersDirty(activeGroup.members);
+            await notifyGroupMessagesSaved(activeGroup.id);
 
             // Close panels
             if (pageRef.current.id === activeGroup.id && type !== 'text' && !inputPreferences.autoReply) {
                 setShowPanel('none');
             }
-            // 表情联想发送复用这里；表情发出后保留尚未发送的文字草稿。
-            if (type === 'text') setInput(current => current === content ? '' : current);
-
         } finally {
+            if (fromDraft) textSends.current.delete(activeGroup.id);
             finishSend(sent && ['text', 'image', 'emoji'].includes(type));
         }
     };
@@ -1454,9 +1498,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
     // [[QUOTE: 片段]] 解析：从新到旧找 content 包含片段的文本消息，
     // 找不到返回 undefined（dispatch 会静默剥除标记，不丢正文）
-    const resolveQuote = (snippet: string) => {
+    const resolveQuote = (snippet: string, msgs: Message[]) => {
         if (!snippet) return undefined;
-        const msgs = messagesRef.current;
         for (let i = msgs.length - 1; i >= 0; i--) {
             const m = msgs[i];
             if (m.type && m.type !== 'text') continue;
@@ -1596,22 +1639,19 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         addToast('话题盒和成员私聊卡片已删除', 'success');
     };
 
-    const triggerDirector = async (currentMsgs: Message[]) => {
+    const triggerDirector = async (currentMsgs: Message[], abort: AbortController) => {
 
         if (!activeGroup) return;
         if (!isRunnableAuxiliaryApi(apiConfig)) {
-            addToast('请先在设置里填好 API', 'error');
+            roundToast('请先在设置里填好 API', 'error');
             return;
         }
-        setIsTyping(true);
-        const abort = new AbortController();
-        abortRef.current = abort;
         const page = pageRef.current;
         let fullText = '';
         let shown = false;
         let last: GroupPreviewBubble[] = [];
         const pump = createCoalescedRunner(() => {
-            if (abort.signal.aborted || page.id !== activeGroup.id || pageRef.current !== page || abortRef.current !== abort) return;
+            if (abort.signal.aborted || page.id !== activeGroup.id || pageRef.current !== page) return;
             const bubbles = directorPreviewBubbles(fullText, activeGroup.members);
             if (bubbles.length === last.length && bubbles.every((b, i) =>
                 b.charId === last[i].charId && b.text === last[i].text)) return;
@@ -1623,7 +1663,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         }, STREAM_PREVIEW_INTERVAL_MS);
         const discard = () => {
             pump.stop();
-            if (abortRef.current === abort) setDirectorPreview(null);
+            if (pageRef.current === page) setDirectorPreview(prev => prev?.groupId === activeGroup.id ? null : prev);
         };
         abort.signal.addEventListener('abort', discard, { once: true });
 
@@ -1688,7 +1728,6 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
             // Token 统计：从导演响应里读 usage（兼容 OpenAI 兼容接口的标准字段）
             if (data.usage?.total_tokens) {
-                setLastTokenUsage(data.usage.total_tokens);
                 setTokenBreakdown({
                     prompt: data.usage.prompt_tokens || 0,
                     completion: data.usage.completion_tokens || 0,
@@ -1703,17 +1742,17 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const rawContent = data.choices?.[0]?.message?.content ?? '';
             if (isOutputLimitReason(readFinishReason(data))) {
                 if (!String(rawContent).trim()) throw new Error(outputLimitIncompleteMessage());
-                addToast(outputLimitTruncatedNote(), 'info');
+                roundToast(outputLimitTruncatedNote(), 'info');
             }
             const actions = parseDirectorActions(rawContent, groupMembers);
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.error('Director Parse Error', rawContent);
-                addToast('AI 输出格式无法解析，请重试', 'error');
+                roundToast('AI 输出格式无法解析，请重试', 'error');
             }
 
             // Execute Actions（PRIVATE 侧信道/表情/气泡分段/打字延迟在 utils/groupChat/dispatch.ts）
             const spokeAt = Date.now();
-            const instant = shown && pageRef.current === page && abortRef.current === abort;
+            const instant = shown && pageRef.current === page && page.id === activeGroup.id;
             if (instant) {
                 const baseline = messagesRef.current.at(-1)?.id ?? 0;
                 setDirectorPreview(prev => prev ? { ...prev, handoverAfterId: baseline } : prev);
@@ -1729,27 +1768,23 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 characters,
                 emojis,
                 categories,
-                refresh: () => refreshMessages(activeGroup.id),
-                addToast,
+                refresh: () => notifyGroupMessagesSaved(activeGroup.id),
+                addToast: roundToast,
                 signal: abort.signal,
-                resolveQuote,
+                resolveQuote: snippet => resolveQuote(snippet, currentMsgs),
                 userName: userProfile.name,
                 htmlMode: !!activeGroup.htmlModeEnabled,
             });
 
         } catch (e: any) {
-            if (e?.name === 'AbortError') {
-                addToast('已停止生成', 'info');
-            } else {
+            if (!abort.signal.aborted) {
                 console.error(e);
-                addToast(`群聊生成失败: ${e.message || e}`, 'error');
+                roundToast(`群聊生成失败: ${e.message || e}`, 'error');
             }
         } finally {
             abort.signal.removeEventListener('abort', discard);
             discard();
-            setIsTyping(false);
             setMcpStatus('');
-            abortRef.current = null;
             // 中途报错 / 用户点停也照打：已经落库的那几条同样进了成员的私聊背景
             markGroupMembersDirty(activeGroup.members);
             runGroupTopicArchive();
@@ -1759,12 +1794,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
     // 轮询模式：按成员固定顺序逐个调用，后发言者能看到前面成员本轮刚说的话
     // （串号天然无解可能 → 天然解决），角色可输出 [[SKIP]] 本轮沉默。
     // 单成员失败只跳过该成员，不杀整轮。
-    const triggerRoundRobin = async (currentMsgs: Message[]) => {
+    const triggerRoundRobin = async (currentMsgs: Message[], abort: AbortController) => {
 
         if (!activeGroup) return;
-        setIsTyping(true);
-        const abort = new AbortController();
-        abortRef.current = abort;
 
         const failed: string[] = [];
         let tokenPrompt = 0;
@@ -1827,7 +1859,6 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     if (data.usage?.total_tokens) {
                         tokenPrompt += data.usage.prompt_tokens || 0;
                         tokenCompletion += data.usage.completion_tokens || 0;
-                        setLastTokenUsage(tokenPrompt + tokenCompletion);
                         setTokenBreakdown({
                             prompt: tokenPrompt,
                             completion: tokenCompletion,
@@ -1839,7 +1870,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
                     if (isOutputLimitReason(readFinishReason(data))) {
                         if (!String(data.choices?.[0]?.message?.content ?? '').trim()) throw new Error(outputLimitIncompleteMessage());
-                        addToast(outputLimitTruncatedNote(), 'info');
+                        roundToast(outputLimitTruncatedNote(), 'info');
                     }
                     const { skipped, content } = stripSkipMarker(String(data.choices?.[0]?.message?.content ?? ''), member.name);
                     if (skipped) continue; // 本轮潜水
@@ -1855,10 +1886,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         characters,
                         emojis,
                         categories,
-                        refresh: () => refreshMessages(activeGroup.id),
-                        addToast,
+                        refresh: () => notifyGroupMessagesSaved(activeGroup.id),
+                        addToast: roundToast,
                         signal: abort.signal,
-                        resolveQuote,
+                        resolveQuote: snippet => resolveQuote(snippet, roundMsgs),
                         userName: userProfile.name,
                         htmlMode: !!activeGroup.htmlModeEnabled,
                     });
@@ -1877,38 +1908,41 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 }
             }
 
-            if (abort.signal.aborted) {
-                addToast('已停止生成', 'info');
-            } else if (failed.length > 0) {
-                addToast(`${failed.join('、')} 本轮回复失败（已跳过）`, 'error');
+            if (!abort.signal.aborted && failed.length > 0) {
+                roundToast(`${failed.join('、')} 本轮回复失败（已跳过）`, 'error');
             }
         } finally {
-            setIsTyping(false);
             setMcpStatus('');
-            abortRef.current = null;
             // 同导演模式：跑到一半被打断也要打脏，已发言成员的话已经落库了
             markGroupMembersDirty(activeGroup.members);
             runGroupTopicArchive();
         }
     };
 
-    // 触发入口：按群设置分发到导演/轮询；生成中再点 = 停止
-    const triggerGroupAI = async (_msgs?: Message[]) => {
+    // 触发入口：按群设置分发到导演/轮询，同步占位先于第一次读库。只有明确点击停止才打断已有回复。
+    const triggerGroupAI = async (_msgs?: Message[], stopIfBusy = false) => {
         autoReply.cancel();
         unlockWhiteboxAudio();
-        if (isTyping) {
-            abortRef.current?.abort();
+        if (!activeGroup) return;
+        const group = activeGroup;
+        if (textSends.current.has(group.id) && !isGroupReplyActive(group.id)) {
+            if (stopIfBusy) roundToast('消息正在发送，请稍后再点', 'info');
             return;
         }
-        if (!activeGroup) return;
-        // UI 固定只渲染 50 条，但模型仍应拿到完整近期热区；生成前独立读取，
-        // 避免“用户没点加载历史 → AI 也只能看见 50 条”的耦合。
-        const promptCap = Math.max(contextLimit, activeGroup.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP, GROUP_TOPIC_HOT_ZONE);
-        const { messages: freshMsgs } = await DB.getRecentGroupMessagesWithCount(activeGroup.id, promptCap);
-        if (activeGroup?.replyMode === 'roundRobin') {
-            triggerRoundRobin(freshMsgs);
-        } else {
-            triggerDirector(freshMsgs);
+        try {
+            await runGroupRound(group.id, async abort => {
+                const promptCap = Math.max(contextLimit, group.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP, GROUP_TOPIC_HOT_ZONE);
+                const { messages: freshMsgs } = await DB.getRecentGroupMessagesWithCount(group.id, promptCap);
+                if (abort.signal.aborted) return;
+                if (group.replyMode === 'roundRobin') {
+                    await triggerRoundRobin(freshMsgs, abort);
+                } else {
+                    await triggerDirector(freshMsgs, abort);
+                }
+            }, stopIfBusy, () => roundToast('已停止生成', 'info'));
+        } catch (error) {
+            console.warn('[GroupChat] 回复失败', error);
+            roundToast('群聊回复失败，请重试', 'error');
         }
     };
 
@@ -2122,7 +2156,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 triggerIcon={isTyping ? 'stop' : 'lightning'}
                 hideTrigger={inputPreferences.sendButtonGenerates && !isTyping}
                 onClose={() => setView('list')}
-                onTriggerAI={() => triggerGroupAI(messages)}
+                onTriggerAI={() => triggerGroupAI(messages, true)}
                 onShowCharsPanel={openGroupSettings}
                 hideBuffs
                 headerStyle={osTheme.chatHeaderStyle}
@@ -2260,7 +2294,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 showPanel={showPanel}
                 setShowPanel={setShowPanel}
                 onSend={() => handleSendMessage(draft.read())}
-                onGenerate={() => { void triggerGroupAI(); }}
+                onGenerate={() => { void triggerGroupAI(undefined, true); }}
                 sendButtonGenerates={inputPreferences.sendButtonGenerates}
                 enterToSend={inputPreferences.enterToSend}
                 autoReplyEnabled={inputPreferences.autoReply}
