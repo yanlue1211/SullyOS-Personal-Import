@@ -9,7 +9,9 @@ import type {
 import { ContextBuilder } from './context';
 import { DB } from './db';
 import { ChatPrompts } from './chatPrompts';
-import { extractContent, safeFetchJson } from './safeApi';
+import { fetchCompanionFixedJson } from './companion/fixedOutput';
+import { MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
+import { extractContent } from './safeApi';
 import {
   normalizeCompanionDialogue,
   parseAvatarTouchReply,
@@ -290,7 +292,7 @@ export const requestCompanionStartupDraft = async (options: {
     user,
     emojis,
   ).apiMessages);
-  const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
+  const data = await fetchCompanionFixedJson(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -304,7 +306,7 @@ export const requestCompanionStartupDraft = async (options: {
         { role: 'user', content: eventText },
       ])),
       temperature: 0.86,
-      max_tokens: 1400,
+      max_tokens: MIN_FIXED_OUTPUT_TOKENS,
       stream: false,
     }),
   }, 1, 60_000, {

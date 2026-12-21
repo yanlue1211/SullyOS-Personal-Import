@@ -10,7 +10,8 @@ import {
   type AvatarPerformanceSentence,
 } from './avatarPerformanceRehearsal';
 import type { AvatarPerformanceCue } from './avatarPerformance';
-import { extractContent, safeFetchJson } from './safeApi';
+import { fetchCompanionFixedJson } from './companion/fixedOutput';
+import { extractContent } from './safeApi';
 
 export type CompanionPerformanceSentence = AvatarPerformanceSentence;
 
@@ -91,7 +92,7 @@ export const requestCompanionPerformanceCues = async ({
 
 ## 逐句动作表
 ${sentencePlan}`;
-  const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
+  const data = await fetchCompanionFixedJson(`${baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

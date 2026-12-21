@@ -66,9 +66,11 @@ describe('global / personal worldbooks',()=>{
   const enabled=await make('enabled',true),disabled=await make('disabled',false);
   for(const result of [enabled,disabled])expect(result.systemPrompt.split('shared feature-global')).toHaveLength(2);
   const rules=(p:any)=>p.systemPrompt;
-  expect(rules(enabled)).toContain('用户开启了语音消息功能');
+  expect(rules(enabled)).toContain('<语音>要说的话</语音>');
+  expect(rules(enabled)).toContain('不用每轮都发语音，也不用刻意控制频率');
+  expect(rules(disabled)).not.toContain('不用每轮都发语音，也不用刻意控制频率');
   expect(rules(disabled)).toContain('语音消息功能当前未开启');
-  expect(rules(disabled)).not.toContain('用户开启了语音消息功能');
+  expect(rules(disabled)).not.toContain('<语音>要说的话</语音>');
   expect(enabled.systemPrompt).toContain('本轮心声格式');
   expect(disabled.systemPrompt).not.toContain('本轮心声格式');
  });
