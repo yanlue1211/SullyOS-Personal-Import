@@ -114,7 +114,7 @@ import { fetchLlm } from '../utils/anthropicApi';
 import { shouldUseAnthropicFullWrite, withFullWriteNativeCache } from '../utils/anthropicFullWrite';
 import { getCheckPhoneApi, setCheckPhoneApi } from '../utils/checkPhoneApi';
 import { markBackupDone, portableNoticeKey, BACKUP_REMINDER_KEY, restoreBackupReminder } from '../utils/backupReminder';
-import { collectSARLocalBackup, restoreSARLocalBackup } from '../utils/vrWorld/sarBackup';
+import { collectSARLocalBackup, getSARChristmasPhotoRef, restoreSARLocalBackup, sarTextBackup } from '../utils/vrWorld/sarBackup';
 import { normalizeCharacterImpression, normalizeCharacterDefaults } from '../utils/impression';
 import { normalizeModelIds } from '../utils/modelList';
 import {
@@ -4622,6 +4622,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               ? undefined
               : (s: string) => collectBlobRefs(s, referencedBlobTokens);
 
+          // Media-only supplement carries the photo bytes, not the SAR progress.
+          if (mode === 'media_only') {
+              const photo = getSARChristmasPhotoRef();
+              if (photo) referencedBlobTokens.add(photo);
+          }
+
           // Strip Base64 Images (Recursive) - Used for Text Only Mode
           const stripBase64 = stripBackupImages;
 
@@ -5049,7 +5055,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               if (backupData.roomCustomAssets) backupData.roomCustomAssets = stripBase64(backupData.roomCustomAssets);
               if (backupData.customIcons) backupData.customIcons = stripBase64(backupData.customIcons);
               if (backupData.appearancePresets) backupData.appearancePresets = stripBase64(backupData.appearancePresets);
-              if (backupData.sarLocalState) backupData.sarLocalState = stripBase64(backupData.sarLocalState);
+              if (backupData.sarLocalState) backupData.sarLocalState = sarTextBackup(backupData.sarLocalState);
               if (backupData.theme) {
                   // Save preset decoration content before stripping (SVGs start with data:image and would be stripped)
                   const savedPresetDecos = backupData.theme.desktopDecorations
