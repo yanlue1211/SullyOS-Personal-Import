@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="studio-layout.css">
   <link rel="stylesheet" href="studioPalette.css?v=dye3">
   <link rel="stylesheet" href="closetPage.css">
-  <link rel="stylesheet" href="artworkImport.css">
+  <link rel="stylesheet" href="artworkImport.css?v=hd1">
   <link rel="stylesheet" href="artworkCards.css">
 </head>
 <body>
@@ -232,6 +232,7 @@
         <label>作画底稿 <select id="artworkFrame"><option value="portrait">当前透明立绘</option><option value="template">人体模板</option></select></label>
         <button id="bodyTemplate">下载人体模板 PNG</button>
         <p id="artworkHint">请选择绘图时用的底稿，保持原造型与画布大小，隐藏底稿后导出，不要裁边。</p>
+        <label id="artworkQuality"><input id="artworkHD" type="checkbox">高清导入（新选图片）</label>
         <label id="artworkBase" hidden><input type="checkbox" checked>显示底稿</label>
       </div>
     </div>
@@ -297,6 +298,6 @@
     <div id="inkSwatches" aria-label="描边预设色" role="group"><label class="ink-custom" title="自选颜色"><input type="color" id="inkColor" aria-label="自选描边颜色"></label></div>
   </div>
   <div id="status" role="status" aria-live="polite">正在载入部件…</div>
-  <script type="module" src="studio.js?v=tail1"></script>
+  <script type="module" src="studio.js?v=hd1"></script>
 </body>
 </html>

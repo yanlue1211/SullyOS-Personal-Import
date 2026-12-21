@@ -8,11 +8,11 @@ import {previewHairFill,frontHairCard,hairCardBox,hairPresetCard} from './hairPr
 import {createPetScene,noseTransform,drawNose,repaintOutline} from './petScene.js';
 import {eyeLights,hairLights,mouthStyles,noseStyles} from './drawnFinishes.js';
 import {mouthShapes} from './mouthShapes.js';
-import {setupArtworkImport} from './artworkImport.js?v=tail1';
+import {setupArtworkImport} from './artworkImport.js?v=hd1';
 import {artworkCards} from './artworkCards.js';
 import {setupArtworkSharing} from './artworkSharing.js';
 import {wearArtHair,wearingArtHair,withoutArtItem} from './artworkSets.js';
-import {artworkTypes,readCanvasArt,uploadedGarments,transformArtwork} from './customArtwork.js';
+import {artworkTypes,readCanvasArt,uploadedGarments,transformArtwork} from './customArtwork.js?v=hd1';
 import {alignmentGuides,dragPoint} from './alignment.js';
 import {rollLook} from './lookChoices.js';
 import {bodysuit} from './basewear.js';
@@ -3175,7 +3175,7 @@ async function installArtwork(file,drawn=false){
   let result='cancelled',failure='read';
   try{
     const frame=drawn?'template':$('artworkFrame')?.value;
-    const art=await readCanvasArt(file);if(!valid())return;
+    const art=await readCanvasArt(file,!key.startsWith('eye:') && $('artworkHD').checked);if(!valid())return;
     failure='apply';
     const {toWorld}=frame==='portrait'?portraitArtFrame():bodyTemplateFrame();
     if(key.startsWith('cloth:')){
