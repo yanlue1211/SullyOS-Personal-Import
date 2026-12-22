@@ -1,3 +1,4 @@
+import { customAppSandboxPlugin } from './scripts/custom-app-sandbox-plugin';
 import { defineConfig, type ProxyOptions } from 'vite';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
@@ -91,6 +92,7 @@ export default defineConfig({
     startupRecoveryPlugin(appBuildId),
     pageBuildMetadataPlugin({ buildId: appBuildId, branch: gitInfo.branch, commit: gitInfo.commit, time: buildTime }),
     react(),
+    customAppSandboxPlugin(),
     staticCachePlugin({ buildId: appBuildId, appVersion: APP_VERSION_TAG }),
     {
       name: 'bake-voice-middleware',
