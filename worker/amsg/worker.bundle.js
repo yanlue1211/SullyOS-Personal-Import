@@ -16513,6 +16513,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.workroom", label: "\u9020\u7269\u95F4" },
       { id: "apps.yueqi", label: "\u6708\u6816" },
       { id: "apps.musicListening", label: "\u771F\u5B9E\u542C\u6B4C" },
+      { id: "apps.customApps", label: "\u81EA\u5B9A\u4E49 App" },
       { id: "apps.checkPhone", label: "\u67E5\u624B\u673A" },
       { id: "apps.personaSim", label: "\u4EBA\u683C\u6A21\u62DF" },
       { id: "apps.dream", label: "\u68A6\u5883" },
