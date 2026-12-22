@@ -3,7 +3,8 @@
 // 渲染器跑在 jsdom 文档里。两边之间的消息先过结构化克隆再异步投递，和真实的跨线程传递一样。
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { JSDOM } from 'jsdom';
+import { createRequire } from 'node:module';
+const { JSDOM }: {JSDOM: new (html:string) => {window:Window & typeof globalThis}} = createRequire(import.meta.url)('jsdom');
 import { describe, expect, it } from 'vitest';
 import { runtimeSource } from 'virtual:custom-app-sandbox';
 import { CUSTOM_APP_SAMPLE } from './devGuide';

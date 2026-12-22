@@ -3,6 +3,7 @@ import { resolveTimeContractTheme } from '../utils/timeContract';
 import {desktopSlots,desktopPages,isDesktopEmpty,moveDesktopSlot} from '../utils/desktopSlots';
 import React, { useMemo, useEffect, useLayoutEffect, useState, useRef, useCallback } from 'react';
 import { isPaperWallpaper, useOS } from '../context/OSContext';
+import { useInstalledCustomApps } from '../utils/customApps/installed';
 import { INSTALLED_APPS, DOCK_APPS } from '../constants';
 import { isDevDebugAvailable, subscribeDevDebugAvailability } from '../utils/devDebug';
 import AppIcon from '../components/os/AppIcon';
@@ -367,7 +368,7 @@ let _lastPageIndex = 0;
 // --- Main Launcher ---
 
 const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false }) => {
-  const { openApp, characters, activeCharacterId, theme, updateTheme, lastMsgTimestamp, isDataLoaded, unreadMessages } = useOS();
+  const { openApp: openBuiltin, openCustomApp, characters, activeCharacterId, theme, updateTheme, lastMsgTimestamp, isDataLoaded, unreadMessages } = useOS();
 
   // Local state for widget data to prevent context trashing
   const [widgetChar, setWidgetChar] = useState<CharacterProfile | null>(staticPreview ? characters[0] || null : null);
@@ -414,13 +415,20 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   // 会让它锁在 mount 时的初值。
   const [devDebugVisible, setDevDebugVisible] = useState(() => !staticPreview && isDevDebugAvailable());
   useEffect(() => subscribeDevDebugAvailability(setDevDebugVisible), []);
+  const { apps: installedApps } = useInstalledCustomApps();
+  const openApp = useCallback((id: AppID) => {
+    if (id.startsWith('capp:')) openCustomApp(id.slice(5));
+    else openBuiltin(id);
+  }, [openBuiltin, openCustomApp]);
   const availableGridApps = useMemo(() => {
     return INSTALLED_APPS.filter(app =>
       !DOCK_APPS.includes(app.id)
       // 「捏脸·开发」仅在开发模式（右下角开发徽标可见或手动解锁时）显示
       && (app.id !== AppID.CharCreatorDev || devDebugVisible)
-    );
-  }, [devDebugVisible]);
+    ).concat(staticPreview ? [] : installedApps.filter(a => !a.disabled).map(a => ({
+      id: ('capp:' + a.id) as AppID, name:a.name, icon:'AppManager', color:'slate', customAppIcon:a.icon || '',
+    })));
+  }, [devDebugVisible, staticPreview, installedApps]);
 
   const normalizeOrder = useCallback((saved: string[] | undefined, available: string[]) => {
       const valid = new Set(available);

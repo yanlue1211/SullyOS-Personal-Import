@@ -51,6 +51,8 @@ export enum AppID {
   HotNews = 'hot_news', // 热点 — 分时段召回的多平台热榜可视化（决定角色可能聊起的话题）
   VRWorld = 'vrworld', // 彼方 — 角色自主登入的虚拟世界（定时驱动，房间里看小说/听歌/留言，产出活动卡注入聊天+记忆）
   CharCreatorDev = 'char_creator_dev', // 捏脸系统开发模式 — 仅开发模式可见，向捏人器指定类目追加自定义部件
+  CustomApp = 'custom_app', // 自定义 App 的运行页 — 没有自己的图标，由 openCustomApp(id) 打开（docs/custom-apps.md）
+  AppManager = 'app_manager', // 应用管理 — 安装、停用、卸载自定义 App 的唯一入口（docs/custom-apps.md）
   WorldHome = 'world_home', // 家园 — 同世界观多角色共同生活的大世界（观测驱动演绎，每角色独立 LLM 调用 + NPC 世界引擎）
 }
 
@@ -137,6 +139,7 @@ export interface SystemLog {
 }
 
 export interface AppConfig {
+  customAppIcon?: string;
   id: AppID;
   name: string;
   icon: string;
@@ -4490,6 +4493,10 @@ export interface FullBackupData extends Partial<WorkroomBackup> {
     characterGroups?: CharacterGroup[];
     groups?: GroupProfile[];
     messages?: Message[];
+    customApps?: import('./utils/customApps/types').InstalledCustomApp[];
+    customAppData?: import('./utils/customApps/types').CustomAppDataRecord[];
+    /** 媒体包：只带各 App 的图标（用户换过的再带上包里原图标的留底），恢复时补到本机已装、id 相同的 App 上。 */
+    customAppIcons?: Array<{ id: string; icon: string; packageIcon?: string }>;
     storyTheaters?: StoryTheaterEntry[];
     storyTheaterPresets?: StoryTheaterPreset[];
     storyTheaterMasks?: StoryTheaterMask[];
