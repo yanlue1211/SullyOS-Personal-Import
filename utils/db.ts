@@ -631,6 +631,15 @@ const normalizeWorldRelationships = (world: WorldProfile): WorldProfile => {
     return { ...world, relationships: out };
 };
 
+export type NovelUpdate = Partial<NovelBook> | ((current: NovelBook) => Partial<NovelBook>);
+
+function novelWriteDone(tx: IDBTransaction): Promise<void> {
+    return new Promise((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error || new Error('书稿写入中断'));
+    });
+}
+
 export const DB = {
   deleteDB: async (): Promise<void> => {
       // 删库前先关掉单例连接, 否则这条还开着的连接会 block 掉 deleteDatabase。
@@ -3573,12 +3582,35 @@ export const DB = {
       const db = await openDB();
       const transaction = db.transaction(STORE_NOVELS, 'readwrite');
       transaction.objectStore(STORE_NOVELS).put(novel);
+      await novelWriteDone(transaction);
+  },
+
+  // 在同一事务中合并最新书稿，迟到的更新不能重新创建已删除的作品。
+  updateNovel: async (id: string, updates: NovelUpdate): Promise<NovelBook> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_NOVELS, 'readwrite');
+      const store = tx.objectStore(STORE_NOVELS);
+      const request = store.get(id);
+      let updated: NovelBook | undefined;
+      request.onsuccess = () => {
+          const current: NovelBook | undefined = request.result;
+          if (!current) return;
+          try {
+              const patch = typeof updates === 'function' ? updates(current) : updates;
+              updated = { ...current, ...patch, id, lastActiveAt: Date.now() };
+              store.put(updated);
+          } catch { tx.abort(); }
+      };
+      await novelWriteDone(tx);
+      if (!updated) throw new Error('书稿已不存在');
+      return updated;
   },
 
   deleteNovel: async (id: string): Promise<void> => {
       const db = await openDB();
       const transaction = db.transaction(STORE_NOVELS, 'readwrite');
       transaction.objectStore(STORE_NOVELS).delete(id);
+      await novelWriteDone(transaction);
   },
 
   // --- VR World 「彼方」 全局小说库 ---

@@ -52,6 +52,22 @@ const NovelApp: React.FC = () => {
     const [tempProtagonists, setTempProtagonists] = useState<NovelProtagonist[]>([]);
     
     // Cover Image State
+    const [settingsOrigin, setSettingsOrigin] = useState<'shelf' | 'write'>('write');
+    const [saving, setSaving] = useState(false);
+    const [uploading, setUploading] = useState(false);
+    const formVersion = useRef(0);
+    const uploadVersion = useRef(0);
+    const saveLock = useRef(false);
+    const invalidateUpload = () => {
+        uploadVersion.current++;
+        setUploading(false);
+    };
+    const resetRequests = () => {
+        formVersion.current++;
+        invalidateUpload();
+        saveLock.current = false;
+        setSaving(false);
+    };
     const [coverInputUrl, setCoverInputUrl] = useState('');
     const [tempCoverImage, setTempCoverImage] = useState('');
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -100,6 +116,7 @@ const NovelApp: React.FC = () => {
     // Writer State (Lifted slightly for init)
     const [targetCharId, setTargetCharId] = useState<string | null>(null);
     useAppShortcut(ShortcutAppID.Novel, intent => {
+        resetRequests();
         setShowPersonaModal(false); setIsEditingPersona(false);
         if (intent.entryId === 'library') {
             const target = characters.find(c => c.id === intent.characterId);
@@ -139,10 +156,10 @@ const NovelApp: React.FC = () => {
     }, [activeBook, collaborators]);
 
     useEffect(() => {
-        if (activeBook) {
+        if (activeBook && view === 'write') {
             setActiveTheme(getTheme(activeBook.coverStyle));
         }
-    }, [activeBook]);
+    }, [activeBook, view]);
 
     // --- CRUD ---
 
@@ -167,42 +184,47 @@ const NovelApp: React.FC = () => {
         }
     }
 
-    const handleCreateBook = () => {
+    const handleCreateBook = async () => {
         const newBook: NovelBook = {
             id: `novel-${Date.now()}`,
             title: tempTitle.trim(), subtitle: tempSubtitle, summary: tempSummary.trim(),
-            coverStyle: activeTheme.id, coverImage: tempCoverImage, worldSetting: tempWorld,
+            coverStyle: activeTheme.id, coverImage: coverInputUrl.trim() || tempCoverImage, worldSetting: tempWorld,
             collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration: normalizeNovelNarration(narration, focusPeople, includeUser), creativeSettings, creativeIdentity, userAsProtagonist, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
             segments: [], createdAt: Date.now(), lastActiveAt: Date.now()
         };
-        addNovel(newBook);
+        const version = formVersion.current;
+        await addNovel(newBook);
+        if (version !== formVersion.current) return;
         setActiveBook(newBook);
         setView('write');
         resetTempState();
         trackEvent('新建一本书稿');
     };
 
-    const handleEditBookSettings = () => {
+    const handleEditBookSettings = (book: NovelBook, origin: 'shelf' | 'write') => {
+        resetRequests();
+        setSettingsOrigin(origin);
+        setActiveBook(book);
+        setCoverInputUrl(/^https?:/i.test(book.coverImage || '') ? book.coverImage! : '');
         setSettingsTab('书稿');
         setWorldbookQuery('');
-        if (!activeBook) return;
-        setTempTitle(activeBook.title);
-        setTempSubtitle(activeBook.subtitle || '');
-        setTempSummary(activeBook.summary);
-        setTempWorld(activeBook.worldSetting);
-        setNarration(activeBook.narration || {});
-        setChapterContext(activeBook.chapterContext || {});
-        setSourceSettings(activeBook.sourceSettings || {});setRelationshipNetworkIds(activeBook.relationshipNetworkIds || []);
-        setCreativeIdentity(activeBook.creativeIdentity || 'collaborative');
-        setUserAsProtagonist(activeBook.userAsProtagonist === true);
-        setWritingMode(activeBook.writingMode || 'chapters');
-        setTargetWords(String(activeBook.targetWords || ''));
-        setTokenLimits(activeBook.tokenLimits || {});
-        setCreativeSettings(activeBook.creativeSettings || {});
-        setActiveTheme(getTheme(activeBook.coverStyle));
-        setTempCoverImage(activeBook.coverImage || '');
-        setSelectedCollaborators(new Set(activeBook.collaboratorIds));
-        setTempProtagonists(activeBook.protagonists);
+        setTempTitle(book.title || '');
+        setTempSubtitle(book.subtitle || '');
+        setTempSummary(book.summary || '');
+        setTempWorld(book.worldSetting || '');
+        setNarration(book.narration || {});
+        setChapterContext(book.chapterContext || {});
+        setSourceSettings(book.sourceSettings || {});setRelationshipNetworkIds(book.relationshipNetworkIds || []);
+        setCreativeIdentity(book.creativeIdentity || 'collaborative');
+        setUserAsProtagonist(book.userAsProtagonist === true);
+        setWritingMode(book.writingMode || 'chapters');
+        setTargetWords(String(book.targetWords || ''));
+        setTokenLimits(book.tokenLimits || {});
+        setCreativeSettings(book.creativeSettings || {});
+        setActiveTheme(getTheme(book.coverStyle));
+        setTempCoverImage(book.coverImage || '');
+        setSelectedCollaborators(new Set(book.collaboratorIds));
+        setTempProtagonists(book.protagonists);
         setView('settings');
         trackEvent('打开小说设定页');
     };
@@ -211,17 +233,35 @@ const NovelApp: React.FC = () => {
         if (!activeBook) return;
         const updated = {
             title: tempTitle.trim(), subtitle: tempSubtitle, summary: tempSummary.trim(),
-            worldSetting: tempWorld, coverStyle: activeTheme.id, coverImage: tempCoverImage,
+            worldSetting: tempWorld, coverStyle: activeTheme.id, coverImage: coverInputUrl.trim() || tempCoverImage,
             collaboratorIds: Array.from(selectedCollaborators), protagonists: tempProtagonists, narration: normalizeNovelNarration(narration, focusPeople, includeUser), creativeSettings, creativeIdentity, userAsProtagonist, writingMode, sourceSettings, relationshipNetworkIds, tokenLimits, targetWords: Number(targetWords) || undefined,
             chapterContext, lastActiveAt: Date.now()
         };
+        const version = formVersion.current;
         await updateNovel(activeBook.id, updated);
+        if (version !== formVersion.current) return;
         setActiveBook({ ...activeBook, ...updated });
-        setView('write');
+        setView(settingsOrigin);
         addToast('设定已更新，内容完好', 'success');
     };
 
+    const submitBook = async () => {
+        if (uploading || saveLock.current) return;
+        const version = formVersion.current;
+        saveLock.current = true;
+        setSaving(true);
+        try {
+            if (view === 'create') await handleCreateBook();
+            else await handleSaveSettings();
+        } catch {
+            if (version === formVersion.current) addToast('书稿保存失败，已保留填写内容，请重试', 'error');
+        } finally {
+            if (version === formVersion.current) { saveLock.current = false; setSaving(false); }
+        }
+    };
+
     const resetTempState = () => {
+        resetRequests();
         setSettingsTab('书稿');
         setWorldbookQuery('');
         setNarration({});
@@ -239,23 +279,38 @@ const NovelApp: React.FC = () => {
     const handleDeleteBook = async (id: string) => {
         setConfirmDialog({
             isOpen: true, title: '删除作品', message: '确定要删除这本小说吗？此操作无法撤销。', variant: 'danger',
-            onConfirm: () => { deleteNovel(id); if (activeBook?.id === id) setView('shelf'); addToast('已删除', 'success'); setConfirmDialog(null); trackEvent('删除一本书稿'); }
+            onConfirm: async () => {
+                setConfirmDialog(null);
+                try {
+                    await deleteNovel(id);
+                    addToast('已删除', 'success');
+                    trackEvent('删除一本书稿');
+                } catch { addToast('删除失败，请重试', 'error'); }
+            }
         });
     };
 
     // --- Cover Image Logic ---
     const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (file) {
+        e.target.value = '';
+        if (file && !saveLock.current) {
+            const version = ++uploadVersion.current;
+            setUploading(true);
             try {
                 const base64 = await processImage(file, { maxWidth: 800, quality: 0.8 });
+                if (version !== uploadVersion.current) return;
+                setCoverInputUrl('');
                 setTempCoverImage(base64);
                 trackEvent('上传书稿封面图');
-            } catch (e) { addToast('图片处理失败', 'error'); }
+            } catch {
+                if (version === uploadVersion.current) addToast('图片处理失败', 'error');
+            } finally {
+                if (version === uploadVersion.current) setUploading(false);
+            }
         }
     };
 
-    const handleCoverUrlBlur = () => { if (coverInputUrl) setTempCoverImage(coverInputUrl); };
 
     // --- Protagonist Management ---
     const openProtagonistEdit = (p?: NovelProtagonist) => {
@@ -395,7 +450,8 @@ const NovelApp: React.FC = () => {
                                     <p className="text-xs opacity-60 mb-2">{book.completion?.completedAt ? "已完结" : "创作中"} · {book.segments.filter(s => s.focus === "chapter_summary").length + 1} 章</p>
                                     <div className="flex items-center justify-between pt-3 border-t border-slate-50"><div className="flex -space-x-2">{characters.filter(c => book.collaboratorIds.includes(c.id)).map(c => (<TokenImg key={c.id} value={c.avatar} className="w-6 h-6 rounded-full border-2 border-white object-cover" />))}</div><span className="text-[10px] text-slate-400 font-mono bg-slate-50 px-2 py-0.5 rounded-full">{(wordCount/1000).toFixed(1)}k 字</span></div>
                                 </div>
-                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} aria-label={`删除${book.title || "书稿"}`} className="absolute top-1 right-1 p-3 text-slate-500 bg-white/80 rounded-full">×</button>
+                                <button onClick={e => { e.stopPropagation(); handleEditBookSettings(book, 'shelf'); }} aria-label={`编辑${book.title || "书稿"}`} className="absolute z-20 top-1 left-1 p-3 text-xs text-slate-700 bg-white/90 rounded-full">编辑</button>
+                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} aria-label={`删除${book.title || "书稿"}`} className="absolute z-20 top-1 right-1 p-3 text-slate-500 bg-white/80 rounded-full">×</button>
                             </div>
                         );
                     })}
@@ -406,15 +462,35 @@ const NovelApp: React.FC = () => {
     }
 
     // 2. Create / Settings View
+    // 写作页打开设定时保留组件，避免丢失输入草稿和恢复内容。
+    const writer = activeBook && (view === 'write' || (view === 'settings' && settingsOrigin === 'write')) ? (
+        <div className="h-full w-full" hidden={view === 'settings'}>
+            <NovelWriter key={activeBook.id} hiddenForSettings={view === 'settings'}
+                activeBook={activeBook}
+                updateNovel={updateNovel}
+                characters={characters}
+                userProfile={userProfile}
+                apiConfig={apiConfig}
+                onBack={() => setView('shelf')}
+                updateCharacter={updateCharacter}
+                collaborators={collaborators}
+                targetCharId={targetCharId}
+                setTargetCharId={setTargetCharId}
+                onOpenSettings={() => handleEditBookSettings(activeBook, 'write')}
+            />
+        </div>
+    ) : null;
+
     if (view === 'create' || view === 'settings') {
         return (
+            <>{writer}
             <div className="novel-studio novel-settings h-full w-full flex flex-col font-sans relative" data-personal-theme={novelMotif(activeTheme.id)} style={novelThemeStyle(activeTheme.id)}>
                 <ConfirmDialog isOpen={!!confirmDialog} title={confirmDialog?.title || ''} message={confirmDialog?.message || ''} variant={confirmDialog?.variant} confirmText={confirmDialog?.confirmText || (confirmDialog?.onConfirm ? '确认' : 'OK')} onConfirm={confirmDialog?.onConfirm || (() => setConfirmDialog(null))} onCancel={() => setConfirmDialog(null)} />
                 <div className="bg-white border-b border-slate-200 shrink-0 sticky top-0 z-20" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="h-16 flex items-center justify-between px-4">
-                    <button onClick={() => setView(view === 'create' ? 'shelf' : 'write')} className="text-slate-500 text-sm">取消</button>
+                    <button disabled={saving} onClick={() => { resetRequests(); setView(view === 'create' ? 'shelf' : settingsOrigin); }} className="text-slate-500 text-sm">取消</button>
                     <span className="font-bold text-slate-800">{view === 'create' ? '新建书稿' : '小说设定'}</span>
-                    <button onClick={view === 'create' ? handleCreateBook : handleSaveSettings} className="bg-slate-800 text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-md active:scale-95 transition-transform">保存</button>
+                    <button disabled={saving || uploading} onClick={submitBook} className="bg-slate-800 text-white px-4 py-1.5 rounded-full text-xs font-bold shadow-md active:scale-95 transition-transform">{uploading ? '处理中' : saving ? '保存中' : '保存'}</button>
                     </div>
                 </div>
                 <nav aria-label="书稿设置分区" className="shrink-0 border-b border-slate-200 bg-white px-6 pb-3 pt-1">
@@ -441,7 +517,8 @@ const NovelApp: React.FC = () => {
                             <label className="text-xs font-bold text-slate-400 uppercase mb-2 block">自定义封面</label>
                             <div className="flex gap-3 items-center">
                                 <div role="button" aria-label="上传封面" tabIndex={0} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click(); }} onClick={() => fileInputRef.current?.click()} className="novel-mini-cover w-16 h-24 bg-slate-100 rounded-md border border-slate-300 flex items-center justify-center cursor-pointer hover:border-slate-500 relative overflow-hidden">{tempCoverImage ? <img src={tempCoverImage} className="w-full h-full object-cover" /> : <span className="px-1 text-center text-[10px]">{tempTitle || "未命名书稿"}</span>}<input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} /></div>
-                                <div className="flex-1 space-y-2"><input value={coverInputUrl} onChange={e => setCoverInputUrl(e.target.value)} onBlur={handleCoverUrlBlur} placeholder="粘贴图片链接..." className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-slate-400" />{tempCoverImage && <button onClick={() => { setTempCoverImage(''); setCoverInputUrl(''); }} className="text-xs text-red-400 underline">清除封面</button>}</div>
+                                <div className="flex-1 space-y-2"><input value={coverInputUrl} disabled={saving} onChange={e => { invalidateUpload(); setCoverInputUrl(e.target.value); }}
+                                    onBlur={() => { if (coverInputUrl.trim()) setTempCoverImage(coverInputUrl.trim()); }} placeholder="粘贴图片链接..." className="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs outline-none focus:border-slate-400" />{tempCoverImage && <button onClick={() => { invalidateUpload(); setTempCoverImage(''); setCoverInputUrl(''); }} className="text-xs text-red-400 underline">清除封面</button>}</div>
                             </div>
                         </div>
                     </section>
@@ -615,29 +692,11 @@ const NovelApp: React.FC = () => {
                 <Modal isOpen={isProtoImportOpen} title="导入角色" onClose={() => setIsProtoImportOpen(false)}><div className="flex p-1 bg-slate-100 rounded-xl mb-3"><button onClick={() => setImportTab('system')} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${importTab === 'system' ? 'bg-white shadow text-indigo-600' : 'text-slate-400'}`}>系统角色 (AI)</button><button onClick={() => setImportTab('history')} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${importTab === 'history' ? 'bg-white shadow text-indigo-600' : 'text-slate-400'}`}>历史角色</button></div><div className="max-h-[50vh] overflow-y-auto no-scrollbar space-y-3 p-1">{importTab === 'system' && characters.map(c => (<button key={c.id} onClick={() => handleImportProtagonist(importedNovelProtagonist(c))} className="w-full flex items-center gap-3 p-3 bg-white border border-slate-100 rounded-xl hover:border-indigo-200 shadow-sm active:scale-95 transition-all text-left"><TokenImg value={c.avatar} className="w-8 h-8 rounded-full object-cover" /><div className="flex-1 min-w-0"><div className="font-bold text-sm text-slate-700">{c.name}</div><div className="text-[10px] text-slate-400 truncate">{c.description}</div></div></button>))}{importTab === 'history' && historyProtagonists.map((p, idx) => (<button key={`hist-${idx}`} onClick={() => handleImportProtagonist(p)} className="w-full flex items-center gap-3 p-3 bg-white border border-slate-100 rounded-xl hover:border-indigo-200 shadow-sm active:scale-95 transition-all text-left"><div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-xs font-bold text-slate-500 border border-slate-200">{p.name[0]}</div><div className="flex-1 min-w-0"><div className="font-bold text-sm text-slate-700">{p.name}</div><div className="text-[10px] text-slate-400 truncate">{p.role} - {p.description || "无描述"}</div></div></button>))}</div></Modal>
                 <Modal isOpen={isWorldbookModalOpen} title="导入世界书设定" onClose={() => setIsWorldbookModalOpen(false)}><div className="max-h-[50vh] overflow-y-auto no-scrollbar space-y-2 p-1">{worldbooks.map(wb => (<button key={wb.id} onClick={() => importWorldbook(wb)} className="w-full text-left p-3 rounded-xl border border-slate-100 hover:border-indigo-300 bg-white shadow-sm active:scale-95 transition-all"><div className="font-bold text-slate-700 text-sm">{wb.title}</div><div className="text-[10px] text-slate-400 mt-1">{wb.category || '未分类'}</div></button>))}</div></Modal>
             </div>
+            </>
         );
     }
 
-    // 3. Writing View (Delegated)
-    if (view === 'write' && activeBook) {
-        return (
-            <NovelWriter 
-                activeBook={activeBook}
-                updateNovel={updateNovel}
-                characters={characters}
-                userProfile={userProfile}
-                apiConfig={apiConfig}
-                onBack={() => setView('shelf')}
-                updateCharacter={updateCharacter}
-                collaborators={collaborators}
-                targetCharId={targetCharId}
-                setTargetCharId={setTargetCharId}
-                onOpenSettings={handleEditBookSettings}
-            />
-        );
-    }
-
-    return null;
+    return <>{writer}</>;
 };
 
 export default NovelApp;
