@@ -32,3 +32,19 @@ it('respects disabled real-time awareness and separate application rules',async(
  expect((await build(false)).recencyTail).not.toContain('【历史时间锚点】');
  expect((await build(true,'独立应用规则')).recencyTail).not.toContain('【历史时间锚点】');
 });
+
+it('keeps precise recall intact and guides casual replies outside the cached prefix', async () => {
+ const recalled = '【相关旧记忆】2026-02-16 一起包了饺子';
+ const make = (options: object) => ChatPrompts.buildSystemPromptParts(
+   {id:'recall-time',name:'角色',memoryPalaceEnabled:true,memoryPalaceInjection:recalled} as any,
+   {name:'用户'} as any,[],[],[],[],undefined,undefined,undefined,undefined,undefined,undefined,options as any);
+ const p = await make({scene:'chat.private'});
+ expect(p.volatileState).toContain(recalled);
+ expect(p.stable).not.toContain('【闲聊回忆】');
+ expect(p.recencyTail).toContain('超过一个月');
+ expect(p.recencyTail).toContain('有依据才说');
+ expect(p.recencyTail).toContain('对方问具体哪天');
+ expect((await make({forFirePack:true})).recencyTail).toContain('【闲聊回忆】');
+ expect((await build(false)).recencyTail).toContain('缺时间依据不猜');
+ expect((await build(true,'独立应用规则')).recencyTail).not.toContain('【闲聊回忆】');
+});
