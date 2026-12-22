@@ -263,9 +263,17 @@ export const musicApi = {
     const isSongUrl = path === '/song/url';
     const songId = Number(Array.isArray(body?.ids) ? body.ids[0] : body?.id);
     const started = Date.now();
+    // 彼方和播放器会共享歌词请求。超时覆盖响应头和正文，并让后续来访可以重试。
+    const lyric = path === '/lyric' ? new AbortController() : undefined;
+    const timer = lyric && setTimeout(() => lyric.abort(), 5_000);
     let res: Response;
+    let j;
     try {
-      res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body || {}) });
+      res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body || {}), ...(lyric ? { signal: lyric.signal } : {}) });
+      j = await res.json().catch(error => {
+        if (lyric?.signal.aborted) throw error;
+        return {};
+      });
     } catch (error: any) {
       if (isSongUrl) musicTrace.warn('song-url-proxy-fetch-failed', {
         songId: Number.isFinite(songId) ? songId : null, stage: 'proxy-fetch',
@@ -274,8 +282,9 @@ export const musicApi = {
         online: typeof navigator !== 'undefined' ? navigator.onLine : null,
       });
       throw error;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-    const j = await res.json().catch(() => ({}));
     if (isSongUrl) {
       let audioHost = '';
       try { audioHost = j?.data?.[0]?.url ? new URL(j.data[0].url).hostname : ''; } catch {}
