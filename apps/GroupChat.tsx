@@ -2271,7 +2271,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 )}
                 {renderedMessages.map((m, i) => {
                     const isUser = m.role === 'user';
-                    const npc = activeGroup.npcs?.find(n => n.id === m.charId);
+                    const npc = activeGroup?.npcs?.find(n => n.id === m.charId);
                     const char = characters.find(c => c.id === m.charId) || (npc && {name:npc.name, avatar:groupNpcAvatarValue(npc)});
                     const prevMessage = i > 0 ? renderedMessages[i - 1] : null;
                     const nextMessage = i < renderedMessages.length - 1 ? renderedMessages[i + 1] : null;
