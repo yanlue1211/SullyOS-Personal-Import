@@ -2789,7 +2789,7 @@ const CollaborationWindow: React.FC<CollaborationWindowProps> = ({
               类型: analyticsMakerKind(previewArtifact.kind),
               目标: targetCharacterId ? '角色' : '全局',
             });
-            notify(message, 'success');
+            if (message) notify(message, 'success');
             setPreviewArtifact(null);
           }}
         />

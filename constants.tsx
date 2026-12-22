@@ -140,6 +140,7 @@ export const INSTALLED_APPS: AppConfig[] = [
   { id: AppID.Starwish, name: '星愿瓶', icon: 'Starwish', color: 'pink' },
   { id: AppID.Yiyu, name: '一隅', icon: 'Yiyu', color: 'green' },
   { id: AppID.Workroom, name: '造物间', icon: 'Workroom', color: 'amber' },
+  { id: AppID.AppManager, name: '应用管理', icon: 'AppManager', color: 'slate' },
   { id: AppID.CharCreatorDev, name: '捏脸·开发', icon: 'CharCreatorDev', color: 'amber' }, // 仅开发模式显示（Launcher 过滤）
   // { id: AppID.QQBridge, name: 'QQ 桥', icon: 'QQBridge', color: 'sky' }, // Hidden temporarily
 ];
@@ -147,6 +148,7 @@ export const INSTALLED_APPS: AppConfig[] = [
 // 桌面上没有图标、但仍能从别处进去的 App。使用统计要靠这份补上中文名——
 // 只查 INSTALLED_APPS 的话这些 App 会被静默漏掉（比如「家园」是从小小窝进的）。
 export const HIDDEN_APP_NAMES: Partial<Record<AppID, string>> = {
+  [AppID.CustomApp]: '自定义 App',
   [AppID.WorldHome]: '家园',
 };
 

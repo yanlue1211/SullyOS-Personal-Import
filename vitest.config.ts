@@ -1,6 +1,8 @@
+import { customAppSandboxPlugin } from "./scripts/custom-app-sandbox-plugin";
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  plugins: [customAppSandboxPlugin()],
   resolve: {
     alias: {
       // Workers 运行时自带的虚拟模块，node 上解析不到（不给别名的话，import 到它的

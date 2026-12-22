@@ -87,7 +87,26 @@ const DB_NAME = 'AetherOS_Data';
 // v79: private Moments records and incremental activity indexes.
 // v80: independent Yiyu records and paginated owner/type/time index.
 // v81: Yiyu activity quota / user-read notice indexes (new table only).
-const DB_VERSION = 81;
+// v82: 自定义 App，新增两张空表，不移动现有记录。
+const DB_VERSION = 82;
+import type { InstalledCustomApp, CustomAppDataRecord } from './customApps/types';
+import { sanitizeRestoredCustomApps } from './customApps/restoredApps';
+const STORE_CUSTOM_APPS = 'custom_apps';           // 自定义 App：已安装的包（主键 id = manifest.id）
+const STORE_CUSTOM_APP_DATA = 'custom_app_data';   // 自定义 App 自己的键值数据（主键 [appId, key]）
+export const customAppDataRange = (appId: string) => IDBKeyRange.bound([appId], [appId, []]);
+
+const requestResult = <T,>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+});
+
+/** 写事务提交后才 resolve：只等请求成功的话，调用方紧接着读可能还读到旧值，事务中止也发现不了。 */
+const transactionDone = (tx: IDBTransaction, label: string) => new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error(`${label} aborted`));
+});
+
 
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
@@ -482,6 +501,8 @@ export const openDB = (): Promise<IDBDatabase> => {
       }
       createStore(STORE_MED_PLANS, { keyPath: 'id' });
       createStore(STORE_LIFE_SETTINGS, { keyPath: 'id' });
+      createStore(STORE_CUSTOM_APPS, { keyPath: 'id' });
+      createStore(STORE_CUSTOM_APP_DATA, { keyPath: ['appId', 'key'] });
       createStore(STORE_STORY_THEATERS, { keyPath: 'id' });
       createStore(STORE_STORY_THEATER_PRESETS, { keyPath: 'id' });
       createStore(STORE_STORY_THEATER_MASKS, { keyPath: 'id' });
@@ -3570,6 +3591,83 @@ export const DB = {
       transaction.objectStore(STORE_STORY_THEATER_MASKS).delete(id);
   },
 
+  // ─── 自定义 App（docs/custom-apps.md「数据」）──────────────────
+  // 数据表的方法都只按传进来的 appId 取自己那一段，没有跨 App 读写的入口。
+
+  getCustomApps: async (): Promise<InstalledCustomApp[]> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APPS, 'readonly').objectStore(STORE_CUSTOM_APPS).getAll());
+  },
+
+  getCustomApp: async (id: string): Promise<InstalledCustomApp | undefined> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APPS, 'readonly').objectStore(STORE_CUSTOM_APPS).get(id));
+  },
+
+  saveCustomApp: async (app: InstalledCustomApp): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APPS, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APPS).put(app);
+      return transactionDone(tx, 'saveCustomApp');
+  },
+
+  /** 卸载：包和它的全部数据在同一个事务里删，不会留下没有主人的数据。 */
+  deleteCustomApp: async (id: string): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction([STORE_CUSTOM_APPS, STORE_CUSTOM_APP_DATA], 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APPS).delete(id);
+      tx.objectStore(STORE_CUSTOM_APP_DATA).delete(customAppDataRange(id));
+      return transactionDone(tx, 'deleteCustomApp');
+  },
+
+  getCustomAppData: async (appId: string, key: string): Promise<CustomAppDataRecord | undefined> => {
+      const db = await openDB();
+      return requestResult(db.transaction(STORE_CUSTOM_APP_DATA, 'readonly').objectStore(STORE_CUSTOM_APP_DATA).get([appId, key]));
+  },
+
+  putCustomAppData: async (record: CustomAppDataRecord): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_DATA, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_DATA).put(record);
+      return transactionDone(tx, 'putCustomAppData');
+  },
+
+  deleteCustomAppData: async (appId: string, key: string): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_DATA, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_DATA).delete([appId, key]);
+      return transactionDone(tx, 'deleteCustomAppData');
+  },
+
+  listCustomAppDataKeys: async (appId: string): Promise<string[]> => {
+      const db = await openDB();
+      const keys = await requestResult(db.transaction(STORE_CUSTOM_APP_DATA, 'readonly').objectStore(STORE_CUSTOM_APP_DATA).getAllKeys(customAppDataRange(appId)));
+      return keys.map(key => (key as [string, string])[1]);
+  },
+
+  clearCustomAppData: async (appId: string): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_CUSTOM_APP_DATA, 'readwrite');
+      tx.objectStore(STORE_CUSTOM_APP_DATA).delete(customAppDataRange(appId));
+      return transactionDone(tx, 'clearCustomAppData');
+  },
+
+  /** 这个 App 全部记录的 size 之和。用游标逐条累加，配额上限是几百 MB，不整段读进内存。 */
+  getCustomAppDataUsage: async (appId: string): Promise<number> => {
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          let used = 0;
+          const request = db.transaction(STORE_CUSTOM_APP_DATA, 'readonly').objectStore(STORE_CUSTOM_APP_DATA).openCursor(customAppDataRange(appId));
+          request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) return resolve(used);
+              used += (cursor.value as CustomAppDataRecord).size;
+              cursor.continue();
+          };
+          request.onerror = () => reject(request.error);
+      });
+  },
+
   getAllNovels: async (): Promise<NovelBook[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_NOVELS)) return [];
@@ -4607,7 +4705,7 @@ export const DB = {
           });
       };
 
-      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings] = await Promise.all([
+      const [characters, characterGroups, messages, themes, emojis, emojiCategories, assets, galleryImages, userProfiles, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, journalStickers, socialPosts, courses, games, worldbooks, customApps, customAppData, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels, bankTx, bankData, xhsActivities, xhsOwnedPosts, xhsStockImages, songs, quizzes, guidebookSessions, scheduledMessages, lifeSimStates, handbooks, trackers, trackerEntries, hotNewsSnapshots, vrNovels, vrAnnotations, customCreatorParts, vrMusic, vrGuestbook, vrScripts, vrStagedPlays, vrPresets, vrLetters, vrSettings, worlds, worldEpisodes, lifeRecords, medPlans, lifeRecordSettings] = await Promise.all([
           getAllFromStore(STORE_CHARACTERS),
           getAllFromStore(STORE_CHAR_GROUPS),
           getAllFromStore(STORE_MESSAGES),
@@ -4628,6 +4726,7 @@ export const DB = {
           getAllFromStore(STORE_COURSES),
           getAllFromStore(STORE_GAMES),
           getAllFromStore(STORE_WORLDBOOKS),
+          getAllFromStore(STORE_CUSTOM_APPS), getAllFromStore(STORE_CUSTOM_APP_DATA),
           getAllFromStore(STORE_STORY_THEATERS),
           getAllFromStore(STORE_STORY_THEATER_PRESETS),
           getAllFromStore(STORE_STORY_THEATER_MASKS),
@@ -4680,7 +4779,7 @@ export const DB = {
           ...workroomBackup,
           yiyuRecords,
           momentsRecords: await exportMoments(db),
-          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
+          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, customApps, customAppData, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,
@@ -4766,7 +4865,7 @@ export const DB = {
           STORE_CHARACTERS, STORE_CHAR_GROUPS, STORE_MESSAGES, STORE_THEMES, STORE_EMOJIS, STORE_EMOJI_CATEGORIES,
           STORE_ASSETS, STORE_GALLERY, STORE_USER, STORE_DIARIES,
           STORE_TASKS, STORE_ANNIVERSARIES, STORE_ROOM_TODOS, STORE_ROOM_NOTES,
-          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_WORLDBOOKS, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
+          STORE_GROUPS, STORE_JOURNAL_STICKERS, STORE_SOCIAL_POSTS, STORE_COURSES, STORE_GAMES, STORE_WORLDBOOKS, STORE_CUSTOM_APPS, STORE_CUSTOM_APP_DATA, STORE_STORY_THEATERS, STORE_STORY_THEATER_PRESETS, STORE_STORY_THEATER_MASKS, STORE_NOVELS, STORE_SONGS,
           STORE_BANK_TX, STORE_BANK_DATA,
           STORE_XHS_ACTIVITIES, STORE_XHS_OWNED_POSTS, STORE_XHS_STOCK,
           STORE_QUIZZES,
@@ -4855,6 +4954,9 @@ export const DB = {
           data.courses !== undefined,
           data.games !== undefined,
           data.worldbooks !== undefined,
+          !mediaOnly && data.customApps !== undefined,
+          !mediaOnly && data.customAppData !== undefined,
+          data.customAppIcons !== undefined,
           data.storyTheaters !== undefined,
           data.storyTheaterPresets !== undefined,
           data.storyTheaterMasks !== undefined,
@@ -5226,6 +5328,40 @@ export const DB = {
           await new Promise<void>((resolve,reject)=>{const tx=db.transaction(STORE_ASSETS,'readwrite');let deleted=new Set<string>();readWorldbookDeletions(tx,ids=>{deleted=ids;restoredBooks.forEach(book=>deleted.delete(book.id));tx.objectStore(STORE_ASSETS).put({id:WORLDBOOK_DELETIONS_KEY,data:JSON.stringify([...deleted])});});tx.oncomplete=()=>{publishWorldbookDeletions(deleted);resolve();};tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});
           await DB.mutateWorldbooks([], {});
       }, data.worldbooks?.length || 0);
+      // 媒体包只带图标，补到本机已装、id 相同的 App 上：恢复一个旧媒体包不能把 App 的代码和数据回滚。
+      // 包的行先过一遍清洗（utils/customApps/restoredApps.ts）；被丢掉的 App，它的数据也不入库。
+      let droppedCustomAppIds = new Set<string>();
+      await runSection('自定义 App', !mediaOnly && data.customApps !== undefined, async () => {
+          const rows = await loaded(data.customApps);
+          if (Array.isArray(rows)) {
+              const { apps, droppedIds } = sanitizeRestoredCustomApps(rows);
+              droppedCustomAppIds = droppedIds;
+              await clearAndAdd(STORE_CUSTOM_APPS, apps, '自定义 App', true);
+          }
+          data.customApps = undefined as any;
+      }, data.customApps?.length || 0);
+      await runSection('自定义 App 数据', !mediaOnly && data.customAppData !== undefined, async () => {
+          const rows = await loaded(data.customAppData);
+          await clearAndAdd(STORE_CUSTOM_APP_DATA, Array.isArray(rows) ? rows.filter(row => !droppedCustomAppIds.has(row?.appId)) : rows, '自定义 App 数据', false);
+          data.customAppData = undefined as any;
+      }, data.customAppData?.length || 0);
+      await runSection('自定义 App 图标', data.customAppIcons !== undefined, async () => {
+          const icons = (await loaded(data.customAppIcons) || []).filter(item => typeof item?.id === 'string' && typeof item.icon === 'string');
+          if (hasStore(STORE_CUSTOM_APPS) && icons.length) {
+              await beforeWrite(icons, '自定义 App 图标', true);
+              const iconById = new Map(icons.map(item => [item.id, item]));
+              // 用户换过图标的，包里原图标的留底跟着一起补。
+              const patched = (await getAllFromStore<InstalledCustomApp>(STORE_CUSTOM_APPS))
+                  .filter(app => iconById.has(app.id))
+                  .map(app => {
+                      const { icon, packageIcon } = iconById.get(app.id)!;
+                      return { ...app, icon, ...(typeof packageIcon === 'string' ? { packageIcon } : {}) };
+                  });
+              await putItems(STORE_CUSTOM_APPS, patched, '自定义 App 图标', false);
+          }
+          data.customAppIcons = undefined as any;
+      }, data.customAppIcons?.length || 0);
+
       await runSection('剧情剧场', data.storyTheaters !== undefined, async () => {
           await clearAndAdd(STORE_STORY_THEATERS, data.storyTheaters, '剧情剧场', false);
           data.storyTheaters = undefined as any;

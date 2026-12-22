@@ -1,3 +1,4 @@
+import type { CustomAppPackage } from '../utils/customApps/types';
 import { bankMediaRow } from '../utils/bank/cafeBackupMedia';
 import {emotionPatch, persistEmotionSettings, type EmotionSettings} from '../utils/emotionApiSync';
 import {streamBackup as streamYiyuBackup} from '../features/yiyu/backup';
@@ -386,6 +387,16 @@ export type ResetSystemResult =
 
 interface OSContextType {
   activeApp: AppID;
+  // 自定义 App（docs/custom-apps.md）：运行页按这个标识取包；不是自定义 App 时为 null 或上一次打开的那个
+  activeCustomAppId: string | null;
+  openCustomApp: (id: string) => void;
+  // 带参数打开应用管理：传自定义 App 的标识就直接停在它的详情页，应用管理挂载时取走
+  appManagerFocusId: string | null;
+  openAppManager: (customAppId?: string) => void;
+  // 带着待安装的包打开应用管理（协同工作做的 App），应用管理挂载时取走、直接进安装页
+  appManagerInstallPackage: CustomAppPackage | null;
+  openAppManagerToInstall: (pkg: CustomAppPackage) => void;
+  consumeAppManagerFocus: () => void;
   openApp: (appId: AppID) => void;
   closeApp: () => void;
   theme: OSTheme;
@@ -945,6 +956,9 @@ export const OSPreviewProvider = OSContext.Provider;
 
 export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // ... (State declarations same as before) ...
+  const [activeCustomAppId, setActiveCustomAppId] = useState<string | null>(null);
+  const [appManagerFocusId, setAppManagerFocusId] = useState<string | null>(null);
+  const [appManagerInstallPackage, setAppManagerInstallPackage] = useState<CustomAppPackage | null>(null);
   const [activeApp, setActiveApp] = useState<AppID>(AppID.Launcher);
   const [theme, setTheme] = useState<OSTheme>(defaultTheme);
   const [apiConfig, setApiConfig] = useState<APIConfig>(defaultApiConfig);
@@ -4756,7 +4770,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'worlds', 'world_episodes',
               // 生活记录（档案 App：生理期/药盒/锻炼 + 药盒计划 + 设置；记账走 bank_transactions）
               // 导入端 importFullData 已支持恢复，这里必须同步登记，否则备份不含生活记录。
-              'life_records', 'med_plans', 'life_record_settings'
+              'life_records', 'med_plans', 'life_record_settings', 'custom_apps', 'custom_app_data'
           ];
 
           if (mode === 'full') {
@@ -4766,7 +4780,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           } else if (mode === 'media_only') {
               // media_only now includes themes/assets for complete media backup
               storesToProcess = ['gallery', 'emojis', 'emoji_categories', 'journal_stickers', 'user_profile', 'characters', 'messages', 'themes', 'assets', 'bank_data',
-                  'pixel_home_assets', 'pixel_home_layouts', 'daily_schedule', 'cc_custom_parts'];
+                  'pixel_home_assets', 'pixel_home_layouts', 'daily_schedule', 'cc_custom_parts', 'custom_apps'];
           }
 
           // Fetch Social App & Room Assets (Optional, depends on mode)
@@ -5081,7 +5095,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               'bank_transactions', 'scheduled_messages', 'memory_batches', 'hotnews_snapshots',
               'xhs_owned_posts',
               'character_groups',
-              'story_theaters', 'story_theater_presets',
+              'custom_app_data', 'story_theaters', 'story_theater_presets',
               'life_records', 'med_plans', 'life_record_settings'
           ]);
 
@@ -5107,6 +5121,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               courses: 'courses',
               games: 'games',
               worldbooks: 'worldbooks',
+              custom_apps: 'customApps',
+              custom_app_data: 'customAppData',
               story_theaters: 'storyTheaters',
               story_theater_presets: 'storyTheaterPresets',
               story_theater_masks: 'storyTheaterMasks',
@@ -5181,11 +5197,16 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               const arrayField = backupArrayFieldByStore[storeName];
               if (arrayField) {
                   const field = storeName === 'characters' && mode === 'media_only' ? 'mediaAssets'
+                      : storeName === 'custom_apps' && mode === 'media_only' ? 'customAppIcons'
                       : storeName === 'assets' && mode === 'text_only' ? 'activityTextAssets' : arrayField;
                   prewrittenStores[field] = await streamBackupArrayStore(zip, storeName, field, {
                       scan: graphSnapshot?.scan,
                       onSerialized: collectSerialized,
                       transform: (item, index) => {
+                          if (mode === 'media_only' && storeName === 'custom_apps') {
+                              // 用户换过图标的再带上包里原图标的留底（packageIcon），没换过的没有这个字段。
+                              return item.icon ? processObject({ id: item.id, icon: item.icon, packageIcon: item.packageIcon }, `custom_apps[${index}](id=${String(item.id).slice(0, 80)})`) : undefined;
+                          }
                           if (!includeApiKeys) {
                               item = backupRow(storeName,item);
                               if (!item) return undefined;
@@ -6064,6 +6085,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       return { status: 'failed' };
     }
   };
+  const openCustomApp = (id: string) => {
+    setActiveCustomAppId(id);
+    openApp(AppID.CustomApp);
+  };
+  // 从运行页菜单跳进应用管理：带上这个自定义 App，应用管理挂载时直接停在它的详情页
+  const openAppManager = (customAppId?: string) => {
+    setAppManagerFocusId(customAppId ?? null);
+    openApp(AppID.AppManager);
+  };
+  const openAppManagerToInstall = (pkg: CustomAppPackage) => {
+    setAppManagerInstallPackage(pkg);
+    openApp(AppID.AppManager);
+  };
+  const consumeAppManagerFocus = () => { setAppManagerFocusId(null); setAppManagerInstallPackage(null); };
   const openApp = (appId: AppID) => {
     setActiveApp(appId);
   };
@@ -6132,6 +6167,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const value: OSContextType = {
     activeApp,
+    activeCustomAppId,
+    openCustomApp,
+    appManagerFocusId,
+    openAppManager,
+    appManagerInstallPackage,
+    openAppManagerToInstall,
+    consumeAppManagerFocus,
     openApp,
     closeApp,
     theme,
