@@ -674,8 +674,8 @@ export async function applyAssistantPostProcessing(
                     max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})
             },0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'一隅动作后补答'}));
             hooks.updateTokenUsage?.(continued,historyMsgCount,'yiyu-reply');
-            const answer=splitInlineThinking(extractContent(continued)).content.replace(/<[^>]+>[\s\S]*?<\/[^>]+>/g,'').trim();
-            if(!answer||/<|\[\[/.test(answer))throw Error('一隅操作已处理，未收到有效的聊天正文');
+            const {followUpSpeech}=await import('../features/yiyu/modelOutput');
+            const answer=followUpSpeech(extractContent(continued));
             rawAiContent=yiyuFailure?answer:[rawAiContent,answer].filter(Boolean).join('\n');
         }
         if(!rawAiContent.trim())return;
@@ -1359,7 +1359,7 @@ export async function applyAssistantPostProcessing(
         // 队列, 等 drainPendingDiaries 在回前台时补打. 写成功就删掉这条.
         const pendingDiaryId = enqueuePendingDiary({ kind: 'notion', charId: char.id, charName: char.name, title, content, mood: mood || undefined });
         const canWriteDiaryNow = typeof document === 'undefined' || document.visibilityState === 'visible';
-        if (canWriteDiaryNow) {
+        if (!pendingDiaryId || canWriteDiaryNow) {
             try {
                 const result = await replyStep(async () => NotionManager.createDiaryPage(
                     realtimeConfig.notionApiKey,
@@ -1368,7 +1368,7 @@ export async function applyAssistantPostProcessing(
                 ));
 
                 if (result.success) {
-                    removePendingDiary(pendingDiaryId);
+                    if (pendingDiaryId) removePendingDiary(pendingDiaryId);
                     console.log('📔 [Diary] 写入成功:', result.url);
                     await replyStep(async () => persistMessage({
                         charId: char.id,
@@ -1379,14 +1379,14 @@ export async function applyAssistantPostProcessing(
                     addToast(`📔 ${char.name}写了一篇日记!`, 'success');
                 } else {
                     // API 明确拒绝 (配置/权限问题, 重试也没用) → 丢弃 + 报错.
-                    removePendingDiary(pendingDiaryId);
+                    if (pendingDiaryId) removePendingDiary(pendingDiaryId);
                     console.error('📔 [Diary] 写入失败:', result.message);
                     addToast(`日记写入失败: ${result.message}`, 'error');
                 }
             } catch (e) {
                 ctx.replyRun?.check();
                 // 网络异常 (可恢复). 保留待写队列, 回前台 drainPendingDiaries 补打.
-                console.error('📔 [Diary] 写入异常, 留待回前台重试:', e);
+                console.error(pendingDiaryId ? '📔 [Diary] 写入异常, 留待回前台重试:' : '📔 [Diary] 写入异常, 也没能存进待写队列, 这篇没有写成:', e);
             }
         } else {
             console.log('📔 [Diary] 当前后台, 已入队待写, 回前台补打');
@@ -1576,7 +1576,7 @@ export async function applyAssistantPostProcessing(
         // 预写日志 + 可见性判断, 同 Notion.
         const pendingFsDiaryId = enqueuePendingDiary({ kind: 'feishu', charId: char.id, charName: char.name, title: fsTitle, content: fsContent, mood: fsMood || undefined });
         const canWriteFsDiaryNow = typeof document === 'undefined' || document.visibilityState === 'visible';
-        if (canWriteFsDiaryNow) {
+        if (!pendingFsDiaryId || canWriteFsDiaryNow) {
             try {
                 const result = await replyStep(async () => FeishuManager.createDiaryRecord(
                     realtimeConfig.feishuAppId,
@@ -1587,7 +1587,7 @@ export async function applyAssistantPostProcessing(
                 ));
 
                 if (result.success) {
-                    removePendingDiary(pendingFsDiaryId);
+                    if (pendingFsDiaryId) removePendingDiary(pendingFsDiaryId);
                     console.log('📒 [Feishu] 写入成功:', result.recordId);
                     await replyStep(async () => persistMessage({
                         charId: char.id,
@@ -1597,14 +1597,14 @@ export async function applyAssistantPostProcessing(
                     }));
                     addToast(`📒 ${char.name}写了一篇日记! (飞书)`, 'success');
                 } else {
-                    removePendingDiary(pendingFsDiaryId);
+                    if (pendingFsDiaryId) removePendingDiary(pendingFsDiaryId);
                     console.error('📒 [Feishu] 写入失败:', result.message);
                     addToast(`飞书日记写入失败: ${result.message}`, 'error');
                 }
             } catch (e) {
                 ctx.replyRun?.check();
                 // 网络异常: 保留待写队列, 回前台 drainPendingDiaries 补打.
-                console.error('📒 [Feishu] 写入异常, 留待回前台重试:', e);
+                console.error(pendingFsDiaryId ? '📒 [Feishu] 写入异常, 留待回前台重试:' : '📒 [Feishu] 写入异常, 也没能存进待写队列, 这篇没有写成:', e);
             }
         } else {
             console.log('📒 [Feishu] 当前后台, 已入队待写, 回前台补打');

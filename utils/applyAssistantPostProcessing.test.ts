@@ -1138,7 +1138,7 @@ it('一隅失效动作弹真实错误并按事实补答一次，主动消息不�
     const request=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>{
         const body=JSON.parse(String(options?.body));
         prompts.push(body.messages.at(-1).content);
-        return Response.json({choices:[{message:{content:'这次没放进去。'}}]});
+        return Response.json({choices:[{message:{content:'<回复>这次没放进去。</回复><一隅>{"action":"browse"}</一隅>'}}]});
     });
     try{
         for(const mode of ['lead','silent','proactive']){

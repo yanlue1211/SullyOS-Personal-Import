@@ -253,7 +253,8 @@ const NovelApp: React.FC = () => {
         try {
             if (view === 'create') await handleCreateBook();
             else await handleSaveSettings();
-        } catch {
+        } catch (error) {
+            console.warn('[Novel] 书稿保存失败', error);
             if (version === formVersion.current) addToast('书稿保存失败，已保留填写内容，请重试', 'error');
         } finally {
             if (version === formVersion.current) { saveLock.current = false; setSaving(false); }
@@ -303,7 +304,8 @@ const NovelApp: React.FC = () => {
                 setCoverInputUrl('');
                 setTempCoverImage(base64);
                 trackEvent('上传书稿封面图');
-            } catch {
+            } catch (error) {
+                console.warn('[Novel] 封面图处理失败', error);
                 if (version === uploadVersion.current) addToast('图片处理失败', 'error');
             } finally {
                 if (version === uploadVersion.current) setUploading(false);

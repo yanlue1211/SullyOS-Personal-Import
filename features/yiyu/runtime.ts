@@ -1,3 +1,4 @@
+import { activityOutput, followUpPayload } from "./modelOutput";
 import {activityErrorReason,isBenignActivityReplay,rememberActivityFailure,clearActivityFailure} from "./activityErrors";
 import { extractApiTokenUsage } from "../../utils/apiCallLog";
 import type { APIConfig, UserProfile } from "../../types";
@@ -214,7 +215,7 @@ async function runActivity(input:Parameters<typeof continueActivity>[0],selected
       stage=prepared?"歌曲分享/清唱选择校验与保存":catalog?"目录选歌结果校验":"续行动作校验与保存";
       if (["length", "max_tokens"].includes(data?.choices?.[0]?.finish_reason))
         throw Error("空间动作输出被截断");
-      const raw = extractContent(data).trim();
+      const raw = activityOutput(extractContent(data));
       await cloudPage?.assertAccess();
       if(art){
         const work=JSON.parse(raw);
@@ -251,7 +252,7 @@ async function runActivity(input:Parameters<typeof continueActivity>[0],selected
         await finishCall(char.id, call.id, "success", undefined, usage);
         return;
       }
-      if (raw === "<一隅结束/>") {
+      if (/^<一隅结束\s*\/>$/.test(raw)) {
         await finishCall(
           char.id,
           call.id,
@@ -261,9 +262,7 @@ async function runActivity(input:Parameters<typeof continueActivity>[0],selected
         );
         return;
       }
-      const match = raw.match(/^<一隅\s*>([\s\S]*?)<\/一隅\s*>$/);
-      if (!match) throw Error("空间活动输出格式无效");
-      const action = readAction(JSON.parse(match[1]));
+      const action = readAction(followUpPayload(raw));
       const fresh = await getSpace(char.id);
       if (fresh.space?.generation !== state.space.generation)
         throw Error("原空间已失效");
