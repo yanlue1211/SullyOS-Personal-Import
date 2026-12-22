@@ -276,6 +276,16 @@ describe('regenerateEventBoxSummary', () => {
         expect(bulkSetArchived).not.toHaveBeenCalled();
     });
 
+    it('手动整合等待模型期间编辑的总结不会被覆盖', async () => {
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            const summary = (await MemoryNodeDB.getById('summary-1'))!;
+            await MemoryNodeDB.save({ ...summary, content: '手动修改的总结' });
+            return completion('过期的整合结果。');
+        });
+        await expect(regenerateEventBoxSummary('box-1', llmConfig, embeddingConfig, '角色')).rejects.toThrow(/原总结已被修改/);
+        expect((await MemoryNodeDB.getById('summary-1'))?.content).toBe('手动修改的总结');
+    });
+
     it.each(['edit', 'unbind', 'delete', 'delete-box', 'other-summary'])('并发 %s 拒绝旧结果，不改原总结和向量', async action => {
         mocks.responses.push(completion('不得写入的旧快照总结。'));
         mocks.getEmbeddings.mockImplementationOnce(async () => {
@@ -340,5 +350,79 @@ describe('automatic compression rate-limit safety', () => {
         expect((await MemoryNodeDB.getById('summary-1'))?.content).toContain('旧坏总结');
         expect((await EventBoxDB.getById(current.id))?.liveMemoryIds).toEqual(current.liveMemoryIds);
         for (const id of current.liveMemoryIds) expect((await MemoryNodeDB.getById(id))?.archived).toBe(false);
+    });
+});
+
+// 回归守卫：压缩要等 LLM 和向量化，期间盒子和成员都可能被改。写回不能拿开始时读的盒子整份存回去。
+describe('automatic compression vs. edits made while the LLM was running', () => {
+    async function seedFourLive() {
+        const current = box(); current.liveMemoryIds = ['live-1', 'live-2', 'live-3', 'live-4']; current.sealed = false;
+        await EventBoxDB.save(current);
+        for (const id of current.liveMemoryIds) await MemoryNodeDB.save(memory(id, '待压缩的原始记忆 ' + id, { archived: false }));
+        return current;
+    }
+
+    it('members added to the box during compression stay live instead of being dropped', async () => {
+        const current = await seedFourLive();
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            await MemoryNodeDB.save(memory('live-new', '压缩期间新加入的记忆', { archived: false }));
+            const fresh = (await EventBoxDB.getById(current.id))!;
+            await EventBoxDB.save({ ...fresh, liveMemoryIds: [...fresh.liveMemoryIds, 'live-new'] });
+            return completion('新的整合回忆。');
+        });
+        expect((await maybeCompressEventBoxes([current.id], llmConfig, embeddingConfig, '角色甲')).compressed).toBe(1);
+        const saved = (await EventBoxDB.getById(current.id))!;
+        expect(saved.liveMemoryIds).toEqual(['live-new']);
+        expect(saved.archivedMemoryIds).toEqual(expect.arrayContaining(['archived-1', 'live-1', 'live-2', 'live-3', 'live-4']));
+        expect((await MemoryNodeDB.getById('live-new'))?.archived).toBe(false);
+        expect((await MemoryNodeDB.getById('summary-1'))?.content).toBe('新的整合回忆。');
+    });
+
+    it('a live member deleted during compression aborts the summary; nothing is resurrected', async () => {
+        // 这是正常并发、下轮再压：不能走 console.error（会点亮状态栏的报错胶囊）
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const current = await seedFourLive();
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            await MemoryNodeDB.delete('live-2');
+            const fresh = (await EventBoxDB.getById(current.id))!;
+            await EventBoxDB.save({ ...fresh, liveMemoryIds: fresh.liveMemoryIds.filter(id => id !== 'live-2') });
+            return completion('包含了被删记忆的整合回忆。');
+        });
+        expect((await maybeCompressEventBoxes([current.id], llmConfig, embeddingConfig, '角色甲')).compressed).toBe(0);
+        expect(await MemoryNodeDB.getById('live-2')).toBeUndefined();
+        const saved = (await EventBoxDB.getById(current.id))!;
+        expect(saved.liveMemoryIds).toEqual(['live-1', 'live-3', 'live-4']);
+        expect(saved.archivedMemoryIds).toEqual(['archived-1']);
+        expect((await MemoryNodeDB.getById('summary-1'))?.content).toContain('旧坏总结');
+        for (const id of ['live-1', 'live-3', 'live-4']) expect((await MemoryNodeDB.getById(id))?.archived).toBe(false);
+        expect(errorLog).not.toHaveBeenCalled();
+    });
+
+    it('stale live ids (deleted node / already archived node) leave the live pool after compression', async () => {
+        const current = box();
+        current.liveMemoryIds = ['live-1', 'gone-1', 'archived-stale', 'live-2'];
+        current.sealed = false;
+        await EventBoxDB.save(current);
+        await MemoryNodeDB.save(memory('live-2', '待压缩的原始记忆 live-2', { archived: false }));
+        await MemoryNodeDB.save(memory('archived-stale', '早已归档却还挂在活池里', { archived: true }));
+        mocks.responses.push(completion('新的整合回忆。'));
+        expect((await maybeCompressEventBoxes([current.id], llmConfig, embeddingConfig, '角色甲')).compressed).toBe(1);
+        const saved = (await EventBoxDB.getById(current.id))!;
+        expect(saved.liveMemoryIds).toEqual([]);
+        expect(saved.archivedMemoryIds).toEqual(expect.arrayContaining(['archived-1', 'live-1', 'live-2', 'archived-stale']));
+        expect(saved.archivedMemoryIds).not.toContain('gone-1');
+        expect(await MemoryNodeDB.getById('gone-1')).toBeUndefined();
+    });
+
+    it('a box deleted during compression is not brought back', async () => {
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const current = await seedFourLive();
+        mocks.safeFetchJson.mockImplementationOnce(async () => {
+            await EventBoxDB.delete(current.id);
+            return completion('盒子已经没了。');
+        });
+        expect((await maybeCompressEventBoxes([current.id], llmConfig, embeddingConfig, '角色甲')).compressed).toBe(0);
+        expect(await EventBoxDB.getById(current.id)).toBeUndefined();
+        expect(errorLog).not.toHaveBeenCalled();
     });
 });
