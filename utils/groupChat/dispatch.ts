@@ -31,6 +31,7 @@ export interface DispatchContext {
     /** 中途取消：每次延迟/落库前检查，aborted 后提前返回 */
     signal?: AbortSignal;
     instant?: boolean;
+    outputLimitTruncated?: boolean;
     /** [[QUOTE: 原话片段]] 解析：按片段找被引用消息，找不到返回 undefined（标记静默剥除） */
     resolveQuote?: (snippet: string) => { id: number; content: string; name: string } | undefined;
     /** 用户显示名——红包目标解析（direct:用户名）与回执命名用 */
@@ -48,6 +49,7 @@ export interface DispatchContext {
 export async function dispatchMemberActions(actions: DirectorAction[], ctx: DispatchContext): Promise<void> {
     const { groupId, memberIds, characters, emojis, categories, refresh, addToast, signal, resolveQuote } = ctx;
 
+    let lastTextId: number | undefined;
     const observed = new Set<string>();
     const savePublicMessage = async (message: Parameters<typeof DB.saveMessage>[0]) => {
         const id = await DB.saveMessage(message);
@@ -198,7 +200,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                 if (!ctx.instant) await new Promise(r => setTimeout(r, delay));
                 if (signal?.aborted) return;
 
-                await savePublicMessage({
+                lastTextId = await savePublicMessage({
                     charId: targetId,
                     groupId,
                     role: 'assistant',
@@ -211,6 +213,12 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                 await refresh();
             }
         }
+    }
+    if (ctx.outputLimitTruncated && lastTextId !== undefined && !signal?.aborted) {
+        // 标记写不进去只是少一行小字，发言已经存好了，不能让整轮报失败
+        await DB.updateMessageMetadata(lastTextId, previous => ({ ...(previous || {}), outputLimitTruncated: true }))
+            .catch(error => console.warn('[GroupChat] 「被截断」标记写入失败', { messageId: lastTextId, error }));
+        await refresh();
     }
 }
 
