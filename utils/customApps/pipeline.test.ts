@@ -678,7 +678,8 @@ describe('写 App 时能用的页面接口', () => {
       document.getElementById('k').addEventListener('keydown', (e) => out.push('key:' + e.key + ':' + e.isComposing));
       document.getElementById('k').addEventListener('dblclick', () => out.push('dbl'));
       document.getElementById('rg').addEventListener('input', (e) => out.push('rg:' + typeof e.target.value + ':' + e.target.value));
-      setTimeout(() => console.log(out.join('|')), 30);
+      // 最后一次输入送达时再记录，避免并行测试时计时器早于事件触发。
+      document.getElementById('rg').addEventListener('input', () => console.log(out.join('|')));
     `);
     await app.settle();
     const { window } = app;
@@ -690,7 +691,6 @@ describe('写 App 时能用的页面接口', () => {
     byId(app, 'k').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }));
     byId(app, 'k').dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true }));
     type(app, byId(app, 'rg') as HTMLInputElement, '7');
-    await new Promise((resolve) => setTimeout(resolve, 50));
     await app.settle();
     // stopPropagation 让勾选框的 click 没冒泡到 body 上的委托监听
     expect(app.side).toContainEqual({ t: 'log', level: 'log', text: 'sp:12,34|deleg:7:true|cb:true|se:b|key:Enter:undefined|rg:string:7' });

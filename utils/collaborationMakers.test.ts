@@ -250,6 +250,16 @@ describe('custom-app maker (App 制作)', () => {
     expect(() => installableToCustomAppPackage(emptyCode)).toThrow('app.js 是空的');
   });
 
+  it('rejects broken scripts before installation and escapes their source in the fallback preview', () => {
+    const [broken] = parseInstallableArtifactBlocks(block(manifestJson, 'function boot() {\n  const x = ;\n}')).artifacts;
+    expect(validateInstallableArtifact(broken)[0]).toMatch(/app\.js 第 2 行.*语法错误/);
+    expect(() => installableToCustomAppPackage(broken)).toThrow(/app\.js 第 2 行/);
+    const [unsafe] = parseInstallableArtifactBlocks(block(manifestJson, '</pre><script>alert(1)</script>')).artifacts;
+    const preview = buildInstallablePreviewDocument(unsafe);
+    expect(preview).not.toContain('<script>');
+    expect(preview).toContain('&lt;/pre&gt;&lt;script&gt;');
+  });
+
   it('previews statically: no script runs, every value is escaped, permissions show their labels', () => {
     const manifest = {
       ...CUSTOM_APP_SAMPLE.manifest,
@@ -258,7 +268,7 @@ describe('custom-app maker (App 制作)', () => {
       requiredPermissions: ['characters'],
       modelPurposes: [{ id: 'sum', label: '总结<一周>', trigger: 'auto' }],
     };
-    const doc = buildInstallablePreviewDocument({ kind: 'custom-app', title: '小账本', payload: { manifest, code: '</pre><script>alert(1)</script>' } });
+    const doc = buildInstallablePreviewDocument({ kind: 'custom-app', title: '小账本', payload: { manifest, code: 'const html = "</pre><script>alert(1)</script>";' } });
     expect(doc).toContain("default-src 'none'");
     expect(doc).not.toContain('<script>');
     expect(doc).not.toContain('<b>小账本</b>');
