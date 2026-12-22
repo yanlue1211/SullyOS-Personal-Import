@@ -63,7 +63,7 @@ import { FEEDBACK_INVITATION_KEY, hasPriorFeedbackInstallEvidence, initializeFee
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import type { VRSARActivity } from '../types';
 import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, NovelBook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate } from '../types';
-import { DB, openDB } from '../utils/db';
+import { DB, openDB, type NovelUpdate } from '../utils/db';
 import { streamWorkroomBackup } from '../features/workroom/backup';
 import { reportDatabaseFailure } from '../utils/databaseHealth';
 import type { AvatarTouchRecord } from '../utils/avatarTouch';
@@ -425,9 +425,9 @@ interface OSContextType {
 
   // Novels (NEW)
   novels: NovelBook[];
-  addNovel: (novel: NovelBook) => void;
-  updateNovel: (id: string, updates: Partial<NovelBook>) => Promise<void>;
-  deleteNovel: (id: string) => void;
+  addNovel: (novel: NovelBook) => Promise<void>;
+  updateNovel: (id: string, updates: NovelUpdate) => Promise<void>;
+  deleteNovel: (id: string) => Promise<void>;
 
   // Songs (Songwriting)
   songs: SongSheet[];
@@ -4197,22 +4197,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   // Novel Methods (New)
   const addNovel = async (novel: NovelBook) => {
-      setNovels(prev => [novel, ...prev]);
       await DB.saveNovel(novel);
+      setNovels(prev => [novel, ...prev]);
   };
 
-  const updateNovel = async (id: string, updates: Partial<NovelBook>) => {
-      setNovels(prev => {
-          const next = prev.map(n => n.id === id ? { ...n, ...updates, lastActiveAt: Date.now() } : n);
-          const target = next.find(n => n.id === id);
-          if (target) DB.saveNovel(target);
-          return next;
-      });
+  const updateNovel = async (id: string, updates: NovelUpdate) => {
+      const updated = await DB.updateNovel(id, updates);
+      setNovels(prev => prev.map(book => book.id === id ? updated : book));
   };
 
   const deleteNovel = async (id: string) => {
-      setNovels(prev => prev.filter(n => n.id !== id));
       await DB.deleteNovel(id);
+      setNovels(prev => prev.filter(n => n.id !== id));
   };
 
   // Song Methods

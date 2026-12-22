@@ -28,8 +28,9 @@ import TokenImg from './NovelAvatar';
 import NovelThemePicker,{NovelMotif,novelMotif} from './NovelThemePicker';
 
 interface NovelWriterProps {
+    hiddenForSettings?: boolean;
     activeBook: NovelBook;
-    updateNovel: (id: string, updates: Partial<NovelBook>) => Promise<void>;
+    updateNovel: (id: string, updates: import('../../utils/db').NovelUpdate) => Promise<void>;
     characters: CharacterProfile[];
     userProfile: UserProfile;
     apiConfig: any;
@@ -160,7 +161,7 @@ async function deliverNovelActivity(eventId: string, card: NovelCardData, recipi
 }
 
 const NovelWriter: React.FC<NovelWriterProps> = ({ 
-    activeBook, updateNovel, characters, userProfile, 
+    activeBook, updateNovel, hiddenForSettings, characters, userProfile, 
     apiConfig, onBack, updateCharacter, collaborators,
     targetCharId, setTargetCharId, onOpenSettings
 }) => {
@@ -312,7 +313,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
         else if (isStyleExpanded) setIsStyleExpanded(false);
         else toggleReading(false);
         return true;
-    }, 25, isReading || !!readingPanel || showMenu || showAuthors || isStyleExpanded);
+    }, 25, !hiddenForSettings && (isReading || !!readingPanel || showMenu || showAuthors || isStyleExpanded));
     const updateReadingSettings = (patch: Partial<typeof readingSettings>) => {
         // Reuse the paragraph anchor when typography changes.
         const node = scrollRef.current;
@@ -420,16 +421,32 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             if (previewTimer !== undefined) clearTimeout(previewTimer);
             previewTimer = undefined;
         };
+        let saveFailed = false;
         const appendResults = async (results: NovelSegment[], metadata: unknown = undefined) => {
             const next = [...contextSegments, ...results];
-            const metaPatch = results.some(segment => segment.type === 'story' && segment.authorId !== 'user')
-                ? getNovelAutoBookMetaPatch(activeBook, genOptions, contextSegments, metadata) : {};
+            const metaPatch = (book: NovelBook) => results.some(segment => segment.type === 'story' && segment.authorId !== 'user')
+                ? getNovelAutoBookMetaPatch(book, genOptions, contextSegments, metadata) : {};
             const node = scrollRef.current;
             const previewBlock = node?.querySelector<HTMLElement>(`[data-novel-block="${storyId}"]`);
             if (node && previewBlock && !followTail.current && results.some(segment => segment.id === storyId)) {
                 streamSavePosition.current = { id: storyId, scrollTop: node.scrollTop, blockTop: previewBlock.offsetTop };
             }
-            await updateNovel(activeBook.id, { segments: next, ...metaPatch, ...(activeBook.completion ? { completion: { ...activeBook.completion, stale: true } } : {}) });
+            try {
+                await updateNovel(activeBook.id, current => {
+                    // 生成期间书名和设定可单独更改。正文已变则保留生成结果供下载，不覆盖编辑。
+                    const expected = contextSegments.length < segments.length ? segments : contextSegments;
+                    if (current.segments.length !== expected.length || current.segments.some((part, i) =>
+                        part.id !== expected[i].id || part.content !== expected[i].content)) {
+                        throw new Error('书稿正文已发生变化');
+                    }
+                    return { segments: next, ...metaPatch(current), ...(current.completion ? { completion: { ...current.completion, stale: true } } : {}) };
+                });
+            } catch {
+                saveFailed = true;
+                setUnsavedRecovery(received || results.map(result => result.content).join('\n'));
+                addToast('书稿保存失败，请下载本次回复后再试', 'error');
+                return;
+            }
             setSegments(next);
         };
 
@@ -550,7 +567,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
 
             if (!newAiSegments.length) throw new Error('未收到所选任务的有效内容');
             await appendResults(newAiSegments, preview.bookMeta ?? res.bookMeta);
-            if (formatRecovered) addToast('输出格式异常，已尽量保留正文；可下载原始响应核对。', 'info');
+            if (!saveFailed && formatRecovered) addToast('输出格式异常，已尽量保留正文；可下载原始响应核对。', 'info');
         } catch (e: any) {
             cancelPreviewTimer();
             const preview = readPreview(received);
@@ -561,7 +578,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                     authorId: char?.id || 'ai', creativeIdentity, content: partial, timestamp: Date.now(),
                     meta: { rawRecovery: received },
                 }], preview.bookMeta);
-                addToast('已保留收到的正文，可以手动继续写。', 'info');
+                if (!saveFailed) addToast('已保留收到的正文，可以手动继续写。', 'info');
             } else {
                 if (received) setUnsavedRecovery(received);
                 addToast('请求失败: ' + e.message, 'error');
@@ -603,6 +620,8 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 const prompt = writeInput && inputText.trim() ? '本轮用户刚补写的内容已在正文末尾。按勾选的任务处理该正文。' : inputText;
                 await runGeneration(selectedChar, prompt, currentSegments);
             }
+        } catch {
+            addToast('书稿保存失败，请重试', 'error');
         } finally {
             sendingRef.current = false;
         }
@@ -629,11 +648,13 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
         setIsEditModalOpen(true);
     };
 
-    const saveSegmentEdit = () => {
+    const saveSegmentEdit = async () => {
         if (!editingSegment) return;
         const newSegments = segments.map(s => s.id === editingSegment.id ? { ...s, content: editSegmentContent } : s);
+        try {
+            await updateNovel(activeBook.id, { segments: newSegments, ...(activeBook.completion ? { completion: { ...activeBook.completion, stale: true } } : {}) });
+        } catch { addToast('书稿保存失败，请重试', 'error'); return; }
         setSegments(newSegments);
-        updateNovel(activeBook.id, { segments: newSegments, ...(activeBook.completion ? { completion: { ...activeBook.completion, stale: true } } : {}) });
         setIsEditModalOpen(false);
         setEditingSegment(null);
     };
@@ -644,10 +665,12 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             title: '删除段落',
             message: '确定要删除这个段落吗？',
             variant: 'danger',
-            onConfirm: () => {
+            onConfirm: async () => {
                 const newSegments = segments.filter(s => s.id !== id);
+                try {
+                    await updateNovel(activeBook.id, { segments: newSegments, ...(activeBook.completion ? { completion: { ...activeBook.completion, stale: true } } : {}) });
+                } catch { addToast('书稿保存失败，请重试', 'error'); return; }
                 setSegments(newSegments);
-                updateNovel(activeBook.id, { segments: newSegments, ...(activeBook.completion ? { completion: { ...activeBook.completion, stale: true } } : {}) });
                 setConfirmDialog(null);
             }
         });
@@ -745,10 +768,13 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
             }
             const summarySeg: NovelSegment = { id: `seg-summary-${Date.now()}`, role: 'analyst', type: 'analysis', authorId: 'system', content: summaryContent, focus: 'chapter_summary', creativeIdentity, timestamp: Date.now(), meta: { reaction: '本章结束', suggestion: '新章节开始' } };
             const newSegments = [...segments, summarySeg];
-            setSegments(newSegments);
             await updateNovel(activeBook.id, { segments: newSegments });
+            setSegments(newSegments);
             setSummaryContent('');
             addToast('章节已归档', 'success');
+        } catch {
+            setShowSummaryModal(true);
+            addToast('书稿保存失败，请重试', 'error');
         } finally {
             summaryLock.current = false;
         }
@@ -1027,7 +1053,7 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
                     <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); onOpenSettings(); }}>书稿设置</button>
                     {!isSingle && <button onClick={() => { setShowMenu(false); setShowHistoryModal(true); }}>历史章节</button>}
                     {!isSingle && !isCompleted && <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); handleGenerateSummary('chapter'); }}>结束本章</button>}
-                    {isCompleted ? <button onClick={() => updateNovel(activeBook.id, { completion: { ...activeBook.completion!, completedAt: undefined } })}>重新开启作品</button> : <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); handleGenerateSummary('work'); }}>完结作品</button>}
+                    {isCompleted ? <button onClick={() => updateNovel(activeBook.id, { completion: { ...activeBook.completion!, completedAt: undefined } }).catch(() => addToast('书稿保存失败，请重试', 'error'))}>重新开启作品</button> : <button disabled={isTyping || isGeneratingSummary} onClick={() => { setShowMenu(false); handleGenerateSummary('work'); }}>完结作品</button>}
                     <button onClick={() => { setShowMenu(false); openForwardModal('work'); }}>分享全文</button>
                     {!isSingle && <button onClick={() => { setShowMenu(false); openForwardModal('current'); }}>分享当前章</button>}
                     <button onClick={downloadTxt}>导出 TXT</button><button onClick={() => { setShowMenu(false); setReadingPanel('layout'); }}>排版设置</button>
@@ -1042,7 +1068,7 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
             </Modal>
             <Modal isOpen={!!readingPanel} title={readingPanel === 'contents' ? '目录' : readingPanel === 'theme' ? '内页主题' : '阅读排版'} onClose={() => setReadingPanel(null)}>
                 {readingPanel === 'contents' && <div className="grid gap-2">{chapterContentList.map((chapter,index) => <button key={chapter.id} onClick={() => goToChapter(index)}>{chapter.title}</button>)}<button onClick={() => goToChapter(null)}>返回当前章</button></div>}
-                {readingPanel === 'theme' && <NovelThemePicker value={activeTheme.id} onChange={id=>{void updateNovel(activeBook.id,{coverStyle:id});}}/>}
+                {readingPanel === 'theme' && <NovelThemePicker value={activeTheme.id} onChange={id=>{void updateNovel(activeBook.id,{coverStyle:id}).catch(() => addToast('主题保存失败，请重试', 'error'));}}/>}
                 {readingPanel === 'layout' && <div className="space-y-4 text-sm">
                     <label className="flex items-center justify-between">字号预设<select aria-label="正文字号" value={layoutIndex} onChange={e => { changeLayout(Number(e.target.value)); updateReadingSettings({ fontSize:undefined,lineHeight:undefined,gap:undefined }); }}>{layouts.map((item,index) => <option key={item.label} value={index}>{item.label}</option>)}</select></label>
                     {([['fontSize','字号',13,30,1,layout.fontSize],['lineHeight','行距',1.3,2.6,.1,layout.lineHeight],['gap','段间距',0,36,2,layout.gap],['margin','页边距',12,40,2,readingSettings.margin ?? 20]] as const).map(([key,label,min,max,step,value]) => <label key={key} className="block">{label} · {value}<input className="w-full" aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e => updateReadingSettings({[key]:Number(e.target.value)})} /></label>)}
