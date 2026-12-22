@@ -83,7 +83,10 @@ it('每次更换保留覆盖前的版本，相同造型不重复，单删与清�
     await deleteLooks(char.id,await listLooks(char.id));
     thumbnail.mockResolvedValue('新图');
     const first=await saveVectorPet(char.id,project);
-    await saveVectorPet(char.id,project);
+    const clock=vi.spyOn(Date,'now').mockReturnValue(first.updatedAt+1000);
+    const duplicate=await saveVectorPet(char.id,project);
+    clock.mockRestore();
+    expect(duplicate).toEqual(first);
     const [original]=await listLooks(char.id);
     expect(await listLooks(char.id)).toHaveLength(1);
     expect(await readLook(char.id,original)).toMatchObject(char.chibiStudio!.vectorPet!);
