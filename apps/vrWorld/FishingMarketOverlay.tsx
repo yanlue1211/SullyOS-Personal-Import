@@ -1,3 +1,5 @@
+import { CatchFilters } from './CatchFilters';
+import { catchView, initialCatchFilter } from '../../utils/vrWorld/catchView';
 import { MarketResponseDetails } from './MarketResponseDetails';
 import { MarketNPCReplyError } from '../../utils/vrWorld/marketNPCSession';
 import { sarNpcContentEnabled } from '../../utils/vrWorld/sarNpcPreference';
@@ -92,7 +94,10 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
     const [fulfillmentCatchId,setFulfillmentCatchId]=useState('');
     const [now,setNow]=useState(Date.now());
     const [archivePage,setArchivePage]=useState(0);
-    const [inventoryPage,setInventoryPage]=useState(0);
+    const [requestedPage,setInventoryPage]=useState(0);
+    const [inventoryFilter,setInventoryFilter]=useState(initialCatchFilter);
+    const [listingFilter,setListingFilter]=useState(initialCatchFilter);
+    const [deliveryFilter,setDeliveryFilter]=useState(initialCatchFilter);
     const [draft,setDraft]=useState({catchId:'',speciesId:'dinosaur-egg',label:'',price:'0',body:'',alias:''});
     const actor=actors.find(a=>a.id===viewer)||user;
     const report=(e:unknown)=>{const message=e instanceof Error?e.message:String(e);setError(message);addToast?.(message,'error');};
@@ -158,12 +163,14 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
     };
     const onCaught=async(c:FishingCatch)=>{await commit(s=>addCatchToState(s,c));};
     const beginPost=(mode:Compose,catchId='')=>{
+        setListingFilter(initialCatchFilter);
         const c=state.inventory.find(c=>c.id===catchId);
         setDraft({catchId,speciesId:'dinosaur-egg',label:'',price:c?String(catchValue(state,c)):mode==='tip'?'10':'0',body:'',alias:''});setCompose(mode);setError('');
     };
     const publish=()=>void act(s=>{
         const price=Number(draft.price);if(!draft.price.trim())throw new Error('请填写金额');
         if(compose==='listing'){
+            if(hiddenListing)throw new Error('请重新选择商品');
             const caught=draft.catchId?s.inventory.find(c=>c.id===draft.catchId):null;
             if(draft.catchId&&!caught)throw new Error('选中的藏品已经不在手中');
             return createListing(s,user,caught||null,price,draft.body,Date.now(),draft.label,draft.alias);
@@ -197,6 +204,14 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
     const owned = useMemo(() => tab === 'catalog'
         ? state.inventory.filter(c => c.ownerId === actor.id && (!selling || speciesById(c.speciesId)?.category === 'fish')).reverse()
         : [], [tab, state.inventory, actor.id, selling]);
+    const showInventoryPage = (page:number) => {
+        setInventoryPage(page);
+        mainRef.current?.scrollTo({top:0});
+    };
+    const inventoryView = useMemo(()=>catchView(owned, inventoryFilter),[owned,inventoryFilter]);
+    const visible = inventoryView.rows;
+    const inventoryPage = Math.min(requestedPage, Math.max(0,Math.ceil(visible.length/12)-1));
+    useEffect(()=>{setInventoryPage(0);setInventoryFilter(initialCatchFilter);},[actor.id,selling]);
     // Story-only gifts appear in the SAR collection, outside this water catalog.
     const discoveries = useMemo(() => tab === 'catalog'
         ? personalFishingCollection(state, actor.id).filter(entry => FISH_CATALOG.some(f => f.id === entry.speciesId))
@@ -224,7 +239,11 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
     const activePost=selectedPost?[...state.listings,...state.requests].find(p=>p.id===selectedPost.id):null;
     const draftCatch=compose==='listing' && draft.catchId ? state.inventory.find(c=>c.id===draft.catchId) : undefined;
     const needsSpecimen=activePost&&'kind' in activePost&&activePost.kind==='item'&&activePost.authorId!==user.id&&activePost.status==='open';
-    const fulfillmentCatches=needsSpecimen?availableCatches(state,user.id).filter(c=>c.speciesId===activePost.speciesId):[];
+    const listingView=useMemo(()=>catchView(compose==='listing'?availableCatches(state,user.id):[],listingFilter),[compose,state,user.id,listingFilter,now]);
+    const hiddenListing=compose==='listing' && !!draft.catchId && !listingView.rows.some(c=>c.id===draft.catchId);
+    const deliveryChoices=needsSpecimen?availableCatches(state,user.id).filter(c=>c.speciesId===activePost.speciesId):[];
+    const deliveryView=catchView(deliveryChoices,deliveryFilter);
+    const fulfillmentCatches=deliveryView.rows;
     const postSpecimen=(p:BoardPost)=>{
         if(!('price' in p))return p.fulfilledCatch;
         if (p.catchSnapshot || !p.catchId) return p.catchSnapshot;
@@ -250,7 +269,7 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
         </div>}
         {mode==='fishing'&&deliveryPending&&<button disabled={busy} className="fish-action mt-2 w-full" onClick={retryDelivery}>重试发送记录与分享</button>}
     </section>;
-    const postRow=(p:BoardPost)=><button key={p.id} type="button" onClick={()=>{setSelectedPost(p);setPostText('');setFulfillmentCatchId('');setError('');}} className="board-note">
+    const postRow=(p:BoardPost)=><button key={p.id} type="button" onClick={()=>{setSelectedPost(p);setDeliveryFilter(initialCatchFilter);setPostText('');setFulfillmentCatchId('');setError('');}} className="board-note">
         <div className="board-note-meta"><span>{ownerName(p)} · {postKind(p)}</span><span>{p.status==='open'?(p.comments.length?`${p.comments.length} 条回复`:''):statusLabel[p.status]}</span></div>
         <div className="board-note-title">{p.itemLabel}</div>
         <p className="board-note-excerpt">{('note' in p?p.note:(p as MarketRequest).body)||'点开看看这张便笺。'}</p>
@@ -288,9 +307,11 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
                     <div className="mt-4 flex items-center justify-between"><h2 className="text-[14px]">{actor.name} 的收藏</h2><span className="fish-note">{owned.length} 件 · 研究 {state.research[actor.id]||0}</span></div>
                     {actor.id!=='user'&&<p className="fish-note mt-1">你可以回看 ta 的收藏；鱼获和交易由 ta 在自己的活动中决定。</p>}
                     {actor.id==='user'&&<p className="fish-note mt-1">点一条鱼，可以按今天的行情交给{sarNpcContentEnabled()?'艾文':'回收站'}。</p>}
-                    <div className="mt-3 grid grid-cols-2 gap-2">{owned.slice(inventoryPage*12,inventoryPage*12+12).map(c=><button className="rounded-xl bg-[#c8e0ea08] p-3 text-left" key={c.id} onClick={()=>{setSelectedCatch(c);setError('');}}><div className="flex justify-center"><FishArt speciesId={c.speciesId} halloweenHat={c.halloweenHat} christmasHat={c.christmasHat} size={118}/></div><div className="mt-1 text-[12px]">{speciesById(c.speciesId)?.name}</div><div className="fish-note">{'✦'.repeat(c.quality)} · {c.sizeCm} cm{c.displayed?' · 陈列中':''}{c.incubatingUntil?' · 孵化中':''}</div></button>)}</div>
+                    {owned.length>0 && <CatchFilters value={inventoryFilter} view={inventoryView} onChange={next=>{setInventoryFilter(next);showInventoryPage(0);}}/>}
+                    {owned.length>0 && !visible.length && <p className="fish-note py-5 text-center">没有符合条件的鱼</p>}
+                    <div className="mt-3 grid grid-cols-2 gap-2">{visible.slice(inventoryPage*12,inventoryPage*12+12).map(c=><button className="rounded-xl bg-[#c8e0ea08] p-3 text-left" key={c.id} onClick={()=>{setSelectedCatch(c);setError('');}}><div className="flex justify-center"><FishArt speciesId={c.speciesId} halloweenHat={c.halloweenHat} christmasHat={c.christmasHat} size={118}/></div><div className="mt-1 text-[12px]">{speciesById(c.speciesId)?.name}</div><div className="fish-note">{'✦'.repeat(c.quality)} · {c.sizeCm} cm{c.displayed?' · 陈列中':''}{c.incubatingUntil?' · 孵化中':''}</div></button>)}</div>
                     {!owned.length&&<p className="fish-note py-7 text-center">{selling?'现在还没有鱼可以卖，先去钓一会儿吧。':'水箱还空着。收藏从第一竿开始。'}</p>}
-                    {owned.length>12&&<div className="mt-3 flex justify-between"><button className="fish-action" disabled={inventoryPage===0} onClick={()=>setInventoryPage(p=>p-1)}>上一页</button><span className="fish-note">{inventoryPage+1} / {Math.ceil(owned.length/12)}</span><button className="fish-action" disabled={(inventoryPage+1)*12>=owned.length} onClick={()=>setInventoryPage(p=>p+1)}>下一页</button></div>}
+                    {visible.length>12&&<div className="mt-3 flex justify-between"><button className="fish-action" disabled={inventoryPage===0} onClick={()=>showInventoryPage(inventoryPage-1)}>上一页</button><span className="fish-note">{inventoryPage+1} / {Math.ceil(visible.length/12)}</span><button className="fish-action" disabled={(inventoryPage+1)*12>=visible.length} onClick={()=>showInventoryPage(inventoryPage+1)}>下一页</button></div>}
                     <div className="fish-divider mt-5 flex items-center justify-between pt-4"><h2 className="text-[14px]">{actor.name} 的水域图鉴</h2><span className="fish-note">{discoveries.length} / {FISH_CATALOG.length}</span></div>
                     <p className="fish-note mt-1">亮起的天气是今天；匹配时更容易钓到。恐龙都是橡皮泥模型，可以放进箱庭。</p>
                     <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5">{FISH_CATALOG.map(f => {
@@ -371,15 +392,17 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
         {compose&&<BoardPage title="写便笺" onClose={()=>setCompose(null)}>
             <div className="board-compose">
                 <label className="block fish-note">我想<select aria-label="便笺用途" className="fish-input mt-1" value={compose} onChange={e=>{const next=e.target.value as Compose;setCompose(next);setError('');setDraft(d=>({...d,price:next==='listing'&&draftCatch?String(catchValue(state,draftCatch)):next==='tip'?'10':'0'}));}}><option value="favor">收到一句回应</option><option value="item">找到一件藏品</option><option value="listing">转让一件东西</option><option value="tip">收一份心意</option></select></label>
-                {compose==='listing'?<label className="block fish-note">商品<select className="fish-input mt-1" value={draft.catchId} onChange={e=>{const c=state.inventory.find(c=>c.id===e.target.value);setDraft(d=>({...d,catchId:e.target.value,price:c?String(catchValue(state,c)):'0'}));}}><option value="">自定义文字商品（没有实物）</option>{availableCatches(state,'user').map((c,i)=><option key={c.id} value={c.id}>{specimenLabel(marketCatchSnapshot(state,c))} · 第 {i+1} 件</option>)}</select></label>:compose==='item'?<label className="block fish-note">需要的物种<select className="fish-input mt-1" value={draft.speciesId} onChange={e=>setDraft(d=>({...d,speciesId:e.target.value}))}>{FISH_CATALOG.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>:null}
+                {compose==='listing' && <CatchFilters value={listingFilter} view={listingView} onChange={setListingFilter}/>}
+                {hiddenListing && <p className="fish-note" role="status">原来选的藏品已不在列表，请重新选择。</p>}
+                {compose==='listing'?<label className="block fish-note">商品<select aria-label="商品"  className="fish-input mt-1" value={hiddenListing?'__hidden__':draft.catchId} onChange={e=>{const catchId=e.target.value;const c=listingView.rows.find(c=>c.id===catchId);setDraft(d=>({...d,catchId,price:c?String(catchValue(state,c)):'0'}));}}>{hiddenListing&&<option disabled value="__hidden__">请重新选择商品</option>}<option value="">自定义文字商品（没有实物）</option>{listingView.rows.map((c,i)=><option key={c.id} value={c.id}>{specimenLabel(marketCatchSnapshot(state,c))} · 第 {i+1} 件</option>)}</select></label>:compose==='item'?<label className="block fish-note">需要的物种<select className="fish-input mt-1" value={draft.speciesId} onChange={e=>setDraft(d=>({...d,speciesId:e.target.value}))}>{FISH_CATALOG.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>:null}
                 {(compose==='listing'&&!draft.catchId||compose==='favor'||compose==='tip')&&<label className="block fish-note">便笺标题<input className="fish-input mt-1" maxLength={40} value={draft.label} placeholder={compose==='tip'?'例如：想买一根新鱼竿':'例如：求一句鼓励'} onChange={e=>setDraft(d=>({...d,label:e.target.value}))}/></label>}
                 <label className="block fish-note">想说的话<textarea aria-label="便笺正文" className="fish-input mt-1" rows={4} maxLength={240} value={draft.body} placeholder="把想说的留在这里。" onChange={e=>setDraft(d=>({...d,body:e.target.value}))}/></label>
                 <label className="block fish-note">{compose==='tip'?'希望收到的鳞币':compose==='listing'?'售价（鳞币）':'给对方的酬谢（鳞币）'}<input aria-label="金额" className="fish-input mt-1" type="number" min={0} max={1000000} step={1} value={draft.price} onChange={e=>setDraft(d=>({...d,price:e.target.value}))}/></label>
-                {compose==='listing'&&draftCatch&&<p className="fish-note">今日参考价 {catchValue(state,draftCatch)} 鳞币 · 你可以自己定价。</p>}
+                {compose==='listing'&&!hiddenListing&&draftCatch&&<p className="fish-note">今日参考价 {catchValue(state,draftCatch)} 鳞币 · 你可以自己定价。</p>}
                 <details className="board-signature"><summary>署名 · {draft.alias||user.name}</summary><input aria-label="匿名笔名" className="fish-input mt-2" maxLength={24} value={draft.alias} placeholder="笔名（留空使用自己的名字）" onChange={e=>setDraft(d=>({...d,alias:e.target.value}))}/></details>
                 <p className="fish-note">{compose==='tip'?'对方响应时付款，你收到这份心意。':compose==='favor'?'对方提交文字后即收到酬谢；不支持需要后续验收的任务。':compose==='item'?'对方交付藏品时，你支付酬谢。':draft.catchId?'成交时交出这件藏品，你收到售价。':'文字约定不含实物，成交时你收到售价。'} 金额可以为 0，便笺保留 24 小时。</p>
                 {error&&<p role="alert" className="text-[12px] text-amber-100">{error}</p>}
-                <button className="fish-action primary w-full" disabled={busy} onClick={publish}>贴上布告板</button>
+                <button className="fish-action primary w-full" disabled={busy||hiddenListing} onClick={publish}>贴上布告板</button>
             </div>
         </BoardPage>}
         {activePost&&<BoardPage title="便笺" label={activePost.itemLabel} onClose={()=>setSelectedPost(null)}>
@@ -403,11 +426,16 @@ export const FishingMarketOverlay:React.FC<Props> = ({initialEntry='water',apiCo
             {activePost.comments.length>0&&<div className="fish-divider mt-4 space-y-3 pt-3">{activePost.comments.map(c=><div key={c.id} className="text-[12px] leading-6"><span className="board-comment-author">{c.alias||c.authorName}</span>：<span className="whitespace-pre-wrap break-words">{c.content}</span></div>)}</div>}
             {activePost.status==='open'&&<><label className="block fish-note mt-5">{'kind' in activePost&&activePost.kind==='favor'?'写下你的回应':'留句话'}<textarea aria-label="回复或交付内容" className="fish-input mt-1" rows={3} value={postText} maxLength={240} placeholder="说点什么……" onChange={e=>setPostText(e.target.value)}/></label>
                 {needsSpecimen&&<div className="mt-3">
+                    {!!deliveryChoices.length && speciesById(deliveryChoices[0].speciesId)?.category==='fish' &&
+                        <CatchFilters fixedSpecies value={deliveryFilter} view={deliveryView} onChange={next=>{
+                            setDeliveryFilter(next);
+                            if(!catchView(deliveryChoices,next).rows.some(c=>c.id===fulfillmentCatchId))setFulfillmentCatchId('');
+                        }}/>}
                     <label className="block fish-note">选择交付的藏品<select aria-label="选择交付的藏品" className="fish-input mt-1" value={fulfillmentCatchId} onChange={e=>setFulfillmentCatchId(e.target.value)}>
                         <option value="">请选择具体哪一件</option>
                         {fulfillmentCatches.map((c,i)=><option key={c.id} value={c.id}>{specimenLabel(marketCatchSnapshot(state,c))} · 第 {i+1} 件</option>)}
                     </select></label>
-                    <p className="fish-note mt-1">{fulfillmentCatches.length?'交付后，这件藏品归对方，你收到出价的鳞币。':'没有可交付的同种藏品；已挂板、孵化中或等待角色处理的藏品不能交付。'}</p>
+                    <p className="fish-note mt-1">{fulfillmentCatches.length?'交付后，这件藏品归对方，你收到出价的鳞币。':deliveryChoices.length?'没有符合装扮条件的鱼。':'没有可交付的同种藏品；已挂板、孵化中或等待角色处理的藏品不能交付。'}</p>
                 </div>}
                 <div className="board-detail-actions">
                 {ownerId(activePost)!=='user'&&<button disabled={busy||!!needsSpecimen&&!fulfillmentCatches.some(c=>c.id===fulfillmentCatchId)} className="fish-action primary" onClick={()=>void act(s=>'price' in activePost?buyListing(s,activePost.id,user):fulfillRequest(s,activePost.id,user,postText,Date.now(),fulfillmentCatchId))}>{activePost.encounter?('price' in activePost?(activePost.price?`支付 ${activePost.price} 鳞币，参与`:'去看看'):activePost.offer?`接下这份活 · 酬谢 ${activePost.offer} 鳞币`:'接受邀请'):'price' in activePost?`支付 ${activePost.price} 鳞币，买下`:activePost.kind==='tip'?`赠予 ${activePost.offer} 鳞币`:activePost.kind==='favor'?(isFreeNote(activePost)?'提交回应并完成':`提交并领取 ${activePost.offer} 鳞币`):`交付并领取 ${activePost.offer} 鳞币`}</button>}

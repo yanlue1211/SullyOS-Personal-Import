@@ -1,0 +1,10 @@
+.catch-filters{display:grid;gap:6px;margin:12px 0;color:inherit;font-size:12px;min-width:0}
+.catch-filter-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.catch-filter-row strong{font-weight:500;white-space:nowrap}
+.catch-filter-row select,.catch-filter-row button{box-sizing:border-box;font:inherit;line-height:1.4;color:inherit;min-height:38px;min-width:0;border:1px solid color-mix(in srgb,currentColor 19%,transparent);background:color-mix(in srgb,currentColor 5%,transparent);border-radius:10px;padding:6px 8px}
+.catch-filter-row select{max-width:65%;text-overflow:ellipsis}
+.catch-filter-row:last-child select{flex:1}
+.catch-filter-row button{white-space:nowrap;cursor:pointer}
+.catch-filter-row button:active{background:color-mix(in srgb,currentColor 14%,transparent)}
+.catch-filter-row option{background:#fafbf6;color:#354638}
+.fishing-shell:not(.fishing-board-shell) .catch-filter-row option{background:#10202c;color:#e1eef2}
