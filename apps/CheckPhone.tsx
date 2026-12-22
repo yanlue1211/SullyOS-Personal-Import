@@ -781,7 +781,7 @@ ${rosterInfo}
 **真假甄别 + 关系判定（务必走心）**：
 - 联系人就是名单里的人 → "kind":"real"，"linkedName" 填名单里的**原名**；否则按人设虚构 → "kind":"npc"。
 - **关系必须贴合上面每个真实角色的设定与已知关系，别凭空安成「同事/老友」**。机主跟某人**根本不认识、或只是在某处（如「彼方」VR 世界）打过照面**，就如实标（如「彼方网友」「不太熟」「点头之交」），**不认识就别硬塞进通讯录**。
-- "identity" 写**机主对 TA 的称呼 / 关系备注**（如「学长」「前任」「彼方网友」「中间人」），要具体贴合来历、别只写真名——它会作为备注名显示。${fictionRule}`;
+- "identity" 写**机主对 TA 的称呼 / 关系备注**（如「学长」「前任」「彼方网友」「中间人」），要具体贴合来历、别只写真名——它会作为备注名显示。若最新互动明确改变了关系，请按当前时间线更新旧称呼；没有新依据就沿用。${fictionRule}`;
 
             let promptInstruction = "";
             let logPrefix = "";
@@ -1958,7 +1958,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                 affinityA: contact.affinity, affinityB: bToA?.affinity ?? 0,
                 existingDetail: recentDetail, observation: { at: observedAt, earliest, history: existing?.turnTimes?.slice(aArchived) },
                 // bNote = A 对 B 的备注（喂给 A）；aNote = B 对 A 的备注（喂给 B）。别接反。
-                aNote: bToA?.note, bNote: contact.note,
+                aNote: bToA?.note, bNote: contact.note, aContact: contact, bContact: bToA,
                 bLearned: contact.learned, aLearned: bToA?.learned,
                 aSummary: topicText(contact.topicBox), bSummary: topicText(bToA?.topicBox),
             });
@@ -1981,13 +1981,13 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                 assertConversationCurrent(mirror, findContactConversation(bLive, bToA?.id, targetChar.name));
                 const timestamp = turnTimes.at(-1)?.occurredAt ?? observedAt;
                 return [
-                    { owner: aLive, partner: bLive, name: liveContact.name, detail: aFull, delta: result.aDelta, learnedNew: result.aLearnedNew },
-                    { owner: bLive, partner: aLive, name: aLive.name, detail: bFull, delta: result.bDelta, learnedNew: result.bLearnedNew },
+                    { owner: aLive, partner: bLive, name: liveContact.name, detail: aFull, delta: result.aDelta, learnedNew: result.aLearnedNew, previousIdentity: contact.identity, newIdentity: result.aNewIdentity },
+                    { owner: bLive, partner: aLive, name: aLive.name, detail: bFull, delta: result.bDelta, learnedNew: result.bLearnedNew, previousIdentity: bToA?.identity, newIdentity: result.bNewIdentity },
                 ].map(side => {
                     const recordId = `rec-${crypto.randomUUID()}`;
                     const { phoneState, broadcast } = applyRealConversationToPhoneState(side.owner.phoneState, {
                         partnerName: side.name, partnerCharId: side.partner.id, detail: side.detail,
-                        delta: side.delta, learnedNew: side.learnedNew, seedIdentity: contact.identity,
+                        delta: side.delta, learnedNew: side.learnedNew, previousIdentity: side.previousIdentity, newIdentity: side.newIdentity,
                         timestamp, recordId, turnTimes, observedAt,
                     });
                     const partner = phoneState.contacts!.find(item => item.linkedCharId === side.partner.id)!;

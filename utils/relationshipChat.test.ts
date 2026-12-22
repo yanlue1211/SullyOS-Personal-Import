@@ -165,3 +165,16 @@ it('requires new auto-generated sessions to identify speakers and finish with an
     expect(() => parseGeneratedAiTranscript('我: 没有回信')).toThrow();
     expect(parseGeneratedAiTranscript('对方: 还想继续聊吗？')).toEqual([{ isMe: false, text: '还想继续聊吗？' }]);
 });
+
+it('隔离两侧称呼，保护手动、清空和并发更新，剥离无效备注',async()=>{
+ const {parseRealConversationReply,applyRealConversationToPhoneState}=await import('./relationshipChat');
+ expect(parseRealConversationReply('在吗\n[[备注名:师兄]]','甲')).toMatchObject({text:'在吗',identity:'师兄'});
+ expect(parseRealConversationReply('好[[备注名:'+ '长'.repeat(61)+']]','乙')).toMatchObject({text:'好',identity:undefined});
+ const update=(identity?:string,identityManual=false)=>applyRealConversationToPhoneState({
+    contacts:upsertContact([],{name:'甲',kind:'real',linkedCharId:'a',identity,identityManual}),records:[]
+ } as any,{partnerName:'甲',partnerCharId:'a',detail:'我: 在吗',delta:0,timestamp:1,recordId:'r',previousIdentity:'学长',newIdentity:'师兄'}).phoneState.contacts![0].identity;
+ expect(update('学长')).toBe('师兄');
+ expect(update('学长',true)).toBe('学长');
+ expect(update(undefined,true)).toBeUndefined();
+ expect(update('新称呼')).toBe('新称呼');
+});

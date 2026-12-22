@@ -1129,7 +1129,7 @@ ${voiceActingGuide()}`;
         const recollectionReminder = promptOptions?.appRules === undefined
             ? '\n【闲聊回忆】日期只用来核对先后，聊往事先说记得的细节，能不提时间就不提。需要定位时按真实间隔说“前两天”“上星期”；超过一个月通常只说“二月那阵子”或“那时候”，有依据才说“过年那会儿”。别照抄几月几号或距今多少天。拿不准就说大概或坦白记不清，缺时间依据不猜。对方问具体哪天、核对约定或纪念日等确需精确时，按可靠的事件日期回答。\n'
             : '';
-        const recencyTail = timestampReminder + recollectionReminder + emojiNameReminder + (humanStyle ? (promptOptions?.appRules === undefined ? IM_FRAGMENTED_CHAT_TAIL : '') + buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
+        const recencyTail = timestampReminder + emojiNameReminder + recollectionReminder + (humanStyle ? (promptOptions?.appRules === undefined ? IM_FRAGMENTED_CHAT_TAIL : '') + buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
 
         if (!humanStyle && char.memoryPalaceEnabled && char.memoryPalaceInjection) volatileState += '\n' + char.memoryPalaceInjection;
 
