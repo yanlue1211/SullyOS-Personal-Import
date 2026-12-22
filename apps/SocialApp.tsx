@@ -1,3 +1,4 @@
+import { sparkCandidates, deleteReviewedSparkPosts } from '../utils/sparkManual';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
 import { ContextBuilder } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -833,24 +834,32 @@ ${buildSparkCommentHistory(post)}
         setSelectedPost(null);
     };
 
-    const handleClearFeed = () => {
-        refreshRequestRef.current?.abort();
-        commentRequestRef.current?.controller.abort();
-        replyRequestRef.current?.controller.abort();
-        refreshRequestRef.current = null;
-        commentRequestRef.current = null;
-        replyRequestRef.current = null;
-        setIsRefreshing(false);
-        setLoadingComments(false);
-        setIsReplyingToUser(false);
-        feedRef.current = [];
-        setFeed([]);
-        setSelectedPost(null);
-        DB.clearSocialPosts();
-        setShowSettings(false);
-        addToast('推荐流已清空', 'success');
-        trackEvent('清空 Spark 推荐流');
+    const [days, setDays] = useState(30);
+    const [keep, setKeep] = useState(0);
+    const [review, setReview] = useState<SocialPost[]>();
+    const [cleaning, setCleaning] = useState(false);
+    const handleClearFeed = async () => {
+        if (cleaning || isRefreshing || loadingComments || isReplyingToUser) return;
+        if (!review) {
+            const rows = sparkCandidates(feedRef.current, days, keep);
+            if (!rows.length) return addToast('没有符合条件的推荐帖', 'info');
+            setReview(rows);
+            return;
+        }
+        setCleaning(true);
+        try {
+            const removed = new Set(await deleteReviewedSparkPosts(review));
+            feedRef.current = feedRef.current.filter(p => !removed.has(p.id));
+            setFeed(feedRef.current);
+            setSelectedPost(p => p && removed.has(p.id) ? null : p);
+            addToast(`已清理 ${removed.size} 条，跳过 ${review.length - removed.size} 条`, 'success');
+            setReview(undefined);
+        } catch (error) {
+            console.warn('[Spark] 清理失败',error);
+            addToast('清理失败，请重试', 'error');
+        } finally { setCleaning(false); }
     };
+    useEffect(() => { if (!showSettings) setReview(undefined); }, [showSettings]);
 
     // --- Renderers ---
 
@@ -996,6 +1005,23 @@ ${buildSparkCommentHistory(post)}
             <Modal isOpen={showSettings} title="身份管理" onClose={() => setShowSettings(false)}>
                 <div className="space-y-6">
                     <div className="max-h-[50vh] overflow-y-auto no-scrollbar space-y-6 px-1">
+                        <section className="space-y-2 text-xs text-slate-600">
+                            <b>手动清理推荐帖</b>
+                            <p>本人、收藏和来源不明的帖子保留。满足任一条件就列入预览，不会自动删除。</p>
+                            <div className="flex flex-wrap gap-2">
+                                <select aria-label="按时间清理" disabled={cleaning} value={days} onChange={e=>{setDays(+e.target.value);setReview(undefined);}}>
+                                    {[0,7,30,90].map(n=><option key={n} value={n}>{n ? n+' 天前' : '不限时间'}</option>)}
+                                </select>
+                                <select aria-label="按数量清理" disabled={cleaning} value={keep} onChange={e=>{setKeep(+e.target.value);setReview(undefined);}}>
+                                    {[0,100,300,1000,-1].map(n=><option key={n} value={n}>{n === -1 ? '清空可清理的推荐帖' : n ? '仅留最新 '+n+' 条' : '不限数量'}</option>)}
+                                </select>
+                            </div>
+                            {review && <div className="bg-rose-50 p-2 rounded-lg">
+                                将连同评论删除，无法撤销。
+                                <button disabled={cleaning} onClick={()=>setReview(undefined)}>取消预览</button>
+                                <ul className="max-h-28 overflow-y-auto">{review.map(p=><li key={p.id} className="truncate">{p.authorName} · {p.title || p.content}</li>)}</ul>
+                            </div>}
+                        </section>
                         <p className="text-xs text-slate-400 bg-slate-50 p-2 rounded-lg">
                             为角色添加“马甲”(Sub-Accounts)。AI 发帖时会根据内容选择合适的身份。
                         </p>
@@ -1048,7 +1074,10 @@ ${buildSparkCommentHistory(post)}
                         ))}
                     </div>
                     <div className="flex gap-3 pt-2">
-                        <button onClick={handleClearFeed} className="flex-1 py-3 bg-white border border-slate-200 text-slate-500 font-bold rounded-xl text-xs active:bg-slate-50">清空推荐流</button>
+                        <button disabled={cleaning || isRefreshing || loadingComments || isReplyingToUser || (!keep && !days)}
+                            onClick={handleClearFeed} className="flex-1 py-3 bg-white border border-slate-200 text-rose-600 font-bold rounded-xl text-xs disabled:opacity-40">
+                            {cleaning ? '清理中…' : review ? '确认删除 ' + review.length + ' 条' : '预览清理'}
+                        </button>
                         <button onClick={() => setShowSettings(false)} className="flex-1 py-3 bg-[#ff2442] text-white font-bold rounded-xl text-xs shadow-lg shadow-red-200 active:scale-95 transition-transform">完成</button>
                     </div>
                 </div>

@@ -1616,12 +1616,13 @@ export const DB = {
     await DB.deleteMessages([id]);
   },
 
-  deleteMessages: async (ids: number[]): Promise<void> => {
+  deleteMessages: async (ids: number[], storyGuard?: (tx: IDBTransaction) => void): Promise<void> => {
       if (!ids.length) return;
       const { preserveContentFavoritesBeforeMessageDeletion } = await import('./contentFavorites');
       await preserveContentFavoritesBeforeMessageDeletion({ ids });
       const db = await openDB();
       const storeNames = [STORE_MESSAGES, STORE_ASSETS];
+      if (storyGuard) storeNames.push(STORE_STORY_THEATERS);
       const hasAnnStore = db.objectStoreNames.contains(STORE_VR_ANNOTATIONS);
       const hasCharStore = db.objectStoreNames.contains(STORE_CHARACTERS);
       if (hasAnnStore) storeNames.push(STORE_VR_ANNOTATIONS);
@@ -1637,6 +1638,9 @@ export const DB = {
           let effects: ReturnType<typeof applyLibraryCardDeletionsInTx> | null = null;
           let remaining = uniqueIds.length;
 
+          // Enqueue the story snapshot and mirror checks before all deletes.
+          // Aborting this transaction rolls back the box, text, and voice changes together.
+          storyGuard?.(transaction);
           for (const id of uniqueIds) {
               const req = store.get(id);
               req.onsuccess = () => {

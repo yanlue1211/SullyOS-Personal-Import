@@ -17,6 +17,9 @@ it('coalesces concurrent automatic requests but allows manual reroll after savin
  expect((await DB.getDailySchedule(char.id,getScheduleDateKey(char)))?.slots).toHaveLength(2);
  expect(await generateDailyScheduleForChar(char,{name:'用户'} as any,api,false)).toEqual(results[0]);expect(fetcher).toHaveBeenCalledTimes(1);
  await generateDailyScheduleForChar(char,{name:'用户'} as any,api,true);expect(fetcher).toHaveBeenCalledTimes(2);
+ const prompts = vi.mocked(ContextBuilder.buildCharacterRequest).mock.calls.map(call=>JSON.stringify(call[1]));
+ expect(prompts[0]).toContain('从当天00:00开始');
+ expect(prompts[1]).not.toContain('从当天00:00开始');
 });
 it('failed manual reroll never overwrites the previously stored plan', async()=>{
  vi.spyOn(ContextBuilder,'buildCharacterRequest').mockImplementation(async(_input,messages)=>messages as any);

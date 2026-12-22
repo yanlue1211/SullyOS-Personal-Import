@@ -120,3 +120,40 @@ describe('story archive regeneration', () => {
         expect((await fresh()).archives[0]).toEqual(entry.archives[0]);
     });
 });
+
+describe('剧情拆盒和截断',()=>{
+ it('拆开最新盒保留原文，向量盒不能拆',async()=>{
+   const {unpackLatestStoryArchive}=await import('./storyTail');
+   await DB.saveStoryTheater({...entry,archives:[{...entry.archives[0],strategy:'vector'}]});
+   await expect(unpackLatestStoryArchive(entry.id,'box')).rejects.toThrow();
+   await DB.saveStoryTheater(entry);
+   const result=await unpackLatestStoryArchive(entry.id,'box');
+   expect(result.restoredCount).toBe(2);
+   expect((await fresh()).archives).toHaveLength(0);
+   const rows=await DB.getMessagesByCharId(storyTheaterThreadId(entry.id),true);
+   expect(rows.map(x=>x.content)).toEqual(messages.map(x=>x.content));
+   expect(rows.some(x=>x.metadata?.theaterArchived)).toBe(false);
+ });
+ it('预览后新增原文取消整笔删除，重新确认后只删除本剧情',async()=>{
+   const {previewStoryTail,deleteStoryTail}=await import('./storyTail');
+   const first=await previewStoryTail(entry,{box:'box'});
+   const {id,...base}=messages[0];
+   const next=await DB.saveMessage({...base,metadata:{source:'story_theater'}});
+   await expect(deleteStoryTail(first)).rejects.toThrow('变化');
+   expect((await fresh()).archives.length).toBe(1);
+   const preview=await previewStoryTail(entry,{box:'box'});
+   expect(preview.tail.map(m=>m.id)).toEqual([...messages.map(m=>m.id),next]);
+   await deleteStoryTail(preview);
+   expect((await fresh()).archives).toHaveLength(0);
+   expect(await DB.getMessagesByCharId(base.charId,true)).toEqual([]);
+ });
+ it('从普通楼层开始保留前面的盒子和原文',async()=>{
+   const {previewStoryTail,deleteStoryTail}=await import('./storyTail');
+   const {id,...base}=messages[0];
+   const floor=await DB.saveMessage({...base,metadata:{source:'story_theater'}});
+   await DB.saveMessage({...base,metadata:{source:'story_theater'}});
+   await deleteStoryTail(await previewStoryTail(entry,{floor}));
+   expect((await fresh()).archives).toEqual(entry.archives);
+   expect(await DB.getMessagesByCharId(base.charId,true)).toHaveLength(2);
+ });
+});

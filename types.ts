@@ -3753,6 +3753,8 @@ export interface GroupProfile {
      * roundRobin = 每位成员单独调用一次 API，按成员顺序逐个发言（更真实、防串号，token ≈ 成员数倍）。
      */
     replyMode?: 'director' | 'roundRobin';
+    orchestrated?: boolean;
+    npcs?: GroupNpc[];
     /** 本群拟人化提示词，缺省开启；不继承或修改角色私聊设置。 */
     humanStyleEnabled?: boolean;
     /**
@@ -3775,6 +3777,16 @@ export interface GroupProfile {
   htmlModeEnabled?: boolean;
     /** HTML 模式自定义提示词（追加在内置提示词之后） */
     htmlModeCustomPrompt?: string;
+}
+
+export interface GroupNpc {
+    id: string;
+    name: string;
+    persona: string;
+    /** 头像：和群头像同一种存法（blobref 令牌，转不动时是 data URL）。没有时用首字头像。 */
+    avatar?: string;
+    createdAt: number;
+    removedAt?: number;
 }
 
 export interface GroupTopicBox {

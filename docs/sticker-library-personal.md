@@ -8,7 +8,7 @@
 
 本机图床缓存使用单空间sully-personal-emoji-originals-v1，属可重建缓存。图库和消息保存原链接；下载可读取缓存的原图；完整/文字/媒体备份继续原有表和ZIP路径，不用作者多空间备份或将链接自动替换为文件。只有真正保存的Blob才属于原完整备份。缓存占用与备份不同。
 
-看图起名的新提示词单独待用户审核，本子批不接入请求与入口；联系人备注新提示词也继续待审。后续补审核通过的命名等作者余项，不能将本基础子批视为A11或整轮完成。无记忆核心、schema、Worker/APK、付费模型调用变更。
+2026-12-22 已批准手动看图起名。多选 1 至 10 张，独立识图开启时只用该配置，否则使用对话模型。GIF 静帧，先确认发送，再预览编辑和确认保存；空白跳过，冲突不覆盖。后续继续核其他作者余项，不能将本基础子批视为A11或整轮完成。无记忆核心、schema、Worker/APK、付费模型调用变更。
 
 验证：emojiLibrary.personal、emojiHealth、emojiExport、chatPrompts.emojiVisibility、groupChat/dispatch、stickerVisionImage、backupRoundtrip及scripts/test-sticker-library.mjs（320/390真实Chromium，合成存档，非手机实机）。
 
