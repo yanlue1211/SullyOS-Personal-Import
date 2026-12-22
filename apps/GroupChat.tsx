@@ -13,7 +13,7 @@ import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
 import { isRunnableAuxiliaryApi } from '../utils/auxiliaryApi';
-import { isOutputLimitReason, readFinishReason, MIN_FIXED_OUTPUT_TOKENS, outputLimitIncompleteMessage, outputLimitTruncatedNote } from '../utils/outputLimit';
+import { isTruncatedCompletionAtOutputLimit, outputLimitTruncatedHint, isOutputLimitReason, readFinishReason, MIN_FIXED_OUTPUT_TOKENS, outputLimitIncompleteMessage, outputLimitTruncatedNote } from '../utils/outputLimit';
 import { dialogueMaxTokens, resolveDialogueApi } from '../utils/characterApi';
 import {ChatCardSurface} from '../components/chat/ChatCardSurface';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../utils/anniversaryGifts';
@@ -527,6 +527,11 @@ const GroupMessageItem = React.memo(({
                     )}
                     <div className={selectionMode ? 'pointer-events-none' : ''}>
                         <ChatCardSurface message={msg}>{renderContent()}</ChatCardSurface>
+                        {!selectionMode && !isUser && msg.type === 'text' && msg.metadata?.outputLimitTruncated === true && (
+                            <div className="mt-1 text-[11px] leading-4 text-slate-500 dark:text-slate-300" title={outputLimitTruncatedHint()}>
+                                {outputLimitTruncatedNote()}
+                            </div>
+                        )}
                     </div>
                     {showBelowTimestamp && (
                         <span className={`sully-chat-timestamp-slot absolute top-full ${isUser ? 'right-0' : 'left-0'} mt-0.5 px-1 text-[9px] text-slate-400/80 font-medium whitespace-nowrap pointer-events-none ${showTimestamp === 'hover' ? 'opacity-0 group-hover:opacity-100 transition-opacity' : ''}`}>
@@ -1742,12 +1747,12 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const rawContent = data.choices?.[0]?.message?.content ?? '';
             if (isOutputLimitReason(readFinishReason(data))) {
                 if (!String(rawContent).trim()) throw new Error(outputLimitIncompleteMessage());
-                roundToast(outputLimitTruncatedNote(), 'info');
             }
             const actions = parseDirectorActions(rawContent, groupMembers);
+            if (actions.length && isTruncatedCompletionAtOutputLimit(data)) roundToast(outputLimitTruncatedNote(), 'info');
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.error('Director Parse Error', rawContent);
-                roundToast('AI 输出格式无法解析，请重试', 'error');
+                roundToast(isTruncatedCompletionAtOutputLimit(data) ? outputLimitIncompleteMessage() : 'AI 输出格式无法解析，请重试', 'error');
             }
 
             // Execute Actions（PRIVATE 侧信道/表情/气泡分段/打字延迟在 utils/groupChat/dispatch.ts）
@@ -1758,6 +1763,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 setDirectorPreview(prev => prev ? { ...prev, handoverAfterId: baseline } : prev);
             }
             await dispatchMemberActions(actions, {
+                outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data),
                 instant,
                 onMemberSpoke: async id => {
                     const speaker = characters.find(item => item.id === id);
@@ -1877,6 +1883,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
                     const spokeAt = Date.now();
                     await dispatchMemberActions([{ charId: member.id, content }], {
+                        outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data),
                         onMemberSpoke: async id => {
                             const speaker = characters.find(item => item.id === id);
                             if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
