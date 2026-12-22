@@ -475,12 +475,12 @@ const RoomApp: React.FC = () => {
             const lsData = localStorage.getItem('room_custom_assets');
             let assets: any[] = [];
             if (dbData) {
-                try { assets = JSON.parse(dbData); } catch {}
+                assets = JSON.parse(dbData);
             } else if (lsData) {
-                try { assets = JSON.parse(lsData); localStorage.removeItem('room_custom_assets'); } catch {}
+                assets = JSON.parse(lsData);
             }
             // 迁移旧格式：没有 id/visibility 的旧资产标记为公共
-            let needsSave = false;
+            let needsSave = !dbData && !!lsData;
             const migrated = assets.map((a: any) => {
                 if (!a.id || !a.visibility) {
                     needsSave = true;
@@ -498,10 +498,17 @@ const RoomApp: React.FC = () => {
             }
             if (needsSave && migrated.length > 0) {
                 await DB.saveAsset('room_custom_assets_list', JSON.stringify(migrated));
+                if (!dbData && lsData && localStorage.getItem('room_custom_assets') === lsData
+                    && await DB.getAsset('room_custom_assets_list') === JSON.stringify(migrated)) {
+                    localStorage.removeItem('room_custom_assets');
+                }
             }
             setAllCustomAssets(migrated);
         };
-        loadAssets();
+        void loadAssets().catch(error => {
+            console.warn('[Room] 自定义素材读取失败', error);
+            addToast('房间自定义素材读取失败，请重试', 'error');
+        });
     }, []);
 
     // Helper: Get Virtual "Day" (Reset at 6 AM)

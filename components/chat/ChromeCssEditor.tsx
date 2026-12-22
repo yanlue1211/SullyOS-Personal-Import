@@ -206,16 +206,16 @@ const PRESETS: Preset[] = [
 const PRESET_ASSET_KEY = 'chrome_css_presets';
 
 const loadCustom = async (): Promise<Preset[]> => {
-    try { const fromDb = await DB.getAssetRaw(PRESET_ASSET_KEY); if (Array.isArray(fromDb)) return fromDb; } catch { /* ignore */ }
+    try { const fromDb = await DB.getAssetRaw(PRESET_ASSET_KEY); if (Array.isArray(fromDb)) return fromDb; } catch (error) { console.warn('[ChromeCss] 白框收藏读取失败', error); }
     // 迁移旧 localStorage → IndexedDB
     try {
         const raw = localStorage.getItem(PRESET_STORE_KEY);
         const arr = raw ? JSON.parse(raw) : [];
         if (Array.isArray(arr) && arr.length) { await DB.saveAssetRaw(PRESET_ASSET_KEY, arr); localStorage.removeItem(PRESET_STORE_KEY); return arr; }
-    } catch { /* ignore */ }
+    } catch (error) { console.warn('[ChromeCss] 白框旧收藏载入失败', error); }
     return [];
 };
-const persistCustom = async (list: Preset[]) => { try { await DB.saveAssetRaw(PRESET_ASSET_KEY, list); } catch { /* ignore */ } };
+const persistCustom = async (list: Preset[]) => { try { await DB.saveAssetRaw(PRESET_ASSET_KEY, list); } catch (error) { console.warn('[ChromeCss] 白框收藏保存失败', error); } };
 
 // 导出码：SULLYCSS1: + base64(utf8(JSON))，方便整段复制分享/换机带走。
 const encodePresets = (list: Preset[]): string => 'SULLYCSS1:' + btoa(unescape(encodeURIComponent(JSON.stringify(list))));

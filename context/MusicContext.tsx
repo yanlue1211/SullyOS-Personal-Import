@@ -84,10 +84,10 @@ const loadLocalAlbum = (): Song[] => {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+  } catch (error) { console.warn('[Music] 专辑读取失败', error);  return []; }
 };
 const saveLocalAlbum = (songs: Song[]) => {
-  try { localStorage.setItem(LS_LOCAL_ALBUM_KEY, JSON.stringify(songs)); } catch {}
+  try { localStorage.setItem(LS_LOCAL_ALBUM_KEY, JSON.stringify(songs)); } catch (error) { console.warn('[Music] 专辑保存失败', error); }
 };
 // workerUrl 空串 = 跟随「设置 → 网络代理」的中心地址；非空 = 用户在播放器里手填的，
 // 只在音乐这一处生效。存的是"跟不跟随"这个意图，不是当时中心地址的一份快照——
@@ -135,7 +135,7 @@ const loadCfg = (): MusicCfg => {
     const migrated = migrateWorkerUrl(cfg.workerUrl);
     if (migrated !== cfg.workerUrl) {
       cfg.workerUrl = migrated;
-      try { localStorage.setItem(LS_CFG_KEY, JSON.stringify(cfg)); } catch {}
+      try { localStorage.setItem(LS_CFG_KEY, JSON.stringify(cfg)); } catch (error) { console.warn('[Music] 音乐设置保存失败', error); }
     }
     return cfg;
   } catch { return { ...MUSIC_DEFAULT_CFG }; }
@@ -189,7 +189,7 @@ let __musicControl: { playSong: (song: Song, opts?: {requestedByCharId?: string}
 export const loadMusicControl = () => __musicControl;
 
 const saveCfg = (cfg: MusicCfg) => {
-  try { localStorage.setItem(LS_CFG_KEY, JSON.stringify(cfg)); } catch {}
+  try { localStorage.setItem(LS_CFG_KEY, JSON.stringify(cfg)); } catch (error) { console.warn('[Music] 音乐设置保存失败', error); }
 };
 
 const loadState = (): { queue: Song[]; idx: number } => {
@@ -198,14 +198,14 @@ const loadState = (): { queue: Song[]; idx: number } => {
     if (!raw) return { queue: [], idx: -1 };
     const s = JSON.parse(raw);
     return { queue: Array.isArray(s.queue) ? s.queue : [], idx: typeof s.idx === 'number' ? s.idx : -1 };
-  } catch { return { queue: [], idx: -1 }; }
+  } catch (error) { console.warn('[Music] 播放队列读取失败', error);  return { queue: [], idx: -1 }; }
 };
 
 const saveState = (queue: Song[], idx: number) => {
   try {
     if (queue.length === 0 && idx === -1 && !localStorage.getItem(LS_STATE_KEY)) return;
     localStorage.setItem(LS_STATE_KEY, JSON.stringify({ queue, idx }));
-  } catch {}
+  } catch (error) { console.warn('[Music] 播放队列保存失败', error); }
 };
 
 export const parseLyric = (txt: string): LyricLine[] => {
