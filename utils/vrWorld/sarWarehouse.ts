@@ -3,7 +3,7 @@ import { getSARModuleById as getChip } from './sarGacha';
 import { getSARModuleById as getModule } from './sarModuleShop';
 import { HALLOWEEN_CANDIES } from './kanataHalloween';
 
-export type SARWarehouseItem = FishHats & { id: string; title: string; kind: 'chip' | 'module' | 'catch' | 'souvenir' | 'coupon' | 'candy'; count: number; detail: string; status: string; speciesId?: string };
+export type SARWarehouseItem = FishHats & { id: string; title: string; kind: 'chip' | 'module' | 'catch' | 'souvenir' | 'coupon' | 'candy'; count: number; detail: string; status: string; speciesId?: string; quality?: number; sizeCm?: number };
 /** Current ownership is authoritative; acquisition origin never grants duplicate ownership. */
 export const sarWarehouseItems = (state: FishingMarketState, actorId: string, now = Date.now()): SARWarehouseItem[] => {
     const items: SARWarehouseItem[] = [];
@@ -25,7 +25,7 @@ export const sarWarehouseItems = (state: FishingMarketState, actorId: string, no
         if (!species) continue;
         const toy = state.dinosaurGarden?.toys[caught.id];
         const listed = listedIds.has(caught.id);
-        items.push({ id: caught.id, title: toy?.name || species.name, kind: 'catch', count: 1, speciesId: caught.speciesId, halloweenHat: caught.halloweenHat, christmasHat: caught.christmasHat,
+        items.push({ id: caught.id, title: toy?.name || species.name, kind: 'catch', count: 1, speciesId: caught.speciesId, quality: caught.quality, sizeCm: caught.sizeCm, halloweenHat: caught.halloweenHat, christmasHat: caught.christmasHat,
             detail: `${species.blurb} ${caught.sizeCm} cm · ${'✦'.repeat(caught.quality)}`,
             status: listed ? '挂板中' : caught.incubatingUntil ? caught.incubatingUntil > now ? '孵化中' : '等待揭晓' : caught.displayed ? '陈列中' : toy?.mapId ? '箱庭中' : species.category === 'fish' ? fishHatLabel(caught) || '鱼获' : '橡皮泥模型' });
     }
