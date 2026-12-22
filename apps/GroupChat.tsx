@@ -24,7 +24,11 @@ import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallba
 import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
-import { Message, GroupProfile, CharacterProfile, MessageType, ChatTheme, BubbleStyle, EmojiCategory } from '../types';
+import { activeGroupNpcs, createGroupNpc, finalizeGroupNpcs, reservedGroupNpcNames, groupNpcAvatarValue, buildDirectorNpcBlock, buildGroupNpcRosterBlock, GROUP_NPC_MAX_ACTIVE } from '../utils/groupChat/npc';
+import { arrangeRound } from '../utils/groupChat/arrangeRound';
+import { draftLetter, parseMemberDraft, type MemberDraft } from '../utils/groupChat/orchestrate';
+import { safeFetchJson, extractContent } from '../utils/safeApi';
+import { Message, GroupNpc, GroupProfile, CharacterProfile, MessageType, ChatTheme, BubbleStyle, EmojiCategory } from '../types';
 import { directorPreviewBubbles, type GroupPreviewBubble } from '../utils/groupChat/streamPreview';
 import { STREAM_PREVIEW_INTERVAL_MS, createCoalescedRunner } from '../utils/chatPerfHelpers';
 import { safeResponseJson } from '../utils/safeApi';
@@ -187,7 +191,7 @@ const GroupMessageItem = React.memo(({
 }: {
     msg: Message,
     isUser: boolean,
-    char?: CharacterProfile,
+    char?: Pick<CharacterProfile,'name'|'avatar'>,
     userAvatar: string,
     onImageClick: (url: string) => void,
     selectionMode: boolean,
@@ -693,6 +697,8 @@ const GroupChat: React.FC = () => {
     const [tempPrivateContextCap, setTempPrivateContextCap] = useState<number>(80);
     const [tempMemberTimelineCap, setTempMemberTimelineCap] = useState<number>(DEFAULT_MEMBER_TIMELINE_CAP);
     const [tempTopicArchiveThreshold, setTempTopicArchiveThreshold] = useState<string>(String(GROUP_TOPIC_BUFFER_THRESHOLD));
+    const [tempNpcs, setTempNpcs] = useState<GroupNpc[]>([]);
+    const [tempOrchestrated, setTempOrchestrated] = useState(false);
     const [tempReplyMode, setTempReplyMode] = useState<'director' | 'roundRobin'>('director');
     const [tempHumanStyleEnabled, setTempHumanStyleEnabled] = useState(true);
     const [tempMemberBubbleIndependent, setTempMemberBubbleIndependent] = useState(false);
@@ -1010,6 +1016,10 @@ const GroupChat: React.FC = () => {
             memberTimelineCap: tempMemberTimelineCap,
             topicArchiveThreshold: normalizeGroupTopicThreshold(tempTopicArchiveThreshold),
             replyMode: tempReplyMode,
+            orchestrated: tempOrchestrated,
+            npcs: finalizeGroupNpcs(tempNpcs, activeGroup.npcs, reservedGroupNpcNames(
+                characters.filter(c => activeGroup.members.includes(c.id)), userProfile.name,
+            )).npcs,
             humanStyleEnabled: tempHumanStyleEnabled,
             memberBubbleIndependent: tempMemberBubbleIndependent,
             chatAvatarMode: tempAvatarMode === 'inherit' ? undefined : tempAvatarMode,
@@ -1217,8 +1227,8 @@ const GroupChat: React.FC = () => {
     // --- Logic: 红包 2.0 ---
 
     const nameOf = useCallback(
-        (id: string) => (id === 'user' ? userProfile.name : (characters.find(c => c.id === id)?.name || '成员')),
-        [characters, userProfile.name],
+        (id: string) => (id === 'user' ? userProfile.name : (characters.find(c => c.id === id)?.name || activeGroup?.npcs?.find(n => n.id === id)?.name || '成员')),
+        [characters, userProfile.name, activeGroup?.npcs],
     );
 
     const handleSendPacket = () => {
@@ -1383,6 +1393,8 @@ const GroupChat: React.FC = () => {
         setTempPrivateContextCap(activeGroup?.privateContextCap ?? 80);
         setTempMemberTimelineCap(activeGroup?.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP);
         setTempTopicArchiveThreshold(String(normalizeGroupTopicThreshold(activeGroup?.topicArchiveThreshold)));
+        setTempNpcs(activeGroup?.npcs || []);
+        setTempOrchestrated(activeGroup?.orchestrated === true);
         setTempReplyMode(activeGroup?.replyMode ?? 'director');
         setTempHumanStyleEnabled(usesGroupHumanStyle(activeGroup));
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
@@ -1677,7 +1689,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const groupMembers = characters.filter(c => activeGroup.members.includes(c.id));
             const { header, sharedScene } = buildGroupSystemHeader(currentMsgs, groupMembers);
 
-            let context = header;
+            const npcs = activeGroupNpcs(activeGroup);
+            let context = header + buildDirectorNpcBlock(npcs);
 
             // 2. Inject Member Context (Strict Isolation via ContextBuilder)
             for (const member of groupMembers) {
@@ -1698,7 +1711,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 emojis,
                 userProfile.name,
                 3,
-                { useVisionDescriptions: apiConfig.visionApi?.enabled === true },
+                { npcs: activeGroup.npcs, useVisionDescriptions: apiConfig.visionApi?.enabled === true },
             );
             const emojiContextStr = buildEmojiContextStr(emojis, categories, activeGroup.members);
             // HTML 模块模式：群开关开启时追加提示词。导演模式输出的是 JSON 数组，
@@ -1748,7 +1761,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             if (isOutputLimitReason(readFinishReason(data))) {
                 if (!String(rawContent).trim()) throw new Error(outputLimitIncompleteMessage());
             }
-            const actions = parseDirectorActions(rawContent, groupMembers);
+            const actions = parseDirectorActions(rawContent, [...groupMembers, ...npcs]);
             if (actions.length && isTruncatedCompletionAtOutputLimit(data)) roundToast(outputLimitTruncatedNote(), 'info');
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.error('Director Parse Error', rawContent);
@@ -1763,6 +1776,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 setDirectorPreview(prev => prev ? { ...prev, handoverAfterId: baseline } : prev);
             }
             await dispatchMemberActions(actions, {
+                npcs,
                 outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data),
                 instant,
                 onMemberSpoke: async id => {
@@ -1812,6 +1826,35 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const groupMembers = characters.filter(c => activeGroup.members.includes(c.id));
             let roundMsgs = [...currentMsgs];
 
+            const npcs = activeGroupNpcs(activeGroup);
+            const drafts: MemberDraft[] = [];
+            let publicHistory: NonNullable<GroupHistoryBlock['messages']> = [];
+            const contexts = new Map<string, Awaited<ReturnType<typeof buildGroupRequestMessages>>>();
+            const observed = new Set<string>();
+            const deliver = async (actions: {charId:string;content:string}[], options: {outputLimitTruncated:boolean}) => {
+                    const spokeAt = Date.now();
+                    await dispatchMemberActions(actions, {
+                        ...options, npcs,
+                        onMemberSpoke: async id => {
+                            if (observed.has(id)) return;
+                            observed.add(id);
+                            const speaker = characters.find(item => item.id === id);
+                            if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
+                        },
+                        groupId: activeGroup.id,
+                        memberIds: activeGroup.members,
+                        characters,
+                        emojis,
+                        categories,
+                        refresh: () => notifyGroupMessagesSaved(activeGroup.id),
+                        addToast: roundToast,
+                        signal: abort.signal,
+                        resolveQuote: snippet => resolveQuote(snippet, roundMsgs),
+                        userName: userProfile.name,
+                        htmlMode: !!activeGroup.htmlModeEnabled,
+                    });
+
+            };
             for (const member of groupMembers) {
                 if (abort.signal.aborted) break;
                 try {
@@ -1836,7 +1879,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         emojis,
                         userProfile.name,
                         3,
-                        { useVisionDescriptions: apiConfig.visionApi?.enabled === true },
+                        { npcs: activeGroup.npcs, useVisionDescriptions: apiConfig.visionApi?.enabled === true },
                     );
                     const emojiContextStr = buildEmojiContextStr(emojis, categories, activeGroup.members);
                     const htmlPromptExt = activeGroup.htmlModeEnabled
@@ -1844,12 +1887,20 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         : '';
                     const prompt = `${header}${memberBlock}\n\n${buildRoundRobinInstruction(member.name, { ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n`;
 
+                    const instruction = activeGroup.orchestrated
+                        ? buildGroupNpcRosterBlock(npcs) + '\n先独立拟稿。若想等别人说完再接话，可以只写 [[WAIT: 简短理由]]。'
+                        : '';
+                    const messages = await buildGroupRequestMessages([member], prompt + instruction, history);
+                    if (activeGroup.orchestrated) {
+                        publicHistory = history.messages || [];
+                        contexts.set(member.id, messages);
+                    }
                     const data = await completeGroupChatWithMcp({
                         url: `${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`,
                         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey || 'sk-none'}` },
                         body: {
                             model: dialogueApi.model,
-                            messages: await buildGroupRequestMessages([member], prompt, history),
+                            messages,
                             temperature: dialogueApi.temperature ?? 0.9,
                             stream: dialogueApi.stream ?? false,
                             max_tokens: dialogueMaxTokens(dialogueApi)
@@ -1879,27 +1930,14 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         roundToast(outputLimitTruncatedNote(), 'info');
                     }
                     const { skipped, content } = stripSkipMarker(String(data.choices?.[0]?.message?.content ?? ''), member.name);
+                    if (activeGroup.orchestrated) {
+                        drafts.push(parseMemberDraft({ charId:member.id, name:member.name, letter:draftLetter(drafts.length) },
+                            {skipped, content}, isTruncatedCompletionAtOutputLimit(data)));
+                        continue;
+                    }
                     if (skipped) continue; // 本轮潜水
 
-                    const spokeAt = Date.now();
-                    await dispatchMemberActions([{ charId: member.id, content }], {
-                        outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data),
-                        onMemberSpoke: async id => {
-                            const speaker = characters.find(item => item.id === id);
-                            if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
-                        },
-                        groupId: activeGroup.id,
-                        memberIds: activeGroup.members,
-                        characters,
-                        emojis,
-                        categories,
-                        refresh: () => notifyGroupMessagesSaved(activeGroup.id),
-                        addToast: roundToast,
-                        signal: abort.signal,
-                        resolveQuote: snippet => resolveQuote(snippet, roundMsgs),
-                        userName: userProfile.name,
-                        htmlMode: !!activeGroup.htmlModeEnabled,
-                    });
+                    await deliver([{charId:member.id,content}], {outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data)});
 
                     // 刷新滚动历史给下一位成员
                     roundMsgs = await DB.getGroupMessages(activeGroup.id);
@@ -1912,6 +1950,38 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     if (e?.name === 'AbortError') break;
                     console.error(`[GroupChat] 轮询模式 ${member.name} 回复失败:`, e);
                     failed.push(member.name);
+                }
+            }
+
+            if (drafts.length && !abort.signal.aborted) {
+                const actions = await arrangeRound({
+                    groupName:activeGroup.name, userName:userProfile.name, drafts, npcs,
+                    history:publicHistory, signal:abort.signal, nameOf, notice:text => roundToast(text,'info'),
+                    request: async (tail, id) => {
+                        const member = groupMembers.find(c => c.id === id);
+                        const api = member ? resolveDialogueApi(apiConfig,member) : apiConfig;
+                        if (!isRunnableAuxiliaryApi(api)) throw Error('请配置 API');
+                        const purpose = member ? '群聊点名补答' : '群聊编排';
+                        setMcpStatus(member ? member.name + ' 正在补答' : '正在安排发言顺序');
+                        const data = await safeFetchJson(api.baseUrl.replace(/\/+$/, '')+'/chat/completions',{
+                            method:'POST', signal:abort.signal,
+                            headers:{'Content-Type':'application/json', Authorization:'Bearer '+(api.apiKey || 'sk-none')},
+                            body:JSON.stringify({model:api.model,stream:false,max_tokens:dialogueMaxTokens(api),
+                                messages:member ? [...(contexts.get(member.id) || []), ...tail] : tail}),
+                        },0,90000,{appId:'groupchat',appName:'群聊',charId:id,charName:member?.name,purpose});
+                        tokenPrompt += data.usage?.prompt_tokens || 0;
+                        tokenCompletion += data.usage?.completion_tokens || 0;
+                        setTokenBreakdown({prompt:tokenPrompt,completion:tokenCompletion,total:tokenPrompt+tokenCompletion,
+                            msgCount:roundMsgs.length,pass:'round-robin'});
+                        if (isTruncatedCompletionAtOutputLimit(data)) throw Error(outputLimitIncompleteMessage());
+                        return extractContent(data);
+                    },
+                });
+                if (!abort.signal.aborted) {
+                    for (const action of actions) {
+                        if (abort.signal.aborted) break;
+                        await deliver([action], {outputLimitTruncated: action.truncated === true});
+                    }
                 }
             }
 
@@ -2201,7 +2271,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 )}
                 {renderedMessages.map((m, i) => {
                     const isUser = m.role === 'user';
-                    const char = characters.find(c => c.id === m.charId);
+                    const npc = activeGroup.npcs?.find(n => n.id === m.charId);
+                    const char = characters.find(c => c.id === m.charId) || (npc && {name:npc.name, avatar:groupNpcAvatarValue(npc)});
                     const prevMessage = i > 0 ? renderedMessages[i - 1] : null;
                     const nextMessage = i < renderedMessages.length - 1 ? renderedMessages[i + 1] : null;
                     const messageGroupGapMs = 30 * 60 * 1000;
@@ -2442,9 +2513,29 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                                 className={`p-3 rounded-xl border cursor-pointer transition-all ${tempReplyMode === 'roundRobin' ? 'border-violet-400 bg-violet-50 ring-1 ring-violet-400' : 'border-slate-200 bg-white hover:border-slate-300'}`}
                             >
                                 <div className="text-xs font-bold text-slate-700">轮询模式</div>
-                                <p className="text-[9px] text-slate-400 mt-1 leading-tight">每位成员单独调用一次 API，按顺序逐个发言（每人必发言）。更真实、彻底防串号，但更慢，token 消耗约为导演模式 × 成员数。</p>
+                                <p className="text-[9px] text-slate-400 mt-1 leading-tight">每位成员单独调用一次 API，默认按顺序逐个发言，可潜水。更真实、彻底防串号，但更慢，token 消耗约为导演模式 × 成员数。</p>
                             </div>
                         </div>
+                    </div>
+
+                    {tempReplyMode === 'roundRobin' && <label className="block text-xs text-slate-700">
+                        <input type="checkbox" checked={tempOrchestrated} onChange={e => setTempOrchestrated(e.target.checked)} /> 编排轮询
+                        <p className="text-[11px] mt-1 text-slate-500">先各自拟稿，再用主 API 排序一次。被点名者可优先回应，每人可能额外调用一次补答。</p>
+                    </label>}
+                    <div className="space-y-2 border-t pt-3 text-xs text-slate-700">
+                        <div className="flex justify-between items-center"><b>手动群友</b>
+                        <button className="p-2 text-violet-600 disabled:opacity-40" disabled={activeGroupNpcs({npcs:tempNpcs}).length >= GROUP_NPC_MAX_ACTIVE}
+                            onClick={() => setTempNpcs([...tempNpcs,createGroupNpc()])}>＋ 添加群友</button></div>
+                        <p className="text-slate-500">仅在导演或编排轮询中发言。移除后保留历史消息。重名时自动加数字。</p>
+                        {tempNpcs.map((npc,i) => {
+                            if (npc.removedAt) return null;
+                            const patch = (change: Partial<GroupNpc>) => setTempNpcs(list => list.map((n,j) => i===j ? {...n,...change} : n));
+                            return <div key={npc.id} className="rounded-xl p-2 bg-slate-50">
+                                <div className="flex gap-2"><input className="flex-1 min-w-0 p-2 rounded" placeholder="名字（留空即移除）" maxLength={12} value={npc.name} onChange={e => patch({name:e.target.value})}/>
+                                <button className="p-2 text-red-500" onClick={() => patch({removedAt:Date.now()})}>移除</button></div>
+                                <textarea className="mt-2 w-full rounded p-2" placeholder="简单写写这个人" maxLength={80} value={npc.persona} onChange={e => patch({persona:e.target.value})}/>
+                            </div>;
+                        })}
                     </div>
 
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">

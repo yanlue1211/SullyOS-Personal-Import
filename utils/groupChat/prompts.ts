@@ -118,7 +118,7 @@ export function buildGroupHistoryBlock(
     emojis: EmojiItem[],
     userName: string = '用户',
     maxAttachedImages: number = 3,
-    options?: { useVisionDescriptions?: boolean },
+    options?: { npcs?: readonly {id:string;name:string}[]; useVisionDescriptions?: boolean },
 ): GroupHistoryBlock {
     const nameOf = (id: string) => (id === 'user' ? userName : characters.find(c => c.id === id)?.name || '成员');
     const now = Date.now();
@@ -153,7 +153,7 @@ export function buildGroupHistoryBlock(
 
         let name = '用户';
         if (m.role === 'assistant') {
-            name = characters.find(c => c.id === m.charId)?.name || '未知';
+            name = characters.find(c => c.id === m.charId)?.name || options?.npcs?.find(n => n.id === m.charId)?.name || '未知';
         }
         const rawText = typeof m.content === 'string' ? m.content : '';
         let content: string;
