@@ -6,16 +6,36 @@ export type SecondVoice = {
     enabled?: boolean;
     language?: Dialect; // 旧版单选及回退读取
     languages?: Dialect[];
-    model?: 'flash' | 'plus';
+    model?: 'flash' | 'plus' | 'cosyPlus' | 'cosyFlash';
+    cosyLanguages?: Dialect[];
+    cosyPlusVoiceId?: string;
+    cosyFlashVoiceId?: string;
+    cosyPlusRates?: Partial<Record<Dialect, number>>;
+    cosyFlashRates?: Partial<Record<Dialect, number>>;
     voiceId?: string; // 旧配置始终属于 Flash
     plusVoiceId?: string;
     plusRates?: Partial<Record<Dialect, number>>;
     rates?: Partial<Record<Dialect, number>>;
 };
 export function dialectProfile(d?: SecondVoice) {
+    if (d?.model === 'cosyPlus' || d?.model === 'cosyFlash') {
+        const plus = d.model === 'cosyPlus';
+        return {
+            cosy: true,
+            name: plus ? 'CosyVoice 3.5 Plus' : 'CosyVoice 3.5 Flash',
+            model: plus ? 'cosyvoice-v3.5-plus' : 'cosyvoice-v3.5-flash',
+            id: (plus ? d.cosyPlusVoiceId : d.cosyFlashVoiceId)?.trim() || '',
+            rates: plus ? d.cosyPlusRates : d.cosyFlashRates,
+            idKey: plus ? 'cosyPlusVoiceId' : 'cosyFlashVoiceId',
+            ratesKey: plus ? 'cosyPlusRates' : 'cosyFlashRates',
+        } as const;
+    }
     const plus = d?.model === 'plus';
     return {
-        name: plus ? 'Plus' : 'Flash',
+        cosy: false,
+        idKey: plus ? 'plusVoiceId' : 'voiceId',
+        ratesKey: plus ? 'plusRates' : 'rates',
+        name: plus ? '千问 3.1 Plus' : '千问 3.1 Flash',
         model: plus ? 'qwen-audio-3.1-tts-plus' : 'qwen-audio-3.1-tts-flash',
         id: (plus ? d?.plusVoiceId : d?.voiceId)?.trim() || '',
         rates: plus ? d?.plusRates : d?.rates,
@@ -35,9 +55,14 @@ export function configure(workspace: string, key: string) {
     localStorage.setItem(slot, JSON.stringify({workspace, key:key.trim()}));
 }
 export function forgetCredentials() { localStorage.removeItem(slot); }
+const cosyDialects: readonly Dialect[] = ['四川话','山东话','河南话'];
+export function supportsDialect(d:SecondVoice|undefined,lang:Dialect) {
+    return (dialectProfile(d).cosy ? cosyDialects : dialects).includes(lang);
+}
 export function selectedDialects(d?: SecondVoice): Dialect[] {
     const list = Array.isArray(d?.languages) ? d.languages : d?.language ? [d.language] : [];
-    return [...new Set(list.filter(x=>dialects.includes(x)))];
+    const chosen = dialectProfile(d).cosy && Array.isArray(d?.cosyLanguages) ? d.cosyLanguages : list;
+    return [...new Set(chosen.filter(x=>supportsDialect(d,x)))];
 }
 function availableDialects(d?: SecondVoice): Dialect[] {
     return d?.enabled && dialectProfile(d).id && credentials().key ? selectedDialects(d) : [];
@@ -53,6 +78,7 @@ export function dialectPrompt(char: CharacterProfile, call=false) {
     const mixed = langs.includes('四川话') && langs.includes('重庆话');
     return '\n可用方言：'+langs.join('、')+'。平时照常说普通话，想说方言时随语境自然选择，不必轮换或刻意展示。每条语音只选一种主口音，用 <语音 dialect="'+langs[0]+'">方言口语台词</语音>，dialect 填本条实际选用的方言全名。可按当下语气加 emotion 属性。'
         +(langs.includes('青岛话')?'选择青岛话时，用青岛本地人日常聊天的说法，口头语随语境自然带出。':'')
+        +(dialectProfile(char.secondVoice).cosy?'自然换气处用标点断句。':'')
         +(mixed?'四川话和重庆话的口头语、用词可以在同一句里自然混用，仍只标一个主口音，不拆句。':'')
         +(call?'一次回复只选一种口音，选方言时只把说出口的台词放在一个语音标签里，不重复台词，旁白留在外面。':'仍按平时习惯决定要不要发语音，普通语音格式不变。')
         +'方言沿用平时的情绪和拟声标记，保留嗯、哎等口头语。另外仅在方言台词内可偶尔用 [mischievously] 调皮、[sarcastic] 讽刺、[reluctantly] 不情愿、[whispers] 耳语、[tired] 疲倦、[curious] 好奇。按需使用，不堆标签。';
@@ -89,13 +115,62 @@ export function dialectText(raw: string) {
             return styles.has(tag)||reverseSounds.has(tag)?'['+tag+']':'';
         }).trim();
 }
+// CosyVoice 接受自然语言演绎指令，不把千问的行内控制符当作台词。
+const cosyTones = new Map(Object.entries({
+    sarcastic:'略带讽刺', mischievously:'语气调皮', reluctantly:'有点不情愿', whispers:'低声耳语',
+    tired:'带着倦意', curious:'语气好奇', excited:'兴奋', amazed:'惊叹', serious:'认真严肃',
+    trembling:'声音微颤', bored:'有点无聊', scornful:'略带轻蔑', panicked:'语气惊慌',
+    'very slowly':'缓慢地说','very fast':'快速地说','deep and loud shouting':'低沉地大喊',
+    crying:'带哭腔', empathetic:'温和体贴', asmr:'轻声细语', shouting:'大声喊',
+    cough:'轻咳一下', 'clears throat':'轻轻清嗓', laughing:'带笑意', giggles:'忍着笑', sighing:'带叹息感', snorts:'略带嗤笑', gasp:'像是吃了一惊',
+}));
+// 合并同一处的标点、拟声和显式停顿，只在两段有效台词之间生成 break。
+function cosyScript(raw:string,lang:Dialect,mood:string) {
+    const cues = new Set<string>();
+    const parts:string[]=[];
+    let pause=0,explicit=0,spoken=false;
+    const tokens=raw.split(/(<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>|<[^>]*>|[\[【［(（][^\]】］)）]*[\]】］)）]|[，,、：:；;。！？!?…\n.]+[”’」』]*|[ \t]+)/);
+    for(const [i,s] of tokens.entries()){
+        if(!s)continue;
+        if(i%2===0){
+            const ms=explicit||pause;
+            if(spoken&&ms)parts.push('<break time="'+ms+'ms"/>');
+            pause=explicit=0;
+            parts.push(s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'));
+            spoken=true;
+        }else if(s.startsWith('<')){
+            const m=s.match(/^<#\s*([\d.]+)\s*#>$/);
+            if(m)explicit=Math.max(explicit,Math.min(5000,Math.round(Number(m[1])*1000)));
+        }else if(/^[\[【［(（]/.test(s)){
+            const key=s.slice(1,-1).trim().toLowerCase();
+            const tag=sounds.get(key)||key;
+            const tone=cosyTones.get(tag)||emotions.get(tag);
+            if(tone)cues.add(tone.replace(/。$/,''));
+            if(reverseSounds.has(tag)||['breath','inhale','exhale','pant','sniffs','groans'].includes(tag))
+                pause=Math.max(pause,tag==='sighing'?280:160);
+        }else{
+            parts.push(s);
+            if(/^[ \t]+$/.test(s)||(/^[.,:]$/.test(s)&&/\d$/.test(tokens[i-1])&&/^\d/.test(tokens[i+1])))continue;
+            pause=Math.max(pause,/[。！？!?…\n.]/.test(s)?280:140);
+        }
+    }
+    const directions=[...cues];
+    if(mood&&!directions.some(x=>[...emotions.values()].includes(x+'。')))directions.push(mood.replace(/。$/,''));
+    const tone=directions.slice(0,3).join('，');
+    return {text:'<speak>'+parts.join('')+'</speak>',enable_ssml:true,
+        instruction:'请讲'+lang+'。'+(tone?tone+'。':'')};
+}
 export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,emotion?:string) {
     const profile=dialectProfile(d);
+    if(!supportsDialect(d,lang))throw Error('当前模型不支持该方言');
     const text=dialectText(raw);
     if(!adaptDialectCues(text).trim())throw Error('方言语音缺少台词');
     const rate=Math.max(.5,Math.min(1.5,profile.rates?.[lang]||1));
     const lead=raw.trim().match(/^[\[【［]\s*([a-z]+)\s*[\]】］]/i)?.[1]?.toLowerCase();
     const mood=emotions.get(lead||'') || emotions.get(emotion||'') || '';
+    if(profile.cosy){
+        return {voice:profile.id,rate,...cosyScript(raw,lang,mood),format:'mp3',sample_rate:24000};
+    }
     const hasStyle=[...text.matchAll(cuePattern)].some(m=>styles.has(m[1]));
     // 带标签时沿用试听页的纯文本模式，避免 SSML 与标签解析相互影响。
     return {voice:profile.id,rate,instruction:(lang==='青岛话'?'请讲地道的青岛话，青岛本地口音明显一些，像街坊日常聊天。':'请讲'+lang+'。')+(hasStyle?'':mood),
@@ -140,7 +215,7 @@ export async function enrollVoice(blob: Blob,d?:SecondVoice) {
 export async function voiceStatus(id:string,d?:SecondVoice){
     const {model,name}=dialectProfile(d);
     const out=JSON.parse(await request({action:'query_voice',voice_id:id})).output;
-    if(out?.target_model && out.target_model!==model)throw Error('请使用千问 3.1 '+name+' 音色');
+    if(out?.target_model && out.target_model!==model)throw Error('请使用'+name+' 音色');
     return voiceStatusText(out?.status);
 }
 export function voiceStatusText(status?:string) {
@@ -160,7 +235,7 @@ export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,emoti
     let done=false,url='';
     for(const event of events){
         const o=JSON.parse(event).output;
-        if(!o)throw Error('千问未返回有效音频');
+        if(!o)throw Error('百炼未返回有效音频');
         if(o.audio?.data)parts.push(Uint8Array.from(atob(o.audio.data),c=>c.charCodeAt(0)).buffer as ArrayBuffer);
         if(o.audio?.url)url=o.audio.url;
         if(o.finish_reason==='stop')done=true;
@@ -170,5 +245,5 @@ export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,emoti
         return {url:URL.createObjectURL(blob),blob};
     }
     if(/^https?:\/\//i.test(url))return {url:url.replace(/^http:/i,'https:'),blob:null};
-    throw Error('千问音频不完整，请重新生成');
+    throw Error('百炼音频不完整，请重新生成');
 }
