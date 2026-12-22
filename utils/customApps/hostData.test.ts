@@ -146,6 +146,26 @@ describe('请求本身', () => {
     expect(meta).toEqual({ appId: 'custom-app', appName: '小测验（自定义 App）', charId: 'c1', charName: '阿澄', purpose: '自定义 App · 出题' });
   });
 
+  it('输出上限跟随对话 API 的设置，App 只能要得更少', async () => {
+    // 没设时按 8000，App 不传就用它
+    await host().generate(request({ maxTokens: undefined }));
+    expect(sentBody().max_tokens).toBe(8000);
+    state.apiConfig = { ...state.apiConfig, maxTokens: 12000 };
+    await host().generate(request({ maxTokens: undefined }));
+    expect(sentBody().max_tokens).toBe(12000);
+    await host().generate(request({ maxTokens: 999_999 }));
+    expect(sentBody().max_tokens).toBe(12000);
+    await host().generate(request({ maxTokens: 300 }));
+    expect(sentBody().max_tokens).toBe(300);
+  });
+
+  it('指定角色时以该角色的独立对话 API 为准，即便比全局上限低', async () => {
+    state.apiConfig = { ...state.apiConfig, maxTokens: 12000 };
+    state.characters[0].dialogueApi = { baseUrl: 'https://role.example.com/v1', model: 'role-model', apiKey: 'role-key', maxTokens: 1500 };
+    await host().generate(request({ characterId: 'c1', maxTokens: 10000 }));
+    expect(sentBody()).toMatchObject({ model: 'role-model', max_tokens: 1500 });
+  });
+
   it('用途名冒充内置前缀也不会被本机生成统计认成查手机', async () => {
     await host().generate(request({ purpose: { id: 'x', label: '生成自定义应用·微信', trigger: 'user' } }));
     const meta = mocks.safeFetchJson.mock.calls[0][4];

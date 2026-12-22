@@ -4,7 +4,7 @@
 
 import type { APIConfig, ApiPreset, CharacterProfile, Message, UserProfile } from '../../types';
 import { resolveRefToDataUrl } from '../blobRef';
-import { resolveDialogueApi } from '../characterApi';
+import { dialogueMaxTokens, resolveDialogueApi } from '../characterApi';
 import { isRunnableAuxiliaryApi as isRunnableLlmApi } from '../auxiliaryApi';
 import { loadCharacterContextMessages } from '../chatContextRange';
 import { isChatPreviewMessage } from '../chatMessageVisibility';
@@ -156,6 +156,7 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
         ? await buildCharacterMessages(char, request)
         : [...(request.system ? [{ role: 'system', content: request.system }] : []), ...request.messages];
       if (request.signal.aborted) throw new HostApiError('model_failed');
+      const limit = dialogueMaxTokens(api);
       let text = '';
       try {
         // 不带 tools：App 的请求不挂 MCP 工具和联网搜索
@@ -163,7 +164,7 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
           method: 'POST',
           signal: request.signal,
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (api.apiKey || 'sk-none') },
-          body: JSON.stringify({ model: api.model, messages, temperature: api.temperature, max_tokens: request.maxTokens, stream: false }),
+          body: JSON.stringify({ model: api.model, messages, temperature: api.temperature, max_tokens: Math.min(request.maxTokens ?? limit, limit), stream: false }),
         }, 0, 0, {
           appId: 'custom-app',
           // 名字来自包，带上后缀：叫「记忆宫殿」「聊天」的包在调用记录里不会被当成内置 App

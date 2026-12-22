@@ -14,7 +14,6 @@ import {
   MODEL_AUTO_PER_DAY_DEFAULT,
   MODEL_INPUT_MAX_LENGTH,
   MODEL_MAX_MESSAGES,
-  MODEL_OUTPUT_MAX_TOKENS,
   MODEL_USER_PER_DAY_DEFAULT,
   MODEL_USER_PER_MINUTE_DEFAULT,
   PACKAGE_CODE_MAX_BYTES,
@@ -349,7 +348,7 @@ app.js 作为一段经典脚本在 Web Worker 里运行，宿主事先在同一�
   - messages：[{ role: 'user' 或 'assistant', content: 非空字符串 }]，1–${MODEL_MAX_MESSAGES} 条。只有一句用户消息时可以改写成 prompt: '…'
   - system：可选，系统提示
   - character：可选，挑过的角色 id，以这个角色的身份回答，宿主会带上角色设定；这时 system 作为这次玩法的规则和角色设定一起生效
-  - maxTokens：可选，正整数，最多 ${MODEL_OUTPUT_MAX_TOKENS}
+  - maxTokens：可选，正整数，不传就用用户在对话 API 里设的输出上限（没设时 8000），传得比它大也按它发
   - system 加全部消息不超过 ${MODEL_INPUT_MAX_LENGTH} 字
 - 会抛：invalid_argument、unknown_purpose、input_too_long、character_not_granted、not_user_triggered、busy、limit_reached、denied、no_api、model_failed
 - 宿主不会替你把聊天记录、记忆放进请求：要用就先调 chat.recent、memory.recall，把结果写进 messages 或 system。请求不带工具，模型也不能联网搜索。
