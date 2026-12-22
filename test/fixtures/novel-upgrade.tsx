@@ -41,7 +41,7 @@ function App() {
         <NovelWriter activeBook={book} characters={characters} userProfile={user} apiConfig={apiConfig}
             onBack={() => {}} updateCharacter={() => {}} collaborators={characterMode ? [author, reader] : []}
             targetCharId={target} setTargetCharId={setTarget} onOpenSettings={() => {}}
-            updateNovel={async (_, patch) => setBook(current => ({ ...current, ...patch }))} />
+            updateNovel={async (_, patch) => setBook(current => ({ ...current, ...(typeof patch === 'function' ? patch(current) : patch) }))} />
     </OSPreviewProvider>;
 }
 

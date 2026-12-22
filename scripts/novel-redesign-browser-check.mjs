@@ -15,10 +15,23 @@ try{
   const tool=async name=>{await button('更多创作操作').click();await button(name).click();};
   const close=()=>button('关闭').click();
   const tap=async()=>{const scroll=page.getByTestId('novel-scroll');await scroll.dispatchEvent('pointerdown',{clientX:100,clientY:200});await scroll.dispatchEvent('pointerup',{clientX:100,clientY:200});};
-  const noOverflow=async()=>assert.ok(await page.locator('.novel-studio').evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  const noOverflow=async()=>{
+    const visible=page.locator('.novel-studio:visible');
+    assert.equal(await visible.count(),1);
+    assert.ok(await visible.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+  };
   await page.goto(origin+'/test/fixtures/novel-redesign.html');
   await page.getByText('春山回信',{exact:true}).waitFor();await noOverflow();await page.screenshot({path:`test-results/novel/shelf-${width}.png`});
-  await page.getByText('春山回信',{exact:true}).click();await tool('书稿设置');
+  await button('编辑春山回信').click();
+  await page.getByPlaceholder('书名（可留空，首段正文时自拟）').fill('放弃修改');
+  await button('取消').click();
+  await button('编辑春山回信').click();
+  assert.equal(await page.getByPlaceholder('书名（可留空，首段正文时自拟）').inputValue(),'春山回信');
+  await button('保存').click();
+  await page.getByText('春山回信',{exact:true}).click();
+  const initialDraft=page.getByPlaceholder('输入创作指令，或留空使用所选任务…');
+  await initialDraft.fill('设定前的草稿');
+  await tool('书稿设置');
   for(const [name,theme] of [['月亮小羊','green'],['海洋小狗','blue'],['星星狐狸','yellow']]){
    await button('主题：'+name).click();await page.locator('.novel-settings[data-personal-theme="'+theme+'"]').waitFor();await noOverflow();
    assert.equal(await page.locator(`.novel-settings .novel-personal-themes button[aria-pressed="true"] svg[data-stitch-motif="${theme==="green"?"moon-sheep":theme==="blue"?"ocean-dog":"star-fox"}"]`).count(),1);
@@ -38,6 +51,7 @@ try{
   await button('取消全选').click();await button('一键全选').click();await page.getByLabel('搜索世界书').fill('');
   await noOverflow();await page.screenshot({path:`test-results/novel/sources-${width}.png`});
   await button('保存').click();await page.locator('.novel-studio[data-personal-theme="yellow"]').waitFor();assert.equal(await page.evaluate(()=>window.novelQA.novels.find(b=>b.id==='a').coverStyle),'star-fox');assert.equal(await page.evaluate(()=>window.novelQA.novels.find(b=>b.id==='b').coverStyle),'midnight');await page.getByRole('button',{name:/执笔甲 ⌄/}).click();await button('执笔乙').click();
+  assert.equal(await initialDraft.inputValue(),'设定前的草稿');
   await page.getByPlaceholder('输入创作指令，或留空使用所选任务…').fill('开始写');await button('发送创作任务').click();
   await page.getByText('请求正文。',{exact:true}).waitFor();
   let prompt=JSON.stringify(requests.at(-1).messages);
