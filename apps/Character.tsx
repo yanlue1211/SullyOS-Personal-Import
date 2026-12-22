@@ -1,3 +1,4 @@
+import ChatTimeSwitch from '../components/settings/ChatTimeSwitch';
 import { DialectSettings } from '../components/DialectSettings';
 import { GlobalWorldbookSettings } from '../components/character/GlobalWorldbookSettings';
 import { worldbookScope } from '../utils/worldbookScope';
@@ -1523,12 +1524,8 @@ ${isInitialGeneration ? `
                                            <p className="text-xs font-bold text-slate-700">聊天 · 时间感知强化</p>
                                            <p className="text-[10px] text-slate-400 mt-0.5 leading-relaxed">默认开。开启后角色会知道现实时间和你们多久没聊；关掉后不再提供现实时间与消息时间戳，更适合架空剧情。</p>
                                        </div>
-                                       <button
-                                           onClick={() => handleChange('timeAwarenessEnabled', formData.timeAwarenessEnabled === false)}
-                                           className={`w-12 h-7 rounded-full transition-colors relative shrink-0 ${formData.timeAwarenessEnabled !== false ? 'bg-primary' : 'bg-slate-200'}`}
-                                       >
-                                           <div className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow-md transition-transform ${formData.timeAwarenessEnabled !== false ? 'translate-x-5' : 'translate-x-0.5'}`}></div>
-                                       </button>
+                                       <ChatTimeSwitch key={formData.id} enabled={formData.timeAwarenessEnabled}
+                                           onChange={value => handleChange('timeAwarenessEnabled', value)} />
                                    </div>
                                </div>
 
