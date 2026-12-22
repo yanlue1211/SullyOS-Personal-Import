@@ -86,4 +86,42 @@ describe('方言语音条',()=>{
         expect(qd.instruction).toContain('青岛本地口音');
         expect(dialectInput('去哪儿','山东话',cfg)).toMatchObject({rate:1.05,voice:'p',instruction:'请讲山东话。'});
     });
+    it('CosyVoice 只开放三种方言，独立选项不改千问',async()=>{
+        const cfg: import('./dialectVoice').SecondVoice={...plus,model:'cosyPlus',languages:[...dialects],cosyPlusVoiceId:'cp'};
+        expect(selectedDialects(cfg)).toEqual(['四川话','山东话','河南话']);
+        cfg.cosyLanguages=['河南话','重庆话'];
+        expect(selectedDialects(cfg)).toEqual(['河南话']);
+        expect(selectedDialects({...cfg,model:'plus'})).toEqual(dialects);
+        vi.stubGlobal('localStorage',{getItem:()=>JSON.stringify({workspace:'test',key:'mock'})});
+        try{
+            const char={secondVoice:cfg} as import('../types').CharacterProfile;
+            for(const call of [false,true]){
+                expect(dialectPrompt(char,call)).toContain('河南话');
+                expect(dialectPrompt(char,call)).not.toMatch(/青岛话|重庆话|山东话/);
+            }
+            expect(routedDialect('<语音 dialect="重庆话">嗯</语音>',cfg)).toBeUndefined();
+            expect(routedDialect('<语音 dialect="河南话">嗯</语音>',cfg)).toBe('河南话');
+            await expect(dialectSpeech('嗯','青岛话',cfg)).rejects.toThrow('不支持');
+        }finally{vi.unstubAllGlobals();}
+    });
+    it('CosyVoice 两版音色与语速互相独立，拟声及情绪不进入朗读正文',()=>{
+        const cfg={...plus,model:'cosyPlus',cosyPlusVoiceId:'cp',cosyPlusRates:{四川话:1.15}} as const;
+        const flash={...cfg,model:'cosyFlash'} as const;
+        expect(dialectProfile(flash).id).toBe('');
+        expect(dialectProfile(cfg).model).toBe('cosyvoice-v3.5-plus');
+        expect(dialectInput('[sarcastic]嗯(laughs)好嘛','四川话',cfg)).toMatchObject({text:'<speak>嗯<break time="160ms"/>好嘛</speak>',enable_ssml:true,instruction:'请讲四川话。略带讽刺，带笑意。',voice:'cp',rate:1.15});
+        expect(dialectInput('行','山东话',{...flash,cosyFlashVoiceId:'cf'},'happy')).toMatchObject({text:'<speak>行</speak>',voice:'cf',rate:1,instruction:'请讲山东话。开心自然，带点笑意。'});
+    });
+    it('CosyVoice 保留显式停顿、长短断句与拟声位置，连续标点不叠加',()=>{
+        for(const model of ['cosyPlus','cosyFlash'] as const){
+            const result=dialectInput('[whispers]嗯，(sighs)等一下？！<#0.6#>12:30，3.14。哎&呀…','河南话',{model},'calm');
+            expect(result.text).toBe('<speak>嗯，<break time="280ms"/>等一下？！<break time="600ms"/>12:30，<break time="140ms"/>3.14。<break time="280ms"/>哎&amp;呀…</speak>');
+            expect(result.instruction).toBe('请讲河南话。低声耳语，带叹息感，平静自然地说。');
+        }
+    });
+    it('清嗓和咳嗽转为演绎指令，不把控制字符读出来',()=>{
+        const out=dialectInput('嗯(clear-throat)你听我说，(coughs)等会儿。','四川话',{model:'cosyPlus'},'happy');
+        expect(out.text).not.toMatch(/clear-throat|coughs/);
+        expect(out.instruction).toBe('请讲四川话。轻轻清嗓，轻咳一下，开心自然，带点笑意。');
+    });
 });
