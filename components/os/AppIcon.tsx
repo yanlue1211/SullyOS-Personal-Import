@@ -8,6 +8,8 @@ import { getAcnhIcon } from './acnhIcons';
 import { preloadApp } from './appPreload';
 import { isReducedBlurActive } from '../../utils/blurPolicy';
 
+import { customAppIconSrc } from '../customApps/CustomAppIcon';
+import { SquaresFour } from '@phosphor-icons/react';
 interface AppIconProps {
   app: AppConfig;
   onClick: () => void;
@@ -28,8 +30,9 @@ const NOOK_TILE_COLORS: Record<string, string> = {
 const AppIcon: React.FC<AppIconProps> = React.memo(({ app, onClick, size = 'md', hideLabel = false, variant = 'default', contentColorOverride }) => {
   const { customIcons, theme } = useOS();
   const reducedBlur = isReducedBlurActive();
-  const IconComponent = Icons[app.icon] || Icons.Settings;
-  const customIconUrl = useBlobRefUrl(customIcons[app.id]);
+  const IconComponent = app.icon === 'AppManager' ? SquaresFour : Icons[app.icon] || Icons.Settings;
+  const themeIcon = useBlobRefUrl(customIcons[app.id]);
+  const customIconUrl = app.customAppIcon === undefined ? themeIcon : customAppIconSrc(app.customAppIcon);
   const isNook = theme.skin === 'animalcrossing';
   const isPaperDesktop = theme.skin !== 'animalcrossing' && theme.skin !== 'mobilegame' && theme.skin !== 'tamagotchi' && isPaperWallpaper(theme.wallpaper);
   const preserveCustomOutline = !!customIconUrl && theme.preserveCustomIconOutlines === true;
@@ -134,7 +137,7 @@ const AppIcon: React.FC<AppIconProps> = React.memo(({ app, onClick, size = 'md',
 }, (prev, next) => {
     // Custom comparison to prevent re-render unless specific props change
     // We don't check 'onClick' deeply assuming it's stable or we want to ignore function ref changes
-    return prev.app.id === next.app.id && 
+    return prev.app.customAppIcon === next.app.customAppIcon && prev.app.name === next.app.name && prev.app.id === next.app.id &&
            prev.size === next.size && 
            prev.hideLabel === next.hideLabel &&
            prev.variant === next.variant &&

@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import type { APIConfig, CharacterProfile } from '../types';
-import { configure, credentials, dialectProfile, dialects, enrollVoice, forgetCredentials, voiceStatus, selectedDialects, type SecondVoice } from '../utils/dialectVoice';
+import { configure, credentials, dialectProfile, dialects, enrollVoice, forgetCredentials, voiceStatus, selectedDialects, supportsDialect, type SecondVoice } from '../utils/dialectVoice';
 import { synthesizeSpeechDetailed } from '../utils/minimaxTts';
 
 export function DialectSettings({char,config,change}:{
@@ -9,8 +9,7 @@ export function DialectSettings({char,config,change}:{
     const d=char.secondVoice||{};
     const languages=selectedDialects(d);
     const profile=dialectProfile(d);
-    const plus=d.model==='plus';
-    const voicePatch=(id:string)=>plus?{plusVoiceId:id}:{voiceId:id};
+    const voicePatch=(id:string):SecondVoice=>({[profile.idKey]:id});
     const [workspace,setWorkspace]=useState(()=>credentials().workspace);
     const [secret,setSecret]=useState('');
     const [ready,setReady]=useState(()=>!!credentials().key);
@@ -51,20 +50,23 @@ export function DialectSettings({char,config,change}:{
             <input type="checkbox" className="accent-primary w-5 h-5" checked={!!d.enabled} onChange={e=>patch({enabled:e.target.checked})}/>
         </label>
         {d.enabled && <>
-            <label>千问 3.1 · 方言模型
-                <select className={field} value={plus?'plus':'flash'} onChange={e=>{setStatus('');patch({model:e.target.value==='plus'?'plus':'flash'});}}>
-                    <option value="flash">Flash · 快速</option>
-                    <option value="plus">Plus · 高音质</option>
+            <label>方言模型
+                <select className={field} value={d.model||'flash'} onChange={e=>{setStatus('');patch({model:e.target.value as SecondVoice['model']});}}>
+                    <option value="flash">千问 3.1 Flash · 快速</option>
+                    <option value="plus">千问 3.1 Plus · 高音质</option>
+                    <option value="cosyPlus">CosyVoice 3.5 Plus · 高音质</option>
+                    <option value="cosyFlash">CosyVoice 3.5 Flash · 快速</option>
                 </select>
             </label>
             <p>音色与语速分开保存。私聊、语音和视频通话共用所选模型。</p>
             <p>角色方言 · 可多选，同一模型共用一个音色</p>
+            {profile.cosy && <p>灰色方言暂不可选，切回千问会恢复原来的勾选。</p>}
             <div className="grid grid-cols-2 gap-2">
-                {dialects.map(lang=><label key={lang} className={field+' flex items-center gap-2'}>
-                    <input type="checkbox" className="accent-primary w-4 h-4" checked={languages.includes(lang)}
+                {dialects.map(lang=><label key={lang} className={field+' flex items-center gap-2'+(supportsDialect(d,lang)?'':' opacity-50 cursor-not-allowed')}>
+                    <input type="checkbox" className="accent-primary w-4 h-4" disabled={!supportsDialect(d,lang)} checked={languages.includes(lang)}
                         onChange={e=>{
                             const next=e.target.checked?[...languages,lang]:languages.filter(x=>x!==lang);
-                            patch({languages:next,language:next[0]});
+                            patch(profile.cosy?{cosyLanguages:next}:{languages:next,language:next[0]});
                         }}/>
                     {lang}
                 </label>)}
@@ -74,7 +76,7 @@ export function DialectSettings({char,config,change}:{
             {languages.length>0 && <>
                 {languages.map(lang=><div key={lang} className="space-y-1">
                 <label className="flex justify-between">{lang}语速<span>{(profile.rates?.[lang]??1).toFixed(2)}×</span></label>
-                <input aria-label={lang+'语速'} type="range" className="w-full accent-primary" min={0.5} max={1.5} step={0.05} value={profile.rates?.[lang]??1} onChange={e=>patch({[plus?"plusRates":"rates"]:{...profile.rates,[lang]:Number(e.target.value)}})}/>
+                <input aria-label={lang+'语速'} type="range" className="w-full accent-primary" min={0.5} max={1.5} step={0.05} value={profile.rates?.[lang]??1} onChange={e=>patch({[profile.ratesKey]:{...profile.rates,[lang]:Number(e.target.value)}})}/>
                 </div>)}
                 <p>普通话沿用 MiniMax。{char.chatVoiceLang?'私聊已设外语。':!char.chatVoiceEnabled?'私聊需开启语音。':''}通话选择外语时不启用方言。</p>
                 <details open={!ready} className="space-y-2">
@@ -87,7 +89,7 @@ export function DialectSettings({char,config,change}:{
                 </details>
                 <details key={profile.model} open className="space-y-2">
                     <summary>{profile.name} 音色 · {profile.id?'已填 ID':'待绑定'}</summary>
-                    <input className={field} placeholder={'已有千问 3.1 '+profile.name+' 音色 ID 可直接填'} value={profile.id||''} onChange={e=>{patch(voicePatch(e.target.value.trim()));setStatus('');}}/>
+                    <input className={field} placeholder={'已有'+profile.name+' 音色 ID 可直接填'} value={profile.id||''} onChange={e=>{patch(voicePatch(e.target.value.trim()));setStatus('');}}/>
                     {!profile.id&&<p>用当前 MiniMax 音色生成样音并提交百炼，可能计费。仅使用有权复刻的声音。</p>}
                     <button type="button" className="text-primary py-2" disabled={!ready||busy} onClick={bind}>{profile.id?'检查音色状态':'从 MiniMax 一键复刻'}</button>
                 </details>

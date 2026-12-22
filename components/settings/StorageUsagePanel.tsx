@@ -13,6 +13,7 @@ import {
     requestPersistentStorage,
     computeStorageBreakdown,
     formatBytes,
+    isUsageEstimateInflated,
     type StorageOverview,
     type StorageBreakdown,
     type BreakdownProgress,
@@ -287,6 +288,11 @@ const StorageUsagePanel: React.FC = () => {
                             ? `上限 ${formatBytes(quota)}${percent != null ? ` · 已占 ${percent.toFixed(1)}%` : ''} · 数字由浏览器估算`
                             : '浏览器没给出上限 · 数字由浏览器估算'}
             </p>
+            {isUsageEstimateInflated(usage, breakdown?.totalBytes ?? null) && (
+                <p role="status" className="-mt-1.5 mb-3 text-xs leading-relaxed text-amber-700">
+                    当前数据估算可能不准确，完全退出应用后重新进入可重新计算。
+                </p>
+            )}
 
             {/* ── 持久化许可 ── */}
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 mb-3">

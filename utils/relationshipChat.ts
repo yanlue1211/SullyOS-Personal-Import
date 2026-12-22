@@ -132,17 +132,18 @@ export function applyRealConversationToPhoneState(
     current: CharacterProfile['phoneState'],
     result: {
         partnerName: string; partnerCharId: string; detail: string; delta: number;
-        partnerNote?: string; learnedNew?: string; seedIdentity?: string;
+        partnerNote?: string; learnedNew?: string; seedIdentity?: string; previousIdentity?: string; newIdentity?: string;
         timestamp: number; recordId: string; systemMessageId?: number;
         turnTimes?: (PhoneTurnTime | null)[]; observedAt?: number;
     },
 ): { phoneState: NonNullable<CharacterProfile['phoneState']>; broadcast: string } {
     const matchesPartner = (c: PhoneContact) => c.linkedCharId === result.partnerCharId
         || normName(c.name) === normName(result.partnerName);
-    const hadContact = current?.contacts?.some(matchesPartner);
+    const existingContact = current?.contacts?.find(matchesPartner);
     let contacts = upsertContact(current?.contacts || [], {
         name: result.partnerName, kind: 'real', linkedCharId: result.partnerCharId,
-        note: result.partnerNote, identity: hadContact ? undefined : result.seedIdentity,
+        note: result.partnerNote, identity: existingContact?.identity === result.previousIdentity && result.newIdentity
+            ? result.newIdentity : existingContact ? undefined : result.seedIdentity,
         lastInteraction: result.timestamp,
     });
     const contactId = contacts.find(matchesPartner)!.id;
@@ -339,6 +340,8 @@ export interface RealConversationResult {
     aDelta: number;
     bDelta: number;
     /** A 这次新了解到的关于 B 的认识（来自 B 的说法，未必属实）；无则空串 */
+    aNewIdentity?: string;
+    bNewIdentity?: string;
     aLearnedNew: string;
     /** B 这次新了解到的关于 A 的认识；无则空串 */
     bLearnedNew: string;
@@ -349,7 +352,40 @@ function formatContactHistoryTime(text: string, at: number | undefined, characte
     return `[${new Date(at).toLocaleString('zh-CN', { timeZone: resolveCharTimeZone(character) })}] ${text}`;
 }
 
+export function parseRealConversationReply(raw: string, selfName: string) {
+    let delta = 0;
+    const learnedParts: string[] = [];
+    let text = raw.replace(/\[\[\s*Δ?\s*[:：]?\s*([+-]?\d+)\s*\]\]/g, (_m, n) => {
+        delta += parseInt(n, 10) || 0;
+        return '';
+    });
+    text = text.replace(/\[\[\s*了解\s*[:：]\s*([\s\S]*?)\]\]/g, (_m, s) => {
+        const t = String(s).trim();
+        if (t) learnedParts.push(t);
+        return '';
+    });
+    let identity: string | undefined;
+    text = text.replace(/\[\[\s*备注名\s*[:：]\s*([^\]\r\n]*)\]\]/g, (_, value: string) => {
+        const name = value.trim();
+        if (name && name.length <= 60) identity = name;
+        return '';
+    });
+    text = text
+        .replace(/^[「"']|[」"']$/g, '')
+        .replace(new RegExp(`^\\s*(我|${selfName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*[:：]\\s*`), '')
+        .trim();
+    return { text, identity, delta: Math.max(-20, Math.min(20, delta)), learned: learnedParts.join('；') };
+}
+
+function identityPrompt(contact: RunRealConversationParams['aContact'], current?: string): string {
+    const name = current ?? contact?.identity;
+    const summary = name ? `你通讯录里给对方的备注名是「${name}」。` : '你通讯录里目前用对方的本名。';
+    return contact?.identityManual ? summary : summary + '若当前关系或这次交谈让你想改称呼，可在正文后另起一行写 [[备注名:新称呼]]（60 字以内）。沿用原称呼时省略。';
+}
+
 interface RunRealConversationParams {
+    aContact?: Pick<PhoneContact, 'identity' | 'identityManual'>;
+    bContact?: Pick<PhoneContact, 'identity' | 'identityManual'>;
     a: CharacterProfile;
     b: CharacterProfile;
     user: UserProfile;
@@ -401,30 +437,11 @@ export async function runRealConversation(
         }
     }
 
-    // 从一段回复里抽出 [[Δ:+N]] 好感变化 + [[了解:…]] 新认识，剥掉这些标记，再去掉可能的「名字:」前缀
-    const extract = (raw: string, selfName: string): { text: string; delta: number; learned: string } => {
-        let delta = 0;
-        const learnedParts: string[] = [];
-        let text = raw.replace(/\[\[\s*Δ?\s*[:：]?\s*([+-]?\d+)\s*\]\]/g, (_m, n) => {
-            delta += parseInt(n, 10) || 0;
-            return '';
-        });
-        text = text.replace(/\[\[\s*了解\s*[:：]\s*([\s\S]*?)\]\]/g, (_m, s) => {
-            const t = String(s).trim();
-            if (t) learnedParts.push(t);
-            return '';
-        });
-        text = text
-            .replace(/^[「"']|[」"']$/g, '')
-            .replace(new RegExp(`^\\s*(我|${selfName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})\\s*[:：]\\s*`), '')
-            .trim();
-        return { text, delta: Math.max(-20, Math.min(20, delta)), learned: learnedParts.join('；') };
-    };
-
     let minutesAgo: number | undefined;
     const continuity = '聊天记录只覆盖已知活动。查看间隔不能说明双方多久没联系，按人设和已有往来自然决定怎么聊。';
     let aDelta = 0;
     let bDelta = 0;
+    let aNewIdentity: string | undefined, bNewIdentity: string | undefined;
     let aLearnedNew = '';
     let bLearnedNew = '';
 
@@ -477,6 +494,7 @@ ${continuity}
 ${p.observation && a.timeAwarenessEnabled !== false ? `如果这次交流属于未观察到的较早活动，可另起一行用 [[距查看分钟:N]] 标出发生于本次查看前的整数分钟数，范围 0 至 ${Math.max(0, Math.floor((p.observation.at - p.observation.earliest) / 60_000))}。没有合适的历史片段就省略。` : ''}
 任务：以「${a.name}」的身份，发给「${b.name}」接下来的消息（3-6 句、可连发几条，IM 风格，信息量够）。
 只输出消息正文，不要加「${a.name}:」之类前缀，不要解释、不要旁白。
+${identityPrompt(p.aContact, aNewIdentity)}
 然后另起一行，用 [[Δ:+N]] 标注说完这段后你对 TA 的好感变化（N 为 -20~20 的整数，没变化写 [[Δ:0]]）。
 如果这次交流让你对「${b.name}」**有了新的认识**（TA 是谁、什么身份、在意什么、透露了什么关键信息——记住这些只是 TA 自己说的、**未必是真的**，写成你的判断），再另起一行用 [[了解:一句话]] 记下来；没有新认识就别写这一行。`;
         let aRaw = '';
@@ -490,7 +508,8 @@ ${p.observation && a.timeAwarenessEnabled !== false ? `如果这次交流属于�
             const candidate = Number(marker[1]);
             if (Number.isSafeInteger(candidate) && p.observation.at - candidate * 60_000 >= p.observation.earliest) minutesAgo = candidate;
         }
-        const aParsed = extract(aRaw.replace(/\[\[距查看分钟:[^\]]*\]\]/g, ''), a.name);
+        const aParsed = parseRealConversationReply(aRaw.replace(/\[\[距查看分钟:[^\]]*\]\]/g, ''), a.name);
+        if (aParsed.text && aParsed.identity && !p.aContact?.identityManual) aNewIdentity = aParsed.identity;
         aDelta += aParsed.delta;
         if (aParsed.learned) aLearnedNew = appendLearned(aLearnedNew, aParsed.learned);
         if (aParsed.text) turns.push({ speaker: 'A', text: aParsed.text,
@@ -537,6 +556,7 @@ ${p.bSummary ? '最近的对话' : '对话记录'}（"${b.name}:" 是你，"${a.
 ${continuity}
 任务：以「${b.name}」的身份回复「${a.name}」（3-6 句、可连发几条，IM 风格，信息量够）。
 只输出回复正文，不要前缀，不要解释、不要旁白。
+${identityPrompt(p.bContact, bNewIdentity)}
 然后另起一行，用 [[Δ:+N]] 标注回完这段后你对 TA 的好感变化（N 为 -20~20 的整数，没变化写 [[Δ:0]]）。
 如果这次交流让你对「${a.name}」**有了新的认识**（TA 是谁、身份、在意什么、透露了什么——记住只是 TA 自己说的、**未必为真**，写成你的判断），再另起一行用 [[了解:一句话]] 记下来；没有就别写。`;
         let bRaw = '';
@@ -545,7 +565,8 @@ ${continuity}
         } catch {
             break;
         }
-        const bParsed = extract(bRaw, b.name);
+        const bParsed = parseRealConversationReply(bRaw, b.name);
+        if (bParsed.text && bParsed.identity && !p.bContact?.identityManual) bNewIdentity = bParsed.identity;
         bDelta += bParsed.delta;
         if (bParsed.learned) bLearnedNew = appendLearned(bLearnedNew, bParsed.learned);
         if (bParsed.text) turns.push({ speaker: 'B', text: bParsed.text });
@@ -567,6 +588,7 @@ ${continuity}
         ...(minutesAgo == null ? {} : { minutesAgo }),
         aDelta: Math.max(-20, Math.min(20, aDelta)),
         bDelta: Math.max(-20, Math.min(20, bDelta)),
+        aNewIdentity, bNewIdentity,
         aLearnedNew,
         bLearnedNew,
     };

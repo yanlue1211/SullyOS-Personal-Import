@@ -1,3 +1,8 @@
+import { CUSTOM_APP_DEV_GUIDE_RULES, CUSTOM_APP_SAMPLE } from '../../utils/customApps/devGuide';
+import { validateManifest } from '../../utils/customApps/manifest';
+import { validateCustomAppCode } from '../../utils/customApps/package';
+import type { CustomAppPackage } from '../../utils/customApps/types';
+import { CUSTOM_APP_PERMISSION_TEXT, CUSTOM_APP_TRIGGER_TEXT } from '../../components/customApps/CustomAppPermissions';
 import {BUBBLE_CSS_SCOPE,BUBBLE_CSS_HINT,BUBBLE_CSS_GUIDE} from '../../utils/bubbleCss';
 import { newGlobalWorldbook } from '../../utils/worldbookScope';
 import {BUBBLE_SELECTOR_GROUPS,WHITEBOX_SELECTOR_GROUPS,PSYCHE_SELECTOR_GROUPS,WHITEBOX_DESIGN_RULES,WHITEBOX_OPTIONAL_CARD_REFERENCE,WHITEBOX_LAYOUT_REFERENCE,WHITEBOX_SCOPE_REGEX,WHITEBOX_SCOPE_HINT} from '../../utils/chatWhitebox';
@@ -85,6 +90,28 @@ ${formatSelectorGroups(selectorGroups)}
 
 ${extra}`;
 
+// App 的作品块和其他种类不同：横线后先是 manifest 的 JSON，再隔一行这个分隔线写源码原文。
+// 整份源码塞进 JSON 字符串要大量转义，模型容易写坏。
+const CUSTOM_APP_SOURCE_DIVIDER = '--- app.js ---';
+const CUSTOM_APP_SOURCE_LINE = /^--- app\.js ---[ \t\r]*$/m;
+
+const CUSTOM_APP_DELIVERY = `### 当前制作任务（最高优先级）
+用户选择了「custom-app」制作。先在自然回复里简短说明这个 App 做什么、申请了哪些权限以及为什么需要；定稿时必须再输出一个可安装作品块：
+
+\`\`\`sully-artifact
+kind: custom-app
+title: App 名字
+---
+${JSON.stringify(CUSTOM_APP_SAMPLE.manifest, null, 2)}
+${CUSTOM_APP_SOURCE_DIVIDER}
+${CUSTOM_APP_SAMPLE.code.trim()}
+\`\`\`
+
+横线后先写 manifest，必须是严格 JSON，不能写注释、不能省略双引号；再单独一行写「${CUSTOM_APP_SOURCE_DIVIDER}」，下面是 app.js 的完整源码原文，不用转义，也不要再套代码块。源码里不能出现连续三个反引号，需要时用字符串拼接代替。上面的示例是一个能安装的完整 App，照着它的结构写，id、名字和内容都换成你自己的。
+每次修改都输出完整的 manifest 和完整的源码，不要只给改动的片段。改版时 id 保持不变，version 往上加。不要把内部块格式解释给用户。
+
+${CUSTOM_APP_DEV_GUIDE_RULES}`;
+
 const ALL_COLLABORATION_MAKERS: CollaborationMakerDefinition[] = [
   {
     kind: 'bubble-theme', label: '气泡制作', shortLabel: '气泡', target: 'character', accent: '#7c3aed',
@@ -160,6 +187,11 @@ const ALL_COLLABORATION_MAKERS: CollaborationMakerDefinition[] = [
   }
 }`, '一个作品块代表一本世界书：category 下可放多个 entries，结构对齐 SillyTavern 世界书。position：0角色设定前、1角色设定后、2作者注释顶部、3作者注释底部、4聊天记录指定深度、5示例消息前、6示例消息后；只有 position=4 时 role 才使用 0/System、1/User、2/Assistant。常驻条目 constant=true 且 key=[]；关键词条目 constant=false 并填写 key。糯米机支持每条独立的 scenes 字段：缺失/null 为所有常规场景，[] 为关闭所有常规场景，数组填写下列准确令牌（不是中文名）。分类令牌包含全部该类子场景。见面·剧情由 App 手动勾选，不由此字段强制开启或关闭。按用户要求设置每条；修订时保留未要求改动的原场景，不要丢掉 scenes。不要把私聊专用规则扩展到记忆整理等场景。有效令牌：\n' + worldbookSceneGuide),
   },
+  {
+    kind: 'custom-app', label: 'App 制作', shortLabel: 'App', target: 'global', accent: '#0284c7',
+    description: '装到桌面上的小应用。',
+    prompt: CUSTOM_APP_DELIVERY,
+  },
 ];
 
 // The all-in-one appearance preset overpromises what one generated artifact can
@@ -179,6 +211,16 @@ export const getCollaborationMakerPrompt = (kind?: CollaborationMakerKind): stri
 
 const INSTALLABLE_BLOCK = /```sully-artifact\s*\n([\s\S]*?)```/gi;
 
+/** custom-app 横线后的部分 → { manifest, code }；没有源码分隔线时返回 null，manifest 不是 JSON 时抛出。 */
+const parseCustomAppPayload = (text: string): Record<string, unknown> | null => {
+  const divider = CUSTOM_APP_SOURCE_LINE.exec(text);
+  if (!divider) return null;
+  return {
+    manifest: JSON.parse(text.slice(0, divider.index)),
+    code: text.slice(divider.index + divider[0].length).trim(),
+  };
+};
+
 export const parseInstallableArtifactBlocks = (response: string): {
   visibleText: string;
   artifacts: CollaborationInstallableArtifact[];
@@ -196,7 +238,7 @@ export const parseInstallableArtifactBlocks = (response: string): {
     const kind = values.kind as CollaborationMakerKind;
     if (!COLLABORATION_MAKER_MAP[kind]) return raw;
     try {
-      const payload = JSON.parse(payloadText);
+const payload = kind === 'custom-app' ? parseCustomAppPayload(payloadText) : JSON.parse(payloadText);
       if (!payload || Array.isArray(payload) || typeof payload !== 'object') return raw;
       artifacts.push({ kind, title: values.title || COLLABORATION_MAKER_MAP[kind].label, payload });
       return '';
@@ -223,6 +265,10 @@ export const materializeInstallableArtifact = (artifact: CollaborationInstallabl
       mimeType: blob.type,
       size: blob.size,
       createdAt: Date.now(),
+      ...(artifact.kind === 'custom-app' ? {
+        extractedText: `${JSON.stringify(artifact.payload.manifest, null, 2)}\n${CUSTOM_APP_SOURCE_DIVIDER}\n${String(artifact.payload.code ?? '')}`,
+      } : {}),
+
     },
   };
 };
@@ -257,6 +303,9 @@ export const validateInstallableArtifact = (artifact: CollaborationInstallableAr
   else if (artifact.kind === 'journal-css') requireCss(JOURNAL_CSS_SCOPE_REGEX, JOURNAL_CSS_SCOPE_HINT);
   else if (artifact.kind === 'schedule-css') requireCss(SCHEDULE_CSS_SCOPE_REGEX, SCHEDULE_CSS_SCOPE_HINT);
   else if (artifact.kind === 'psyche-css') requireCss(psycheSelector, '.sully-psyche*');
+  else if (artifact.kind === 'custom-app') {
+    try { installableToCustomAppPackage(artifact); } catch (error) { errors.push((error as Error).message); }
+  }
   else if (artifact.kind === 'appearance-preset' && (!artifact.payload.theme || typeof artifact.payload.theme !== 'object')) errors.push('外观预设缺少 theme 配置。');
   else if (artifact.kind === 'character-card') {
     if (typeof artifact.payload.name !== 'string' || !artifact.payload.name.trim()) errors.push('角色卡缺少名字。');
@@ -354,6 +403,15 @@ export const installableToWorldbook = (artifact: CollaborationInstallableArtifac
   installableToWorldbooks(artifact)[0]
 );
 
+export const installableToCustomAppPackage = (artifact: CollaborationInstallableArtifact): CustomAppPackage => {
+  const result = validateManifest(artifact.payload.manifest);
+  if (!result.ok) throw new Error(result.error);
+  const code = typeof artifact.payload.code === 'string' ? artifact.payload.code : '';
+  const codeError = validateCustomAppCode(code);
+  if (codeError) throw new Error(codeError);
+  return { manifest: result.manifest, code, icon: '' };
+};
+
 const escapeHtml = (value: string): string => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] || char));
 const safeStyleText = (value: string): string => value.replace(/<\/style/gi, '<\\/style');
 
@@ -386,6 +444,17 @@ export const buildInstallablePreviewDocument = (artifact: CollaborationInstallab
       return `<article style="padding:18px 0;border-top:1px solid #dfe4ec"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">${escapeHtml(book.title)}</b><span style="font-size:10px;padding:3px 7px;border-radius:999px;background:#e8f5ee;color:#17734a">${mode}</span></div><div style="margin-top:7px;font-size:11px;color:#758096">${escapeHtml(position)} · 顺序 ${book.order ?? 100}</div><div style="margin-top:5px;font-size:11px;color:#17734a;overflow-wrap:anywhere">生效场景：${escapeHtml(describeWorldbookScenes(book.scenes))}</div><p style="margin:10px 0 0;white-space:pre-wrap;font-size:13px;line-height:1.65;color:#44506a">${escapeHtml(book.content)}</p></article>`;
     }).join('');
     return `${common}<main class="phone" style="padding:46px 22px"><div class="label">SILLYTAVERN WORLDBOOK</div><h1 style="margin:9px 0 4px;font-size:25px">${category}</h1><p style="margin:0 0 24px;color:#8791a5;font-size:12px">${books.length} 个条目 · 将作为同一分类保存</p><section style="background:white;padding:0 18px;border-radius:22px">${rows || '<p style="padding:24px;color:#9aa3b3">没有可预览的有效条目</p>'}</section></main></body></html>`;
+  }
+  if (artifact.kind === 'custom-app') {
+    // 只静态展示，不运行 App；不合格时校验报错显示在预览下方，这里退回通用兜底
+    let pkg: CustomAppPackage | null = null;
+    try { pkg = installableToCustomAppPackage(artifact); } catch { /* 走下面的兜底 */ }
+    if (pkg) {
+      const { manifest } = pkg;
+      const tag = (text: string) => ` <span style="font-size:10px;padding:2px 6px;border-radius:999px;background:#eef1f7;color:#5b6478">${text}</span>`;
+      const permissions = manifest.permissions.map(permission => `<li>${escapeHtml(CUSTOM_APP_PERMISSION_TEXT[permission])}${manifest.requiredPermissions?.includes(permission) ? tag('必需') : ''}${permission === 'model' ? `<ul>${manifest.modelPurposes.map(purpose => `<li>${escapeHtml(purpose.label)}${tag(CUSTOM_APP_TRIGGER_TEXT[purpose.trigger])}</li>`).join('')}</ul>` : ''}</li>`).join('');
+      return `${common}<main class="phone" style="padding:46px 22px"><h1 style="margin:0;font-size:24px">${escapeHtml(manifest.name)}</h1><p style="margin:6px 0 0;font-size:12px;color:#8791a5">${escapeHtml(manifest.author)} · v${escapeHtml(manifest.version)}</p>${manifest.description ? `<p style="white-space:pre-wrap;font-size:13px;line-height:1.65">${escapeHtml(manifest.description)}</p>` : ''}<section style="margin-top:18px;background:white;padding:14px 18px;border-radius:18px;font-size:13px;line-height:1.7"><b style="font-size:12px;color:#758096">它会用到</b>${permissions ? `<ul style="margin:6px 0 0;padding-left:18px">${permissions}</ul>` : '<p style="margin:6px 0 0">只使用它自己的存储</p>'}</section><pre style="margin-top:18px;white-space:pre-wrap;word-break:break-all;font:12px/1.6 ui-monospace,Menlo,monospace;background:white;padding:16px;border-radius:18px">${escapeHtml(pkg.code)}</pre></main></body></html>`;
+    }
   }
   return `${common}<main class="phone" style="padding:54px 24px"><div class="label">${escapeHtml(COLLABORATION_MAKER_MAP[artifact.kind].label)}</div><h1>${title}</h1><pre style="white-space:pre-wrap;font:14px/1.7 system-ui;background:white;padding:20px;border-radius:20px">${escapeHtml(JSON.stringify(artifact.payload, null, 2))}</pre></main></body></html>`;
 };

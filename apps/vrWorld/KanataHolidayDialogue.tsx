@@ -115,7 +115,8 @@ export function KanataHolidayDialogue(props: Props) {
             if (scene.end === 'withdraw') return onClose();
             if (!christmas && gift !== 'received') trackHalloweenFeature('gift');
             setReward(gift);
-        } catch {
+        } catch (error) {
+            console.warn('[彼方节日] 对话进度保存失败', error);
             lock.current = false;
             if (christmas && (christmasPhase() !== phase || !sarNpcContentEnabled())) return onClose();
             setError('没能保存这段回忆，点对话框重试。');

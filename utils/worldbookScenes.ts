@@ -73,6 +73,7 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.workroom', label: '造物间' },
             { id: 'apps.yueqi', label: '月栖' },
             { id: 'apps.musicListening', label: '真实听歌' },
+            { id: 'apps.customApps', label: '自定义 App' },
             { id: 'apps.checkPhone', label: '查手机' },
             { id: 'apps.personaSim', label: '人格模拟' },
             { id: 'apps.dream', label: '梦境' },

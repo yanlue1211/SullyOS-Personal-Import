@@ -1245,3 +1245,22 @@ it("本地同一聊天轮幂等，新生成不被上一轮失败锁死，远端U
  await expect(S.reserveCall("a",day,"test",g,first)).rejects.toThrow("原始原因：Failed to fetch");
  await expect(S.reserveCall("a",day,"test",g,second)).resolves.toMatchObject({status:"reserved"});
 });
+
+it("目录续行可读单一裸对象、代码框和附带说明，拒绝歧义或截断", async () => {
+  const {activityOutput, followUpPayload, followUpSpeech} = await import("../features/yiyu/modelOutput");
+  const json = '{"action":"browse"}';
+  const act = (text:string) => readAction(followUpPayload(activityOutput(text)));
+  for (const input of [json, "<think>准备</think>\n```json\n"+json+"\n```",
+    "翻一下。<一隅>"+json+"</一隅>", "<一隅>\n```json\n"+json+"\n```\n</一隅>"]) {
+    expect(act(input).action).toBe("browse");
+  }
+  for (const bad of [json+json,tag({action:"browse"})+tag({action:"read"}),json+tag({action:"browse"}),
+    "举例："+json,"<一隅>"+json, '{"action":"unknown"}',"<think>"+json+"</think>"]) {
+    expect(()=>act(bad)).toThrow();
+  }
+  expect(followUpSpeech("<心声>私密</心声><正文>还在呢</正文><一隅>"+json)).toBe("还在呢");
+  expect(followUpSpeech("没事，1 < 2")).toBe("没事，1 < 2");
+  for(const bad of ["<think>私密</think>",json,tag({action:"browse"}),"[[action]]","<心声>私密"]) {
+    expect(()=>followUpSpeech(bad)).toThrow();
+  }
+});

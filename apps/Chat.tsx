@@ -186,6 +186,7 @@ import {
 import type { CollaborationTransferMessage } from '../features/collaboration/types';
 import type { CollaborationInstallableArtifact } from '../features/collaboration/types';
 import {
+    installableToCustomAppPackage,
     installableToCharacterPatch,
     installableToChatTheme,
     installableToThemePatch,
@@ -208,7 +209,7 @@ function prepareRecording(blob: Blob) { let pending = preparedRecordings.get(blo
 
 const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const playChatNotificationSound = useChatNotificationSound();
-    const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, updateApiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
+    const { activeApp, characters, activeCharacterId: osActiveCharacterId, setActiveCharacterId, addCharacter, updateCharacter, updateUserProfile, apiConfig, updateApiConfig, apiPresets, availableModels, addApiPreset, closeApp, openApp, openAppManagerToInstall, customThemes, addCustomTheme, removeCustomTheme, addWorldbook, updateTheme, saveAppearancePreset, addToast, showError, userProfile, lastMsgTimestamp, groups, characterGroups, clearUnread, unreadMessages, realtimeConfig, memoryPalaceConfig, updateMemoryPalaceConfig, remoteVectorConfig, syncEmotionApiToAllCharacters, theme: baseOsTheme, proactiveComposingChars, openDateWithChar } = useOS();
     const [profileCharacterId, setProfileCharacterId] = useState<string | null>(null);
     const [decorationTrial, setDecorationTrial] = useState<ChatDecorationTrial | null>(null);
     const wardrobeCharacter = characters.find(c => c.id === osActiveCharacterId) || characters[0];
@@ -3796,6 +3797,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         const errors = validateInstallableArtifact(artifact);
         if (errors.length > 0) throw new Error(errors[0]);
 
+        // 只是把包交给应用管理的安装页，装不装由用户在那边定；返回空串，协同那边就不提示「已完成」
+        if (artifact.kind === 'custom-app') {
+            openAppManagerToInstall(installableToCustomAppPackage(artifact));
+            return '';
+        }
+
         if (artifact.kind === 'bubble-theme') {
             const nextTheme = installableToChatTheme(artifact);
             await addCustomTheme(nextTheme);
@@ -3862,7 +3869,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         return target
             ? `世界书「${String(artifact.payload.category || artifact.title)}」的 ${books.length} 条内容已存入全局板块（未开启），并保留本次给 ${target.name} 的个人挂载`
             : `世界书已保存到全局板块（未开启），共 ${books.length} 条`;
-    }, [addCharacter, addCustomTheme, addWorldbook, characters, osTheme, saveAppearancePreset, updateCharacter, updateTheme]);
+    }, [openAppManagerToInstall, addCharacter, addCustomTheme, addWorldbook, characters, osTheme, saveAppearancePreset, updateCharacter, updateTheme]);
 
     // hideBeforeMessageId 不在视觉层过滤：用户依旧能往上翻到旧消息，只是 LLM 拉不到。
     // 真正想从聊天记录里抹掉，应该走"删除"。

@@ -22,6 +22,7 @@ export interface DispatchContext {
     groupId: string;
     /** 群成员 id 列表——charId 不在其中的动作直接丢弃 */
     memberIds: string[];
+    npcs?: readonly {id:string; removedAt?:number}[];
     characters: CharacterProfile[];
     emojis: EmojiItem[];
     categories: EmojiCategory[];
@@ -63,7 +64,15 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
     for (const action of actions) {
         if (signal?.aborted) return;
         const targetId = memberIds.find(id => id === action.charId);
-        if (!targetId) continue;
+        if (!targetId) {
+            // 手动群友只在本群发纯文字，不能触发私信、红包或角色活动。
+            if (!ctx.npcs?.some(n => n.id === action.charId && !n.removedAt)) continue;
+            const content = action.content.replace(/\[\[[\s\S]*?(?:\]\]|$)/g, '').trim();
+            if (!content) continue;
+            await DB.saveMessage({ groupId, charId: action.charId, role:'assistant', type:'text', content });
+            await refresh();
+            continue;
+        }
         const charName = characters.find(c => c.id === targetId)?.name || '成员';
 
         // 0. Check for Private Message Command (Regex updated for robustness)

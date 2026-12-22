@@ -28,35 +28,40 @@ export interface PendingDiary {
     createdAt: number;
 }
 
+function readQueue(): PendingDiary[] {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) throw Error('待写日记格式无效');
+    return parsed;
+}
+
 function read(): PendingDiary[] {
-    try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : [];
-        return Array.isArray(parsed) ? parsed : [];
-    } catch {
+    try { return readQueue(); } catch (error) {
+        console.warn('[pendingDiary] 读取失败，保留原队列', error);
         return [];
     }
 }
 
-function write(list: PendingDiary[]): void {
+// No durable id means the caller must attempt the write now, even in background.
+export function enqueuePendingDiary(entry: Omit<PendingDiary, 'id' | 'createdAt'>): string | null {
+    const id = `${entry.charId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     try {
+        const list = readQueue();
+        list.push({ ...entry, id, createdAt: Date.now() });
         localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch (e) {
-        console.warn('[pendingDiary] persist failed', e);
+        return id;
+    } catch (error) {
+        console.warn('[pendingDiary] 未入队，改为当场写入', error);
+        return null;
     }
 }
 
-/** 预写: 真正发请求前先落盘. 返回 id, 写成功后用 removePendingDiary(id) 删掉. */
-export function enqueuePendingDiary(entry: Omit<PendingDiary, 'id' | 'createdAt'>): string {
-    const id = `${entry.charId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const list = read();
-    list.push({ ...entry, id, createdAt: Date.now() });
-    write(list);
-    return id;
-}
-
 export function removePendingDiary(id: string): void {
-    write(read().filter((e) => e.id !== id));
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(readQueue().filter(e => e.id !== id)));
+    } catch (error) {
+        console.warn('[pendingDiary] 队列清理失败，回前台时可能重复写入', error);
+    }
 }
 
 export function hasPendingDiaries(): boolean {

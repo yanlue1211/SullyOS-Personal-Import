@@ -1,3 +1,4 @@
+import StickerNames from './StickerNames';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -67,7 +68,7 @@ export default function StickerLibrary({
         [target, setTarget] = useState(startImport);
     const [inspect, setInspect] = useState<Emoji>(),
         [edit, setEdit] = useState('');
-    const [action, setAction] = useState<'delete' | 'move' | 'group' | 'remove-group' | 'create' | null>(null);
+    const [action, setAction] = useState<'name' | 'delete' | 'move' | 'group' | 'remove-group' | 'create' | null>(null);
     const [scan, setScan] = useState<Emoji[]>();
     const refreshScan = useCallback(() => setRevision(n => n + 1), []);
     const [exportItems, setExportItems] = useState<Emoji[]>();
@@ -488,6 +489,7 @@ export default function StickerLibrary({
                             >
                                 移组
                             </button>
+                            <button disabled={!picked.length} onClick={() => picked.length > 10 ? setStatus('每次最多选 10 张起名') : setAction('name')}>起名</button>
                             <button disabled={!picked.length} onClick={() => setExportItems(picked)}>
                                 导出
                             </button>
@@ -548,6 +550,8 @@ export default function StickerLibrary({
                                         </div>
                                     </>
                                 )}
+                                {action === 'name' && <StickerNames items={picked} api={roleApi} independent={!!visionApi}
+                                    refresh={onChange} done={()=>{setAction(null);resetSelection();setStatus('已保存');}}/>}
                                 {action === 'delete' && (
                                     <>
                                         <h2>删除选中的 {picked.length} 张表情？</h2>

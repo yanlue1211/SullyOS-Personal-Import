@@ -25,7 +25,8 @@ export type CollaborationMakerKind =
   | 'schedule-css'
   | 'psyche-css'
   | 'character-card'
-  | 'worldbook';
+  | 'worldbook'
+  | 'custom-app';
 
 export type CollaborationArtifactFormat = 'txt' | 'md' | 'html' | 'json' | 'docx' | 'pdf';
 

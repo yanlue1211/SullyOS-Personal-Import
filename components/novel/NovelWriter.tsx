@@ -620,7 +620,8 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
                 const prompt = writeInput && inputText.trim() ? '本轮用户刚补写的内容已在正文末尾。按勾选的任务处理该正文。' : inputText;
                 await runGeneration(selectedChar, prompt, currentSegments);
             }
-        } catch {
+        } catch (error) {
+            console.warn('[Novel] 正文保存失败', error);
             addToast('书稿保存失败，请重试', 'error');
         } finally {
             sendingRef.current = false;
