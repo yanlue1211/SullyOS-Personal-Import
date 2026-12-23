@@ -1822,7 +1822,21 @@ const MessageItem = React.memo(({
     if (m.metadata?.chatRecall) return (
         <>
             {timeDividerNode}
-            <div className="sully-chat-recall mx-auto py-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div
+                className={`sully-chat-recall mx-auto py-3 max-w-[85%] px-3 text-center text-xs text-slate-500 dark:text-slate-400 ${!isUser && selectionMode ? 'relative pl-10' : ''}`}
+                style={isUser ? undefined : {
+                    touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
+                    transform: replyOffset ? `translateX(${replyOffset}px)` : undefined,
+                    transition: isReplyGestureActive ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                {...(isUser ? {} : interactionProps)}
+            >
+                {!isUser && selectionMode && (
+                    <button type="button" aria-label="选择角色撤回的消息" aria-pressed={isSelected}
+                        className="absolute left-0 top-1/2 -translate-y-1/2 w-10 h-10 text-base">
+                        {isSelected ? '●' : '○'}
+                    </button>
+                )}
                 <div>{isUser ? '你撤回了一条消息' : '对方撤回了一条消息'}</div>
                 {!isUser && <div className="mt-1 whitespace-pre-wrap break-words">{m.content}</div>}
             </div>

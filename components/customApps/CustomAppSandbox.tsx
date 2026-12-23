@@ -21,15 +21,17 @@ interface Props {
   app: InstalledCustomApp;
   onStopped(reason: CustomAppStopReason): void;
   onLog(entry: CustomAppLogEntry): void;
+  onMenu(): void;
+  onMenuAnchor(present: boolean): void;
   /** 包里标成必需的权限用户没给全，App 没有启动。 */
   onRequiredDenied(): void;
 }
 
-const CustomAppSandbox: React.FC<Props> = ({ app, onStopped, onLog, onRequiredDenied }) => {
+const CustomAppSandbox: React.FC<Props> = ({ app, onStopped, onLog, onRequiredDenied, onMenu, onMenuAnchor }) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const bridgeRef = useRef<{ dispose(): void } | null>(null);
-  const handlers = useRef({ onStopped, onLog, onRequiredDenied });
-  handlers.current = { onStopped, onLog, onRequiredDenied };
+  const handlers = useRef({ onStopped, onLog, onRequiredDenied, onMenu, onMenuAnchor });
+  handlers.current = { onStopped, onLog, onRequiredDenied, onMenu, onMenuAnchor };
   // App 运行期间角色、用户资料和 API 配置都可能变，宿主接口每次调用时现取。
   const { characters, userProfile, apiConfig, apiPresets, addToast } = useOS();
   const hostState = useRef<CustomAppHostState>({ characters, userProfile, apiConfig, apiPresets });
@@ -75,6 +77,8 @@ const CustomAppSandbox: React.FC<Props> = ({ app, onStopped, onLog, onRequiredDe
       ui,
       flush: tracker.flush,
       onStopped: (reason) => handlers.current.onStopped(reason),
+      onMenu: () => handlers.current.onMenu(),
+      onMenuAnchor: (present) => handlers.current.onMenuAnchor(present),
       onLog: (entry) => handlers.current.onLog(entry),
       onRequiredDenied: () => handlers.current.onRequiredDenied(),
     });
