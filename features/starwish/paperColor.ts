@@ -37,6 +37,7 @@ export function starForModel(star: Star): Star & {colorName?:string} {
  return colorName?{...star,colorName}:{...star};
 }
 export function wishResultForModel(result: Outcome): string {
+ if(result.action==='review'&&result.stars)return JSON.stringify({...result,reviewIds:undefined,stars:result.stars.map(s=>({...starForModel(s),notes:s.notes||[],collected:!!s.charCollectedAt}))});
  return JSON.stringify(result.stars?{...result,stars:result.stars.map(starForModel)}:result);
 }
 /** Legacy card text is immutable. Associate each color with the actual paper order in its verified receipt. */

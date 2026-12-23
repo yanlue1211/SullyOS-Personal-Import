@@ -8,7 +8,9 @@ import {withYiyuJobs,handleYiyuJobs,yiyuJobAuthority,type YiyuJobArgs} from './y
 import {YIYU_JOB_KIND} from '../../../features/yiyu/jobProtocol';
 import {settleYiyuFire} from './yiyuFire';
 import {cloudWishGuide,runCloudWish,WISH_TOOL} from '../../../features/starwish/cloud';
-import {prepareOpenLeadIn} from '../../../features/starwish/model';
+import {finishRead,FOLLOWUP} from '../../../features/starwish/followup';
+import {wishResultForModel} from '../../../features/starwish/paperColor';
+import {prepareOpenLeadIn,type Outcome} from '../../../features/starwish/model';
 import { renderWorldbookRolls } from '../../../utils/worldbook';
 import { ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_TTL_DAYS } from '../../../utils/arrivalAppointment';
 import { ARRIVAL_APPOINTMENT_KIND } from '../../../utils/arrivalAppointment';
@@ -467,6 +469,7 @@ function readSeenScheduledNotices(value?: string): string[] {
 }
 
 interface FireStash {
+  wishRead?:Outcome;
   wishPrivate?:boolean;
   wishActionCount?:number;
   wishOpenNarrationIndex?:number;
@@ -3136,8 +3139,20 @@ export const amsgHooks = {
     }
     stash.receivedOutputs = (stash.receivedOutputs ?? 0) + 1;
     // Pure mutations finish inside the existing generation; only actual reads request a continuation.
-    if(stash.wishActionCount)content=content.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g,'').trim();
+    const finishingWish=!!stash.wishRead;
+    const response=ctx.llmResponse as {choices?:Array<{finish_reason?:string}>}|undefined;
+    if((finishingWish||content.includes('<星愿瓶'))&&response?.choices?.[0]?.finish_reason==='length'){
+      delete stash.wishRead;
+      throw Error('星愿瓶输出被截断，未执行本次动作');
+    }
+    if(stash.wishRead){
+      const read=stash.wishRead;
+      delete stash.wishRead;
+      content=await finishRead(content,read,action=>runCloudWish(ctx,stash.charId,action,`cloud:${stash.taskUuid||ctx.sessionId}:${stash.occurrenceMs}:wish:after`,Date.now()));
+      if(!content){stash.session.narrations=[];stash.session.finalReasoning=null;return {decision:'skip-push' as const};}
+    }else if(stash.wishActionCount)content=content.replace(/<星愿瓶\s*>[\s\S]*?(?:<\/星愿瓶\s*>|$)/g,'').trim();
     const wishBodies=Array.from(content.matchAll(/<星愿瓶\s*>([\s\S]*?)<\/星愿瓶\s*>/g));
+    if(wishBodies.length>1||wishBodies.length!==(content.match(/<星愿瓶/g)||[]).length)throw Error('星愿瓶动作不完整或不唯一');
     if(wishBodies.length===1){
       let action: any;try{action=JSON.parse(wishBodies[0][1]);}catch{}
       if(action && !['list','review','open'].includes(action.action)){
@@ -3230,7 +3245,7 @@ export const amsgHooks = {
     // 而 canManageTasks ⊆ canSelfSchedule ⊆「scheduleTask 是函数」，这道闸不会误拦。
     stash.selfScheduleAllowed && typeof ctx.scheduleTask === 'function' ? { nativeToolCalls: nativeCalls.manage, arrivalAllowed: !!stash.cloudArrival, arrivalMoveAllowed: !!ctx.renewTask } : null,
     // 最后一轮不再放行工具请求，改成用手上的内容收尾（预算由 MCP 与否自适应）。
-    ctx.iteration,
+    finishingWish?stash.maxToolIterations:ctx.iteration,
     stash.maxToolIterations);
 
     // A schedule-only mutation doesn't need a second draft. Reuse the normal
@@ -3262,7 +3277,9 @@ export const amsgHooks = {
     }
     stash.wishOpenNarrationIndex=undefined;
     if(decision.decision==='tool-request'&&decision.toolCalls.length===1&&decision.toolCalls[0].function.name===WISH_TOOL&&session.narrations.length===narrationCountBeforeWish+1){
-      try{if(JSON.parse(decision.toolCalls[0].function.arguments).action==='open')stash.wishOpenNarrationIndex=narrationCountBeforeWish;}catch{}
+      try{const kind=JSON.parse(decision.toolCalls[0].function.arguments).action;
+        if(kind==='open')stash.wishOpenNarrationIndex=narrationCountBeforeWish;
+        else if(kind==='review'||kind==='list')session.narrations.splice(narrationCountBeforeWish,1);}catch{}
     }
     if (decision.decision === 'tool-request') {
       console.log('[amsg:agentic]', {
@@ -3680,7 +3697,13 @@ export const amsgHooks = {
                 : await dispatchAgenticTool(name, args, { ...stash.toolCtx, signal: ctx.signal });
         // duplicateToolCalls 语义是「连续打转」；任何一个新调用跑过都说明任务仍在推进，
         // 立刻清零。否则两次不相邻的合法重复也会累计到阈值，提前误杀游戏流程。
-        if(name===WISH_TOOL){if(wishLeadInIndex!==undefined&&result&&typeof result==='object'&&'leadIn' in result&&Array.isArray(result.leadIn)&&result.leadIn.length)stash.session.narrations.splice(wishLeadInIndex,1);stash.wishActionCount=(stash.wishActionCount||0)+1;if(result && typeof result==='object' && 'public' in result && result.public===false && !['review','list'].includes(args.action)){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;}}
+        if(name===WISH_TOOL){
+          if(['list','review','open'].includes(args.action)){
+            const read=result as Outcome;
+            if(read.action!==args.action)throw Error('读取回执不匹配');
+            stash.wishRead=read;
+          }
+          if(wishLeadInIndex!==undefined&&result&&typeof result==='object'&&'leadIn' in result&&Array.isArray(result.leadIn)&&result.leadIn.length)stash.session.narrations.splice(wishLeadInIndex,1);stash.wishActionCount=(stash.wishActionCount||0)+1;if(result && typeof result==='object' && 'public' in result && result.public===false && !['review','list'].includes(args.action)){stash.wishPrivate=true;stash.session.narrations=[];stash.session.finalReasoning=null;}}
         stash.session.duplicateToolCalls = 0;
         // ran 记的是「这次值不值得写进工具痕迹」：查东西的看有没有真去查，改排程的看有没有
         // 真改成（见 toolDidSomething）。回喂给模型的措辞另有一套口径（buildToolResultMessage
@@ -3688,11 +3711,14 @@ export const amsgHooks = {
         stash.session.toolCalls.push({ name, fingerprint, ran: toolDidSomething(name, result) });
         // 不再回裸 JSON：模型从裸 JSON 里看不出「这一步已经做完了」，提示词里但凡有一句
         // 常驻的「先去查 X」就会每轮照做。这段话跟前台说的是同一套（见 agenticToolFeedback）。
-        content = buildToolResultMessage({ name, result, history: stash.session.toolCalls });
+        content = name===WISH_TOOL&&stash.wishRead
+          ? '星愿瓶真实结果：'+wishResultForModel(stash.wishRead)+'\n'+FOLLOWUP
+          : buildToolResultMessage({ name, result, history: stash.session.toolCalls });
         console.log('[amsg:agentic]', { type: 'tool_done', sessionId: ctx.sessionId, tool: name });
       } catch (error) {
         ctx.throwIfCancelled?.();
         ctx.signal?.throwIfAborted();
+        if(name===WISH_TOOL){stash.wishPrivate=true;stash.wishActionCount=1;stash.session.narrations=[];}
         content = JSON.stringify({
           ok: false,
           reason: 'tool_error',

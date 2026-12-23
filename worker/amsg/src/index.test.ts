@@ -5893,3 +5893,19 @@ describe('personal worldbook scene guards at fire', () => {
     if (self) expect(text).toContain('仅自主约定'); else expect(text).not.toContain('仅自主约定');
   });
 });
+
+it('云端回顾只续答一次，按真实结果珍藏并释放临时纸条',async()=>{
+ const {ctx,scratch}=makeCtx({});
+ await amsgHooks.onBeforeFire(ctx);
+ const apply=vi.fn(async(_actor:string,action:any)=>({result:{...action,title:'旧瓶',at:1,detail:'',public:true,...(action.action==='review'?{stars:[{id:'s',text:'云端真纸条',color:'#ffffff',openedAt:1}]}:{})}}));
+ Object.assign(scratch,{wishAuthority:{apply}});
+ const session:any={sessionId:'sess_task_42',scratch,metadata:ctx.task.metadata,taskId:FIRE_TASK_ID,taskUuid:TASK_UUID,iteration:0,contactName:'Nyah',llmResponse:{},emitResult:vi.fn(async()=>({})),readState:ctx.readState,writeState:ctx.writeState};
+ const first:any=await amsgHooks.onLLMOutput({...session,llmOutputText:'翻翻看<星愿瓶>{"action":"review","bottleId":"b"}</星愿瓶>'});
+ expect(first.decision).toBe('tool-request');
+ const feedback=await amsgHooks.executeToolCalls(first.toolCalls,session);
+ expect(feedback[0].content).toContain('云端真纸条');
+ const second:any=await amsgHooks.onLLMOutput({...session,iteration:1,llmOutputText:'我喜欢这颗。<星愿瓶>{"action":"collect","bottleId":"b","starIds":["s"]}</星愿瓶>'});
+ expect(second.decision).not.toBe('tool-request');
+ expect(apply.mock.calls.map(c=>c[1].action)).toEqual(['review','collect']);
+ expect(JSON.stringify(scratch)).not.toContain('云端真纸条');
+});

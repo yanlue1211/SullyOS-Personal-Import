@@ -600,12 +600,13 @@ export async function applyAssistantPostProcessing(
         api,
         hooks,
         instantRender,
-        skipSecondPassLLM,
+        skipSecondPassLLM: skipBeforeWish,
         directives,
         reasoningContent: pushReasoningContent,
         messageTimestamp,
         sarModuleSurface,
     } = ctx;
+    let skipSecondPassLLM=skipBeforeWish;
     // Keep the raw first-turn response for the visible thinking card, even after
     // thinking has been removed from the dialogue side-effect / <心声> pipeline.
     // <心声> is the character's explicit fictional inner voice; never merge it
@@ -681,15 +682,20 @@ export async function applyAssistantPostProcessing(
         if(!rawAiContent.trim())return;
     }
     if(rawAiContent.includes('<星愿瓶')){
-        const {resolveWishTurn}=await import('../features/starwish/bridge');
+        const {resolveWishTurn,FOLLOWUP}=await import('../features/starwish/bridge');
         const wish=await replyStep(()=>resolveWishTurn(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,
             skipSecondPassLLM?undefined:async(result,leadIn)=>{
                  hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
                 const continued=await replyStep(()=>safeFetchJson(`${api.baseUrl}/chat/completions`,{method:'POST',headers:api.headers,signal:ctx.replyRun?.signal,
-                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,...(leadIn?[{role:'assistant',content:leadIn}]:[]),{role:'system',content:'星愿瓶本轮实际执行结果：'+result+'\n已执行完毕，只接着回应真实结果，不重复前面说过的话，不再输出任何动作指令。'}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})},0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'星愿瓶拆阅与回顾'}));
-                commerceResponseData=continued;hooks.updateTokenUsage?.(continued,historyMsgCount,'starwish-read');return extractContent(continued);
+                    body:JSON.stringify({model:api.effectiveApi.model,messages:[...fullMessages,...(leadIn?[{role:'assistant',content:leadIn}]:[]),{role:'system',content:'星愿瓶本轮实际执行结果：'+result+'\n'+FOLLOWUP}],max_tokens:dialogueMaxTokens(api.effectiveApi),temperature:.8,stream:false})},0,0,{appName:'消息',charId:char.id,charName:char.name,purpose:'星愿瓶拆阅与回顾'}));
+                if(continued.choices?.[0]?.finish_reason==='length')throw Error('续答被截断');
+                skipSecondPassLLM=true;
+                const answer=extractContent(continued);
+                if(hasCommerceBrowse(answer))throw Error('星愿瓶续答不能同时查询商城');
+                commerceResponseData=continued;hooks.updateTokenUsage?.(continued,historyMsgCount,'starwish-read');return answer;
             },message=>hooks.addToast('星愿瓶：'+message,'info')));
         if(wish.privateAction){hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));return;}
+        if(skipSecondPassLLM&&!skipBeforeWish)hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
         rawAiContent=wish.text;
     }
 
