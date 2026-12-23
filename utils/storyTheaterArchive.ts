@@ -1,3 +1,4 @@
+import {storyFloorDate} from './storyChronology';
 import type { APIConfig, Message, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { DB, openDB } from './db';
 import { extractContent, safeResponseJson } from './safeApi';
@@ -27,7 +28,8 @@ export async function generateStoryArchiveSummary(title: string, messages: Messa
     const transcript = messages.map(message => {
         const content = extractContent({ choices: [{ message: { content: message.content } }] });
         if (!content) throw new Error('事件盒原文缺少正文，未生成总结');
-        return `${message.role === 'user' ? '推进' : '正文'}：${content}`;
+        const date = storyFloorDate(message);
+        return `${date ? '【剧情时间：'+date+'】' : ''}${message.role === 'user' ? '推进' : '正文'}：${content}`;
     }).join('\n\n');
     const response = await fetch(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
@@ -57,7 +59,7 @@ function archiveRows(rows: Message[], entryId: string, archive: StoryTheaterArch
 const sourceKey = (entry: StoryTheaterEntry, archive: StoryTheaterArchive) => JSON.stringify([
     entry.title, archive.id, archive.strategy, archive.summary, archive.fromMessageId, archive.toMessageId, archive.messageCount,
 ]);
-const rowsKey = (messages: Message[]) => JSON.stringify(messages.map(message => [message.id, message.role, message.content]));
+const rowsKey = (messages: Message[]) => JSON.stringify(messages.map(message => [message.id, message.role, message.content, storyFloorDate(message)]));
 const running = new Set<string>();
 
 /** Explicit-only: archive *all* unfinished layers of a saved fictional theater.
@@ -68,6 +70,7 @@ const running = new Set<string>();
 export async function archiveStoryManually(
     entryId: string,
     api: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'>,
+    review?: (summary:string)=>Promise<string | null>,
 ): Promise<StoryTheaterEntry> {
     const key = `manual:${entryId}`;
     if (running.has(key)) throw new Error('正在总结这段剧情，请稍候');
@@ -88,7 +91,10 @@ export async function archiveStoryManually(
         if (rows[rows.length - 1].role !== 'assistant') {
             throw new Error('请先完成本轮回复，再手动总结');
         }
-        const summary = await generateStoryArchiveSummary(entry.title, rows, api);
+        const generated = await generateStoryArchiveSummary(entry.title, rows, api);
+        const summary = review ? (await review(generated))?.trim() : generated;
+        if (!summary) throw new Error('已取消归档，原文已保留');
+        if (hasSummaryReasoningLeak(summary)) throw new Error('摘要混入了推理过程，未保存');
         const db = await openDB();
         return new Promise<StoryTheaterEntry>((resolve, reject) => {
             // Atomic update: either all source layers and the box persist, or none.

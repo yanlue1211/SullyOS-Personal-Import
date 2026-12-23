@@ -187,7 +187,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
             const chunks: { content: string; snippet?: string }[] = [];
             let offset = 0;
             const addText = (text: string) => {
-                for (const content of text.split(/(?:\r\n|\r|\n|\u2028|\u2029)+/).map(c => c.trim()).filter(Boolean)) chunks.push({ content });
+                for (const content of splitGroupTextChunks(text)) chunks.push({ content });
             };
             for (const match of textContent.matchAll(quotePattern)) {
                 addText(textContent.slice(offset, match.index));
@@ -330,4 +330,36 @@ async function executePacketCommand(
         metadata: receipt,
     });
     await refresh();
+}
+import { ChatParser } from '../chatParser';
+import { normalizeTranslationTags, normalizeVoiceTags } from '../sanitize';
+const TRANSLATION_BLOCK = /<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>([\s\S]*?)<\/译文>\s*<\/翻译>/g;
+const VOICE_MARKUP = /<[语語]音[^>]*>/;
+
+/**
+ * 一段成员发言按显式换行拆成气泡，译文和语音条照私聊（applyAssistantPostProcessing）的形态落：
+ * - 写歪的 <翻译> / <语音> 标签先自愈（normalizeTranslationTags / normalizeVoiceTags），配不成对的剥掉标签留正文；
+ * - 每个 <翻译><原文>A</原文><译文>B</译文></翻译> 是一条 `A\n%%BILINGUAL%%\nB`，两侧各自 sanitize；
+ * - <语音>…</语音>(<字幕>…</字幕>) 整块是一个气泡（chunkText 的原子块保护），并照私聊 sanitize；
+ * - 其余行原样一行一个气泡，和以前一样不 sanitize（粗体等交给 MessageItem 显示时处理）。
+ */
+export function splitGroupTextChunks(text: string): string[] {
+    const normalized = normalizeTranslationTags(normalizeVoiceTags(text));
+    const chunks: string[] = [];
+    const addPlain = (segment: string) => {
+        for (const chunk of ChatParser.chunkText(segment)) {
+            const content = VOICE_MARKUP.test(chunk) ? ChatParser.sanitize(chunk) : chunk;
+            if (content) chunks.push(content);
+        }
+    };
+    let last = 0;
+    for (const match of normalized.matchAll(TRANSLATION_BLOCK)) {
+        addPlain(normalized.slice(last, match.index));
+        const original = ChatParser.sanitize(match[1].trim());
+        const translated = ChatParser.sanitize(match[2].trim());
+        if (original || translated) chunks.push(original && translated ? `${original}\n%%BILINGUAL%%\n${translated}` : (original || translated));
+        last = match.index! + match[0].length;
+    }
+    addPlain(normalized.slice(last));
+    return chunks;
 }

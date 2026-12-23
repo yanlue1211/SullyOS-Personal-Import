@@ -16,7 +16,7 @@ const summarize = () => archiveStoryManually(entryId, api);
 
 beforeEach(async () => {
     serial++;
-    fetchMock.mockReset().mockResolvedValue(response());
+    fetchMock.mockReset().mockImplementation(async () => response());
     vi.stubGlobal('fetch', fetchMock);
     entryId = `theater-manual-${serial}`;
     await DB.saveStoryTheater(normalizeStoryTheater({ ...createStoryTheaterDraft(), id: entryId,
@@ -110,4 +110,23 @@ describe('isolated fictional theater manual archiving', () => {
         expect(fetchMock).not.toHaveBeenCalled();
         expect((await current()).archives).toHaveLength(0);
     });
+});
+
+it('reviews the generated manual summary before writing, without another request', async()=>{
+    const result=await archiveStoryManually(entryId,api,async text=>{
+        expect(text).toContain('雨停');
+        expect((await current()).archives).toHaveLength(0);
+        return '改过的摘要';
+    });
+    expect(result.archives[0].summary).toBe('改过的摘要');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+it('leaves all floors live on cancellation or a concurrent edit during review',async()=>{
+    await expect(archiveStoryManually(entryId,api,async()=>null)).rejects.toThrow('取消归档');
+    await expect(archiveStoryManually(entryId,api,async text=>{
+        await DB.updateMessage(userId,'换过的正文');
+        return text;
+    })).rejects.toThrow('变更');
+    expect((await current()).archives).toHaveLength(0);
+    expect((await source()).every(m=>!m.metadata?.theaterArchived)).toBe(true);
 });

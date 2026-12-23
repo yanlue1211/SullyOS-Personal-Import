@@ -15,7 +15,7 @@ interface Props {
     presets: StoryTheaterPreset[];
     onCancel: () => void;
     onSave: (entry: StoryTheaterEntry) => Promise<void> | void;
-    onManualArchive: (entryId: string) => Promise<StoryTheaterEntry>;
+    onManualArchive: (entryId: string, review?: (summary:string)=>Promise<string|null>) => Promise<StoryTheaterEntry>;
     onImportPreset: (file: File) => Promise<StoryTheaterPreset | null>;
     onEditPreset: (preset: StoryTheaterPreset, draft: StoryTheaterEntry) => void;
     onOpenMaskBox: (draft: StoryTheaterEntry) => void;
@@ -27,6 +27,24 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
     const [draft, setDraft] = useState<StoryTheaterEntry>({ ...initial });
     const [saving, setSaving] = useState(false);
     const [summarizing, setSummarizing] = useState(false);
+    const [reviewFirst,setReviewFirst] = useState(false);
+    const [summaryDraft,setSummaryDraft] = useState<string|null>(null);
+    const pendingReview = useRef<((value:string|null)=>void)|null>(null);
+    const reviewActive = useRef(false);
+    useEffect(()=>{
+        reviewActive.current=true;
+        return ()=>{ reviewActive.current=false; pendingReview.current?.(null); pendingReview.current=null; };
+    },[initial.id]);
+    const reviewSummary = (text:string)=>new Promise<string|null>(resolve=>{
+        if (!reviewActive.current) { resolve(null); return; }
+        pendingReview.current=resolve;
+        setSummaryDraft(text);
+    });
+    const finishReview = (value:string|null)=>{
+        pendingReview.current?.(value);
+        pendingReview.current=null;
+        setSummaryDraft(null);
+    };
     const summaryLock = useRef(false);
     const [pendingLayers, setPendingLayers] = useState<number | null>(null);
     const [hasCompleteReply, setHasCompleteReply] = useState(false);
@@ -77,7 +95,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
         summaryLock.current = true;
         setSummarizing(true);
         setSummaryError('');
-        try { setDraft(await onManualArchive(initial.id)); setPendingLayers(0); }
+        try { setDraft(await onManualArchive(initial.id,reviewFirst ? reviewSummary : undefined)); setPendingLayers(0); }
         catch (error) { setSummaryError(error instanceof Error ? error.message : '总结失败，原文已保留'); }
         finally { summaryLock.current = false; setSummarizing(false); }
     };
@@ -105,6 +123,14 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 <button onClick={save} disabled={saving || summarizing || !draft.title.trim() || !canStart} className='ml-auto h-9 px-4 rounded-full bg-slate-900 text-white text-xs font-bold disabled:opacity-30'>{saving ? '保存中' : '保存并进入'}</button>
             </div>
         </header>
+        {summaryDraft!==null && <div className="fixed inset-0 z-[95] bg-slate-900/30 flex items-center justify-center p-4">
+            <div role="dialog" aria-modal="true" aria-label="确认事件盒摘要" className="bg-white rounded-2xl p-4 w-full max-w-lg max-h-full overflow-y-auto">
+                <h2 className="text-sm font-bold text-slate-800">确认事件盒摘要</h2>
+                <textarea aria-label="摘要正文" className="w-full h-[42dvh] p-3 my-3 bg-slate-50 text-slate-800 rounded-xl text-base" value={summaryDraft} onChange={e=>setSummaryDraft(e.target.value)}/>
+                <div className="flex justify-between text-sm"><button onClick={()=>finishReview(null)}>取消归档</button>
+                <button disabled={!summaryDraft.trim()} className="text-violet-600 font-bold disabled:opacity-40" onClick={()=>finishReview(summaryDraft)}>确认归档</button></div>
+            </div>
+        </div>}
         <main className='story-page-scroll flex-1 overflow-y-auto px-5 py-6 pb-28'><fieldset disabled={summarizing} className='min-w-0 max-w-2xl mx-auto space-y-8'>
             <section>
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>01 / Story</div>
@@ -146,6 +172,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                         <p className='text-[10px] leading-5 text-slate-500'>只有点击「手动总结」才会请求模型。一次总结全部未归档的剧情楼层（含最新完整回复），原文和原有事件盒保留，不写入角色正常记忆。</p>
                         <p className='text-xs text-slate-600'>{pendingLayers === null ? '正在读取剧情…' : `${pendingLayers} 层未归档`}</p>
                         {hasUnsavedChanges && <p className='text-[10px] text-amber-700'>先保存当前设置并进入剧情，再返回这里总结。未保存的改动不会被覆盖。</p>}
+                        <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={reviewFirst} onChange={e=>setReviewFirst(e.target.checked)}/> 本次先检查摘要，确认后再归档</label>
                         <button onClick={() => void summarize()} disabled={hasUnsavedChanges || summarizing || saving || !pendingLayers || !hasCompleteReply || !draft.title.trim()} className='w-full py-3 rounded-xl bg-violet-600 text-white text-xs font-bold disabled:opacity-40'>{summarizing ? '正在总结…' : '手动总结'}</button>
                         {!!pendingLayers && !hasCompleteReply && <p className='text-[10px] text-slate-500'>请先完成本轮角色回复，再手动总结。</p>}
                         {summaryError && <p role='alert' className='text-xs text-red-600'>{summaryError}</p>}

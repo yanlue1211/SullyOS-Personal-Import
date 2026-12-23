@@ -1,3 +1,12 @@
+import { useGroupVoice } from '../hooks/useGroupVoice';
+import { groupTranslationConfig, isGroupVoiceActive } from '../utils/groupChat/memberOutput';
+import { buildDirectorOutputFormatPrompt } from '../utils/groupChat/prompts';
+import { voiceActingGuide, buildChatVoicePrompt } from '../utils/chatPrompts';
+import { buildChatOutputStylePrompt } from '../utils/chatOutputStylePrompt';
+import { readChatTranslationExpanded } from '../utils/chatTranslationStyle';
+import { hasVoiceMarkup } from '../utils/groupChat/voice';
+import { parseVoiceOutput } from '../utils/minimaxTts';
+import { canSynthesizeSpeech } from '../utils/ttsRouter';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import AlbumPhotoPicker from '../components/chat/AlbumPhotoPicker';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
@@ -162,7 +171,7 @@ const GroupPacketCard = ({ msg, nameOf, onOpen }: {
 
 // --- Sub-Component: Group Message Bubble ---
 const GroupMessageItem = React.memo(({
-    msg,
+    msg, translation, voiceAction, voiceState,
     isUser,
     char,
     userAvatar,
@@ -190,6 +199,9 @@ const GroupMessageItem = React.memo(({
     startsDay = false,
 }: {
     msg: Message,
+    translation?: boolean,
+    voiceAction?: (id:number)=>void,
+    voiceState?: string,
     isUser: boolean,
     char?: Pick<CharacterProfile,'name'|'avatar'>,
     userAvatar: string,
@@ -391,6 +403,23 @@ const GroupMessageItem = React.memo(({
     );
 
     // Special Content Renderers
+    const [expanded, setExpanded] = useState(()=>readChatTranslationExpanded(msg.charId));
+    const textBody = () => {
+        if (isUser || msg.type !== 'text') return msg.content;
+        if (hasVoiceMarkup(msg.content)) {
+            const parsed = parseVoiceOutput(msg.content);
+            return <div className="space-y-1">
+                {voiceAction && <button type="button" className="py-1 font-bold" disabled={voiceState==='生成中'}
+                    onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();voiceAction(msg.id);}}>{voiceState}</button>}
+                <div>{parsed.speech || parsed.display}</div>{parsed.subtitle && <div className="border-t pt-1">{parsed.subtitle}</div>}
+            </div>;
+        }
+        const [original, translated] = msg.content.split(/\s*%%BILINGUAL%%\s*/i);
+        if (!translated || !translation) return original;
+        return <>{original}<button type="button" aria-expanded={expanded} className="block text-xs mt-1 py-1 opacity-80"
+            onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();setExpanded(!expanded);}}>{expanded?'收起译文':'查看译文'}</button>
+            {expanded && <div className="border-t pt-1">{translated}</div>}</>;
+    };
     const renderContent = () => {
         if(readRealMedia(msg.metadata?.realMedia))return <RealMediaView text={msg.content} value={msg.metadata?.realMedia}/>;
         switch (msg.type) {
@@ -459,7 +488,7 @@ const GroupMessageItem = React.memo(({
                                 <span className="truncate italic">"{buildReplySnapshotContent({ content: msg.replyTo.content })}"</span>
                             </div>
                         )}
-                        <div className="relative z-10 select-text" style={{ color: styleConfig.textColor }}>{msg.content}</div>
+                        <div className="relative z-10 select-text" style={{ color: styleConfig.textColor }}>{selectionMode ? msg.content : textBody()}</div>
                     </div>
                 );
         }
@@ -595,6 +624,9 @@ const GroupChat: React.FC = () => {
     const groupId = activeGroup?.id;
     const isTyping = React.useSyncExternalStore(subscribeChatReplies,
         () => !!groupId && isGroupReplyActive(groupId), () => false);
+    const groupVoice = useGroupVoice({ group:view === 'chat' ? activeGroup : null, messages, characters, apiConfig, isTyping, addToast });
+    const [tempTranslationEnabled, setTempTranslationEnabled] = useState(false);
+    const [tempVoiceEnabled, setTempVoiceEnabled] = useState(false);
     const [progress, setProgress] = useState<Record<string, string>>({});
     const mcpStatus = groupId ? progress[groupId] || '' : '';
     const setMcpStatus = (status: string) => {
@@ -908,6 +940,7 @@ const GroupChat: React.FC = () => {
         if (pageRef.current.id !== activeGroup.id) return;
         setTotalMsgCount(prev => Math.max(0, prev - 1));
         setMessages(prev => prev.filter(m => m.id !== selectedMessage.id));
+        groupVoice.discardVoice([selectedMessage.id]);
         setModalType('none');
         setSelectedMessage(null);
         addToast('消息已删除', 'success');
@@ -923,6 +956,7 @@ const GroupChat: React.FC = () => {
     const confirmEditMessage = async () => {
         if (!selectedMessage) return;
         await DB.updateMessage(selectedMessage.id, editContent);
+        groupVoice.discardVoice([selectedMessage.id]);
         setMessages(prev => prev.map(m => m.id === selectedMessage.id ? { ...m, content: editContent } : m));
         setModalType('none');
         setSelectedMessage(null);
@@ -943,6 +977,7 @@ const GroupChat: React.FC = () => {
         if (selectedMsgIds.size === 0) return;
         if (!activeGroup || !await confirmGroupAction('删除选中的 ' + selectedMsgIds.size + ' 条群消息？', '删除后不可恢复。', '确认删除')) return;
         await DB.deleteMessages(Array.from(selectedMsgIds));
+        groupVoice.discardVoice(Array.from(selectedMsgIds));
         markGroupMembersDirty(activeGroup.members, 'invalidate');
         if (pageRef.current.id !== activeGroup.id) return;
         setTotalMsgCount(prev => Math.max(0, prev - selectedMsgIds.size));
@@ -983,6 +1018,7 @@ const GroupChat: React.FC = () => {
         }
         autoReply.cancel();
         await DB.deleteMessages(toDeleteIds);
+        groupVoice.discardVoice(toDeleteIds);
         markGroupMembersDirty(activeGroup.members, 'invalidate');
         if (pageRef.current.id !== activeGroup.id) return;
         setTotalMsgCount(prev => Math.max(0, prev - toDeleteIds.length));
@@ -1020,6 +1056,8 @@ const GroupChat: React.FC = () => {
             npcs: finalizeGroupNpcs(tempNpcs, activeGroup.npcs, reservedGroupNpcNames(
                 characters.filter(c => activeGroup.members.includes(c.id)), userProfile.name,
             )).npcs,
+            translationEnabled: tempTranslationEnabled,
+            voiceEnabled: tempVoiceEnabled,
             humanStyleEnabled: tempHumanStyleEnabled,
             memberBubbleIndependent: tempMemberBubbleIndependent,
             chatAvatarMode: tempAvatarMode === 'inherit' ? undefined : tempAvatarMode,
@@ -1116,6 +1154,7 @@ const GroupChat: React.FC = () => {
             '将永久删除 ' + msgsToDelete.length + ' 条群消息' + (preserveContext ? '，保留最近 10 条。' : '。'), '确认清空')) return;
         autoReply.cancel();
         await DB.deleteMessages(msgsToDelete.map(m => m.id));
+        groupVoice.discardVoice(msgsToDelete.map(m=>m.id));
 
         // 群里说过的话会进每个成员私聊 fire_pack 的【群聊背景】块，所以清空群聊之后，
         // 成员在云端那份快照里还带着这段刚被删掉的群聊。这条路以前一次打脏都没有，
@@ -1396,6 +1435,8 @@ const GroupChat: React.FC = () => {
         setTempNpcs(activeGroup?.npcs || []);
         setTempOrchestrated(activeGroup?.orchestrated === true);
         setTempReplyMode(activeGroup?.replyMode ?? 'director');
+        setTempTranslationEnabled(activeGroup?.translationEnabled === true);
+        setTempVoiceEnabled(activeGroup?.voiceEnabled === true);
         setTempHumanStyleEnabled(usesGroupHumanStyle(activeGroup));
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
         setTempAvatarMode(activeGroup?.chatAvatarMode ?? 'inherit');
@@ -1719,7 +1760,13 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const htmlPromptExt = activeGroup.htmlModeEnabled
                 ? `\n\n【群聊 HTML 适配】[html]...[/html] 块要写在某个角色自己的 content 字符串内部；HTML 属性一律用单引号（如 <div style='...'>），避免双引号破坏外层 JSON。\n${buildHtmlPrompt(activeGroup.htmlModeCustomPrompt)}`
                 : '';
-            const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n`;
+            const outputMembers = groupMembers.flatMap(member => {
+                const translation = groupTranslationConfig(activeGroup, member.id);
+                const voice = isGroupVoiceActive(activeGroup, member);
+                return translation || voice ? [{name: member.name, translation, ...(voice ? {voiceLang: member.chatVoiceLang || ''} : {})}] : [];
+            });
+            const format = buildDirectorOutputFormatPrompt(outputMembers, outputMembers.some(m=>m.voiceLang !== undefined) ? voiceActingGuide() : '');
+            const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + format;
 
             const data = await completeGroupChatWithMcp({
                 url: `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
@@ -1885,7 +1932,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     const htmlPromptExt = activeGroup.htmlModeEnabled
                         ? `\n\n${buildHtmlPrompt(activeGroup.htmlModeCustomPrompt)}`
                         : '';
-                    const prompt = `${header}${memberBlock}\n\n${buildRoundRobinInstruction(member.name, { ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n`;
+                    const translationConfig = groupTranslationConfig(activeGroup, member.id);
+                    const output = translationConfig ? buildChatOutputStylePrompt({charName:member.name, userName:userProfile.name, translationConfig}).prompt : '';
+                    const voice = isGroupVoiceActive(activeGroup, member) ? buildChatVoicePrompt(member) : '';
+                    const prompt = `${header}${memberBlock}\n\n${buildRoundRobinInstruction(member.name, { ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + output + voice;
 
                     const instruction = activeGroup.orchestrated
                         ? buildGroupNpcRosterBlock(npcs) + '\n先独立拟稿。若想等别人说完再接话，可以只写 [[WAIT: 简短理由]]。'
@@ -2289,6 +2339,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         <GroupMessageItem
                             key={m.id || i}
                             msg={m}
+                            translation={!isUser && !!groupTranslationConfig(activeGroup,m.charId)}
+                            voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || characters.some(c=>c.id===m.charId && isGroupVoiceActive(activeGroup,c) && canSynthesizeSpeech(c,apiConfig))) ? groupVoice.onPlayVoice : undefined}
+                            voiceState={groupVoice.voiceLoading.has(m.id) ? '生成中' : groupVoice.playingMsgId===m.id ? '停止播放' : groupVoice.voiceDataMap[m.id] ? '播放语音' : '合成并播放'}
                             isUser={isUser}
                             char={char}
                             userAvatar={userProfile.avatar}
@@ -2518,6 +2571,10 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         </div>
                     </div>
 
+                    <label className="block text-sm py-2"><input type="checkbox" checked={tempTranslationEnabled} onChange={e=>setTempTranslationEnabled(e.target.checked)}/> 群聊译文
+                        <span className="block mt-1 text-xs text-slate-500">按成员私聊的双语设置生成，可能增加文字用量。</span></label>
+                    <label className="block text-sm py-2"><input type="checkbox" checked={tempVoiceEnabled} onChange={e=>setTempVoiceEnabled(e.target.checked)}/> 群聊语音
+                        <span className="block mt-1 text-xs text-slate-500">沿用成员的语音和自动播放设置。播放时可能产生语音合成费用。</span></label>
                     {tempReplyMode === 'roundRobin' && <label className="block text-xs text-slate-700">
                         <input type="checkbox" checked={tempOrchestrated} onChange={e => setTempOrchestrated(e.target.checked)} /> 编排轮询
                         <p className="text-[11px] mt-1 text-slate-500">先各自拟稿，再用主 API 排序一次。被点名者可优先回应，每人可能额外调用一次补答。</p>

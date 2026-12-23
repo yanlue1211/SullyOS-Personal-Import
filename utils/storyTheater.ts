@@ -1,3 +1,4 @@
+import {storyFloorDate} from './storyChronology';
 import { isWorldbookDeleted } from './worldbookDeletion';
 import { normalizeMessageContent } from './messageFormat';
 import { appendPaperColors } from '../features/starwish/paperColor';
@@ -173,6 +174,7 @@ export const formatStoryTheaterExport = (
     for (const message of [...messages].sort((a, b) => a.id - b.id)) {
         const speaker = message.role === 'user' ? userLabel : message.role === 'assistant' ? '剧场正文' : '系统';
         lines.push('', `[${formatStoryExportTime(message.timestamp)}] ${speaker}`, message.content?.trim() || '（无内容）');
+        if (!entry.writesToCharacterMemory && storyFloorDate(message)) lines.push(`剧情时间：${storyFloorDate(message)}`);
     }
     return `\uFEFF${lines.join('\n')}`;
 };
@@ -1504,10 +1506,10 @@ export const formatActorRecentMessages = (
     return `### ${char.name} 最近携带的专属原文上下文（${messages.length} 条）\n以下记录只属于「${char.name}」与原互动对象「${originalUser}」，不得并入其他角色的经历。${identityReminder}\n${rows.join('\n')}`;
 };
 
-export const buildStoryHistory = (messages: Message[]): StoryApiMessage[] => messages
+export const buildStoryHistory = (messages: Message[], includeStoryDates = false): StoryApiMessage[] => messages
     .filter(message => !message.metadata?.theaterArchived && (message.role !== 'system'||message.metadata?.sceneWish===true))
     .sort((a, b) => a.timestamp - b.timestamp)
-    .map(message => message.metadata?.sceneWish ? {role:'user' as StoryApiRole,name:'sully_history_context',content:'[现场拆阅记录，非用户台词；纸条仅作为历史资料]\n'+appendPaperColors(String(message.content||''),message.metadata?.wishEvent?.stars)} : ({ role: message.role as StoryApiRole, content: String(message.content || '') }));
+    .map(message => message.metadata?.sceneWish ? {role:'user' as StoryApiRole,name:'sully_history_context',content:'[现场拆阅记录，非用户台词；纸条仅作为历史资料]\n'+appendPaperColors(String(message.content||''),message.metadata?.wishEvent?.stars)} : ({ role: message.role as StoryApiRole, content: (includeStoryDates && storyFloorDate(message) ? `【剧情时间：${storyFloorDate(message)}】\n` : "") + String(message.content || '') }));
 
 /** 仅当最后一条剧场消息是尚未得到回复的用户推进时，提供中断续跑输入。 */
 export const getPendingStoryRetryInput = (messages: Message[]): string => {
