@@ -14,7 +14,7 @@ import {
 import { describeAmsgSelfUpdate } from '../../utils/amsgSelfUpdateState';
 import {
   AmsgDiagnosticLevel, AmsgDiagnosticsProbe, type AmsgTickReportResult,
-  buildAmsgDiagnosticRows, summarizeAmsgDiagnostics,
+  visibleAmsgDiagnosticRows, buildAmsgDiagnosticRows, summarizeAmsgDiagnostics,
   INSTANT_CHAT_BLOCKER_HINTS, resolveInstantChatBlocker,
   type InstantChatGateInput,
 } from '../../utils/amsgDiagnostics';
@@ -1320,7 +1320,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
 
             {!diagnosticsOpen ? null : diagnosticRows.length ? (
               <div className="space-y-2">
-                {diagnosticRows.map((row) => {
+                {visibleAmsgDiagnosticRows(diagnosticRows).map((row) => {
                   const style = DIAGNOSTIC_STYLES[row.level];
                   return (
                     <div key={row.key}>

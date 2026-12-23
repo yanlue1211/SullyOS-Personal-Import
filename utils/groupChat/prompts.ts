@@ -1,3 +1,4 @@
+import {voiceLanguagePromptLabel} from '../voiceLanguage';
 // 群聊提示词构建 —— 从 GroupChat.tsx 抽出的纯函数，导演模式模板"搬家不改字"，
 // 供导演模式与轮询模式（每成员一次调用）共用。
 import { Message, CharacterProfile, EmojiCategory } from '../../types';
@@ -333,4 +334,46 @@ ${humanStyle ? GROUP_IM_STYLE_PROMPT : "依据自己的身份、设定与话题�
 7. 角色之间可以互相接话、起哄，不必每句都对着用户说；也允许你只回应群里另一位成员刚说的话。但不要因为前面的人采用了某种态度，就自动复制同一种对 U 的态度——按你自己和 U 的关系反应。
 8. 引用回复（可选）：想针对记录里某条具体发言回复时，在你的内容开头加 \`[[QUOTE: 原话片段]]\`（片段取原话开头几个字即可）。偶尔用，别每条都引用。
 9. 红包（可选）：记录里有「拼手气红包…还剩 n 份可抢」且你想抢时，单独一行输出 \`[[GRAB_PACKET]]\` 并配一句真实反应；看到发给自己的专属红包，用 \`[[GRAB_PACKET]]\` 收下或 \`[[RETURN_PACKET]]\` 退回并说明原因。你也可以主动发：拼手气 \`[[SEND_PACKET: lucky:总额:份数:祝福语]]\`，专属 \`[[SEND_PACKET: direct:对方名字:金额:祝福语]]\`。抢不抢由你的性格决定，金额别离谱。`;
+}
+/** 导演模式里一位成员的输出格式要求：双语语种（群开了「译文」且成员私聊开着双语），语音语种（群开了「语音」且成员私聊开着语音）。 */
+export interface DirectorOutputMember {
+    name: string;
+    translation?: { sourceLang: string; targetLang: string };
+    /** 可以发语音时给：成员的语音语种，空串 = 跟随正文语言（没有字幕）。 */
+    voiceLang?: string;
+}
+
+/**
+ * 导演模式的译文与语音条格式说明。私聊这两段是写给「你」一个人的，导演模式一次写全体成员，
+ * 所以按成员点名：谁要双语、各自什么语种；谁可以发语音、说什么语言、要不要配字幕。
+ * 标签写在该成员 JSON 元素的 content 字符串里，落库时走和私聊同一套拆泡与存储形态。
+ * 没有成员需要时返回空串。actingGuide 是私聊那段语音表演指南（随 TTS 服务商），有人能发语音时附一次。
+ */
+export function buildDirectorOutputFormatPrompt(members: ReadonlyArray<DirectorOutputMember>, actingGuide = ''): string {
+    const bilingual = members.filter(member => member.translation);
+    const voice = members.filter(member => member.voiceLang !== undefined);
+    const blocks: string[] = [];
+    if (bilingual.length) {
+        const sample = bilingual[0].translation!;
+        blocks.push(`### 【译文：这几位成员双语发言】
+${bilingual.map(member => `- 「${member.name}」：<原文> 写${member.translation!.sourceLang}，<译文> 写${member.translation!.targetLang}`).join('\n')}
+- 他们 content 里的每一句话都单独包一个 <翻译><原文>…</原文><译文>…</译文></翻译>，一句一个；多句就写多个，中间用 \\n 隔开，每个 <翻译> 是一个气泡。<原文> 和 <译文> 意思一致。
+- [[SEND_EMOJI: …]]、[[QUOTE: …]]、红包命令写在 <翻译> 外面；[[PRIVATE: …]] 也写在外面，悄悄话内容不用 <翻译>。
+- 其他成员照常说话，不写 <翻译> 标签。
+- 示例（${sample.sourceLang}→${sample.targetLang}）：{"charId": "角色的ID", "content": "<翻译><原文>…</原文><译文>…</译文></翻译>\\n<翻译><原文>…</原文><译文>…</译文></翻译>"}`);
+    }
+    if (voice.length) {
+        blocks.push(`### 【语音条：这几位成员可以发语音】
+${voice.map(member => {
+            if (!member.voiceLang) return `- 「${member.name}」：<语音>要说的话</语音>，语言跟平时说话一样，不配字幕`;
+            const label = voiceLanguagePromptLabel(member.voiceLang);
+            return `- 「${member.name}」：<语音>${label}台词</语音> 后面紧跟 <字幕>同一段话的中文</字幕>（${member.voiceLang}），两个标签永远成对`;
+        }).join('\n')}
+- 像真人发微信语音一样由成员自己决定哪句发语音：撒娇、吐槽、语气重、懒得打字时更适合；发链接、正经讨论、"嗯""好"这种短回复更适合打字。不是每句都要发语音，其他成员不写语音标签。
+- 在该成员的 content 里单独一行写，一条语音是一个气泡，一个气泡里只放一个 <语音>。语音和文字分工表达，不要把同一件事用文字再说一遍。${bilingual.length ? '双语成员的语音不包 <翻译>，<字幕> 就是对照。' : ''}
+- <语音> 里只写会被朗读的话，不写中文括号动作；笑、叹气等用 (laughs)/(sighs)/(chuckle)/(gasps) 这类英文标签。
+- 可选 emotion 属性标整条情绪，属性值用单引号免得破坏 JSON：<语音 emotion='happy'>…</语音>，只能取 happy/sad/angry/fearful/disgusted/surprised/calm/fluent，情绪不强就别加。
+${actingGuide ? `\n${actingGuide}` : ''}`.trimEnd());
+    }
+    return blocks.join('\n\n');
 }

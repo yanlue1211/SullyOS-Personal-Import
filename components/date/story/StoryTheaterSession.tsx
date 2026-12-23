@@ -1,3 +1,5 @@
+import {storyTimelinePrompt, storyFloorDate} from '../../../utils/storyChronology';
+import {setStoryFloorDate} from '../../../utils/storyFloorDates';
 import StoryTailActions from './StoryTailActions';
 import { beginStoryTurn, pendingStoryTurn, releaseStoryTurn, watchStoryTurns } from '../../../utils/storyPendingTurn';
 import {acceptMeetingReply} from '../../../utils/meetingGeneration';
@@ -357,6 +359,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const [messageMenu, setMessageMenu] = useState<Message | null>(null);
     const [editingMessage, setEditingMessage] = useState<Message | null>(null);
     const [deletingMessage, setDeletingMessage] = useState<Message | null>(null);
+    const [dateEditor, setDateEditor] = useState<{id:number; date:string} | null>(null);
     const [editDraft, setEditDraft] = useState('');
     const [mutatingMessage, setMutatingMessage] = useState(false);
     // React state does not update synchronously. A rapid double tap can enter send()
@@ -387,6 +390,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         setSelectedAffinityActorId('');
         setExpandedArchivedIds(new Set());
         setMessageMenu(null);
+        setDateEditor(null);
         setEditingMessage(null);
         setDeletingMessage(null);
     }, [entry.id]);
@@ -775,7 +779,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
             const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
-            const historyMessages = buildStoryHistory(visibleHistory).map(message => ({
+            const historyMessages = buildStoryHistory(visibleHistory, !promptEntry.writesToCharacterMemory).map(message => ({
                 ...message,
                 content: message.name==='sully_history_context'?message.content:'[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n' + message.content,
             }));
@@ -803,8 +807,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                             scenario: vectorRecall ? buildStoryArchiveMemoryEnvelope(vectorRecall) : '',
                         },
                     });
+                    const timeline = storyTimelinePrompt(promptEntry, current);
                     const payloadBeforeTurn = [
                     ...compiled.messages,
+                    ...(timeline ? [{role: 'system' as const, content: timeline}] : []),
                     ...(promptEntry.writesToCharacterMemory ? [{ role: 'system' as const, content: REAL_COMPANION_MEMORY_GUARD }] : []),
                     ...(backstageAftermathReminder ? [{ role: 'system' as const, content: backstageAftermathReminder }] : []),
                     ...(miniTheaterReminder ? [{ role: 'system' as const, content: miniTheaterReminder }] : []),
@@ -1001,9 +1007,10 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                 </div>}
                             </details>;
                         }
-                        if (message.role === 'user') return <section key={message.id} {...pressHandlersFor(message)} className='meeting-user-turn pl-4 border-l-2 border-violet-300'><div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.metadata?.realMedia?<RealMediaView text={message.content} value={message.metadata.realMedia}/>:message.content}</p></section>;
+                        const dateLabel = !entry.writesToCharacterMemory && storyFloorDate(message) && <div className="text-xs mb-2 text-violet-600 break-words">{storyFloorDate(message)}</div>;
+                        if (message.role === 'user') return <section key={message.id} {...pressHandlersFor(message)} className='meeting-user-turn pl-4 border-l-2 border-violet-300'>{dateLabel}<div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.metadata?.realMedia?<RealMediaView text={message.content} value={message.metadata.realMedia}/>:message.content}</p></section>;
                         const isLatest = message.id === messages[messages.length - 1]?.id;
-                        return <article key={message.id} {...pressHandlersFor(message)}><StoryOutput content={message.content} onChoose={choice => setInput(choice)} affinityInputs={affinityInputsFromMessage(message, actors)} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sending} onClick={() => void send(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
+                        return <article key={message.id} {...pressHandlersFor(message)}>{dateLabel}<StoryOutput content={message.content} onChoose={choice => setInput(choice)} affinityInputs={affinityInputsFromMessage(message, actors)} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sending} onClick={() => void send(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
                     })}
                 </div>
                 {pageCount > 1 && <StoryPagination className='mt-8' page={messagePage} pageCount={pageCount} onChange={setMessagePage} />}
@@ -1076,8 +1083,34 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {messageMenu.id !== messages.at(-1)?.id && <StoryTailActions entry={entry} floor={messageMenu.id}
                     disabled={sending || mutatingMessage || !!memoryStatus || !!pendingStoryTurn(entry.id)}
                     onDone={async next=>{setMessageMenu(null);onTailChange?.(next);await loadMessages();addToast('已删除剧情后续','success');}}/>}
+                {!entry.writesToCharacterMemory && <button className="w-full text-left mt-4 py-3 text-xs text-violet-700 break-words"
+                    disabled={sending || mutatingMessage || !!memoryStatus}
+                    onClick={() => { setDateEditor({id:messageMenu.id, date:storyFloorDate(messageMenu)}); setMessageMenu(null); }}>
+                    剧情时间 · {storyFloorDate(messageMenu) || '添加标记'}
+                </button>}
                 <div className='mt-5 divide-y divide-slate-200 border-y border-slate-200'><button onClick={() => { setEditingMessage(messageMenu); setEditDraft(messageMenu.content); setMessageMenu(null); }} className='w-full py-4 flex items-center gap-3 text-left'><PencilSimple size={17} className='text-violet-600' /><span><strong className='block text-xs text-slate-700'>编辑这一层</strong><span className='block mt-0.5 text-[9px] text-slate-400'>{entry.writesToCharacterMemory ? '同步修改每位角色的陪伴记录' : '仅修改当前剧情内容'}</span></span></button><button onClick={() => { setDeletingMessage(messageMenu); setMessageMenu(null); }} className='w-full py-4 flex items-center gap-3 text-left'><Trash size={17} className='text-rose-500' /><span><strong className='block text-xs text-rose-600'>删除这一层</strong><span className='block mt-0.5 text-[9px] text-slate-400'>不会自动删除相邻的推进或正文</span></span></button></div>
             </div>
+        </div>}
+        {dateEditor && <div className="fixed inset-0 z-[75] flex items-center justify-center p-5 bg-slate-900/30">
+            <form className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-4" onSubmit={async event=>{
+                event.preventDefault();
+                if (mutatingMessage || sending || memoryStatus) return;
+                setMutatingMessage(true);
+                try {
+                    await setStoryFloorDate(entry.id, dateEditor.id, dateEditor.date);
+                    setDateEditor(null);
+                    await loadMessages();
+                } catch (err) { addToast(err instanceof Error ? err.message : '保存失败','error'); }
+                finally { setMutatingMessage(false); }
+            }}>
+                <label className="block text-sm font-bold text-slate-800">剧情时间
+                    <input autoFocus maxLength={100} className="block mt-3 rounded-lg p-3 bg-slate-50 w-full text-base font-normal"
+                        placeholder="例如 上元节前夜" value={dateEditor.date} onChange={e=>setDateEditor({...dateEditor,date:e.target.value})}/>
+                </label>
+                <p className="text-xs text-slate-500">作为后续剧情的时间参照。留空可清除，实际发送时间不变。</p>
+                <div className="flex justify-end gap-5 text-sm"><button type="button" disabled={mutatingMessage} onClick={()=>setDateEditor(null)}>取消</button>
+                    <button className="text-violet-700 font-bold" disabled={mutatingMessage || sending || !!memoryStatus}>保存</button></div>
+            </form>
         </div>}
         {editingMessage && <div className='fixed inset-0 z-[75] flex items-end overflow-y-auto overscroll-contain bg-slate-900/30' onClick={() => !mutatingMessage && setEditingMessage(null)}>
             <div className='story-safe-sheet story-keyboard-sheet flex max-h-full w-full flex-col overflow-y-auto overscroll-contain rounded-t-3xl bg-stone-100 px-5 pt-5 shadow-2xl' onClick={event => event.stopPropagation()}>

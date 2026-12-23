@@ -890,3 +890,7 @@ export const INSTANT_CHAT_BLOCKER_HINTS: Record<InstantChatBlocker, string> = {
   '没开推送': '先开启通知与推送：回复是靠推送送回来的，没有权限就变成发得出、收不到。',
   'Worker太旧': 'Worker 上跑的代码还起不了这条路（缺起跳器，或者还是旧版）。点上面的「更新 Worker」，更新完这里会自己恢复。开着也不会走云端——那台 Worker 上是发一条挂一条，这段时间聊天先在本地生成。',
 };
+export const visibleAmsgDiagnosticRows = (rows: AmsgDiagnosticRow[]): AmsgDiagnosticRow[] => {
+  const firstFailure = rows.findIndex((row) => row.level === 'bad' || row.level === 'warn');
+  return firstFailure < 0 ? rows : rows.filter((row, index) => index <= firstFailure || row.level !== 'unknown');
+};

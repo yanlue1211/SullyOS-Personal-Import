@@ -87,8 +87,8 @@ const StoryTheaterContent: React.FC<Props> = ({ onSwitchCompanion, onClose }) =>
         setEntries(current => [normalized, ...current.filter(item => item.id !== normalized.id)].sort((a, b) => b.updatedAt - a.updatedAt));
     }, []);
 
-    const manualArchive = useCallback(async (entryId: string): Promise<StoryTheaterEntry> => {
-        const updated = await archiveStoryManually(entryId, apiConfig);
+    const manualArchive = useCallback(async (entryId: string, review?: (summary:string)=>Promise<string|null>): Promise<StoryTheaterEntry> => {
+        const updated = await archiveStoryManually(entryId, apiConfig, review);
         setActiveEntry(updated);
         setEntries(current => [updated, ...current.filter(item => item.id !== updated.id)].sort((a, b) => b.updatedAt - a.updatedAt));
         addToast('未归档正文已收进事件盒，原文仍完整保留', 'success');

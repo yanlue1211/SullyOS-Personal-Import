@@ -77,3 +77,7 @@ export function importChatTranslationStyles(value: unknown): void {
         if (id && (style === 'bubble' || style === 'subtitle')) localStorage.setItem(`chat_translate_style_${id}`, style);
     }
 }
+export function readChatTranslationExpanded(charId: string | null | undefined): boolean {
+    try { return JSON.parse(localStorage.getItem(`chat_translate_expanded_${charId}`) || 'false') === true; }
+    catch { return false; }
+}

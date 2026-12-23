@@ -2551,6 +2551,15 @@ export interface StoryTheaterMask {
  * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
  */
 export interface StoryTheaterEntry {
+    branch?: {
+        rootId: string;
+        parentId: string;
+        name: string;
+        forkFloor: number;
+        storyDate?: string;
+        /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
+        openingDate?: string;
+    };
     id: string;
     title: string;
     premise: string;
@@ -3731,6 +3740,8 @@ export interface CharacterGroup {
 }
 
 export interface GroupProfile {
+    translationEnabled?: boolean;
+    voiceEnabled?: boolean;
     id: string;
     name: string;
     members: string[];
