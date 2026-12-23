@@ -35,10 +35,12 @@ export interface RemoteEventDetail {
 export type RendererToWorker =
   /** 用户操作。seq 递增，Worker 写回属性时带上它。 */
   | { t: 'ev'; id: string; type: string; detail: RemoteEventDetail; seq: number }
+  | HostCallPart
   | HostCallResult
   | { t: 'ping'; n: number };
 
 /** 宿主接口的返回，主应用 → 渲染器 → Worker 一路原样传。 */
+export type HostCallPart = { t:'part'; n:number; value:unknown };
 export type HostCallResult =
   | { t: 'ret'; n: number; ok: true; value: unknown }
   | { t: 'ret'; n: number; ok: false; error: string };
@@ -47,6 +49,7 @@ export type HostCallResult =
 export type HostToRenderer =
   /** 启动：workerSource 是运行库加 App 代码拼好的整段脚本。 */
   | { t: 'boot'; workerSource: string }
+  | HostCallPart
   | HostCallResult;
 
 // ---- 渲染器 → 主应用（经 MessagePort）----
@@ -73,6 +76,7 @@ export const PORT_HANDOFF = 'sully-custom-app-port';
 
 /** 开放的宿主接口。名单之外的 method 一律拒绝。 */
 export const HOST_METHODS = [
+  'widget.set', 'widget.get',
   'storage.get', 'storage.set', 'storage.remove', 'storage.keys', 'storage.clear', 'storage.usage',
   'characters.pick', 'characters.list', 'user.profile', 'chat.recent', 'memory.recall', 'model.generate',
 ] as const;

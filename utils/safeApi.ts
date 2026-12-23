@@ -118,6 +118,7 @@ interface SseFeedDelta {
 }
 
 class SseAssembler {
+    sawError = false;
     private anthropicContent: any[] | undefined;
     private geminiContent: any[] | undefined;
     private anthropicThinking: any[] | undefined;
@@ -152,6 +153,7 @@ class SseAssembler {
     }
 
     feedChunk(chunk: any): SseFeedDelta {
+        if (chunk?.error || chunk?.type === "error") this.sawError = true;
         this.gotAnyChunk = true;
         if (!this.firstChunk) this.firstChunk = chunk;
         // OpenAI 流式 usage 在最后一个 chunk（include_usage=true 时），也可能出现在中途；
@@ -237,6 +239,7 @@ class SseAssembler {
 
 /** safeFetchJson 的可选流式钩子（只在响应确实是 SSE 流时触发） */
 export interface StreamHooks {
+    rejectStreamErrors?: boolean;
     onResponseHeaders?:(info:{status:number;streaming:boolean})=>void;
     /**
      * 每收到一段正文增量时回调。fullText 是**本次尝试**累计的完整正文——
@@ -273,6 +276,7 @@ async function readBodyWithStreaming(
     const contentType = response.headers.get('content-type');
 
     const emit = (delta: SseFeedDelta) => {
+        if (hooks.rejectStreamErrors && asm.sawError) { sawTerminalEvent = true; return; }
         if (delta.done) sawTerminalEvent = true;
         if (delta.content) {
             if (!sawFirstDelta) {
@@ -333,6 +337,7 @@ async function readBodyWithStreaming(
     if (mode === 'sse') {
         consumeLines();
         if (pending.trim()) emit(asm.feedLine(pending.trim()));
+        if (hooks.rejectStreamErrors && asm.sawError) throw new Error("Incomplete model stream");
         const assembled = asm.finish();
         if (assembled) return assembled;
         // 一个 chunk 都没解析出来 → 按原始文本兜底（保留原 preview 报错行为）

@@ -20,6 +20,8 @@ export interface CustomAppSummary {
   iconCustomized: boolean;
   source: InstalledCustomApp['source'];
   disabled: boolean;
+  showWidgets?: boolean;
+  widgets?: CustomAppManifest["widgets"];
   installedAt: number;
   updatedAt: number;
   /** 生效的配额：没单独调过就是默认值。 */
@@ -67,6 +69,7 @@ const toSummary = (app: InstalledCustomApp): CustomAppSummary => ({
   iconCustomized: app.packageIcon !== undefined,
   source: app.source,
   disabled: app.disabled,
+  ...(app.manifest.widgets?.length ? {widgets:app.manifest.widgets,showWidgets:app.showWidgets===true} : {}),
   installedAt: app.installedAt,
   updatedAt: app.updatedAt,
   storageQuotaBytes: app.storageQuotaBytes ?? STORAGE_DEFAULT_QUOTA_BYTES,
@@ -107,8 +110,13 @@ export function subscribeInstalledCustomApps(listener: () => void): () => void {
 
 export const getInstalledCustomAppsSnapshot = (): InstalledCustomAppsSnapshot => snapshot;
 
-export function useInstalledCustomApps(): InstalledCustomAppsSnapshot {
-  return useSyncExternalStore(subscribeInstalledCustomApps, getInstalledCustomAppsSnapshot, getInstalledCustomAppsSnapshot);
+const noApps: InstalledCustomAppsSnapshot = { apps: [], loaded: false };
+const emptySnapshot = () => noApps;
+const skipSubscription = () => () => {};
+
+export function useInstalledCustomApps(enabled = true): InstalledCustomAppsSnapshot {
+  const getSnapshot = enabled ? getInstalledCustomAppsSnapshot : emptySnapshot;
+  return useSyncExternalStore(enabled ? subscribeInstalledCustomApps : skipSubscription, getSnapshot, getSnapshot);
 }
 
 /** 写库成功后把这一行换进列表（没有就加上）。 */
@@ -193,3 +201,6 @@ export const setCustomAppFullscreen = (id: string, fullscreen: boolean): Promise
 
 /** 清空这个 App 自己存的数据，包和设置不动。摘要里不含用量，列表不变，显示用量的地方自己重读。 */
 export const clearCustomAppData = (id: string): Promise<void> => DB.clearCustomAppData(id);
+
+export const setCustomAppWidgets = (id:string, showWidgets:boolean) =>
+  updateInstalled(id, app=>({...app,showWidgets}));

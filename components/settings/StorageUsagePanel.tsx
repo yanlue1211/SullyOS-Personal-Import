@@ -7,6 +7,7 @@
  * 点开才算，算的时候显示进度，别让用户对着空白等。
  */
 
+import {localDocumentUsage} from '../../utils/localDocumentUsage';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     readStorageOverview,
@@ -88,6 +89,27 @@ function describeOptimizeResult(r: OptimizeResult): string {
     if (r.failed > 0) text += `另有 ${r.failed} 张转换失败，已保留原样。`;
     if (r.scanUnavailable) text += '这次没能检查重复图片，换个环境再试试。';
     return text + vectorNote + reloadNote;
+}
+
+export function LocalUsagePanel(){
+    const [result,setResult]=useState<ReturnType<typeof localDocumentUsage>|null>(null);
+    const [failed,setFailed]=useState(false);
+    function inspect(){
+        try { setResult(localDocumentUsage(window.localStorage)); setFailed(false); }
+        catch { setResult(null); setFailed(true); }
+    }
+    return <section className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 mb-3">
+        <div className="flex justify-between items-center gap-2">
+            <h3 className="text-[11px] font-bold text-slate-600">本地设置与草稿</h3>
+            <button type="button" className="rounded-lg border px-3 py-1.5 text-xs bg-white text-slate-600" onClick={inspect}>{result?'重新统计':'查看占用'}</button>
+        </div>
+        {failed && <p role="alert" className="text-xs text-amber-700">暂时无法完整读取，请重试。</p>}
+        {result && <div className="text-xs text-slate-600 mt-2" aria-live="polite">
+            <p className="font-bold">{result.count} 项，共约 {formatBytes(result.bytes)}</p>
+            {result.rows.map(row=><div key={row.label} className="flex justify-between gap-2 mt-2"><span>{row.label} · {row.count} 项</span><span>{formatBytes(row.bytes)}</span></div>)}
+        </div>}
+        <p className="mt-1 text-[10px] text-slate-400">仅估算此站点 localStorage 中的文字大小，可能与浏览器计量不同。统计不会更改数据。</p>
+    </section>;
 }
 
 const StorageUsagePanel: React.FC = () => {
@@ -327,6 +349,8 @@ const StorageUsagePanel: React.FC = () => {
                             : '存储吃紧时系统可能把你的数据一起清掉。把 SullyOS·糯米机 装到主屏、或者允许通知，能提高申请成功率。'}
                 </p>
             </div>
+
+            <LocalUsagePanel/>
 
             {/* ── 优化资源存储（一次性迁移，幂等可重跑） ── */}
             <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2.5 mb-3">

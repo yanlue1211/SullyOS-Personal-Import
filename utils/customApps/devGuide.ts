@@ -345,6 +345,9 @@ app.js 作为一段经典脚本在 Web Worker 里运行，宿主事先在同一�
 
 调模型（model）：
 - sully.model.generate({ purpose, prompt 或 messages, system, character, maxTokens }) → { text }
+- 流式：sully.model.generate(request, { onText(delta) { … } })。delta 是正文新增的片段，拼起来等于最后的 text，不含思考；用户的接口没开流式时最后一次给完。onText 抛错只记日志；失败照样抛错，已收到的片段作废。
+- 可选桌面组件：manifest.widgets 最多 4 项，每项 {id,name,sizes:["2x2"],html,css,slots:{note:"默认文字"}}，html 和 css 合计最多 12 KB。文字位 {{app.note}} 只写在正文。禁止脚本、事件、外部地址。用户在应用管理中开启后显示，点击打开本应用。
+- sully.widget.set(widgetId, {note:"新文字"}) 整份替换，单值最多 200 字，共用应用存储配额。sully.widget.get(widgetId) 读取当前文字。
   - purpose：必填，modelPurposes 里登记过的 id
   - messages：[{ role: 'user' 或 'assistant', content: 非空字符串 }]，1–${MODEL_MAX_MESSAGES} 条。只有一句用户消息时可以改写成 prompt: '…'
   - system：可选，系统提示

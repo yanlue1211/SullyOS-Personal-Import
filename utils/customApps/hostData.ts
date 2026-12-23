@@ -1,3 +1,4 @@
+import { splitInlineThinking } from '../assistantThinking';
 // 自定义 App 的数据层：宿主替 App 读角色、用户、私聊、记忆，替它发模型请求。
 // 授权由 hostApi.ts 判，这里只负责「拿到授权范围内的数据、拼提示词时不超出授权」。
 // 设计见 docs/custom-apps.md「开放接口」「调模型」。
@@ -51,6 +52,26 @@ function chatMessageText(message: Message, charName: string): string {
   const text = normalizeMessageContent(scrubbed, charName, PLACEHOLDER_USER_NAME).split('%%BILINGUAL%%')[0].trim();
   if (MEDIA_VALUE.test(text)) return '[图片]';
   return text.replace(EMBEDDED_MEDIA, '[图片]') || '[消息]';
+}
+
+/** 思考标签的名字，和 utils/assistantThinking.ts 的 splitInlineThinking 认的同一组。 */
+const THINKING_TAG_NAMES = ['think', 'thinking', 'thought'];
+/** 末尾一截没写完的标签：`<`、`<thi`、`<think a="1"`。 */
+const UNFINISHED_TAG = /<([a-z]*)(\s[^<>]*)?$/i;
+
+/**
+ * 流式正文里现在可以交给 App 的部分。和最终正文（extractContent）同一套分流：去掉明确的思考标签块；
+ * 末尾可能是思考标签开头的那一截、首尾空白先扣着，等后文到了再定。这样已经给出去的总是最终正文的前缀。
+ */
+export function visibleStreamText(fullText: string): string {
+  let content = splitInlineThinking(fullText).content;
+  const tail = UNFINISHED_TAG.exec(content);
+  if (tail) {
+    const name = tail[1].toLowerCase();
+    const maybeThinking = tail[2] === undefined ? THINKING_TAG_NAMES.some((tag) => tag.startsWith(name)) : THINKING_TAG_NAMES.includes(name);
+    if (maybeThinking) content = content.slice(0, tail.index);
+  }
+  return content.trim();
 }
 
 /** app 的名字来自不可信的包，只用来写调用记录。getState 每次调用时现取，拿到的是当下的角色和 API 配置。 */
@@ -157,6 +178,15 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
         : [...(request.system ? [{ role: 'system', content: request.system }] : []), ...request.messages];
       if (request.signal.aborted) throw new HostApiError('model_failed');
       const limit = dialogueMaxTokens(api);
+      const {onText,signal} = request;
+      const stream = !!onText && api.stream === true;
+      let sent = '';
+      const forward = (visible:string) => {
+        if (!onText || signal.aborted || visible.length<=sent.length || !visible.startsWith(sent)) return;
+        const delta = visible.slice(sent.length);
+        sent = visible;
+        onText(delta);
+      };
       let text = '';
       try {
         // 不带 tools：App 的请求不挂 MCP 工具和联网搜索
@@ -164,7 +194,7 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
           method: 'POST',
           signal: request.signal,
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (api.apiKey || 'sk-none') },
-          body: JSON.stringify({ model: api.model, messages, temperature: api.temperature, max_tokens: Math.min(request.maxTokens ?? limit, limit), stream: false }),
+          body: JSON.stringify({ model: api.model, messages, temperature: api.temperature, max_tokens: Math.min(request.maxTokens ?? limit, limit), stream, ...(stream ? {stream_options:{include_usage:true}} : {}) }),
         }, 0, 0, {
           appId: 'custom-app',
           // 名字来自包，带上后缀：叫「记忆宫殿」「聊天」的包在调用记录里不会被当成内置 App
@@ -172,12 +202,13 @@ export function createCustomAppHostData(app: { id: string; name: string }, getSt
           ...(char ? { charId: char.id, charName: char.name } : {}),
           // 用途由宿主加固定前缀：包里的 label 原样当 purpose，作者能让它被本机生成统计认成别的 App
           purpose: `自定义 App · ${request.purpose.label}`,
-        });
+        }, stream ? {rejectStreamErrors:true, onDelta: (_delta, fullText)=>forward(visibleStreamText(fullText))} : undefined);
         text = extractContent(data);
       } catch {
         throw new HostApiError('model_failed');
       }
       if (!text) throw new HostApiError('model_failed');
+      forward(text);
       return text;
     },
   };

@@ -43,8 +43,11 @@ export function sanitizeRestoredCustomApps(rows: readonly unknown[]): { apps: In
   const droppedIds = new Set<string>();
   for (const row of rows) {
     if (!isRecord(row) || typeof row.id !== 'string') continue;
-    const { grants, modelLimits, storageQuotaBytes, packageIcon, fullscreen, ...rest } = row;
-    const checked = validateManifest(row.manifest);
+    const { grants, modelLimits, storageQuotaBytes, packageIcon, fullscreen, showWidgets: _showWidgets, ...rest } = row;
+    let checked = validateManifest(row.manifest);
+    if (!checked.ok && isRecord(row.manifest) && row.manifest.api === 1 && "widgets" in row.manifest) {
+      checked = validateManifest({...row.manifest, widgets: undefined});
+    }
     if (!checked.ok || checked.manifest.id !== row.id || typeof row.code !== 'string' || typeof row.icon !== 'string') {
       droppedIds.add(row.id);
       continue;

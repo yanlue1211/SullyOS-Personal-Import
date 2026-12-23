@@ -58,7 +58,7 @@ function setup(overrides: {
     now: () => time,
   });
   const call = (method: string, args: unknown[] = [], tap = false) => host.call(method, args, { tap });
-  return { call, ui, data, storage, counts, track, ensureRequired: host.ensureRequired, dispose: host.dispose, grants: () => saved, advance: (ms: number) => { time += ms; } };
+  return { host, call, ui, data, storage, counts, track, ensureRequired: host.ensureRequired, dispose: host.dispose, grants: () => saved, advance: (ms: number) => { time += ms; } };
 }
 
 const generate = (ctx: ReturnType<typeof setup>, request: Record<string, unknown>, tap = false) => ctx.call('model.generate', [request], tap);
@@ -506,5 +506,27 @@ describe('召回记忆的次数', () => {
     await generate(ctx, { purpose: 'ask', prompt: 'hi' }, true);
     await recall(ctx);
     expect(ctx.counts).toEqual({ auto: 0, user: 1, recall: 1 });
+  });
+});
+
+describe('流式调模型', () => {
+  it('运行库标了流式、桥给了 part 才把正文片段接到 part 上', async () => {
+    const ctx = setup();
+    ctx.data.generate.mockImplementation(async (request: CustomAppModelRequest) => {
+      request.onText?.('生成的');
+      request.onText?.('文字');
+      return '生成的文字';
+    });
+    const part = vi.fn();
+    await expect(ctx.host.call('model.generate', [{ purpose: 'ask', prompt: 'hi' }, { stream: true }], { tap: true, part })).resolves.toEqual({ text: '生成的文字' });
+    expect(part.mock.calls).toEqual([['生成的'], ['文字']]);
+
+    // 没标流式：不接 part，确认、计数照旧
+    const plain = vi.fn();
+    await ctx.host.call('model.generate', [{ purpose: 'ask', prompt: 'hi' }], { tap: true, part: plain });
+    expect(ctx.data.generate.mock.calls[1][0].onText).toBeUndefined();
+    expect(plain).not.toHaveBeenCalled();
+    expect(ctx.ui.confirmModel).toHaveBeenCalledTimes(2);
+    expect(ctx.counts.user).toBe(2);
   });
 });

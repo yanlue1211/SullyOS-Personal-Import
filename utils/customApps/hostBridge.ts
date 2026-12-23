@@ -21,7 +21,7 @@ export function createHostBridge(options: {
   port: MessagePort;
   workerSource: string;
   /** tap：这次调用是不是紧跟着一次真实点按，由渲染器认定。 */
-  host: { call(method: string, args: unknown[], context: { tap: boolean }): Promise<unknown> };
+  host: { call(method: string, args: unknown[], context: { tap: boolean; part(value:unknown):void }): Promise<unknown> };
   onStopped(reason: CustomAppStopReason): void;
   onLog(entry: CustomAppLogEntry): void;
   onMenu?(): void;
@@ -50,15 +50,21 @@ export function createHostBridge(options: {
         }
         pending += 1;
         const tap = message.tap === true;
+        let settled = false;
+        const part = (value: unknown) => {
+          if (!settled) send({t:'part', n, value});
+        };
         // 先包一层，host.call 同步抛错也走同一条失败路径。
         Promise.resolve()
-          .then(() => host.call(method, args, { tap }))
+          .then(() => host.call(method, args, { tap, part }))
           .then(
             (value) => {
+              settled = true;
               pending -= 1;
               send({ t: 'ret', n, ok: true, value });
             },
             (error: unknown) => {
+              settled = true;
               pending -= 1;
               const code = error instanceof Error && ERROR_CODES.has(error.message) ? error.message : 'internal_error';
               send({ t: 'ret', n, ok: false, error: code });

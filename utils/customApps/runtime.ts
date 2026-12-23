@@ -13,7 +13,7 @@ import {
   setRemoteId,
   updateRemoteElementEventListener,
 } from '@remote-dom/core/elements';
-import { ROOT_BODY_ID, ROOT_HEAD_ID, type HostCallResult, type RendererToWorker, type WorkerToRenderer } from './protocol';
+import { ROOT_BODY_ID, ROOT_HEAD_ID, type HostCallResult, type HostCallPart, type RendererToWorker, type WorkerToRenderer } from './protocol';
 
 const LOG_MAX_LENGTH = 2000;
 
@@ -403,12 +403,12 @@ listen('unhandledrejection', (event: PromiseRejectionEvent) => {
 
 // ---- 全局对象 sully：调宿主接口 ----
 let callCounter = 0;
-const pendingCalls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+const pendingCalls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; onPart?: (value:unknown)=>void }>();
 
-const callHost = (method: string, args: unknown[]) =>
+const callHost = (method: string, args: unknown[], onPart?: (value:unknown)=>void) =>
   new Promise<unknown>((resolve, reject) => {
     const n = ++callCounter;
-    pendingCalls.set(n, { resolve, reject });
+    pendingCalls.set(n, { resolve, reject, onPart });
     post({ t: 'call', n, method, args });
   });
 
@@ -420,7 +420,31 @@ const settleCall = (result: HostCallResult) => {
   else pending.reject(new Error(result.error));
 };
 
+const deliverPart = (part: HostCallPart) => {
+  const onPart = pendingCalls.get(part.n)?.onPart;
+  if (!onPart) return;
+  // App 的回调抛错只记日志，不影响这次调用的结果
+  try {
+    onPart(part.value);
+  } catch (error) {
+    log('error', [error]);
+  }
+};
+
+/** 流式调模型：带了 onText 才标成流式，正文片段按到达顺序交给它，最后照旧返回完整的 { text }。 */
+const generate = (request: unknown, options?: { onText?: unknown }) => {
+  const onText = options?.onText;
+  if (typeof onText !== 'function') return callHost('model.generate', [request]);
+  return callHost('model.generate', [request, { stream: true }], (value) => {
+    if (typeof value === 'string') onText(value);
+  });
+};
+
 const sully = Object.freeze({
+  widget: Object.freeze({
+    set: (widgetId: string, values: unknown) => callHost('widget.set', [widgetId, values]),
+    get: (widgetId: string) => callHost('widget.get', [widgetId]),
+  }),
   storage: Object.freeze({
     get: (key: string) => callHost('storage.get', [key]),
     set: (key: string, value: unknown) => callHost('storage.set', [key, value]),
@@ -443,7 +467,7 @@ const sully = Object.freeze({
     recall: (characterId: string, query: string) => callHost('memory.recall', [characterId, query]),
   }),
   model: Object.freeze({
-    generate: (request: unknown) => callHost('model.generate', [request]),
+    generate,
   }),
 });
 Object.defineProperty(globalThis, 'sully', { value: sully, enumerable: true });
@@ -491,6 +515,7 @@ listen('message', (event: MessageEvent) => {
   const message = event.data as RendererToWorker;
   if (!message || typeof message !== 'object') return;
   if (message.t === 'ev') dispatchHostEvent(message);
+  else if (message.t === 'part') deliverPart(message);
   else if (message.t === 'ret') settleCall(message);
   else if (message.t === 'ping') post({ t: 'pong', n: message.n });
 });

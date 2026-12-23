@@ -71,3 +71,11 @@ export const MEMORY_RECALL_PER_MINUTE = 60;
 /** 单次输入（system 加全部消息）的总字数上限。 */
 export const MODEL_INPUT_MAX_LENGTH = 30_000;
 export const MODEL_MAX_MESSAGES = 60;
+/** 一个包最多登记几个组件。 */
+export const WIDGETS_MAX = 4;
+/** 单个组件模板的 html 加 css 的 UTF-8 字节数上限。 */
+export const WIDGET_TEMPLATE_MAX_BYTES = 12 * 1024;
+/** 单个组件最多声明几个文字位。 */
+export const WIDGET_SLOTS_MAX = 16;
+/** 文字位的默认文字和 App 给的每个值的字数上限。 */
+export const WIDGET_TEXT_MAX_LENGTH = 200;

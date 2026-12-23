@@ -863,3 +863,22 @@ describe('开发文档的完整示例', () => {
     expect(byId(app, 'poem').hasAttribute('disabled')).toBe(false);
   });
 });
+
+it('流式调用的片段经过 Worker 回调，结束后可写入组件',async()=>{
+    const app=launch(`
+      let buffer = '';
+      sully.model.generate({purpose:'ask',prompt:'hi'},{onText(chunk){buffer+=chunk;document.body.textContent=buffer;}})
+        .then(({text})=>sully.widget.set('today',{note:text}));
+    `);
+    await app.settle();
+    const call=app.side.find(m=>m.t==='call');
+    expect(call).toMatchObject({method:'model.generate',args:[{purpose:'ask',prompt:'hi'},{stream:true}]});
+    app.reply({t:'part',n:call!.n,value:'春'});
+    await app.settle();
+    expect(app.root.textContent).toBe('春');
+    app.reply({t:'part',n:call!.n,value:'天'});
+    app.reply({t:'ret',n:call!.n,ok:true,value:{text:'春天'}});
+    await app.settle();
+    expect(app.root.textContent).toBe('春天');
+    expect(app.side.find(m=>m.t==='call' && m.method==='widget.set')).toMatchObject({args:['today',{note:'春天'}]});
+});
