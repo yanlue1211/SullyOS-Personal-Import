@@ -5994,8 +5994,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 导入换掉了整套角色，worker 那边却还停在导入前：旧档角色的远端任务变成无主任务
           // 到点照样推送，新档角色的 fire_pack 和工具凭据则停格在导入前那一刻。
           // 整段 best-effort：这是恢复流程的收尾，云端够不着不该让已经写好的本地数据回滚。
-          try {
-              if(!backendReady)throw Error('主动消息设置将在重启后重试');
+          if (!backendReady) {
+              console.warn('[amsg2] 主动消息设置将在重启后重试，跳过本次云端对账');
+          } else try {
               const amsgGlobal = await ActiveMsgStore.getGlobalConfig();
               const amsgWorkerUrl = amsgGlobal.workerUrl?.trim();
               if (amsgWorkerUrl) {
