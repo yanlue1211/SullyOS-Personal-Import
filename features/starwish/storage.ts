@@ -67,12 +67,16 @@ export async function commitAuthorityState(incoming:WishState):Promise<void>{
  const charId=incoming.charId,db=await openDB();let changed=false;
  await new Promise<void>((resolve,reject)=>{const tx=db.transaction(['assets','messages','characters'],'readwrite');let error:unknown;const fail=(e:unknown)=>{error=e;tx.abort();};
  const owner=tx.objectStore('characters').get(charId);owner.onsuccess=()=>{if(!owner.result){fail(Error('角色已不存在'));return;}const assets=tx.objectStore('assets'),req=assets.get(stateKey(charId));req.onsuccess=()=>{try{const current:WishState=req.result?.data?JSON.parse(req.result.data):emptyState(charId);
+ installWishSnapshot(tx,current,incoming);changed=true;
+ }catch(e){fail(e);}};};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(error||tx.error);tx.onabort=()=>reject(error||tx.error);});
+ if(changed&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent(WISH_UPDATED,{detail:{charId}}));window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));}
+}
+export function installWishSnapshot(tx:IDBTransaction,current:WishState,incoming:WishState){
+ const assets=tx.objectStore('assets'),charId=incoming.charId;
  if(current.cloudLinked&&incoming.revision<current.revision)return;
  if(Object.keys(current.operations).some(key=>!incoming.operations[key]))throw Error('本机有未合并的星愿瓶记录，原文已保留，未覆盖');
  for(const [key,receipt] of Object.entries(incoming.operations)){const result=projectReview(incoming,receipt.result,key);if(current.operations[key]||!result.public)continue;const actor=key.startsWith('char:')?'char':'user';addReadLeadIn(tx.objectStore('messages'),charId,result,key,actor);tx.objectStore('messages').add({charId,role:'system',type:'starwish_card',timestamp:result.at,content:cardText(result),metadata:{source:'starwish',wishEvent:{...publicEvent(result),id:key,actor},deliveryId:'starwish:'+key}});}
- assets.put({id:stateKey(charId),data:JSON.stringify({...incoming,cloudLinked:true})});changed=true;
- }catch(e){fail(e);}};};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(error||tx.error);tx.onabort=()=>reject(error||tx.error);});
- if(changed&&typeof window!=='undefined'){window.dispatchEvent(new CustomEvent(WISH_UPDATED,{detail:{charId}}));window.dispatchEvent(new CustomEvent('workroom-history-updated',{detail:{charId}}));}
+ assets.put({id:stateKey(charId),data:JSON.stringify({...incoming,cloudLinked:true})});
 }
 
 /** A continued invitation can be retried across tabs without saving its reply twice. */

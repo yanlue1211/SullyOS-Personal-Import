@@ -1,3 +1,4 @@
+import {storySummaryBoxes} from '../../../utils/storySummaryBoxes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, DownloadSimple, LockSimple, UploadSimple, UserCircle } from '@phosphor-icons/react';
 import TokenImg from '../../os/TokenImg';
@@ -103,7 +104,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
         const actorText = [resolvedMask.name, resolvedMask.description, resolvedMask.coreInstruction, resolvedMask.worldview, ...actors.map(char => [char.name, char.systemPrompt, char.worldview, draft.carryCharacterMemory ? JSON.stringify(char.memories || []) : ''].join('\n'))].join('\n');
         const bookText = books.filter(book => draft.selectedWorldbookIds.includes(book.id)).map(book => book.content).join('\n');
         const presetText = effectivePreset ? effectivePreset.document.prompts.filter(prompt => prompt.enabled).map(prompt => prompt.content).join('\n') : '';
-        const archiveText = draft.archives.map(archive => archive.summary || '').join('\n');
+        const archiveText = storySummaryBoxes(draft.archives).map(box => box.summary).join('\n');
         return { actor: estimateStoryTokens(actorText), book: estimateStoryTokens(bookText), preset: estimateStoryTokens(presetText), archive: estimateStoryTokens(archiveText) };
     }, [actors, books, draft, effectivePreset, resolvedMask]);
     const save = async () => {
@@ -136,7 +137,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>01 / Story</div>
                 <label className='block mt-2'><span className='text-[10px] font-bold text-slate-500'>标题 · 必填</span><input ref={titleInput} value={draft.title} onChange={event => update('title', event.target.value)} placeholder='剧情名称' className='mt-1 w-full bg-transparent text-3xl font-serif font-semibold outline-none placeholder:text-slate-300' /></label>
                 <label className='block mt-5'><span className='text-[10px] font-bold text-slate-500'>剧情介绍 · 可选</span><textarea value={draft.premise} onChange={event => update('premise', event.target.value)} placeholder='不填写也能直接开场；也可以写地点、冲突或必须守住的设定……' className='mt-2 w-full min-h-28 p-4 rounded-2xl bg-white border border-slate-200 text-sm leading-7 resize-y outline-none' /></label>
-                <div className='mt-5'><div className='text-[10px] font-bold text-slate-500'>谁先落笔</div><div className='mt-2 grid grid-cols-2 p-1 rounded-xl bg-slate-200'><button disabled={maskLocked} onClick={() => update('openingMode', 'user')} className={`py-2.5 rounded-lg text-[11px] font-bold disabled:opacity-60 ${(draft.openingMode || 'user') === 'user' ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>我先写</button><button disabled={maskLocked} onClick={() => update('openingMode', 'assistant')} className={`py-2.5 rounded-lg text-[11px] font-bold disabled:opacity-60 ${draft.openingMode === 'assistant' ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>故事先写</button></div><p className='mt-2 text-[10px] text-slate-400'>{draft.openingMode === 'assistant' ? '进入后可直接让故事根据标题与介绍写出第一幕。' : '进入后由你用当前身份写下第一句话。'}</p></div>
+                <div className='mt-5'><div className='text-[10px] font-bold text-slate-500'>谁先落笔</div><div className='mt-2 grid grid-cols-2 p-1 rounded-xl bg-slate-200'><button disabled={maskLocked||!!draft.branch||!!draft.pendingArchiveReview} onClick={() => update('openingMode', 'user')} className={`py-2.5 rounded-lg text-[11px] font-bold disabled:opacity-60 ${(draft.openingMode || 'user') === 'user' ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>我先写</button><button disabled={maskLocked||!!draft.branch||!!draft.pendingArchiveReview} onClick={() => update('openingMode', 'assistant')} className={`py-2.5 rounded-lg text-[11px] font-bold disabled:opacity-60 ${draft.openingMode === 'assistant' ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>故事先写</button></div><p className='mt-2 text-[10px] text-slate-400'>{draft.openingMode === 'assistant' ? '进入后可直接让故事根据标题与介绍写出第一幕。' : '进入后由你用当前身份写下第一句话。'}</p></div>
             </section>
             <section className='pt-6 border-t border-slate-200'>
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>02 / Cast</div><h2 className='mt-1 text-lg font-semibold'>让谁参与</h2>
@@ -151,7 +152,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
             </section>
             <section className='pt-6 border-t border-slate-200'>
                 <div className='text-[9px] tracking-[.22em] uppercase font-bold text-violet-500'>03 / Memory</div><h2 className='mt-1 text-lg font-semibold'>这段故事是真的吗</h2>
-                <div className='mt-4 grid grid-cols-2 p-1 rounded-xl bg-slate-200'><button disabled={maskLocked} onClick={() => setDraft(current => ({ ...current, mask: { type: 'user' }, writesToCharacterMemory: true, carryCharacterMemory: true, updatedAt: Date.now() }))} className={`py-3 rounded-lg text-[11px] font-bold disabled:opacity-35 ${draft.writesToCharacterMemory ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>真实时间陪伴</button><button disabled={maskLocked} onClick={() => setDraft(current => ({ ...current, writesToCharacterMemory: false, carryCharacterMemory: false, updatedAt: Date.now() }))} className={`py-3 rounded-lg text-[11px] font-bold disabled:opacity-35 ${!draft.writesToCharacterMemory ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>虚构剧场</button></div>
+                <div className='mt-4 grid grid-cols-2 p-1 rounded-xl bg-slate-200'><button disabled={maskLocked||!!draft.branch||!!draft.pendingArchiveReview} onClick={() => setDraft(current => ({ ...current, mask: { type: 'user' }, writesToCharacterMemory: true, carryCharacterMemory: true, updatedAt: Date.now() }))} className={`py-3 rounded-lg text-[11px] font-bold disabled:opacity-35 ${draft.writesToCharacterMemory ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>真实时间陪伴</button><button disabled={maskLocked||!!draft.branch||!!draft.pendingArchiveReview} onClick={() => setDraft(current => ({ ...current, writesToCharacterMemory: false, carryCharacterMemory: false, updatedAt: Date.now() }))} className={`py-3 rounded-lg text-[11px] font-bold disabled:opacity-35 ${!draft.writesToCharacterMemory ? 'bg-white shadow-sm text-violet-700' : 'text-slate-500'}`}>虚构剧场</button></div>
                 {maskLocked && <p className='mt-2 text-[10px] text-slate-400'>故事开始后，真实/虚构模式也会固定；虚构剧场的记忆输入仍可单独调整。</p>}
                 {draft.writesToCharacterMemory ? <div className='mt-5 p-4 rounded-2xl bg-amber-50 border border-amber-200'>
                     <div className='text-xs font-bold text-amber-800'>记忆输入与输出都会开启</div>
@@ -163,16 +164,17 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                     <div className='flex items-start justify-between gap-5'><div><div className='text-sm font-semibold'>记忆输入</div><p className='mt-1 text-[10px] text-slate-500'>默认关闭；打开后角色会带着既有记忆进入虚构故事。关闭时只读取名字、核心指令和世界观。</p></div><Toggle value={draft.carryCharacterMemory} onChange={value => update('carryCharacterMemory', value)} /></div>
                     {draft.carryCharacterMemory && <div className='space-y-2'>{memoryParticipants.map(char => <label key={char.id} className='flex items-center gap-3 text-xs'><span className='flex-1 truncate'>{char.name}{draft.mask?.type === 'character' && draft.mask.id === char.id ? '（当前身份）' : ''} 最近原文</span><input type='number' min={0} max={500} value={draft.characterContextLimits[char.id] ?? 100} onChange={event => update('characterContextLimits', { ...draft.characterContextLimits, [char.id]: Math.max(0, Math.min(500, Number(event.target.value) || 0)) })} className='w-20 px-3 py-2 rounded-xl bg-white border border-slate-200 text-right' /><span className='text-slate-400'>条</span></label>)}</div>}
                     <div><div className='text-sm font-semibold'>归档方式</div><div className='mt-2 grid grid-cols-3 p-1 rounded-xl bg-slate-200'>
-                        {(['summary', 'vector', 'manual'] as const).map(mode => <button key={mode} onClick={() => setDraft(current => ({
+                        {(['summary', 'vector', 'manual'] as const).map(mode => <button key={mode} disabled={!!draft.pendingArchiveReview} onClick={() => setDraft(current => ({
                             ...current, archiveMode: mode === 'manual' ? 'manual' : 'auto',
                             archiveStrategy: mode === 'vector' ? 'vector' : 'summary', updatedAt: Date.now(),
                         }))} className={`py-2 rounded-lg text-[11px] font-bold ${(draft.archiveMode === 'manual' ? mode === 'manual' : mode === draft.archiveStrategy) ? 'bg-white shadow-sm' : 'text-slate-500'}`}>{mode === 'summary' ? '事件盒' : mode === 'vector' ? '独立向量' : '手动总结'}</button>)}
                     </div></div>
+                    {<div className="flex justify-between items-center gap-4 text-sm"><span>归档前确认<small className="block text-slate-500">先校对事件、拆分条目和修改剧情时间，再确认入库。</small></span><fieldset disabled={!!draft.pendingArchiveReview}><Toggle label="归档前确认" value={!!draft.archiveReviewEnabled} onChange={value=>update('archiveReviewEnabled',value)}/></fieldset></div>}
                     {draft.archiveMode === 'manual' ? <div className='space-y-3'>
                         <p className='text-[10px] leading-5 text-slate-500'>只有点击「手动总结」才会请求模型。一次总结全部未归档的剧情楼层（含最新完整回复），原文和原有事件盒保留，不写入角色正常记忆。</p>
                         <p className='text-xs text-slate-600'>{pendingLayers === null ? '正在读取剧情…' : `${pendingLayers} 层未归档`}</p>
                         {hasUnsavedChanges && <p className='text-[10px] text-amber-700'>先保存当前设置并进入剧情，再返回这里总结。未保存的改动不会被覆盖。</p>}
-                        <label className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={reviewFirst} onChange={e=>setReviewFirst(e.target.checked)}/> 本次先检查摘要，确认后再归档</label>
+                        <label hidden={!!draft.archiveReviewEnabled} className="flex items-center gap-2 text-xs text-slate-700"><input type="checkbox" checked={reviewFirst} onChange={e=>setReviewFirst(e.target.checked)}/> 本次先检查摘要，确认后再归档</label>
                         <button onClick={() => void summarize()} disabled={hasUnsavedChanges || summarizing || saving || !pendingLayers || !hasCompleteReply || !draft.title.trim()} className='w-full py-3 rounded-xl bg-violet-600 text-white text-xs font-bold disabled:opacity-40'>{summarizing ? '正在总结…' : '手动总结'}</button>
                         {!!pendingLayers && !hasCompleteReply && <p className='text-[10px] text-slate-500'>请先完成本轮角色回复，再手动总结。</p>}
                         {summaryError && <p role='alert' className='text-xs text-red-600'>{summaryError}</p>}
@@ -181,7 +183,7 @@ const StoryTheaterEditor: React.FC<Props> = ({ initial, characters, user, masks,
                         <label><span className='block mb-2 text-[10px] text-slate-500'>累计多少层后归档</span><input type='number' min={2} max={200} value={draft.archiveAfter} onChange={event => update('archiveAfter', Number(event.target.value))} className='w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-sm' /></label>
                         <label><span className='block mb-2 text-[10px] text-slate-500'>至少保留最近几层</span><input type='number' min={1} max={Math.max(1, Number(draft.archiveAfter) - 1)} value={draft.archiveKeepRecent ?? 5} onChange={event => update('archiveKeepRecent', Number(event.target.value))} className='w-full px-3 py-2.5 rounded-xl bg-white border border-slate-200 text-sm' /></label>
                     </div>
-                    <p className='text-[10px] leading-5 text-slate-500'>先完成并显示本轮回复，再归档最旧部分；默认保留最近 5 层。以后可以换策略，旧事件盒与旧向量都不会丢。</p>
+                    <p className='text-[10px] leading-5 text-slate-500'>{draft.archiveStrategy === 'vector' ? '达到归档条数后自动提取记忆。续写时按本轮内容在当前分支查找前情。' : '达到归档条数后自动总结为事件盒。续写时会带上本分支已有的摘要。'}默认保留最近 5 层。</p>
                     </>}
                 </div>}
             </section>

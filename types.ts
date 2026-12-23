@@ -2509,7 +2509,27 @@ export interface SuspendedDate {
 /** 独立剧场达到水位后，旧正文的归档去向。切换策略只影响之后的新归档。 */
 export type StoryTheaterArchiveStrategy = 'summary' | 'vector';
 
+export interface StoryArchiveReviewItem {
+    id: string;
+    content: string;
+    /** Narrative time, e.g. "登基前三日". Never parsed as a device timestamp. */
+    storyDate: string;
+}
+
+export interface StoryArchiveReviewDraft {
+    id: string;
+    revision: number;
+    strategy: StoryTheaterArchiveStrategy;
+    items: StoryArchiveReviewItem[];
+    fromMessageId: number;
+    toMessageId: number;
+    messageCount: number;
+    sourceDigest: string;
+}
+
 export interface StoryTheaterArchive {
+    /** 本次提取的原始节点。供分叉时区分共有前情和分叉后的独立向量。 */
+    memoryNodeIds?: string[];
     id: string;
     strategy: StoryTheaterArchiveStrategy;
     fromMessageId: number;
@@ -2517,6 +2537,9 @@ export interface StoryTheaterArchive {
     messageCount: number;
     /** summary 策略的事件盒正文；vector 策略留空，由独立 charId 分区召回。 */
     summary?: string;
+    /** Text-box events in narrative order. Vector events resolve from memoryNodeIds so edits/deletions stay effective. */
+    reviewItems?: (StoryArchiveReviewItem & { memoryConversions?: StoryTheaterArchive['memoryConversions'] })[];
+    reviewedVector?: boolean;
     createdAt: number;
     /** 用户主动转为角色记忆的回执；与聊天高水位无关，随整机备份保留。 */
     memoryConversions?: Record<string, {
@@ -2551,6 +2574,7 @@ export interface StoryTheaterMask {
  * 消息正文复用 messages 表，charId 使用 `story-theater:${id}` 独立线程；仅显式开启时镜像到角色记忆流。
  */
 export interface StoryTheaterEntry {
+    /** 分叉时留一份独立的原文和已归档前情。旧剧情与家族主线没有此字段。 */
     branch?: {
         rootId: string;
         parentId: string;
@@ -2560,6 +2584,8 @@ export interface StoryTheaterEntry {
         /** 先前在第 0 层分叉的剧情时间。再从继承前情的开头分叉时使用。 */
         openingDate?: string;
     };
+    archiveReviewEnabled?: boolean;
+    pendingArchiveReview?: StoryArchiveReviewDraft;
     id: string;
     title: string;
     premise: string;

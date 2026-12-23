@@ -8,7 +8,8 @@ import { rescueStoreFields } from './rescueStoreFields';
 import { PERSONAL_SAFETY_SCOPE, recoverCharacterFromSafetySnapshot, isUnreadableRecordError } from './characterSafetySnapshots';
 
 /** No normal opener, schema migration, seeding, cleanup or deleteDatabase on a rescue path. */
-export function openExistingRescueDatabase(name = 'AetherOS_Data'): Promise<IDBDatabase> {
+import {databaseName} from './restoreGeneration';
+export function openExistingRescueDatabase(name = databaseName('main')): Promise<IDBDatabase> {
     return new Promise((resolve,reject) => {
         let settled=false;
         const request=indexedDB.open(name);

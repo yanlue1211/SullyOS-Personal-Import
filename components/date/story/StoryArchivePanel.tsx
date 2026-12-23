@@ -1,3 +1,4 @@
+import {storySummaryBoxes} from '../../../utils/storySummaryBoxes';
 import StoryTailActions from './StoryTailActions';
 import React,{useMemo,useRef,useState} from 'react';
 import {Archive,ArrowClockwise,ArrowLeft,DownloadSimple,SpinnerGap} from '@phosphor-icons/react';
@@ -17,7 +18,7 @@ export default function StoryArchivePanel({entry,masks,onBack,onUpdated}:{entry:
  const [busy,setBusy]=useState(false),[status,setStatus]=useState(''),[error,setError]=useState('');
  const [regeneratingId,setRegeneratingId]=useState<string|null>(null);
  const running=useRef(false);
- const boxes=useMemo(()=>entry.archives.filter(a=>a.strategy==='summary'),[entry.archives]);
+ const boxes=useMemo(()=>storySummaryBoxes(entry.archives),[entry.archives]);
  const char=actors.find(c=>c.id===charId);
  const available=boxes.filter(box=>!box.memoryConversions?.[charId]);
  const chosen=boxes.filter(box=>selected.includes(box.id)&&!box.memoryConversions?.[charId]);
@@ -75,10 +76,10 @@ export default function StoryArchivePanel({entry,masks,onBack,onUpdated}:{entry:
      const receipt=box.memoryConversions?.[charId],checked=selected.includes(box.id);
      return <section key={box.id} className='py-4 space-y-3'>
       <label className='flex gap-3 items-start cursor-pointer'><input type='checkbox' aria-label={`选择事件盒 ${index+1}`} checked={checked} disabled={busy} onChange={()=>toggle(box.id)} className='mt-1 accent-violet-600'/><span><strong className='text-sm'>事件盒 {index+1}</strong><span className='block mt-1 text-[11px] text-slate-500'>{box.messageCount} 条原文{receipt?` · 已转化给 ${char?.name} · ${receipt.date} · ${receipt.memoryIds.length} 条记忆${receipt.skipped?`，去重跳过 ${receipt.skipped} 条`:''}`:''}</span></span></label>
-      {box.id===entry.archives.at(-1)?.id && <StoryTailActions entry={entry} box={box.id} disabled={busy}
+      {index===boxes.length-1&&box.batchId===entry.archives.at(-1)?.id && <StoryTailActions entry={entry} box={box.batchId} disabled={busy}
         onDone={next=>{setSelected([]);onUpdated(next);setStatus('剧情已更新');}}/>}
       <details className='ml-6'><summary className='cursor-pointer text-xs text-violet-700 py-2'>查看摘要</summary><p className='whitespace-pre-wrap text-sm leading-7'>{box.summary||'暂无摘要，可从原文重新总结。'}</p></details>
-      <div className='ml-6'><button disabled={busy} onClick={()=>void regenerate(box.id)} aria-label={`重新总结事件盒 ${index+1}`} className='min-h-[44px] px-3 rounded-xl border border-violet-200 text-violet-700 inline-flex items-center gap-2 text-xs disabled:opacity-30'>{regeneratingId===box.id?<SpinnerGap size={15} className='animate-spin'/>:<ArrowClockwise size={15}/>} {regeneratingId===box.id?'正在重新总结…':'重新总结'}</button>
+      <div className='ml-6'><button disabled={busy||!!box.reviewItemId} hidden={!!box.reviewItemId} onClick={()=>void regenerate(box.id)} aria-label={`重新总结事件盒 ${index+1}`} className='min-h-[44px] px-3 rounded-xl border border-violet-200 text-violet-700 inline-flex items-center gap-2 text-xs disabled:opacity-30'>{regeneratingId===box.id?<SpinnerGap size={15} className='animate-spin'/>:<ArrowClockwise size={15}/>} {regeneratingId===box.id?'正在重新总结…':'重新总结'}</button>
        {!!Object.keys(box.memoryConversions||{}).length&&<p className='mt-2 text-[11px] leading-5 text-slate-500'>只更新本剧情的摘要；已转为角色记忆的内容需到神经链接或记忆宫殿单独修改。</p>}
       </div>
       {checked&&!receipt&&<label className='block ml-6 text-xs text-slate-600'>记忆日期<input type='date' aria-label={`事件盒 ${index+1} 记忆日期`} required disabled={busy} value={dates[box.id]??''} onChange={e=>setDates(current=>({...current,[box.id]:e.target.value}))} className='block mt-2 p-3 max-w-full rounded-xl border border-slate-200 bg-white'/></label>}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OSProvider, useOS } from '../context/OSContext';
 import { DB, openDB } from './db';
 import { SAR_CLUB_STORAGE_KEY } from './vrWorld/sarClub';
@@ -16,6 +16,10 @@ function settingsImport() {
 }
 
 it('fills the matching photo from a pre-mode media archive and preserves memory progress, receipts and SAR saves', async () => {
+    Object.defineProperties(navigator,{
+        locks:{configurable:true,value:{request:async(_name:string,_opts:unknown,run:Function)=>run({})}},
+        storage:{configurable:true,value:{estimate:async()=>({quota:1e9,usage:0})}},
+    });
     const photo = { id: 9, charId: 'c', type: 'image', role: 'user', timestamp: 100, content: '' };
     const text = { ...photo, id: 10, type: 'text', content: '本机正文' };
     const db = await openDB();
@@ -40,7 +44,15 @@ it('fills the matching photo from a pre-mode media archive and preserves memory 
     for (const [key, value] of Object.entries(saved)) expect(localStorage.getItem(key), key).toBe(value);
 
     // Even a media backup carrying stale optional sections cannot replace current progress or SAR.
-    await importSystem(JSON.stringify({ ...patch, memoryPalaceProgress: {},
+    // A published generation is reopened in a fresh runtime before the next restore.
+    db.close();
+    vi.resetModules();
+    await (await import('./restoreGeneration')).prepareRestoreStartup();
+    const os=await import('../context/OSContext');
+    let second!:typeof importSystem;
+    function CaptureNext(){second=os.useOS().importSystem;return null}
+    renderToString(createElement(os.OSProvider,{children:createElement(CaptureNext)}));
+    await second(JSON.stringify({ ...patch, memoryPalaceProgress: {},
         sarLocalState: { version: 1, club: {}, preferences: { vr_sar_session_theme_v1: 'light' } } }));
     for (const [key, value] of Object.entries(saved)) expect(localStorage.getItem(key), key).toBe(value);
 

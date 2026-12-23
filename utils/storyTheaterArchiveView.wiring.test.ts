@@ -12,6 +12,10 @@ const archivedBlock = source.slice(
     source.indexOf("if (message.role === 'user') return <section", source.indexOf('const archived = mirrorArchived(message, entry);')),
 );
 
+it('个人剧场没有接入官方分支和归档统计',()=>{
+    expect(source).not.toContain('trackEvent(');
+});
+
 describe('剧情正常记忆归档原文入口', () => {
     it('真实时间陪伴归档后仍使用可展开原文的 details，而不是不可点击占位', () => {
         expect(archivedBlock).toContain("entry.writesToCharacterMemory\n                                ? '已作为正常记忆归档'");

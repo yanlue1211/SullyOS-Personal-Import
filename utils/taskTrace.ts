@@ -110,6 +110,7 @@ export interface StepTrace {
     facts: Record<string, string | number>;
 }
 const STEP_KINDS = {
+    storyFork: {key:'sullyos_notice_story_fork_progress_v1',title:'上次分支未完成',source:'剧情分支',advice:'请在时间轴核对分支后重试。'},
     singleExport: { key: 'sullyos_notice_single_export_progress_v1', title: '上次备份导出没有完成', source: '备份导出', advice: '可能是导出途中页面被系统关掉了。请把下方技术详情里的这条日志复制发给开发者，再导出一次前建议先刷新页面。' },
     cloudUpload: { key: 'sullyos_notice_cloud_upload_progress_v1', title: '上次云端备份上传没有完成', source: '云端备份', advice: '可能是上传途中页面被系统关掉了，云端那份不完整的备份不会出现在恢复列表里。请把下方技术详情里的这条日志复制发给开发者，再上传一次。' },
     cloudDownload: { key: 'sullyos_notice_cloud_download_progress_v1', title: '上次云端备份下载没有完成', source: '云端备份', advice: '可能是下载途中页面被系统关掉了，这时还没开始恢复，本机数据没动过。请把下方技术详情里的这条日志复制发给开发者，再下载一次。' },

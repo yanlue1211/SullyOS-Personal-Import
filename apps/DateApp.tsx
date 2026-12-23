@@ -1,6 +1,8 @@
 import {acceptMeetingReply, MeetingGeneration, MeetingStoppedError, openPreview, consumePreview, discardPreview} from '../utils/meetingGeneration';
 import {reportActivityFailure} from '../features/yiyu/activityErrors';
 import {context as yiyuContext,consume as consumeYiyu} from '../features/yiyu/bridge';
+import {sceneDelivery,sceneTail} from '../features/starwish/sceneReroll';
+import {replaceStoryTheaterReply} from '../utils/storyTheaterReply';
 import {datePendingSceneWishPrompt,sceneWishPrompt,takeSceneWishAction} from '../features/starwish/sceneAction';
 import { dateSessionOverrides, resolveDateSessionCharacter, dateSessionDefaultPatch } from '../utils/dateSessionOverrides';
 import { extractDateActionChoices } from '../utils/dateActionChoices';
@@ -636,12 +638,13 @@ const DateApp: React.FC = () => {
         const currentEncounterId = encounterIdRef.current;
         if (!char || dateMessages.length === 0) throw new Error("No context");
 
-        const lastMsg = dateMessages[dateMessages.length - 1];
+        const lastMsg = sceneTail(dateMessages)!;
         if (lastMsg.role !== 'assistant' || lastMsg.metadata?.dateEncounterId !== currentEncounterId) throw new Error("Cannot reroll user message");
 
         // Keep the old reply until the replacement request succeeds.
         const allMsgs = await loadCharacterContextMessages(char);
-        const validMsgs = allMsgs.filter(m => m.id !== lastMsg.id);
+        const omitted=sceneDelivery(lastMsg);
+        const validMsgs = allMsgs.filter(m => m.id !== lastMsg.id && (!omitted||m.metadata?.deliveryId!==omitted));
         if(generation.signal.aborted)throw new MeetingStoppedError();
         const preparedValidMsgs = await materializeVisionDescriptions(validMsgs, apiConfig.visionApi);
         const emojis = await DB.getEmojis();
@@ -715,8 +718,12 @@ const DateApp: React.FC = () => {
             : undefined;
 
         // 生成成功后才删旧回复：以前先删后调 API，请求一失败上一条剧情就永久消失
+        if(omitted){
+            await replaceStoryTheaterReply(lastMsg,parsed.canonical,{ dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) },dateMessages);
+        }else{
         await DB.deleteMessage(lastMsg.id);
         await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        }
         markDateTurnDirty(char);
         trackEvent('重掷见面回复', { 目标: '回复' });
 

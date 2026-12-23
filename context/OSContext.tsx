@@ -64,6 +64,7 @@ import { FEEDBACK_INVITATION_KEY, hasPriorFeedbackInstallEvidence, initializeFee
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import type { VRSARActivity } from '../types';
 import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, NovelBook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate } from '../types';
+import {stageRestore} from '../utils/restoreGeneration';
 import { DB, openDB, type NovelUpdate } from '../utils/db';
 import { streamWorkroomBackup } from '../features/workroom/backup';
 import { reportDatabaseFailure } from '../utils/databaseHealth';
@@ -5440,6 +5441,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       let lastCurrentFileSize: number | undefined;
       const importMarker = createImportProgressMarker(sourceName);
       let enteredRestore=false;
+      let stage:Awaited<ReturnType<typeof stageRestore>>|undefined;
+      let published=false;
 
       const buildImportMessage = (headline: string, update: ImportProgressUpdate = {}) => {
           const lines = [headline];
@@ -5577,6 +5580,30 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               }
           }
 
+          const hasCollaborationBackup = data.collaborationSessions !== undefined
+              || data.collaborationMessages !== undefined
+              || data.collaborationCategories !== undefined
+              || data.collaborationSettings !== undefined
+              || collaborationAssetRecords !== undefined;
+          // 备份里带着 Worker 后端连接时先问一句。谁拿到这个文件都能连上那台 Worker：
+          // 不问就连的话，导入者的 API 凭据和聊天上下文会写进别人那台 D1，而 ta 自己
+          // 毫不知情；分享备份的那位也没同意把后端借出去。不点头就只还原几个开关。
+          let allowBackendConnection = false;
+          const backupBackendConfig = (data as any)?.amsg2GlobalConfig;
+          if (backupHasBackendConnection(backupBackendConfig) && importOptions.confirmBackendRestore) {
+              allowBackendConnection = await importOptions.confirmBackendRestore(
+                  String(backupBackendConfig.workerUrl).trim(),
+              );
+          }
+
+          // Hold the backend update until the new generation is durably visible.
+          delete (data as any).amsg2GlobalConfig;
+          if(zip)await assertBackupStillReadable(zip);
+          const expanded=zip?Object.values(zip.files).reduce((sum,file)=>sum+(file.uncompressedSize||0),0):sourceSize;
+          showImportProgress('database','正在检查空间并准备临时存档…',30,{current:'保留原存档'});
+          enteredRestore=true; restoringCount.current++; restoreGeneration.current++;
+          const collaboration=hasCollaborationBackup?await (await import('../features/collaboration/store')).openCollaborationDatabase():undefined;
+          stage=await stageRestore(await openDB(),collaboration,Math.max(expanded,sourceSize));
           // v3 blob 旁路：令牌原样在 JSON 里，二进制在 blobs/*。readBlobsIndex 先把索引
           // 与文件齐全性验完（此时一个字节没写），再按原令牌 id 写回 blob_assets——令牌
           // 身份保住，JSON 引用零改写、零重编码。中途失败直接中止导入：主数据尚未写库，
@@ -5660,8 +5687,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
                   try {
                       if (!fileInZip) {
-                          console.warn(`Missing asset in backup: assets/${filename}`);
-                          continue;
+                          throw Error(`素材缺失：${filename}`);
                       }
                       const base64 = await fileInZip.async("base64");
                       const ext = (filename.split('.').pop() || 'png').toLowerCase();
@@ -5683,28 +5709,16 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           assetTotal: totalAssetFiles || entries.length,
                       });
                   } catch {
-                      console.warn(`Failed to restore asset: assets/${filename}`);
+                      throw Error(`备份素材无法恢复：${filename}`);
                   }
                   await new Promise<void>(resolve => setTimeout(resolve, 0));
               }
           };
 
-          // 备份里带着 Worker 后端连接时先问一句。谁拿到这个文件都能连上那台 Worker：
-          // 不问就连的话，导入者的 API 凭据和聊天上下文会写进别人那台 D1，而 ta 自己
-          // 毫不知情；分享备份的那位也没同意把后端借出去。不点头就只还原几个开关。
-          let allowBackendConnection = false;
-          const backupBackendConfig = (data as any)?.amsg2GlobalConfig;
-          if (backupHasBackendConnection(backupBackendConfig) && importOptions.confirmBackendRestore) {
-              allowBackendConnection = await importOptions.confirmBackendRestore(
-                  String(backupBackendConfig.workerUrl).trim(),
-              );
-          }
-
           showImportProgress('database', '正在写入数据库...', 50, { current: '准备写入数据库', currentFile: '' });
           if (zip) await assertBackupStillReadable(zip);
           suppressFeedbackInvitation();
           importMarker.beginWrite();
-          enteredRestore=true; restoringCount.current++; restoreGeneration.current++;
           await DB.importFullData(data, {
               allowBackendConnection,
               beforeWrite: restoreAssetsInPlace,
@@ -5728,11 +5742,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 写库没用到的分片字段（协同工作、几个设置数组）都不大，一次读进来，下面照常当普通对象用。
           await loadAllBackupFields(data);
 
-          const hasCollaborationBackup = data.collaborationSessions !== undefined
-              || data.collaborationMessages !== undefined
-              || data.collaborationCategories !== undefined
-              || data.collaborationSettings !== undefined
-              || collaborationAssetRecords !== undefined;
           if (hasCollaborationBackup) {
               showImportProgress('database', '正在恢复协同工作...', 91, { current: '协同窗口与文件', currentFile: '' });
               const { CollaborationStore } = await import('../features/collaboration/store');
@@ -5975,11 +5984,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (novelList.length > 0) setNovels(novelList);
           if (songList.length > 0) setSongs(songList);
 
+          showImportProgress('database','正在校验临时存档…',98,{current:'校验并切换存档'});
+          if(zip)await assertBackupStillReadable(zip);
+          await snapshotLocalStorageMirror();
+          const backendReady=await stage.commit(backupBackendConfig?{config:backupBackendConfig,allowBackendConnection}:undefined);
+          published=true;
+          importMarker.clear();
           // ─── 主动消息 2.0：导入后跟云端对一次账 ───
           // 导入换掉了整套角色，worker 那边却还停在导入前：旧档角色的远端任务变成无主任务
           // 到点照样推送，新档角色的 fire_pack 和工具凭据则停格在导入前那一刻。
           // 整段 best-effort：这是恢复流程的收尾，云端够不着不该让已经写好的本地数据回滚。
           try {
+              if(!backendReady)throw Error('主动消息设置将在重启后重试');
               const amsgGlobal = await ActiveMsgStore.getGlobalConfig();
               const amsgWorkerUrl = amsgGlobal.workerUrl?.trim();
               if (amsgWorkerUrl) {
@@ -6034,6 +6050,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           setTimeout(() => window.location.reload(), 1500);
 
       } catch (e: any) {
+          if(published){window.location.reload();return;}
+          if(stage){
+              await stage.rollback();
+              importMarker.clear();
+              // React state and URL caches may still refer to rejected settings.
+              setTimeout(()=>window.location.reload(),2500);
+          }
           console.error("Import Error:", e);
           setSysOperation({ status: 'idle', message: '', progress: 0 });
           const msg = e instanceof SyntaxError ? 'JSON 格式错误' : (e.message || '未知错误');
@@ -6046,9 +6069,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               assetTotal: totalAssetFiles || undefined,
               error: msg,
           });
-          const recoveryHint = importMarker.writingStarted
-              ? '\n已进入写入阶段，部分数据可能已替换。请保留原备份，排除故障后用同一文件重新导入。'
-              : '';
+          const recoveryHint = stage?'\n临时存档已放弃，原存档保留。':'';
           throw new Error(`恢复失败: ${msg}${recoveryHint}`);
       } finally {
           if(enteredRestore)restoringCount.current--;

@@ -18,7 +18,7 @@ export interface StarNote { id:string; author:Actor; text:string; at:number }
 export interface Star { id:string; author:Actor; text:string; color:string; writtenAt:number; openedAt?:number; charCollectedAt?:number; fulfilledAt?:number; notes?:StarNote[] }
 export interface Bottle { id:string; charId:string; name:string; albumName?:string; kind:'shared'|'gift'; owner:Actor; shape:Shape; palette:Palette; colors:string[]; userColors?:string[]; charColors?:string[]; capacity:number; createdAt:number; firstWrittenAt?:number; giftedAt?:number; archivedAt?:number; purpose:string; summary:string; stars:Star[] }
 export interface WishState { cloudLinked?:boolean; cloudScope?:string; charCollectionName?:string; version:1; charId:string; revision:number; enabled:boolean; theme:Palette; bottles:Bottle[]; operations:Record<string,{at:number;result:Outcome}> }
-export type Action = {action:'rename';bottleId:string;name:string;target?:'bottle'|'album'} | {action:'annotate';bottleId:string;starId:string;text:string} | { action:'create'; name:string; kind:'shared'|'gift'; capacity:number; shape:Shape; palette:Palette; purpose?:string } | {action:'write'; bottleId:string; texts:string[]; colors?:string[]; summary?:string} | {action:'open';bottleId:string; count?:number|'all';starIds?:string[];leadIn?:string[]} | {action:'gift'|'archive';bottleId:string} | {action:'share'|'fulfill';bottleId:string;starIds:string[]} | {action:'review';bottleId:string;starIds?:string[];offset?:number;limit?:number} | {action:'collect';bottleId:string;starIds?:string[];quote?:string;collectionName?:string} | {action:'collection';name:string} | {action:'list'} | {action:'settings';enabled?:boolean;theme?:Palette} | {action:'beautify';bottleId:string;name?:string;albumName?:string;shape?:Shape;palette?:Palette;colors?:string[];userColors?:string[];charColors?:string[]};
+export type Action = {action:'refold';bottleId:string;openId:string;starId:string} | {action:'rename';bottleId:string;name:string;target?:'bottle'|'album'} | {action:'annotate';bottleId:string;starId:string;text:string} | { action:'create'; name:string; kind:'shared'|'gift'; capacity:number; shape:Shape; palette:Palette; purpose?:string } | {action:'write'; bottleId:string; texts:string[]; colors?:string[]; summary?:string} | {action:'open';bottleId:string; count?:number|'all';starIds?:string[];leadIn?:string[]} | {action:'gift'|'archive';bottleId:string} | {action:'share'|'fulfill';bottleId:string;starIds:string[]} | {action:'review';bottleId:string;starIds?:string[];offset?:number;limit?:number} | {action:'collect';bottleId:string;starIds?:string[];quote?:string;collectionName?:string} | {action:'collection';name:string} | {action:'list'} | {action:'settings';enabled?:boolean;theme?:Palette} | {action:'beautify';bottleId:string;name?:string;albumName?:string;shape?:Shape;palette?:Palette;colors?:string[];userColors?:string[];charColors?:string[]};
 export interface Outcome { reviewIds?:string[]; reviewCount?:number; reviewTotal?:number; nextOffset?:number; action:Action['action']; bottleId?:string; title:string; detail:string; stars?:Star[]; leadIn?:string[]; public:boolean; privateRead?:boolean; shape?:Shape; palette?:Palette; createdAt?:number; at:number; stats?:ReturnType<typeof stats> }
 export const emptyState = (charId:string):WishState => ({version:1,charId,revision:0,enabled:false,theme:'grape',bottles:[],operations:{}});
 export const stats = (b:Bottle,actor:Actor='user') => ({total:b.stars.length,capacity:b.capacity,remaining:Math.max(0,b.capacity-b.stars.length),unopened:b.stars.filter(s=>!s.openedAt).length,opened:b.stars.filter(s=>s.openedAt).length,available:b.stars.filter(s=>!s.openedAt&&s.author!==actor).length,mine:b.stars.filter(s=>s.author===actor).length,fulfilled:b.stars.filter(s=>s.fulfilledAt).length});
@@ -45,6 +45,7 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  assert(source.version===1&&source.charId===charId,'星愿瓶角色归属不符');assert(text(operationId,240),'操作编号无效');
  const known=source.operations[operationId];if(known){
   const saved=known.result;
+  assert(saved.action!=='refold'||action.action==='refold'&&actor==='user','这次现场拆阅已经撤回');
 
   if(saved.action==='review'&&saved.reviewIds){
    const bottle=source.bottles.find(b=>b.id===saved.bottleId&&b.charId===charId&&visible(b,actor));
@@ -61,6 +62,18 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  if('bottleId' in action){assert(bottle&&bottle.charId===charId&&visible(bottle,actor),'瓶子不存在或不可见');result={...result,bottleId:bottle.id,title:bottle.name,shape:bottle.shape,palette:bottle.palette,createdAt:bottle.createdAt};}
  const b=bottle!;
  switch(action.action){
+ case 'refold': {
+  assert(actor==='user'&&operationId==='user:refold:'+action.openId,'仅允许重写现场回复时折回');
+  const receipt=state.operations['char:'+action.openId], read=receipt?.result;
+  assert(read?.action==='open'&&read.bottleId===b.id&&read.stars?.length===1&&read.stars[0].id===action.starId,'拆阅回执不匹配');
+  const star=b.stars.find(s=>s.id===action.starId);
+  assert(star&&star.author==='user'&&star.openedAt===read.at&&!b.archivedAt,'星星状态已变化，请刷新后再试');
+  assert(!star.charCollectedAt&&!star.fulfilledAt&&!star.notes?.length&&!Object.values(state.operations).some(({result:r})=>r.action==='share'&&r.bottleId===b.id&&r.stars?.some(s=>s.id===star.id)),'这颗星星已有后续操作，已保留原回复');
+  delete star.openedAt;
+  // Keep the operation ID occupied without retaining the disclosed paper in its receipt.
+  receipt.result={action:'refold',at:now,title:'星愿瓶',detail:'现场拆阅已撤回',public:false,bottleId:b.id};
+  break;
+ }
  case 'settings': assert(actor==='user','只能由用户调整联动开关');if(action.enabled!==undefined)state.enabled=!!action.enabled;if(action.theme){assert(Object.prototype.hasOwnProperty.call(PALETTES,action.theme),'主题无效');state.theme=action.theme;}break;
  case 'create': {
  assert(text(action.name)&&['shared','gift'].includes(action.kind)&&Number.isSafeInteger(action.capacity)&&action.capacity>0&&action.capacity<=10000,'瓶名、类型或容量无效');assert(Object.prototype.hasOwnProperty.call(SHAPES,action.shape)&&Object.prototype.hasOwnProperty.call(PALETTES,action.palette),'瓶型或主题无效');
