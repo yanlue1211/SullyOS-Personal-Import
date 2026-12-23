@@ -49,6 +49,7 @@ const CustomAppRunner: React.FC = () => {
   const [app, setApp] = useState<InstalledCustomApp | null | undefined>(undefined);
   const [runKey, setRunKey] = useState(0);
   const [stopReason, setStopReason] = useState<CustomAppStopReason | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [panel, setPanel] = useState<'menu' | 'source' | 'logs' | null>(null);
 
@@ -107,6 +108,7 @@ const CustomAppRunner: React.FC = () => {
   }, []);
 
   const restart = () => {
+    setMenuAnchor(false);
     setStopReason(null);
     setPanel(null);
     setRunKey((key) => key + 1);
@@ -147,6 +149,7 @@ const CustomAppRunner: React.FC = () => {
 
   const name = app.manifest.name;
   const unreviewed = app.source === 'file';
+  const appOwnsMenu = app.source === 'reviewed' && menuAnchor && !stopReason;
   const toggleFullscreen = () => {
     const next = !fullscreen;
     setFullscreen(next);
@@ -191,6 +194,8 @@ const CustomAppRunner: React.FC = () => {
           app={app}
           onStopped={handleStopped}
           onRequiredDenied={closeApp}
+          onMenu={() => setPanel('menu')}
+          onMenuAnchor={setMenuAnchor}
           onLog={handleLog}
         />
         <CustomAppPromptLayer appId={app.id} unreviewed={unreviewed} />
@@ -210,8 +215,8 @@ const CustomAppRunner: React.FC = () => {
         )}
       </div>
 
-      {/* 全屏时唯一的出口。画在宿主这一层、压在隔离框和各种确认之上：App 盖不住也拿不掉它，退出不依赖 App 自己画返回键。 */}
-      {fullscreen && (
+      {/* 全屏时保留宿主出口，只有过审且自带入口的应用可以收起它。画在宿主这一层、压在隔离框和各种确认之上：App 盖不住也拿不掉它，退出不依赖 App 自己画返回键。 */}
+      {fullscreen && !appOwnsMenu && (
         <button
           onClick={() => setPanel(panel === 'menu' ? null : 'menu')}
           aria-label="更多"
@@ -230,7 +235,7 @@ const CustomAppRunner: React.FC = () => {
             onClick={(event) => event.stopPropagation()}
           >
             {/* 全屏时标题栏不在，是哪个 App、审没审过写在菜单顶上 */}
-            {fullscreen && (
+            {fullscreen && !appOwnsMenu && (
               <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-2.5">
                 <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-500">{name}</span>
                 {unreviewed && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">未经审核</span>}
