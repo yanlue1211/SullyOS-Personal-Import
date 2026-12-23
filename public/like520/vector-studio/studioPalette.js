@@ -189,14 +189,15 @@ function createMixer(custom,apply){
 export function installDyePicker(){
   // Older embedded HTML wrapped each native input in a label and may
   // only have a decorative bar. Upgrade the UI before loading any project.
-  for(const [barId,root,tip] of [['dyeSample','rootDye','tipDye'],['groupDyeSample','groupRootDye','groupTipDye']]){
+  for(const [barId,root,tip] of [['dyeSample','rootDye','tipDye'],['groupDyeSample','groupRootDye','groupTipDye'],['pieceDyeSample','pieceRootDye','pieceTipDye']]){
     const bar=document.getElementById(barId);
+    if(!bar)continue;
     bar.removeAttribute('aria-hidden');
     const slider=bar.querySelector('input') || bar.appendChild(document.createElement('input'));
     slider.type='range';
     slider.min='0';
     slider.max='100';
-    slider.setAttribute('aria-label',barId==='dyeSample'?'全头渐变中点':'当前发组渐变中点');
+    slider.setAttribute('aria-label',barId==='dyeSample'?'全头渐变中点':barId==='pieceDyeSample'?'所选发片渐变中点':'当前发组渐变中点');
     document.getElementById(tip+'Hex')?.remove();
     for(const id of [root,tip]){
       const input=document.getElementById(id);
@@ -237,7 +238,7 @@ export function installDyePicker(){
   for(const button of document.querySelectorAll('[data-dye-input]')){
     button.onclick=()=>{
       target=document.getElementById(button.dataset.dyeInput);
-      title.textContent=button.textContent+' · '+(target.id.startsWith('tail')?(/root/i.test(target.id)?'尾根':'尾尖'):(/root/i.test(target.id)?'发根':'发梢'));
+      title.textContent=button.getAttribute('aria-label') || button.textContent+' · '+(target.id.startsWith('tail')?(/root/i.test(target.id)?'尾根':'尾尖'):(/root/i.test(target.id)?'发根':'发梢'));
       custom.value=target.value;
       read(target.value);
       dialog.showModal();

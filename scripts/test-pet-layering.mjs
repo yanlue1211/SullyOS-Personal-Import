@@ -206,6 +206,7 @@ try{
       }
       await click(page.locator('#mobileGradientToggle'));
       await page.locator('#open').setInputFiles({name:'color.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(painted))});
+      await click(page.locator('#replace [value="open"]'));
       await page.waitForFunction(()=>document.querySelector('#status').textContent==='已打开作品');
       assert.equal((await save()).hairColor,'#345abc');
       await workspace('color');

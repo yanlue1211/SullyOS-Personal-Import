@@ -500,6 +500,12 @@ export function readProject(data, catalog, includeBodies=true, legacyLook=false)
         if(['above','below'].includes(saved.shineOrder))edit.shineOrder=saved.shineOrder;
       }
       if(hair && key!==hairGroup && typeof saved.gradient==='string' && Object.hasOwn(hairGradients,saved.gradient))edit.gradient=saved.gradient;
+      if(hair && key!==hairGroup && saved.pieceDye){
+        const dye=saved.pieceDye;
+        if(dyeHex(dye.root) && dyeHex(dye.tip)){
+          edit.pieceDye={root:dye.root.toLowerCase(),tip:dye.tip.toLowerCase(),balance:dyeBalance(dye.balance)};
+        }
+      }
       if(hair && key!==hairGroup && Number.isFinite(saved.gradientStrength))edit.gradientStrength=strengthPercent(saved.gradientStrength);
       if(hair && key!==hairGroup)for(const field of ['textureFlow','textureTint'])if(typeof saved[field]==='boolean')edit[field]=saved[field];
       if(hair && Array.isArray(saved.textureBounds) && saved.textureBounds.length===4 && saved.textureBounds.every(v=>Number.isFinite(v) && Math.abs(v)<=10000) && saved.textureBounds[2]>saved.textureBounds[0] && saved.textureBounds[3]>saved.textureBounds[1])edit.textureBounds=[...saved.textureBounds];

@@ -171,7 +171,7 @@ export function createPetScene({project,catalog,figureData,category,eyeStep,piec
   function drawHair(cat,id,key,shape,mounted){
     // v18 did not store its default strength when the slider was untouched.
     const gradientStrength=project.hairGradientStrength ?? (project.version===18?35:undefined);
-    const dye=hairGroupDye(project,cat);
+    const dye=editsFor(id,key).pieceDye || hairGroupDye(project,cat);
     const color=dye?.root || hairPieceColor(project,id,key);
     const {hairShineStyle,hairShineColor,hairShineOpacity}=project;
     const edit={gradient:project.hairGradient,gradientStrength,legacyLook:figureData?.legacyLook,
