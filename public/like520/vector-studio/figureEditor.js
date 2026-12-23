@@ -50,7 +50,17 @@ const accessoryGroups=new Map([
 ].flatMap(([key,ids])=>ids.map(id=>['cloth-'+id,key])));
 const accessoryType=item=>item.art?'custom':accessoryGroups.get(item.id) || (item.slot==='back'?'garments':'ornaments');
 
-export function figureEditor({data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount,tailPanel=()=>{}}){
+export function figureEditor({makePickButton,data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount,tailPanel=()=>{}}){
+  function colorPicker(input){
+    return makePickButton(input.getAttribute('aria-label') || '部件颜色',hex=>{
+      input.value=hex;input.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+  }
+  function paintField(label,input){
+    const field=document.createElement('span');field.className='part-color-field';
+    field.append(label,colorPicker(input));return field;
+  }
+
   let frame=0;
   const paint=(visible=true)=>{if(!frame)frame=requestAnimationFrame(()=>{
     frame=0;
@@ -843,7 +853,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
         recorded=true;syncTail();render(false);
       };
       input.oninput=apply;input.onchange=()=>{apply();recorded=false;};input.onblur=()=>{recorded=false;};
-      label.className='figure-color';label.append(name,input);panel.append(label);
+      label.className='figure-color';label.append(name,input);panel.append(label,colorPicker(input));
     }
   }
   function earLibrary(){
@@ -888,7 +898,7 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
     input.addEventListener('change',()=>{
       for(const dot of bar.children)dot.setAttribute('aria-pressed',String(dot.dataset.tone===input.value));
     });
-    panel.append(label,bar);
+    panel.append(label,colorPicker(input),bar);
   }
   function syncTail(){
     if(!active())return tailPanel(null);
@@ -1062,11 +1072,11 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
     if(!whole && current.cut){
       const label=document.createElement('label'),palette=document.createElement('input');
       palette.type='color';palette.value=color.value;palette.setAttribute('aria-label','整件配色');
-      bindColor(palette,'','palette');label.className='figure-color';label.append('整件',palette);tools.append(label);
+      bindColor(palette,'','palette');label.className='figure-color';label.append('整件',palette);tools.append(paintField(label,palette));
     }
     if(!skin && (whole || !current.regions?.length)){
       const label=document.createElement('label');label.className='figure-color';
-      label.append(whole?'整套配色':current.cut?'分片':'颜色',color);tools.append(label);
+      label.append(whole?'整套配色':current.cut?'分片':'颜色',color);tools.append(paintField(label,color));
     }
     const specialControls=document.createElement('div');specialControls.className='figure-secondary';
     if(part().trim?.kind==='hem-fold-1'){
@@ -1074,19 +1084,19 @@ export function figureEditor({data,closetHost,requestClosetDeletion,guides,place
       const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.checked=edit().trimInside!==false;
       check.onchange=()=>{change({trimInside:check.checked});render();show();};label.append(check,'显示翻折内侧');
       const tint=document.createElement('label'),input=document.createElement('input');input.type='color';input.value=edit().trimInsideColor || trimInsideDefault;input.setAttribute('aria-label','翻折内侧颜色');bindColor(input,'','trimInsideColor');tint.append('翻折内侧',input);
-      row.append(label,tint);specialControls.append(row);
+      row.append(label,paintField(tint,input));specialControls.append(row);
     }
     let quickTarget=tools.querySelector('[data-figure-color-field=palette]') || color;
     if(!whole && mode()==='clothes' && current.regions?.length){
       const colors=document.createElement('div');colors.className='garment-colors';colors.setAttribute('aria-label','分区配色');
       const all=document.createElement('label'),palette=document.createElement('input');
       palette.type='color';palette.value=color.value;palette.setAttribute('aria-label','整件配色');
-      bindColor(palette,'','palette');all.append('整件配色',palette);colors.append(all);quickTarget=palette;
-      const main=document.createElement('label');main.append('主色',color);colors.append(main);
+      bindColor(palette,'','palette');all.append('整件配色',palette);colors.append(paintField(all,palette));quickTarget=palette;
+      const main=document.createElement('label');main.append('主色',color);colors.append(paintField(main,color));
       for(const region of part().regions){
         const label=document.createElement('label'),input=document.createElement('input');input.type='color';input.value=regionColor(part(),region,edit()) || edit().color || part().color;input.setAttribute('aria-label',region.name+'颜色');
         bindColor(input,region.key);
-        label.append(region.name,input);colors.append(label);
+        label.append(region.name,input);colors.append(paintField(label,input));
       }
       const hasDefaults=part().regions.some(r=>r.defaultColor);
       const unify=button('统一主色',()=>{change(hasDefaults?{regionColors:{},unifiedRegions:true}:{regionColors:{}});render();show();});unify.dataset.unifyColors='';unify.disabled=!Object.keys(edit().regionColors || {}).length && !(hasDefaults && !edit().unifiedRegions);colors.append(unify);panel.append(colors);

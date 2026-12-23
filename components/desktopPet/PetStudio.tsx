@@ -211,7 +211,7 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
             child.restorePetVersion(project);
             setHistory(false);
         }}/> }
-        <iframe key={attempt} ref={frame} title="造型室" onLoad={installTheme} src={studioBase+'index.html?embed=desktop-pet&v=hd1'+(attempt?'&retry='+attempt:'')}/>
+        <iframe key={attempt} ref={frame} title="造型室" onLoad={installTheme} src={studioBase+'index.html?embed=desktop-pet&v=dye1223'+(attempt?'&retry='+attempt:'')}/>
         {phase!=='ready' && <div className="pet-studio-wait">
             <button type="button" className="pet-studio-back" aria-label="返回" onClick={close}>
                 <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4 7 12l8 8" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
