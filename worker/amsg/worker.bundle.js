@@ -14767,6 +14767,7 @@ function applyAction(source, charId, actor, action, operationId, now, random = M
   const known2 = source.operations[operationId];
   if (known2) {
     const saved = known2.result;
+    assert(saved.action !== "refold" || action.action === "refold" && actor === "user", "\u8FD9\u6B21\u73B0\u573A\u62C6\u9605\u5DF2\u7ECF\u64A4\u56DE");
     if (saved.action === "review" && saved.reviewIds) {
       const bottle2 = source.bottles.find((b3) => b3.id === saved.bottleId && b3.charId === charId && visible(b3, actor));
       assert(bottle2 && saved.action === action.action && action.bottleId === saved.bottleId, "\u56DE\u987E\u56DE\u6267\u4E0D\u5339\u914D");
@@ -14786,6 +14787,17 @@ function applyAction(source, charId, actor, action, operationId, now, random = M
   }
   const b = bottle;
   switch (action.action) {
+    case "refold": {
+      assert(actor === "user" && operationId === "user:refold:" + action.openId, "\u4EC5\u5141\u8BB8\u91CD\u5199\u73B0\u573A\u56DE\u590D\u65F6\u6298\u56DE");
+      const receipt = state.operations["char:" + action.openId], read = receipt?.result;
+      assert(read?.action === "open" && read.bottleId === b.id && read.stars?.length === 1 && read.stars[0].id === action.starId, "\u62C6\u9605\u56DE\u6267\u4E0D\u5339\u914D");
+      const star = b.stars.find((s) => s.id === action.starId);
+      assert(star && star.author === "user" && star.openedAt === read.at && !b.archivedAt, "\u661F\u661F\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u518D\u8BD5");
+      assert(!star.charCollectedAt && !star.fulfilledAt && !star.notes?.length && !Object.values(state.operations).some(({ result: r }) => r.action === "share" && r.bottleId === b.id && r.stars?.some((s) => s.id === star.id)), "\u8FD9\u9897\u661F\u661F\u5DF2\u6709\u540E\u7EED\u64CD\u4F5C\uFF0C\u5DF2\u4FDD\u7559\u539F\u56DE\u590D");
+      delete star.openedAt;
+      receipt.result = { action: "refold", at: now, title: "\u661F\u613F\u74F6", detail: "\u73B0\u573A\u62C6\u9605\u5DF2\u64A4\u56DE", public: false, bottleId: b.id };
+      break;
+    }
     case "settings":
       assert(actor === "user", "\u53EA\u80FD\u7531\u7528\u6237\u8C03\u6574\u8054\u52A8\u5F00\u5173");
       if (action.enabled !== void 0) state.enabled = !!action.enabled;
@@ -20985,7 +20997,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-23";
+var AMSG_BUNDLE_VERSION = "2026-12-24";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {

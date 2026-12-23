@@ -13,6 +13,7 @@ import { cosineSimilarity } from './embedding';
 import { getMemoryEmbeddings } from './memoryEmbeddings';
 import { upsertVector as remoteUpsert } from './supabaseVector';
 
+export type VectorBatchCommit = (entries: { node: MemoryNode; vector: MemoryVector }[]) => Promise<void>;
 const DEDUP_THRESHOLD = 0.9;
 
 /**

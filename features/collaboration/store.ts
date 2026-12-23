@@ -10,7 +10,8 @@ import type {
 import { DEFAULT_COLLABORATION_SETTINGS } from './types';
 import { validateCollaborationAppearance, type CollaborationAppearance } from './appearance';
 
-const DB_NAME = 'SullyOS_Collaboration';
+import {databaseName,stagedDatabase} from '../../utils/restoreGeneration';
+const DB_NAME=databaseName('collaboration');
 const DB_VERSION = 1;
 const STORE_SESSIONS = 'sessions';
 const STORE_MESSAGES = 'messages';
@@ -20,7 +21,9 @@ const STORE_ASSETS = 'assets';
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
-const openCollaborationDatabase = (): Promise<IDBDatabase> => {
+export const openCollaborationDatabase = (): Promise<IDBDatabase> => {
+  const stage=stagedDatabase('collaboration');
+  if(stage)return Promise.resolve(stage);
   if (databasePromise) return databasePromise;
   const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);

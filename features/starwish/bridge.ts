@@ -16,7 +16,7 @@ export async function wishContext(charId:string){
 export async function consumeWishActions(raw:string,charId:string,turnId:string,onFailure?:(text:string)=>void):Promise<{text:string;result?:string;privateAction?:boolean}>{
  const bodies:string[]=[];const text=raw.replace(/<星愿瓶\s*>([\s\S]*?)(?:<\/星愿瓶\s*>|$)/g,(_,body)=>{bodies.push(body);return '';}).trim();if(!bodies.length)return {text};
  try{if(bodies.length!==1||!/<\/星愿瓶\s*>/.test(raw)||(raw.match(/<星愿瓶/g)||[]).length!==1)throw Error('一轮只执行一个星愿瓶动作');const state=await readState(charId);if(!state.enabled)return {text:'',privateAction:true};const action=JSON.parse(bodies[0]) as Action;
- if(['settings','beautify'].includes(action.action))throw Error('此设置仅能由User调整');
+ if(['settings','beautify','refold'].includes(action.action))throw Error('此设置仅能由User调整');
  // Life status is out-of-band metadata, not a competing action or spoken sentence.
  // Strip it for the existing strict lead-in validator, but hand it back to the
  // normal chat postprocessor after a confirmed public action. Do not save it

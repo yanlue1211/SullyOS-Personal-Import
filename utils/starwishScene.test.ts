@@ -62,3 +62,48 @@ it('char-initiated real-time story preserves the actual actor, original paper an
  expect(prompt[0].content).toContain('第1颗：浅黄色');
  expect(prompt[0].content).not.toContain('TA纸条原文');
 });
+
+import {sceneTail} from '../features/starwish/sceneReroll';
+import {replaceStoryTheaterReply} from './storyTheaterReply';
+import {applyAuthoritativeWish} from '../features/starwish/authority';
+async function previousTurn(story:boolean){
+ const scene:WishScene=story?{source:'story_theater',scopeId:'story-theater:'+charId,theaterId:charId}:dateScene();
+ const metadata={source:scene.source,theaterId:scene.theaterId,dateEncounterId:scene.dateEncounterId,sceneWishHandled:true,sceneWishAction:{charId,bottleId,operationId:'prior'}};
+ const msg={role:'assistant' as const,type:'text' as const,content:'旧回复',charId};
+ const mirror=story?await DB.saveMessage(msg):0;
+ await DB.saveMessage({...msg,charId:scene.scopeId,metadata:{...metadata,...(story?{theaterMirrorIds:{[charId]:mirror}}:{})}});
+ const paper=await openSceneStar(charId,'甲','char',bottleId,'prior',scene);
+ const rows=(await DB.getMessagesByCharId(scene.scopeId,true)).sort((a,b)=>a.id-b.id);
+ return {scene,rows,paper,reply:sceneTail(rows)!};
+}
+it.each([false,true])('refolds an already saved previous turn and removes only its receipt and mirror (story=%s)',async story=>{
+ const {scene,rows,reply}=await previousTurn(story);
+ expect(reply.content).toBe('旧回复');
+ expect(sceneTail([...rows.slice(0,-1),{...rows.at(-1)!,metadata:{...rows.at(-1)!.metadata,deliveryId:'starwish:user:manual'}}])?.role).toBe('system');
+ await expect(replaceStoryTheaterReply({...reply,content:'已改'},'新回复',{},rows)).rejects.toThrow();
+ expect((await readState(charId)).bottles[0].stars[0].openedAt).toBeTruthy();
+ await replaceStoryTheaterReply(reply,'新回复',{},rows);
+ for(const id of new Set([scene.scopeId,charId])){
+  const saved=(await DB.getMessagesByCharId(id,true)).filter(m=>m.content==='新回复'||m.metadata?.sceneWish);
+  expect(saved.map(m=>m.content)).toEqual(['新回复']);expect(saved[0].metadata?.sceneWishAction).toBeUndefined();
+ }
+ expect((await readState(charId)).bottles[0].stars[0].openedAt).toBeUndefined();
+ await expect(openSceneStar(charId,'甲','char',bottleId,'prior',scene)).rejects.toThrow(/撤回/);
+ expect((await openSceneStar(charId,'甲','char',bottleId,'another',scene)).stars?.[0].text).toBe('User未拆原文');
+});
+it('preserves later notes and the original reply',async()=>{
+ const {paper,reply,rows}=await previousTurn(false);
+ await perform(charId,'user',{action:'annotate',bottleId,starId:paper.stars![0].id,text:'保留'});
+ await expect(replaceStoryTheaterReply(reply,'换',{},rows)).rejects.toThrow(/后续/);
+ expect((await readState(charId)).bottles[0].stars[0].notes?.[0].text).toBe('保留');
+});
+it('authority prevents model rollback and safely replays a user retry',async()=>{
+ const {paper}=await previousTurn(false);
+ let state=await readState(charId);
+ const port={read:async()=>state,write:async(s:typeof state)=>{state=s}};
+ const action={action:'refold' as const,bottleId,openId:'prior',starId:paper.stars![0].id};
+ await expect(applyAuthoritativeWish(port,charId,'char',action,'refold:prior',Date.now())).rejects.toThrow();
+ const revision=state.revision;
+ for(let i=0;i<2;i++)await applyAuthoritativeWish(port,charId,'user',action,'refold:prior',Date.now());
+ expect(state.revision).toBe(revision+1);expect(state.bottles[0].stars[0].openedAt).toBeUndefined();
+});

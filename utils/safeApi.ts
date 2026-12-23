@@ -420,7 +420,7 @@ export function formatApiErrorPayload(data: any, status: number): string {
  */
 export async function safeFetchJson(
     url: string,
-    options: RequestInit,
+    options: RequestInit & {__sullyTimeoutIncludesBody?:boolean},
     maxRetries: number = 2,
     timeoutMs: number = 0,
     /** 可选：补充「哪个 App / 哪个角色 / 用途」到 API 调用记录（设置 → API 调用记录）。 */
@@ -462,7 +462,8 @@ export async function safeFetchJson(
         let forwardAbort: (() => void) | undefined;
         if (timeoutMs > 0) {
             const ac = new AbortController();
-            timeoutHandle = setTimeout(() => ac.abort(new Error(`timeout ${timeoutMs}ms`)), timeoutMs);
+            const timeoutReason = options.__sullyTimeoutIncludesBody ? '归档提取请求超时，请检查连接后重试' : `timeout ${timeoutMs}ms`;
+            timeoutHandle = setTimeout(() => ac.abort(new Error(timeoutReason)), timeoutMs);
             if (callerSignal) {
                 // 串联外部 signal：外部 abort 也触发内部
                 if (callerSignal.aborted) {
@@ -478,7 +479,7 @@ export async function safeFetchJson(
         try {
             const response = await fetchLlm(url, attemptOptions);
             try{streamHooks?.onResponseHeaders?.({status:response.status,streaming:/text\/event-stream/i.test(response.headers.get('content-type')||'')});}catch{/* Diagnostics do not change the request or response. */}
-            if (timeoutHandle) clearTimeout(timeoutHandle);
+            if (timeoutHandle && !options.__sullyTimeoutIncludesBody) clearTimeout(timeoutHandle);
             lastStatus = response.status;
             const headersMs = Date.now() - attemptStartedAt;
 
@@ -566,6 +567,7 @@ export async function safeFetchJson(
             }
             throw e;
         } finally {
+            if (timeoutHandle) clearTimeout(timeoutHandle);
             if (forwardAbort) callerSignal?.removeEventListener('abort', forwardAbort);
         }
     }

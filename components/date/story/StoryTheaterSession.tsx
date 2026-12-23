@@ -1,3 +1,8 @@
+import {storyArchiveTimeContext,storyArchiveFloorTimes} from '../../../utils/storyChronology';
+import {runStoryAutoArchive,resolveTheaterEntryCharMeta} from '../../../utils/storyTheaterArchive';
+import {storeStoryVectorArchive,resolveMemoryPalaceLlm,hasRunnableMemoryPalaceLlm} from '../../../utils/memoryPalace/pipeline';
+import {prepareStoryArchiveReview} from '../../../utils/storyArchiveReview';
+import {storySummaryBoxes} from '../../../utils/storySummaryBoxes';
 import {storyTimelinePrompt, storyFloorDate} from '../../../utils/storyChronology';
 import {setStoryFloorDate} from '../../../utils/storyFloorDates';
 import StoryTailActions from './StoryTailActions';
@@ -9,6 +14,7 @@ import {anchorCurrentTurn} from '../../../utils/currentTurn';
 import {sceneContext as yiyuSceneContext,consumeScene as consumeYiyuScene} from '../../../features/yiyu/scene';
 import {loadGroupRelationshipContext} from '../../../features/interweave/request';
 import AutoSceneStars from '../../../features/starwish/AutoSceneStars';
+import {sceneDelivery,sceneTail} from '../../../features/starwish/sceneReroll';
 import {insertStorySceneWishContext,pendingSceneWishPrompt,sceneWishPrompt,takeSceneWishAction} from '../../../features/starwish/sceneAction';
 import {buildStoryCharacterContextParts} from '../../../utils/storyTheaterContextParts';
 import { prepareInPersonScheduling, applyInPersonSchedules } from '../../../utils/inPersonScheduling';
@@ -99,6 +105,10 @@ interface Props {
     onBack: () => void;
     onEdit: () => void;
     onOpenVectorMemory?: () => void;
+    onOpenTimeline?:(floor?:number)=>void;
+    onOpenArchiveReview?:()=>void;
+    onArchiveError?:(entry:StoryTheaterEntry,reason:string)=>void;
+    archiveError?:string;
     onOpenArchives?: () => void;
     onTailChange?: (entry: StoryTheaterEntry) => void;
     onEntryChange: (entry: StoryTheaterEntry) => Promise<void> | void;
@@ -301,7 +311,7 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
     return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
-const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onTailChange, onEntryChange }) => {
+const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline,onOpenArchiveReview,onArchiveError,archiveError,onTailChange, onEntryChange }) => {
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast, groups, realtimeConfig } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
@@ -339,6 +349,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const activeMiniTheater = useMemo(() => getActiveStoryMiniTheaterPrompt(effectivePreset.document), [effectivePreset.document]);
     const affinityEnabled = useMemo(() => effectivePreset.document.prompts.some(prompt => prompt.id === 'nmj-v65-affinity-control' && prompt.enabled), [effectivePreset.document]);
     const selectedBooks = useMemo(() => dedupeTheaterWorldbooks(memoryActors).filter(book => entry.selectedWorldbookIds.includes(book.id)), [memoryActors, entry.selectedWorldbookIds]);
+    const [historyState,setHistoryState]=useState<'loading'|'ready'|'failed'>('loading');
     const canStart = hasStoryTheaterParticipant(entry, characters);
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
@@ -346,6 +357,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const sending = !!turn;
     const [mediaDraft,setMediaDraft]=useState<ExperienceMessage|null>(null),[mediaPreparing,setMediaPreparing]=useState(false);
     const [memoryStatus, setMemoryStatus] = useState('');
+    const [newReviewId,setNewReviewId]=useState<string>();
+    useEffect(()=>{
+        if(newReviewId && !sending && !memoryStatus && entry.pendingArchiveReview?.id===newReviewId){
+            setNewReviewId(undefined);
+            onOpenArchiveReview?.();
+        }
+    },[newReviewId,sending,memoryStatus,entry.pendingArchiveReview?.id,onOpenArchiveReview]);
     const [contextTokens, setContextTokens] = useState(0);
     const [contextTokensExact, setContextTokensExact] = useState(false);
     const [showAffinityInput, setShowAffinityInput] = useState(false);
@@ -375,9 +393,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const readVersion = useRef(0);
     const loadMessages = useCallback(async () => {
         const version = ++readVersion.current;
+        try{
         const rows = await DB.getMessagesByCharId(threadId, true);
         if (readVersion.current !== version) return;
         setMessages(rows.filter(message => message.metadata?.source === 'story_theater').sort((a, b) => a.id - b.id));
+        setHistoryState('ready');
+        }catch{if(readVersion.current===version)setHistoryState('failed')}
     }, [threadId]);
 
     // A remounted screen must read again after the original sender commits.
@@ -554,7 +575,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return centralId;
     }, [entry, memoryActors, threadId]);
 
-    const buildActorContexts = useCallback(async (query: string, sceneRecallMessages: Message[]): Promise<{stable: string; live: string}> => {
+    const buildActorContexts = useCallback(async (query: string, sceneRecallMessages: Message[], omitted?:string): Promise<{stable: string; live: string}> => {
         const allBookIds = new Set(actors.flatMap(actor => (actor.mountedWorldbooks || []).map(book => book.id)));
         const blocks: string[] = [], liveBlocks: string[] = [];
         for (const actor of actors) {
@@ -563,7 +584,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 continue;
             }
             const limit = entry.writesToCharacterMemory ? undefined : Math.max(0, Math.min(500, entry.characterContextLimits[actor.id] ?? 100));
-            const recent = await loadStoryActorContext(actor, entry.id, limit);
+            const recent = (await loadStoryActorContext(actor, entry.id, limit)).filter(m=>!omitted||m.metadata?.deliveryId!==omitted);
             let recalled = '';
             const embedding = memoryPalaceConfig.embedding;
             if (actor.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
@@ -580,12 +601,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return {stable: blocks.join('\n\n---\n\n'), live: liveBlocks.filter(Boolean).join('\n\n---\n\n')};
     }, [actors, entry.id, entry.writesToCharacterMemory, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
-    const buildMaskMemoryContext = useCallback(async (query: string, sceneRecallMessages: Message[]): Promise<{stable: string; live: string}> => {
+    const buildMaskMemoryContext = useCallback(async (query: string, sceneRecallMessages: Message[], omitted?:string): Promise<{stable: string; live: string}> => {
         if (!entry.carryCharacterMemory || !mask.characterId) return {stable: '', live: ''};
         const maskCharacter = characters.find(char => char.id === mask.characterId);
         if (!maskCharacter) return {stable: '', live: ''};
         const limit = entry.writesToCharacterMemory ? undefined : Math.max(0, Math.min(500, entry.characterContextLimits[maskCharacter.id] ?? 100));
-        const recent = await loadStoryActorContext(maskCharacter, entry.id, limit);
+        const recent = (await loadStoryActorContext(maskCharacter, entry.id, limit)).filter(m=>!omitted||m.metadata?.deliveryId!==omitted);
         let recalled = '';
         const embedding = memoryPalaceConfig.embedding;
         if (maskCharacter.memoryPalaceEnabled && embedding?.baseUrl && embedding?.apiKey) {
@@ -632,65 +653,86 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         await loadMessages();
     }, [apiConfig, characters, entry.writesToCharacterMemory, loadMessages, mask.name, memoryActors, memoryPalaceConfig, updateCharacter]);
 
-    const archiveIfNeeded = useCallback(async (): Promise<StoryTheaterEntry | null> => {
+    const failedArchiveThisTurn=useRef(false);
+    const archiveIfNeeded = useCallback(async (lastKnownEntry = entry): Promise<StoryTheaterEntry | null> => {
         if (entry.writesToCharacterMemory || entry.archiveMode === 'manual' || archiveLock.current) return null;
+        if (lastKnownEntry.pendingArchiveReview || failedArchiveThisTurn.current) return null;
         archiveLock.current = true;
+        let attemptedEntry = lastKnownEntry;
+        let failureStage: '读取剧情' | '检查配置' | '提取或存储' = '读取剧情';
         try {
-            const rows = (await DB.getMessagesByCharId(threadId, true))
-                .filter(message => message.metadata?.source === 'story_theater' && !message.metadata?.theaterArchived)
-                .sort((a, b) => a.id - b.id);
-            const batch = selectStoryArchiveBatch(rows, entry.archiveAfter, entry.archiveKeepRecent ?? 5);
-            if (batch.length === 0) return null;
-            const first = batch[0];
-            const last = batch[batch.length - 1];
-            let summary: string | undefined;
-
-            if (entry.archiveStrategy === 'summary') {
-                setMemoryStatus(`正在把 ${batch.length} 条正文压成事件盒……`);
-                summary = await generateStoryArchiveSummary(entry.title, batch, apiConfig);
-            } else {
-                const embedding = memoryPalaceConfig.embedding;
-                const light = memoryPalaceConfig.lightLLM?.baseUrl ? memoryPalaceConfig.lightLLM : { baseUrl: apiConfig.baseUrl, apiKey: apiConfig.apiKey, model: apiConfig.model };
-                if (!embedding?.baseUrl || !embedding?.apiKey || !light.baseUrl) {
-                    addToast('独立向量归档需要先完成向量记忆配置', 'error');
-                    return null;
+            if (entry.archiveReviewEnabled) {
+                const reviewApi = entry.archiveStrategy === 'vector'
+                    ? resolveMemoryPalaceLlm(memoryPalaceConfig.lightLLM, apiConfig) : apiConfig;
+                setMemoryStatus('正在检查待校对的剧情…');
+                const next = await prepareStoryArchiveReview(entry.id, reviewApi, 'auto');
+                if (next?.pendingArchiveReview) {
+                    setNewReviewId(next.pendingArchiveReview.id);
+                    onTailChange?.(next);
+                    onArchiveError?.(entry, '');
                 }
-                setMemoryStatus(`正在整理并存入「${entry.title}」的专属剧情记忆……`);
-                const result = await processMessageRange(threadId, entry.title, embedding, light, first.id, last.id, mask.name, setMemoryStatus);
-                if (result.error && result.stored === 0 && result.skipped === 0) throw new Error('这批正文没有生成可用的向量记忆');
+                return next;
             }
-
-            await Promise.all(batch.map(message => DB.updateMessageMetadata(message.id, previous => ({ ...previous, theaterArchived: true, theaterArchiveStrategy: entry.archiveStrategy }))));
-            const next: StoryTheaterEntry = {
-                ...entry,
-                archives: [...entry.archives, {
-                    id: makeStoryTheaterId(),
-                    strategy: entry.archiveStrategy,
-                    fromMessageId: first.id,
-                    toMessageId: last.id,
-                    messageCount: batch.length,
-                    ...(summary ? { summary } : {}),
-                    createdAt: Date.now(),
-                }],
-                updatedAt: Date.now(),
-            };
-            await onEntryChange(next);
-            await loadMessages();
-            addToast(entry.archiveStrategy === 'summary' ? '旧正文已收进事件盒' : '旧正文已存入本剧情专属记忆', 'success');
+            let usedStrategy: 'summary' | 'vector' = entry.archiveStrategy;
+            const next = await runStoryAutoArchive(entry.id, async (latestEntry, rows, history) => {
+                attemptedEntry = latestEntry;
+                const batch = selectStoryArchiveBatch(rows, latestEntry.archiveAfter, latestEntry.archiveKeepRecent ?? 5);
+                if (batch.length === 0) return null;
+                usedStrategy = latestEntry.archiveStrategy;
+                if (latestEntry.archiveStrategy === 'summary') {
+                    setMemoryStatus(`正在把 ${batch.length} 条正文压成事件盒……`);
+                    const time = storyArchiveTimeContext(latestEntry, history, batch);
+                    const summary = await generateStoryArchiveSummary(latestEntry.title, batch, apiConfig, resolveTheaterEntryCharMeta(latestEntry), false, time.fork, time.previous);
+                    return { strategy: 'summary', batch, summary };
+                }
+                const embedding = memoryPalaceConfig.embedding;
+                const light = resolveMemoryPalaceLlm(memoryPalaceConfig?.lightLLM, apiConfig);
+                failureStage = '检查配置';
+                if (!embedding?.baseUrl?.trim() || !embedding.apiKey?.trim() || !embedding.model?.trim()) {
+                    throw new Error('请在记忆宫殿的 Embedding 配置中补全地址、API Key 和向量模型，再重试归档');
+                }
+                if (!hasRunnableMemoryPalaceLlm(light)) {
+                    throw new Error('请检查记忆提取用的副 API 地址和模型；未单独配置时使用主 API');
+                }
+                failureStage = '提取或存储';
+                setMemoryStatus(`正在整理并存入「${latestEntry.title}」的专属剧情记忆……`);
+                return {
+                    strategy: 'vector',
+                    batch,
+                    storeVectors: commit => storeStoryVectorArchive(batch, latestEntry.title, embedding, light,
+                        mask.name, setMemoryStatus, storyArchiveFloorTimes(latestEntry, history, batch), commit),
+                };
+            });
+            if (!next) return null;
+            // The archive transaction has already saved the entry and its floor flags.
+            onTailChange?.(next);
+            onArchiveError?.(entry, '');
+            try {
+                await loadMessages();
+            } catch {
+                addToast('归档已保存，楼层显示未刷新，请重新打开剧情查看', 'info');
+                return next;
+            }
+            addToast(usedStrategy === 'summary' ? '旧正文已收进事件盒' : '旧正文已存入本剧情专属记忆', 'success');
             return next;
         } catch (error: any) {
+            if (attemptedEntry.archiveReviewEnabled || attemptedEntry.archiveStrategy === 'vector') failedArchiveThisTurn.current = true;
+            const reason = String(error?.message || error || '未能完成归档');
+            if (attemptedEntry.archiveStrategy === 'vector') onArchiveError?.(attemptedEntry, reason);
             console.error('[StoryTheater] archive failed', error);
-            addToast(`剧情归档失败：${error?.message || error}`, 'error');
+            addToast(`「${attemptedEntry.title}」归档失败：${reason}`, 'error');
             return null;
         } finally {
             archiveLock.current = false;
             setMemoryStatus('');
         }
-    }, [addToast, apiConfig, entry, loadMessages, mask.name, memoryPalaceConfig, onEntryChange, threadId]);
+    }, [addToast, apiConfig, entry, loadMessages, mask.name, memoryPalaceConfig, onArchiveError, onTailChange]);
 
     useEffect(()=>{setMediaDraft(null);setMediaPreparing(false);},[threadId]);
     const send = useCallback(async (rerollTarget?: Message, continueRequested = false, externalMessage?:ExperienceMessage) => {
         if (sendLock.current || !canStart || mediaPreparing) return;
+        if(archiveLock.current||historyState!=='ready')return;
+        failedArchiveThisTurn.current=false;
         const preparedMedia=!rerollTarget&&!continueRequested&&!externalMessage&&mediaDraft?composeMediaMessage(mediaDraft,input):undefined;
         externalMessage=externalMessage||preparedMedia;
         const generation = beginStoryTurn(entry.id, rerollTarget?.id ?? null);
@@ -701,7 +743,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const before = (await DB.getMessagesByCharId(threadId, true))
                 .filter(message => message.metadata?.source === 'story_theater')
                 .sort((a, b) => a.id - b.id);
-            const latest = before[before.length - 1];
+            const latest = rerollTarget?sceneTail(before):before[before.length - 1];
             const isReroll = Boolean(rerollTarget && latest?.id === rerollTarget.id && latest.role === 'assistant' && !mirrorArchived(latest, entry));
             if (rerollTarget && !isReroll) return;
             const openingPrompt = `请直接写出「${entry.title}」的第一幕。${entry.premise ? `剧情介绍：${entry.premise}` : '没有额外剧情介绍，请根据角色、世界与预设自然建立场景。'}直接开始，不要求补充信息，也不要替当前由你执笔的身份做重大决定。`;
@@ -753,16 +795,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const current = (await DB.getMessagesByCharId(threadId, true))
                 .filter(message => message.metadata?.source === 'story_theater')
                 .sort((a, b) => a.id - b.id);
-            const history = current.filter(message => message.id !== userMessageId && message.id !== rerollTarget?.id);
+            const omitted=sceneDelivery(rerollTarget);
+            const history = current.filter(message => message.id !== userMessageId && message.id !== rerollTarget?.id && (!omitted||message.metadata?.deliveryId!==omitted));
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
 
             const sceneRecallMessages = [...visibleHistory, ...current.filter(message => message.id === userMessageId)];
             const [actorContext, maskMemoryContext, vectorRecall] = await Promise.all([
-                buildActorContexts(modelText, sceneRecallMessages),
-                buildMaskMemoryContext(modelText, sceneRecallMessages),
+                buildActorContexts(modelText, sceneRecallMessages, omitted),
+                buildMaskMemoryContext(modelText, sceneRecallMessages, omitted),
                 independentRecall(modelText, visibleHistory.slice(-8), promptEntry),
             ]);
-            const summaries = promptEntry.archives.filter(archive => archive.summary).map((archive, index) => `事件盒 ${index + 1}：${archive.summary}`).join('\n\n');
+            const summaries = storySummaryBoxes(promptEntry.archives).map((archive, index) => `事件盒 ${index + 1}：${archive.summary}`).join('\n\n');
             const scenario = [
                 `### 当前剧情\n标题：${entry.title}\n前提：${entry.premise || '沿用已经发生的正文自然继续。'}`,
                 summaries ? `### 常驻事件盒\n${summaries}` : '',
@@ -899,7 +942,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             };
             if (isReroll && rerollTarget) {
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
-                await replaceStoryTheaterReply(rerollTarget, content, replyMetadata);
+                await replaceStoryTheaterReply(rerollTarget, content, replyMetadata,before);
             } else {
                 if(content.trim())await saveCentralAndMirrors('assistant', content, replyMetadata);
             }
@@ -908,7 +951,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             setShowAffinityInput(false);
             await loadMessages();
             if (entry.writesToCharacterMemory) void applyActorMemoryPipeline();
-            else await archiveIfNeeded();
+            else await archiveIfNeeded(promptEntry);
         } catch (error: any) {
             if(generation.signal.aborted)return;
             console.error('[StoryTheater] send failed', error);
@@ -927,8 +970,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             sendLock.current = false;
             releaseStoryTurn(entry.id, generation);
         }
-    }, [userProfile,groups,realtimeConfig,apiConfig,updateCharacter,mediaDraft,mediaPreparing,canStart, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
+    }, [userProfile,groups,realtimeConfig,apiConfig,updateCharacter,mediaDraft,mediaPreparing,canStart,historyState, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
 
+    const waitingRows=messages.filter(m=>!m.metadata?.theaterArchived);
+    const due=waitingRows.length>=entry.archiveAfter;
+    const batchReady=due&&selectStoryArchiveBatch(waitingRows,entry.archiveAfter,entry.archiveKeepRecent??5).length>0;
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const pendingRetryInput = getPendingStoryRetryInput(messages);
     const canWriteOpening = messages.length === 0 && entry.openingMode === 'assistant';
@@ -948,7 +994,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {onOpenVectorMemory && <button onClick={onOpenVectorMemory} className='w-9 h-9 rounded-full grid place-items-center text-violet-600' title='本剧情向量记忆' aria-label='本剧情向量记忆'><Database size={18} /></button>}
                 <button disabled={exporting || messages.length === 0} onClick={() => void exportStory()} className='w-9 h-9 rounded-full grid place-items-center text-violet-600 disabled:opacity-30' title='导出全部剧情原文' aria-label='导出全部剧情原文'>{exporting ? <SpinnerGap size={18} className='animate-spin' /> : <DownloadSimple size={18} />}</button>
                 <StoryAppearanceButton />
-                <button disabled={sending || !!memoryStatus} onClick={() => { if (!sendLock.current && !archiveLock.current) onEdit(); }} className='w-9 h-9 rounded-full grid place-items-center disabled:opacity-35'><GearSix size={19} /></button>
+                <button aria-label="剧情设置" disabled={sending || !!memoryStatus} onClick={() => { if (!sendLock.current && !archiveLock.current) onEdit(); }} className='w-9 h-9 rounded-full grid place-items-center disabled:opacity-35'><GearSix size={19} /></button>
             </div>
             <details className='group'>
                 <summary className='list-none cursor-pointer px-5 pb-3 flex items-center gap-3'>
@@ -966,11 +1012,19 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     <div><span className='block text-[8px] font-bold text-slate-400'>采样参数</span><span className={`block mt-1 truncate ${entry.omitSamplingParams ? 'font-semibold text-amber-700' : 'text-slate-600'}`}>{entry.omitSamplingParams ? '不发送高级参数' : '完整发送预设参数'}</span></div>
                 </div>
             </details>
+            {!entry.writesToCharacterMemory && onOpenTimeline && <nav aria-label='剧情分支' className='flex items-center gap-3 px-5 border-t border-slate-200'>
+                <button type='button' disabled={sending||!!memoryStatus} onClick={() => onOpenTimeline()} className='flex min-w-0 min-h-11 flex-1 items-center gap-2 text-xs text-violet-700 disabled:opacity-40'>
+                    <strong className='shrink-0'>分支时间轴</strong><span className='truncate text-slate-500'>{entry.branch?.name || '主线'}</span>
+                </button>
+                {entry.pendingArchiveReview && <button type='button' disabled={sending||!!memoryStatus} onClick={onOpenArchiveReview} className='min-h-11 shrink-0 text-xs font-semibold text-violet-700 disabled:opacity-40'>校对归档（{entry.pendingArchiveReview.items.length}）</button>}
+            </nav>}
+        {!entry.writesToCharacterMemory&&entry.archiveMode!=='manual'&&!entry.pendingArchiveReview&&batchReady&&<div className="flex justify-end px-5 items-center text-xs text-violet-700">{archiveError&&<span role='alert'>{archiveError}</span>}<button disabled={sending||!!memoryStatus} className="min-h-10 shrink-0" onClick={()=>{failedArchiveThisTurn.current=false;void archiveIfNeeded()}}>{archiveError?'重试归档':'立即归档'}</button></div>}
         </header>
 
         <main className='meeting-reading-page story-page-scroll story-session-reading flex-1 overflow-y-auto px-5 py-7'>
             <div className='max-w-2xl mx-auto'>
-                {messages.length === 0 ? <section className='py-10 border-y border-slate-200'>
+                {due&&!batchReady&&!entry.writesToCharacterMemory&&entry.archiveMode!=='manual'&&<p className='text-xs'>为保留最近的完整对话，请再推进一轮后归档。</p>}
+                {historyState==='failed'?<div role="alert">暂时读不到本剧情的楼层。<button onClick={()=>void loadMessages()}>重新读取楼层</button></div>:historyState==='loading'?null:messages.length === 0 ? <section className='py-10 border-y border-slate-200'>
                     <div className='text-[9px] tracking-[.25em] uppercase font-bold text-violet-500'>Opening note</div>
                     <h2 className='mt-3 text-3xl font-serif font-semibold leading-tight'>{entry.title}</h2>
                     <p className='mt-5 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{entry.premise || (canWriteOpening ? '人物与世界已经就位，可以让故事先写下第一幕。' : '写下第一句话，让人物走进这座只属于本条剧情的剧场。')}</p>
@@ -1009,7 +1063,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                         }
                         const dateLabel = !entry.writesToCharacterMemory && storyFloorDate(message) && <div className="text-xs mb-2 text-violet-600 break-words">{storyFloorDate(message)}</div>;
                         if (message.role === 'user') return <section key={message.id} {...pressHandlersFor(message)} className='meeting-user-turn pl-4 border-l-2 border-violet-300'>{dateLabel}<div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.metadata?.realMedia?<RealMediaView text={message.content} value={message.metadata.realMedia}/>:message.content}</p></section>;
-                        const isLatest = message.id === messages[messages.length - 1]?.id;
+                        const isLatest = message.id === sceneTail(messages)?.id;
                         return <article key={message.id} {...pressHandlersFor(message)}>{dateLabel}<StoryOutput content={message.content} onChoose={choice => setInput(choice)} affinityInputs={affinityInputsFromMessage(message, actors)} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sending} onClick={() => void send(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
                     })}
                 </div>
@@ -1050,7 +1104,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 {sending&&<button type="button" className="mb-2 rounded-full bg-slate-800 text-white px-4 py-2 text-xs" onClick={()=>{if(pendingStoryTurn(entry.id)?.generation.stop('停止'))addToast('已停止生成','info');else addToast('正在完成保存','info');}}>停止生成</button>}
                 {mediaDraft&&<MediaDraft message={mediaDraft} disabled={sending} onRemove={()=>setMediaDraft(null)}/>}
                 <div className='flex items-end gap-2 p-2 rounded-2xl bg-white border border-slate-200 shadow-sm'>
-                    <button type='button' onClick={() => void send(undefined, true)} disabled={sending || !canStart} className='self-end h-11 shrink-0 px-3 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-xs font-bold active:scale-95 transition-transform disabled:opacity-30' title='本轮不主动行动，让剧情按当前预设继续' aria-label='继续当前剧情'>继续</button>
+                    <button type='button' onClick={() => void send(undefined, true)} disabled={sending || !canStart || historyState!=='ready'} className='self-end h-11 shrink-0 px-3 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-xs font-bold active:scale-95 transition-transform disabled:opacity-30' title='本轮不主动行动，让剧情按当前预设继续' aria-label='继续当前剧情'>继续</button>
                     {entry.writesToCharacterMemory&&<AutoSceneStars key={threadId} messages={messages} ready={!sending} scene={{scopeId:threadId,source:'story_theater',theaterId:entry.id}} characters={actors} onSaved={loadMessages}/>}
                     <ExperienceTools menuActions={entry.writesToCharacterMemory ? <>
                         <button onClick={onBack} className='p-4 rounded-2xl bg-emerald-50 text-sm text-emerald-700'>暂离 · 保留见面</button>
@@ -1080,6 +1134,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             <div className='story-safe-sheet w-full rounded-t-3xl bg-stone-100 px-5 pt-4 shadow-2xl' onClick={event => event.stopPropagation()}>
                 <div className='mx-auto mb-4 h-1 w-9 rounded-full bg-slate-300' />
                 <div className='flex items-start justify-between gap-4'><div><div className='text-[9px] tracking-[.18em] font-bold text-violet-500'>{messageMenu.role === 'user' ? '你的推进' : '剧场正文'}</div><p className='mt-1 max-w-[75vw] truncate text-xs text-slate-500'>{messageMenu.content.replace(/<[^>]+>/g, ' ').trim()}</p></div><button onClick={() => setMessageMenu(null)} className='w-8 h-8 rounded-full grid place-items-center text-slate-400'><X size={16} /></button></div>
+                {!entry.writesToCharacterMemory&&onOpenTimeline&&<button disabled={sending||mutatingMessage||!!memoryStatus} className="w-full min-h-11 text-left text-sm text-violet-700" onClick={()=>{setMessageMenu(null);onOpenTimeline(messageMenu.id)}}>从此处分支</button>}
                 {messageMenu.id !== messages.at(-1)?.id && <StoryTailActions entry={entry} floor={messageMenu.id}
                     disabled={sending || mutatingMessage || !!memoryStatus || !!pendingStoryTurn(entry.id)}
                     onDone={async next=>{setMessageMenu(null);onTailChange?.(next);await loadMessages();addToast('已删除剧情后续','success');}}/>}

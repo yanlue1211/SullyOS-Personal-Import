@@ -48,7 +48,7 @@ export function collectShellChunks(bundle: Rollup.OutputBundle): string[] {
     }
   };
   for (const item of Object.values(bundle)) {
-    if (item.type === 'chunk' && ((item.isEntry && item.name === 'main') || ['Launcher', 'Settings'].includes(item.name))) visit(item.fileName);
+    if (item.type === 'chunk' && ((item.isEntry && item.name === 'main') || ['Launcher', 'Settings'].includes(item.name) || item.facadeModuleId?.replace(/\\/g, '/').endsWith('/index.tsx') && item.isDynamicEntry && item.name==='index')) visit(item.fileName);
   }
   return [...core];
 }

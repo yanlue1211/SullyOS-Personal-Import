@@ -70,7 +70,8 @@ import { exportDesktopSkinLocal, importDesktopSkinLocal } from './desktopSkinBac
 import { editLibrary, VR_LIBRARY_RECORD, type LibraryEdit } from './vrWorld/library';
 import { SOUND_ARCHIVE_PREFIX } from '../features/personal/songArchive/storage';
 
-const DB_NAME = 'AetherOS_Data';
+import {databaseName,stagedDatabase} from './restoreGeneration';
+const DB_NAME = databaseName('main');
 // v67：两条并行线各自用掉了 v65/v66（A线: blob_assets + 生活记录；B线: room_plates 门牌 + digest_reports 消化日志），
 // 合并后统一推到 67——建表全部走幂等的 if(!contains)，任一侧的 v66 老库升级时都会补齐缺的那组表。
 // v68：character_groups 角色分组（神经链接"文件夹"，见 types.ts CharacterGroup）。
@@ -212,6 +213,8 @@ export function clearStaleMemoryMirror(transaction: IDBTransaction, charId: stri
 }
 
 export const openDB = (): Promise<IDBDatabase> => {
+  const stage=stagedDatabase('main');
+  if(stage)return Promise.resolve(stage);
   if (dbPromise) return dbPromise;
 
   const promise = new Promise<IDBDatabase>((resolve, reject) => {
@@ -663,6 +666,19 @@ function novelWriteDone(tx: IDBTransaction): Promise<void> {
 
 export const DB = {
   deleteDB: async (): Promise<void> => {
+      // A published restore must remain addressable throughout a user-requested reset.
+      if (DB_NAME.startsWith('AetherOS_Data__restore_')) {
+          const db=await openDB();
+          await new Promise<void>((resolve,reject)=>{
+              const names=Array.from(db.objectStoreNames);
+              const tx=db.transaction(names,'readwrite');
+              tx.oncomplete=()=>resolve();
+              tx.onabort=()=>reject(tx.error||Error('重置存档失败'));
+              for(const name of names)tx.objectStore(name).clear();
+          });
+          forgetDatabase(DB_NAME);
+          return;
+      }
       // 删库前先关掉单例连接, 否则这条还开着的连接会 block 掉 deleteDatabase。
       if (dbPromise) {
           try { (await dbPromise).close(); } catch { /* ignore */ }
@@ -695,7 +711,7 @@ export const DB = {
       const transaction = db.transaction([STORE_CHARACTERS,STORE_ASSETS], 'readonly');
       readWorldbookDeletions(transaction, deleted=>{
       const request = transaction.objectStore(STORE_CHARACTERS).getAll();
-      request.onsuccess = () => {const rows=(request.result||[]).map(char=>stripDeletedWorldbookMounts(char,deleted));void seedMissingCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,rows);resolve(rows);};
+      request.onsuccess = () => {const rows=(request.result||[]).map(char=>stripDeletedWorldbookMounts(char,deleted));if(!stagedDatabase('main'))void seedMissingCharacterSafetySnapshots(PERSONAL_SAFETY_SCOPE,rows);resolve(rows);};
       request.onerror = () => {if(isUnreadableRecordError(request.error))reportDatabaseFailure(request.error);reject(request.error);};
       });
       transaction.onabort=()=>reject(transaction.error);
@@ -707,7 +723,7 @@ export const DB = {
     await persistCharacterWithHomeMessages(db,character,clearStaleMemoryMirror);
     const reconciled=await DB.getCharacter(character.id);
     if(!reconciled)return;
-    scheduleCharacterSafetySnapshot(PERSONAL_SAFETY_SCOPE,reconciled);
+    if(!stagedDatabase('main'))scheduleCharacterSafetySnapshot(PERSONAL_SAFETY_SCOPE,reconciled);
     const {readCloudGenPending,clearCloudGenPending}=await import('./cloudGen/pending');
     const pending=readCloudGenPending<{jobId:string}>('dream',reconciled.id);
     if(pending&&reconciled.dreamLogs?.some(log=>log.id===`dream-cloud-${pending.jobId}`))clearCloudGenPending('dream',reconciled.id);
