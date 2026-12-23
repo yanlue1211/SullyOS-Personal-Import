@@ -3,7 +3,8 @@ import { groupTranslationConfig, isGroupVoiceActive } from '../utils/groupChat/m
 import { buildDirectorOutputFormatPrompt } from '../utils/groupChat/prompts';
 import { voiceActingGuide, buildChatVoicePrompt } from '../utils/chatPrompts';
 import { buildChatOutputStylePrompt } from '../utils/chatOutputStylePrompt';
-import { readChatTranslationExpanded } from '../utils/chatTranslationStyle';
+import { ChatSubtitleLayer, ChatTranslationText } from '../components/chat/ChatSubtitleLayer';
+import { readChatTranslationExpanded,readChatTranslationStyle,readSubtitleSettings,type ChatSubtitleSettings } from '../utils/chatTranslationStyle';
 import { hasVoiceMarkup } from '../utils/groupChat/voice';
 import { parseVoiceOutput } from '../utils/minimaxTts';
 import { canSynthesizeSpeech } from '../utils/ttsRouter';
@@ -416,6 +417,11 @@ const GroupMessageItem = React.memo(({
         }
         const [original, translated] = msg.content.split(/\s*%%BILINGUAL%%\s*/i);
         if (!translated || !translation) return original;
+        if (expanded && readChatTranslationStyle(msg.charId)==='subtitle') {
+            return <ChatTranslationText subtitle={translated} subtitleScope={msg.charId}>{original}
+                <button type="button" className="block text-xs mt-1 py-1 opacity-80" aria-expanded onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();setExpanded(false);}}>收起译文</button>
+            </ChatTranslationText>;
+        }
         return <>{original}<button type="button" aria-expanded={expanded} className="block text-xs mt-1 py-1 opacity-80"
             onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();setExpanded(!expanded);}}>{expanded?'收起译文':'查看译文'}</button>
             {expanded && <div className="border-t pt-1">{translated}</div>}</>;
@@ -814,6 +820,13 @@ const GroupChat: React.FC = () => {
     const handover = preview?.handoverAfterId;
     const renderedMessages = useMemo(() => handover == null ? displayMessages
         : displayMessages.filter(m => m.role !== 'assistant' || m.id <= handover), [displayMessages, handover]);
+    const subtitleScopes = useMemo(() => {
+        const scoped: Record<string,ChatSubtitleSettings> = {};
+        for (const id of activeGroup?.members || []) {
+            if (groupTranslationConfig(activeGroup,id) && readChatTranslationStyle(id)==='subtitle') scoped[id]=readSubtitleSettings(id);
+        }
+        return scoped;
+    },[activeGroup,view]);
     const collapsedCount = Math.max(0, totalMsgCount - messages.length);
 
     const canReroll = useMemo(() => {
@@ -2307,6 +2320,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 }}>{selectionMode ? `为所选角色消息配音` : '选择消息配音'}</button>
             </div>}
             <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
+                <ChatSubtitleLayer enabled={Object.keys(subtitleScopes).length>0} scopedSettings={subtitleScopes}>
                 {collapsedCount > 0 && activeGroup && (
                     <div className="flex justify-center mb-6">
                         <button onClick={async () => {
@@ -2399,6 +2413,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         <span className="text-xs text-slate-400 font-medium">{mcpStatus || '成员正在输入...'}</span>
                     </div>
                 )}
+                </ChatSubtitleLayer>
             </div>
 
             {/* Redesigned Input Area (WeChat/iOS Style) */}

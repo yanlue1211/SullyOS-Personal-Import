@@ -18,8 +18,8 @@ export interface StarNote { id:string; author:Actor; text:string; at:number }
 export interface Star { id:string; author:Actor; text:string; color:string; writtenAt:number; openedAt?:number; charCollectedAt?:number; fulfilledAt?:number; notes?:StarNote[] }
 export interface Bottle { id:string; charId:string; name:string; albumName?:string; kind:'shared'|'gift'; owner:Actor; shape:Shape; palette:Palette; colors:string[]; userColors?:string[]; charColors?:string[]; capacity:number; createdAt:number; firstWrittenAt?:number; giftedAt?:number; archivedAt?:number; purpose:string; summary:string; stars:Star[] }
 export interface WishState { cloudLinked?:boolean; cloudScope?:string; charCollectionName?:string; version:1; charId:string; revision:number; enabled:boolean; theme:Palette; bottles:Bottle[]; operations:Record<string,{at:number;result:Outcome}> }
-export type Action = {action:'rename';bottleId:string;name:string;target?:'bottle'|'album'} | {action:'annotate';bottleId:string;starId:string;text:string} | { action:'create'; name:string; kind:'shared'|'gift'; capacity:number; shape:Shape; palette:Palette; purpose?:string } | {action:'write'; bottleId:string; texts:string[]; colors?:string[]; summary?:string} | {action:'open';bottleId:string; count?:number|'all';starIds?:string[];leadIn?:string[]} | {action:'gift'|'archive';bottleId:string} | {action:'share'|'fulfill';bottleId:string;starIds:string[]} | {action:'review';bottleId:string;starIds?:string[]} | {action:'collect';bottleId:string;starIds?:string[];quote?:string;collectionName?:string} | {action:'collection';name:string} | {action:'list'} | {action:'settings';enabled?:boolean;theme?:Palette} | {action:'beautify';bottleId:string;name?:string;albumName?:string;shape?:Shape;palette?:Palette;colors?:string[];userColors?:string[];charColors?:string[]};
-export interface Outcome { action:Action['action']; bottleId?:string; title:string; detail:string; stars?:Star[]; leadIn?:string[]; public:boolean; privateRead?:boolean; shape?:Shape; palette?:Palette; createdAt?:number; at:number; stats?:ReturnType<typeof stats> }
+export type Action = {action:'rename';bottleId:string;name:string;target?:'bottle'|'album'} | {action:'annotate';bottleId:string;starId:string;text:string} | { action:'create'; name:string; kind:'shared'|'gift'; capacity:number; shape:Shape; palette:Palette; purpose?:string } | {action:'write'; bottleId:string; texts:string[]; colors?:string[]; summary?:string} | {action:'open';bottleId:string; count?:number|'all';starIds?:string[];leadIn?:string[]} | {action:'gift'|'archive';bottleId:string} | {action:'share'|'fulfill';bottleId:string;starIds:string[]} | {action:'review';bottleId:string;starIds?:string[];offset?:number;limit?:number} | {action:'collect';bottleId:string;starIds?:string[];quote?:string;collectionName?:string} | {action:'collection';name:string} | {action:'list'} | {action:'settings';enabled?:boolean;theme?:Palette} | {action:'beautify';bottleId:string;name?:string;albumName?:string;shape?:Shape;palette?:Palette;colors?:string[];userColors?:string[];charColors?:string[]};
+export interface Outcome { reviewIds?:string[]; reviewCount?:number; reviewTotal?:number; nextOffset?:number; action:Action['action']; bottleId?:string; title:string; detail:string; stars?:Star[]; leadIn?:string[]; public:boolean; privateRead?:boolean; shape?:Shape; palette?:Palette; createdAt?:number; at:number; stats?:ReturnType<typeof stats> }
 export const emptyState = (charId:string):WishState => ({version:1,charId,revision:0,enabled:false,theme:'grape',bottles:[],operations:{}});
 export const stats = (b:Bottle,actor:Actor='user') => ({total:b.stars.length,capacity:b.capacity,remaining:Math.max(0,b.capacity-b.stars.length),unopened:b.stars.filter(s=>!s.openedAt).length,opened:b.stars.filter(s=>s.openedAt).length,available:b.stars.filter(s=>!s.openedAt&&s.author!==actor).length,mine:b.stars.filter(s=>s.author===actor).length,fulfilled:b.stars.filter(s=>s.fulfilledAt).length});
 export const visible = (b:Bottle,actor:Actor) => b.kind==='shared'||b.owner===actor||!!b.giftedAt;
@@ -43,7 +43,18 @@ export function prepareOpenLeadIn(raw:string):string[] {
 /** Atomic reducer; randomness is injectable for tests, committed receipts are replayed without drawing again. */
 export function applyAction(source:WishState,charId:string,actor:Actor,action:Action,operationId:string,now:number,random:()=>number=Math.random):{state:WishState;result:Outcome;duplicate:boolean} {
  assert(source.version===1&&source.charId===charId,'星愿瓶角色归属不符');assert(text(operationId,240),'操作编号无效');
- const known=source.operations[operationId];if(known)return {state:source,result:known.result,duplicate:true};
+ const known=source.operations[operationId];if(known){
+  const saved=known.result;
+
+  if(saved.action==='review'&&saved.reviewIds){
+   const bottle=source.bottles.find(b=>b.id===saved.bottleId&&b.charId===charId&&visible(b,actor));
+   assert(bottle&&saved.action===action.action&&action.bottleId===saved.bottleId,'回顾回执不匹配');
+   const selectedIds=new Set(saved.reviewIds);
+   const stars=bottle.stars.filter(s=>selectedIds.has(s.id)&&(s.author===actor||s.openedAt));
+   return {state:source,result:{...saved,stars:structuredClone(stars)},duplicate:true};
+  }
+  return {state:source,result:saved,duplicate:true};
+ }
  assert(actor==='user'||source.enabled,'星愿瓶联动已关闭');
  const state=structuredClone(source);let bottle='bottleId' in action?state.bottles.find(b=>b.id===action.bottleId):undefined;
  let result:Outcome={action:action.action,at:now,title:'星愿瓶',detail:'',public:false};
@@ -89,16 +100,29 @@ export function applyAction(source:WishState,charId:string,actor:Actor,action:Ac
  case 'share': {
  assert(Array.isArray(action.starIds)&&action.starIds.length>0,'请选择已拆星星');const selected=action.starIds.map(id=>b.stars.find(s=>s.id===id));assert(selected.every(s=>s?.openedAt),'只能分享已拆阅的星星');
  result.stars=structuredClone(selected as Star[]);result.public=true;result.detail='又翻到了这些星星。';break;}
- case 'review':{const selected=b.stars.filter(s=>(s.author===actor||s.openedAt)&&(!action.starIds||action.starIds.includes(s.id)));result.stars=structuredClone(selected);result.detail='回顾自己写过或已经读过的星星。';break;}
+ case 'review':{
+ const {offset=0,limit,starIds}=action;
+ assert(Number.isSafeInteger(offset)&&offset>=0&&(limit===undefined||Number.isSafeInteger(limit)&&limit>0),'回顾范围无效');
+ assert(starIds===undefined||Array.isArray(starIds)&&starIds.length&&new Set(starIds).size===starIds.length,'星星编号无效');
+ const readable=b.stars.filter(s=>(s.author===actor||s.openedAt)&&(!action.starIds||action.starIds.includes(s.id)));assert(!starIds||readable.length===starIds.length,'指定星星不存在或尚不可读');
+ assert(!offset||offset<readable.length,'已超过可读范围');
+ const selected=readable.slice(offset,limit===undefined?undefined:offset+limit);
+ result.stars=structuredClone(selected);
+ result.reviewTotal=readable.length;
+ if(offset+selected.length<readable.length)result.nextOffset=offset+selected.length;
+ result.public=actor==='char'&&visible(b,'user');
+ result.reviewCount=selected.filter(s=>s.author==='user'||s.openedAt).length;
+ result.detail='回顾了'+result.reviewCount+'颗可共同查看的星星。';break;}
  case 'list':result.detail=JSON.stringify(state.bottles.filter(b=>visible(b,actor)).map(b=>({id:b.id,name:b.name,albumName:b.albumName||b.name,type:b.kind,status:status(b),collected:b.stars.filter(s=>s.charCollectedAt).length,...stats(b,actor)})));break;
  case 'beautify':assert(actor==='user','美化请在应用内设置');if(action.name!==undefined){assert(text(action.name),'瓶名无效');b.name=action.name.trim();}if(action.albumName!==undefined){assert(typeof action.albumName==='string'&&action.albumName.length<=80,'收藏册名最多80字');b.albumName=action.albumName.trim()||undefined;}if(action.shape){assert(Object.prototype.hasOwnProperty.call(SHAPES,action.shape),'瓶型无效');b.shape=action.shape;}if(action.palette){assert(Object.prototype.hasOwnProperty.call(PALETTES,action.palette),'主题无效');b.palette=action.palette;}for(const key of ['colors','userColors','charColors'] as const)if(action[key]){assert(validColors(action[key]),'折纸配色无效');b[key]=action[key]!;}break;
  default:throw Error('未识别的星愿瓶动作');
  }
  if(bottle)result.stats=stats(bottle,actor);
- state.revision++;state.operations[operationId]={at:now,result};return {state,result,duplicate:false};
+ state.revision++;const stored=result.action==='review'?{...result,stars:undefined,reviewIds:result.stars!.map(s=>s.id)}:result;
+ state.operations[operationId]={at:now,result:stored};return {state,result,duplicate:false};
 }
 export const KNOWLEDGE='【星愿瓶】星愿瓶是你和User生活中可以拿取、摆放和赠送的实物瓶子，里面装着亲手折好的纸星星，纸条写着愿望、想说的话或生活碎片。瓶子的来源和出现方式由你根据已有上下文自然理解和衔接。界面记录的写入、拆阅和赠送，对应你们对这些实物的行为。读过后把纸条重新折好，放回原瓶；已拆不减少瓶内星星。内容可以是心愿，也可以是普通心意和生活碎片。遇到想特别留住的已拆星星，可以自主珍藏并给自己的收藏册命名。珍藏以原星星为索引，仍保留在原瓶中。可以给个人收藏册和每瓶的收藏册改名，也能给尚未封存的瓶子改名。已拆的每颗星星旁，你和User都可以留下批注、回复或感言；这些小笺保留双方署名与时间，原纸条保持原样。想起来时可以写、拆、赠送或封存，自主决定时机和数量，无需每日任务。私密礼物送出前，不能在台词、心声、活动记录或推送透露其存在与内容。只能拆对方的星星；未拆的User正文不可见。User私下拆阅不等于你已知情。自己写入但User尚未拆开的正文，不在台词、心声或公开活动中提前展示。动作执行成功才算完成，不虚构正文或结果。';
-export const ACTION_GUIDE='自然有想法时可附一条<星愿瓶>JSON</星愿瓶>，每轮最多一个动作。action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts字符串数组,summary更新后的早期内容简短摘要); open(bottleId,count正整数或all，随机抽取尚未拆开的对方星星；明确指定时可用starIds数组); list; review(bottleId,可选starIds); gift/archive(bottleId); share(bottleId,starIds); collect(bottleId,starIds或quote唯一原文片段,可选collectionName); collection(name为自己的收藏册命名或改名); rename(bottleId,name,target:bottle改未封存瓶名/album改该瓶收藏册名); annotate(bottleId,starId,text为已拆星星写批注、回复或感言，当前状态含最近你已知的已拆星星编号，完整原文与已有感言可用review核对)。拆阅时先自然说要拆几颗，把动作放在本轮最后；看到真实纸条后只接着回应读到的内容，不重复拆前台词，不再次拆阅。查看、拆阅、回顾的实际结果返回前不要编造内容。write时summary合并较早内容，最近5颗无需重复进摘要。自己的未赠送私密瓶禁止公开提及。';
+export const ACTION_GUIDE='自然有想法时可附一条<星愿瓶>JSON</星愿瓶>，每次生成最多一个动作。list、review、open收到真实结果后可在唯一一次续答中正常回复并附一次collect、annotate、share、rename或collection，只操作本次读到的对象，不再发起读取。action: create(name,kind:shared/gift,capacity,shape:classic/shell/lollipop/star/bear/moon/heart,palette:strawberry/soda/honey/grape/matcha/sunset/rainbow/night,purpose); write(bottleId,texts字符串数组,summary更新后的早期内容简短摘要); open(bottleId,count正整数或all，随机抽取尚未拆开的对方星星；明确指定时可用starIds数组); list; review(bottleId,可选starIds，默认整瓶，超长时可传offset从0开始和limit正整数分批，按nextOffset续读); gift/archive(bottleId); share(bottleId,starIds); collect(bottleId,starIds或quote唯一原文片段,可选collectionName); collection(name为自己的收藏册命名或改名); rename(bottleId,name,target:bottle改未封存瓶名/album改该瓶收藏册名); annotate(bottleId,starId,text为已拆星星写批注、回复或感言，当前状态含最近你已知的已拆星星编号，完整原文与已有感言可用review核对)。拆阅时先自然说要拆几颗，把动作放在本轮最后；看到真实纸条后只接着回应读到的内容，不重复拆前台词，不再次拆阅。查看、拆阅、回顾的实际结果返回前不要编造内容。write时summary合并较早内容，最近5颗无需重复进摘要。自己的未赠送私密瓶禁止公开提及。';
 export function estimateWishTokens(text:string){const cjk=(text.match(/[\u3400-\u9fff]/g)||[]).length;return Math.ceil(cjk+(text.length-cjk)/4);}
 /** No user-private existence, recipient read identities or unopened user text. Global budget never grows with archive count. */
 export function dynamicContext(state:WishState,actor:Actor='char'):string {

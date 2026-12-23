@@ -42,3 +42,12 @@ it('manual note invitation sends exact opened paper and notes once, rejects mism
  }finally{fetch.mockRestore();save.mockRestore();}
 });
 it('does not request a paid note for unopened paper',async()=>{const {askStarNote}=await import('../features/starwish/runtime');const id='runtime-note-unopened',b=await seedInvitation(id),star=(await readState(id)).bottles[0].stars[0];const fetch=vi.spyOn(safe,'safeFetchJson');try{await expect(askStarNote({charId:id,bottleId:b,starId:star.id,operationId:'closed',api:{} as any,user:{} as any,signal:new AbortController().signal})).rejects.toThrow('已拆');expect(fetch).not.toHaveBeenCalled();}finally{fetch.mockRestore();}});
+
+it('邀请拆阅后可直接批注真实纸条，重复邀请不额外调用',async()=>{
+ const id='invitation-follow',bottleId=await seedInvitation(id);
+ const fetch=vi.spyOn(safe,'safeFetchJson').mockResolvedValueOnce(response('<星愿瓶>'+JSON.stringify({action:'open',bottleId,count:1})+'</星愿瓶>')).mockImplementationOnce(async()=>{
+  const star=(await readState(id)).bottles[0].stars.find(s=>s.openedAt)!;
+  return response('写好啦。<星愿瓶>'+JSON.stringify({action:'annotate',bottleId,starId:star.id,text:'今天'})+'</星愿瓶>');
+ });
+ try{await invite(id,bottleId);await invite(id,bottleId);expect(fetch).toHaveBeenCalledTimes(2);expect((await readState(id)).bottles[0].stars.flatMap(s=>s.notes||[])).toHaveLength(1);}finally{fetch.mockRestore();}
+});

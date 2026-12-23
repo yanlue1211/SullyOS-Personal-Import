@@ -235,3 +235,70 @@ it('describes original palette and custom colors without guessing missing or mal
  const reviewed=step(opened.state,'char',{action:'review',bottleId:id});
  expect(JSON.parse(wishResultForModel(reviewed.result)).stars[0].colorName).toBe('浅粉色');
 });
+
+describe('星愿瓶回顾衔接',()=>{
+ const tag=(a:Action)=>'<星愿瓶>'+JSON.stringify(a)+'</星愿瓶>';
+ async function seed(id:string){
+  await DB.saveCharacter({id,name:'C'} as any);
+  await perform(id,'user',{action:'settings',enabled:true});
+  const bottleId=(await perform(id,'user',{action:'create',kind:'shared',name:'回忆',capacity:30,shape:'star',palette:'grape'})).bottleId!;
+  await perform(id,'user',{action:'write',bottleId,texts:Array.from({length:14},(_,i)=>'旧纸条'+i+'。')});
+  await perform(id,'char',{action:'open',bottleId,count:'all'});
+  await perform(id,'char',{action:'write',bottleId,texts:['还没拆的秘密']});
+  return bottleId;
+ }
+ it('整瓶不截断，沿用真实ID收藏并命名，回顾卡与回执无原文，重试不重复写',async()=>{
+  const id='review-all',bottleId=await seed(id);
+  const before=(await readState(id)).bottles[0].stars;
+  await perform(id,'char',{action:'annotate',bottleId,starId:before[0].id,text:'已有小笺'});
+  const complete=vi.fn(async(json:string)=>{
+   const stars=JSON.parse(json).stars;
+   expect(stars).toHaveLength(15);expect(stars[0].notes[0].text).toBe('已有小笺');
+   expect(stars[0].color).toBe(before[0].color);
+   return '喜欢这两颗。'+tag({action:'collect',bottleId,starIds:[stars[0].id,stars[13].id],collectionName:'留夏'});
+  });
+  const run=()=>resolveWishTurn(tag({action:'review',bottleId}),id,'r',complete);
+  expect((await run()).text).toBe('喜欢这两颗。');expect(complete).toHaveBeenCalledTimes(1);
+  await run();
+  const state=await readState(id);
+  expect(state.bottles[0].stars.map(s=>s.openedAt)).toEqual(before.map(s=>s.openedAt));
+  expect(state.bottles[0].stars.filter(s=>s.charCollectedAt)).toHaveLength(2);
+  expect(state.charCollectionName).toBe('留夏');
+  expect(state.operations['char:r'].result.stars).toBeUndefined();
+  const cards=(await DB.getRecentMessagesByCharId(id,100)).filter(m=>['char:r','char:r:after'].includes((m.metadata?.wishEvent as any)?.id));
+  expect(cards).toHaveLength(2);expect(cards[0].content).toContain('14颗');
+  expect(JSON.stringify(cards)).not.toMatch(/旧纸条|还没拆的秘密|已有小笺/);
+ });
+ it('分批有明确下一位置，拒绝越界、二次拆阅、多指令和虚假成功',async()=>{
+  const id='review-limit',bottleId=await seed(id);
+  const read=tag({action:'review',bottleId,limit:2,offset:2});
+  const foreign=(await readState(id)).bottles[0].stars[0].id;
+  for(const [i,bad] of [tag({action:'collect',bottleId,starIds:[foreign]}),tag({action:'open',bottleId}),read+read,'<星愿瓶>{'].entries()){
+   const result=await resolveWishTurn(read,id,'r'+i,async json=>{
+    const r=JSON.parse(json);expect(r.stars).toHaveLength(2);expect(r.nextOffset).toBe(4);expect(r.reviewTotal).toBe(15);
+    return '成功了'+bad;
+   });
+   expect(result.text).toBe('');
+  }
+  expect((await readState(id)).bottles[0].stars.some(s=>s.charCollectedAt)).toBe(false);
+ });
+});
+
+it('回顾私密赠礼不出卡、不外传，目录后可以改名，片段珍藏须唯一匹配',async()=>{
+ const id='private-review';
+ await DB.saveCharacter({id,name:'C'} as any);await perform(id,'user',{action:'settings',enabled:true});
+ const tag=(a:Action)=>'<星愿瓶>'+JSON.stringify(a)+'</星愿瓶>';
+ const bottleId=(await perform(id,'char',{action:'create',kind:'gift',name:'私密准备',capacity:9,shape:'star',palette:'night'})).bottleId!;
+ await perform(id,'char',{action:'write',bottleId,texts:['礼物正文']});
+ const hidden=await resolveWishTurn(tag({action:'review',bottleId}),id,'hidden',async()=> '礼物正文');
+ expect(hidden.text).toBe('');expect(await DB.getRecentMessagesByCharId(id,50)).toHaveLength(0);
+ const shared=(await perform(id,'user',{action:'create',kind:'shared',name:'共同',capacity:9,shape:'star',palette:'night'})).bottleId!;
+ await resolveWishTurn(tag({action:'list'}),id,'rename',async()=>tag({action:'rename',bottleId:shared,name:'好梦'}));
+ expect((await readState(id)).bottles[1].name).toBe('好梦');
+ await perform(id,'user',{action:'write',bottleId:shared,texts:['雨中散步','雨中共伞']});
+ await perform(id,'char',{action:'open',bottleId:shared,count:'all'});
+ const run=(quote:string)=>resolveWishTurn(tag({action:'review',bottleId:shared}),id,quote,async()=> '收藏好了'+tag({action:'collect',bottleId:shared,quote}));
+ expect((await run('雨中')).text).toBe('');
+ expect((await run('散步')).text).toBe('收藏好了');
+ expect((await readState(id)).bottles[1].stars.filter(s=>s.charCollectedAt)).toHaveLength(1);
+});
