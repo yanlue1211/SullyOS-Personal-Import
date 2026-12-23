@@ -4,7 +4,7 @@ vi.mock('./safeApi',()=>({safeFetchJson:mocks.fetch,extractContent:(r:any)=>r.ch
 vi.mock('./companion/capture',()=>({blobDataUrl:mocks.url}));
 vi.mock('./videoAudio',()=>({extractVideoAudio:mocks.extract}));
 vi.mock('./audioApi',()=>({audioBlobToPayload:mocks.payload,describeVideoAudioWithAudioApi:mocks.audio}));
-import {selectedVideoApi,requestVideoUnderstanding,understandUploadedVideo,videoUnderstandsAudio,MAX_UPLOADED_VIDEO_BYTES} from './videoUnderstanding';
+import {selectedVideoApi,requestVideoUnderstanding,understandUploadedVideo,videoUnderstandsAudio} from './videoUnderstanding';
 import {mediaText,readRealMedia,realMediaContent} from '../features/experience/format';
 const api={provider:'custom' as const,baseUrl:'https://video.invalid/v1',apiKey:'video-test',model:'video-model'};
 const audioApi={enabled:true,baseUrl:'https://audio.invalid/v1',apiKey:'audio-test',model:'audio-model'};
@@ -18,7 +18,13 @@ it('transmits the complete original once with the author video_url protocol and 
  const [url,request,retries]=mocks.fetch.mock.calls[0];expect(url).toBe(api.baseUrl+'/chat/completions');expect(retries).toBe(0);expect(request.redirect).toBe('error');expect(request.credentials).toBe('omit');
  const body=JSON.parse(request.body);expect(body.messages[0].content.map((v:any)=>v.type)).toEqual(['video_url','text']);expect(body.messages[0].content[0].video_url.url).toBe('data:video/mp4;base64,YQ==');
 });
-it('does not read, compress or request oversized originals',async()=>{const huge={size:MAX_UPLOADED_VIDEO_BYTES+1} as Blob;await expect(requestVideoUnderstanding({blob:huge,api,signal:new AbortController().signal,prompt:'x'})).rejects.toThrow('预算');expect(mocks.url).not.toHaveBeenCalled();expect(mocks.fetch).not.toHaveBeenCalled();});
+it.each([35*1024*1024,50_000_000])('allows %i original bytes for full video',async size=>{
+ const blob={size} as Blob;
+ await requestVideoUnderstanding({blob,api,signal:new AbortController().signal,prompt:'x'});
+ expect(mocks.url.mock.calls[0][0]).toBe(blob);
+ expect(mocks.fetch).toHaveBeenCalledTimes(1);
+});
+it('does not read, compress or request oversized originals',async()=>{const huge={size:50_000_001} as Blob;await expect(requestVideoUnderstanding({blob:huge,api,signal:new AbortController().signal,prompt:'x'})).rejects.toThrow('预算');expect(mocks.url).not.toHaveBeenCalled();expect(mocks.fetch).not.toHaveBeenCalled();});
 it('a confirmed audio-capable endpoint needs exactly one inference',async()=>{const result=await understandUploadedVideo(new Blob(['v']),{...api,audioTrack:'supported'},audioApi,new AbortController().signal);expect(result.audioStatus).toBe('included');expect(mocks.fetch).toHaveBeenCalledTimes(1);expect(mocks.extract).not.toHaveBeenCalled();expect(mocks.audio).not.toHaveBeenCalled();});
 it.each([undefined,'unsupported'] as const)('unconfirmed audio uses the existing personal audio understanding only once (%s)',async(audioTrack)=>{const result=await understandUploadedVideo(new Blob(['v']),{...api,audioTrack},audioApi,new AbortController().signal);expect(result).toEqual({visual:'画面变化',audio:'声音轻快，说了你好',audioStatus:'separate'});expect(mocks.fetch).toHaveBeenCalledTimes(1);expect(mocks.audio).toHaveBeenCalledTimes(1);expect(mocks.audio.mock.calls[0][1]).toBe(audioApi);});
 it('video support and a provider label never imply soundtrack capability',()=>{expect(videoUnderstandsAudio({...api,provider:'doubao'})).toBe(false);expect(videoUnderstandsAudio({...api,provider:'minimax',audioTrack:'supported'})).toBe(false);});
