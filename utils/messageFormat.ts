@@ -22,7 +22,8 @@ import { getShareCardImageUrls } from './shareCardImages';
  * 抽到这里后单点维护。
  */
 
-import type { Message, Emoji } from '../types';
+import type { Message, Emoji, VRCardMeta } from '../types';
+import { libraryCardPrompt } from './vrWorld/libraryCard';
 import { formatLifeSimResetCardForContext } from './lifeSimChatCard';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
 import { formatTransferRecord } from './transferFormat';
@@ -131,6 +132,7 @@ export function normalizeMessageContent(
     const place = msg.type === 'text' ? parseChatLocation(msg.content) : null;
     if (place) return `[分享位置] ${place}`;
     const type = msg.type as string;
+    if (type === 'vr_card') return libraryCardPrompt(typeof msg.content === 'string' ? msg.content : '', msg.metadata as VRCardMeta | undefined);
     if (type === 'starwish_card') return wishMessageText(msg);
     if (type === 'workroom_card') return workroomMessageText(msg);
     if (type === 'secret_note') return secretNoteContext(msg.content);

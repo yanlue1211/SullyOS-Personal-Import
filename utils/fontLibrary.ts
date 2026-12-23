@@ -193,3 +193,23 @@ export function collectFontUsage(id: string, sources: {
         subtitleCharIds: Object.entries(sources.subtitles).filter(([, settings]) => settings.font === 'custom' && settings.fontId === id).map(([charId]) => charId),
     };
 }
+
+/** Installed only while an appearance font is selected. Bubble themes can declare
+ * important fonts on the paragraph itself, so inheritance from the chat root is insufficient. */
+export function appearanceFontCss(source?: string): string {
+    if (!source) return '';
+    return `
+        @font-face {
+            font-family: 'CustomUserFont';
+            src: url(${JSON.stringify(source)});
+            font-display: swap;
+        }
+        :root {
+            --app-font: 'CustomUserFont', 'Quicksand', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+        }
+        @layer sully-reading-font {
+            .sully-chat-prose, .sully-chat-prose :where(div, strong, em) {
+                font-family: var(--app-font) !important;
+            }
+        }`;
+}

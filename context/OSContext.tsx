@@ -5,7 +5,7 @@ import {streamBackup as streamYiyuBackup} from '../features/yiyu/backup';
 import { preserveMemoryOverwrite } from '../utils/memoryPalace/overwriteSnapshot';
 import { WORLDBOOK_DELETIONS_CHANGED, WORLDBOOK_DELETIONS_KEY, isWorldbookDeleted } from '../utils/worldbookDeletion';
 import { aggregateRuntimeError, buildRuntimeErrorLog } from '../utils/runtimeErrors';
-import {isSavedFontId, savedFontDataUrl, savedFontObjectUrl} from '../utils/fontLibrary';
+import {appearanceFontCss, isSavedFontId, savedFontDataUrl, savedFontObjectUrl} from '../utils/fontLibrary';
 import { exportChatTranslationStyles, importChatTranslationStyles, exportSubtitleSettings, importSubtitleSettings } from '../utils/chatTranslationStyle';
 import { identifyNetworkRequestSource, redactRelayTokensInText, captureCallerHint, extractCallerHint, sanitizeUrlForLog } from '../utils/networkRequestSource';
 import { formatUnknownError, requestErrorAdvice, textErrorAdvice, type ErrorAdvice } from '../utils/errorSelfCheck';
@@ -1203,24 +1203,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           document.head.appendChild(style);
       }
       
-      if (fontData) {
-          style.textContent = `
-              @font-face {
-                  font-family: 'CustomUserFont';
-                  src: url('${fontData}');
-                  font-display: swap;
-              }
-              :root {
-                  --app-font: 'CustomUserFont', 'Quicksand', sans-serif;
-              }
-          `;
-      } else {
-          style.textContent = `
-              :root {
-                  --app-font: 'Quicksand', sans-serif;
-              }
-          `;
-      }
+      style.textContent = appearanceFontCss(fontData);
       // 新样式已经指向新地址，旧文件可以放掉了。
       if (previousUrl && previousUrl !== objectUrl) URL.revokeObjectURL(previousUrl);
   };

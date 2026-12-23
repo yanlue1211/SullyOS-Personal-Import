@@ -1637,7 +1637,10 @@ export interface VRCardMeta {
     annotationIds?: string[];
     annotationExcerpts?: string[];
     /** 带段落锚点的批注引用（用于从动态点回原文跳转） */
-    annotationRefs?: { id?: string; segIdx: number; text: string }[];
+    annotationRefs?: { id?: string; segIdx: number; text: string; sourceQuote?: string; segmentExcerpt?: string }[];
+    readingTotalSegments?: number;
+    readingSummary?: string;
+    readingExcerpt?: string;
     // --- 听歌房专用 ---
     /** 本次评/听的当前歌（名 - 歌手） */
     songLabel?: string;
