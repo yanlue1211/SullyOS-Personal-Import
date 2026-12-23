@@ -82,7 +82,7 @@ import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
 import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation';
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { exportStoryTheaterAppearanceSetting, restoreStoryTheaterAppearanceSetting } from '../utils/storyTheaterBackup';
-import { isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
+import { isZipFile, isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
 import { ensureCompanionVoiceAssetIdsForBackup, isCompanionVoiceAssetId } from '../utils/companionVoiceAssets';
 import { collectCharacterCompanionVoiceAssetIds } from '../utils/companionPresets';
@@ -92,13 +92,13 @@ import { streamBackupArrayStore, streamBackupVectors } from '../utils/backupStor
 import { ProactiveChat } from '../utils/proactiveChat';
 import { extractInnerVoice } from '../features/personal/innerVoice/protocol';
 import { VRScheduler, type VRSessionOutcome } from '../utils/vrWorld/scheduler';
-import { runVRSession } from '../utils/vrWorld/runSession';
+
 import { allowsAutomaticVR } from '../utils/vrWorld/participation';
 import { logVRApiCall } from '../utils/vrWorld/vrApi';
 import { VR_DEFAULT_INTERVAL_MIN } from '../utils/vrWorld/constants';
 import { WorldScheduler, toTickEntries } from '../utils/worldHome/scheduler';
-import { runWorldEpisode, rerollWorldCharBeat } from '../utils/worldHome/engine';
-import { migrateWorldDaySegs } from '../utils/worldHome/prompts';
+
+
 import { ChatParser } from '../utils/chatParser';
 import { safeFetchJson } from '../utils/safeApi';
 import { attachWireOrder, captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiCallAmbientContext, updateApiRequestCaptureUsage } from '../utils/apiCallLog';
@@ -2864,7 +2864,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               // 3c. 情绪评估 fire-and-forget — 与主 API 并行，沿用 useChatAI 的 API 选择逻辑：
               //     角色专属情绪 API > 主 apiConfig（与记忆宫殿副 API 完全独立）
               if (char.humanStyleEnabled !== false && !payload.flags.promptBuildSkipped && !isEmotionEvalSkipped() && isEmotionFeatureOn(char)) {
-                  const emotionApi = (char.emotionConfig.api?.baseUrl)
+                  const emotionApi = (char.emotionConfig?.api?.baseUrl)
                       ? char.emotionConfig.api
                       : { baseUrl: apiConfigRef.current.baseUrl, apiKey: apiConfigRef.current.apiKey, model: apiConfigRef.current.model };
                   if (emotionApi.baseUrl && currentUserProfile) {
@@ -3203,10 +3203,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               return;
           }
           if (!userProfileRef.current) return;
+          const session = await import('../utils/vrWorld/runSession').catch(error => {
+              console.warn('[VRWorld] 会话模块加载失败', error);
+              if (manual) addToast('彼方没能加载，请检查网络后重试', 'error');
+              return null;
+          });
+          if (!session) return;
+          const current = charactersRef.current.find(c=>c.id===charId);
+          if (!current?.vrState?.enabled || (!manual && !allowsAutomaticVR(current.vrState)) || !userProfileRef.current) return;
           let outcome: VRSessionOutcome = 'skipped';
           try {
-              const result = await runVRSession({
-                  char,
+              const result = await session.runVRSession({
+                  char: current,
                   characters: charactersRef.current,
                   apiConfig: apiConfigRef.current,
                   userProfile: userProfileRef.current,
@@ -3256,12 +3264,20 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
       // 「家园」演绎 —— 引擎跑在全局：用户不在家园界面（可能正在和别人私聊）时，
       // 观测/离线 tick 触发的一轮链式演绎照样完成并注入 world_card。
+      const loadWorldEngine = (userInitiated: boolean) => import('../utils/worldHome/engine').catch(error => {
+          console.warn('[WorldHome] 家园引擎加载失败', error);
+          if (userInitiated) addToast('家园没能加载，请检查网络后重试', 'error');
+          return null;
+      });
+
       const runWorld = async (worldId: string, trigger: 'observe' | 'tick') => {
           if (!userProfileRef.current) return;
           try {
               const world = await DB.getWorld(worldId);
               if (!world) return;
-              await runWorldEpisode({
+              const engine = await loadWorldEngine(trigger === 'observe');
+              if (!engine) return;
+              await engine.runWorldEpisode({
                   world,
                   characters: charactersRef.current,
                   apiConfig: apiConfigRef.current,
@@ -3284,7 +3300,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           try {
               const world = await DB.getWorld(d.worldId);
               if (!world) return;
-              const result = await rerollWorldCharBeat({
+              const engine = await loadWorldEngine(true);
+              if (!engine) return;
+              const result = await engine.rerollWorldCharBeat({
                   world,
                   characters: charactersRef.current,
                   apiConfig: apiConfigRef.current,
@@ -3313,9 +3331,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       // 调度表存 localStorage 不随备份迁移，按 IndexedDB 里的世界配置对账
       void DB.getWorlds()
           .then(async worlds => {
-              // 旧存档（一天三段制）→ 四段制（含凌晨）一次性迁移并写回
-              for (const w of worlds) {
-                  if (migrateWorldDaySegs(w)) await DB.saveWorld(w).catch(() => {});
+              if (worlds.some(w=>(w.clockSegs || 3)<4)) {
+                  const prompts = await import('../utils/worldHome/prompts').catch(() => null);
+                  for (const w of worlds) {
+                      if (prompts?.migrateWorldDaySegs(w)) await DB.saveWorld(w).catch(() => {});
+                  }
               }
               WorldScheduler.reconcile(toTickEntries(worlds));
           })

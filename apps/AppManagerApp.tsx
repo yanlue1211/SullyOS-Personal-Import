@@ -14,6 +14,7 @@ import {
   installCustomApp,
   resetCustomAppIcon,
   setCustomAppDisabled,
+  setCustomAppWidgets,
   setCustomAppIcon,
   setCustomAppQuota,
   uninstallCustomApp,
@@ -229,6 +230,13 @@ const DetailPage: React.FC<{ app: CustomAppSummary; onViewSource: () => void; on
           onChange={(next) => void run(() => setCustomAppDisabled(app.id, next), '没改成功，请稍后再试')}
         />
       </section>
+
+      {!!app.widgets?.length && <section className={card+' flex items-center justify-between gap-3'}>
+        <div><p className="text-sm text-slate-700">显示桌面组件</p>
+        <p className="mt-1 text-xs text-slate-500">在日历前一页显示 {app.widgets.length} 个组件。停用后隐藏，更新后需重新开启。</p></div>
+        <Switch aria-label="显示桌面组件" checked={!!app.showWidgets}
+          onChange={next=>void run(()=>setCustomAppWidgets(app.id,next),'组件设置保存失败')}/>
+      </section>}
 
       <section className={card}>
         <h2 className={sectionTitle}>申请的权限</h2>

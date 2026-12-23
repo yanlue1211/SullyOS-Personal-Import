@@ -158,7 +158,7 @@ function onHostMessage(event: MessageEvent) {
   if (data.t === 'boot') {
     // 只启动一次。
     if (!worker && typeof data.workerSource === 'string') boot(data.workerSource);
-  } else if (data.t === 'ret') {
+  } else if (data.t === 'ret' || data.t === 'part') {
     toWorker(data);
   }
 }

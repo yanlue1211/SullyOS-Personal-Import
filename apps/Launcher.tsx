@@ -1,3 +1,4 @@
+import AppWidgetsPage from "../components/launcher/AppWidgetsPage";
 import TimeContractCalendar from '../components/schedule/TimeContractCalendar';
 import { resolveTimeContractTheme } from '../utils/timeContract';
 import {desktopSlots,desktopPages,isDesktopEmpty,moveDesktopSlot} from '../utils/desktopSlots';
@@ -415,7 +416,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   // 会让它锁在 mount 时的初值。
   const [devDebugVisible, setDevDebugVisible] = useState(() => !staticPreview && isDevDebugAvailable());
   useEffect(() => subscribeDevDebugAvailability(setDevDebugVisible), []);
-  const { apps: installedApps } = useInstalledCustomApps();
+  const { apps: installedApps } = useInstalledCustomApps(!staticPreview);
   const openApp = useCallback((id: AppID) => {
     if (id.startsWith('capp:')) openCustomApp(id.slice(5));
     else openBuiltin(id);
@@ -491,7 +492,8 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   const page2QuadB = useMemo(() => page2Apps.slice(4, 8), [page2Apps]);
 
   // Total pages = App Pages + 1 Widget Page
-  const totalPages = appPages.length + 1;
+  const widgetApps = installedApps.filter(app=>app.showWidgets === true && !app.disabled && app.widgets?.length);
+  const totalPages = appPages.length + 1 + (widgetApps.length ? 1 : 0);
 
   useEffect(() => { activePageIndexRef.current = activePageIndex; }, [activePageIndex]);
 
@@ -1098,6 +1100,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
               </div>
           ))}
 
+          {widgetApps.length > 0 && <AppWidgetsPage apps={widgetApps} visible={activePageIndex===appPages.length} open={openCustomApp} color={contentColor}/>}
           {/* Final Page: Widgets */}
           <TimeContractCalendar
             contentColor={contentColor}

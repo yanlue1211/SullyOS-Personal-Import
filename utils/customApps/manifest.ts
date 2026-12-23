@@ -1,3 +1,4 @@
+import {checkCustomAppWidgets} from './widgets';
 // manifest.json 的校验。规则见 docs/custom-apps.md「App 包」。
 import { CUSTOM_APP_API_VERSION } from './limits';
 import { CUSTOM_APP_PERMISSIONS, type CustomAppManifest, type CustomAppModelPurpose, type CustomAppPermission } from './types';
@@ -91,7 +92,10 @@ function buildManifest(raw: unknown): CustomAppManifest {
   const wantsModel = permissions.includes('model');
   if (wantsModel && modelPurposes.length === 0) throw new ManifestError('申请了调模型（model）权限，就要在 modelPurposes 里登记至少一条用途');
   if (!wantsModel && modelPurposes.length > 0) throw new ManifestError('登记了调模型的用途，却没有申请调模型（model）权限');
-  return { id: source.id, name, version, author, description, api, permissions, requiredPermissions, modelPurposes };
+  const result = checkCustomAppWidgets(source.widgets);
+  if (!result.ok) throw new ManifestError(result.error);
+  if (result.widgets.some(w=>LAYOUT_BREAKING_CHARS.test(w.name))) throw new ManifestError("组件名称含控制符");
+  return { id: source.id, name, version, author, description, api, permissions, requiredPermissions, modelPurposes, ...(result.widgets.length ? {widgets:result.widgets} : {}) };
 }
 
 /** 校验 manifest.json 解析出的值，返回只含契约字段的干净对象；未知字段丢掉。 */

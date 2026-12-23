@@ -5078,3 +5078,13 @@ export interface LifeSimState {
     worldInventory?: Record<string, number>;
     worldGold?: number;
 }
+export interface LauncherCustomWidget {
+  id: string;
+  name: string;
+  /** 可选尺寸，写成「宽x高」（如 "2x2"），第一个是默认尺寸。 */
+  sizes: string[];
+  html: string;
+  css: string;
+  /** 点击组件后打开的 App id；不填则点击不打开任何 App。 */
+  open?: string;
+}

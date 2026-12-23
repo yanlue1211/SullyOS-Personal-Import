@@ -1,3 +1,4 @@
+import {cleanCustomAppWidgetValues,customAppWidgetText} from './widgets';
 // 自定义 App 调宿主接口的总入口：主应用收到 App 的 call 后只经过这里。
 // 授权、次数上限和「什么算用户触发」的规则都在这个文件里，设计见 docs/custom-apps.md「开放接口」「调模型」。
 //
@@ -48,6 +49,7 @@ export interface CustomAppModelRequest {
   includeMemory: boolean;
   /** App 被关掉时中止。 */
   signal: AbortSignal;
+  onText?: (delta:string)=>void;
 }
 
 /** 读数据和发请求。找不到角色时返回 null；其余失败抛 HostApiError。 */
@@ -316,7 +318,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
     }
   };
 
-  const generate = async (raw: unknown, rendererTap: boolean) => {
+  const generate = async (raw: unknown, rendererTap: boolean, onText?: (delta:string)=>void) => {
     requirePermission('model');
     const request = readModelArgs(raw);
     const tap = rendererTap || takeHostTap();
@@ -354,6 +356,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
           includeUserProfile: !!grants.userProfile,
           includeMemory: !!characterId && !!grants.memoryRecall?.includes(characterId),
           signal: abortModel.signal,
+          ...(onText ? {onText} : {}),
         });
         track({ type: 'model-done', kind, ok: true });
         return { text };
@@ -369,7 +372,7 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
     }
   };
 
-  const run = async (method: string, args: unknown[], tap: boolean): Promise<unknown> => {
+  const run = async (method: string, args: unknown[], tap: boolean, part?: (value:unknown)=>void): Promise<unknown> => {
     switch (method) {
       case 'characters.pick': {
         requirePermission('characters');
@@ -407,18 +410,26 @@ export function createCustomAppHost(options: CustomAppHostOptions) {
         recentRecalls.push(now());
         return data.recallMemory(characterId, query);
       }
+      case 'widget.set':
+      case 'widget.get': {
+        const widget = manifest.widgets?.find(w=>w.id===args[0]);
+        if (!widget) throw invalid();
+        if (method==='widget.get') return customAppWidgetText(widget, await storage.call(method,[widget.id]));
+        await storage.call(method,[widget.id,cleanCustomAppWidgetValues(widget,args[1])]);
+        return;
+      }
       case 'model.generate':
-        return generate(args[0], tap);
+        return generate(args[0], tap, isRecord(args[1]) && args[1].stream === true ? part : undefined);
       default:
         throw new HostApiError('unknown_method');
     }
   };
 
   return {
-    call(method: string, args: unknown[], context: { tap: boolean }): Promise<unknown> {
+    call(method: string, args: unknown[], context: { tap: boolean; part?: (value:unknown)=>void }): Promise<unknown> {
       if (typeof method === 'string' && method.startsWith('storage.')) return storage.call(method, args);
       // 包一层，参数检查时同步抛的错也变成拒绝。
-      return Promise.resolve().then(() => run(method, Array.isArray(args) ? args : [], context.tap));
+      return Promise.resolve().then(() => run(method, Array.isArray(args) ? args : [], context.tap, context.part));
     },
     ensureRequired,
     /** App 被关掉：还在跑的模型请求中止掉，没人等它的结果了。 */

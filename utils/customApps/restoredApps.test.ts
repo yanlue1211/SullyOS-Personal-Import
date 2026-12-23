@@ -63,3 +63,9 @@ describe('恢复备份时清洗自定义 App 的行', () => {
     expect(sanitizeRestoredCustomApps([bare]).apps[0]).toEqual(bare);
   });
 });
+
+it('旧版未识别的组件字段不影响原应用恢复，也不能替用户启用展示',()=>{
+  const restored=sanitizeRestoredCustomApps([row({manifest:{...manifest,widgets:'old'},showWidgets:true})]);
+  expect(restored.apps[0].manifest).toEqual(manifest);
+  expect(restored.apps[0].showWidgets).toBeUndefined();
+});

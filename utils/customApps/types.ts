@@ -13,6 +13,7 @@ export interface CustomAppModelPurpose {
 }
 
 export interface CustomAppManifest {
+  widgets?: CustomAppWidget[];
   id: string;
   name: string;
   version: string;
@@ -89,6 +90,7 @@ export interface InstalledCustomApp extends CustomAppPackage {
   installedAt: number;
   updatedAt: number;
   disabled: boolean;
+  showWidgets?: boolean;
   /** 用户给这个 App 单独调的存储配额；没调过就用默认值。 */
   storageQuotaBytes?: number;
   /** 用户换过图标时，`icon` 是他选的那张，包里原来的图标（可能是空串）留在这里；没换过就没有这个字段。 */
@@ -108,4 +110,12 @@ export interface CustomAppDataRecord {
   /** 键和值的 UTF-8 字节数之和，配额按它累计。 */
   size: number;
   updatedAt: number;
+}
+export interface CustomAppWidget {
+  id: string;
+  name: string;
+  sizes: string[];
+  html: string;
+  css: string;
+  slots?: Record<string, string>;
 }
