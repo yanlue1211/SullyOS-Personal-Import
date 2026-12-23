@@ -44,13 +44,13 @@ const buildVolatile = async (timeAwarenessEnabled: boolean | undefined) => {
 describe('日程块的钟点跟着「时间感知」开关走', () => {
     it('开着（默认）时照常报时段', async () => {
         const volatile = await buildVolatile(undefined);
-        expect(volatile).toContain('当前时段：00:00 你正在睡觉');
-        expect(volatile).toContain('- 23:30 看剧');
+        expect(volatile).toContain('[今日日程 · 初步安排]\n00:00 睡觉');
+        expect(volatile).toContain('\n23:30 看剧');
     });
 
     it('关掉后活动还在，但钟点整个消失', async () => {
         const volatile = await buildVolatile(false);
-        expect(volatile).toContain('你正在睡觉');
+        expect(volatile).toContain('[今日日程 · 初步安排]\n睡觉');
         expect(volatile).toContain('看剧');
         expect(volatile).not.toContain('00:00');
         expect(volatile).not.toContain('23:30');

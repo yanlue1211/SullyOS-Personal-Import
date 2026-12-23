@@ -14,7 +14,7 @@ import { diaryCardBelongsToEntry } from './characterDiary';
 import { PERSONAL_SAFETY_SCOPE, scheduleCharacterSafetySnapshot, seedMissingCharacterSafetySnapshots, deleteCharacterSafetySnapshots, isUnreadableRecordError } from './characterSafetySnapshots';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import { stripLeakedAttrs } from './vrWorld/prompts';
-import { announceLibraryDeletionEffects, applyLibraryCardDeletionsInTx, stripDanglingAnnotationTargets, syncAnnotationToLibraryCard, VR_ANNOTATIONS_UPDATED } from './vrWorld/libraryAnnotations';
+import { isLibraryVRCard, restoreLibraryCardSources, announceLibraryDeletionEffects, applyLibraryCardDeletionsInTx, stripDanglingAnnotationTargets, syncAnnotationToLibraryCard, VR_ANNOTATIONS_UPDATED } from './vrWorld/libraryAnnotations';
 import { isPrivateDialogue } from './chatReadState';
 import { LIFE_STATUS_EVENT, newestLifeStatus, type CharacterLifeStatus } from './characterLifeStatus';
 import { isMediaOnlyBackup, pendingBackupField, readBackupField } from './backupFormat';
@@ -3807,6 +3807,30 @@ export const DB = {
   },
 
   // --- VR World 小说批注 ---
+  restoreVRLibraryCardSources: async (id: number, charId: string): Promise<{ message?: Message; restored: boolean }> => {
+      const db = await openDB();
+      const tx = db.transaction([STORE_MESSAGES, STORE_VR_NOVELS, STORE_VR_ANNOTATIONS], 'readwrite');
+      const store = tx.objectStore(STORE_MESSAGES);
+      const request = store.get(id);
+      const result: { message?: Message; restored: boolean } = { restored: false };
+      request.onsuccess = () => {
+          const card = request.result as Message | undefined;
+          if (!isLibraryVRCard(card) || card.charId !== charId || card.role !== 'assistant' || card.groupId) return;
+          if (card.metadata.readingTotalSegments !== undefined) { result.message = card; return; }
+          const book = tx.objectStore(STORE_VR_NOVELS).get(card.metadata.novelId!);
+          book.onsuccess = () => {
+              if (!book.result) return;
+              const notes = tx.objectStore(STORE_VR_ANNOTATIONS).index('novelId').getAll(card.metadata.novelId!);
+              notes.onsuccess = () => {
+                  const updated = restoreLibraryCardSources(card, book.result, notes.result);
+                  if (updated) { store.put(updated); result.message = updated; result.restored = true; }
+              };
+          };
+      };
+      await transactionDone(tx, 'restoreVRLibraryCardSources');
+      return result;
+  },
+
   getVRAnnotations: async (novelId?: string): Promise<VRNovelAnnotation[]> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_VR_ANNOTATIONS)) return [];
