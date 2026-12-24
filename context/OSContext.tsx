@@ -430,6 +430,7 @@ interface OSContextType {
   // Worldbooks
   worldbooks: Worldbook[];
   addWorldbook: (wb: Worldbook) => void;
+  addWorldbookBundle: (books: Worldbook[]) => Promise<void>;
   updateWorldbook: (id: string, updates: Partial<Worldbook>) => Promise<void>;
   deleteWorldbook: (id: string) => Promise<void>;
   updateWorldbooks: (ids: string[], updates: Partial<Worldbook>) => Promise<void>;
@@ -4188,6 +4189,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       await DB.saveWorldbook(wb);
   };
 
+  const addWorldbookBundle = async (books: Worldbook[]) => {
+      await DB.importWorldbookBundle(books);
+      setWorldbooks(prev => [...prev, ...books]);
+  };
+
   const mutateWorldbooks = async (ids: string[], updates: Partial<Worldbook> | null) => {
       const result = await DB.mutateWorldbooks(ids, updates);
       const removed = new Set(ids);
@@ -6221,6 +6227,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     deleteCharacterGroup,
     worldbooks,
     addWorldbook,
+    addWorldbookBundle,
     updateWorldbook,
     deleteWorldbook,
     updateWorldbooks,

@@ -706,3 +706,57 @@ export const parseStandardWorldbook = (
     if (books.length === 0) throw new Error('世界书里没有可导入的有效条目');
     return books;
 };
+
+
+/** A file containing separate books, not a flattened worldbook. V1 keeps each
+ * category, outer group and explicit scope. Like single-file imports, it
+ * never enables global inheritance or mounts entries on existing characters.
+ * Reject an invalid member before the caller can write any entries. */
+export const SULLY_WORLDBOOK_BUNDLE_FORMAT = 'sullyos-worldbook-bundle';
+export function parseSullyWorldbookBundle(rawText: string, now = Date.now()): { books: Worldbook[]; bookCount: number } | null {
+    const parsed = JSON.parse(rawText);
+    if (parsed?.format !== SULLY_WORLDBOOK_BUNDLE_FORMAT) return null;
+    if (parsed.version !== 1) throw new Error('暂不支持此世界书合集版本，请更新后重试');
+    if (!Array.isArray(parsed.books) || parsed.books.length < 1 || parsed.books.length > 100) {
+        throw new Error('世界书合集须包含 1–100 本独立世界书');
+    }
+    const output: Worldbook[] = [];
+    const categories = new Set<string>();
+    for (const [index, member] of parsed.books.entries()) {
+        if (!member || typeof member !== 'object' || typeof member.category !== 'string'
+            || !member.category.trim() || member.category.trim().length > 200
+            || (member.scope !== 'personal' && member.scope !== 'global')
+            || (member.group !== undefined && (typeof member.group !== 'string' || member.group.length > 200))
+            || (member.bookDisabled !== undefined && typeof member.bookDisabled !== 'boolean')) {
+            throw new Error('合集第 ' + (index + 1) + ' 本世界书的名称、分组或范围无效');
+        }
+        const category = member.category.trim();
+        if (categories.has(category)) throw new Error('世界书合集包含重复名称：' + category);
+        categories.add(category);
+        const entries = member.worldbook?.entries;
+        if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+            throw new Error('合集中的世界书缺少有效词条：' + category);
+        }
+        const rawEntries = Object.values(entries);
+        if (!rawEntries.length || output.length + rawEntries.length > 10000
+            || rawEntries.some((value: any) => !value || typeof value !== 'object' || typeof value.content !== 'string')) {
+            throw new Error('合集中的世界书词条无效或超过总量上限：' + category);
+        }
+        const books = parseStandardWorldbook(JSON.stringify({
+            format: SULLY_WORLDBOOK_FORMAT, version: 1, worldbook: { entries },
+        }), category, now);
+        for (const [entryIndex, book] of books.entries()) {
+            output.push({
+                ...book,
+                // Keeping both indices also prevents same-file collisions when
+                // a test or browser supplies an identical random suffix.
+                id: 'wb-bundle-' + now + '-' + index + '-' + entryIndex + '-' + Math.random().toString(36).slice(2, 10),
+                scope: member.scope,
+                globalEnabled: false,
+                group: normalizeWorldbookGroup(member.group),
+                bookDisabled: member.bookDisabled === true,
+            });
+        }
+    }
+    return { books: output, bookCount: categories.size };
+}
