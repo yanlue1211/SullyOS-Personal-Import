@@ -29,6 +29,31 @@ import {
     QixiReturnPayload,
     QixiSessionMode,
 } from './events/qixi/QixiDemoEvent';
+import { MomentLobby, type MomentView } from './events/MomentLobby';
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
+import {
+    ChristmasVigilSession,
+    CHRISTMAS_RECORD_KEY,
+    type ChristmasReplaySnapshot,
+    type ChristmasReturnPayload,
+} from './events/christmas/ChristmasVigilEvent';
+import { CHRISTMAS_BUNDLE_STORAGE_PREFIX } from '../utils/christmas2026/prompts';
+import type { ChristmasJourney } from '../utils/christmas2026/journey';
+import { WindowSession } from './events/christmas/window/WindowSession';
+import { FifthSession } from './events/christmas/fifth/FifthSession';
+import { FifthPresence } from './events/christmas/fifth/FifthPresence';
+import { fifthLaneOf, saveAlbum } from '../utils/christmas2026/fifthBook';
+import { laneOf, saveBook } from './events/christmas/window/trip';
+const SESSION_SPACE_ID = 'default'; // Personal edition has one local account.
+import { ChristmasDateSession } from './events/christmas/ChristmasDateSession';
+import { saveDateBook } from '../utils/christmas2026/dateBook';
+import {
+    collectChristmasJourney, completedChristmasRecord, hasChristmasReplayRecord, readChristmasReplay, saveChristmasChatPair,
+} from '../utils/christmas2026/records';
+import { resolveCharacterUser } from '../utils/christmas2026/identity';
+import { useAppShortcut } from '../utils/appShortcutLaunch';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
+
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { markAmsgStateDirty } from '../utils/amsgStateSync';
 import { createQixiChatMessagePair } from '../utils/qixiChatCard';
@@ -1161,183 +1186,11 @@ export const ValentineController: React.FC<ValentineControllerProps> = ({ onClos
     return <ValentineSession charId={sullyId} onClose={onClose} />;
 };
 
-// ============================================================
-// 共享：单个特别活动卡片（统一布局 + 性能优化）
-// ============================================================
-
-interface EventCardTheme {
-    /** 当期渐变（active）—— 不带透明度 */
-    activeGradient: string;
-    /** 往期渐变（past）—— 通常加 /70 透明度 */
-    pastGradient: string;
-    /** 当期阴影颜色 className（如 shadow-pink-200） */
-    activeShadow: string;
-    /** 文案副色调（如 text-pink-100） */
-    subColor: string;
-    /** hint 颜色（如 text-pink-200/60） */
-    hintColor: string;
-    /** 长按提示颜色 */
-    helpColor: string;
-    /** 头像边框 */
-    avatarRing: string;
-    /** 当期 hasRecord 小圆点 */
-    dotColor: string;
-}
-
-interface EventCardProps {
-    theme: EventCardTheme;
-    icon: string;
-    eyebrow?: string;
-    title: string;
-    subtitleActive: string;
-    subtitlePast: string;
-    hintActive: string;
-    hintPast: string;
-    isPast: boolean;
-    characters: CharacterProfile[];
-    recordKey: string;
-    onPick: (charId: string) => void;
-    onLongPressDelete: (charId: string) => void;
-    /** 选中要删的角色 id（用于显示 ring） */
-    pendingDeleteId?: string | null;
-    /** 不使用长按删除的活动可提供自己的页脚说明 */
-    footerNote?: string;
-}
-
-const SpecialEventCardImpl: React.FC<EventCardProps> = ({
-    theme, icon, eyebrow, title, subtitleActive, subtitlePast,
-    hintActive, hintPast, isPast, characters, recordKey,
-    onPick, onLongPressDelete, pendingDeleteId, footerNote,
-}) => {
-    const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const startLP = useCallback((id: string) => {
-        longPressTimer.current = setTimeout(() => onLongPressDelete(id), 600);
-    }, [onLongPressDelete]);
-    const endLP = useCallback(() => {
-        if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null; }
-    }, []);
-
-    return (
-        <div className="mb-6" style={{ contain: 'layout paint' }}>
-            <div
-                className={`rounded-3xl p-6 text-white relative overflow-hidden ${isPast ? `${theme.pastGradient} shadow-lg` : `${theme.activeGradient} shadow-xl ${theme.activeShadow}`}`}
-            >
-                {/* 装饰圆 —— 用 pointer-events-none 避免拦截 */}
-                <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-bl-full pointer-events-none" />
-                <div className="absolute bottom-0 left-0 w-20 h-20 bg-white/5 rounded-tr-full pointer-events-none" />
-
-                {isPast && (
-                    <div className="absolute top-4 right-4 bg-white/20 text-white/85 text-[10px] font-bold px-2 py-0.5 rounded-full border border-white/20">
-                        往期活动
-                    </div>
-                )}
-
-                <div className="relative">
-                    <div className="text-3xl mb-2">{icon}</div>
-                    {eyebrow && <div className="text-[10px] tracking-[6px] mb-1 opacity-80">{eyebrow}</div>}
-                    <h2 className="text-xl font-bold mb-1">{title}</h2>
-                    <p className={`${theme.subColor} text-xs mb-4`}>
-                        {isPast ? subtitlePast : subtitleActive}
-                    </p>
-                    <div className={`text-[10px] ${theme.hintColor} mb-4`}>
-                        {isPast ? hintPast : hintActive}
-                    </div>
-
-                    {characters.length === 0 ? (
-                        <div className="text-center text-xs text-white/70 py-3">还没有角色</div>
-                    ) : (
-                        <div className="max-h-64 overflow-y-auto -mx-1 px-1">
-                            <div className="grid grid-cols-3 gap-3">
-                                {characters.map(c => {
-                                    const hasRecord = !!c.specialMomentRecords?.[recordKey];
-                                    const isPending = pendingDeleteId === c.id;
-                                    return (
-                                        <button
-                                            key={c.id}
-                                            onClick={() => { if (isPending) { return; } onPick(c.id); }}
-                                            onTouchStart={() => hasRecord && startLP(c.id)}
-                                            onTouchEnd={endLP}
-                                            onTouchCancel={endLP}
-                                            onMouseDown={() => hasRecord && startLP(c.id)}
-                                            onMouseUp={endLP}
-                                            onMouseLeave={endLP}
-                                            onContextMenu={(e) => { e.preventDefault(); if (hasRecord) onLongPressDelete(c.id); }}
-                                            className={`flex flex-col items-center gap-2 p-3 bg-white/15 rounded-2xl border ${isPending ? 'border-white/80 ring-2 ring-white/60' : 'border-white/20'} active:scale-95 transition-transform relative`}
-                                        >
-                                            {isImageValue(c.avatar) ? (
-                                                <TokenImg value={c.avatar} loading="lazy" decoding="async" alt="" className={`w-12 h-12 rounded-full object-cover border-2 ${theme.avatarRing}`} />
-                                            ) : (
-                                                <span className={`w-12 h-12 rounded-full flex items-center justify-center text-2xl bg-white/10 border-2 ${theme.avatarRing}`}>{c.avatar || '🌸'}</span>
-                                            )}
-                                            <span className="text-[11px] font-bold truncate w-full text-center">{c.name}</span>
-                                            {hasRecord && <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${theme.dotColor}`} />}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                    {characters.length > 0 && (
-                        <p className={`text-[10px] ${theme.helpColor} mt-3 text-center`}>{footerNote || '长按角色可删除记录'}</p>
-                    )}
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const SpecialEventCard = React.memo(SpecialEventCardImpl);
-
-// 活动主题
-const THEME_QIXI: EventCardTheme = {
-    activeGradient: 'bg-gradient-to-br from-indigo-950 via-blue-900 to-indigo-600',
-    pastGradient: 'bg-gradient-to-br from-indigo-900/80 via-blue-800/75 to-violet-600/70',
-    activeShadow: 'shadow-indigo-300',
-    subColor: 'text-indigo-100/90',
-    hintColor: 'text-blue-100/65',
-    helpColor: 'text-indigo-100/45',
-    avatarRing: 'border-indigo-100/40',
-    dotColor: 'bg-amber-100/80',
-};
-
-const THEME_LIKE520: EventCardTheme = {
-    activeGradient: 'bg-gradient-to-br from-pink-400 via-rose-400 to-amber-300',
-    pastGradient: 'bg-gradient-to-br from-pink-300/70 via-rose-300/70 to-amber-200/70',
-    activeShadow: 'shadow-rose-200',
-    subColor: 'text-rose-50/90',
-    hintColor: 'text-rose-100/60',
-    helpColor: 'text-rose-100/40',
-    avatarRing: 'border-white/30',
-    dotColor: 'bg-white/70',
-};
-
-const THEME_WHITEDAY: EventCardTheme = {
-    activeGradient: 'bg-gradient-to-br from-amber-500 via-orange-400 to-yellow-400',
-    pastGradient: 'bg-gradient-to-br from-amber-400/70 via-orange-300/70 to-yellow-300/70',
-    activeShadow: 'shadow-amber-200',
-    subColor: 'text-amber-100',
-    hintColor: 'text-amber-200/60',
-    helpColor: 'text-amber-200/40',
-    avatarRing: 'border-white/30',
-    dotColor: 'bg-white/70',
-};
-
-const THEME_VALENTINE: EventCardTheme = {
-    activeGradient: 'bg-gradient-to-br from-pink-500 via-rose-500 to-red-400',
-    pastGradient: 'bg-gradient-to-br from-pink-400/70 via-rose-400/70 to-red-300/70',
-    activeShadow: 'shadow-pink-200',
-    subColor: 'text-pink-100',
-    hintColor: 'text-pink-200/60',
-    helpColor: 'text-pink-200/40',
-    avatarRing: 'border-white/30',
-    dotColor: 'bg-white/60',
-};
-
-// ============================================================
-// 特别时光 App（桌面第三页降级入口）
-// ============================================================
 export const SpecialMomentsApp: React.FC = () => {
-    const { closeApp, openApp, characters, setActiveCharacterId, addToast, updateCharacter, apiConfig, userProfile } = useOS();
+    const { foreground } = React.useContext(FifthPresence);
+    const { closeApp, openApp, characters, characterGroups, activeCharacterId, setActiveCharacterId, addToast, updateCharacter, apiConfig, userProfile, groups, realtimeConfig } = useOS();
+    const momentView=useRef<MomentView>({});
+    const [lobbyKey, setLobbyKey] = useState(0);
     const [showSession, setShowSession] = useState(false);
     const [selectedCharId, setSelectedCharId] = useState<string>('');
     const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
@@ -1359,16 +1212,46 @@ export const SpecialMomentsApp: React.FC = () => {
     const [qixiSessionMode, setQixiSessionMode] = useState<QixiSessionMode>('fresh');
     const [qixiReplaySnapshot, setQixiReplaySnapshot] = useState<QixiReplaySnapshot | null>(null);
 
-    // 一次性算好可见性 / 往期态（避免每帧调日期函数）
+    // 《第五分钟》是默认入口。旧版约会与守夜只从已有记录进入。
+    const [prior, setPrior] = useState<'window' | 'film'>();
+    const [showChristmasSession, setShowChristmasSession] = useState(false);
+    const [christmasCharId, setChristmasCharId] = useState<string>('');
+    const [christmasChoiceCharId, setChristmasChoiceCharId] = useState<string>('');
+    const [christmasReplaySnapshot, setChristmasReplaySnapshot] = useState<ChristmasReplaySnapshot | null>(null);
+    const [xmasDeleteTargetId, setXmasDeleteTargetId] = useState<string | null>(null);
+
+    const { requestConfirm, confirmDialog } = useConfirmDialog();
+    // 长按后先高亮被选中的角色，再弹统一确认框；取消时撤掉高亮。
+    // 安卓长按会同时触发计时器和 contextmenu，连弹两次时前一次会被当成取消，
+    // 只有最新一次才能撤高亮，否则高亮没了、松手的 click 会直接进活动
+    const deleteAskSeq = useRef(0);
+    const askDeleteRecord = async (cId: string, setTarget: (id: string | null) => void, title: string, what: string, onDelete: (id: string) => Promise<void>) => {
+        const seq = ++deleteAskSeq.current;
+        setTarget(cId);
+        const name = characters.find(c => c.id === cId)?.name || '';
+        const ok = await requestConfirm({ title, message: `将删除「${name}」的${what}此操作不可撤销。`, confirmText: '删除', variant: 'danger' });
+        if (ok) await onDelete(cId);
+        else if (seq === deleteAskSeq.current) setTarget(null);
+    };
+
+    // 入口沿用原来的开放范围。卡片标记按各活动日历单独计算。
     const visibility = useMemo(() => {
         const n = new Date();
-        const wdPast = n.getFullYear() > 2026 || (n.getFullYear() === 2026 && n.getMonth() > 2);
+        const later = n.getFullYear()>2026;
         return {
-            like520: { show: isLike520EventAvailable() || isLike520Past(), past: isLike520Past() },
-            whiteday: { show: isWhiteDayEventAvailable() || wdPast, past: wdPast },
-            valentine: { show: isValentineEventAvailable() || isValentinePast(), past: isValentinePast() },
+            christmas: { show: later || (n.getFullYear()===2026 && n.getMonth()===11) },
+            like520: { show: isLike520EventAvailable() || isLike520Past() },
+            whiteday: { show: isWhiteDayEventAvailable() || later || (n.getFullYear()===2026 && n.getMonth()>2) },
+            valentine: { show: isValentineEventAvailable() || isValentinePast() },
         };
     }, []);
+
+    useAppShortcut(AppID.SpecialMoments, (intent) => {
+        if (intent.entryId === 'christmas' && visibility.christmas.show && !showChristmasSession) {
+            momentView.current = { kind: 'christmas' };
+            setLobbyKey(k => k + 1);
+        }
+    });
 
     const handleL520DeleteRecord = async (cId: string) => {
         try {
@@ -1433,6 +1316,97 @@ export const SpecialMomentsApp: React.FC = () => {
         }
     };
 
+    const closeChristmas = () => {
+        setShowChristmasSession(false);
+        setChristmasChoiceCharId('');
+        setChristmasCharId('');
+        setChristmasReplaySnapshot(null);
+        setPrior(undefined);
+    };
+    useLocalBackHandler(() => {
+        closeChristmas();
+        return true;
+    }, 20, foreground && (showChristmasSession || !!christmasChoiceCharId));
+
+    const handleChristmasDeleteRecord = async (cId: string) => {
+        try {
+            const targetChar = characters.find(c => c.id === cId);
+            const msgs = await DB.getMessagesByCharId(cId, true);
+            const xmasIds = msgs
+                .filter(m => m.metadata?.christmasEvent)
+                .map(m => m.id)
+                .filter((id): id is number => id !== undefined);
+            if (xmasIds.length > 0) await DB.deleteMessages(xmasIds);
+            await updateCharacter(cId, prev => {
+                const records = { ...prev.specialMomentRecords };
+                delete records[CHRISTMAS_RECORD_KEY];
+                return { specialMomentRecords: records };
+            });
+            try {
+                localStorage.removeItem(`${CHRISTMAS_BUNDLE_STORAGE_PREFIX}${cId}`);
+            } catch { /* ignore */ }
+            addToast(`已删除 ${targetChar?.name || ''} 的圣诞活动记录`, 'success');
+        } catch {
+            addToast('删除失败', 'error');
+        } finally {
+            setXmasDeleteTargetId(null);
+        }
+    };
+
+    const handleChristmasCollectJourney = (journey: ChristmasJourney) => {
+        if (!christmasCharId || christmasReplaySnapshot) return;
+        updateCharacter(christmasCharId, prev => ({
+            specialMomentRecords: {
+                ...prev.specialMomentRecords,
+                [CHRISTMAS_RECORD_KEY]: collectChristmasJourney(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY], journey),
+            },
+        }));
+    };
+
+    const handleChristmasPersistRecord = (payload: ChristmasReturnPayload) => {
+        if (christmasReplaySnapshot) return;
+        if (!christmasCharId || !characters.some(c => c.id === christmasCharId)) throw new Error('守夜角色已不存在');
+        return updateCharacter(christmasCharId, prev => ({
+            specialMomentRecords: {
+                ...prev.specialMomentRecords,
+                [CHRISTMAS_RECORD_KEY]: completedChristmasRecord(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY], payload),
+            },
+        }));
+    };
+
+    const handleChristmasReturnToChat = async (payload: Pick<ChristmasReturnPayload, 'card' | 'message'>) => {
+        const targetChar = characters.find(c => c.id === christmasCharId);
+        try {
+            if (!targetChar) throw new Error('圣诞活动角色已不存在');
+            await saveChristmasChatPair(christmasCharId, payload);
+            markAmsgStateDirty({ char: targetChar, userProfile, groups, realtimeConfig });
+            setActiveCharacterId(christmasCharId);
+            closeChristmas();
+            openApp(AppID.Chat);
+        } catch (error) {
+            console.error('[Christmas2026] return to chat failed:', error);
+            addToast('圣诞活动消息保存失败，请再试一次', 'error');
+            throw error;
+        }
+    };
+
+    const openChristmasSession = (charId: string, snapshot: ChristmasReplaySnapshot | null = null) => {
+        setPrior(undefined);
+        setChristmasReplaySnapshot(snapshot);
+        setChristmasChoiceCharId('');
+        setChristmasCharId(charId);
+        setShowChristmasSession(true);
+    };
+
+    const pickChristmasCharacter = (charId: string) => {
+        const target = characters.find(c => c.id === charId);
+        if (hasChristmasReplayRecord(target?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY])) {
+            setChristmasChoiceCharId(charId);
+            return;
+        }
+        openChristmasSession(charId);
+    };
+
     const handleQixiReturnToChat = async ({ message, card, replaySnapshot }: QixiReturnPayload) => {
         if (!qixiCharId) return;
         const targetChar = characters.find(c => c.id === qixiCharId);
@@ -1493,6 +1467,117 @@ export const SpecialMomentsApp: React.FC = () => {
         openQixiSession(charId, 'fresh');
     };
 
+    const christmasChoice = christmasChoiceCharId ? characters.find(c => c.id === christmasChoiceCharId) : null;
+    const availableReplay = readChristmasReplay(christmasChoice?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData?.replaySnapshot);
+    const christmasChar = characters.find(c => c.id === christmasCharId);
+    if (showChristmasSession && christmasChar && !christmasReplaySnapshot) {
+        if (!prior) {
+            const user = resolveCharacterUser(userProfile, christmasChar);
+            const lane = fifthLaneOf(christmasChar, user);
+            const record = christmasChar.specialMomentRecords?.[CHRISTMAS_RECORD_KEY];
+            const old = record?.customData;
+            const earlier = old?.windowV1?.[laneOf(christmasChar,user)] ? 'window' :
+                old?.snowFilm || old?.dateBook ? 'film' : undefined;
+            return <FifthSession key={SESSION_SPACE_ID+christmasCharId+lane}
+                lane={lane} record={record} char={christmasChar} user={user} globalApi={apiConfig}
+                onSave={book=>updateCharacter(christmasCharId,prev=>({
+                    specialMomentRecords:{...prev.specialMomentRecords,
+                        [CHRISTMAS_RECORD_KEY]:saveAlbum(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY],lane,book)},
+                }))}
+                confirm={async(id,slot,retryCount)=>{
+                    for (const delay of [40,140,400,1200]){
+                        await new Promise<void>(resolve=>window.setTimeout(resolve,delay));
+                        const stored=await DB.getCharacter(christmasCharId);
+                        const game=stored?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData?.fifth?.[lane]?.active;
+                        if(game?.id===id && game.online && !game.stopped && game.attempted?.includes(slot) && (game.retryCount||0)>=retryCount)return true;
+                    }
+                    return false;
+                }}
+                onReturn={handleChristmasReturnToChat}
+                onPrior={earlier?()=>setPrior(earlier):undefined}
+                onClose={closeChristmas}
+            />;
+        }
+        if(prior==='window'){
+            const user = resolveCharacterUser(userProfile, christmasChar);
+            const lane = laneOf(christmasChar, user);
+            const old = christmasChar.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData;
+            return <WindowSession
+                key={SESSION_SPACE_ID + lane}
+                account={SESSION_SPACE_ID}
+                char={christmasChar}
+                user={user}
+                globalApi={apiConfig}
+                onSave={book => updateCharacter(christmasCharId, prev => ({
+                    specialMomentRecords: {
+                        ...prev.specialMomentRecords,
+                        [CHRISTMAS_RECORD_KEY]: saveBook(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY], lane, book),
+                    },
+                }))}
+                confirm={async (id, slot) => {
+                    try {
+                        for (const delay of [40, 140, 400, 1200]) {
+                            await new Promise<void>(resolve => window.setTimeout(resolve, delay));
+                            const stored = await DB.getCharacter(christmasCharId);
+                            const game = stored?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData?.windowV1?.[lane]?.active;
+                            if (game?.id === id && game.online && !game.stopped && game.attempted?.includes(slot)) return true;
+                        }
+                    } catch { return false; }
+                    return false;
+                }}
+                onPrior={old?.snowFilm || old?.dateBook ? () => setPrior('film') : undefined}
+                onReturn={handleChristmasReturnToChat}
+                onClose={closeChristmas}
+            />;
+        }
+        return (
+            <ChristmasDateSession
+                confirmAttempt={async (runId,slot) => {
+                    // 角色保存由父级在后台提交。确认这次调用已落盘，才允许向模型发送。
+                    try {
+                        for(const delay of [40,140,400,1200]){
+                            await new Promise<void>(resolve=>window.setTimeout(resolve, delay));
+                            const stored=await DB.getCharacter(christmasCharId);
+                            const draft=stored?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData?.snowFilm?.draft;
+                            if(draft?.id===runId && draft.attempted?.includes(slot))return true;
+                        }
+                    } catch { /* The local scenes are still playable. */ }
+                    addToast('未能确认存档，已停止模型调用，接下来使用本地剧情。','error');
+                    return false;
+                }}
+                key={christmasCharId}
+                char={christmasChar}
+                user={resolveCharacterUser(userProfile, christmasChar)}
+                apiConfig={apiConfig}
+                onSave={book => updateCharacter(christmasCharId, prev => ({
+                    specialMomentRecords: {
+                        ...prev.specialMomentRecords,
+                        [CHRISTMAS_RECORD_KEY]: saveDateBook(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY], book),
+                    },
+                }))}
+                onReturn={handleChristmasReturnToChat}
+                onClose={closeChristmas}
+                onToast={addToast}
+            />
+        );
+    }
+    if (showChristmasSession && christmasChar) {
+        return (
+            <ChristmasVigilSession
+                char={christmasChar}
+                user={resolveCharacterUser(userProfile, christmasChar)}
+                apiConfig={apiConfig}
+                sessionMode={christmasReplaySnapshot ? 'replay' : 'fresh'}
+                replaySnapshot={christmasReplaySnapshot}
+                onClose={closeChristmas}
+                onCollectJourney={handleChristmasCollectJourney}
+                onPersistRecord={handleChristmasPersistRecord}
+                onReturnToChat={handleChristmasReturnToChat}
+                onToast={addToast}
+            />
+        );
+    }
+
     const qixiChar = characters.find(c => c.id === qixiCharId);
     if (showQixiSession && qixiChar) {
         return (
@@ -1540,96 +1625,46 @@ export const SpecialMomentsApp: React.FC = () => {
     }
 
     return (
-        <div className="h-full w-full bg-gradient-to-b from-pink-50 via-white to-rose-50 flex flex-col font-light">
-            {/* Header */}
-            <div className="border-b border-pink-100 bg-white/80 backdrop-blur-sm shrink-0" style={{ paddingTop: 'var(--safe-top)' }}>
-                <div className="h-16 flex items-center justify-between px-4">
-                    <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-pink-50">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6 text-slate-600"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                    </button>
-                    <span className="font-bold text-slate-700">特别时光</span>
-                    <div className="w-8" />
-                </div>
-            </div>
+        <div className="h-full w-full">
+            <MomentLobby key={lobbyKey} memory={momentView} characters={characters} groups={characterGroups} current={activeCharacterId}
+                close={closeApp} blocked={!!(christmasChoiceCharId||qixiChoiceCharId||xmasDeleteTargetId||wdDeleteTargetId||l520DeleteTargetId||deleteTargetId)}
+                events={[
+                    ...(visibility.christmas.show?[{
+                        kind:'christmas' as const,
+                        pastCaption:'重读一封信，或再去逛逛怪奇圣诞夜市。', caption:'今晚逛怪奇圣诞夜市。听说百货店把你俩一起上架了。',
+                        recordKey:CHRISTMAS_RECORD_KEY, pick:pickChristmasCharacter,
+                        remove:(id:string) => void askDeleteRecord(id, setXmasDeleteTargetId, '删除圣诞记录', '全部圣诞活动记录，包括不同身份的约会、信件、画作、旧版收藏和带回私聊的相关消息。', handleChristmasDeleteRecord),
+                    }]:[]),
+                    {kind:'qixi',
+                        caption:'在星月之间，寻找也在找你的 TA。', recordKey:QIXI_DEMO_RECORD_KEY, pick:pickQixiCharacter},
+                    ...(visibility.like520.show?[{
+                        kind:'tiny' as const,
+                        caption:'和小小的 TA 一起度过一个下午。', recordKey:LIKE520_RECORD_KEY,
+                        pick:(id:string)=>{setLike520CharId(id);setShow520Session(true);},
+                        remove:(id:string) => void askDeleteRecord(id, setL520DeleteTargetId, '删除 520 记录', '520 记录，包括所有相关的聊天消息。', handleL520DeleteRecord),
+                    }]:[]),
+                    ...(visibility.whiteday.show?[{
+                        kind:'white' as const,
+                        caption:'和 TA 一起做一块专属巧克力。', recordKey:WHITEDAY_RECORD_KEY,
+                        pick:(id:string)=>{setWhiteDayCharId(id);setShowWhiteDaySession(true);},
+                        remove:(id:string) => void askDeleteRecord(id, setWdDeleteTargetId, '删除白色情人节记录', '白色情人节记录。', handleWdDeleteRecord),
+                    }]:[]),
+                    ...(visibility.valentine.show?[{
+                        kind:'valentine' as const,
+                        caption:'听听那一天，TA 想对你说什么。', recordKey:VALENTINE_RECORD_KEY,
+                        pick:(id:string)=>{setSelectedCharId(id);setShowSession(true);},
+                        remove:(id:string) => void askDeleteRecord(id, setDeleteTargetId, '删除情人节记录', '情人节记录，包括存储的回忆和对应的聊天消息。', handleDeleteRecord),
+                    }]:[]),
+                ]}/>
 
-            {/* Content */}
-            <div className="flex-1 overflow-y-auto p-6">
-                {/* 七夕 */}
-                <SpecialEventCard
-                    theme={THEME_QIXI}
-                    icon="✦"
-                    eyebrow="七 月 初 七 · DEMO"
-                    title="星月梦境童话"
-                    subtitleActive="2026 七夕 — 掉进上下文夹层，寻找也正在寻找你的 ta"
-                    subtitlePast="2026 七夕 — 重温那场星月梦境"
-                    hintActive="选择一位角色，从星月首页直接进入故事"
-                    hintPast="点击角色重温记录"
-                    isPast={false}
-                    characters={characters}
-                    recordKey={QIXI_DEMO_RECORD_KEY}
-                    onPick={pickQixiCharacter}
-                    onLongPressDelete={() => undefined}
-                    footerNote="UI / CSS / 手写 SVG · 固定坐标星图 · 首次 1 次 LLM 生成记忆星线"
+            {christmasChoice && (
+                <ChristmasReplayChoiceModal
+                    charName={christmasChoice.name}
+                    onReplay={availableReplay ? () => openChristmasSession(christmasChoiceCharId, availableReplay) : undefined}
+                    onFresh={() => openChristmasSession(christmasChoiceCharId)}
+                    onCancel={() => setChristmasChoiceCharId('')}
                 />
-
-                {/* 520 */}
-                {visibility.like520.show && (
-                    <SpecialEventCard
-                        theme={THEME_LIKE520}
-                        icon="🌸"
-                        eyebrow="5 · 2 · 0"
-                        title="如果 ta 变得小小的"
-                        subtitleActive="2026.5.20 — 和 ta 一起度过一个小小的下午"
-                        subtitlePast="2026.5.20 — 重温那个小小的下午"
-                        hintActive="选择一位角色开始"
-                        hintPast="点击角色重温记录"
-                        isPast={visibility.like520.past}
-                        characters={characters}
-                        recordKey={LIKE520_RECORD_KEY}
-                        onPick={(id) => { setLike520CharId(id); setShow520Session(true); }}
-                        onLongPressDelete={(id) => setL520DeleteTargetId(id)}
-                        pendingDeleteId={l520DeleteTargetId}
-                    />
-                )}
-
-                {/* 白色情人节 */}
-                {visibility.whiteday.show && (
-                    <SpecialEventCard
-                        theme={THEME_WHITEDAY}
-                        icon="🍫"
-                        title="白色情人节特别活动"
-                        subtitleActive="2026 White Day — 和 ta 一起 DIY 一块专属巧克力"
-                        subtitlePast="2026.3.14 — 重温你们的专属巧克力"
-                        hintActive="选择一位角色开始"
-                        hintPast="点击角色查看记录或重新制作"
-                        isPast={visibility.whiteday.past}
-                        characters={characters}
-                        recordKey={WHITEDAY_RECORD_KEY}
-                        onPick={(id) => { setWhiteDayCharId(id); setShowWhiteDaySession(true); }}
-                        onLongPressDelete={(id) => setWdDeleteTargetId(id)}
-                        pendingDeleteId={wdDeleteTargetId}
-                    />
-                )}
-
-                {/* 情人节 */}
-                {visibility.valentine.show && (
-                    <SpecialEventCard
-                        theme={THEME_VALENTINE}
-                        icon="💝"
-                        title="情人节特别推送"
-                        subtitleActive="2026 Valentine's Day — 听听 ta 想对你说什么"
-                        subtitlePast="2026.2.14 — 重温那天 ta 说的话"
-                        hintActive="选择一位角色开始"
-                        hintPast="点击角色重播或重新生成"
-                        isPast={visibility.valentine.past}
-                        characters={characters}
-                        recordKey={VALENTINE_RECORD_KEY}
-                        onPick={(id) => { setSelectedCharId(id); setShowSession(true); }}
-                        onLongPressDelete={(id) => setDeleteTargetId(id)}
-                        pendingDeleteId={deleteTargetId}
-                    />
-                )}
-            </div>
+            )}
 
             {qixiChoiceCharId && (
                 <QixiReplayChoiceModal
@@ -1640,41 +1675,66 @@ export const SpecialMomentsApp: React.FC = () => {
                 />
             )}
 
-            {/* 520 删除确认弹窗 */}
-            {l520DeleteTargetId && (
-                <ConfirmDeleteModal
-                    title="删除 520 记录"
-                    charName={characters.find(c => c.id === l520DeleteTargetId)?.name || ''}
-                    note="将删除该角色的 520 记录，包括所有相关的聊天消息。此操作不可撤销。"
-                    onCancel={() => setL520DeleteTargetId(null)}
-                    onConfirm={() => handleL520DeleteRecord(l520DeleteTargetId)}
-                />
-            )}
-
-            {/* 白色情人节删除确认弹窗 */}
-            {wdDeleteTargetId && (
-                <ConfirmDeleteModal
-                    title="删除白色情人节记录"
-                    charName={characters.find(c => c.id === wdDeleteTargetId)?.name || ''}
-                    note="将删除该角色的白色情人节记录。此操作不可撤销。"
-                    onCancel={() => setWdDeleteTargetId(null)}
-                    onConfirm={() => handleWdDeleteRecord(wdDeleteTargetId)}
-                />
-            )}
-
-            {/* 情人节删除确认弹窗 */}
-            {deleteTargetId && (
-                <ConfirmDeleteModal
-                    title="删除情人节记录"
-                    charName={characters.find(c => c.id === deleteTargetId)?.name || ''}
-                    note="将删除该角色的情人节记录，包括存储的回忆和对应的聊天消息。此操作不可撤销。"
-                    onCancel={() => setDeleteTargetId(null)}
-                    onConfirm={() => handleDeleteRecord(deleteTargetId)}
-                />
-            )}
+            {confirmDialog}
         </div>
     );
 };
+
+export const ChristmasReplayChoiceModal: React.FC<{
+    charName: string;
+    onReplay?: () => void;
+    onFresh: () => void;
+    onCancel: () => void;
+}> = ({ charName, onReplay, onFresh, onCancel }) => (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-5 animate-fade-in">
+        <button type="button" aria-label="关闭" className="absolute inset-0 bg-black/65 backdrop-blur-sm" onClick={onCancel} />
+        <div className="relative w-full max-w-xs rounded-2xl p-6 shadow-2xl border border-slate-700/80 text-left" style={{ background: 'linear-gradient(175deg, #0d1525 0%, #152136 100%)', color: '#f3ece0' }}>
+            <h3 className="text-lg font-semibold leading-snug" style={{ fontFamily: '"Noto Serif SC", "Songti SC", serif' }}>
+                今晚想去哪里？
+            </h3>
+            <p className="text-xs mt-2 leading-relaxed" style={{ color: '#c3d0e4' }}>
+                {onReplay ? `可以和 ${charName} 去约会，也可以重温《雪夜有回音》。旧守夜记录会保留。` : `${charName} 的旧守夜记录不完整，暂时无法回放。去约会也会保留原记录。`}
+            </p>
+            <div className="mt-5 space-y-2.5">
+                <button
+                    type="button"
+                    data-christmas-entry-choice="fresh"
+                    onClick={onFresh}
+                    className="w-full py-3 px-4 rounded-xl text-left flex items-center justify-between transition-transform active:scale-98"
+                    style={{ background: '#e9c27d', color: '#17130d' }}
+                >
+                    <span>
+                        <b className="block text-sm font-semibold">去圣诞约会 · 第五分钟</b>
+                        <small className="block text-[11px] opacity-80">开始或继续约会，保留旧守夜和邮戳</small>
+                    </span>
+                    <span aria-hidden="true">↗</span>
+                </button>
+                <button
+                    type="button"
+                    data-christmas-entry-choice="replay"
+                    disabled={!onReplay}
+                    onClick={onReplay}
+                    className="w-full py-3 px-4 rounded-xl text-left flex items-center justify-between border border-slate-600/70 transition-transform active:scale-98 disabled:opacity-50"
+                    style={{ background: 'rgba(216, 228, 245, 0.07)', color: '#dce6f4' }}
+                >
+                    <span>
+                        <b className="block text-sm font-semibold">重温旧版守夜</b>
+                        <small className="block text-[11px] opacity-80">{onReplay ? '不调用模型，可直达守夜窗或从头重看' : '旧记录不完整，无法重看'}</small>
+                    </span>
+                    <span aria-hidden="true">→</span>
+                </button>
+            </div>
+            <button
+                type="button"
+                onClick={onCancel}
+                className="w-full mt-3 py-2 text-xs text-center"
+                style={{ color: '#92a5bf' }}
+            >
+                先不推门
+            </button>
+        </div>
+    </div>
+);
 
 export const QixiReplayChoiceModal: React.FC<{
     charName: string;

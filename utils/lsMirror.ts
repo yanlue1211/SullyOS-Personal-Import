@@ -128,6 +128,7 @@ export const MIRRORED_KEYS: readonly string[] = [
     'sullyos_anniversary_gift_v1',
     'sullyos_real_location_intro_v1_seen',
     'sullyos_navigation_ball_intro_v1_seen',
+    'sullyos_update_20261224_christmas_moment_seen',
     'sullyos_update_2026_10_halloween_seen',
     'sullyos_update_2026_10_home3d_beta_seen',
     'sullyos_update_2026_09_small_updates_seen',
