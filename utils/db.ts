@@ -3435,6 +3435,41 @@ export const DB = {
           tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
       });
   },
+  /** Import a prevalidated bundle as a single additive transaction. Check
+   * names against the latest on-disk library (including concurrent tabs).
+   * No existing records, mounts, or global switches are overwritten. */
+  importWorldbookBundle: async (books: Worldbook[]): Promise<void> => {
+      if (!books.length || books.some(book => !book.id || !book.category || book.globalEnabled)) {
+          throw new Error('世界书合集内容无效');
+      }
+      const categories = new Set(books.map(book => book.category));
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction([STORE_WORLDBOOKS, STORE_ASSETS], 'readwrite');
+          const store = tx.objectStore(STORE_WORLDBOOKS);
+          let failure: Error | undefined;
+          readWorldbookDeletions(tx, deleted => {
+              const request = store.getAll();
+              request.onsuccess = () => {
+                  const existing = (request.result as Worldbook[]).find(book => categories.has(book.category));
+                  if (existing) {
+                      failure = new Error('已存在同名世界书：' + existing.category + '。本次未导入任何词条，请先备份并处理重名。');
+                      tx.abort();
+                      return;
+                  }
+                  if (books.some(book => deleted.has(book.id))) {
+                      failure = new Error('世界书合集编号冲突，请重新导入。');
+                      tx.abort();
+                      return;
+                  }
+                  for (const book of books) store.add(book);
+              };
+          });
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(failure || tx.error || new Error('世界书合集导入已撤销'));
+          tx.onerror = () => reject(failure || tx.error || new Error('世界书合集保存失败'));
+      });
+  },
   deleteWorldbook: async (id: string): Promise<void> => { await DB.mutateWorldbooks([id],null); },
 
   // Read current records and update the library + mounted caches atomically.

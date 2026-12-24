@@ -10,6 +10,7 @@ import {
     computeWorldbookGroupMembershipChanges,
     normalizeWorldbookGroup,
     parseStandardWorldbook,
+    parseSullyWorldbookBundle,
     resolveWorldbookCategoryMeta,
     serializeSullyWorldbook,
     splitWorldbookKeywords,
@@ -55,7 +56,7 @@ const SwitchButton: React.FC<{
 };
 
 const WorldbookApp: React.FC = () => {
-    const { closeApp, characters, worldbooks: allWorldbooks, addWorldbook, updateWorldbook, updateWorldbooks, deleteWorldbook, deleteWorldbooks, addToast } = useOS();
+    const { closeApp, characters, worldbooks: allWorldbooks, addWorldbook, addWorldbookBundle, updateWorldbook, updateWorldbooks, deleteWorldbook, deleteWorldbooks, addToast } = useOS();
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
 
     const [scope, setScope] = useState<'global' | 'personal'>('personal');
@@ -302,6 +303,21 @@ const WorldbookApp: React.FC = () => {
         try {
             const source = await readShareFile(file, 'worldbook');
             const text = await source.text();
+            const bundle = parseSullyWorldbookBundle(text);
+            if (bundle) {
+                await addWorldbookBundle(bundle.books);
+                trackEvent('导入世界书文件');
+                const first = bundle.books[0];
+                setScope(worldbookScope(first));
+                setExpandedCategory(first.category);
+                setCollapsedOuterGroups(prev => {
+                    const next = new Set(prev);
+                    if (first.group) next.delete(`group:${first.group}`);
+                    return next;
+                });
+                addToast(`已导入 ${bundle.bookCount} 本世界书、${bundle.books.length} 条词条；未自动开启全局或挂载角色`, 'success');
+                return;
+            }
             const category = source.name.replace(/\.json$/i, '').trim() || '导入世界书';
             const targetMeta = resolveWorldbookCategoryMeta(worldbooks, category);
             const imported = parseStandardWorldbook(text, category).map(book => ({ ...book, ...targetMeta }));
@@ -1301,7 +1317,7 @@ const WorldbookApp: React.FC = () => {
                         请注意，如果导入的不是您的作品，请确定该世界书的作者允许该世界书用于免费小手机。
                     </p>
                     <p className="text-center text-xs leading-5">TXT、DOCX 文件会打开一条{scope==='global'?'全局':'个人'}词条草稿，填好标题并保存后才会加入世界书。</p>
-                    <p className="text-center text-xs leading-5">支持糯米机新版和旧版世界书 JSON、酒馆世界书 JSON，以及糯米机世界书分享图。</p>
+                    <p className="text-center text-xs leading-5">支持糯米机新版和旧版世界书 JSON、世界书合集 JSON（一次导入多本，保留分组）、酒馆世界书 JSON，以及糯米机世界书分享图。</p>
                 </div>
             </Modal>
 
