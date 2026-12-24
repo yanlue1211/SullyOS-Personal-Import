@@ -7,6 +7,7 @@ import {isApiRequestCaptureArmed} from '../../../../utils/apiCallLog';
 import {issueText,type FifthIssue} from '../../../../utils/christmas2026/fifthIssue';
 import {canVisit,finishNight,openMarketNight,nextStop,readAlbum,readSavedNight,resumeNightRoute,type Album,type Night} from '../../../../utils/christmas2026/fifthBook';
 import {useChristmasSoundscape} from '../ChristmasSoundscape';
+import {useFifthMusic} from './FifthMusic';
 import {printLetter} from './keepsakes';
 import {places,placeNames,type Place} from './catalog';
 import {Shops} from './Shops';
@@ -87,7 +88,8 @@ export function FifthSession(props:Props) {
             setEnteredMarket(true);
         }
     },[page,t?.stage,t?.visited.length,selected,shop]);
-    const music=useChristmasSoundscape(false);
+    const effects=useChristmasSoundscape(false);
+    const music=useFifthMusic(t?.id,foreground && !!t, phase!=='black');
     const scene=phase || (resting?'idle':ticket?'ticket':reread?'letter':selected || t?.stage || 'home');
     // Switching apps preserves this component and the exact writer that owns the reservation.
     // A real unmount (dismiss, role removal, space change or lock) still tears it down.
@@ -164,7 +166,7 @@ export function FifthSession(props:Props) {
         interrupt(undefined);
         const next=saved?{...resumeNightRoute(saved),stopped:false}:preview?.()||openMarketNight(lane);
         setEnteredMarket(next.visited.length>0);
-        music.unlock();music.triggerKeepsakeGlow(0);
+        music.unlock();effects.triggerKeepsakeGlow(0);
         wrap(next.gift);popup(null);
         persist({...book.current,active:next});play(true);
         if(preview)return;
@@ -190,7 +192,7 @@ export function FifthSession(props:Props) {
         if(!page && (active?.stage!=='street'||!canVisit(active.visited,p)))return;
 
         illuminate(undefined);
-        music.triggerKeepsakeGlow(places.indexOf(p));
+        effects.triggerKeepsakeGlow(places.indexOf(p));
         if(!page&&!book.current.active?.shops[p])writer.current?.enter();
         if(!page&&book.current.active?.shops[p])setEnteredMarket(true);
         pick(p);
@@ -204,8 +206,8 @@ export function FifthSession(props:Props) {
             patch({visited,items:{...active.items,[p]:souvenir.slice(0,240)}});
             const all=fresh&&nextStop(visited)==='cafe';
             illuminate({place:p,fresh,all});
-            if(all)music.triggerPrayerEcho();
-            else music.triggerKeepsakeGlow(places.indexOf(p));
+            if(all)effects.triggerPrayerEcho();
+            else effects.triggerKeepsakeGlow(places.indexOf(p));
         }
         leaveShop(p);
     }
@@ -227,17 +229,17 @@ export function FifthSession(props:Props) {
         illuminate(undefined);
         patch({stage:t.exchanged?'unwrap':'cafe'});
         writer.current?.enter();
-        music.triggerCandleHarmony();
+        effects.triggerCandleHarmony();
     }
     function give(){
         if(page||t?.stage!=='cafe'||!canVisit(t.visited,'cafe'))return;
         patch({stage:'unwrap',exchanged:true,gift:gift.trim()});
-        writer.current?.enter();music.triggerPrayerEcho();
+        writer.current?.enter();effects.triggerPrayerEcho();
     }
     function read(){
         if(page||t?.stage!=='unwrap'||!t.parcel||!canVisit(t.visited,'cafe'))return;
         patch({stage:'letter'});
-        music.triggerKeepsakeGlow(1);
+        effects.triggerKeepsakeGlow(1);
     }
     function advance(p:Phase){
 
@@ -407,7 +409,7 @@ export function FifthSession(props:Props) {
                     {n.opening?<><p>{me}，</p><p aria-live="polite">{n.opening}</p>
                         <div className="fv-sign">—— {name}</div></>:waitFor(n,schedule.first)}
                     <div className="fv-stub"><b>23:55</b><span>平安夜<br/>雪街入口</span><i/></div>
-                </div>{page?btn('album','回到收藏',leavePage):btn('street',ticket?'把票揣好':waiting?'先去街上等你':'走，去逛夜市',()=>{wander();music.triggerCandleHarmony();})}
+                </div>{page?btn('album','回到收藏',leavePage):btn('street',ticket?'把票揣好':waiting?'先去街上等你':'走，去逛夜市',()=>{wander();effects.triggerCandleHarmony();})}
             </section>;
         }
         if(n.stage==='street')return <Market pair={pair} t={n} last={last} glow={glow} visit={p=>p==='cafe'?cafe():enter(p)}
@@ -461,7 +463,7 @@ export function FifthSession(props:Props) {
     const clock=t&&(hours[scene]||'平安夜');
     const midnight=t?.midnight;
     const blocked=needsPlan?1:schedule.window;
-    return <Company.Provider value={pair}><div className="fv-root" data-statusbar-tone={foreground?'light':undefined} data-scene={scene} data-paper={!phase&&!shop&&scene!=='idle'&&scene!=='street'}>
+    return <Company.Provider value={pair}><div className="fv-root" data-statusbar-tone={foreground?'light':undefined} data-scene={scene} data-paper={!phase&&!shop&&scene!=='idle'&&scene!=='street'} onPointerDownCapture={music.unlock} onClickCapture={music.unlock} onKeyDownCapture={music.unlock}>
         <div className="fv-frame">
             {!!t&&phase&&(midnight||phase==='draw')?foreground&&<Finale name={name} user={me} banter={t.banter} {...(midnight||{narration:[],wake:'',wish:''})}
                 waitingForMidnight={!midnight&&!missing(blocked)&&!t.stopped}
@@ -473,7 +475,7 @@ export function FifthSession(props:Props) {
                 {t&&!shop&&<div className="fv-nav">
                     {page?<button data-act="menu" onClick={leavePage}>‹ {reread||ticket||resting?'收藏':inChat?'私聊':fromHistory?'来信':'首页'}</button>:resting?<button data-act="wander" onClick={wander}>‹ 回夜市</button>:<button className={pending&&online?'fm-job':''} data-act="menu" onClick={()=>popup('menu')}>☰　双人票</button>}
                     {glow&&scene==='street'?<LightNotice glow={glow}/>:<time>{clock}</time>}
-                    <span className="fifth-silent-note">静音版</span>
+                    <button type="button" aria-label={music.muted?'开启声音':'关闭声音'} onClick={music.toggleMute}>{music.muted?'♪ 关':'♪ 开'}</button>
                 </div>}
                 <div className={'fv-scroll'+(t&&!shop&&!resting?' fv-lit':'')} ref={scroller}>{t?contents(t):cover}</div>
             </>}

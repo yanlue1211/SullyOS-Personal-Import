@@ -143,7 +143,12 @@ export function Finale({ phase, onPhase, name, user, narration, question, choice
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
                 </button>
                 {(phase === 'draw' || show) && <span>{show ? '00:00' : '23:59'}</span>}
-
+                <button type="button" data-act="mute" aria-label={muted ? '打开声音' : '静音'}
+                    onClick={onMute}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 9h4l5-4v14l-5-4H3Z"/><path d={muted ? 'm16 10 5 5m0-5-5 5' : 'M16 9q2 3 0 6m3-9q5 6 0 12'}/>
+                    </svg>
+                </button>
             </header>
         </>}
         {black && <Between narration={narration} question={question} choices={choices} replies={replies} paused={paused} resume={() => onPhase('return')}
