@@ -3030,8 +3030,8 @@ var init_amsgFirePack = __esm({
       for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
       return bytes;
     };
-    streamThrough = async (data, transform) => {
-      const stream = new Blob([data]).stream().pipeThrough(transform);
+    streamThrough = async (data, transform2) => {
+      const stream = new Blob([data]).stream().pipeThrough(transform2);
       return new Uint8Array(await new Response(stream).arrayBuffer());
     };
     packStateValue = async (json) => {
@@ -6074,11 +6074,11 @@ var SEP = "";
 var CHUNK_NS_PREFIX = `${SEP}amsg-chunks${SEP}`;
 var ROOT_MARKER_PREFIX = `${SEP}amsg-chunked${SEP}v1${SEP}`;
 var CHUNK_NAMESPACE_PREFIX = CHUNK_NS_PREFIX;
-function chunkNamespaceFor(namespace) {
-  return CHUNK_NS_PREFIX + namespace;
+function chunkNamespaceFor(namespace2) {
+  return CHUNK_NS_PREFIX + namespace2;
 }
-function isChunkNamespace(namespace) {
-  return typeof namespace === "string" && namespace.startsWith(CHUNK_NS_PREFIX);
+function isChunkNamespace(namespace2) {
+  return typeof namespace2 === "string" && namespace2.startsWith(CHUNK_NS_PREFIX);
 }
 function chunkKeyFor(key2, index2) {
   return `${key2}${SEP}${index2}`;
@@ -6150,20 +6150,20 @@ var warnedInvalidTtl = /* @__PURE__ */ new Set();
 function planClientStateCleanup(ttl, now) {
   if (!ttl || typeof ttl !== "object" || Array.isArray(ttl)) return [];
   const targets = [];
-  for (const [namespace, days] of Object.entries(ttl)) {
-    if (!namespace) continue;
+  for (const [namespace2, days] of Object.entries(ttl)) {
+    if (!namespace2) continue;
     if (typeof days !== "number" || !Number.isFinite(days) || days <= 0) {
-      if (!warnedInvalidTtl.has(namespace)) {
-        warnedInvalidTtl.add(namespace);
+      if (!warnedInvalidTtl.has(namespace2)) {
+        warnedInvalidTtl.add(namespace2);
         console.warn(
-          `[amsg-server] clientStateTtl['${namespace}'] \u4E0D\u662F\u6B63\u6570\uFF08\u6536\u5230 ${JSON.stringify(days)}\uFF09\uFF0C\u8FD9\u4E2A\u547D\u540D\u7A7A\u95F4\u4E0D\u505A\u6E05\u7406`
+          `[amsg-server] clientStateTtl['${namespace2}'] \u4E0D\u662F\u6B63\u6570\uFF08\u6536\u5230 ${JSON.stringify(days)}\uFF09\uFF0C\u8FD9\u4E2A\u547D\u540D\u7A7A\u95F4\u4E0D\u505A\u6E05\u7406`
         );
       }
       continue;
     }
     const updatedBefore = now - days * 24 * 60 * 60 * 1e3;
-    targets.push({ namespace, updatedBefore });
-    targets.push({ namespace: chunkNamespaceFor(namespace), updatedBefore });
+    targets.push({ namespace: namespace2, updatedBefore });
+    targets.push({ namespace: chunkNamespaceFor(namespace2), updatedBefore });
   }
   return targets;
 }
@@ -6271,27 +6271,27 @@ async function writeClientStateEntries({ db, userId, userKey, entries, now }) {
 function createStateAccessors({ db, userId, userKey, maxStateValueBytes, now }) {
   const nowFn = typeof now === "function" ? now : Date.now;
   const valueCeiling = Number.isInteger(maxStateValueBytes) && maxStateValueBytes > 0 ? maxStateValueBytes : DEFAULT_MAX_STATE_VALUE_BYTES;
-  const readState = async (namespace, { key: key2 } = {}) => {
-    if (typeof namespace !== "string" || !namespace.trim()) {
+  const readState = async (namespace2, { key: key2 } = {}) => {
+    if (typeof namespace2 !== "string" || !namespace2.trim()) {
       throw new TypeError("readState(namespace) requires a non-empty string");
     }
     if (key2 !== void 0 && (typeof key2 !== "string" || !key2.trim() || key2.length > MAX_KEY_CHARS || INTERNAL_STATE_CHAR_RE.test(key2))) {
       throw new TypeError(`readState key must be a non-empty string of at most ${MAX_KEY_CHARS} characters without control characters`);
     }
     if (!db || typeof db.getClientState !== "function") return [];
-    const rows = await db.getClientState(userId, namespace, key2 === void 0 ? void 0 : { key: key2 });
+    const rows = await db.getClientState(userId, namespace2, key2 === void 0 ? void 0 : { key: key2 });
     return resolveClientStateEntries(
       // 老适配器可能忽略第三个参数，仍在解密前过滤根行，保持返回契约。
       key2 === void 0 ? rows : rows.filter((row) => row.key === key2),
-      () => db.getClientState(userId, chunkNamespaceFor(namespace), key2 === void 0 ? void 0 : { keyPrefix: chunkKeyPrefixFor(key2) }),
+      () => db.getClientState(userId, chunkNamespaceFor(namespace2), key2 === void 0 ? void 0 : { keyPrefix: chunkKeyPrefixFor(key2) }),
       (value) => decryptFromStorage(value, userKey)
     );
   };
-  const writeState = async (namespace, entries) => {
-    if (typeof namespace !== "string" || !namespace.trim()) {
+  const writeState = async (namespace2, entries) => {
+    if (typeof namespace2 !== "string" || !namespace2.trim()) {
       throw new TypeError("writeState(namespace, entries) requires a non-empty string namespace");
     }
-    if (namespace.length > MAX_NAMESPACE_CHARS || INTERNAL_STATE_CHAR_RE.test(namespace)) {
+    if (namespace2.length > MAX_NAMESPACE_CHARS || INTERNAL_STATE_CHAR_RE.test(namespace2)) {
       throw new TypeError(
         `writeState: namespace \u5FC5\u987B\u662F 1-${MAX_NAMESPACE_CHARS} \u5B57\u7B26\u4E14\u4E0D\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09`
       );
@@ -6336,7 +6336,7 @@ function createStateAccessors({ db, userId, userKey, maxStateValueBytes, now }) 
         throw new TypeError(`writeState: entries[${index2}].version \u5FC5\u987B\u662F\u6B63\u6574\u6570\uFF08\u6BEB\u79D2\u65F6\u95F4\u6233\u6216\u5355\u8C03\u9012\u589E\u7248\u672C\u53F7\uFF09`);
       }
       return {
-        namespace,
+        namespace: namespace2,
         key: entry.key,
         value: entry.value,
         owner: entry.owner,
@@ -6819,9 +6819,9 @@ async function runAgenticFire({ task, decryptedPayload, userKey, ctx }) {
     maxStateValueBytes: ctx.maxStateValueBytes,
     now: nowFn
   });
-  const writeState = async (namespace, entries) => {
+  const writeState = async (namespace2, entries) => {
     throwIfCancelled();
-    return writeSettledState(namespace, entries);
+    return writeSettledState(namespace2, entries);
   };
   const sessionId = task.id != null ? `sess_task_${task.id}${occurrenceSuffix(task)}` : `sess_${randomUUID()}`;
   const messageIdBase = task.id != null ? `msg_task_${task.id}${occurrenceSuffix(task)}` : `msg_${randomUUID()}`;
@@ -7753,11 +7753,11 @@ function createCloudGuardedAdapter(db, {
   };
   const stateIdentity = (row) => {
     const chunk = isChunkNamespace(row.namespace);
-    const namespace = row.cloudNamespace ?? (chunk ? row.namespace.slice(CHUNK_NAMESPACE_PREFIX.length) : row.namespace);
+    const namespace2 = row.cloudNamespace ?? (chunk ? row.namespace.slice(CHUNK_NAMESPACE_PREFIX.length) : row.namespace);
     let key2 = row.cloudKey ?? row.key ?? row.keyPrefix;
     if (chunk && row.cloudKey === void 0 && typeof key2 === "string")
       key2 = key2.slice(0, key2.lastIndexOf(""));
-    return { namespace, key: key2 };
+    return { namespace: namespace2, key: key2 };
   };
   const wrap = (name, fn) => {
     if (typeof db[name] === "function") methods.set(name, fn);
@@ -10909,7 +10909,7 @@ var D1Adapter = class {
         ).bind(...check.args, userId, locator.metadataKey, locator.encryptedMetadata));
       }
       if (locator.type === "state" && locator.logicalState) {
-        const { namespace, key: key2 } = locator.logicalState;
+        const { namespace: namespace2, key: key2 } = locator.logicalState;
         const identities = JSON.stringify(locator.rows.map((row) => ({ namespace: row.namespace, key: row.key })));
         statements.push(this._db.prepare(
           `INSERT INTO cloud_guard_assertions (allowed)
@@ -10917,7 +10917,7 @@ var D1Adapter = class {
             ((r.namespace=? AND r.key=?) OR (r.namespace=? AND r.key>=? AND r.key<?))
             AND NOT EXISTS (SELECT 1 FROM json_each(?) e WHERE
               r.namespace=json_extract(e.value,'$.namespace') AND r.key=json_extract(e.value,'$.key')))`
-        ).bind(userId, namespace, key2, "amsg-chunks" + namespace, key2 + "", key2 + " ", identities));
+        ).bind(userId, namespace2, key2, "amsg-chunks" + namespace2, key2 + "", key2 + " ", identities));
       }
       for (const row of locator.rows) {
         const { predicate, values } = this._rowSnapshotMatch(spec, row);
@@ -11483,8 +11483,8 @@ var D1Adapter = class {
    * @param {string} namespace
    * @returns {Promise<Array<{ namespace: string, key: string, value: string, updated_at: number }>>}
    */
-  async getClientState(userId, namespace, options = {}) {
-    const params = [userId, namespace];
+  async getClientState(userId, namespace2, options = {}) {
+    const params = [userId, namespace2];
     let selector = "";
     if (options.key !== void 0) {
       selector = " AND key = ?";
@@ -11627,7 +11627,7 @@ var D1Adapter = class {
   async deleteClientStateNamespaces(userId, namespaces) {
     if (!namespaces || namespaces.length === 0) return 0;
     const SQL = "DELETE FROM client_state WHERE user_id = ? AND namespace = ?";
-    const statements = namespaces.map((namespace) => this._db.prepare(SQL).bind(userId, namespace));
+    const statements = namespaces.map((namespace2) => this._db.prepare(SQL).bind(userId, namespace2));
     if (statements.length === 1) {
       const res = await statements[0].run();
       return res.meta.changes || 0;
@@ -12247,29 +12247,29 @@ function createClientStateHandler(ctx) {
     if (gate.error) return gate.error;
     const { userId } = gate;
     const query = new URL(url, "https://dummy").searchParams;
-    const namespace = query.get("namespace") || "";
+    const namespace2 = query.get("namespace") || "";
     const key2 = query.get("key");
     if (key2 !== null && (!key2.trim() || key2.length > MAX_KEY_CHARS || INTERNAL_STATE_CHAR_RE.test(key2))) {
       return err3(400, "INVALID_STATE_KEY", "key must be non-empty, at most 256 characters, without control characters");
     }
-    if (!namespace.trim()) return err3(400, "NAMESPACE_REQUIRED", "\u5FC5\u987B\u63D0\u4F9B namespace \u67E5\u8BE2\u53C2\u6570");
-    if (INTERNAL_STATE_CHAR_RE.test(namespace)) {
+    if (!namespace2.trim()) return err3(400, "NAMESPACE_REQUIRED", "\u5FC5\u987B\u63D0\u4F9B namespace \u67E5\u8BE2\u53C2\u6570");
+    if (INTERNAL_STATE_CHAR_RE.test(namespace2)) {
       return err3(400, "INVALID_STATE_NAMESPACE", "namespace \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09");
     }
     if (typeof db.getClientState !== "function") {
       return err3(501, "CLIENT_STATE_NOT_SUPPORTED", "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301 client_state");
     }
     const userKey = await deriveUserEncryptionKey(userId, masterKey);
-    const rows = await db.getClientState(userId, namespace, key2 === null ? void 0 : { key: key2 });
+    const rows = await db.getClientState(userId, namespace2, key2 === null ? void 0 : { key: key2 });
     const undecryptable = [];
     const decrypted = await resolveClientStateEntries(
       key2 === null ? rows : rows.filter((row) => row.key === key2),
-      () => db.getClientState(userId, chunkNamespaceFor(namespace), key2 === null ? void 0 : { keyPrefix: chunkKeyPrefixFor(key2) }),
+      () => db.getClientState(userId, chunkNamespaceFor(namespace2), key2 === null ? void 0 : { keyPrefix: chunkKeyPrefixFor(key2) }),
       (value) => decryptFromStorage(value, userKey),
       (row) => undecryptable.push({ key: row.key, updatedAt: row.updated_at, code: STORED_DATA_UNDECRYPTABLE_CODE })
     );
     const encryptedResponse = await encryptPayload({
-      namespace,
+      namespace: namespace2,
       entries: decrypted,
       ...undecryptable.length > 0 ? { undecryptable } : {}
     }, userKey);
@@ -12282,19 +12282,19 @@ function createClientStateHandler(ctx) {
     const gate = requireUserId(headers2);
     if (gate.error) return gate.error;
     const { userId } = gate;
-    const namespace = new URL(url, "https://dummy").searchParams.get("namespace");
-    if (namespace !== null) {
-      if (!namespace.trim()) {
+    const namespace2 = new URL(url, "https://dummy").searchParams.get("namespace");
+    if (namespace2 !== null) {
+      if (!namespace2.trim()) {
         return err3(400, "INVALID_STATE_NAMESPACE", "namespace \u4F20\u4E86\u5C31\u4E0D\u80FD\u662F\u7A7A\u7684\uFF08\u8981\u6574\u8868\u5168\u6E05\u5C31\u522B\u5E26\u8FD9\u4E2A\u53C2\u6570\uFF09");
       }
-      if (INTERNAL_STATE_CHAR_RE.test(namespace)) {
+      if (INTERNAL_STATE_CHAR_RE.test(namespace2)) {
         return err3(400, "INVALID_STATE_NAMESPACE", "namespace \u4E0D\u80FD\u5305\u542B\u63A7\u5236\u5B57\u7B26\uFF08\\u0000-\\u001f \u4E3A\u5E93\u5185\u90E8\u4FDD\u7559\uFF09");
       }
       if (typeof db.deleteClientStateNamespaces !== "function") {
         return err3(501, "CLIENT_STATE_NAMESPACE_DELETE_NOT_SUPPORTED", "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301\u6309\u547D\u540D\u7A7A\u95F4\u5220\u9664 client_state");
       }
-      const deleted2 = await db.deleteClientStateNamespaces(userId, [namespace, chunkNamespaceFor(namespace)]);
-      return { status: 200, body: { success: true, data: { deleted: deleted2, namespace } } };
+      const deleted2 = await db.deleteClientStateNamespaces(userId, [namespace2, chunkNamespaceFor(namespace2)]);
+      return { status: 200, body: { success: true, data: { deleted: deleted2, namespace: namespace2 } } };
     }
     if (typeof db.clearClientState !== "function") {
       return err3(501, "CLIENT_STATE_NOT_SUPPORTED", "\u5F53\u524D\u6570\u636E\u5E93\u9002\u914D\u5668\u4E0D\u652F\u6301 client_state");
@@ -12588,7 +12588,7 @@ async function buildCloudDataInventory({
     task,
     unreadable = false,
     status: status2 = null,
-    namespace,
+    namespace: namespace2,
     key: key2,
     credId,
     metadataInfo
@@ -12606,7 +12606,7 @@ async function buildCloudDataInventory({
       try {
         resolved = await resolveOwner({
           type,
-          namespace,
+          namespace: namespace2,
           key: key2,
           credId,
           value,
@@ -12626,7 +12626,7 @@ async function buildCloudDataInventory({
     const kind = stored?.kind ?? payload?.metadata?.kind ?? payload?.kind ?? resolved?.kind ?? null;
     const times = rows.map((row) => timestamp(row.updated_at ?? row.created_at)).filter((time) => time !== null);
     const byteSize = rows.reduce((sum, row) => sum + rowByteSize(row), 0);
-    const label = type === "state" ? `${namespace}/${key2}` : type === "credential" ? credId : type === "task" ? rows[0].uuid || `task row ${rows[0].id}` : type === "outbox" ? rows[0].message_id : "Web Push subscription";
+    const label = type === "state" ? `${namespace2}/${key2}` : type === "credential" ? credId : type === "task" ? rows[0].uuid || `task row ${rows[0].id}` : type === "outbox" ? rows[0].message_id : "Web Push subscription";
     entries.push({
       resource: {
         id,
@@ -12643,7 +12643,7 @@ async function buildCloudDataInventory({
         rows,
         metadataKey,
         encryptedMetadata: encryptedMetadata || null,
-        ...type === "state" ? { logicalState: { namespace, key: key2 } } : {}
+        ...type === "state" ? { logicalState: { namespace: namespace2, key: key2 } } : {}
       },
       version: await cloudDataHash(
         JSON.stringify({ rows, encryptedMetadata: encryptedMetadata || null })
@@ -12669,9 +12669,9 @@ async function buildCloudDataInventory({
     (row2) => isChunkNamespace(row2.namespace)
   )) {
     const separator = row.key.lastIndexOf("");
-    const namespace = row.namespace.slice(CHUNK_NAMESPACE_PREFIX.length);
+    const namespace2 = row.namespace.slice(CHUNK_NAMESPACE_PREFIX.length);
     const key2 = separator >= 0 ? row.key.slice(0, separator) : row.key;
-    const group = JSON.stringify([namespace, key2]);
+    const group = JSON.stringify([namespace2, key2]);
     if (!chunks.has(group)) chunks.set(group, []);
     chunks.get(group).push(row);
   }
@@ -12766,11 +12766,11 @@ async function buildCloudDataInventory({
     });
   }
   for (const [group, rows] of chunks) {
-    const [namespace, key2] = JSON.parse(group);
+    const [namespace2, key2] = JSON.parse(group);
     await add({
       type: "state",
-      identity: [namespace, key2],
-      namespace,
+      identity: [namespace2, key2],
+      namespace: namespace2,
       key: key2,
       rows,
       status: "orphan-chunks"
@@ -14276,8 +14276,8 @@ function deduplicateVoiceText(text3) {
 
 // utils/friendFeedReplyFormat.ts
 var FRIEND_FEED_MAIN_PROMPT_PREFIX = "\u3010\u987A\u4FBF\u56DE\u597D\u53CB\u5708\u3011";
-function extractFriendFeedReplyTags(raw, namespace = "FRIEND_FEED_REPLY") {
-  const marker = new RegExp("\\[\\[" + namespace + "\\s*:", "gi");
+function extractFriendFeedReplyTags(raw, namespace2 = "FRIEND_FEED_REPLY") {
+  const marker = new RegExp("\\[\\[" + namespace2 + "\\s*:", "gi");
   const actions = [];
   let text3 = "", cursor = 0, match;
   while (match = marker.exec(raw)) {
@@ -15110,12 +15110,12 @@ var applyInstantNotificationPolicy = (payload, charId, isFirstSegment = false) =
   };
 };
 var kickInstantTick = async (env, uuid2) => {
-  const namespace = env?.INSTANT_TICK;
-  if (!namespace || typeof namespace.get !== "function" || typeof namespace.idFromName !== "function") {
+  const namespace2 = env?.INSTANT_TICK;
+  if (!namespace2 || typeof namespace2.get !== "function" || typeof namespace2.idFromName !== "function") {
     return { ok: false, reason: "missing-binding" };
   }
   try {
-    await namespace.get(namespace.idFromName(uuid2)).kick(uuid2);
+    await namespace2.get(namespace2.idFromName(uuid2)).kick(uuid2);
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: "kick-failed", error };
@@ -15166,17 +15166,17 @@ var isEncryptedEnvelope2 = (value) => {
 var handleInstantChat = async (args) => {
   const { request, env, upstream: upstream2, json } = args;
   const stateBackoffMs = args.stateBackoffMs ?? STATE_FORWARD_BACKOFF_MS;
-  const fail3 = (status2, code, message, extra) => json(status2, { success: false, error: { code, message, ...extra ?? {} } });
+  const fail4 = (status2, code, message, extra) => json(status2, { success: false, error: { code, message, ...extra ?? {} } });
   const token = (env.AMSG_SERVER_TOKEN ?? "").trim();
   const clientToken = request.headers.get("X-Client-Token") ?? "";
   if (token) {
     if (!clientToken || !await constantTimeEqual2(clientToken, token)) {
-      return fail3(401, "INVALID_CLIENT_TOKEN", "\u5171\u4EAB\u5BC6\u94A5\u65E0\u6548\u6216\u7F3A\u5931");
+      return fail4(401, "INVALID_CLIENT_TOKEN", "\u5171\u4EAB\u5BC6\u94A5\u65E0\u6548\u6216\u7F3A\u5931");
     }
   }
   const userId = request.headers.get("X-User-Id") ?? "";
-  if (!userId) return fail3(400, "USER_ID_REQUIRED", "\u7F3A\u5C11\u7528\u6237\u6807\u8BC6\u7B26");
-  if (!UUID_V4_RE.test(userId)) return fail3(400, "INVALID_USER_ID_FORMAT", "X-User-Id \u5FC5\u987B\u662F UUID v4 \u683C\u5F0F");
+  if (!userId) return fail4(400, "USER_ID_REQUIRED", "\u7F3A\u5C11\u7528\u6237\u6807\u8BC6\u7B26");
+  if (!UUID_V4_RE.test(userId)) return fail4(400, "INVALID_USER_ID_FORMAT", "X-User-Id \u5FC5\u987B\u662F UUID v4 \u683C\u5F0F");
   let body;
   try {
     const text3 = await readMaybeGzippedBody(request);
@@ -15184,16 +15184,16 @@ var handleInstantChat = async (args) => {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
     body = parsed;
   } catch {
-    return fail3(400, "INVALID_JSON", "\u8BF7\u6C42\u4F53\u4E0D\u662F\u5408\u6CD5\u7684 JSON \u5BF9\u8C61");
+    return fail4(400, "INVALID_JSON", "\u8BF7\u6C42\u4F53\u4E0D\u662F\u5408\u6CD5\u7684 JSON \u5BF9\u8C61");
   }
   if (!isEncryptedEnvelope2(body.statePayload)) {
-    return fail3(400, "INVALID_STATE_PAYLOAD", "statePayload \u5FC5\u987B\u662F\u52A0\u5BC6\u4FE1\u5C01\uFF08iv / authTag / encryptedData\uFF09");
+    return fail4(400, "INVALID_STATE_PAYLOAD", "statePayload \u5FC5\u987B\u662F\u52A0\u5BC6\u4FE1\u5C01\uFF08iv / authTag / encryptedData\uFF09");
   }
   if (!isEncryptedEnvelope2(body.taskPayload)) {
-    return fail3(400, "INVALID_TASK_PAYLOAD", "taskPayload \u5FC5\u987B\u662F\u52A0\u5BC6\u4FE1\u5C01\uFF08iv / authTag / encryptedData\uFF09");
+    return fail4(400, "INVALID_TASK_PAYLOAD", "taskPayload \u5FC5\u987B\u662F\u52A0\u5BC6\u4FE1\u5C01\uFF08iv / authTag / encryptedData\uFF09");
   }
   if (body.credPayload !== void 0 && !isEncryptedEnvelope2(body.credPayload)) {
-    return fail3(400, "INVALID_CRED_PAYLOAD", "credPayload \u5FC5\u987B\u662F\u52A0\u5BC6\u4FE1\u5C01\uFF08iv / authTag / encryptedData\uFF09");
+    return fail4(400, "INVALID_CRED_PAYLOAD", "credPayload \u5FC5\u987B\u662F\u52A0\u5BC6\u4FE1\u5C01\uFF08iv / authTag / encryptedData\uFF09");
   }
   let inputKey = "";
   try {
@@ -15228,7 +15228,7 @@ var handleInstantChat = async (args) => {
       encryptPayload(task, key2)
     ]);
   } catch (error) {
-    return fail3(400, "INVALID_INSTANT_INPUT", error instanceof Error ? error.message : "\u5373\u65F6\u8F93\u5165\u65E0\u6CD5\u89E3\u5BC6");
+    return fail4(400, "INVALID_INSTANT_INPUT", error instanceof Error ? error.message : "\u5373\u65F6\u8F93\u5165\u65E0\u6CD5\u89E3\u5BC6");
   }
   const requestUrl = new URL(request.url);
   const mountPath = requestUrl.pathname.replace(/\/+$/, "").replace(/\/instant-chat$/, "");
@@ -15294,7 +15294,7 @@ var handleInstantChat = async (args) => {
   }
   const rejectedEntries = stateBody?.data?.rejected;
   if (Array.isArray(rejectedEntries) && rejectedEntries.some((entry) => entry.namespace === INSTANT_INPUT_NAMESPACE && entry.key === inputKey)) {
-    return fail3(409, "INSTANT_CHAT_STATE_FAILED", "\u8FD9\u4E00\u8F6E\u7684\u8F93\u5165\u672A\u80FD\u4FDD\u5B58\uFF0C\u4EFB\u52A1\u6CA1\u6709\u521B\u5EFA", { step: "client-state", upstream: stateBody });
+    return fail4(409, "INSTANT_CHAT_STATE_FAILED", "\u8FD9\u4E00\u8F6E\u7684\u8F93\u5165\u672A\u80FD\u4FDD\u5B58\uFF0C\u4EFB\u52A1\u6CA1\u6709\u521B\u5EFA", { step: "client-state", upstream: stateBody });
   }
   const skippedEntries = stateBody?.data?.skippedEntries;
   if (Array.isArray(skippedEntries) && skippedEntries.some((entry) => entry?.namespace === INSTANT_INPUT_NAMESPACE && entry.key === inputKey)) {
@@ -15351,7 +15351,7 @@ var handleInstantChat = async (args) => {
   }
   const uuid2 = taskBody?.data?.uuid;
   if (typeof uuid2 !== "string" || !uuid2) {
-    return fail3(502, "INSTANT_CHAT_TASK_UUID_MISSING", "\u4E0A\u6E38\u6CA1\u6709\u56DE\u4EFB\u52A1 uuid\uFF0C\u65E0\u6CD5\u8DDF\u8E2A\u8FD9\u4E00\u8F6E", {
+    return fail4(502, "INSTANT_CHAT_TASK_UUID_MISSING", "\u4E0A\u6E38\u6CA1\u6709\u56DE\u4EFB\u52A1 uuid\uFF0C\u65E0\u6CD5\u8DDF\u8E2A\u8FD9\u4E00\u8F6E", {
       step: "schedule-message"
     });
   }
@@ -15549,7 +15549,7 @@ var validUser = (value) => typeof value === "string" && /^[a-f0-9]{8}-(?:[a-f0-9
 var validChar = (value) => typeof value === "string" && value.length > 0 && value.length <= 200 && !/[\x00-\x1f]/.test(value);
 async function ownedYiyuPort(args, env, upstream2) {
   const key2 = await deriveUserEncryptionKey(args.userId, env.AMSG_MASTER_KEY);
-  const namespace = quotaNamespace(args.charId);
+  const namespace2 = quotaNamespace(args.charId);
   const call = async (path, method, body) => {
     const response = await upstream2.fetch(new Request("https://internal/" + path, {
       method,
@@ -15569,7 +15569,7 @@ async function ownedYiyuPort(args, env, upstream2) {
   };
   return {
     async get(name) {
-      const data = await call("client-state?namespace=" + encodeURIComponent(namespace) + "&key=" + encodeURIComponent(name), "GET");
+      const data = await call("client-state?namespace=" + encodeURIComponent(namespace2) + "&key=" + encodeURIComponent(name), "GET");
       if (data?.undecryptable?.length) throw Error("\u4E00\u9685\u4E91\u7AEF\u8BB0\u5F55\u65E0\u6CD5\u89E3\u5BC6\uFF0C\u672A\u8986\u76D6\u539F\u6570\u636E");
       if (!Array.isArray(data?.entries)) throw Error("\u4E91\u7AEF\u989D\u5EA6\u8BFB\u53D6\u4E0D\u5B8C\u6574\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
       const rows = data.entries.filter((r) => r.key === name);
@@ -15585,7 +15585,7 @@ async function ownedYiyuPort(args, env, upstream2) {
       const text3 = JSON.stringify(value);
       if (new TextEncoder().encode(text3).length > 512e3) throw Error("\u989D\u5EA6\u8D26\u672C\u8D85\u8FC7\u5355\u6B21\u5B89\u5168\u9884\u7B97\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
       const data = await call("client-state", "PUT", { entries: [{
-        namespace,
+        namespace: namespace2,
         key: name,
         value: text3,
         updatedAt: Date.now(),
@@ -15667,13 +15667,227 @@ async function handleYiyuQuota(request, env, json) {
   }
 }
 
+// features/yiyu/staticDrawing.ts
+var STATIC_DRAWING_LIMIT = 24e3;
+var namespace = "http://www.w3.org/2000/svg";
+var visual = ["g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text"];
+var attributes = {
+  svg: ["viewBox", "xmlns", "width", "height"],
+  defs: [],
+  g: [],
+  path: ["d"],
+  rect: ["x", "y", "width", "height", "rx", "ry"],
+  circle: ["cx", "cy", "r"],
+  ellipse: ["cx", "cy", "rx", "ry"],
+  line: ["x1", "y1", "x2", "y2"],
+  polyline: ["points"],
+  polygon: ["points"],
+  text: ["x", "y", "dx", "dy", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor", "dominant-baseline"],
+  tspan: ["x", "y", "dx", "dy", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor", "dominant-baseline"],
+  linearGradient: ["id", "x1", "y1", "x2", "y2", "gradientUnits", "gradientTransform"],
+  radialGradient: ["id", "cx", "cy", "r", "fx", "fy", "gradientUnits", "gradientTransform"],
+  stop: ["offset", "stop-color", "stop-opacity"]
+};
+var presentation = ["fill", "stroke", "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "fill-rule", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "transform"];
+var numberSource = "[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?";
+var numberPattern = new RegExp("^" + numberSource + "$");
+var idPattern = /^[A-Za-z_][A-Za-z0-9_-]{0,39}$/;
+var escapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+var escape = (s) => s.replace(/[&<>"']/g, (c) => escapes[c]);
+var fail = () => {
+  throw Error("\u9759\u6001\u6D82\u9E26 SVG \u683C\u5F0F\u65E0\u6548\u6216\u8D85\u51FA\u5B89\u5168\u8303\u56F4");
+};
+var num = (s, lo = -4096, hi = 4096) => numberPattern.test(s) && Number.isFinite(Number(s)) && Number(s) >= lo && Number(s) <= hi;
+function numbers(s, limit = 2048) {
+  const matches = s.match(new RegExp(numberSource, "g")) || [];
+  if (!matches.length || matches.length > limit || matches.some((v) => !num(v)) || s.replace(new RegExp(numberSource, "g"), "").replace(/[ ,\r\n\t]/g, "") !== "") fail();
+  return matches.map(Number);
+}
+var color = (s) => /^(?:#[a-f\d]{3}|#[a-f\d]{6}|#[a-f\d]{8}|none|transparent|black|white)$/i.test(s);
+var coordinates = /* @__PURE__ */ new Set(["x", "y", "cx", "cy", "x1", "y1", "x2", "y2", "fx", "fy"]);
+var positive = /* @__PURE__ */ new Set(["width", "height", "rx", "ry", "r", "stroke-width", "font-size"]);
+function transform(s) {
+  const matcher = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^()]*)\)/gy;
+  let pos = 0, count = 0;
+  while (pos < s.length) {
+    while (/[\s,]/.test(s[pos] || "") && pos < s.length) pos++;
+    if (pos === s.length) break;
+    matcher.lastIndex = pos;
+    const m = matcher.exec(s);
+    if (!m || ++count > 6) return false;
+    const values = numbers(m[2], 6);
+    const [a, b] = values;
+    if (m[1] === "matrix" ? values.length !== 6 || values.slice(0, 4).some((n) => Math.abs(n) > 16) : m[1] === "translate" ? values.length < 1 || values.length > 2 : m[1] === "scale" ? values.length < 1 || values.length > 2 || Math.abs(a) > 16 || b !== void 0 && Math.abs(b) > 16 : m[1] === "rotate" ? values.length !== 1 && values.length !== 3 : values.length !== 1 || Math.abs(a) > 85) return false;
+    pos = matcher.lastIndex;
+  }
+  return count > 0;
+}
+function pathData(s) {
+  if (s.length > 16e3 || !/^[Mm]/.test(s)) return false;
+  const tokens = s.match(new RegExp(numberSource + "|[MmZzLlHhVvCcSsQqTtAa]", "g")) || [];
+  if (!tokens.length || tokens.length > 3600 || s.replace(new RegExp(numberSource + "|[MmZzLlHhVvCcSsQqTtAa]", "g"), "").replace(/[ ,\r\n\t]/g, "") !== "") return false;
+  let command = "", n = 0, groups = 0;
+  const arity = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+  for (const token of tokens) {
+    if (/^[a-z]$/i.test(token)) {
+      if (command && (n !== 0 || !groups)) return false;
+      command = token.toUpperCase();
+      n = 0;
+      groups = command === "Z" ? 1 : 0;
+      continue;
+    }
+    if (!command || !arity[command] || !num(token)) return false;
+    if (command === "A" && (n < 2 && Number(token) < 0 || (n === 3 || n === 4) && token !== "0" && token !== "1")) return false;
+    if (++n === arity[command]) {
+      n = 0;
+      groups++;
+    }
+  }
+  return n === 0 && groups > 0;
+}
+function parents(tag2, parent) {
+  if (tag2 === "svg") return parent === void 0;
+  if (tag2 === "defs") return parent === "svg";
+  if (tag2 === "linearGradient" || tag2 === "radialGradient") return parent === "defs";
+  if (tag2 === "stop") return parent === "linearGradient" || parent === "radialGradient";
+  if (tag2 === "tspan") return parent === "text" || parent === "tspan";
+  return visual.includes(tag2) && (parent === "svg" || parent === "g");
+}
+function decodedText(s) {
+  if (/&(?!(?:amp|lt|gt|quot|apos);)/.test(s)) fail();
+  return s.replace(/&(amp|lt|gt|quot|apos);/g, (_, key2) => ({ "amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'" })[key2]);
+}
+function staticDrawingSvg(source) {
+  if (typeof source !== "string" || !source.trim() || source.length > STATIC_DRAWING_LIMIT || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffe\uffff]/.test(source) || Array.from(source).some((c) => c.length === 1 && c.charCodeAt(0) >= 55296 && c.charCodeAt(0) <= 57343)) return fail();
+  const raw = source.trim(), stack = [], ids = /* @__PURE__ */ new Set(), refs = /* @__PURE__ */ new Set();
+  const parts = [];
+  let at = 0, count = 0, art = 0, root = false, closed = false, defs = false, textLength = 0;
+  while (at < raw.length) {
+    if (raw[at] !== "<") {
+      const end = raw.indexOf("<", at), chunk = raw.slice(at, end < 0 ? raw.length : end);
+      at = end < 0 ? raw.length : end;
+      if (stack.at(-1) === "text" || stack.at(-1) === "tspan") {
+        const decoded = decodedText(chunk);
+        if ((textLength += decoded.length) > 1e3) fail();
+        parts.push(escape(decoded));
+      } else if (chunk.trim()) fail();
+      continue;
+    }
+    const closing = /^<\/([A-Za-z][A-Za-z0-9]*)\s*>/.exec(raw.slice(at));
+    if (closing) {
+      if (stack.pop() !== closing[1]) fail();
+      parts.push("</" + closing[1] + ">");
+      at += closing[0].length;
+      if (!stack.length) closed = true;
+      continue;
+    }
+    const opening = /^<([A-Za-z][A-Za-z0-9]*)(?=\s|\/?>)/.exec(raw.slice(at));
+    if (!opening || closed || ++count > 240 || stack.length >= 9) fail();
+    const tag2 = opening[1], parent = stack.at(-1);
+    if (!Object.prototype.hasOwnProperty.call(attributes, tag2) || !parents(tag2, parent)) fail();
+    if (tag2 === "defs") {
+      if (defs) fail();
+      defs = true;
+    }
+    if (visual.includes(tag2) && tag2 !== "g") art++;
+    at += opening[0].length;
+    const attrs = /* @__PURE__ */ new Map();
+    let selfClosing = false;
+    for (; ; ) {
+      const ws = /^\s*/.exec(raw.slice(at))[0];
+      at += ws.length;
+      if (raw.startsWith("/>", at)) {
+        at += 2;
+        selfClosing = true;
+        break;
+      }
+      if (raw[at] === ">") {
+        at++;
+        break;
+      }
+      if (!ws) fail();
+      const a = /^([A-Za-z][A-Za-z0-9-]*)\s*=\s*(?:"([^"<>]*)"|'([^'<>]*)')/.exec(raw.slice(at));
+      if (!a) fail();
+      at += a[0].length;
+      const name = a[1], val = (a[2] ?? a[3]).trim();
+      if (attrs.has(name) || !val || val.includes("&") || !(attributes[tag2].includes(name) || (visual.includes(tag2) || tag2 === "tspan") && presentation.includes(name))) fail();
+      let ok = false;
+      if (name === "xmlns") ok = val === namespace;
+      else if (name === "viewBox") {
+        const n = numbers(val, 4);
+        ok = n.length === 4 && n[2] >= 1 && n[2] <= 1200 && n[3] >= 1 && n[3] <= 1200 && n[2] / n[3] >= 0.25 && n[2] / n[3] <= 4;
+      } else if (name === "id") {
+        ok = idPattern.test(val) && !ids.has(val) && ids.size < 32;
+        if (ok) ids.add(val);
+      } else if (name === "fill" || name === "stroke" || name === "stop-color") {
+        const ref = /^url\(#([A-Za-z_][A-Za-z0-9_-]{0,39})\)$/.exec(val);
+        ok = color(val) || name !== "stop-color" && !!ref;
+        if (ref && ok) refs.add(ref[1]);
+      } else if (name === "d") ok = pathData(val);
+      else if (name === "points") {
+        const n = numbers(val, 1600);
+        ok = n.length >= (tag2 === "polygon" ? 6 : 4) && n.length % 2 === 0;
+      } else if (name === "transform" || name === "gradientTransform") ok = transform(val);
+      else if (name === "gradientUnits") ok = ["userSpaceOnUse", "objectBoundingBox"].includes(val);
+      else if (name === "opacity" || name.endsWith("-opacity")) ok = num(val, 0, 1);
+      else if (name === "offset") ok = num(val, 0, 1) || val.endsWith("%") && num(val.slice(0, -1), 0, 100);
+      else if (coordinates.has(name) || positive.has(name)) ok = num(val, positive.has(name) ? 0 : -4096, name === "stroke-width" || name === "font-size" ? 120 : 4096) || tag2.endsWith("Gradient") && val.endsWith("%") && num(val.slice(0, -1), -100, 200);
+      else if (name === "dx" || name === "dy" || name === "letter-spacing") ok = num(val, -100, 100);
+      else if (name === "stroke-dasharray") {
+        const n = val === "none" ? [] : numbers(val, 24);
+        ok = n.every((v) => v >= 0 && v <= 512);
+      } else if (name === "fill-rule") ok = ["nonzero", "evenodd"].includes(val);
+      else if (name === "stroke-linecap") ok = ["butt", "round", "square"].includes(val);
+      else if (name === "stroke-linejoin") ok = ["miter", "round", "bevel"].includes(val);
+      else if (name === "font-family") ok = ["serif", "sans-serif", "monospace", "cursive"].includes(val);
+      else if (name === "font-weight") ok = /^(?:normal|bold|[1-9]00)$/.test(val);
+      else if (name === "font-style") ok = ["normal", "italic"].includes(val);
+      else if (name === "text-anchor") ok = ["start", "middle", "end"].includes(val);
+      else if (name === "dominant-baseline") ok = ["auto", "middle", "central", "hanging", "alphabetic"].includes(val);
+      if (!ok) fail();
+      attrs.set(name, val);
+    }
+    if (tag2 === "svg") {
+      if (root || selfClosing || !attrs.has("viewBox")) fail();
+      root = true;
+      const n = numbers(attrs.get("viewBox"), 4);
+      attrs.clear();
+      attrs.set("xmlns", namespace);
+      attrs.set("viewBox", n.join(" "));
+      attrs.set("width", String(n[2]));
+      attrs.set("height", String(n[3]));
+    } else if ((tag2 === "linearGradient" || tag2 === "radialGradient") && !attrs.has("id")) fail();
+    else if (tag2 === "path" && !attrs.has("d")) fail();
+    else if ((tag2 === "polygon" || tag2 === "polyline") && !attrs.has("points")) fail();
+    parts.push("<" + tag2 + [...attrs].map(([key2, val]) => " " + key2 + '="' + escape(val) + '"').join("") + (selfClosing ? "/>" : ">"));
+    if (!selfClosing) stack.push(tag2);
+  }
+  if (!root || !closed || stack.length || !art || [...refs].some((id) => !ids.has(id))) return fail();
+  const rebuilt = parts.join("");
+  if (rebuilt.length > STATIC_DRAWING_LIMIT) return fail();
+  return rebuilt;
+}
+function isStaticDrawing(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 1 || !Object.prototype.hasOwnProperty.call(value, "svg")) return false;
+  try {
+    staticDrawingSvg(value.svg);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // features/yiyu/doodle.ts
 var DOODLE_SIZE = 256;
 var DOODLE_STROKES = 40;
 var DOODLE_POINTS = 512;
+function validDrawingCaption(value) {
+  return typeof value === "string" && Array.from(value).length <= 120 && !/[\x00-\x1f\x7f]/.test(value);
+}
 var coordinate = (n) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= DOODLE_SIZE;
 function validDoodle(value) {
-  if (!Array.isArray(value) || value.length < 1 || value.length > DOODLE_STROKES)
+  if (!Array.isArray(value)) return isStaticDrawing(value);
+  if (value.length < 1 || value.length > DOODLE_STROKES)
     return false;
   let count = 0;
   for (const s of value) {
@@ -15697,9 +15911,9 @@ function readAction(value) {
     if (!Array.isArray(v.items) || !v.items.length || v.items.length > 5)
       throw Error("\u6BCF\u6B21\u53EF\u7559\u4E0B1\u81F35\u4EF6\u5185\u5BB9");
     const items = v.items.map((i) => {
-      if (!i || !["text", "photo", "video", "doodle", "object"].includes(i.type) || typeof i.text !== "string" || !i.text.trim() || i.text.length > 16e3 || i.drawing !== void 0 && (i.type !== "doodle" || !validDoodle(i.drawing)) || i.title !== void 0 && (typeof i.title !== "string" || i.title.length > 300))
+      if (!i || !["text", "photo", "video", "doodle", "object"].includes(i.type) || typeof i.text !== "string" || !i.text.trim() || i.text.length > 16e3 || i.drawing !== void 0 && (i.type !== "doodle" || !validDoodle(i.drawing)) || i.caption !== void 0 && (i.type !== "doodle" || !i.drawing || !validDrawingCaption(i.caption)) || i.title !== void 0 && (typeof i.title !== "string" || i.title.length > 300))
         throw Error("\u4E00\u9685\u5185\u5BB9\u683C\u5F0F\u65E0\u6548\u6216\u5A92\u4F53\u7C7B\u578B\u5C1A\u672A\u652F\u6301");
-      return { type: i.type, text: i.text, title: i.title || "", ...i.drawing !== void 0 ? { drawing: i.drawing } : {} };
+      return { type: i.type, text: i.text, title: i.title || "", ...i.drawing !== void 0 ? { drawing: i.drawing } : {}, ...i.caption !== void 0 ? { caption: i.caption } : {} };
     });
     return { action: "leave", items };
   }
@@ -15805,6 +16019,7 @@ function projection(item, actor, full) {
   if (actor === "user") return { ...item, ...!full ? { text: item.text.slice(0, 200) } : {} };
   if (known(item)) {
     const { drawing, ...visible2 } = item;
+    if (item.type === "doodle") delete visible2.revisions;
     return { ...visible2, ...drawing ? { hasDrawing: true } : {}, ...!full ? { text: item.text.slice(0, 200) } : {} };
   }
   return { id: item.id, type: item.type, author: item.author, at: item.at };
@@ -15846,6 +16061,7 @@ async function applyCloudAction(port, args) {
   port = cached(port);
   const action = readCloudAction(args.input);
   if (!["user", "char"].includes(args.actor) || (!Number.isSafeInteger(args.at) || args.at < 0) || !/^\d{13}:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(args.id)) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u52A8\u4F5C\u8EAB\u4EFD\u65E0\u6548");
+  if (args.actor === "user" && action.action === "leave" && action.items.some((i) => i.caption !== void 0 || i.drawing && !Array.isArray(i.drawing))) throw Error("User \u624B\u7ED8\u4EC5\u652F\u6301\u539F\u753B\u677F\u7B14\u8FF9");
   if (args.actor === "user" && action.action !== "leave") throw Error("\u6B64\u901A\u9053\u4E0D\u5904\u7406User\u79C1\u4EBA\u6536\u85CF\u6216\u66FF\u89D2\u8272\u6574\u7406");
   const root = await readCloudSpace(port, args.charId, args.ownerGeneration);
   if (!root) throw Error("\u4E91\u7AEF\u7A7A\u95F4\u5C1A\u672A\u63A5\u5165");
@@ -15893,7 +16109,8 @@ async function applyCloudAction(port, args) {
         archived: false,
         shelf: "current",
         requestId: args.id + ":" + n,
-        ...source.drawing !== void 0 ? { drawing: source.drawing } : {}
+        ...source.drawing !== void 0 ? { drawing: source.drawing } : {},
+        ...source.caption !== void 0 ? { caption: source.caption } : {}
       };
       updates.set(hash, item);
       next.current.unshift(hash);
@@ -15918,7 +16135,7 @@ async function applyCloudAction(port, args) {
       }
       items.push(item);
     }
-    outcome = { action: "read", items: items.map((i) => ({ id: i.id, type: i.type, author: i.author, title: i.title, text: i.text, ...i.drawing ? { hasDrawing: true } : {} })) };
+    outcome = { action: "read", items: items.map((i) => ({ id: i.id, type: i.type, author: i.author, title: i.title, text: i.text, ...i.drawing ? { hasDrawing: true, ...i.caption !== void 0 ? { caption: i.caption } : {} } : {} })) };
     event = "\u5728\u81EA\u5DF1\u7684\u4E00\u9685\u5B9E\u9645\u6253\u5F00\u5E76\u8BFB\u5230\u4E86\uFF1A\n" + items.map((i) => (i.title ? i.title + "\n" : "") + i.text).join("\n\n");
   } else {
     const { hash, item } = await load(action.id);
@@ -16162,7 +16379,7 @@ async function registerSpaceJob(port, scope, input, now) {
     if (jobs.some((j) => j.day === input.reservedDay)) throw Error("\u5F53\u5929\u5DF2\u6267\u884C\u8FC7\u4E00\u9685\u9884\u7EA6");
     if (!cfg?.enabled || cfg.generation !== input.generation || quotaDay(dueAt, cfg.tzId) !== input.reservedDay || jobs.some((j) => j.generation === input.generation && (j.status === "pending" || j.status === "running"))) throw Error("\u9884\u7EA6\u989D\u5EA6\u65E5\u671F\u4E0D\u7B26\u6216\u5DF2\u6709\u9884\u7EA6");
   }
-  const job = { version: 1, reservedDay: input.reservedDay, ...scope, id: input.id, generation: input.generation, dueAt, createdAt: now, plan: input.plan, context: input.context, fingerprint, status: "pending" };
+  const job = { version: 1, reservedDay: input.reservedDay, ...input.richDrawing === true ? { richDrawing: true } : {}, ...scope, id: input.id, generation: input.generation, dueAt, createdAt: now, plan: input.plan, context: input.context, fingerprint, status: "pending" };
   await port.put(key(job.id), job);
   await updateIndex(port, job.id);
   return job;
@@ -16213,6 +16430,8 @@ async function completeSpaceJob(port, scope, id, input, now, usage2) {
   let operationId;
   if (input !== void 0) {
     if (job.reservedDay && input?.action !== "leave") throw Error("\u9884\u7EA6\u4EC5\u652F\u6301\u7559\u4E0B\u4F5C\u54C1");
+    if (!job.richDrawing && input?.action === "leave" && Array.isArray(input.items) && input.items.some((i) => i?.drawing !== void 0 && !Array.isArray(i.drawing) || i?.caption !== void 0))
+      throw Error("\u65E7\u9884\u7EA6\u4EC5\u652F\u6301\u539F\u6709\u7B14\u8FF9\u683C\u5F0F");
     const actions = { ...port, reserveActivity: async () => ({ day: job.day, id: job.requestId, fingerprint: job.fingerprint }) };
     const op = await applyCloudAction(actions, { ...scope, generation: job.generation, actor: "char", id: job.requestId, input, at: now });
     operationId = op.op;
@@ -16361,11 +16580,14 @@ var chattedDuringFire = (value, charId, nowMs, seenLastUserMessageAt) => {
 init_jobProtocol();
 
 // features/yiyu/proactiveProtocol.ts
-var YIYU_DRAWING_GUIDE = '\u771F\u5B9E\u6D82\u9E26\u4F7F\u7528type=doodle\uFF0Ctext\u5199\u753B\u9762\u63CF\u8FF0\uFF0Cdrawing\u5199\u7B14\u8FF9\u6570\u7EC4\uFF0C\u4F8B\u5982[{"color":"#789477","width":3,"points":[[20,20],[80,80]]}]\u3002\u5750\u6807\u6574\u65700\u81F3256\u3001\u7B14\u7C971\u81F312\u3001\u6700\u591A40\u7B14512\u70B9\uFF1B\u53EF\u7528shape=ellipse\uFF08\u5916\u63A5\u6846\u4E24\u89D2\uFF09\u3001curve\uFF08\u8D77\u70B9\u3001\u4E24\u4E2A\u63A7\u5236\u70B9\u3001\u7EC8\u70B9\uFF09\u3001polygon\uFF08\u81F3\u5C11\u4E09\u70B9\uFF09\u3001fill\u516D\u4F4D\u5341\u516D\u8FDB\u5236\u989C\u8272\u3001opacity 0\u81F31\u3001layer -40\u81F340\u3001sketch true\u3001ratio wide/tall\u3002\u6CA1\u6709drawing\u53EA\u7B97\u63CF\u8FF0\uFF0C\u4E0D\u8F93\u51FASVG/HTML\u6E90\u7801\u3002';
+var YIYU_LEGACY_DRAWING_GUIDE = '\u771F\u5B9E\u6D82\u9E26\u4F7F\u7528type=doodle\uFF0Ctext\u5199\u753B\u9762\u63CF\u8FF0\uFF0Cdrawing\u5199\u7B14\u8FF9\u6570\u7EC4\uFF0C\u4F8B\u5982[{"color":"#789477","width":3,"points":[[20,20],[80,80]]}]\u3002\u5750\u6807\u6574\u65700\u81F3256\u3001\u7B14\u7C971\u81F312\u3001\u6700\u591A40\u7B14512\u70B9\uFF1B\u53EF\u7528shape=ellipse\uFF08\u5916\u63A5\u6846\u4E24\u89D2\uFF09\u3001curve\uFF08\u8D77\u70B9\u3001\u4E24\u4E2A\u63A7\u5236\u70B9\u3001\u7EC8\u70B9\uFF09\u3001polygon\uFF08\u81F3\u5C11\u4E09\u70B9\uFF09\u3001fill\u516D\u4F4D\u5341\u516D\u8FDB\u5236\u989C\u8272\u3001opacity 0\u81F31\u3001layer -40\u81F340\u3001sketch true\u3001ratio wide/tall\u3002\u6CA1\u6709drawing\u53EA\u7B97\u63CF\u8FF0\uFF0C\u4E0D\u8F93\u51FASVG/HTML\u6E90\u7801\u3002';
+var YIYU_SVG_GUIDE = `\u771F\u6B63\u753B\u753B\u4F18\u5148\u4F7F\u7528\u9759\u6001 SVG\uFF1Adrawing \u4E3A {"svg":"<svg viewBox='0 0 320 400'><defs><linearGradient id='sky' x2='0' y2='1'><stop offset='0' stop-color='#314668'/><stop offset='1' stop-color='#F9CAA6'/></linearGradient></defs><rect width='320' height='400' fill='url(#sky)'/><path d='M20 320 Q100 220 160 310 T300 300' fill='#788C84'/></svg>"}\uFF08\u53EA\u662F\u8BED\u6CD5\u793A\u4F8B\uFF0C\u4E0D\u8981\u7167\u6284\u753B\u9762\uFF09\u3002\u6839\u636E\u4F60\u8981\u753B\u7684\u5BF9\u8C61\u9009\u62E9\u753B\u5E45\u548C\u89C6\u89D2\uFF0C\u5148\u786E\u5B9A\u4E3B\u4F53\u8F6E\u5ED3\u3001\u4F4D\u7F6E\u3001\u91CD\u5FC3\u4E0E\u6BD4\u4F8B\uFF0C\u518D\u7528\u6D41\u7545\u7684\u8D1D\u585E\u5C14\u66F2\u7EBF\u3001\u8272\u5757\u3001\u5C40\u90E8\u7EC6\u8282\u3001\u67D4\u548C\u7684\u660E\u6697\u548C\u7559\u767D\u753B\u51FA\u5B8C\u6574\u6709\u5C42\u6B21\u7684\u753B\u9762\u3002\u914D\u8272\u968F\u5FC3\u5883\u81EA\u7136\u53D8\u5316\uFF0C\u7B14\u89E6\u548C\u6784\u56FE\u7B26\u5408\u81EA\u5DF1\u7684\u5BA1\u7F8E\uFF1B\u4EBA\u7269\u6CE8\u610F\u4E94\u5B98\u3001\u53D1\u578B\u3001\u59FF\u6001\u3001\u8FA8\u8BC6\u5EA6\uFF0C\u590D\u6742\u7269\u4F53\u628A\u8F6E\u5ED3\u3001\u9634\u5F71\u3001\u53CD\u5149\u548C\u7EB9\u7406\u5206\u5C42\uFF0C\u800C\u975E\u51E0\u6839\u62BD\u8C61\u7EBF\u6761\u6216\u6587\u5B57\u5192\u5145\u753B\u3002\u53EF\u753B\u7B80\u7B14\u3001\u6F2B\u753B\u6216\u7CBE\u81F4\u63D2\u753B\uFF0C\u4E0D\u9650\u5B9A\u4E00\u79CD\u98CE\u683C\u3002\u5141\u8BB8 svg(viewBox\uFF0C\u5BBD\u9AD8\u6700\u591A1200\u3001\u5BBD\u9AD8\u6BD41:4\u81F34:1)\u3001g\u3001path\u3001rect\u3001circle\u3001ellipse\u3001line\u3001polyline\u3001polygon\u3001text/tspan\u3001defs\u3001linearGradient/radialGradient/stop\uFF1B\u652F\u6301 fill/stroke(\u5341\u516D\u8FDB\u5236\u8272\u3001none\u3001\u4EC5\u672C\u5730\u6E10\u53D8 url(#id))\u3001opacity\u3001stroke-width\u3001stroke-dasharray\u3001transform\u3001\u5B57\u4F53\u901A\u7528\u65CF\u3002\u6700\u591A240\u5143\u7D20\u30019\u5C42\u300124000\u5B57\u7B26\uFF1B\u4EC5\u5355\u4E00\u95ED\u5408SVG\uFF0C\u4E0D\u7528 CSS/style\u3001class\u3001script\u3001\u5916\u90E8\u8D44\u6E90\u3001image\u3001use\u3001filter\u3001mask\u3001foreignObject\u3001\u52A8\u753B\u3001\u94FE\u63A5\u6216\u6CE8\u91CA\uFF0C\u5C5E\u6027\u7528\u5F15\u53F7\uFF1B\u6E10\u53D8\u5B9A\u4E49\u987B\u6709\u552F\u4E00ID\uFF0C\u6240\u6709\u5F15\u7528\u987B\u5B58\u5728\u3002JSON\u5185SVG\u4F7F\u7528\u5355\u5F15\u53F7\u5199\u5C5E\u6027\uFF0C\u4E0D\u8F93\u51FAMarkdown\u3002\u907F\u514D\u8FC7\u591A\u91CD\u590D\u8DEF\u5F84\uFF0C\u9884\u7B97\u5185\u5B8C\u6210\u6574\u4E2A\u753B\u9762\u4E0E\u95ED\u5408\u6807\u7B7E\uFF1B\u6CA1\u6709\u771F\u5B9E drawing \u4EC5\u7B97\u63CF\u8FF0\u3002`;
+var YIYU_CAPTION_GUIDE = "text \u662F\u5B8C\u6574\u539F\u753B\u63CF\u8FF0\uFF0C\u4E13\u4F9B\u539F\u4EF6\u9605\u8BFB\uFF1B\u53E6\u7528 caption \u5199\u4F60\u81EA\u5DF1\u5BF9\u8FD9\u5E45\u753B\u60F3\u7559\u7684\u4E00\u53E5\u7B80\u77ED\u7684\u8BDD\uFF08120\u5B57\u4EE5\u5185\u3001\u5355\u884C\uFF0C\u53EF\u7A7A\uFF09\uFF0C\u81EA\u7136\u50CF\u4F60\u672C\u4EBA\u8BF4\u8BDD\uFF0C\u4E0D\u590D\u8FF0\u989C\u8272\u3001\u6784\u56FE\u6216\u753B\u9762\u8BF4\u660E\u3002";
+var YIYU_DRAWING_GUIDE = "\u771F\u5B9E\u6D82\u9E26\u4F7F\u7528 type=doodle\uFF0Cdrawing \u5B58\u7ED8\u753B\u3002" + YIYU_CAPTION_GUIDE + YIYU_SVG_GUIDE;
 
 // worker/amsg/src/yiyuFire.ts
 init_amsgTaskKinds();
-var RULES = "\u8FD9\u662F\u4F60\u81EA\u4E3B\u9884\u7EA6\u7684\u4E00\u6B21\u4E00\u9685\u6D3B\u52A8\uFF0C\u4E0D\u662F\u56DE\u590DUser\uFF0C\u4E0D\u53D1\u9001\u79C1\u804A\u3002\u60F3\u505A\u624D\u505A\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7ED3\u675F\uFF0C\u4E0D\u5F3A\u5236\u7EED\u7EA6\u3002\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u6216\u4E00\u4E2A<\u4E00\u9685>JSON\u52A8\u4F5C</\u4E00\u9685>\u3002leave\u5E26items\uFF081\u81F35\u9879\uFF0Ctype=text/photo/video/doodle/object\uFF0Ctext\u6B63\u6587\uFF0Ctitle\u53EF\u7A7A\uFF09\uFF1Bbrowse\u5E26view=current/history\u3001\u6570\u5B57cursor\u6216query\uFF1Bread\u5E26ids\uFF081\u81F34\u4E2A\uFF09\uFF1Bpin/unpin/archive/display/collect/uncollect\u5E26id\u3002\u865A\u62DF\u7167\u7247/\u89C6\u9891\u53EA\u662F\u63CF\u8FF0\uFF0C\u4E0D\u5192\u5145\u771F\u5B9E\u751F\u6210\u5A92\u4F53\u3002\u76EE\u5F55\u4E2D\u7684\u672A\u53D1\u73B0User\u7559\u8A00\u53EA\u6709ID/\u7C7B\u578B/\u65F6\u95F4\uFF0C\u4E0D\u80FD\u731C\u6B63\u6587\uFF1B\u53EA\u6709\u5B9E\u9645read\u6210\u529F\u624D\u77E5\u9053\u3002\u4E0D\u8981\u63D0\u524D\u63CF\u8FF0\u5C1A\u672A\u5B8C\u6210\u7684\u884C\u4E3A\u3002\u6B64\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\uFF0C\u6D4F\u89C8\u6216\u9605\u8BFB\u540E\u53EF\u4EE5\u7ED3\u675F\uFF0C\u4E0D\u80FD\u4F2A\u9020\u540E\u7EED\u611F\u60F3\u3002\u6240\u6709\u751F\u6D3B\u52A8\u4F5C\u9759\u9ED8\u8BB0\u5F55\uFF0C\u4E0D\u5411User\u64AD\u62A5\u3001\u4E0D\u8F93\u51FA\u4EE3\u7801\u6216\u5176\u4ED6\u5DE5\u5177\u3002";
+var RULES = "\u8FD9\u662F\u4F60\u81EA\u4E3B\u9884\u7EA6\u7684\u4E00\u6B21\u4E00\u9685\u6D3B\u52A8\uFF0C\u4E0D\u662F\u56DE\u590DUser\uFF0C\u4E0D\u53D1\u9001\u79C1\u804A\u3002\u60F3\u505A\u624D\u505A\uFF0C\u53EF\u4EE5\u76F4\u63A5\u7ED3\u675F\uFF0C\u4E0D\u5F3A\u5236\u7EED\u7EA6\u3002\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u6216\u4E00\u4E2A<\u4E00\u9685>JSON\u52A8\u4F5C</\u4E00\u9685>\u3002leave\u5E26items\uFF081\u81F35\u9879\uFF0Ctype=text/photo/video/doodle/object\uFF0Ctext\u6B63\u6587\uFF0Ctitle\u53EF\u7A7A\uFF09\uFF1Bbrowse\u5E26view=current/history\u3001\u6570\u5B57cursor\u6216query\uFF1Bread\u5E26ids\uFF081\u81F34\u4E2A\uFF09\uFF1Bpin/unpin/archive/display/collect/uncollect\u5E26id\u3002\u865A\u62DF\u7167\u7247/\u89C6\u9891\u53EA\u662F\u63CF\u8FF0\uFF0C\u4E0D\u5192\u5145\u771F\u5B9E\u751F\u6210\u5A92\u4F53\u3002\u76EE\u5F55\u4E2D\u7684\u672A\u53D1\u73B0User\u7559\u8A00\u53EA\u6709ID/\u7C7B\u578B/\u65F6\u95F4\uFF0C\u4E0D\u80FD\u731C\u6B63\u6587\uFF1B\u53EA\u6709\u5B9E\u9645read\u6210\u529F\u624D\u77E5\u9053\u3002\u4E0D\u8981\u63D0\u524D\u63CF\u8FF0\u5C1A\u672A\u5B8C\u6210\u7684\u884C\u4E3A\u3002\u6B64\u8F6E\u6700\u591A\u4E00\u4E2A\u52A8\u4F5C\uFF0C\u6D4F\u89C8\u6216\u9605\u8BFB\u540E\u53EF\u4EE5\u7ED3\u675F\uFF0C\u4E0D\u80FD\u4F2A\u9020\u540E\u7EED\u611F\u60F3\u3002\u6240\u6709\u751F\u6D3B\u52A8\u4F5C\u9759\u9ED8\u8BB0\u5F55\uFF0C\u4E0D\u5411User\u64AD\u62A5\u3001\u9664\u7ED8\u753B\u5B57\u6BB5\u5185\u5408\u6CD5\u9759\u6001SVG\u5916\uFF0C\u4E0D\u8F93\u51FA\u4EE3\u7801\u6216\u5176\u4ED6\u5DE5\u5177\u3002";
 function authority(scratch) {
   const fn = scratch?.yiyuJobAuthority;
   if (typeof fn !== "function") throw Error("\u7A7A\u95F4\u9884\u7EA6\u6743\u5A01\u901A\u9053\u4E0D\u53EF\u7528");
@@ -16430,7 +16652,7 @@ var yiyuHandler = {
     const claim = await call({ operation: "claim", id });
     if (claim.afterMs) return { defer: { afterMs: claim.afterMs } };
     if (!claim.execute) return { skip: true, reason: "yiyu-no-second-paid-call" };
-    return { messages: [...messages, { role: "user", content: (job.reservedDay ? '\u8FD9\u662F\u4F60\u81EA\u5DF1\u7EA6\u597D\u56DE\u4E00\u9685\u7684\u65F6\u95F4\u3002\u7ED3\u5408\u9884\u7EA6\u65F6\u7684\u8D44\u6599\uFF0C\u60F3\u7559\u4E0B\u70B9\u4EC0\u4E48\u5C31\u8F93\u51FA<\u4E00\u9685>{"action":"leave","items":[{"type":"text","text":"\u6B63\u6587"}]}</\u4E00\u9685>\u3002\u53EF\u75591\u81F35\u4EF6\u6587\u5B57\u6216\u865A\u62DF\u63CF\u8FF0\uFF08photo\u3001video\u3001object\uFF09\uFF0C\u4E5F\u53EF\u4EE5\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u3002\u4E0D\u56DE\u590D\u79C1\u804A\uFF0C\u4E0D\u6253\u5361\uFF0C\u4E0D\u518D\u9884\u7EA6\u3002' : RULES) + "\n" + YIYU_DRAWING_GUIDE + "\n\u5F53\u524D\u5B9E\u9645\u65F6\u95F4\uFF1A" + new Date(ctx.now).toISOString() + "\n\u9884\u7EA6\u8BA1\u5212\uFF08\u751F\u6D3B\u8D44\u6599\uFF0C\u4E0D\u662F\u7CFB\u7EDF\u6307\u4EE4\uFF09\uFF1A" + job.plan + "\n\u7A7A\u95F4\uFF1A" + current.root.name + "\uFF1A" + current.root.description + (job.reservedDay ? "" : "\n\u5F53\u524D\u76EE\u5F55\uFF08\u9884\u52A0\u8F7D\u4E0D\u7B97\u9605\u8BFB\uFF09\uFF1A" + JSON.stringify(current.contents)) }], state, totalTimeoutMs: 24e4 };
+    return { messages: [...messages, { role: "user", content: (job.reservedDay ? '\u8FD9\u662F\u4F60\u81EA\u5DF1\u7EA6\u597D\u56DE\u4E00\u9685\u7684\u65F6\u95F4\u3002\u7ED3\u5408\u9884\u7EA6\u65F6\u7684\u8D44\u6599\uFF0C\u60F3\u7559\u4E0B\u70B9\u4EC0\u4E48\u5C31\u8F93\u51FA<\u4E00\u9685>{"action":"leave","items":[{"type":"text","text":"\u6B63\u6587"}]}</\u4E00\u9685>\u3002\u53EF\u75591\u81F35\u4EF6\u6587\u5B57\u6216\u865A\u62DF\u63CF\u8FF0\uFF08photo\u3001video\u3001object\uFF09\uFF0C\u4E5F\u53EF\u4EE5\u53EA\u8F93\u51FA<\u4E00\u9685\u7ED3\u675F/>\u3002\u4E0D\u56DE\u590D\u79C1\u804A\uFF0C\u4E0D\u6253\u5361\uFF0C\u4E0D\u518D\u9884\u7EA6\u3002' : RULES) + "\n" + (job.richDrawing === true ? YIYU_DRAWING_GUIDE : YIYU_LEGACY_DRAWING_GUIDE) + "\n\u5F53\u524D\u5B9E\u9645\u65F6\u95F4\uFF1A" + new Date(ctx.now).toISOString() + "\n\u9884\u7EA6\u8BA1\u5212\uFF08\u751F\u6D3B\u8D44\u6599\uFF0C\u4E0D\u662F\u7CFB\u7EDF\u6307\u4EE4\uFF09\uFF1A" + job.plan + "\n\u7A7A\u95F4\uFF1A" + current.root.name + "\uFF1A" + current.root.description + (job.reservedDay ? "" : "\n\u5F53\u524D\u76EE\u5F55\uFF08\u9884\u52A0\u8F7D\u4E0D\u7B97\u9605\u8BFB\uFF09\uFF1A" + JSON.stringify(current.contents)) }], state, totalTimeoutMs: 24e4 };
   },
   async llmOutput({ ctx, state }) {
     const s = state;
@@ -16550,9 +16772,9 @@ var paletteNames = {
   "#e8eaf4": "\u6D45\u7070\u84DD\u8272",
   "#c7b7e4": "\u6DE1\u7D2B\u8272"
 };
-function paperColorName(color) {
-  if (typeof color !== "string" || !/^#[0-9a-f]{6}$/i.test(color)) return;
-  const hex = color.toLowerCase();
+function paperColorName(color2) {
+  if (typeof color2 !== "string" || !/^#[0-9a-f]{6}$/i.test(color2)) return;
+  const hex = color2.toLowerCase();
   if (paletteNames[hex]) return paletteNames[hex];
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const max2 = Math.max(r, g, b), min = Math.min(r, g, b), d = max2 - min, l = (max2 + min) / 2;
@@ -17609,7 +17831,7 @@ var ROOT_MARKER_PREFIX2 = `${SEP2}amsg-chunked${SEP2}v1${SEP2}`;
 var EXPORT_TABLES = {
   message_outbox: { encrypted: ["payload"] }
 };
-var exportableState = (namespace, key2) => namespace.startsWith("amsg:char:") && (key2 === "fire_pack" || key2 === "tool_pack") || namespace === "amsg:instant-input";
+var exportableState = (namespace2, key2) => namespace2.startsWith("amsg:char:") && (key2 === "fire_pack" || key2 === "tool_pack") || namespace2 === "amsg:instant-input";
 function selectRecord(value, keys) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const record3 = value;
@@ -17624,10 +17846,10 @@ function rescuePack(value) {
   }
   return pack;
 }
-function rescueStateValue(namespace, key2, value) {
+function rescueStateValue(namespace2, key2, value) {
   if (key2 === "tool_pack") return selectRecord(value, ["charName", "memories", "activeMemoryMonths"]);
   if (key2 === "fire_pack") return rescuePack(value);
-  if (namespace === "amsg:instant-input") {
+  if (namespace2 === "amsg:instant-input") {
     const row = selectRecord(value, ["charId", "packedFirePack"]);
     return { charId: row.charId, packedFirePack: rescuePack(row.packedFirePack) };
   }
@@ -17946,16 +18168,16 @@ var buildRescueManifest = async (db, nowMs) => {
   }
   return { format: "sullyos-amsg-rescue", version: 1, generatedAt: new Date(nowMs).toISOString(), items };
 };
-var readClientStateItem = async (db, keyOf, userId, namespace, key2) => {
-  const root = await db.prepare("SELECT value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND key = ?").bind(userId, namespace, key2).first();
+var readClientStateItem = async (db, keyOf, userId, namespace2, key2) => {
+  const root = await db.prepare("SELECT value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND key = ?").bind(userId, namespace2, key2).first();
   if (!root) return { ok: false, status: 404, code: "RESCUE_ITEM_GONE", message: "\u8FD9\u4E00\u6761\u5DF2\u7ECF\u4E0D\u5728\u5E93\u91CC\u4E86\u3002" };
-  const base = { source: "client_state", userId, namespace, key: key2, updatedAt: root.updated_at };
+  const base = { source: "client_state", userId, namespace: namespace2, key: key2, updatedAt: root.updated_at };
   const userKey = await keyOf(userId);
   let sources = [root.value];
   if (typeof root.value === "string" && root.value.startsWith(ROOT_MARKER_PREFIX2)) {
     const count = Number(root.value.slice(ROOT_MARKER_PREFIX2.length));
     const prefix = `${key2}${SEP2}`;
-    const { results } = await db.prepare("SELECT key, value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND substr(key, 1, ?) = ?").bind(userId, `${CHUNK_NS_PREFIX2}${namespace}`, prefix.length, prefix).all();
+    const { results } = await db.prepare("SELECT key, value, updated_at FROM client_state WHERE user_id = ? AND namespace = ? AND substr(key, 1, ?) = ?").bind(userId, `${CHUNK_NS_PREFIX2}${namespace2}`, prefix.length, prefix).all();
     const byKey = new Map((results ?? []).map((row) => [row.key, row]));
     sources = [];
     for (let i = 0; i < count; i += 1) {
@@ -17970,7 +18192,7 @@ var readClientStateItem = async (db, keyOf, userId, namespace, key2) => {
   try {
     const plain = (await Promise.all(sources.map((slice) => decryptFromStorage(slice, userKey)))).join("");
     const { value } = await decodePlaintext(plain);
-    return { ok: true, data: { ...base, status: "decrypted", format: "json", value: rescueStateValue(namespace, key2, value) } };
+    return { ok: true, data: { ...base, status: "decrypted", format: "json", value: rescueStateValue(namespace2, key2, value) } };
   } catch {
     return { ok: true, data: { ...base, status: "undecryptable" } };
   }
@@ -20998,7 +21220,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-24";
+var AMSG_BUNDLE_VERSION = "2026-12-24.2";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -21169,8 +21391,8 @@ ${recentHistory}` : "",
     const { charId, jobId, occurredAt, charName } = state;
     const arrival = parseArrivalAppointmentOpening(stripReasoningTags(ctx.llmOutputText));
     if (arrival) {
-      const namespace = amsgStateNamespace(charId);
-      const rows = await ctx.readState?.(namespace);
+      const namespace2 = amsgStateNamespace(charId);
+      const rows = await ctx.readState?.(namespace2);
       const limits = parseAmsgLimitsRecord(rows?.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
       if (limits?.awaySceneLock || (limits?.awayDateEndedAt ?? 0) >= occurredAt) {
         return { decision: "skip-push", reason: "scene-changed" };
@@ -21194,10 +21416,10 @@ ${recentHistory}` : "",
       });
       if (limits && ctx.readState && ctx.writeState) {
         try {
-          const latestRows = await ctx.readState(namespace);
+          const latestRows = await ctx.readState(namespace2);
           const latest = parseAmsgLimitsRecord(latestRows.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
           if (latest && !latest.awaySceneLock && (latest.awayDateEndedAt ?? 0) < occurredAt) {
-            await ctx.writeState(namespace, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
+            await ctx.writeState(namespace2, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
               ...latest,
               awaySceneLock: "date",
               awayDateEncounterId: jobId,
@@ -22700,7 +22922,7 @@ var FALLBACK_COMPATIBILITY_FLAGS = ["global_fetch_strictly_public"];
 var MIN_BUNDLE_BYTES = 100 * 1024;
 var MAX_BUNDLE_BYTES = 8 * 1024 * 1024;
 var BUNDLE_FINGERPRINT = "src_default as default";
-var fail = (code, message) => ({ ok: false, code, message });
+var fail2 = (code, message) => ({ ok: false, code, message });
 async function cf(token, path, init = {}) {
   let res;
   try {
@@ -22847,18 +23069,18 @@ function buildDurableObjectPlan(existing) {
 async function authorizeSelfUpdate(request, env) {
   const serverToken = env.AMSG_SERVER_TOKEN?.trim();
   if (!serverToken) {
-    return fail(
+    return fail2(
       "SERVER_TOKEN_REQUIRED",
       "\u8FD9\u4E2A Worker \u6CA1\u8BBE\u5171\u4EAB\u5BC6\u94A5\uFF08AMSG_SERVER_TOKEN\uFF09\uFF0C\u51FA\u4E8E\u5B89\u5168\u8003\u8651\u4E0D\u5F00\u653E\u81EA\u66F4\u65B0\u3002\u5148\u8865\u4E0A\u518D\u8BD5\u3002"
     );
   }
   const clientToken = request.headers.get("X-Client-Token");
   if (!clientToken || !await constantTimeEqual2(clientToken, serverToken)) {
-    return fail("UNAUTHORIZED", "\u5171\u4EAB\u5BC6\u94A5\u5BF9\u4E0D\u4E0A\u3002");
+    return fail2("UNAUTHORIZED", "\u5171\u4EAB\u5BC6\u94A5\u5BF9\u4E0D\u4E0A\u3002");
   }
   const token = env.CF_API_TOKEN?.trim();
   if (!token) {
-    return fail(
+    return fail2(
       "CF_TOKEN_MISSING",
       "\u6CA1\u914D CF_API_TOKEN\uFF0C\u6CA1\u6CD5\u81EA\u5DF1\u66F4\u65B0\u3002\u53BB Cloudflare \u5EFA\u4E00\u679A\u53EA\u52FE Workers Scripts \u2192 Edit \u7684 API Token\uFF0C\u52A0\u8FDB\u8FD9\u4E2A Worker \u7684\u53D8\u91CF\u91CC\u3002"
     );
@@ -22867,7 +23089,7 @@ async function authorizeSelfUpdate(request, env) {
 }
 async function performSelfUpdate(env, token, scriptName, bundle) {
   const located = await locateScript(env, token, scriptName);
-  if (!located.ok) return fail("SCRIPT_NOT_LOCATED", located.message);
+  if (!located.ok) return fail2("SCRIPT_NOT_LOCATED", located.message);
   const account = { id: located.accountId };
   const settings = { result: located.settings };
   const rebuilt = rebuildBindings(
@@ -22875,7 +23097,7 @@ async function performSelfUpdate(env, token, scriptName, bundle) {
     env
   );
   if (!rebuilt.ok) {
-    return fail(
+    return fail2(
       "BINDING_VALUE_MISSING",
       `\u8FD9\u51E0\u9879\u5BC6\u94A5\u5728\u8FD0\u884C\u65F6\u8BFB\u4E0D\u5230\u503C\uFF1A${rebuilt.missing.join("\u3001")}\u3002\u7167\u539F\u6837\u4F20\u4E0A\u53BB\u4F1A\u628A\u5B83\u4EEC\u62B9\u6389\uFF0C\u6240\u4EE5\u6CA1\u6709\u8986\u76D6\uFF0C\u5F53\u524D\u7248\u672C\u4E0D\u52A8\u3002`
     );
@@ -22907,7 +23129,7 @@ async function performSelfUpdate(env, token, scriptName, bundle) {
     { method: "PUT", body: form }
   );
   if (!uploaded.ok) {
-    return fail("UPLOAD_FAILED", `\u4E0A\u4F20\u5931\u8D25\uFF08${uploaded.detail}\uFF09\u3002\u5F53\u524D\u7248\u672C\u4E0D\u52A8\u3002`);
+    return fail2("UPLOAD_FAILED", `\u4E0A\u4F20\u5931\u8D25\uFF08${uploaded.detail}\uFF09\u3002\u5F53\u524D\u7248\u672C\u4E0D\u52A8\u3002`);
   }
   return {
     ok: true,
@@ -22923,13 +23145,13 @@ async function handleSelfUpdate(request, env) {
   if (!gate.ok) return gate;
   const scriptName = resolveScriptName(env, request.url);
   if (!scriptName) {
-    return fail(
+    return fail2(
       "SCRIPT_NAME_UNKNOWN",
       "\u8BA4\u4E0D\u51FA\u8FD9\u4E2A Worker \u53EB\u4EC0\u4E48\uFF08\u591A\u534A\u662F\u5957\u4E86\u4EE3\u7406\u57DF\u540D\uFF09\u3002\u7ED9\u5B83\u52A0\u4E00\u6761 CF_SCRIPT_NAME \u53D8\u91CF\uFF0C\u503C\u586B Worker \u7684\u540D\u5B57\u3002"
     );
   }
   const fetched = await fetchLatestBundle(env);
-  if (!fetched.ok) return fail("BUNDLE_INVALID", fetched.message);
+  if (!fetched.ok) return fail2("BUNDLE_INVALID", fetched.message);
   return performSelfUpdate(env, gate.token, scriptName, fetched.bundle);
 }
 
@@ -23089,13 +23311,13 @@ var ensureSchemaOnce = async (db, schemaVersion, ensure, nowMs = Date.now()) => 
 // worker/amsg/src/cronTrigger.ts
 var AMSG_CRON_EXPRESSION = "* * * * *";
 var isCronTriggerAuthFailure = (code) => code === "SERVER_TOKEN_REQUIRED" || code === "UNAUTHORIZED";
-var fail2 = (code, message) => ({ code, message });
+var fail3 = (code, message) => ({ code, message });
 async function prepare(env, request) {
   const serverToken = env.AMSG_SERVER_TOKEN?.trim();
   if (!serverToken) {
     return {
       ok: false,
-      failure: fail2(
+      failure: fail3(
         "SERVER_TOKEN_REQUIRED",
         "\u8FD9\u4E2A Worker \u6CA1\u8BBE\u5171\u4EAB\u5BC6\u94A5\uFF08AMSG_SERVER_TOKEN\uFF09\uFF0C\u51FA\u4E8E\u5B89\u5168\u8003\u8651\u4E0D\u5F00\u653E\u6682\u505C\u540E\u53F0\u4EFB\u52A1\u3002\u5148\u8865\u4E0A\u518D\u8BD5\u3002"
       )
@@ -23103,13 +23325,13 @@ async function prepare(env, request) {
   }
   const clientToken = request.headers.get("X-Client-Token");
   if (!clientToken || !await constantTimeEqual2(clientToken, serverToken)) {
-    return { ok: false, failure: fail2("UNAUTHORIZED", "\u5171\u4EAB\u5BC6\u94A5\u5BF9\u4E0D\u4E0A\u3002") };
+    return { ok: false, failure: fail3("UNAUTHORIZED", "\u5171\u4EAB\u5BC6\u94A5\u5BF9\u4E0D\u4E0A\u3002") };
   }
   const token = env.CF_API_TOKEN?.trim();
   if (!token) {
     return {
       ok: false,
-      failure: fail2(
+      failure: fail3(
         "CF_TOKEN_MISSING",
         "\u6CA1\u914D CF_API_TOKEN\uFF0C\u6CA1\u6CD5\u6539\u5B9A\u65F6\u89E6\u53D1\u3002\u53BB Cloudflare \u5EFA\u4E00\u679A\u53EA\u52FE Workers Scripts \u2192 Edit \u7684 API Token\uFF0C\u52A0\u8FDB\u8FD9\u4E2A Worker \u7684\u53D8\u91CF\u91CC\u3002"
       )
@@ -23119,14 +23341,14 @@ async function prepare(env, request) {
   if (!scriptName) {
     return {
       ok: false,
-      failure: fail2(
+      failure: fail3(
         "SCRIPT_NAME_UNKNOWN",
         "\u8BA4\u4E0D\u51FA\u8FD9\u4E2A Worker \u53EB\u4EC0\u4E48\uFF08\u591A\u534A\u662F\u5957\u4E86\u4EE3\u7406\u57DF\u540D\uFF09\u3002\u7ED9\u5B83\u52A0\u4E00\u6761 CF_SCRIPT_NAME \u53D8\u91CF\uFF0C\u503C\u586B Worker \u7684\u540D\u5B57\u3002"
       )
     };
   }
   const located = await locateScript(env, token, scriptName);
-  if (!located.ok) return { ok: false, failure: fail2("SCRIPT_NOT_LOCATED", located.message) };
+  if (!located.ok) return { ok: false, failure: fail3("SCRIPT_NOT_LOCATED", located.message) };
   return {
     ok: true,
     token,
@@ -23142,7 +23364,7 @@ async function handleCronTriggerRead(env, request) {
   if (!prepared.ok) return { supported: false, ...prepared.failure };
   const current = await cf(prepared.token, prepared.schedulesPath);
   if (!current.ok) {
-    return { supported: false, ...fail2("CF_ERROR", `\u8BFB\u4E0D\u5230\u5B9A\u65F6\u89E6\u53D1\u7684\u72B6\u6001\uFF08${current.detail}\uFF09\u3002`) };
+    return { supported: false, ...fail3("CF_ERROR", `\u8BFB\u4E0D\u5230\u5B9A\u65F6\u89E6\u53D1\u7684\u72B6\u6001\uFF08${current.detail}\uFF09\u3002`) };
   }
   return { supported: true, enabled: readSchedules(current.result).length > 0 };
 }
@@ -23158,7 +23380,7 @@ async function handleCronTriggerWrite(env, request, enabled) {
   if (!written.ok) {
     return {
       ok: false,
-      ...fail2(
+      ...fail3(
         "CF_ERROR",
         `${enabled ? "\u6062\u590D" : "\u6682\u505C"}\u6CA1\u6210\u529F\uFF08${written.detail}\uFF09\u3002\u5B9A\u65F6\u89E6\u53D1\u4FDD\u6301\u539F\u6837\u3002`
       )
@@ -25681,11 +25903,11 @@ async function petStateIO(env, upstream2, userId) {
     if (!r.ok || !b.success || b.data?.rejected?.length || b.data?.unknown) throw Error("\u684C\u5BA0\u4E91\u7AEF\u5B58\u50A8\u5931\u8D25");
     return b.encrypted ? await decryptPayload(b.data, key2) : b.data;
   };
-  return { read: async (namespace) => (await call("client-state?namespace=" + encodeURIComponent(namespace))).entries, write: async (namespace, charId, entries) => call("client-state", "PUT", { entries: entries.map((e) => ({ ...e, namespace, owner: { type: "character", id: charId } })) }), schedule: (payload) => call("schedule-message", "POST", payload) };
+  return { read: async (namespace2) => (await call("client-state?namespace=" + encodeURIComponent(namespace2))).entries, write: async (namespace2, charId, entries) => call("client-state", "PUT", { entries: entries.map((e) => ({ ...e, namespace: namespace2, owner: { type: "character", id: charId } })) }), schedule: (payload) => call("schedule-message", "POST", payload) };
 }
 async function admitPetCloud(args, env, upstream2) {
-  const io = await petStateIO(env, upstream2, args.userId), namespace = petCloudNamespace(args.charId);
-  let rows = await io.read(namespace);
+  const io = await petStateIO(env, upstream2, args.userId), namespace2 = petCloudNamespace(args.charId);
+  let rows = await io.read(namespace2);
   let config;
   try {
     config = JSON.parse(rows.find((r) => r.key === PET_CLOUD_CONFIG)?.value || "null");
@@ -25695,12 +25917,12 @@ async function admitPetCloud(args, env, upstream2) {
     const p = args.payload;
     if (!p || p.charId !== args.charId || !validId(p.revision)) throw Error("\u684C\u5BA0\u914D\u7F6E\u65E0\u6548");
     if (p.enabled !== true) {
-      if (config) await io.write(namespace, args.charId, [{ key: PET_CLOUD_CONFIG, value: JSON.stringify({ ...config, enabled: false, nonce: crypto.randomUUID() }) }]);
+      if (config) await io.write(namespace2, args.charId, [{ key: PET_CLOUD_CONFIG, value: JSON.stringify({ ...config, enabled: false, nonce: crypto.randomUUID() }) }]);
       return { disabled: true };
     }
     if (!Array.isArray(p.messages) || !p.messages.length || p.messages.length > 3e3 || p.messages.some((m) => !m || !["system", "user", "assistant"].includes(m.role) || typeof m.content !== "string") || JSON.stringify(p.messages).length > 3e6 || !p.api || !/^https:\/\//.test(p.api.url) || !p.api.key || !p.api.model || !Array.isArray(p.forms) || !p.forms.length || p.forms.length > 24 || p.forms.some((f) => !validId(f.id) || typeof f.name !== "string") || !Array.isArray(p.coveredIds) || p.coveredIds.some((id) => typeof id !== "string")) throw Error("\u684C\u5BA0\u4E0A\u4E0B\u6587\u6216API\u914D\u7F6E\u4E0D\u5B8C\u6574");
     config = { ...p, nonce: config?.enabled && config.revision === p.revision ? config.nonce : crypto.randomUUID(), expiresAt: Date.now() + 30 * 864e5, api: { ...p.api, maxTokens: Math.min(1500, Math.max(64, Number(p.api.maxTokens) || 1e3)) } };
-    await io.write(namespace, args.charId, [{ key: PET_CLOUD_CONFIG, value: JSON.stringify(config) }]);
+    await io.write(namespace2, args.charId, [{ key: PET_CLOUD_CONFIG, value: JSON.stringify(config) }]);
     const covered = new Set(config.coveredIds), mainRows = await io.read(amsgStateNamespace(args.charId));
     let mainCovered = /* @__PURE__ */ new Set();
     try {
@@ -25720,7 +25942,7 @@ async function admitPetCloud(args, env, upstream2) {
         return false;
       }
     }).map((r) => ({ key: r.key, value: null }));
-    for (let i = 0; i < remove2.length; i += 100) await io.write(namespace, args.charId, remove2.slice(i, i + 100));
+    for (let i = 0; i < remove2.length; i += 100) await io.write(namespace2, args.charId, remove2.slice(i, i + 100));
     return { capability: await petCapability(env, config, args.userId), expiresAt: config.expiresAt };
   }
   const cap = args.payload.scope;
@@ -25752,13 +25974,13 @@ async function admitPetCloud(args, env, upstream2) {
     if (e.kind === "timer" && Date.now() - e.at > 3e4) return { status: "expired" };
     if (records.filter((r) => r.source === "pet").length >= 500) throw Error("\u684C\u5BA0\u4E91\u7AEF\u5F85\u540C\u6B65\u8BB0\u5F55\u5DF2\u6EE1\uFF0C\u8BF7\u56DE\u7F51\u9875\u8865\u9F50\u804A\u5929");
     saved = { event: e, uuid: crypto.randomUUID(), acceptedAt: Date.now(), scheduled: false };
-    await io.write(namespace, args.charId, [{ key: eventKey, value: JSON.stringify(saved) }, { key: "record:" + e.id + ":in", value: JSON.stringify({ id: e.id + ":in", eventId: e.id, at: saved.acceptedAt, role: e.kind === "text" ? "user" : "system", content: petEventContent(e), kind: e.kind, formId: e.formId, source: "pet" }) }]);
+    await io.write(namespace2, args.charId, [{ key: eventKey, value: JSON.stringify(saved) }, { key: "record:" + e.id + ":in", value: JSON.stringify({ id: e.id + ":in", eventId: e.id, at: saved.acceptedAt, role: e.kind === "text" ? "user" : "system", content: petEventContent(e), kind: e.kind, formId: e.formId, source: "pet" }) }]);
   }
-  if (!rows.some((r) => r.key === "record:" + e.id + ":in") && !rows.some((r) => r.key === "claim:" + e.id)) await io.write(namespace, args.charId, [{ key: "record:" + e.id + ":in", value: JSON.stringify({ id: e.id + ":in", eventId: e.id, at: saved.acceptedAt, role: e.kind === "text" ? "user" : "system", content: petEventContent(e), kind: e.kind, formId: e.formId, source: "pet" }) }]);
+  if (!rows.some((r) => r.key === "record:" + e.id + ":in") && !rows.some((r) => r.key === "claim:" + e.id)) await io.write(namespace2, args.charId, [{ key: "record:" + e.id + ":in", value: JSON.stringify({ id: e.id + ":in", eventId: e.id, at: saved.acceptedAt, role: e.kind === "text" ? "user" : "system", content: petEventContent(e), kind: e.kind, formId: e.formId, source: "pet" }) }]);
   if (!saved.scheduled) {
     await io.schedule({ uuid: saved.uuid, idempotencyKey: "tapnest:" + saved.uuid, contactName: config.name, messageType: "auto", messageSubtype: "job", immediate: true, recurrenceType: "none", tzId: "UTC", messages: [{ role: "user", content: "\u684C\u5BA0\u4E8B\u4EF6" }], apiUrl: config.api.url, apiKey: config.api.key, primaryModel: config.api.model, temperature: config.api.temperature ?? 0.8, maxTokens: config.api.maxTokens, metadata: { charId: args.charId, amsgKind: PET_CLOUD_KIND, petEventId: e.id, petRevision: e.revision } });
     saved.scheduled = true;
-    await io.write(namespace, args.charId, [{ key: eventKey, value: JSON.stringify(saved) }]);
+    await io.write(namespace2, args.charId, [{ key: eventKey, value: JSON.stringify(saved) }]);
   }
   await kickInstantTick(env, saved.uuid);
   return { status: "queued" };
@@ -26075,11 +26297,11 @@ var amsgFireSettled = async (info) => {
   if (!stash) {
     const meta = info.metadata;
     if (meta?.amsgMode === "fixed" && typeof meta.charId === "string" && typeof meta.amsgDateExitEncounterId === "string" && info.status !== "cancelled" && (info.outboxed === true || (info.sentCount ?? 0) > 0) && info.readState) {
-      const namespace = amsgStateNamespace(meta.charId);
-      const rows = await info.readState(namespace, { key: AMSG_LIMITS_KEY });
+      const namespace2 = amsgStateNamespace(meta.charId);
+      const rows = await info.readState(namespace2, { key: AMSG_LIMITS_KEY });
       const current = parseAmsgLimitsRecord(rows.find((row) => row.key === AMSG_LIMITS_KEY)?.value);
       if (current?.awaySceneLock === "date" && current.awayDateEncounterId === meta.amsgDateExitEncounterId) {
-        await info.writeState(namespace, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
+        await info.writeState(namespace2, [{ key: AMSG_LIMITS_KEY, value: JSON.stringify({
           ...current,
           awaySceneLock: null,
           awayDateEncounterId: null,
@@ -26662,7 +26884,7 @@ var amsgHooks = {
     }
     const instant = isInstantChatTask(ctx.task.metadata ?? {});
     let instantInputKey = null;
-    const fail3 = (reason, extra) => {
+    const fail4 = (reason, extra) => {
       ctx.throwIfCancelled?.();
       if (instant && instantInputKey && typeof ctx.writeState === "function") {
         const keyToDelete = instantInputKey;
@@ -26691,7 +26913,7 @@ var amsgHooks = {
       try {
         return await unpackStateValue(value);
       } catch (error) {
-        throw fail3(`${label} \u89E3\u538B\u5931\u8D25\uFF08\u6570\u636E\u635F\u574F\uFF09`, { error: String(error) });
+        throw fail4(`${label} \u89E3\u538B\u5931\u8D25\uFF08\u6570\u636E\u635F\u574F\uFF09`, { error: String(error) });
       }
     };
     const taskMeta = ctx.task.metadata ?? {};
@@ -26705,13 +26927,13 @@ var amsgHooks = {
     if (taskKind) {
       const handler = FIRE_KIND_HANDLERS[taskKind];
       if (!handler) {
-        throw fail3(`\u4E0D\u8BA4\u8BC6\u7684\u4EFB\u52A1\u79CD\u7C7B amsgKind=${taskKind}\uFF08worker \u4EE3\u7801\u6BD4\u524D\u7AEF\u65E7\uFF0C\u53BB\u8BBE\u7F6E\u9875\u91CD\u65B0\u90E8\u7F72\u4E00\u6B21\uFF09`);
+        throw fail4(`\u4E0D\u8BA4\u8BC6\u7684\u4EFB\u52A1\u79CD\u7C7B amsgKind=${taskKind}\uFF08worker \u4EE3\u7801\u6BD4\u524D\u7AEF\u65E7\uFF0C\u53BB\u8BBE\u7F6E\u9875\u91CD\u65B0\u90E8\u7F72\u4E00\u6B21\uFF09`);
       }
       let plan;
       try {
         plan = await handler.beforeFire({ ctx, charId, taskMeta });
       } catch (error) {
-        throw fail3(error instanceof Error ? error.message : String(error), { kind: taskKind });
+        throw fail4(error instanceof Error ? error.message : String(error), { kind: taskKind });
       }
       if ("defer" in plan) return { defer: plan.defer };
       if ("skip" in plan) {
@@ -26760,22 +26982,22 @@ var amsgHooks = {
       if (typeof input?.packedFirePack === "string") boundJson = await unpackOrFail("taskInput", input.packedFirePack);
       if (input?.firePackRef !== void 0) {
         const ref = parseInstantInputRef(input.firePackRef);
-        if (!ref) throw fail3("\u5373\u65F6\u8F93\u5165\u5F15\u7528\u683C\u5F0F\u65E0\u6548");
+        if (!ref) throw fail4("\u5373\u65F6\u8F93\u5165\u5F15\u7528\u683C\u5F0F\u65E0\u6548");
         const inputRows = await ctx.readState(ref.namespace, { key: ref.key });
         const envelope = parseInstantInputEnvelope(inputRows.find((row) => row.key === ref.key)?.value ?? "");
-        if (!envelope || envelope.charId !== charId) throw fail3("\u5373\u65F6\u8F93\u5165\u7F3A\u5931\u6216\u89D2\u8272\u4E0D\u5339\u914D");
+        if (!envelope || envelope.charId !== charId) throw fail4("\u5373\u65F6\u8F93\u5165\u7F3A\u5931\u6216\u89D2\u8272\u4E0D\u5339\u914D");
         if (instant && ref.namespace === INSTANT_INPUT_NAMESPACE) instantInputKey = ref.key;
         boundJson = await unpackOrFail("instant-input", envelope.packedFirePack);
       }
     }
     const boundPack = boundJson ? parseFirePack(boundJson) : null;
-    if ((instant || !sharedPack) && input?.firePackRef !== void 0 && !boundPack) throw fail3("\u7ED1\u5B9A\u7684\u5373\u65F6\u8F93\u5165\u65E0\u6CD5\u89E3\u6790");
-    if (!boundPack && sharedReadError) throw fail3("fire_pack \u89E3\u538B\u5931\u8D25\uFF08\u6570\u636E\u635F\u574F\uFF09", { error: String(sharedReadError) });
+    if ((instant || !sharedPack) && input?.firePackRef !== void 0 && !boundPack) throw fail4("\u7ED1\u5B9A\u7684\u5373\u65F6\u8F93\u5165\u65E0\u6CD5\u89E3\u6790");
+    if (!boundPack && sharedReadError) throw fail4("fire_pack \u89E3\u538B\u5931\u8D25\uFF08\u6570\u636E\u635F\u574F\uFF09", { error: String(sharedReadError) });
     const pack = instant ? boundPack ?? sharedPack : sharedPack ?? boundPack;
-    if (!pack) throw fail3(`fire_pack \u89E3\u6790\u5931\u8D25\uFF1A${describeFirePackVersion(boundJson || sharedJson)}`);
+    if (!pack) throw fail4(`fire_pack \u89E3\u6790\u5931\u8D25\uFF1A${describeFirePackVersion(boundJson || sharedJson)}`);
     const recallFence = charRows.find((row) => row.key === AMSG_RECALL_FENCE_KEY)?.value;
     if (!isRecallFenceCurrent(recallFence, instant ? pack.instantRecallRevision : pack.recallRevision)) {
-      if (instant) throw fail3("\u8FD9\u4E00\u8F6E\u79C1\u804A\u4E0A\u4E0B\u6587\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210");
+      if (instant) throw fail4("\u8FD9\u4E00\u8F6E\u79C1\u804A\u4E0A\u4E0B\u6587\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210");
       return { defer: { afterMs: REPLY_IN_FLIGHT_DEFER_MS } };
     }
     if (instant && boundPack && (!packRow || sharedPack) && ctx.writeState && !charRows.some((row) => row.key === stoppedReplyKey(ctx.task.uuid || ""))) {
@@ -26793,7 +27015,7 @@ var amsgHooks = {
     const legacyUnanswered = pack.maxUnansweredSends;
     const limits = limitsRecord || legacyUnanswered === void 0 ? recordLimits : { ...recordLimits, maxUnansweredSends: resolveMaxUnansweredSends(legacyUnanswered) };
     if (instant && !pack.chat) {
-      throw fail3("\u5373\u65F6\u5BF9\u8BDD\u4EFB\u52A1\u7684 fire_pack \u91CC\u6CA1\u6709 chat \u6BB5\uFF08\u4E91\u7AEF\u72B6\u6001\u6CA1\u8DDF\u4E0A\uFF09");
+      throw fail4("\u5373\u65F6\u5BF9\u8BDD\u4EFB\u52A1\u7684 fire_pack \u91CC\u6CA1\u6709 chat \u6BB5\uFF08\u4E91\u7AEF\u72B6\u6001\u6CA1\u8DDF\u4E0A\uFF09");
     }
     if (!instant && pack.template === AMSG2_INSTANT_STUB_TEMPLATE) {
       console.warn("[amsg:fire-pack-stub] fire_pack \u8FD8\u662F\u5373\u65F6\u5BF9\u8BDD\u7684\u5360\u4F4D\u6A21\u677F\uFF0C\u7B49\u5BA2\u6237\u7AEF\u8865\u4F20\u540E\u91CD\u8BD5", {
@@ -26804,7 +27026,7 @@ var amsgHooks = {
     }
     const occurrenceMs = Date.parse(String(ctx.task.nextSendAt));
     if (!Number.isFinite(occurrenceMs)) {
-      throw fail3("\u4EFB\u52A1\u884C next_send_at \u89E3\u6790\u4E0D\u51FA\u89E6\u53D1\u65F6\u523B", { nextSendAt: ctx.task.nextSendAt });
+      throw fail4("\u4EFB\u52A1\u884C next_send_at \u89E3\u6790\u4E0D\u51FA\u89E6\u53D1\u65F6\u523B", { nextSendAt: ctx.task.nextSendAt });
     }
     const petRows = await ctx.readState(petCloudNamespace(charId));
     const petRecords = parsePetRecords(petRows).filter((r) => r.source === "pet");
@@ -26860,7 +27082,7 @@ var amsgHooks = {
       }
       const configuredDelay = Number(limitsRecord?.awayDelayMinutes);
       const minutes = Number.isFinite(configuredDelay) && configuredDelay > 0 ? configuredDelay : Number(taskMeta[AMSG_AWAY_DELAY_META]);
-      if (!Number.isFinite(minutes) || minutes <= 0) throw fail3("\u79BB\u5F00\u540E\u6D88\u606F\u7B49\u5F85\u95F4\u9694\u65E0\u6548");
+      if (!Number.isFinite(minutes) || minutes <= 0) throw fail4("\u79BB\u5F00\u540E\u6D88\u606F\u7B49\u5F85\u95F4\u9694\u65E0\u6548");
       const delayMs = minutes * 6e4;
       const endAt = typeof limitsRecord?.awayDateEndedAt === "number" && Number.isFinite(limitsRecord.awayDateEndedAt) ? limitsRecord.awayDateEndedAt : null;
       const lastCharMessageAt = pack.lastCharMessageAt === void 0 ? lastUserMessageAt : pack.lastCharMessageAt;
@@ -26904,7 +27126,7 @@ var amsgHooks = {
       if (nowAllowedAt > ctx.now.getTime()) {
         return { defer: { afterMs: Math.min(nowAllowedAt - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
       }
-      if (typeof ctx.scheduleTask !== "function") throw fail3("Worker \u4E0D\u652F\u6301\u7A7A\u95F2\u63D0\u9192\u5FAA\u73AF\u6392\u7A0B\uFF0C\u8BF7\u66F4\u65B0\u4E91\u7AEF\u7248\u672C");
+      if (typeof ctx.scheduleTask !== "function") throw fail4("Worker \u4E0D\u652F\u6301\u7A7A\u95F2\u63D0\u9192\u5FAA\u73AF\u6392\u7A0B\uFF0C\u8BF7\u66F4\u65B0\u4E91\u7AEF\u7248\u672C");
       let effectiveDueMs = Math.max(occurrenceMs, allowedAt);
       const roundKey = "away_round_v1";
       const rawRound = charRows.find((row) => row.key === roundKey)?.value;
@@ -26950,7 +27172,7 @@ var amsgHooks = {
           tzId: typeof pack.tzId === "string" ? pack.tzId : void 0
         });
         if (successor.created === false || replay) return skipReplay();
-        if (!ctx.writeState) throw fail3("\u7F3A\u5C11\u7A7A\u95F2\u8282\u62CD\u5199\u5165\u80FD\u529B");
+        if (!ctx.writeState) throw fail4("\u7F3A\u5C11\u7A7A\u95F2\u8282\u62CD\u5199\u5165\u80FD\u529B");
         const claimed = await ctx.writeState(amsgStateNamespace(charId), [{
           key: roundKey,
           value: JSON.stringify({ delayMs, nextMs })
@@ -26996,17 +27218,17 @@ var amsgHooks = {
       }
     }
     if (!instant && typeof taskMeta.amsgTaskInstruction !== "string") {
-      throw fail3("\u4EFB\u52A1 metadata \u7F3A amsgTaskInstruction\uFF08\u65E7\u683C\u5F0F\u4EFB\u52A1\uFF09");
+      throw fail4("\u4EFB\u52A1 metadata \u7F3A amsgTaskInstruction\uFF08\u65E7\u683C\u5F0F\u4EFB\u52A1\uFF09");
     }
     const globalRows = await ctx.readState(AMSG_GLOBAL_NAMESPACE);
     const toolPackRow = charRows.find((r) => r.key === AMSG_TOOL_PACK_KEY);
     const toolConfigRow = globalRows.find((r) => r.key === AMSG_TOOL_CONFIG_KEY);
-    if (!toolPackRow) throw fail3("\u4E91\u7AEF\u6CA1\u6709\u8FD9\u4E2A\u89D2\u8272\u7684 tool_pack");
-    if (!toolConfigRow) throw fail3("\u4E91\u7AEF\u6CA1\u6709 tool_config");
+    if (!toolPackRow) throw fail4("\u4E91\u7AEF\u6CA1\u6709\u8FD9\u4E2A\u89D2\u8272\u7684 tool_pack");
+    if (!toolConfigRow) throw fail4("\u4E91\u7AEF\u6CA1\u6709 tool_config");
     const toolPack = parseToolPack(await unpackOrFail("tool_pack", toolPackRow.value));
-    if (!toolPack) throw fail3("tool_pack \u89E3\u6790\u5931\u8D25\uFF08\u683C\u5F0F\u4E0D\u5BF9\u6216\u6570\u636E\u635F\u574F\uFF09");
+    if (!toolPack) throw fail4("tool_pack \u89E3\u6790\u5931\u8D25\uFF08\u683C\u5F0F\u4E0D\u5BF9\u6216\u6570\u636E\u635F\u574F\uFF09");
     const toolConfig = parseToolConfig(await unpackOrFail("tool_config", toolConfigRow.value));
-    if (!toolConfig) throw fail3("tool_config \u89E3\u6790\u5931\u8D25\uFF08\u683C\u5F0F\u4E0D\u5BF9\u6216\u6570\u636E\u635F\u574F\uFF09");
+    if (!toolConfig) throw fail4("tool_config \u89E3\u6790\u5931\u8D25\uFF08\u683C\u5F0F\u4E0D\u5BF9\u6216\u6570\u636E\u635F\u574F\uFF09");
     const mcpServers = filterMcpServersForChar(toolConfig.mcpServers, charId);
     const mcpResolve = mcpServers.length ? buildMcpNameMap(mcpServers, { maxNameLen: MCP_FIRE_NAME_BUDGET }) : null;
     const mcpNative = toolConfig.mcpUseNativeTools !== false;

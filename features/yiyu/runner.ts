@@ -8,6 +8,8 @@ export const METHODS = [
   "openItem",
   "openActions",
   "photoPreview", // trusted renderer only; never forwarded from theme worker
+  "openDoodleOriginal", // trusted expanded artwork button only
+  "doodlePreview", // trusted renderer only; validated static SVG as an inert image
   "openView",
   "reportError",
   "reportReady",

@@ -99,7 +99,7 @@ export async function book(char:CharacterProfile,sp:Space,api:APIConfig,request:
   });
   const dueAt=new Date(due).toISOString();
   try{
-    const registered=await s.request('job',{operation:'register',input:{id,generation:sp.generation,dueAt,plan,context,reservedDay:day}});
+    const registered=await s.request('job',{operation:'register',input:{id,generation:sp.generation,dueAt,plan,context,reservedDay:day,richDrawing:true}});
     if(registered?.id!==id||registered.status!=='pending')throw Error('预约未确认');
     await s.assertCurrent();
     await ActiveMsgClient.scheduleBackgroundJob({kind:YIYU_JOB_KIND,charId,charName:char.name,jobId:id,uuid:id,

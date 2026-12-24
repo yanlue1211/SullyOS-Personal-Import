@@ -72,7 +72,14 @@ export function YiyuDoodleEditor({ value, onChange, disabled }: {
   </section>;
 }
 
-export function YiyuDoodleView({ drawing, title }: { drawing: unknown; title: string }) {
+export function YiyuDoodleImage({drawing,thumbnail=false}:{drawing:unknown;thumbnail?:boolean}){
+  if(!validDoodle(drawing))return null;
+  const style=thumbnail?{...canvasStyle,maxWidth:128,maxHeight:120,objectFit:"contain" as const,margin:0}:{...canvasStyle,maxHeight:"65vh",objectFit:"contain" as const};
+  return (!Array.isArray(drawing)||drawing.some(s=>Object.keys(s).length>3))
+    ?<img alt="真实涂鸦" aria-label="真实涂鸦" style={style} src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(doodleSvg(drawing))}/>
+    :<svg viewBox="0 0 256 256" aria-label="真实涂鸦" role="img" style={style}><Strokes drawing={drawing}/></svg>;
+}
+export function YiyuDoodleView({ drawing, title, showDownload=true,onOpenOriginal }: { drawing: unknown; title: string;showDownload?:boolean;onOpenOriginal?:()=>void }) {
   const [status,setStatus] = useState("");
   const [busy,setBusy] = useState(false);
   if (!validDoodle(drawing)) return <p>这张涂鸦无法显示，原有描述仍保留。</p>;
@@ -87,8 +94,8 @@ export function YiyuDoodleView({ drawing, title }: { drawing: unknown; title: st
     finally{setBusy(false);}
   };
   return <section>
-    {drawing.some(s=>Object.keys(s).length>3)?<img alt="真实涂鸦" aria-label="真实涂鸦" style={canvasStyle} src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(doodleSvg(drawing))}/>:<svg viewBox="0 0 256 256" aria-label="真实涂鸦" role="img" style={canvasStyle}><Strokes drawing={drawing}/></svg>}
-    <button type="button" disabled={busy} onClick={()=>void download()}>下载涂鸦</button>
+    {onOpenOriginal&&!showDownload?<button type="button" aria-label="查看涂鸦原稿" onClick={onOpenOriginal} style={{display:"block",width:"100%",margin:"0 auto",border:0,background:"transparent",padding:0,cursor:"pointer"}}><YiyuDoodleImage drawing={drawing}/></button>:<YiyuDoodleImage drawing={drawing}/>}
+    {showDownload&&<button type="button" disabled={busy} onClick={()=>void download()}>下载涂鸦</button>}
     {status&&<p role="status">{status}</p>}
   </section>;
 }

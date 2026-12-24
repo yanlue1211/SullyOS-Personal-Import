@@ -154,3 +154,16 @@ it('keeps validated doodle strokes in durable items without exposing them in cha
  await expect(action(2,{action:'leave',items:[{type:'doodle',text:'坏笔迹',drawing:[{color:'#789477',width:3,points:[[300,0]]}]}]})).rejects.toThrow('格式');
  expect((await root()).head).toBe(1);
 });
+
+it('supports negotiated static drawing and caption without exposing SVG in cloud context',async()=>{
+ const drawing={svg:"<svg viewBox='0 0 100 150'><defs><linearGradient id='sky'><stop offset='0' stop-color='#fff'/><stop offset='1' stop-color='#aabbee'/></linearGradient></defs><rect width='100' height='150' fill='url(#sky)'/></svg>"};
+ const note={type:'doodle',text:'完整天空原画详细说明',caption:'把天色留下来。',drawing};
+ const op=await action(1,{action:'leave',items:[note]});
+ expect(op.event).toContain(note.text);
+ expect(op.event).not.toContain('linearGradient');
+ expect(await cloudItem(port,await root(),itemId(1),'user')).toMatchObject(note);
+ expect(await cloudItem(port,await root(),itemId(1),'char')).toMatchObject({hasDrawing:true,text:note.text});
+ expect(JSON.stringify(await cloudList(port,await root(),'char'))).not.toContain('linearGradient');
+ await expect(action(2,{action:'leave',items:[{...note,drawing:{svg:"<svg viewBox='0 0 100 100'><image href='https://bad.invalid'/></svg>"}}]})).rejects.toThrow();
+ expect((await root()).head).toBe(1);
+});

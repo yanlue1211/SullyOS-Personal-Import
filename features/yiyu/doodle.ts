@@ -1,5 +1,6 @@
-/** Data-only strokes for a small, real SVG doodle. No raw markup, CSS,
- * URLs, arbitrary path commands, executable attributes or external resources. */
+import {isStaticDrawing, staticDrawingSvg, type StaticDrawing} from "./staticDrawing";
+/** Legacy User/Char hand strokes remain unchanged. Static Char artwork is
+ * independently validated by the shared staticDrawing parser. */
 export const DOODLE_SIZE = 256;
 export const DOODLE_STROKES = 40;
 export const DOODLE_POINTS = 512;
@@ -16,11 +17,20 @@ export interface DoodleStroke {
   points: DoodlePoint[];
 }
 export type DoodleDrawing = DoodleStroke[];
+export type DoodleArtwork = DoodleDrawing | StaticDrawing;
+/** Optional short human-facing line; never inferred from the actual description. */
+export function validDrawingCaption(value:unknown):value is string {
+  return typeof value==="string"&&Array.from(value).length<=120&&!/[\x00-\x1f\x7f]/.test(value);
+}
+export function hasRealCharDrawing(i:{type:string;author:string;drawing?:unknown}){
+  return i.type==="doodle"&&i.author==="char"&&validDoodle(i.drawing);
+}
 const coordinate = (n: unknown) =>
   typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= DOODLE_SIZE;
 
-export function validDoodle(value: unknown): value is DoodleDrawing {
-  if (!Array.isArray(value) || value.length < 1 || value.length > DOODLE_STROKES)
+export function validDoodle(value: unknown): value is DoodleArtwork {
+  if(!Array.isArray(value))return isStaticDrawing(value);
+  if (value.length < 1 || value.length > DOODLE_STROKES)
     return false;
   let count = 0;
   for (const s of value) {
@@ -45,10 +55,10 @@ export function validDoodle(value: unknown): value is DoodleDrawing {
   return true;
 }
 
-/** The export is constructed entirely from validated numbers and hex colors.
- * Descriptions, titles and any untrusted markup are never interpolated. */
+/** Export only validated/reconstructed markup, never descriptions, titles or raw unchecked SVG. */
 export function doodleSvg(value: unknown) {
   if (!validDoodle(value)) throw Error("涂鸦格式无效");
+  if(!Array.isArray(value))return staticDrawingSvg(value.svg);
   const [w,h]=value[0].ratio==="wide"?[384,256]:value[0].ratio==="tall"?[256,384]:[256,256];
   const shapes=[...value].sort((a,b)=>(a.layer??0)-(b.layer??0)).map(s=>{
     const points=s.points.map(([x,y])=>[x*w/256,y*h/256]);

@@ -12,7 +12,7 @@ import {
   type Space,
 } from "./schema";
 import {validGuide} from "./guide";
-import { validDoodle } from "./doodle";
+import { validDoodle,validDrawingCaption } from "./doodle";
 import {
   createV2ArrayFieldWriter,
   type ZipFileWriter,
@@ -99,7 +99,8 @@ export function validateBackup(value: unknown): Row[] {
       if (
         (r.revisions !== undefined && (r.author!=="char" || !Array.isArray(r.revisions) || r.revisions.length>20 ||
           r.revisions.some((v:any)=>!v||!Number.isSafeInteger(v.at)||typeof v.text!=="string"||v.text.length>16000||
-            (v.drawing!==undefined&&(r.type!=="doodle"||!validDoodle(v.drawing)))))) ||
+            (v.drawing!==undefined&&(r.type!=="doodle"||!validDoodle(v.drawing)))||
+            (v.caption!==undefined&&(!v.drawing||!validDrawingCaption(v.caption)))))) ||
         (r.responses !== undefined && !validResponses(r.responses)) ||
         (r.editedAt !== undefined && (!Number.isFinite(r.editedAt) || r.editedAt < 0)) ||
         (r.wasPinned !== undefined && typeof r.wasPinned !== "boolean") ||
@@ -109,7 +110,8 @@ export function validateBackup(value: unknown): Row[] {
           typeof r.charCollected !== "boolean") ||
         (r.performance!==undefined&&(!r.music||r.author!=="char"||!validPerformance(r.performance))) ||
         (r.music !== undefined && (r.type !== "music" || !validMusicReference(r.music))) ||
-        (r.drawing !== undefined && (r.type !== "doodle" || !validDoodle(r.drawing))) ||
+        (r.drawing !== undefined && (r.type !== "doodle" || !validDoodle(r.drawing) || (r.author==="user"&&!Array.isArray(r.drawing)))) ||
+        (r.caption!==undefined&&(r.type!=="doodle"||r.author!=="char"||!r.drawing||!validDrawingCaption(r.caption))) ||
         !TYPES.includes(r.type) ||
         !["user", "char"].includes(r.author) ||
         typeof r.text !== "string" ||

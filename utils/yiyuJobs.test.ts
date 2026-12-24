@@ -77,3 +77,22 @@ it('an old task expires without a model call, and quota failures never reset cou
  expect(await claimSpaceJob(port,scope,id(),now)).toMatchObject({execute:false,job:{status:'failed'}});
  expect(await applyQuota(port,0,{operation:'inspect'},now)).toMatchObject({used:{activity:0,llm:0}});
 });
+
+it('keeps an old booking in stroke format and only permits rich receipts for new negotiated clients',async()=>{
+ const drawing={svg:"<svg viewBox='0 0 100 100'><circle cx='20' cy='20' r='8' fill='#ffff00'/></svg>"};
+ const rich={action:'leave',items:[{type:'doodle',text:'整张画描述',caption:'给你。',drawing}]};
+ const old=await registerSpaceJob(port,scope,input(1),now);
+ expect(old.richDrawing).toBeUndefined();
+ expect((await registerSpaceJob(port,scope,{...input(1),richDrawing:true},now)).richDrawing).toBeUndefined();
+ const newer=await registerSpaceJob(port,scope,{...input(2),richDrawing:true},now);
+ expect(newer.richDrawing).toBe(true);
+ now+=120000;await claimSpaceJob(port,scope,id(1),now);
+ await expect(completeSpaceJob(port,scope,id(1),rich,now)).rejects.toThrow('旧预约');
+ expect((await readRoot()).head).toBe(0);
+ const legacy={action:'leave',items:[{type:'doodle',text:'旧画描述',drawing:[{color:'#123456',width:3,points:[[20,20],[50,50]]}]}]};
+ await completeSpaceJob(port,scope,id(1),legacy,now);await settleSpaceJob(port,scope,id(1),now);
+ await claimSpaceJob(port,scope,id(2),now);
+ await completeSpaceJob(port,scope,id(2),rich,now);await settleSpaceJob(port,scope,id(2),now);
+ expect((await readRoot()).head).toBe(2);
+ expect(await inspectSpaceJob(port,scope,id(2))).toMatchObject({richDrawing:true,status:'success'});
+});
