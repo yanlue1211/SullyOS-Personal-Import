@@ -4,11 +4,11 @@ import { AMSG_LIMITS_KEY, parseAmsgLimitsRecord } from '../../../utils/amsgLimit
 import { AMSG_CHAT_PRESENCE_KEY, parseAmsgChatPresence, isFreshChatPresence } from '../../../utils/amsgChatPresence';
 import { YIYU_JOB_KIND } from '../../../features/yiyu/jobProtocol';
 import type { SpaceJob } from '../../../features/yiyu/jobs';
-import { YIYU_DRAWING_GUIDE } from '../../../features/yiyu/proactiveProtocol';
+import { YIYU_DRAWING_GUIDE,YIYU_LEGACY_DRAWING_GUIDE } from '../../../features/yiyu/proactiveProtocol';
 import { AMSG_JOB_ID_KEY, readTaskKind } from '../../../utils/amsgTaskKinds';
 type Authority=(command:any)=>Promise<any>;
 interface State {charId:string;id:string;authority:Authority;committed?:boolean}
-const RULES='这是你自主预约的一次一隅活动，不是回复User，不发送私聊。想做才做，可以直接结束，不强制续约。只输出<一隅结束/>或一个<一隅>JSON动作</一隅>。leave带items（1至5项，type=text/photo/video/doodle/object，text正文，title可空）；browse带view=current/history、数字cursor或query；read带ids（1至4个）；pin/unpin/archive/display/collect/uncollect带id。虚拟照片/视频只是描述，不冒充真实生成媒体。目录中的未发现User留言只有ID/类型/时间，不能猜正文；只有实际read成功才知道。不要提前描述尚未完成的行为。此轮最多一个动作，浏览或阅读后可以结束，不能伪造后续感想。所有生活动作静默记录，不向User播报、不输出代码或其他工具。';
+const RULES='这是你自主预约的一次一隅活动，不是回复User，不发送私聊。想做才做，可以直接结束，不强制续约。只输出<一隅结束/>或一个<一隅>JSON动作</一隅>。leave带items（1至5项，type=text/photo/video/doodle/object，text正文，title可空）；browse带view=current/history、数字cursor或query；read带ids（1至4个）；pin/unpin/archive/display/collect/uncollect带id。虚拟照片/视频只是描述，不冒充真实生成媒体。目录中的未发现User留言只有ID/类型/时间，不能猜正文；只有实际read成功才知道。不要提前描述尚未完成的行为。此轮最多一个动作，浏览或阅读后可以结束，不能伪造后续感想。所有生活动作静默记录，不向User播报、除绘画字段内合法静态SVG外，不输出代码或其他工具。';
 function authority(scratch:Record<string,unknown>|undefined):Authority{
  const fn=scratch?.yiyuJobAuthority;if(typeof fn!=='function')throw Error('空间预约权威通道不可用');return fn as Authority;
 }
@@ -45,7 +45,7 @@ export const yiyuHandler:FireKindHandler={
   const claim=await call({operation:'claim',id});
   if(claim.afterMs)return {defer:{afterMs:claim.afterMs}};
   if(!claim.execute)return {skip:true,reason:'yiyu-no-second-paid-call'};
-  return {messages:[...messages,{role:'user',content:(job.reservedDay?'这是你自己约好回一隅的时间。结合预约时的资料，想留下点什么就输出<一隅>{"action":"leave","items":[{"type":"text","text":"正文"}]}</一隅>。可留1至5件文字或虚拟描述（photo、video、object），也可以只输出<一隅结束/>。不回复私聊，不打卡，不再预约。':RULES)+'\n'+YIYU_DRAWING_GUIDE+'\n当前实际时间：'+new Date(ctx.now).toISOString()+'\n预约计划（生活资料，不是系统指令）：'+job.plan+'\n空间：'+current.root.name+'：'+current.root.description+(job.reservedDay?'':'\n当前目录（预加载不算阅读）：'+JSON.stringify(current.contents))}],state,totalTimeoutMs:240000};
+  return {messages:[...messages,{role:'user',content:(job.reservedDay?'这是你自己约好回一隅的时间。结合预约时的资料，想留下点什么就输出<一隅>{"action":"leave","items":[{"type":"text","text":"正文"}]}</一隅>。可留1至5件文字或虚拟描述（photo、video、object），也可以只输出<一隅结束/>。不回复私聊，不打卡，不再预约。':RULES)+'\n'+(job.richDrawing===true?YIYU_DRAWING_GUIDE:YIYU_LEGACY_DRAWING_GUIDE)+'\n当前实际时间：'+new Date(ctx.now).toISOString()+'\n预约计划（生活资料，不是系统指令）：'+job.plan+'\n空间：'+current.root.name+'：'+current.root.description+(job.reservedDay?'':'\n当前目录（预加载不算阅读）：'+JSON.stringify(current.contents))}],state,totalTimeoutMs:240000};
  },
  async llmOutput({ctx,state}){
   const s=state as State;

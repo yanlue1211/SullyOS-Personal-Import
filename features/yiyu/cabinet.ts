@@ -44,17 +44,27 @@ function cabinetBoot(check:boolean){return `
  function expand(i){
    const body=$('#cabinet-art'), original=$('#cabinet-original');clear(body);clear(original);
    body.append(art(i,'detail'));
+   const charDrawing=i.type==='doodle'&&i.author==='char'&&!!(i.drawing||i.hasDrawing);
+   if(charDrawing&&!body.querySelector('img[data-yy-doodle]')){
+     const img=node('img');img.setAttribute('data-yy-doodle',i.id);img.alt='真实涂鸦';img.style.cssText='display:block;width:100%;max-width:360px;height:auto;object-fit:contain;margin:8px auto';
+     const old=Array.from(body.querySelectorAll('svg[viewBox]')).filter(el=>/^0[ ,]+0[ ,]+256[ ,]+256$/.test(el.getAttribute('viewBox')||''));
+     if(old.length===1)old[0].replaceWith(img);else body.append(img);
+   }
    // A reliable original is always available, even when custom art omits it.
    $('#cabinet-detail').setAttribute('data-yy-item',i.id);
    const source=node('details');source.append(node('summary','完整原文'));
    if(i.title)source.append(node('strong',i.title));
+   if(!charDrawing&&i.type==='doodle'&&(i.hasDrawing||i.drawing)){const img=node('img');img.setAttribute('data-yy-doodle',i.id);img.alt='真实涂鸦';img.style.maxWidth='100%';img.style.height='auto';source.append(img);}
    source.append(node('p',i.text||''),node('small',context(i,'detail').author+' · '+new Date(i.at).toLocaleString()));
-   original.append(source);
+   if(!charDrawing)original.append(source);
+   else if(i.caption&&!String(body.textContent||'').includes(i.caption))original.append(node('p',i.caption));
    if(Array.isArray(i.responses)&&i.responses.length){
      const replies=node('details');replies.append(node('summary','回应 · '+i.responses.length));
      for(const r of i.responses){const e=node('div');e.append(node('small',(r.author==='user'?'你':sp.charName||'角色')+' · '+new Date(r.at).toLocaleString()),node('p',r.text));replies.append(e);}
      original.append(replies);
    }
+   if(charDrawing){$('#cabinet-media').textContent='看原稿';$('#cabinet-media').setAttribute('data-yy-doodle-original',i.id);}
+   else{$('#cabinet-media').textContent='操作';$('#cabinet-media').removeAttribute('data-yy-doodle-original');}
    if(i.music||i.score||i.singingTask)$('#cabinet-media').setAttribute('data-yy-play',i.id);
    else $('#cabinet-media').removeAttribute('data-yy-play');
    $('#cabinet-media').onclick=()=>yiyu.openItem(i.id).catch(()=>{});

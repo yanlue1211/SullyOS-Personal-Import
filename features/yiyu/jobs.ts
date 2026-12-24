@@ -14,6 +14,7 @@ export interface SpaceJob {
  status:'pending'|'running'|'success'|'failed'|'cancelled';
  requestId?:string; day?:string; startedAt?:number; finishedAt?:number; error?:string;
  reservedDay?:string; usage?:QuotaUsage; operationId?:string;
+ richDrawing?:true; // negotiated by the registering web client; old jobs omit
 }
 export interface JobScope {charId:string;ownerGeneration:number}
 /** All methods share the SAME character DO lock as content and quota. No timer,
@@ -49,7 +50,7 @@ export async function listSpaceJobs(port:QuotaPort,scope:JobScope){
  for(const id of await index(port)){const {context:_,fingerprint:__,...job}=await getJob(port,scope,id);jobs.push(job);}
  return jobs;
 }
-export async function registerSpaceJob(port:QuotaPort,scope:JobScope,input:{id:string;reservedDay?:string;generation:string;dueAt:string;plan:string;context:string},now:number){
+export async function registerSpaceJob(port:QuotaPort,scope:JobScope,input:{id:string;reservedDay?:string;generation:string;dueAt:string;plan:string;context:string;richDrawing?:true},now:number){
  if(!uuid(input.id)||typeof input.generation!=='string'||typeof input.dueAt!=='string'||!/(Z|[+-]\d\d:\d\d)$/.test(input.dueAt)||
     typeof input.plan!=='string'||input.plan.length>1000||typeof input.context!=='string'||!input.context||new TextEncoder().encode(input.context).length>400000)throw Error('空间预约输入无效或上下文超出安全传输预算');
  const dueAt=Date.parse(input.dueAt);if(!Number.isFinite(dueAt))throw Error('空间预约时间无效');
@@ -68,7 +69,7 @@ export async function registerSpaceJob(port:QuotaPort,scope:JobScope,input:{id:s
   if(jobs.some(j=>j.day===input.reservedDay))throw Error('当天已执行过一隅预约');
   if(!cfg?.enabled||cfg.generation!==input.generation||quotaDay(dueAt,cfg.tzId)!==input.reservedDay||jobs.some(j=>j.generation===input.generation&&(j.status==='pending'||j.status==='running')))throw Error('预约额度日期不符或已有预约');
  }
- const job:SpaceJob={version:1,reservedDay:input.reservedDay,...scope,id:input.id,generation:input.generation,dueAt,createdAt:now,plan:input.plan,context:input.context,fingerprint,status:'pending'};
+ const job:SpaceJob={version:1,reservedDay:input.reservedDay,...(input.richDrawing===true?{richDrawing:true}:{}),...scope,id:input.id,generation:input.generation,dueAt,createdAt:now,plan:input.plan,context:input.context,fingerprint,status:'pending'};
  await port.put(key(job.id),job);await updateIndex(port,job.id);return job;
 }
 /** Persist identity before reservations and RUNNING before the caller may call
@@ -104,6 +105,12 @@ export async function completeSpaceJob(port:QuotaPort,scope:JobScope,id:string,i
  let operationId:string|undefined;
  if(input!==undefined){
   if(job.reservedDay&&(input as any)?.action!=='leave')throw Error('预约仅支持留下作品');
+  // The registration, not the currently running Worker version, tells us
+  // whether the receiver can read an SVG receipt. Never send an old browser
+  // an artwork format that its local import validator would reject.
+  if(!job.richDrawing&&(input as any)?.action==='leave'&&Array.isArray((input as any).items)&&
+     (input as any).items.some((i:any)=>i?.drawing!==undefined&&!Array.isArray(i.drawing)||i?.caption!==undefined))
+    throw Error('旧预约仅支持原有笔迹格式');
   const actions:CloudSpacePort={...port,reserveActivity:async()=>({day:job.day!,id:job.requestId!,fingerprint:job.fingerprint})};
   const op=await applyCloudAction(actions,{...scope,generation:job.generation,actor:'char',id:job.requestId,input,at:now});
   operationId=op.op;

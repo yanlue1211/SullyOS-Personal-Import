@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { buildDocument, readRpc, YIYU_SANDBOX } from "../features/yiyu/runner";
 import { type Design, type Item } from "../features/yiyu/schema";
+import {drawingPresentation} from "../features/yiyu/presentation";
+import {doodleSvg} from "../features/yiyu/doodle";
 import { readPhotoPreview } from "../features/yiyu/photoPreview";
 import { list, getItem, type View } from "../features/yiyu/storage";
 import YiyuCardPlayer from './YiyuCardPlayer';
@@ -25,7 +27,7 @@ export default function YiyuRunner({
   charName?: string;
   /** A host-selected page, including synthetic preview rows only. */
   cabinetPage?: Item[];
-  onItem: (id: string) => void;
+  onItem: (id: string, original?:boolean) => void;
   onAction?: (id: string) => void;
   onView: (view: View) => void;
   onError?: (error: string) => void;
@@ -54,6 +56,7 @@ export default function YiyuRunner({
     setSlot(undefined);
     const photoIds=new Set<string>();
     const photos=new Map<string,string|undefined>();
+    const doodleIds=new Set<string>();
     const session = crypto.randomUUID();
     const fontController=new AbortController();
     const stop = () => {
@@ -136,6 +139,14 @@ export default function YiyuRunner({
                     query: a.query,
                     limit: a.limit,
                   });
+              for(const i of (value as {items:Item[]}).items){
+                if((preview||i.charId===charId)&&i.type==="doodle"&&i.drawing){
+                  if(doodleIds.size>=60&&!doodleIds.has(i.id))doodleIds.delete(doodleIds.values().next().value!);
+                  doodleIds.add(i.id);
+                }
+              }
+              const page=value as {items:Item[]};
+              value={...page,items:page.items.map(drawingPresentation)};
               if(!preview){
                 for(const i of (value as {items:Item[]}).items){
                   if(i.charId===charId&&cardKind(i)){
@@ -158,12 +169,22 @@ export default function YiyuRunner({
                 photos.set(id,await readPhotoPreview(charId,id).catch(()=>undefined));
               }
               value=photos.get(id)||null;
-            } else if (r.method === "openItem" || r.method === "openActions") {
+            } else if(r.method==="doodlePreview"){
+              const id=r.args[0];
+              if(typeof id!=="string"||!doodleIds.has(id))throw Error("涂鸦不在已读取的当前角色列表");
+              const item=preview?cabinetPage?.find(i=>i.id===id):await getItem(charId,id);
+              if(!item||item.type!=="doodle"||!item.drawing)throw Error("暂无真实涂鸦");
+              value="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(doodleSvg(item.drawing));
+            } else if (r.method === "openItem" || r.method === "openActions" || r.method==="openDoodleOriginal") {
               if (preview) throw Error("预览不打开私人内容");
               if (typeof r.args[0] !== "string") throw Error("内容ID无效");
               if(cabinetPage!==undefined&&!cabinetPage.some(i=>i.charId===charId&&i.id===r.args[0]))throw Error("不在当前整理柜页");
-              await getItem(charId, r.args[0]);
-              if (active) (r.method === "openActions" ? callbacks.current.onAction || callbacks.current.onItem : callbacks.current.onItem)(r.args[0]);
+              const item=await getItem(charId, r.args[0]);
+              if(r.method==="openDoodleOriginal"&&(item.type!=="doodle"||!item.drawing||!doodleIds.has(item.id)))throw Error("涂鸦原件不在当前列表");
+              if(active){
+                if(r.method==="openActions")(callbacks.current.onAction||callbacks.current.onItem)(r.args[0]);
+                else callbacks.current.onItem(r.args[0],r.method==="openDoodleOriginal");
+              }
               value = true;
             } else {
               if (preview || cabinetPage!==undefined) throw Error("此视图不执行导航");

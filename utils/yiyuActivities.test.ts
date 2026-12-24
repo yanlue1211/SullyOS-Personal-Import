@@ -1264,3 +1264,80 @@ it("目录续行可读单一裸对象、代码框和附带说明，拒绝歧义�
     expect(()=>followUpSpeech(bad)).toThrow();
   }
 });
+
+it("角色精细涂鸦完整SVG、独立短句和原始描述在续作/备份中保留且仅展示短句",async()=>{
+ const {continueActivity}=await import("../features/yiyu/runtime");
+ const {drawingPresentation}=await import("../features/yiyu/presentation");
+ const {doodleSvg}=await import("../features/yiyu/doodle");
+ const generation=(await S.getSpace("a")).space!.generation;
+ const svg="<svg viewBox='0 0 320 400'><defs><linearGradient id='sky'><stop offset='0' stop-color='#789477'/><stop offset='1' stop-color='#F9CAA6'/></linearGradient></defs><rect width='320' height='400' fill='url(#sky)'/><path d='M20 320 Q100 220 160 310 T300 300 Z' fill='#788c84'/><text x='20' y='26'>晚安 &amp; 好梦</text></svg>";
+ const original={text:"以暖色渐变和钢笔画出日落的完整原稿描述。",caption:"今晚替你收一片晚霞。",drawing:{svg}};
+ const next={text:"右侧又添了一颗星星的完整原稿描述。",caption:"再送你一颗星。",drawing:{svg:svg.replace("</svg>","<circle cx='280' cy='30' r='8' fill='#fff'/></svg>")}};
+ const calls:any[]=[];
+ vi.stubGlobal("fetch",vi.fn(async(_,init)=>{calls.push(JSON.parse(init.body));return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(calls.length===1?original:next)}}]}))}));
+ const args={charId:"a",user:{name:"我"} as any,api:{baseUrl:"https://example.invalid",model:"test",apiKey:"test"}};
+ await continueActivity({...args,requestId:"rich",result:{action:"draw",idea:"画晚霞",generation}});
+ const item=(await S.list("a")).items[0];
+ expect(item).toMatchObject(original);
+ expect(doodleSvg(item.drawing)).toContain('<linearGradient id="sky">');
+ expect(doodleSvg(item.drawing)).toContain('晚安 &amp; 好梦');
+ expect(JSON.stringify(calls[0])).toContain("静态 SVG");
+ expect(JSON.stringify(calls[0])).toContain("caption");
+ const preview=drawingPresentation(item);
+ expect(preview).toMatchObject({text:original.caption,title:"",hasDrawing:true});
+ expect((preview as any).drawing).toBeUndefined();
+ expect(JSON.stringify(preview)).not.toContain(original.text);
+ expect(await S.getItem("a",item.id)).toMatchObject(original);
+ const read=await perform("a",{action:"read",ids:[item.id]},"read-art");
+ expect(JSON.stringify(read)).toContain(original.text);
+ expect(JSON.stringify(read)).not.toContain("linearGradient");
+ await continueActivity({...args,requestId:"rich-more",result:{action:"revise",idea:"添星",id:item.id,generation}});
+ const changed=await S.getItem("a",item.id);
+ expect(changed).toMatchObject(next);
+ expect(changed.revisions?.[0]).toMatchObject(original);
+ expect(calls).toHaveLength(2);
+ expect(JSON.stringify(calls[1])).toContain("整个修订后SVG");
+ expect(JSON.stringify(calls[1])).toContain("linearGradient");
+ await expect(perform("b",{action:"revise",id:item.id,version:changed.editedAt,text:"越权",drawing:next.drawing},"cross")).rejects.toThrow();
+ const legacy=[{color:"#112233",width:3,points:[[0,0],[50,50]]}];
+ await expect(perform("a",{action:"revise",id:item.id,version:changed.editedAt,text:"格式不兼容",drawing:legacy},"wrong-format")).rejects.toThrow("原画格式");
+ await expect(S.leave("a",{type:"doodle",text:"非法User画",drawing:next.drawing as any,requestId:"bad-user"})).rejects.toThrow();
+ await perform("a",{action:"leave",items:[{type:"doodle",text:"旧画面说明",drawing:legacy}]},"legacy-one");
+ const old=(await S.list("a")).items.find(i=>i.text==="旧画面说明")!;
+ expect(drawingPresentation(old)).toMatchObject({text:"",drawing:legacy});
+ expect(drawingPresentation(old).caption).toBeUndefined();
+ const backup=await exportBackup(await openDB());
+ const safe=validateBackup(structuredClone(backup));
+ expect(safe).toEqual(backup);
+ await restoreBackup(await openDB(),safe);
+ expect(await S.getItem("a",item.id)).toMatchObject(next);
+ const bad=structuredClone(backup);
+ (bad.find(i=>i.id===item.id) as any).drawing={svg:"<svg viewBox='0 0 1 1'><script>alert(1)</script></svg>"};
+ expect(()=>validateBackup(bad)).toThrow();
+ expect(()=>readAction({action:"leave",items:[{type:"doodle",text:"画",drawing:next.drawing,caption:"两行\n文字"}]})).toThrow();
+ expect(()=>readAction({action:"leave",items:[{type:"text",text:"普通",caption:"错类型"}]})).toThrow();
+});
+it("精细绘画拒绝主动内容、外链、恶意XML、超限与伪造渐变；保留安全曲线和本地光影",async()=>{
+ const {doodleSvg,validDoodle}=await import("../features/yiyu/doodle");
+ const valid="<svg viewBox='0 0 320 320'><defs><radialGradient id='sun' cx='50%' cy='50%' r='40%'><stop offset='0' stop-color='#fff'/><stop offset='100%' stop-color='#ffbb33'/></radialGradient></defs><g transform='translate(12 16) rotate(5 80 80)' opacity='.8'><rect x='4' y='4' width='50' height='65' rx='12' fill='url(#sun)'/><path d='M10 10 C20 30 50 40 80 90 A10 20 0 0 1 100 110 Z' stroke='#111' fill='none'/><text x='15' y='20' font-family='serif'>星星</text></g></svg>";
+ expect(validDoodle({svg:valid})).toBe(true);
+ expect(doodleSvg({svg:valid})).toContain("radialGradient");
+ const pieces=[
+  "<script>alert(1)</script>","<foreignObject><p>bad</p></foreignObject>","<image href='https://example.invalid/a'/>",
+  "<use href='#sun'/>","<a href='javascript:alert(1)'><circle r='3'/></a>","<circle r='1' onload='alert(1)'/>",
+  "<rect width='2' height='2' style='fill:url(https://x.invalid)'/>","<circle r='8' fill='url(https://x.invalid)'/>",
+  "<circle r='8' fill='url(#unknown)'/>","<circle r='8' fill='url(&#35;sun)'/>","<circle r='Infinity'/>",
+  "<circle r='8' transform='scale(999999)'/>","<path d='M0 0 A10 10 0 2 1 1 1'/>",
+  "<path d='M0 0 C 1 2'/>","<text x='1'>&external;</text>","<svg viewBox='0 0 2 2'><circle r='1'/></svg>",
+  "<circle r='1' r='2'/>","<circle r='1' xmlns='http://www.w3.org/1999/xhtml'/>",
+  "<!DOCTYPE svg [<!ENTITY external SYSTEM 'https://example.invalid/a'>]>","<!-- comment -->",
+  "<g>".repeat(12)+"<circle r='1'/>"+"</g>".repeat(12),"<circle r='1'/>".repeat(241)];
+ for(const content of pieces){
+  const drawing={svg:"<svg viewBox='0 0 100 100'>"+content+"</svg>"};
+  expect(validDoodle(drawing),content.slice(0,80)).toBe(false);
+  expect(()=>doodleSvg(drawing)).toThrow();
+  expect(()=>readAction({action:"leave",items:[{type:"doodle",text:"画",drawing}]})).toThrow();
+ }
+ expect(validDoodle({svg:"<svg viewBox='0 0 999999 100'><circle r='1'/></svg>"})).toBe(false);
+ expect(validDoodle({svg:valid,extra:"bad"})).toBe(false);
+});

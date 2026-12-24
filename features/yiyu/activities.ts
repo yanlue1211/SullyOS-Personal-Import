@@ -17,12 +17,12 @@ import { archiveOverflow, sceneCapacity } from "./storage";
 import type { CharacterProfile } from "../../types";
 import type { PreparedMusic } from "./musicPreparation";
 import {validGuide} from "./guide";
-import { validDoodle, type DoodleDrawing } from "./doodle";
+import { validDoodle,validDrawingCaption, type DoodleArtwork } from "./doodle";
 type TrustedMusicAction = { performance?:Item["performance"]; action: "musicDecision"; share: boolean; note: string; title: string; reference: MusicReference; origin: "char" | "user"; isTrial: boolean };
 export type Action =
   | {
       action: "leave";
-      items: Array<{ type: Item["type"]; title?: string; text: string; score?:string; drawing?: DoodleDrawing }>;
+      items: Array<{ type: Item["type"]; title?: string; text: string; score?:string; drawing?: DoodleArtwork; caption?:string }>;
     }
   | {
       action: "browse";
@@ -31,7 +31,7 @@ export type Action =
       query?: string;
     }
   | { action: "read"; ids: string[] }
-  | {action:"revise";id:string;version:number;text:string;drawing?:DoodleDrawing}
+  | {action:"revise";id:string;version:number;text:string;drawing?:DoodleArtwork;caption?:string}
   | { action: "respond"; id: string; text: string }
   | {
       action: "pin" | "unpin" | "archive" | "display" | "collect" | "uncollect";
@@ -84,6 +84,7 @@ export function readAction(value: unknown): Action {
         (i.type==="singing" ? !validGuide(i.score)||i.text.length>5000 : i.score!==undefined) ||
         (i.type === "lyrics" && !validLyricExcerpt(i.text)) ||
         (i.drawing !== undefined && (i.type !== "doodle" || !validDoodle(i.drawing))) ||
+        (i.caption!==undefined&&(i.type!=="doodle"||!i.drawing||!validDrawingCaption(i.caption))) ||
         (i.title !== undefined &&
           (typeof i.title !== "string" || i.title.length > 300))
       )
@@ -93,15 +94,15 @@ export function readAction(value: unknown): Action {
       const title = i.title?.trim() || (long ? Array.from(i.text.trim().replace(/\s+/g," ")).slice(0,18).join("")+"…" : "");
       return { type: i.type, text: i.text, title,
         ...(i.score?{score:i.score}:{}),
-        ...(i.drawing !== undefined ? { drawing: i.drawing } : {}) };
+        ...(i.drawing !== undefined ? { drawing: i.drawing } : {}),...(i.caption!==undefined?{caption:i.caption}: {}) };
     });
     return { action: "leave", items };
   }
   if(v.action==="revise"){
     if(typeof v.id!=="string"||!v.id||v.id.length>1000||!Number.isSafeInteger(v.version)||
        typeof v.text!=="string"||!v.text.trim()||v.text.length>16000||
-       (v.drawing!==undefined&&!validDoodle(v.drawing)))throw Error("续作格式错误");
-    return {action:"revise",id:v.id,version:v.version,text:v.text,drawing:v.drawing};
+       (v.drawing!==undefined&&!validDoodle(v.drawing))||(v.caption!==undefined&&(!v.drawing||!validDrawingCaption(v.caption))))throw Error("续作格式错误");
+    return {action:"revise",id:v.id,version:v.version,text:v.text,drawing:v.drawing,...(v.caption!==undefined?{caption:v.caption}:{})};
   }
   if (v.action === "respond") {
     if (typeof v.id !== "string" || !v.id || v.id.length > 1000 ||
@@ -265,6 +266,7 @@ async function performAction(
         requestId: requestId + ":" + n,
         ...(v.score?{score:v.score}:{}),
         ...(v.drawing !== undefined ? { drawing: v.drawing } : {}),
+        ...(v.caption!==undefined?{caption:v.caption}:{}),
       })).filter(item=>{
         if(item.type!=="text")return true;
         const body=key(item.text);if(seen.has(body))return false;seen.add(body);return true;
@@ -349,7 +351,7 @@ async function performAction(
           title: i.title,
           text: i.text,
           ...(i.performance?{演唱选择:i.performance.mode==="cover"?"带伴奏整首翻唱":"连续清唱片段"}:{}),
-          ...(i.type === "doodle" && validDoodle(i.drawing) ? {hasDrawing: true} : {}),
+          ...(i.type === "doodle" && validDoodle(i.drawing) ? {hasDrawing: true,...(i.caption!==undefined?{caption:i.caption}:{})} : {}),
           ...(i.responses?.length ? {responses:i.responses.map(r=>({author:r.author,text:r.text,at:r.at}))}:{}),
         })),
       };
@@ -374,12 +376,17 @@ async function performAction(
         action.version!==(row.editedAt??row.at)||revisions.length>=20||
         (row.type==="lyrics"&&!validLyricExcerpt(action.text))||
         (row.type==="doodle"?!action.drawing:!!action.drawing))throw Error("无法续作或原件已变化");
-      const drawing=action.drawing?[...(row.drawing||[]),...action.drawing]:undefined;
+      // Old physical strokes are still append-only. New SVG versions carry the
+      // complete updated image; the original remains in version history.
+      if(action.drawing&&row.drawing&&Array.isArray(row.drawing)!==Array.isArray(action.drawing))
+        throw Error("续作必须保持原画格式");
+      const drawing=Array.isArray(action.drawing)
+        ?[...(Array.isArray(row.drawing)?row.drawing:[]),...action.drawing]:action.drawing;
       if(drawing&&!validDoodle(drawing))throw Error("画板已满");
       if(!drawing&&action.text===row.text)throw Error("续作内容未变化");
       const version=row.editedAt??row.at;
-      s.put({...row,text:action.text,drawing,editedAt:Math.max(at,version+1),
-        revisions:[...revisions,{at:version,text:row.text,drawing:row.drawing}]});
+      s.put({...row,text:action.text,drawing,...(action.caption!==undefined?{caption:action.caption}:{}),editedAt:Math.max(at,version+1),
+        revisions:[...revisions,{at:version,text:row.text,drawing:row.drawing,...(row.caption!==undefined?{caption:row.caption}:{})}]});
       response={action:"revise",id:row.id};
       text=char.name+"在一隅继续创作了「"+(row.title||row.text.slice(0,60))+"」："+action.text;
     } else if (action.action === "respond") {

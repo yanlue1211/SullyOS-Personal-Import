@@ -6,7 +6,66 @@ function startYiyuRenderer(config) {
   let port, sequence = 0, alive = true, heartbeat = performance.now();
   const pending = new Map(), waiting = [];
   // Bounded thumbnails stay in the trusted renderer, never in worker DOM or RPC responses.
-  const photoPreviews=new Map();
+  const photoPreviews=new Map(),doodlePreviews=new Map();
+  const originalLabels=/^(?:看原稿|查看原稿|查看原件|查看原图|打开原稿|打开原件)$/;
+  function enhanceLegacyDoodles(){
+    for(const button of root.querySelectorAll('button,[role=button]')){
+      const explicit=button.getAttribute('data-yy-doodle-original');
+      if(!explicit&&!originalLabels.test(String(button.textContent||'').replace(/\s+/g,'')))continue;
+      const box=button.closest('[data-yy-item]');
+      const id=explicit||box?.getAttribute('data-yy-item');
+      if(!id||!known.get(id)?.hasDrawing)continue;
+      button.setAttribute('data-yy-doodle-original',id);
+      if(!box||box.querySelector('img[data-yy-doodle]'))continue;
+      // Only replace a recognizable old 256-unit drawing, never arbitrary themed SVG decoration.
+      const old=[...box.querySelectorAll('svg[viewBox]')].filter(el=>/^0[ ,]+0[ ,]+256[ ,]+256$/.test(el.getAttribute('viewBox')||''));
+      const image=document.createElement('img');
+      image.setAttribute('data-yy-doodle',id);image.alt='真实涂鸦';
+      image.style.cssText='display:block;width:100%;height:auto;max-width:360px;max-height:60vh;object-fit:contain;margin:8px auto;';
+      if(old.length===1)old[0].replaceWith(image);
+      else button.before(image);
+    }
+  }
+  root.addEventListener('click',e=>{
+    let button=e.target.closest?.('[data-yy-doodle-original]');
+    if(!e.isTrusted||!alive)return;
+    const tappedImage=e.target.closest?.('img[data-yy-doodle]');
+    if(!button&&tappedImage){
+      const box=tappedImage.closest('[data-yy-item]');
+      // A thumbnail is not the original action; only an already expanded
+      // artwork with the matching original button receives tap-to-open.
+      button=[...box?.querySelectorAll('[data-yy-doodle-original]')||[]].find(b=>b.getAttribute('data-yy-doodle-original')===tappedImage.getAttribute('data-yy-doodle'));
+    }
+    if(button){
+      const id=button.getAttribute('data-yy-doodle-original');
+      if(!known.get(id)?.hasDrawing)return;
+      e.preventDefault();e.stopImmediatePropagation();void rpc('openDoodleOriginal',[id]).catch(err=>report(err.message));return;
+    }
+    const box=e.target.closest?.('[data-yy-item]');
+    const id=box?.getAttribute('data-yy-item');
+    // A legacy design may have no way to draw a new rich SVG. Show the real
+    // work's native first view rather than a blank/misleading placeholder.
+    if(id&&known.get(id)?.richDrawing&&!box.querySelector('img[data-yy-doodle]')&&box.id!=='cabinet-detail'&&
+       !box.classList.contains('cabinet-object')){
+      e.preventDefault();e.stopImmediatePropagation();void rpc('openItem',[id]).catch(err=>report(err.message));
+    }
+  },true);
+  function fillDoodles(){
+    for(const img of root.querySelectorAll('img[data-yy-doodle]')){
+      const id=img.getAttribute('data-yy-doodle');
+      if(!id||id.length>1000)continue;
+      if(!doodlePreviews.has(id)){
+        if(doodlePreviews.size>=60)continue;
+        doodlePreviews.set(id,rpc('doodlePreview',[id]).catch(()=>null));
+      }
+      void doodlePreviews.get(id).then(data=>{
+        if(!alive||!img.isConnected||img.getAttribute('data-yy-doodle')!==id)return;
+        if(typeof data==='string'&&data.length<=300000&&data.startsWith('data:image/svg+xml;charset=utf-8,')&&/^[A-Za-z0-9_.!~*'()%\-]+$/.test(data.slice('data:image/svg+xml;charset=utf-8,'.length))){
+          img.src=data;img.setAttribute('data-yy-doodle-ready','true');
+        }else{img.removeAttribute('data-yy-doodle-ready');img.removeAttribute('src');}
+      });
+    }
+  }
   function fillPhotos(){
     for(const img of root.querySelectorAll('img[data-yy-photo]')){
       const id=img.getAttribute('data-yy-photo');
@@ -206,7 +265,7 @@ function startYiyuRenderer(config) {
       const out = svg ? document.createElementNS(svgNS, tag) : document.createElement(tag);
       for (const a of node.attributes) {
         const name = a.name.toLowerCase(), value = a.value;
-        if (name === 'data-yy-photo-ready') continue;
+        if (name === 'data-yy-photo-ready'||name==='data-yy-doodle-ready') continue;
         if (name.startsWith('on') || /^(?:srcdoc|srcset|ping|action|formaction|form|target|download|nonce|is|autofocus|xmlns|xmlns:xlink)$/.test(name)) continue;
         if (/^(?:href|xlink:href|src)$/.test(name)) {
           if (!(svg && /^(?:href|xlink:href)$/.test(name) && /^#[a-zA-Z_][\w:.-]*$/.test(value)) &&
@@ -325,7 +384,7 @@ function startYiyuRenderer(config) {
           .map(n => [n.getAttribute('data-yy-node'), n.scrollTop, n.scrollLeft]);
         root.replaceChildren(next);
         restoreDrag();
-        fillPhotos();decorate();
+        enhanceLegacyDoodles();fillPhotos();fillDoodles();decorate();
         const find = id => [...root.querySelectorAll('[data-yy-node]')].find(n => n.getAttribute('data-yy-node') === id);
         for (const [id, top, left] of positions) { const n = find(id); if (n) { n.scrollTop = top; n.scrollLeft = left; } }
         if (focusId) { const n = find(focusId); n?.focus({ preventScroll: true }); if (selection && n?.setSelectionRange) { try { n.setSelectionRange(...selection); } catch {} } }
@@ -335,9 +394,10 @@ function startYiyuRenderer(config) {
           !Array.isArray(m.args) || m.args.length > 1 || JSON.stringify(m).length > 4000) return stop('美化接口格式无效');
       try { const value = await rpc(m.method, m.args);
         if(m.method==='list'&&Array.isArray(value?.items)){
+          doodlePreviews.clear();
           for(const i of value.items){
             if(known.size>=100&&!known.has(i.id))known.delete(known.keys().next().value);
-            known.set(i.id,{id:i.id,title:norm(i.title),note:norm(i.text).slice(0,100)});
+            known.set(i.id,{id:i.id,title:norm(i.title),note:norm(i.text).slice(0,100),hasDrawing:i.type==="doodle"&&!!(i.hasDrawing||i.drawing),richDrawing:i.type==="doodle"&&i.hasDrawing===true&&!i.drawing});
             const hasTask=!!i.singingTask;
             delete i.singingTask;delete i.singingPending;
             if(!i.music&&!i.score&&!hasTask)continue;

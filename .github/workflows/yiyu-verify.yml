@@ -15,6 +15,7 @@ on:
       - 'utils/storageStats.ts'
       - 'utils/yiyu*.test.ts'
       - 'scripts/test-yiyu.mjs'
+      - 'scripts/test-yiyu-doodle.mjs'
       - 'scripts/test-yiyu-isolation.mjs'
       - 'scripts/build-yiyu-runtime.mjs'
       - 'package.json'
@@ -67,6 +68,7 @@ jobs:
           for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/yiyu.html > /dev/null && break; sleep 1; done
           NODE_PATH="$RUNNER_TEMP/yiyu-browser/node_modules" YIYU_SCREENSHOT_DIR="$RUNNER_TEMP/yiyu-shots" node scripts/test-yiyu.mjs
           NODE_PATH="$RUNNER_TEMP/yiyu-browser/node_modules" node scripts/test-yiyu-isolation.mjs
+          NODE_PATH="$RUNNER_TEMP/yiyu-browser/node_modules" node scripts/test-yiyu-doodle.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

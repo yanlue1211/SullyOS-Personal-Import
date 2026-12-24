@@ -501,7 +501,7 @@ export async function leave(
 ) {
   if (
     !TYPES.includes(input.type) ||
-    (input.drawing !== undefined && (input.type !== "doodle" || !validDoodle(input.drawing))) ||
+    (input.drawing !== undefined && (input.type !== "doodle" || !Array.isArray(input.drawing) || !validDoodle(input.drawing))) ||
     typeof input.text !== "string" ||
     !input.text.trim() ||
     input.text.length > 16000 ||

@@ -20,7 +20,8 @@ import {leaveOwnedPhoto} from "../features/yiyu/mediaRetention";
 import {usableBlob} from "../features/yiyu/mediaContract";
 import {describePhoto} from "../features/yiyu/mediaRequests";
 import YiyuVoiceRecorder from "../components/YiyuVoiceRecorder";
-import { YiyuDoodleEditor, YiyuDoodleView } from "../components/YiyuDoodle";
+import {hasRealCharDrawing} from "../features/yiyu/doodle";
+import { YiyuDoodleEditor, YiyuDoodleView, YiyuDoodleImage } from "../components/YiyuDoodle";
 import type { DoodleDrawing } from "../features/yiyu/doodle";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
 import { resolveDialogueApi } from "../utils/characterApi";
@@ -295,13 +296,15 @@ export default function YiyuApp() {
       epoch.current++;
     };
   }, [charId, panel, query, filter, snapshot, themedView]);
-  const openItem = (id: string, actions = false) => {
+  const [doodleOriginal,setDoodleOriginal]=useState(false);
+  const openItem = (id: string, actions = false, original=false) => {
     void operate(async () => {
       const owner = charId,
         i = await S.getItem(owner, id),
         f = await S.isFavorite(owner, id);
       if (scope.current !== owner) return;
       setSelected(i);
+      setDoodleOriginal(original);
       setCollected(f);
       setActionMode(actions?"menu":"detail");
       if (actions || (current?.sceneCapacity && (panel === "space" || themedView))) setActionSheet(true);
@@ -334,7 +337,7 @@ export default function YiyuApp() {
   const earlier=(item:Item)=>item.revisions?.length?<details className="yy-responses">
     <summary>历次创作 · {item.revisions.length}</summary>
     {item.revisions.map(v=><article key={v.at}><small>{new Date(v.at).toLocaleString()}</small>
-      {v.drawing&&<YiyuDoodleView drawing={v.drawing} title={item.title}/>}<p style={{whiteSpace:"pre-wrap"}}>{v.text}</p></article>)}
+      {v.drawing&&<YiyuDoodleView drawing={v.drawing} title={item.title}/>} {v.caption&&<p>{v.caption}</p>}<p style={{whiteSpace:"pre-wrap"}}>{v.text}</p></article>)}
   </details>:null;
   const manage = () => {
     setActionSheet(false);
@@ -514,7 +517,7 @@ export default function YiyuApp() {
                 charName={char?.name}
                 design={current}
                 view={themedView ? (panel === "history" ? "all" : panel as S.View) : "current"}
-                onItem={openItem}
+                onItem={(id,original)=>openItem(id,false,original)}
                 onAction={openActions}
                 onView={openView}
                 onError={setError}
@@ -1025,7 +1028,7 @@ export default function YiyuApp() {
                 {(["", "text", "photo", "voice", "music", "lyrics", "doodle", "object", "video", "singing"] as const).map(t=>
                   <button key={t} type="button" aria-pressed={filter===t} onClick={()=>setFilter(t)}>{t?labels[t]:"全部"}</button>)}
               </div>
-              {customCabinet&&current&&items.length>0?<><div className="yy-custom-cabinet"><YiyuRunner key={cabinetKey} charId={charId} charName={char?.name} design={cabinetDesign(current)} cabinetPage={items} onItem={openActions} onAction={openActions} onView={()=>{}} onError={()=>setCabinetFallback(cabinetKey)}/></div><div className="yy-actions">{btn("兼容列表",()=>setCabinetFallback(cabinetKey))}</div></>:<div className="yy-cabinet-shelf">
+              {customCabinet&&current&&items.length>0?<><div className="yy-custom-cabinet"><YiyuRunner key={cabinetKey} charId={charId} charName={char?.name} design={cabinetDesign(current)} cabinetPage={items} onItem={(id,original)=>original?openItem(id,false,true):openActions(id)} onAction={openActions} onView={()=>{}} onError={()=>setCabinetFallback(cabinetKey)}/></div><div className="yy-actions">{btn("兼容列表",()=>setCabinetFallback(cabinetKey))}</div></>:<div className="yy-cabinet-shelf">
               {items.map((i,n) => {
                 const date=new Date(i.at).toLocaleDateString();
                 const prev=n>0?new Date(items[n-1].at).toLocaleDateString():"";
@@ -1039,11 +1042,11 @@ export default function YiyuApp() {
                   onPointerUp={()=>{const press=cabinetPress.current;cabinetPress.current=null;if(press?.id===i.id&&performance.now()-press.at>=350){cabinetSuppress.current=true;openActions(i.id);}}}
                   onContextMenu={e=>{e.preventDefault();}}
                   onClick={()=>{if(cabinetSuppress.current){cabinetSuppress.current=false;return;}openItem(i.id);}}>
-                  {i.type==="photo"&&i.author==="user"&&<YiyuPhotoPreview item={i}/>}<span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>
+                  {i.type==="photo"&&i.author==="user"&&<YiyuPhotoPreview item={i}/>} {hasRealCharDrawing(i)?<YiyuDoodleImage drawing={i.drawing} thumbnail/>:<span className="yy-cabinet-object" aria-hidden="true">{icon || (motif==="shell"?"":motif==="star"?"✦":motif==="leaf"?"❧":motif==="bottle"?"◇":motif==="ticket"?"":null)}</span>}
                   <span className="yy-cabinet-copy">
                     <small>{i.performance?.mode==="cover"?"翻唱":i.performance?"清唱":i.type==="doodle"&&!i.drawing?"涂鸦描述":labels[i.type]} · {i.author==="user"?"你":char?.name||"角色"} · {new Date(i.at).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}</small>
-                    {readableTitle(i)&&<strong>{readableTitle(i)}</strong>}
-                    <p>{i.text}</p>
+                    {!hasRealCharDrawing(i)&&readableTitle(i)&&<strong>{readableTitle(i)}</strong>}
+                    <p>{hasRealCharDrawing(i)?i.caption||"":i.text}</p>
                   </span>
                   {(i.pinned||i.wasPinned||i.charCollected)&&<Star weight="fill" size={16} className="yy-cabinet-star"/>}
                 </button>
@@ -1077,14 +1080,15 @@ export default function YiyuApp() {
           )}
           {panel === "detail" && selected && (
             <>
-              <h2>{readableTitle(selected) || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
+              <h2>{hasRealCharDrawing(selected)&&!doodleOriginal?labels[selected.type]:readableTitle(selected) || (selected.type==="doodle"&&!selected.drawing?"涂鸦描述":labels[selected.type])}</h2>
               <small>{new Date(selected.at).toLocaleString()}</small>
               {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
               {selected.type==="singing"&&selected.score&&<YiyuCardPlayer key={selected.id} item={selected}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
-              {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-              <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
-              {earlier(selected)}{responses(selected)}
+              {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title} showDownload={!hasRealCharDrawing(selected)||doodleOriginal} onOpenOriginal={hasRealCharDrawing(selected)?()=>setDoodleOriginal(true):undefined}/>}
+              {hasRealCharDrawing(selected)&&selected.caption&&<p className="yy-detail">{selected.caption}</p>}
+              {hasRealCharDrawing(selected)&&!doodleOriginal?<div className="yy-actions">{btn("看原稿",()=>setDoodleOriginal(true))}</div>:<div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>}
+              {(!hasRealCharDrawing(selected)||doodleOriginal)&&earlier(selected)}{responses(selected)}
               <div className="yy-actions">{btn("操作",()=>{setActionMode("menu");setActionSheet(true);})}</div>
             </>
           )}
@@ -1093,15 +1097,16 @@ export default function YiyuApp() {
       {actionSheet && selected && <div className="yy-sheet-shade" data-mode={actionMode} role="dialog" aria-modal="true" aria-label="物件操作">
         <button className="yy-sheet-dismiss" aria-label="关闭操作" onClick={()=>setActionSheet(false)} />
         <div className="yy-sheet-card">
-          <div className="yy-sheet-head"><strong>{selected.title || labels[selected.type]}</strong>{btn("关闭",()=>setActionSheet(false))}</div>
+          <div className="yy-sheet-head"><strong>{hasRealCharDrawing(selected)&&!doodleOriginal?labels[selected.type]:selected.title || labels[selected.type]}</strong>{btn("关闭",()=>setActionSheet(false))}</div>
           {error&&<p role="alert" className="yy-sheet-error">{error}</p>}
           {actionMode==="detail"&&<>
             {(selected.type==="photo"||selected.type==="voice")&&<YiyuOwnedMedia key={selected.id} item={selected} api={os.apiConfig}/>}
             {selected.type==="singing"&&selected.score&&<YiyuCardPlayer key={selected.id} item={selected}/>}
               {selected.type === "music" && selected.music && <YiyuMusicPlayer key={selected.id} item={selected} />}
-            {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title}/>}
-            <div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>
-            {earlier(selected)}{responses(selected)}
+            {selected.type==="doodle"&&selected.drawing&&<YiyuDoodleView key={selected.id} drawing={selected.drawing} title={selected.title} showDownload={!hasRealCharDrawing(selected)||doodleOriginal} onOpenOriginal={hasRealCharDrawing(selected)?()=>setDoodleOriginal(true):undefined}/>}
+            {hasRealCharDrawing(selected)&&selected.caption&&<p className="yy-detail">{selected.caption}</p>}
+              {hasRealCharDrawing(selected)&&!doodleOriginal?<div className="yy-actions">{btn("看原稿",()=>setDoodleOriginal(true))}</div>:<div className="yy-detail">{selected.type==="photo"&&selected.author==="user"&&<small className="yy-photo-caption">图片描述 / 识别文字</small>}{selected.text}</div>}
+            {(!hasRealCharDrawing(selected)||doodleOriginal)&&earlier(selected)}{responses(selected)}
           </>}
           {(actionMode==="menu"||actionMode==="detail")&&<div className="yy-item-actions">
               {actionMode==="menu"&&btn("查看详情",()=>setActionMode("detail"))}

@@ -62,3 +62,12 @@ it('booking prompt allows real data-only doodles, not raw SVG source',async()=>{
  expect(JSON.stringify(plan.messages)).toContain('drawing');
  expect(JSON.stringify(plan.messages)).toContain('不输出SVG/HTML源码');
 });
+
+it('only a web client that negotiated rich drawing gets the new SVG-and-caption guidance',async()=>{
+ const s=setup();Object.assign(s.job,{reservedDay:'2026-12-09',richDrawing:true});
+ const plan=await yiyuHandler.beforeFire({ctx:s.ctx,charId,taskMeta:s.taskMeta});
+ if(!('messages'in plan))throw Error('missing');
+ const prompt=JSON.stringify(plan.messages);
+ expect(prompt).toContain('静态 SVG');expect(prompt).toContain('caption');expect(prompt).toContain('linearGradient');
+ expect(prompt).not.toContain('不输出SVG/HTML源码');
+});

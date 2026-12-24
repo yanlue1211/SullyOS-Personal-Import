@@ -97,6 +97,7 @@ function projection(item: Item, actor: 'user' | 'char', full: boolean) {
   if (actor === 'user') return { ...item, ...(!full ? { text: item.text.slice(0,200) } : {}) };
   if (known(item)) {
     const {drawing,...visible}=item;
+    if(item.type==="doodle")delete visible.revisions;
     return {...visible,...(drawing ? {hasDrawing:true} : {}),...(!full ? {text:item.text.slice(0,200)} : {})};
   }
   return { id: item.id, type: item.type, author: item.author, at: item.at };
@@ -145,6 +146,7 @@ export async function applyCloudAction(port: CloudSpacePort, args: {
   port=cached(port);
   const action = readCloudAction(args.input);
   if (!['user','char'].includes(args.actor) || (!Number.isSafeInteger(args.at)||args.at<0) || !/^\d{13}:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(args.id)) throw Error('云端空间动作身份无效');
+  if(args.actor==="user"&&action.action==="leave"&&action.items.some(i=>i.caption!==undefined||(i.drawing&&!Array.isArray(i.drawing))))throw Error("User 手绘仅支持原画板笔迹");
   if (args.actor === 'user' && action.action !== 'leave') throw Error('此通道不处理User私人收藏或替角色整理');
   const root = await readCloudSpace(port,args.charId,args.ownerGeneration);
   if (!root) throw Error('云端空间尚未接入');
@@ -176,7 +178,7 @@ export async function applyCloudAction(port: CloudSpacePort, args: {
         next.recentNotes=recent.slice(-256);
       }
       const item:Item={id,charId:root.charId,kind:'item',at:args.at+n,type:source.type,title:source.title||'',text:source.text,
-        author:args.actor,pinned:false,archived:false,shelf:'current',requestId:args.id+':'+n,...(source.drawing!==undefined?{drawing:source.drawing}:{})};
+        author:args.actor,pinned:false,archived:false,shelf:'current',requestId:args.id+':'+n,...(source.drawing!==undefined?{drawing:source.drawing}:{}),...(source.caption!==undefined?{caption:source.caption}:{})};
       updates.set(hash,item);next.current.unshift(hash);next.currentInfo[hash]={pinned:false};creations.push({hash,position:next.itemCount++});items.push(item);
     }
     const skippedDuplicates=action.items.length-items.length;
@@ -188,7 +190,7 @@ export async function applyCloudAction(port: CloudSpacePort, args: {
   }else if(action.action==='read'){
     const items:Item[]=[];
     for(const id of action.ids){const {hash,item}=await load(id);if(item.author==='user'){item.discoveredAt=item.discoveredAt||args.at;updates.set(hash,item);notice=true;}items.push(item);}
-    outcome={action:'read',items:items.map(i=>({id:i.id,type:i.type,author:i.author,title:i.title,text:i.text,...(i.drawing?{hasDrawing:true}:{})}))};
+    outcome={action:'read',items:items.map(i=>({id:i.id,type:i.type,author:i.author,title:i.title,text:i.text,...(i.drawing?{hasDrawing:true,...(i.caption!==undefined?{caption:i.caption}:{})}:{})}))};
     event='在自己的一隅实际打开并读到了：\n'+items.map(i=>(i.title?i.title+'\n':'')+i.text).join('\n\n');
   }else{
     const {hash,item}=await load(action.id);
