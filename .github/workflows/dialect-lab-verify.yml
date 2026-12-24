@@ -1,0 +1,42 @@
+name: Dialect voice lab verification
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'utils/dialectVoice*'
+      - 'utils/seedDialect*'
+      - 'components/DialectSettings.tsx'
+      - 'dialect-lab.*'
+      - 'public/seed-tts-relay.js'
+      - 'scripts/test-dialect-lab.mjs'
+      - 'vite.config.ts'
+      - '.github/workflows/dialect-lab-verify.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sully-ci-dialect-lab-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vitest run utils/dialectVoice.test.ts utils/seedDialect.test.ts
+      - name: Mobile Chromium lab
+        run: |
+          mkdir -p "$RUNNER_TEMP/dialect-browser"
+          pnpm --dir "$RUNNER_TEMP/dialect-browser" add playwright@1.56.1
+          pnpm --dir "$RUNNER_TEMP/dialect-browser" exec playwright install --with-deps chromium
+          pnpm exec vite --host 127.0.0.1 --port 5198 > "$RUNNER_TEMP/dialect-vite.log" 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:5198/dialect-lab.html >/dev/null && break; sleep 1; done
+          VOICE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/dialect-browser/node_modules/playwright/index.mjs" node scripts/test-dialect-lab.mjs

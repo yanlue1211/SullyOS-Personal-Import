@@ -1,4 +1,5 @@
 import type { CharacterProfile } from '../types';
+import { seedReady, seedInput, seedSpeech, seedVoiceStatus, seedLanguageCodes, SEED_MODEL, blobDataUrl, sampleFormat, type SeedDialect } from './seedDialect';
 
 export const dialects = ['重庆话','四川话','山东话','青岛话','河南话'] as const;
 export type Dialect = typeof dialects[number];
@@ -6,7 +7,10 @@ export type SecondVoice = {
     enabled?: boolean;
     language?: Dialect; // 旧版单选及回退读取
     languages?: Dialect[];
-    model?: 'flash' | 'plus' | 'cosyPlus' | 'cosyFlash';
+    model?: 'flash' | 'plus' | 'cosyPlus' | 'cosyFlash' | 'seed';
+    seedLanguages?: Dialect[];
+    seedVoiceId?: string;
+    seedRates?: Partial<Record<Dialect, number>>;
     cosyLanguages?: Dialect[];
     cosyPlusVoiceId?: string;
     cosyFlashVoiceId?: string;
@@ -18,10 +22,11 @@ export type SecondVoice = {
     rates?: Partial<Record<Dialect, number>>;
 };
 export function dialectProfile(d?: SecondVoice) {
+    if(d?.model==='seed')return {seed:true,cosy:false,name:'豆包 Seed TTS 3.0',model:SEED_MODEL,id:d.seedVoiceId?.trim()||'',rates:d.seedRates,idKey:'seedVoiceId',ratesKey:'seedRates'} as const;
     if (d?.model === 'cosyPlus' || d?.model === 'cosyFlash') {
         const plus = d.model === 'cosyPlus';
         return {
-            cosy: true,
+            seed:false,cosy: true,
             name: plus ? 'CosyVoice 3.5 Plus' : 'CosyVoice 3.5 Flash',
             model: plus ? 'cosyvoice-v3.5-plus' : 'cosyvoice-v3.5-flash',
             id: (plus ? d.cosyPlusVoiceId : d.cosyFlashVoiceId)?.trim() || '',
@@ -32,7 +37,7 @@ export function dialectProfile(d?: SecondVoice) {
     }
     const plus = d?.model === 'plus';
     return {
-        cosy: false,
+        seed:false,cosy: false,
         idKey: plus ? 'plusVoiceId' : 'voiceId',
         ratesKey: plus ? 'plusRates' : 'rates',
         name: plus ? '千问 3.1 Plus' : '千问 3.1 Flash',
@@ -57,15 +62,18 @@ export function configure(workspace: string, key: string) {
 export function forgetCredentials() { localStorage.removeItem(slot); }
 const cosyDialects: readonly Dialect[] = ['四川话','山东话','河南话'];
 export function supportsDialect(d:SecondVoice|undefined,lang:Dialect) {
-    return (dialectProfile(d).cosy ? cosyDialects : dialects).includes(lang);
+    const p=dialectProfile(d);
+    return p.seed ? Object.prototype.hasOwnProperty.call(seedLanguageCodes,lang) : (p.cosy ? cosyDialects : dialects).includes(lang);
 }
 export function selectedDialects(d?: SecondVoice): Dialect[] {
     const list = Array.isArray(d?.languages) ? d.languages : d?.language ? [d.language] : [];
-    const chosen = dialectProfile(d).cosy && Array.isArray(d?.cosyLanguages) ? d.cosyLanguages : list;
+    const p=dialectProfile(d);
+    const chosen=p.seed ? (d?.seedLanguages??list) : p.cosy && Array.isArray(d?.cosyLanguages) ? d.cosyLanguages : list;
     return [...new Set(chosen.filter(x=>supportsDialect(d,x)))];
 }
 function availableDialects(d?: SecondVoice): Dialect[] {
-    return d?.enabled && dialectProfile(d).id && credentials().key ? selectedDialects(d) : [];
+    const p=dialectProfile(d);
+    return d?.enabled && p.id && (p.seed?seedReady():credentials().key) ? selectedDialects(d) : [];
 }
 export function routedDialect(raw:string,d?:SecondVoice,foreign?:string) {
     if(foreign)return;
@@ -162,7 +170,7 @@ function cosyScript(raw:string,lang:Dialect,mood:string) {
 }
 export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,emotion?:string) {
     const profile=dialectProfile(d);
-    if(!supportsDialect(d,lang))throw Error('当前模型不支持该方言');
+    if(profile.seed||!supportsDialect(d,lang))throw Error('当前模型不支持该方言');
     const text=dialectText(raw);
     if(!adaptDialectCues(text).trim())throw Error('方言语音缺少台词');
     const rate=Math.max(.5,Math.min(1.5,profile.rates?.[lang]||1));
@@ -201,19 +209,18 @@ async function request(input: Record<string,unknown>, model?:string) {
     } finally { clearTimeout(timer); }
 }
 export async function enrollVoice(blob: Blob,d?:SecondVoice) {
-    const {model}=dialectProfile(d);
-    const audio=await new Promise<string>((ok,fail)=>{
-        const reader=new FileReader();
-        reader.onload=()=>ok(String(reader.result).replace(/^data:[^,]*,/, 'data:audio/mpeg;base64,'));
-        reader.onerror=()=>fail(Error('样音读取失败'));
-        reader.readAsDataURL(blob);
-    });
+    const {model,seed}=dialectProfile(d);
+    if(seed)throw Error('豆包需要在试听台指定音色 ID');
+    const format=sampleFormat(blob);
+    const mime=format==='mp3'?'audio/mpeg':format==='m4a'?'audio/mp4':'audio/wav';
+    const audio=(await blobDataUrl(blob)).replace(/^data:[^,]*,/, 'data:'+mime+';base64,');
     const id=JSON.parse(await request({action:'create_voice',target_model:model,prefix:'sully',audio,language_hints:['zh']})).output?.voice_id;
     if(typeof id!=='string'||!id)throw Error('未收到音色 ID，请先到百炼核实');
     return id;
 }
 export async function voiceStatus(id:string,d?:SecondVoice){
-    const {model,name}=dialectProfile(d);
+    const {model,name,seed}=dialectProfile(d);
+    if(seed)return (await seedVoiceStatus(id)).status;
     const out=JSON.parse(await request({action:'query_voice',voice_id:id})).output;
     if(out?.target_model && out.target_model!==model)throw Error('请使用'+name+' 音色');
     return voiceStatusText(out?.status);
@@ -227,8 +234,12 @@ export function voiceStatusText(status?:string) {
     }
 }
 export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,emotion?:string) {
-    const {model,id}=dialectProfile(d);
+    const {model,id,seed,rates}=dialectProfile(d);
     if(!d?.enabled||!id)throw Error('请先启用第二语言并绑定所选模型音色');
+    if(seed){
+        if(!supportsDialect(d,lang))throw Error('当前模型不支持该方言');
+        return seedSpeech(id,seedInput(raw,lang as SeedDialect,Math.max(.5,Math.min(1.5,rates?.[lang]||1)),emotion));
+    }
     const data=await request(dialectInput(raw,lang,d,emotion),model);
     const events=data.startsWith('{')?[data]:data.split(/\r?\n/).filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trim()).filter(x=>x&&x!=='[DONE]');
     const parts: ArrayBuffer[]=[];
