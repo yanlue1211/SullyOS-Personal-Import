@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import type { CharacterProfile } from '../../types';
 import type { MemoryNode } from './types';
 import { DB } from '../db';
-import { MemoryNodeDB, MemoryVectorDB, EventBoxDB, RoomPlateDB, AnticipationDB, plateId } from './db';
+import { MemoryLinkDB, MemoryNodeDB, MemoryVectorDB, EventBoxDB, RoomPlateDB, AnticipationDB, plateId } from './db';
 import { applyMemoryOverwrite, reviewMemoryOverwrite, type MemoryOverwritePatch } from './overwrite';
 
 const embed = vi.hoisted(() => vi.fn());
@@ -287,4 +287,69 @@ it('reverse palace edits preserve preexisting explicitly calibrated divergent ar
     await applyMemoryOverwrite(recovery,charId,config);
     expect((await DB.getCharacter(charId))!.memories![0].summary).toBe('档案已校准且与宫殿不同');
     expect((await MemoryNodeDB.getById(nodeId))!.content).toBe(node.content);
+});
+
+describe('event box regroup with original IDs', () => {
+    async function scenario(id: string) {
+        const f = await fixture('regroup-' + id);
+        const old = (await EventBoxDB.getById(f.node.eventBoxId!))!;
+        const boxId = old.id + '-split';
+        const summary: MemoryNode = { ...f.node, id: f.charId + '-summary', origin: 'system',
+            eventBoxId: boxId, isBoxSummary: true, content: '已经完成', embedded: false };
+        const box = { ...old, id: boxId, name: '经过和结果', summaryNodeId: summary.id,
+            liveMemoryIds: [] as string[], archivedMemoryIds: [f.nodeId] };
+        const data = { type: 'sully_memory_palace_regroup', version: 1, charId: f.charId,
+            before: { nodes: [f.node], eventBoxes: [old] },
+            after: { nodes: [{ ...f.node, archived: true, eventBoxId: boxId }, summary], eventBoxes: [box] } };
+        return { ...f, old, box, summary, data };
+    }
+    it('moves, archives, embeds only the summary, and reverses with the same IDs', async () => {
+        const f = await scenario('reverse');
+        const { data, charId, summary, old, box } = f;
+        await MemoryNodeDB.save({ ...f.node, accessCount: 42 });
+        embed.mockReset().mockResolvedValue([new Float32Array([0, 1])]);
+        let recovery: unknown;
+        const result = await applyMemoryOverwrite(data, charId, config, undefined, async file => { recovery = file; return true; });
+        expect(result.regroup).toEqual({ added: 1, removed: 0, addedBoxes: 1, removedBoxes: 1, detached: 0, restored: 0 });
+        expect(embed.mock.calls[0][0].map((n: MemoryNode) => n.id)).toEqual([summary.id]);
+        expect(await MemoryNodeDB.getById(f.nodeId)).toMatchObject({ archived: true, eventBoxId: box.id, accessCount: 42 });
+        expect(await EventBoxDB.getById(old.id)).toBeFalsy();
+        expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeTruthy();
+        expect((await reviewMemoryOverwrite(data, charId)).nodes).toBe(0);
+        const link = { id: charId + '-edge', sourceId: summary.id, targetId: f.nodeId, type: 'temporal' as const, strength: 0.5 };
+        await MemoryLinkDB.save(link);
+        let redo: unknown;
+        await applyMemoryOverwrite(recovery, charId, config, undefined, async file => { redo = file; return true; });
+        expect(await MemoryLinkDB.getByNodeId(summary.id)).toEqual([]);
+        expect(await MemoryNodeDB.getById(summary.id)).toBeFalsy();
+        expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeFalsy();
+        expect(await EventBoxDB.getById(old.id)).toEqual(old);
+        expect(await MemoryNodeDB.getById(f.otherId)).toEqual(f.newNode);
+        expect(embed).toHaveBeenCalledTimes(1);
+        await applyMemoryOverwrite(redo, charId, config, undefined, async () => true);
+        expect(await MemoryLinkDB.getByNodeId(summary.id)).toEqual([link]);
+    });
+    it('rejects incomplete graphs, edits to sources, and missing recovery before embedding', async () => {
+        const { data, charId, box } = await scenario('guards');
+        embed.mockReset();
+        await expect(applyMemoryOverwrite(data, charId, config)).rejects.toThrow('恢复文件');
+        await expect(applyMemoryOverwrite(data, charId, config, undefined, async () => false)).rejects.toThrow('取消');
+        const edited = structuredClone(data);
+        edited.after.nodes[0].content = 'tampered';
+        await expect(reviewMemoryOverwrite(edited, charId)).rejects.toThrow('原始片段');
+        box.archivedMemoryIds.push('missing');
+        await expect(reviewMemoryOverwrite(data, charId)).rejects.toThrow('引用冲突');
+        expect(embed).not.toHaveBeenCalled();
+    });
+    it('leaves concurrent box edits intact even after embedding', async () => {
+        const { data, charId, summary, old } = await scenario('race');
+        embed.mockReset().mockImplementationOnce(async () => {
+            await EventBoxDB.save({ ...old, name: '刚手改' });
+            return [new Float32Array([0, 1])];
+        });
+        await expect(applyMemoryOverwrite(data, charId, config, undefined, async () => true)).rejects.toThrow('已变化');
+        expect((await EventBoxDB.getById(old.id))?.name).toBe('刚手改');
+        expect(await MemoryNodeDB.getById(summary.id)).toBeFalsy();
+        expect(await MemoryVectorDB.getByMemoryId(summary.id)).toBeFalsy();
+    });
 });

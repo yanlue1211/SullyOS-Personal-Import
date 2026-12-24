@@ -1,8 +1,10 @@
+import { parseRegroup, planRegroup, type RegroupPatch } from './overwriteRegroup';
 import { readCalibrationField, writeCalibrationField } from './overwriteSnapshot';
 import { withMemoryOverwrite } from './overwriteGate';
 /**
  * Personal import adapter: apply an externally reviewed edit patch to existing IDs.
- * No deletions, no new nodes, no extraction, no waterline reads or writes.
+ * Text patches never create/remove rows. Regroup uses separate, closed snapshots.
+ * Neither path reads or writes the waterline.
  * The normal JSON append importer remains unchanged.
  */
 import type { CharacterProfile } from '../../types';
@@ -49,9 +51,21 @@ export interface MemoryOverwriteDetail {
     fence?: CharacterProfile['memoryOverwriteFence'];
 }
 export interface MemoryOverwriteResult {
+    regroup?: { added: number; removed: number; addedBoxes: number; removedBoxes: number; detached: number; restored: number };
     nodes: number; vectors: number; boxes: number; anticipations: number; plates: number; archives: number;
 }
+type Input = MemoryOverwritePatch & { structure?: ReturnType<typeof parseRegroup> };
+function prepare(data: unknown, charId: string): Input {
+    if ((data as RegroupPatch)?.type !== 'sully_memory_palace_regroup') {
+        const { structure: _, ...plain } = validateMemoryOverwritePatch(data, charId) as Input;
+        return plain;
+    }
+    const structure = parseRegroup(data, charId);
+    return { type: 'sully_memory_palace_edit_patch_preview', version: 1, charId, structure,
+        nodeEdits: [], eventBoxEdits: [], anticipationEdits: [], roomPlateEdits: [] };
+}
 type Plan = {
+    regroup?: ReturnType<typeof planRegroup>;
     nodes: MemoryNode[]; boxes: EventBox[]; anticipations: Anticipation[]; plates: RoomPlate[];
     changedTexts: MemoryNode[]; originalPlates: RoomPlate[];
     character: CharacterProfile; originalCharacter: CharacterProfile; archives: number;
@@ -150,13 +164,13 @@ const STORES = ['memory_nodes', 'memory_vectors', 'event_boxes', 'anticipations'
 /** Read all selected rows in one transaction. On commit, repeat the comparison inside
  * the same readwrite transaction as the writes, preserving concurrent unrelated records. */
 async function transact(
-    patch: MemoryOverwritePatch,
-    commit?: { vectors: Map<string, MemoryVector>; expected: Map<string, string> },
+    patch: Input,
+    commit?: { vectors: Map<string, MemoryVector>; expected: Map<string, string>; links?: string },
 ): Promise<Plan> {
     const db = await openDB();
     const charId = patch.charId;
     return new Promise((resolve, reject) => {
-        const tx = db.transaction(STORES, commit ? 'readwrite' : 'readonly');
+        const tx = db.transaction(patch.structure ? [...STORES, 'memory_links'] : STORES, commit ? 'readwrite' : 'readonly');
         let plan: Plan | undefined;
         let failure: unknown;
         const get = (store: string, id: string) => tx.objectStore(store).get(id);
@@ -168,7 +182,21 @@ async function transact(
         const ants = patch.anticipationEdits.map(e => get('anticipations', e.id));
         const rooms = [...new Set(patch.roomPlateEdits.map(e => e.room))];
         const plates = rooms.map(room => get('room_plates', plateId(charId, room)));
-        const reads = [characterReq, ...nodes, ...nodeVectors, ...archiveNodes, ...boxes, ...ants, ...plates];
+        // Read the current character for backlinks, plus global primary keys
+        // for collision protection (a different character can own the ID).
+        const g = patch.structure;
+        const scope = g && {
+            nodes: tx.objectStore('memory_nodes').index('charId').getAll(charId),
+            boxes: tx.objectStore('event_boxes').index('charId').getAll(charId),
+            newNodes: g.nodeIds.filter(id => !g.before.nodes.has(id)).map(id => get('memory_nodes', id)),
+            newBoxes: g.boxIds.filter(id => !g.before.boxes.has(id)).map(id => get('event_boxes', id)),
+            edges: g.nodeIds.filter(id => !g.after.nodes.has(id)).flatMap(id =>
+                ['sourceId', 'targetId'].map(k => tx.objectStore('memory_links').index(k).getAll(id))),
+            collisions: g.restoreLinks.map(l => get('memory_links', l.id)),
+            vectors: g.nodeIds.map(id => get('memory_vectors', id)),
+        };
+        const structureReads = scope ? [scope.nodes, scope.boxes, ...scope.newNodes, ...scope.newBoxes, ...scope.vectors, ...scope.edges, ...scope.collisions] : [];
+        const reads = [...structureReads, characterReq, ...nodes, ...nodeVectors, ...archiveNodes, ...boxes, ...ants, ...plates];
         let remaining = reads.length;
         tx.oncomplete = () => plan ? resolve(plan) : reject(new Error('未完成校准预览'));
         tx.onabort = () => reject(failure || tx.error || new Error('校准未保存，整笔已回滚'));
@@ -201,6 +229,28 @@ async function transact(
                     if (current.name !== edit.beforeName || !same(current.tags, edit.beforeTags)) throw conflict('事件盒', edit.id);
                     nextBoxes.push({ ...current, name: edit.afterName, tags: [...edit.afterTags] });
                 });
+                let regroup: Plan['regroup'];
+                if (g && scope) {
+                    for (const req of [...scope.newNodes, ...scope.newBoxes, ...scope.vectors]) {
+                        if (req.result && req.result.charId !== charId) throw conflict('重组 ID', req.result.id || req.result.memoryId);
+                    }
+                    const linked = new Set<string>();
+                    for (const m of character.memories ?? []) if (m.palaceMemoryId) linked.add(m.palaceMemoryId);
+                    regroup = planRegroup(g, { nodes: scope.nodes.result, eventBoxes: scope.boxes.result }, linked, scope.edges.flatMap(r => r.result));
+                    if (regroup) {
+                        if (scope.collisions.some(r => r.result)) throw new Error('恢复连接 ID 已占用');
+                        if (commit && commit.links !== JSON.stringify(regroup.detached)) throw new Error('记忆连接已变化，请重新预览');
+                        for (let i = 0; i < g.nodeIds.length; i++) {
+                            if (!g.before.nodes.has(g.nodeIds[i]) && scope.vectors[i].result) throw conflict('已有向量', g.nodeIds[i]);
+                        }
+                        for (const n of regroup.changedTexts) {
+                            if (linked.has(n.id)) throw conflict('摘要有关联档案', n.id);
+                        }
+                        nextNodes.push(...regroup.writes);
+                        nextBoxes.push(...regroup.boxWrites);
+                        changedTexts.push(...regroup.changedTexts);
+                    }
+                }
                 const nextAnts: Anticipation[] = [];
                 patch.anticipationEdits.forEach((edit, i) => {
                     const current = requireOwned<Anticipation>(ants[i].result, charId, '期盼', edit.id);
@@ -260,7 +310,7 @@ async function transact(
                 const detail = { charId, nodeEdits: patch.nodeEdits, legacyEdits: patch.legacyEdits ?? [], linkedArchiveEdits: patch.linkedArchiveEdits ?? [], monthlyEdits: patch.monthlyEdits, profileEdits: patch.profileEdits };
                 const nextChar = applyArchiveOverwrite(character, detail);
                 const archives = (nextChar.memories || []).filter((m, i) => m !== character.memories?.[i]).length + derived;
-                if (nextNodes.length || nextBoxes.length || nextAnts.length || nextPlates.length || archives) {
+                if (regroup || nextNodes.length || nextBoxes.length || nextAnts.length || nextPlates.length || archives) {
                     nextChar.memoryOverwriteFence = {
                         revision: Math.max(Date.now(), (character.memoryOverwriteFence?.revision ?? 0) + 1),
                         monthlyKeys: [...new Set([...(character.memoryOverwriteFence?.monthlyKeys ?? []), ...(patch.monthlyEdits ?? []).map(e => e.id)])],
@@ -269,7 +319,7 @@ async function transact(
                             ...(nextChar.memories ?? []).filter((m, i) => m !== character.memories?.[i]).map(m => m.id)])],
                     };
                 }
-                plan = { nodes: nextNodes, boxes: nextBoxes, anticipations: nextAnts, plates: nextPlates, changedTexts, originalPlates: plates.map(p => p.result), character: nextChar, originalCharacter: character, archives };
+                plan = { regroup, nodes: nextNodes, boxes: nextBoxes, anticipations: nextAnts, plates: nextPlates, changedTexts, originalPlates: plates.map(p => p.result), character: nextChar, originalCharacter: character, archives };
                 if (!commit) return;
                 // A node that now needs a different embedding than the reviewed snapshot must not be written.
                 for (const node of changedTexts) {
@@ -279,21 +329,34 @@ async function transact(
                     const f32 = vector.vector as Float32Array;
                     tx.objectStore('memory_vectors').put({ ...vector, vector: new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength) });
                 }
+                if (regroup) {
+                    const edges = tx.objectStore('memory_links');
+                    for (const edge of regroup.detached) edges.delete(edge.id);
+                    for (const edge of g!.restoreLinks) edges.add(edge);
+                    for (const id of regroup.removed) {
+                        tx.objectStore('memory_nodes').delete(id);
+                        tx.objectStore('memory_vectors').delete(id);
+                    }
+                    for (const id of regroup.removedBoxes) tx.objectStore('event_boxes').delete(id);
+                }
                 nextNodes.forEach(n => tx.objectStore('memory_nodes').put(n));
                 nextBoxes.forEach(b => tx.objectStore('event_boxes').put(b));
                 nextAnts.forEach(a => tx.objectStore('anticipations').put(a));
                 nextPlates.forEach(p => tx.objectStore('room_plates').put(p));
-                if (nextNodes.length || nextBoxes.length || nextAnts.length || nextPlates.length || archives) tx.objectStore('characters').put(nextChar);
+                if (regroup || nextNodes.length || nextBoxes.length || nextAnts.length || nextPlates.length || archives) tx.objectStore('characters').put(nextChar);
             } catch (error) { failure = error; tx.abort(); }
         };
     });
 }
 function counts(plan: Plan): MemoryOverwriteResult {
-    return { nodes: plan.nodes.length, vectors: plan.changedTexts.length, boxes: plan.boxes.length,
+    const g = plan.regroup;
+    return { nodes: plan.nodes.length + (g?.removed.size ?? 0), vectors: plan.changedTexts.length,
+        boxes: plan.boxes.length + (g?.removedBoxes.size ?? 0),
+        ...(g ? { regroup: { added: g.added, removed: g.removed.size, addedBoxes: g.addedBoxes, removedBoxes: g.removedBoxes.size, detached: g.detached.length, restored: g.restored } } : {}),
         anticipations: plan.anticipations.length, plates: plan.plates.length, archives: plan.archives };
 }
 export async function reviewMemoryOverwrite(data: unknown, charId: string, remote?: RemoteVectorConfig): Promise<MemoryOverwriteResult> {
-    const patch = validateMemoryOverwritePatch(data, charId);
+    const patch = prepare(data, charId);
     assertLocalOnly(remote); assertNoPlateJob(charId);
     return counts(await transact(patch));
 }
@@ -301,17 +364,22 @@ export async function reviewMemoryOverwrite(data: unknown, charId: string, remot
 async function applyMemoryOverwriteUnlocked(data: unknown, charId: string, embedding: EmbeddingConfig, remote?: RemoteVectorConfig,
     saveRecovery?: (recovery: unknown) => Promise<boolean>,
 ): Promise<MemoryOverwriteResult> {
-    const patch = validateMemoryOverwritePatch(data, charId);
+    const patch = prepare(data, charId);
     assertLocalOnly(remote); assertNoPlateJob(charId);
     const release = lockMemoryForTurnRevision(charId);
     if (!release) throw new Error('角色记忆正在整理，请结束后再覆盖');
     try {
         const plan = await transact(patch);
         if (!Object.values(counts(plan)).some(Boolean)) return counts(plan);
+        if (plan.regroup && !saveRecovery) throw new Error('重组前必须保存恢复文件');
         if (saveRecovery) {
             const palace = await exportMemoryPalace([{ id: charId, name: plan.character.name }], { includeVectors: true });
             // Ordinary same-ID patch format: the user can restore text without clearing data.
-            const recovery = {
+            const recovery = plan.regroup ? {
+                ...plan.regroup.reverse,
+                recoveryBackup: { palace, character: plan.originalCharacter,
+                    note: '在原ID覆盖入口选择此文件可反向重组。恢复新增和正文变化的节点会重新生成向量。' },
+            } : {
                 ...patch,
                 nodeEdits: patch.nodeEdits.filter(e => plan.nodes.some(n => n.id === e.id)).map(e => ({ ...e, before: e.after, after: e.before, beforeTags: e.afterTags, afterTags: e.beforeTags })),
                 eventBoxEdits: patch.eventBoxEdits.filter(e => plan.boxes.some(b => b.id === e.id)).map(e => ({ ...e, beforeName: e.afterName, afterName: e.beforeName, beforeTags: e.afterTags, afterTags: e.beforeTags })),
@@ -348,11 +416,12 @@ async function applyMemoryOverwriteUnlocked(data: unknown, charId: string, embed
             });
         }
         assertLocalOnly(remote); assertNoPlateJob(charId);
-        const result = await transact(patch, { vectors, expected });
+        const result = await transact(patch, { vectors, expected, links: JSON.stringify(plan.regroup?.detached) });
         // A successful IDB commit must never be reported as a rolled-back import
         // just because a UI/cache notification fails afterwards.
         try {
-            bm25Index.onNodesSaved(result.nodes);
+            if (patch.structure) bm25Index.drop(charId);
+            else bm25Index.onNodesSaved(result.nodes);
             notifyMemoryNodesChanged(charId);
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent<MemoryOverwriteDetail>(MEMORY_OVERWRITE_COMMITTED, { detail: {
