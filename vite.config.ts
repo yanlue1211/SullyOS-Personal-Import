@@ -184,7 +184,7 @@ export default defineConfig({
     assetsDir: 'assets/build',
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
-      input: { main: 'index.html', wardrobe: 'chibi-wardrobe.html' },
+      input: { main: 'index.html', wardrobe: 'chibi-wardrobe.html', dialectLab: 'dialect-lab.html' },
       onwarn(warning, defaultHandler) {
         // 抑制动态导入与静态导入混合的无害警告
         if (warning.message?.includes('dynamic import will not move module into another chunk')) return;
