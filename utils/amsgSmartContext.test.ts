@@ -74,6 +74,8 @@ describe('主动消息智能语境与普通消息、即时对话的一致性', (
         const hint = renderSmartContextGuidance(local.recallTrace, false, char.name);
         expect(hint).toContain('不要再重复“抱抱”“别难过”');
         expect(hint).toContain('对方正在继续同一件事');
+        expect(hint).toContain('语境线索仅供参考');
+        expect(hint).toContain('不汇报标点、字数或分析过程');
         expect(instant.fullMessages.some(message => String(message.content).includes(hint))).toBe(true);
         const stateKey = `${CONVERSATION_ENGAGEMENT_STORAGE_PREFIX}${char.id}`;
         const state = localStorage.getItem(stateKey);
