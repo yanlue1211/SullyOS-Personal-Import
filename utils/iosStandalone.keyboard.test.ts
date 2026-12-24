@@ -85,6 +85,9 @@ const inKeyboardMode = () => document.body.classList.contains('ios-keyboard-open
 
 describe('iOS 全屏 PWA 键盘态', () => {
     beforeEach(() => {
+        // The real cold-start retry ladder lasts up to 3s. Use the test clock so
+        // the scheduled probes and focus animation cannot outlive this jsdom.
+        vi.useFakeTimers();
         document.body.className = '';
         document.body.innerHTML = '';
         document.documentElement.removeAttribute('style');
@@ -93,6 +96,8 @@ describe('iOS 全屏 PWA 键盘态', () => {
     });
 
     afterEach(() => {
+        vi.clearAllTimers();
+        vi.useRealTimers();
         vi.restoreAllMocks();
     });
 
@@ -142,6 +147,12 @@ describe('iOS 全屏 PWA 键盘态', () => {
         expect(document.documentElement.style.getPropertyValue('--standalone-safe-area-top')).toBe('0px');
         expect(document.documentElement.style.getPropertyValue('--standalone-safe-area-bottom')).toBe('0px');
         expect(appHeight()).toBe(`${SCREEN_H - 62}px`);
+        // Exercise the same delayed probe callbacks that used to escape after teardown.
+        expect(vi.getTimerCount()).toBeGreaterThanOrEqual(4);
+        vi.advanceTimersByTime(3000);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(appHeight()).toBe(`${SCREEN_H - 62}px`);
+        expect(inKeyboardMode()).toBe(false);
     });
 
     // 回归守卫：输入框拿到焦点不等于键盘弹出来了。设备上键盘弹不出来时（外接键盘、输入法异常），
