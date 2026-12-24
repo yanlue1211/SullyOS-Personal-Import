@@ -5,6 +5,7 @@ import {
     injectWorldbookDepthEntries,
     isWorldbookEntryActive,
     parseStandardWorldbook,
+    parseSullyWorldbookBundle,
     resolveWorldbookEntries,
     serializeStandardWorldbook,
     splitWorldbookSections,
@@ -275,5 +276,52 @@ describe('mounted worldbook synchronization', () => {
         expect(computeWorldbookGroupMembershipChanges(catalog.packages, '', [], 'AB组')).toEqual([
             { ids: ['a1', 'a2', 'b1'], group: undefined },
         ]);
+    });
+});
+
+
+describe('native worldbook bundle import', () => {
+    const entry = (extra: Record<string, unknown> = {}) => ({
+        uid: 0, comment: '示例词条', content: '合成资料内容', constant: true,
+        key: [], disable: false, position: 1, order: 99, ...extra,
+    });
+    const member = (category: string, scope = 'personal', extra: Record<string, unknown> = {}) => ({
+        category, scope, group: '示例外层分组', bookDisabled: false,
+        worldbook: { entries: { 0: entry() } }, ...extra,
+    });
+    const bundle = (books: unknown[], version = 1) => JSON.stringify({
+        format: 'sullyos-worldbook-bundle', version, books,
+    });
+    it('supports disjoint books and preserves group, scene, ordering, flags, scope and independent IDs', () => {
+        const result = parseSullyWorldbookBundle(bundle([
+            member('对话风格甲', 'personal', {
+                worldbook: { entries: {
+                    0: entry({ position: 2, order: 7, scenes: ['chat.private'] }),
+                    1: entry({ uid: 1, disable: true, scenes: [] }),
+                } },
+            }),
+            member('事实资料乙', 'global', { bookDisabled: true }),
+        ]), 100)!;
+        expect(result.bookCount).toBe(2);
+        expect(result.books).toHaveLength(3);
+        expect(new Set(result.books.map(b => b.id)).size).toBe(3);
+        expect(result.books[0]).toMatchObject({ category: '对话风格甲', scope: 'personal', group: '示例外层分组', position: 2, order: 7, constant: true, disable: false, scenes: ['chat.private'], globalEnabled: false });
+        expect(result.books[1]).toMatchObject({ category: '对话风格甲', disable: true, scenes: [] });
+        expect(result.books[2]).toMatchObject({ category: '事实资料乙', scope: 'global', bookDisabled: true, globalEnabled: false });
+    });
+    it('rejects invalid member, unknown version, duplicate category, and partially invalid entries rather than dropping them', () => {
+        for (const invalid of [
+            bundle([member('可用'), member('错误', 'other')]),
+            bundle([member('可用'), member('错误', 'global', { worldbook: { entries: { 0: entry(), 1: { content: 8 } } } })]),
+            bundle([member('重复'), member(' 重复 ')]),
+            bundle([member('可用')], 2),
+            bundle([]),
+        ]) expect(() => parseSullyWorldbookBundle(invalid)).toThrow();
+    });
+    it('does not intercept existing native or tavern single-book files', () => {
+        const raw = JSON.stringify({format: 'sullyos-worldbook', version: 1, worldbook: {entries: {0: entry()}}});
+        expect(parseSullyWorldbookBundle(raw)).toBeNull();
+        expect(parseStandardWorldbook(raw, '旧版单本')[0]).toMatchObject({ category: '旧版单本', content: '合成资料内容' });
+        expect(parseSullyWorldbookBundle(JSON.stringify({entries: {0: entry()}}))).toBeNull();
     });
 });

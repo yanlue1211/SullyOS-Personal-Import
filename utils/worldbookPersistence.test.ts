@@ -95,3 +95,31 @@ it('repairs legacy stale personal switches before first context, retains global 
  expect(JSON.stringify(result.messages)).not.toContain(disabled.content);expect(JSON.stringify(result.messages)).not.toContain(global.content);expect(JSON.stringify(result.messages)).toContain(local.content);
  expect((await DB.repairMountedWorldbookSwitches(await DB.getAllCharacters(),await DB.getAllWorldbooks())).size).toBe(0);
 });
+
+
+describe('worldbook bundle additive transaction', () => {
+  it('commits distinct entries without auto-mounting; duplicate name or a later storage error rolls all back', async () => {
+    const old = { ...book('bundle-existing','既有资料'), constant: true };
+    const a = { ...book('bundle-alpha','合集甲'), scope: 'personal' as const, globalEnabled: false };
+    const b = { ...book('bundle-beta','合集乙'), scope: 'global' as const, globalEnabled: false };
+    await DB.saveWorldbook(old);
+    await DB.saveCharacter(char('bundle-char',[old]));
+    const mountsBefore = (await DB.getCharacter('bundle-char'))?.mountedWorldbooks;
+    await DB.importWorldbookBundle([a,b]);
+    expect((await DB.getAllWorldbooks()).filter(w => [a.id,b.id].includes(w.id))).toEqual(expect.arrayContaining([a,b]));
+    expect((await DB.getCharacter('bundle-char'))?.mountedWorldbooks).toEqual(mountsBefore);
+    const c = {...a, id:'bundle-rollback-first', category:'不能留下的词条'};
+    await expect(DB.importWorldbookBundle([c,{...b,id:'bundle-duplicate'}])).rejects.toThrow('已存在同名世界书');
+    expect((await DB.getAllWorldbooks()).some(w => w.id===c.id)).toBe(false);
+    await expect(DB.importWorldbookBundle([c,{...b,id:old.id,category:'不同名但已有编号'}])).rejects.toBeTruthy();
+    expect((await DB.getAllWorldbooks()).some(w => w.id===c.id)).toBe(false);
+    expect((await DB.getAllWorldbooks()).find(w => w.id===old.id)).toMatchObject(old);
+    const archived = {...book('bundle-historical','合集历史条例'),scope:'global' as const,constant:true,globalEnabled:false,disable:true};
+    await DB.importWorldbookBundle([archived]);
+    // Same update the existing global group switch applies, no disable patch.
+    await DB.mutateWorldbooks([b.id,archived.id],{bookDisabled:false,globalEnabled:true});
+    const rows=await DB.getAllWorldbooks();
+    expect(rows.find(w=>w.id===archived.id)).toMatchObject({globalEnabled:true,disable:true});
+    expect(isWorldbookEntryActive(rows.find(w=>w.id===archived.id)!,[])).toBe(false);
+  });
+});
