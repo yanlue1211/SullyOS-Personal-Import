@@ -17,12 +17,8 @@ export const MINIMAL_THINKING_PROMPT = `【以下要求仅适用于心象，不�
 /** Only ChatApp's online text bubbles use this cadence. Calls, video, screen companionship,
  * theater and voiced <语音> content retain their own full-punctuation / long-form protocols. */
 export const IM_FRAGMENTED_CHAT_RULES = `【IM 碎片化聊天｜仅线上打字】
-- 普通闲聊、接梗、分享琐事：默认 1—8 条独立短消息，通常 1—4 条就够；每行一个气泡，每条尽量 5—15 个汉字。用户只说一两句时，别忽然回复一篇小作文。
-- 一条气泡只讲一个小点，按自然说话的停顿另起一行。例如：“刚吃完饭\\n撑得不行\\n你在干嘛”；不要把逗号串成一整条长句，也不要输出“||”符号。不能为了凑气泡拆断词、名字或语义。
-- 日常打字用微信／QQ 的自然口语，少写书面从句、解释性铺垫、总结和结尾金句；普通闲聊不要使用句号。问号、感叹号等按语气自然使用，少用“……”和孤零零的省略号，不重复刷屏。
-- 需要认真倾诉、争吵、解释复杂事情、详细回答用户明确的问题时，可以顺势写完整长句、长消息；不要机械截断每句话或为遵守字数而漏掉关键信息。角色自己的语气与情绪不受字数模板绑架。
-- 本规则只限制 ChatApp 线上文字气泡。不限制语音／视频通话、看屏陪伴、线下／剧情模式，也不限制 <语音> 内的朗读内容；这些场景正常用完整标点断句。`;
-export const IM_FRAGMENTED_CHAT_TAIL = '\\n【本轮线上聊天节奏】普通闲聊先短说：1—4 条短气泡就够，单条尽量不超过 15 字；一行一泡，自然分句，少长段落、日常不用句号。需要认真解释时可以写长，语音和其他场景不受限。'; 
+- 平常闲聊用熟悉的口语，按自然停顿分泡，每行一个气泡。不输出“||”，不拆断词义。用户随口一句时，不必堆成小作文；认真倾诉、争论或解释时可以说完整，长短、分泡和标点按人物习惯与当下话题，不为凑气泡截断内容。
+- 仅约束线上打字，不限制语音／视频通话、看屏陪伴、线下／剧情模式及 <语音> 朗读内容。`;
 
 /** Short reminder after cloud task/history blocks; full rules stay in the shared prompt. */
 export const CHAT_EXPRESSION_TAIL_REMINDER = '';

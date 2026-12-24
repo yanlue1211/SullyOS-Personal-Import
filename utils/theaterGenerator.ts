@@ -1,3 +1,4 @@
+import { emotionContextReference } from './emotionContextReference';
 import { isEmotionFeatureOn } from './scheduleFeature';
 /**
  * 日程小剧场（窥视演出）生成器。
@@ -62,7 +63,7 @@ function buildTheaterPrompt(
         ? `\n\n这个时段，「${char.name}」心里盘旋的念头大致是这样（作为情绪底色，别照抄，要化进行为里）：\n${backdrop}`
         : '';
     const buffBlock = (isEmotionFeatureOn(char) && char.buffInjection)
-        ? `\n\n${char.buffInjection}`
+        ? `\n\n${emotionContextReference(char.buffInjection)}`
         : '';
 
     // 「私底下的一面」是这段戏好不好看的关键：趁没人时 ta 最真实、最放松、甚至有点蠢有点怪的样子，

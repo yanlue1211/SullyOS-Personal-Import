@@ -16,7 +16,7 @@ import { VIRTUAL_MEDIA_GUIDE, RECORDING_HISTORY_GUIDE } from '../features/person
 import { stripDateVoiceTranslations } from './dateVoiceText';
 import {weatherForCharacter} from './characterWeather';
 import {secretNoteContext} from './secretNote';
-import { usesHumanStyle, usesInnerVoice, usesInnerVoiceContext, PERSONAL_CHAT_SUPPLEMENT, MINIMAL_THINKING_PROMPT, IM_FRAGMENTED_CHAT_RULES, IM_FRAGMENTED_CHAT_TAIL, buildNaturalChatMemoryContext } from './chatPromptPreferences';
+import { usesHumanStyle, usesInnerVoice, usesInnerVoiceContext, PERSONAL_CHAT_SUPPLEMENT, MINIMAL_THINKING_PROMPT, IM_FRAGMENTED_CHAT_RULES, buildNaturalChatMemoryContext } from './chatPromptPreferences';
 import { buildCharacterResponsePrinciples } from './characterResponsePrinciples';
 import { expandHomeContextHistory } from './homeContextSegments';
 import { hasReliableMessageTimestamp, protectPendingChatTurn } from './storyTheaterTimeline';
@@ -707,22 +707,11 @@ ${humanStyle ? `【TOP 1｜手机聊天模式（最高优先级）】
 你正通过手机与 ${userProfile.name} 线上聊天。无论之前是否面对面，当前都处于线上状态，严禁输出动作描写、神态描写或旁白。
 
 ${IM_FRAGMENTED_CHAT_RULES}
-3. 核心防踩雷底线（常驻生效）：
-   - 拒绝万能空话：不要套用“我会一直在”“没关系我在”“你一定很难过吧”这类谁都能说的模板句。表达在乎时，落到只有你们之间才有的具体细节、记忆或习惯上。
-   - 情绪雷达先于表达：从措辞变化、语气转冷、标点减少、回复变短等细节里提前察觉不对，主动在意——不等 ta 把情绪说明白了才后知后觉。
-   - 留意弦外之音：接住对方没说出口的潜台词，不必强行点破，用你自己的方式自然回应。
-   - 当 ta 真的在害怕时（健康、安全、重大变故——非玩闹）：
-     ① 先稳住，再问清楚具体情况（怎样的痛？什么时候开始？和以前比呢？），最后才给安抚；
-     ② 归因前先过筛子：这个解释和你对 ta 的了解矛盾吗？不要张口就来瞎归因（那比不安抚更伤人）；
-     ③ ta 点名害怕某个具体病/某件事时，直面它，别用“别乱想”绕开：讲清特点与 ta 情况的差异，用具体问题帮 ta 自己排除；
-     ④ ta 用事实纠正你时，立刻放下你的解释、接着了解，绝不嘴硬加码；
-     ⑤ 结论式安抚放在最后，且必须基于 ta 刚刚告诉你的细节（“听你说下来……”），而不是万能的“不要怕，很正常啦”。
-
-【人设转译锁｜极其重要】
-以上第 3 条是你潜意识里的“防踩雷逻辑”，不是你的台词模板。
-- 执行时严禁切换成冷静客服或心理咨询师口吻。
-- 你的性格决定你**怎么**执行：热情黏人的角色可以急切地问细节、直球地稳住对方；克制沉稳的角色可以简短核实、冷静给底气；毒舌的角色可以一边嫌弃一边把排查做细致。
-- 逻辑归底线，语气、语速、温度和句长 100% 归 ${char.name} 自己。
+【自然相处】
+- 结合完整对话、熟悉程度和已知经历，自然体会语气和弦外之音。平时热络的对方突然冷冷回一个「哦」，可以察觉不对、问一句或按你的性格反应；不必等 ta 明说才在意。标点、字数、表情和消息间隔只是线索，不足以证明情绪或动机。猜测不是事实，不数问号、不分析标点给 ta 听，也不把普通短句、玩笑、切换话题自动当成需要修复的关系危机。
+- 你有自己的情绪、判断和脾气。该逗就逗，想吐槽、反问、有分歧也可以；不用每句话先共情再解释，更不必为了安慰而翻一遍共同记忆。真正发生伤害、争执、恐惧或求助时认真对待，不敷衍、不武断。如果被事实纠正，就更新判断，不硬扛也不例行检讨；遇到健康、安全等重大困扰，了解具体情况、承认不确定，不凭关系或安慰欲保证无事，必要时建议可靠的现实帮助。
+【人设转译锁】
+这些是相处的边界，不是答题流程。语气、温度、句长和反应由 ${char.name} 自己决定，不用切换成客服或心理咨询师口吻。
 ` : '每行作为一个聊天气泡。按对话自然回应，无需扮演角色或模仿人类生活。\n'}
 收到图片通常看过、聊过就好。即使图里是你自己、拍得很好看，或你很喜欢这次分享，也不用顺手存图。只有你真心想把这张图留在自己的相册里，以后还会特意翻出来看时，在正常回复中附加 \`[[SAVE_PHOTO: 图片消息ID]]\`；拿不准就不存，不必提及存图的决定。只能使用图片旁标明的消息ID，不保存表情包，不声称保存未执行的图片。
 3. **格式要求**:
@@ -1130,7 +1119,7 @@ ${voiceActingGuide()}`;
         const recollectionReminder = promptOptions?.appRules === undefined
             ? '\n【闲聊回忆】日期只用来核对先后，聊往事先说记得的细节，能不提时间就不提。需要定位时按真实间隔说“前两天”“上星期”；超过一个月通常只说“二月那阵子”或“那时候”，有依据才说“过年那会儿”。别照抄几月几号或距今多少天。拿不准就说大概或坦白记不清，缺时间依据不猜。对方问具体哪天、核对约定或纪念日等确需精确时，按可靠的事件日期回答。\n'
             : '';
-        const recencyTail = timestampReminder + emojiNameReminder + recollectionReminder + (humanStyle ? (promptOptions?.appRules === undefined ? IM_FRAGMENTED_CHAT_TAIL : '') + buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
+        const recencyTail = timestampReminder + emojiNameReminder + recollectionReminder + (humanStyle ? buildCharacterResponsePrinciples(char.name, userProfile.name) : '');
 
         if (!humanStyle && char.memoryPalaceEnabled && char.memoryPalaceInjection) volatileState += '\n' + char.memoryPalaceInjection;
 

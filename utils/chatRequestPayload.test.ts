@@ -135,10 +135,34 @@ describe('timelyByWorker —— 时效段交给 worker，前端这份不重复�
         const topRule = '【TOP 1｜手机聊天模式（最高优先级）】';
         expect(systemPrompt).toContain(topRule);
         expect(systemPrompt.indexOf(topRule)).toBeLessThan(systemPrompt.indexOf('【IM 碎片化聊天｜仅线上打字】'));
-        expect(systemPrompt).toContain('每行一个气泡，每条尽量 5—15 个汉字');
+        expect(systemPrompt).toContain('每行一个气泡');
+        expect(systemPrompt).not.toContain('5—15 个汉字');
+        expect(systemPrompt).toContain('不数问号、不分析标点给 ta 听');
         expect(systemPrompt).toContain('严禁输出动作描写、神态描写或旁白');
         expect(systemPrompt).toContain('人设转译锁');
         expect(systemPrompt).toContain('每行渲染为一个气泡；空格和标点不会拆泡');
+    });
+
+    it.each([
+        ['闲聊', ['吃了吗', '哈哈哈']],
+        ['降温', ['哈哈哈', '你怎么还是不明白', '哦']],
+        ['吐槽', ['你这人怎么还挺欠揍哈哈哈哈']],
+        ['纠正', ['那个日期是星期五，不是昨天']],
+        ['分歧', ['我不喜欢这样，我不同意']],
+        ['重大困扰', ['今天身体不舒服，我很害怕，想找人帮忙']],
+    ])('普通/即时云端实际请求保留%s与角色反应自由', async (_, lines) => {
+        const input = baseInput();
+        input.historyMsgs=lines.map((content,index)=>({id:index+1,charId:input.char.id,role:'user',type:'text',content,timestamp:Date.now()+index})) as any;
+        for (const timelyByWorker of [false,true]) {
+            const payload = await buildChatRequestPayload({...input,timelyByWorker});
+            const stable=String(payload.fullMessages[0].content);
+            expect(stable).toContain('突然冷冷回一个「哦」，可以察觉不对');
+            expect(stable).toContain('想吐槽、反问、有分歧也可以');
+            expect(stable).toContain('如果被事实纠正，就更新判断');
+            expect(stable).toContain('必要时建议可靠的现实帮助');
+            expect(stable).not.toMatch(/情绪雷达先于表达|每条尽量 5—15 个汉字/);
+            expect(payload.cleanedApiMessages.filter(m=>m.role==='user').map(m=>m.content).join('\n')).toContain(lines.at(-1)!);
+        }
     });
 
     it('timelyByWorker: 时钟与真实世界块不进 volatileTail，MCP 块与 tail reminder 不注入', async () => {

@@ -1,3 +1,4 @@
+import { emotionContextReference } from './emotionContextReference';
 import { loadRelationshipContext } from '../features/interweave/request';
 import { PERSONAL_CHAT_SUPPLEMENT } from './chatPromptPreferences';
 import { buildUserClockHint } from './amsgFirePack';
@@ -100,8 +101,8 @@ export const ContextBuilder = {
     buildEmotionContext: (char: CharacterProfile, options?: EmotionContextOptions): string => {
         if ((options?.surface !== 'chat' && options?.surface !== 'home') || !isEmotionFeatureOn(char)) return '';
         const inner = options.innerState ?? getLastInnerState(char.id);
-        return (char.buffInjection ? char.buffInjection + '\n\n' : '')
-            + (inner.trim() ? '### 当前内心想法\n' + inner.trim() + '\n（这是你的内心状态，不是台词，不必说出口；让它自然影响你的回应。）\n\n' : '');
+        return emotionContextReference(char.buffInjection)
+            + (inner.trim() ? '### 当前内心想法\n' + inner.trim() + '\n（这是已有的内心状态，不是台词，不必说出口；它只是参考，不是对方内心的事实或本轮应对任务。）\n\n' : '');
     },
     /** Read-only eligibility preview: never samples probability or performs recall. 不属于该场景的条目也列出，标成 otherScene、不计入。 */
     inspectWorldbooks: (char: CharacterProfile, user: UserProfile, history: WorldbookScanMessage[] = [], scene: WorldbookSceneId = 'chat.private') =>
@@ -714,15 +715,15 @@ const renderCoreContext = async (
         const imp = normalizeUserImpression(char.impression);
         if (imp) {
             context += `### [私密档案: 我眼中的${user.name}] (Private Impression)\n`;
-            context += `(注意：以下内容是你内心对TA的真实看法，不要直接告诉用户，但要基于这些看法来决定你的态度。)\n`;
+            context += `(以下是你从过去相处形成的私密印象，仅供理解；不是对TA的定论或本轮任务。新的事实与TA明确表达优先，不把每次互动套入这里的标签。不要直接向TA汇报这份档案。)\n`;
             context += `- 核心评价: ${imp.personality_core.summary}\n`;
             context += `- 互动模式: ${imp.personality_core.interaction_style}\n`;
             context += `- 我观察到的特质: ${imp.personality_core.observed_traits.join(', ')}\n`;
             context += `- TA的喜好: ${imp.value_map.likes.join(', ')}\n`;
-            if (imp.behavior_profile.emotion_summary) context += `- TA的情绪模式: ${imp.behavior_profile.emotion_summary}\n`;
+            if (imp.behavior_profile.emotion_summary) context += `- 过去观察到的情绪模式: ${imp.behavior_profile.emotion_summary}\n`;
             if (imp.emotion_schema.triggers.positive.length) context += `- 正向触发点（什么会让ta开心）: ${imp.emotion_schema.triggers.positive.join(', ')}\n`;
             context += `- 情绪雷区（负向触发）: ${imp.emotion_schema.triggers.negative.join(', ')}\n`;
-            if (imp.emotion_schema.stress_signals.length) context += `- 压力信号（ta状态不对的征兆）: ${imp.emotion_schema.stress_signals.join(', ')}\n`;
+            if (imp.emotion_schema.stress_signals.length) context += `- 以往的压力线索（不等于当前状态）: ${imp.emotion_schema.stress_signals.join(', ')}\n`;
             context += `- 舒适区: ${imp.emotion_schema.comfort_zone}\n`;
             context += `- 最近观察到的变化: ${imp.observed_changes ? imp.observed_changes.map(c => typeof c === 'string' ? c : (c as any)?.description ? `[${(c as any).period}] ${(c as any).description}` : JSON.stringify(c)).join('; ') : '无'}\n\n`;
         }

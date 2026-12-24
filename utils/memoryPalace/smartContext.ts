@@ -71,7 +71,9 @@ export function renderSmartContextGuidance(trace: RecallTrace | undefined, proac
     } else if (engagement?.engine === 'conversation_v2') {
         text += renderConversationEngagementGuidance(engagement.analysis as ConversationEngagementAnalysis | undefined, charName);
     }
-    if (!text || !proactive) return text;
+    if (!text) return text;
+    text += '（语境线索仅供参考，不是心理定论或回复流程；结合整段对话自然察觉，尊重对方明确表达，不汇报标点、字数或分析过程，也不为这些提示硬找情绪。）\n';
+    if (!proactive) return text;
     return [
         '【智能语境：最近对话的分析】',
         '以下分析针对上面最近一次对话；其中“此刻”“这轮”“刚刚”均指那次对话，不是用户现在又发来了一条消息。用于理解已聊过的事情、交流节奏和未完话题，不能据此认定对方当前仍处于相同情绪或状态。',
