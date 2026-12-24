@@ -2466,9 +2466,16 @@ export default function MemoryPalaceApp() {
         try {
             const data = JSON.parse(await file.text());
             const preview = await reviewMemoryOverwrite(data, char.id, remoteVectorConfig);
-            const description = `当前角色【${char.name}】\n${preview.nodes} 条节点（其中 ${preview.vectors} 条重建向量）、${preview.boxes} 个事件盒、${preview.anticipations} 条期盼、${preview.plates} 块门牌、${preview.archives} 条关联/明确指定的档案。\n\n仅覆盖原ID对应的内容，不删除或新增记忆；导出后新增的记忆、聊天记录、水位线及其他角色不变。正文改变才调用 Embedding API。原始备份请另行保存。\n\n确认继续？`;
+            const changes = preview.regroup;
+            if (data.type === 'sully_memory_palace_regroup' && !changes) {
+                setImportResult('[ok]当前记忆已经与重组结果一致，无需重复导入。');
+                return;
+            }
+            const description = changes
+                ? `当前角色【${char.name}】事件盒重组\n涉及 ${preview.nodes} 条记忆（新增 ${changes.added}，移除 ${changes.removed}），${preview.boxes} 个盒子（新增 ${changes.addedBoxes}，移除 ${changes.removedBoxes}）。\n随去重项移除 ${changes.detached} 条连接，恢复 ${changes.restored} 条连接。将调整成员、归档和摘要，调用 Embedding API 重建 ${preview.vectors} 条向量。未列入的记忆、聊天和水位线不变。\n\n确认继续？`
+                : `当前角色【${char.name}】\n${preview.nodes} 条节点（其中 ${preview.vectors} 条重建向量）、${preview.boxes} 个事件盒、${preview.anticipations} 条期盼、${preview.plates} 块门牌、${preview.archives} 条关联/明确指定的档案。\n\n仅覆盖原ID对应的内容，不删除或新增记忆；导出后新增的记忆、聊天记录、水位线及其他角色不变。正文改变才调用 Embedding API。原始备份请另行保存。\n\n确认继续？`;
             if (!window.confirm(description)) return;
-            if (!window.confirm('请确认已经保存原始记忆宫殿备份及传统档案备份。覆盖操作不会清空库，但会替换上述正文，冲突或失败将整批回滚。确定覆盖？')) return;
+            if (!window.confirm(changes ? '请确认原始备份已保存。重组会增删上述条目，冲突时整批取消。确定重组？' : '请确认已经保存原始记忆宫殿备份及传统档案备份。覆盖操作不会清空库，但会替换上述正文，冲突或失败将整批回滚。确定覆盖？')) return;
             const result = await applyMemoryOverwrite(data, char.id, memoryPalaceConfig.embedding, remoteVectorConfig, async recovery => {
                 const saved = await saveMemoryPalaceExport(JSON.stringify(recovery, null, 2), `${char.name}_覆盖前恢复文件_${Date.now()}.json`, `${char.name}覆盖前恢复文件`);
                 return saved.kind !== 'cancelled' && window.confirm('已交给下载或分享。请确认恢复文件已保存到手机，再继续覆盖；尚未保存请取消。');
@@ -5166,7 +5173,7 @@ create table if not exists memory_vectors (
                             style={{ width: '100%', padding: '10px 0', marginTop: 8, borderRadius: 12, border: '1px solid #bfdbfe', fontWeight: 700, fontSize: 13, color: '#1d4ed8', background: 'white', cursor: importing ? 'not-allowed' : 'pointer' }}>
                             {importing ? '处理中…' : '覆盖导入（原ID校准文件）'}
                         </button>
-                        <div style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.6, marginTop: 6 }}>仅限同一角色的原ID校准文件；保留水位线及其他记忆，不支持云端向量配置下覆盖。请先更新并关闭其他旧版页面；覆盖前会保存含原始宫殿、档案及反向补丁的恢复文件。</div>
+                        <div style={{ fontSize: 11, color: '#6b7280', lineHeight: 1.6, marginTop: 6 }}>支持同一角色的原ID校准文件和事件盒重组补丁。普通宫殿导出不能用于覆盖。保留水位线及其他记忆，不支持云端向量配置下覆盖。请先更新并关闭其他旧版页面；覆盖前会保存含原始宫殿、档案及反向补丁的恢复文件。</div>
                     </div>
                 </div>
                 </>)}
