@@ -49,16 +49,18 @@ describe('independent per-character chat prompt preferences', () => {
  });
 });
 
-it('online IM cadence is stronger, scoped and remains before the final return-to-character tail', async () => {
+it('online IM cadence is natural, scoped, and is not repeated in the final return-to-character tail', async () => {
  const human = {id:'im-cadence',name:'小夏',humanStyleEnabled:true,innerVoiceEnabled:false} as any;
  const user = {name:'用户'} as any;
  const parts = await ChatPrompts.buildSystemPromptParts(human,user,[],[],[],[],undefined,undefined,undefined,undefined,undefined,undefined,{});
  expect(parts.stable).toContain('IM 碎片化聊天｜仅线上打字');
- expect(parts.stable).toContain('每条尽量 5—15 个汉字');
- expect(parts.stable).toContain('普通闲聊不要使用句号');
+ expect(parts.stable).toContain('每行一个气泡');
+ expect(parts.stable).toContain('不必堆成小作文');
+ expect(parts.stable).not.toMatch(/5—15 个汉字|1—4 条|普通闲聊不要使用句号/);
+ expect(parts.stable).toContain('长短、分泡和标点按人物习惯与当下话题');
  expect(parts.stable).toContain('不限制语音／视频通话、看屏陪伴');
- expect(parts.recencyTail).toContain('本轮线上聊天节奏');
- expect(parts.recencyTail.indexOf('本轮线上聊天节奏')).toBeLessThan(parts.recencyTail.indexOf('最后，回到你自己'));
+ expect(parts.recencyTail).not.toContain('本轮线上聊天节奏');
+ expect(parts.recencyTail).toContain('最后，回到你自己');
  const nonHuman = await ChatPrompts.buildSystemPromptParts({...human,humanStyleEnabled:false},user,[],[],[],[],undefined,undefined,undefined,undefined,undefined,undefined,{});
  expect(nonHuman.stable).not.toContain('IM 碎片化聊天');
  expect(nonHuman.recencyTail).not.toContain('本轮线上聊天节奏');

@@ -58,6 +58,44 @@ try { for(const width of [320,390]) {
  await page.getByRole('button',{name:'删除批注',exact:true}).click();
  await page.getByRole('button',{name:'删除',exact:true}).click();
  await page.waitForFunction(async()=>!(await window.qaBooks.DB.getVRAnnotations(window.qaBooks.novel.id)).length);
+ // Real file input → native JSON reader → complete import prevalidation → one IDB transaction.
+ await page.reload(); // fixture defaults back to WorldbookApp (reader overlays fixture nav)
+ await page.getByRole('heading',{name:'测试世界书',exact:true}).waitFor();
+ const importedEntry={uid:0,comment:'合成词条',content:'合成测试正文',constant:true,position:2,order:3,scenes:['chat.private']};
+ const member=(category,scope,entries)=>({category,scope,group:scope==='global'?'合集共同组':'合集风格组',worldbook:{entries},bookDisabled:false});
+ const makeBundle=(books)=>({format:'sullyos-worldbook-bundle',version:1,books});
+ const file=(obj)=>({name:'合成世界书合集.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))});
+ const a=member('合集风格甲','personal',{0:importedEntry,1:{...importedEntry,uid:1,disable:true,scenes:[]}});
+ const b=member('合集风格乙','personal',{0:importedEntry});
+ const common=member('合集共同资料','global',{0:importedEntry,1:{...importedEntry,uid:1,comment:'默认关闭的历史词条',disable:true}});
+ const upload=async obj=>page.locator('input[type=file]').setInputFiles(file(obj));
+ await upload(makeBundle([a,member('无效书','global',{0:{content:8}})]));
+ await page.waitForFunction(()=>window.qaBooks.os.toasts.some(t=>t.message.includes('世界书词条无效或超过总量上限')));
+ assert.equal(await page.evaluate(async()=>(await window.qaBooks.DB.getAllWorldbooks()).filter(w=>w.category?.startsWith('合集')).length),0);
+ await upload(makeBundle([a,b,common]));
+ await page.getByRole('heading',{name:'合集风格甲',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'合集风格乙',exact:true}).waitFor();
+ await page.waitForFunction(async()=>(await window.qaBooks.DB.getAllWorldbooks()).filter(w=>w.category?.startsWith('合集')).length===5);
+ const stored=await page.evaluate(async()=>(await window.qaBooks.DB.getAllWorldbooks()).filter(w=>w.category?.startsWith('合集')));
+ assert.equal(stored.filter(w=>w.scope==='personal').length,3);
+ assert.equal(stored.find(w=>w.scope==='global').globalEnabled,false);
+ assert.equal(stored.find(w=>w.category==='合集风格甲'&&w.disable===true).scenes.length,0);
+ assert.equal(stored.find(w=>w.category==='合集风格甲'&&!w.disable).position,2);
+ assert.equal(stored.find(w=>w.category==='合集风格甲'&&!w.disable).group,'合集风格组');
+ await upload(makeBundle([a,b,common]));
+ await page.waitForFunction(()=>window.qaBooks.os.toasts.some(t=>t.message.includes('已存在同名世界书')));
+ assert.equal(await page.evaluate(async()=>(await window.qaBooks.DB.getAllWorldbooks()).filter(w=>w.category?.startsWith('合集')).length),5);
+ await page.reload();
+ await page.getByRole('heading',{name:'合集风格甲',exact:true}).waitFor();
+ await page.getByRole('tab',{name:/全局世界书/}).click();
+ await page.getByRole('heading',{name:'合集共同资料',exact:true}).click();
+ const bundleSwitch=page.getByRole('switch',{name:'启用全局词条 合成词条',exact:true});
+ assert.equal(await bundleSwitch.getAttribute('aria-checked'),'false');
+ await page.getByRole('switch',{name:'启用分组 合集共同组',exact:true}).click();
+ // UI's global folder toggle keeps per-entry disable=true.
+ await page.waitForFunction(()=>window.qaBooks.os.worldbooks.find(w=>w.category==='合集共同资料'&&!w.disable)?.globalEnabled===true);
+ const disabledHistorical=(await page.evaluate(async()=>await window.qaBooks.DB.getAllWorldbooks())).find(w=>w.title==='默认关闭的历史词条');
+ assert.equal(disabledHistorical.disable,true);
  assert.deepEqual(errors,[]);await page.close();
  } catch(error) {await page.screenshot({path:`${out}/failure-${width}.png`});console.error((await page.locator('body').innerText()).slice(-3000),errors);throw error;}
  } console.log('PASS: 320/390px worldbook book switches, scene saving, grouping; reader edit, cancel deletion and confirmed deletion.');

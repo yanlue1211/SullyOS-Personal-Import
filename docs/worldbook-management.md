@@ -139,3 +139,10 @@ Worker 版本与网页独立：需单独升级后才有云端四类细分。静�
 ### 2026-12-18 文本草稿
 
 在个人或全局分页选择 TXT / DOCX，正文进入单条可编辑草稿，填写标题并保存才入库。取消不写入，切换分页会忽略尚未读完的文档。全局新条目默认关闭。JSON / PNG 仍走原导入流程。
+
+
+### 2026-12-24 世界书合集 JSON 导入
+
+单册 JSON／PNG、酒馆格式及 TXT／DOCX 原入口不变。新增
+`{"format":"sullyos-worldbook-bundle","version":1,"books":[{"category":"独立书名","scope":"personal","group":"外层分组","bookDisabled":false,"worldbook":{"entries":{...}}}]}`，
+每本 worldbook 为现有糯米机原生 v1 的 worldbook 对象，scope 为 personal/global；group、bookDisabled 可省略。整包先校验书名、元数据、词条结构与上限（100 本、10000 条），解析保留原单条启停、常驻、场景和顺序。独立分类、分组、范围，不默认启用全局、不挂角色，不允许同名书混入现有库。在同一 IndexedDB 事务检查最新本地库、用 add 插入新 ID；任一冲突或写失败全包回滚，成功后才更新 UI。没有替换或删除，也不改记忆、角色缓存和上下文布局。旧端不识别合集标记，可分别导入单册 JSON；完整个人资料不随代码或测试发布。

@@ -1081,6 +1081,8 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
     const api = { baseUrl: 'https://emotion.example/v1', apiKey: 'test-key', model: 'emotion' };
     const configured = await pack({ ...char, emotionConfig: { ...settings, api } });
     expect(configured.scheduledEmotionPrompt).toContain('__EMOTION_EVAL_SYSTEM_PROMPT__');
+    expect(configured.scheduledEmotionPrompt).toContain('只在角色出现足以改变情绪底色的明显事件');
+    expect(configured.scheduledEmotionPrompt).not.toContain('找补机制');
     expect(configured.scheduledEmotionPrompt).not.toContain(api.apiKey);
     expect((await pack({ ...char, humanStyleEnabled: false, emotionConfig: { ...settings, api } })).scheduledEmotionPrompt).toBeUndefined();
   });
@@ -1122,7 +1124,9 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
     expect(out.template).not.toContain('禁止无意义道谢');
     expect(out.template.indexOf('【本轮心声格式】')).toBeLessThan(out.template.indexOf('【最近对话上下文】'));
     expect(out.template.indexOf('【本次任务】')).toBeLessThan(out.template.indexOf('开口前回到你自己'));
-    expect(out.template.lastIndexOf('【本轮线上聊天节奏】')).toBeGreaterThan(out.template.indexOf('【本次任务】'));
+    expect(out.template).not.toContain('【本轮线上聊天节奏】');
+    expect(out.template).toContain('参考最近对话中你自己发出的消息');
+    expect(out.template).not.toMatch(/1—4 条短气泡|不超过 15 字/);
     expect(out.template.lastIndexOf('【本轮心声格式】')).toBeGreaterThan(out.template.indexOf('【本次任务】'));
     expect(out.template).not.toContain('输出只能是最终要发送的消息正文');
     expect(out.template).not.toContain('可以用换行拆成多个聊天气泡');
