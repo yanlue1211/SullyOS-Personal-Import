@@ -3218,6 +3218,8 @@ export interface RecentMemoryRecallConfig {
 }
 
 export interface CharacterProfile {
+    /** Optional imported festival identity; older personal profiles omit this field. */
+    userPersona?: { name?: string; appearance?: string; supplement?: string };
   secondVoice?: import('./utils/dialectVoice').SecondVoice;
   lifeStatus?: import('./utils/characterLifeStatus').CharacterLifeStatus;
   /** Controls new workroom chat abilities; historical events remain readable. */

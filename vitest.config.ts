@@ -20,6 +20,7 @@ export default defineConfig({
     include: [
       'utils/**/*.test.ts',
       'utils/**/*.test.tsx',
+      'components/events/christmas/**/*.test.ts',
       'worker/**/*.test.ts',
       'scripts/**/*.test.ts',
     ],

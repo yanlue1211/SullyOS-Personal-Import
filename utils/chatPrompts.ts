@@ -30,6 +30,7 @@ import { ContextBuilder, canCharSeeUserListening } from './context';
 import { DB } from './db';
 import { formatLifeSimResetCardForContext } from './lifeSimChatCard';
 import { formatQixiEventCardForContext, tryParseQixiEventChatCard } from './qixiChatCard';
+import { christmasWishTag, formatChristmasEventCardForContext, tryParseChristmasEventChatCard } from './christmasChatCard';
 import { normalizeMessageContent, stickerNameFromUrl, theaterWhenPhrase } from './messageFormat';
 import { formatTransferRecord } from './transferFormat';
 import { computeCurrentListening, getCurrentSlot } from './charMusicSchedule';
@@ -1231,6 +1232,7 @@ ${voiceActingGuide()}`;
                 };
                 const sourceTag = (() => {
                     const source = m.metadata?.source;
+                    if (source === 'christmas') return christmasWishTag(m) || '[聊天]';
                     if(source==='companion')return '[同行]';
                     if (source === 'call') return '[通话]';
                     if (source === 'date') return '[约会]';
@@ -1507,10 +1509,13 @@ ${voiceActingGuide()}`;
                     try {
                         const card = m.metadata?.scoreCard || JSON.parse(m.content);
                         const qixiCard = tryParseQixiEventChatCard(card);
+                        const christmasCard = tryParseChristmasEventChatCard(card);
                         if (card?.type === 'lifesim_reset_card') {
                             content = `${timeStr} ${formatLifeSimResetCardForContext(card, char?.name)}`;
                         } else if (qixiCard) {
                             content = `${timeStr} ${formatQixiEventCardForContext(qixiCard, 'char')}`;
+                        } else if (christmasCard) {
+                            content = `${timeStr} ${formatChristmasEventCardForContext(christmasCard, 'char')}`;
                         } else if (card?.type === 'response_status' || card?.type === 'commerce_order' || (card?.type === 'diary_card' && card.diaryKind === 'character')) {
                             content = `${timeStr} ${normalizeMessageContent(m, char?.name || '你', userProfile?.name || '用户')}`;
                         } else if (card?.type === 'diary_card') {

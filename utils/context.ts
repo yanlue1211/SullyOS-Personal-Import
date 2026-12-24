@@ -639,6 +639,8 @@ const renderCoreContext = async (
             worldbookScene?: WorldbookSceneId;
         },
         layout?: {
+            /** Only explicit callers that provide separate selected memories omit the empty placeholder. */
+            omitEmptyMemoryBank?: boolean;
             /**
              * 把「每轮/每分钟都会变」的三块（当前时间、记忆宫殿召回、情绪 buff）从本函数输出里
              * 摘出去，由调用方通过 buildVolatileCoreState 拿到后放到消息数组末尾。
@@ -734,7 +736,6 @@ const renderCoreContext = async (
         }
 
         // 5. 记忆库 (Memory Bank)
-        context += `### 记忆系统 (Memory Bank)\n`;
         let memoryContent = "";
 
         const readableMemories = readableContextMemories(char, includeDetailedMemories);
@@ -757,10 +758,9 @@ const renderCoreContext = async (
         });
         if (details) memoryContent += `\n**当前激活的详细回忆 (Active Recall)**:${details}`;
 
-        if (!memoryContent) {
-            memoryContent = "(暂无特定记忆，请基于当前对话互动)";
+        if (memoryContent || !layout?.omitEmptyMemoryBank) {
+            context += `### 记忆系统 (Memory Bank)\n${memoryContent || "(暂无特定记忆，请基于当前对话互动)"}\n\n`;
         }
-        context += `${memoryContent}\n\n`;
 
         // 5b. 记忆宫殿 (Memory Palace) — 向量检索结果
         // 已准备好的向量召回独立于神经链接详细日志；这里不发起额外召回。

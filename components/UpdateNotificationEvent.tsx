@@ -12,6 +12,10 @@ import { OCTOBER_UPDATE_KEY } from '../utils/octoberUpdate';
 import { roomLaunch } from '../utils/roomLaunch';
 import NavigationBallNotice, { NAVIGATION_BALL_NOTICE_KEY } from './os/NavigationBallNotice';
 import UserLocationNotice, { USER_LOCATION_NOTICE_KEY } from './os/UserLocationNotice';
+import { ChristmasMomentPopup } from './os/ChristmasMomentPopup';
+import { UpdateDialogExit } from './os/useUpdateDialog';
+import { CHRISTMAS_MOMENT_LAUNCH_KEY, isChristmasMomentPending } from '../utils/christmasMomentLaunch';
+import { appShortcutLaunch } from '../utils/appShortcutLaunch';
 import { requestSettingsFocus } from '../utils/settingsNavigation';
 /**
  * 全局版本更新提醒。
@@ -621,7 +625,16 @@ const UserLocationAnnouncement: React.FC<UpdatePopupProps> = ({ onDone, onExit }
 
 const OctoberUpdateAnnouncement: React.FC<UpdatePopupProps> = ({ onDone }) => <OctoberUpdatePopup onDone={onDone}/>;
 
+const ChristmasMomentAnnouncement: React.FC<UpdatePopupProps> = ({ onExit }) => {
+    const { openApp } = useOS();
+    return <UpdateDialogExit.Provider value={onExit}><ChristmasMomentPopup onDone={onExit} onVisit={() => {
+        appShortcutLaunch.request({ appId: AppID.SpecialMoments, entryId: 'christmas' });
+        openApp(AppID.SpecialMoments); onExit();
+    }} /></UpdateDialogExit.Provider>;
+};
+
 const UPDATE_QUEUE: { key: string; render: (props: UpdatePopupProps) => React.ReactNode }[] = [
+    { key: CHRISTMAS_MOMENT_LAUNCH_KEY, render: props => <ChristmasMomentAnnouncement {...props} /> },
     { key: OCTOBER_UPDATE_KEY, render: props => <OctoberUpdateAnnouncement {...props} /> },
     { key: USER_LOCATION_NOTICE_KEY, render: props => <UserLocationAnnouncement {...props} /> },
     { key: NAVIGATION_BALL_NOTICE_KEY, render: props => <NavigationBallAnnouncement {...props} /> },
@@ -634,7 +647,7 @@ const UPDATE_QUEUE: { key: string; render: (props: UpdatePopupProps) => React.Re
     { key: UPDATE_NOTIFICATION_KEY_2026_08_10, render: (props) => <Live2DUpdatePopup {...props} /> },
 ];
 
-export const shouldShowUpdateNotification = (): boolean => UPDATE_QUEUE.some((entry) => !isUpdateSeen(entry.key));
+export const shouldShowUpdateNotification = (): boolean => UPDATE_QUEUE.some((entry) => entry.key === CHRISTMAS_MOMENT_LAUNCH_KEY ? isChristmasMomentPending() : !isUpdateSeen(entry.key));
 
 export const UPDATE_POPUP_PROGRESS = 'sullyos_notice_update_popup_progress_v1';
 
@@ -652,7 +665,7 @@ export const UpdateNotificationController: React.FC<UpdateNotificationController
     // 进场时把没看过的挑出来定住。每次渲染重算的话，当前这条一被标记已读就会自己从队列里
     // 消失、直接跳到下一条，用户还没来得及点——推进队列的只能是下面 onDone 那一下。
     const [pending, setPending] = React.useState(() => {
-        const queue = UPDATE_QUEUE.filter((entry) => !isUpdateSeen(entry.key));
+        const queue = UPDATE_QUEUE.filter((entry) => entry.key === CHRISTMAS_MOMENT_LAUNCH_KEY ? isChristmasMomentPending() : !isUpdateSeen(entry.key));
         try {
             if (queue[0]?.key === localStorage.getItem(UPDATE_POPUP_PROGRESS)) return [];
         } catch { return []; }

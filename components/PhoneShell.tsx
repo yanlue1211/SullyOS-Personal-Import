@@ -1,3 +1,4 @@
+import { FifthSlot, FifthRibbon, TRIP_HEIGHT, useFifthTrip } from './events/christmas/fifth/FifthPresence';
 import {CompanionSessionSlot} from './companion/CompanionSessionSlot';
 import RecalledSoundNotice from './os/RecalledSoundNotice';
 import FirstUseGuide from './FirstUseGuide';
@@ -534,6 +535,14 @@ const PhoneShell: React.FC = () => {
   const reducedBlur = useReducedBlur();
   const deploymentNotice = useDeploymentNotice();
   const [settledApp, setSettledApp] = useState<AppID>(activeApp);
+  const inFifthApp = activeApp === AppID.SpecialMoments;
+  const fifth = useFifthTrip(inFifthApp, isLocked);
+  React.useLayoutEffect(() => {
+    const root = document.documentElement.style;
+    if (fifth.visible) root.setProperty('--sully-fifth-top', TRIP_HEIGHT+'px');
+    else root.removeProperty('--sully-fifth-top');
+    return () => root.removeProperty('--sully-fifth-top');
+  }, [fifth.visible]);
   // While the pet is paired, keep the original Chat runtime mounted even
   // when navigating to other SullyOS apps. Unmounting Chat previously
   // destroyed its local bridge, timers, sendText and useChatAI callbacks.
@@ -1114,7 +1123,7 @@ const PhoneShell: React.FC = () => {
       case AppID.Handbook: return <HandbookApp />;
       case AppID.QQBridge: return <QQBridge />;
       case AppID.HotNews: return <HotNewsApp />;
-      case AppID.SpecialMoments: return <SpecialMomentsApp />;
+      case AppID.SpecialMoments: return null; // Retained in the stable FifthSlot below.
       case AppID.VRWorld: return <VRWorldApp />;
       case AppID.CustomApp: return <CustomAppRunner />;
       case AppID.AppManager: return <AppManagerApp />;
@@ -1184,7 +1193,7 @@ const PhoneShell: React.FC = () => {
         className="sully-shell-content absolute top-0 left-0 right-0 z-10 overflow-hidden bg-transparent overscroll-none flex flex-col"
         style={
           shellPadsSafeArea
-            ? { bottom: 0, paddingTop: 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }
+            ? { bottom: 0, paddingTop: fifth.visible ? 'var(--chrome-top)' : 'var(--safe-top)', paddingBottom: 'var(--safe-bottom)' }
             : { bottom: 'var(--standalone-safe-area-bottom, 0px)' }
         }
       >
@@ -1203,6 +1212,13 @@ const PhoneShell: React.FC = () => {
                 </AppEnterStage>
               </Suspense>
             </AppErrorBoundary>
+            {fifth.keep && <FifthSlot foreground={inFifthApp} report={fifth.report} leave={closeApp} retryRef={fifth.retryRef}>
+              <AppErrorBoundary resetKey={AppID.SpecialMoments} onCloseApp={() => { fifth.report('idle'); closeApp(); }}>
+                <Suspense fallback={<AppLoadingFallback onReturn={closeApp} animationEnabled={theme.appLoadingAnimationEnabled !== false}/>}>
+                  <SpecialMomentsApp />
+                </Suspense>
+              </AppErrorBoundary>
+            </FifthSlot>}
             <CompanionSessionSlot foreground={activeApp===AppID.Companion} otherCallBars={suspendedCall?1:0} resume={()=>openApp(AppID.Companion)}>{retain=><AppErrorBoundary resetKey="companion" onCloseApp={closeApp}><Suspense fallback={<AppLoadingFallback onReturn={closeApp}/>}><CompanionApp foreground={activeApp===AppID.Companion} onRetentionChange={retain}/></Suspense></AppErrorBoundary>}</CompanionSessionSlot>
             {/* Stable Chat owner. Paired deskpet remains the same Char when
                 visiting Launcher, Moments or other internal apps. Do not
@@ -1226,6 +1242,7 @@ const PhoneShell: React.FC = () => {
           {/* Overlays: Status Bar (Top) —— 常驻渲染：时钟/电量条由开关+平台默认决定显隐（StatusBar 内部 isStatusBarHidden），
               错误指示器、系统调试终端与开关无关、始终在。 */}
           <StatusBar />
+          {fifth.visible && <FifthRibbon state={fifth.state} foreground={inFifthApp} retryRef={fifth.retryRef} leave={closeApp} resume={() => openApp(AppID.SpecialMoments)} dismiss={() => fifth.report('idle')} />}
           <CustomAppModelPill />
           <CustomAppCrashNotice blocked={!isDataLoaded || isLocked} />
           

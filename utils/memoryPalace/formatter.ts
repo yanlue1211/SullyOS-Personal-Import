@@ -29,6 +29,20 @@ import { findRecentRecallCandidates, RECENT_RECALL_HEADER, selectRecentRecallIte
 const DEFAULT_MAX_OUTPUT_ITEMS = 15;
 const MAX_LIVE_NODES_PER_BOX = 8; // 单盒最多展开多少条活节点（防止超大盒污染）
 
+interface BoxRenderPart {
+    id: string;
+    text: string;
+    eventTime: number;
+}
+
+interface BoxRender {
+    id: string;
+    heading: string;
+    summary: BoxRenderPart | null;
+    live: BoxRenderPart[];
+    allLiveIds: string[];
+}
+
 interface RenderItem {
     /** 精确信号命中项在普通 score 排序前保底进入。 */
     guaranteed: boolean;
@@ -46,6 +60,7 @@ interface RenderItem {
     debugLabel: string;
     /** 实际落到 prompt 里的 memoryId 列表（事件盒会展开成 summary + 活节点） */
     sourceIds: string[];
+    box?: BoxRender;
 }
 
 /**
@@ -77,6 +92,7 @@ export async function expandAndFormat(
     const localNodeMap = new Map(allCharNodes.map(n => [n.id, n]));
     const fixedEnabled = !!options?.recentRecall?.hours;
     let recentItems: Array<{ key: string; item: RenderItem; text: string }> = [];
+    const selectedRecentBoxes = new Map<string, EventBox>();
     if (fixedEnabled) {
         try {
             const boxes = await EventBoxDB.getByCharId(charId);
@@ -91,14 +107,15 @@ export async function expandAndFormat(
                 rendered.push({ key: candidate.key, item, text: `**[${roomLabel}]** ${item.body}\n\n` });
             }
             recentItems = selectRecentRecallItems(rendered, options!.recentRecall!.maxTokens);
+            const selectedBoxIds = new Set(recentItems.flatMap(entry => entry.item.box ? [entry.item.box.id] : []));
+            for (const box of boxes) if (selectedBoxIds.has(box.id)) selectedRecentBoxes.set(box.id, box);
         } catch (error) {
             // 独立读层失败时保留原召回，不阻断聊天。
             console.warn('[RecentRecall] 本地读取失败，继续普通召回', error);
         }
     }
-    const recentKeys = new Set(recentItems.map(entry => entry.key));
     const recentIds = new Set(recentItems.flatMap(entry => entry.item.sourceIds));
-    if (recentItems.length && options?.reserveResults?.length) {
+    if (fixedEnabled && (recentItems.length || pinnedIds.size) && options?.reserveResults?.length) {
         const existing = new Set(results.map(result => result.node.id));
         // 备用只补去重后的空位，不参与扩散、访问计数或原始排序。
         results = [...results, ...options.reserveResults.filter(result => !existing.has(result.node.id))
@@ -113,12 +130,17 @@ export async function expandAndFormat(
     const standaloneItems: ScoredMemory[] = [];
 
     const seenStandalone = new Set<string>();
-    for (const r of results) {
-        if (recentIds.has(r.node.id) || recentKeys.has('mem:' + r.node.id) || (r.node.eventBoxId && recentKeys.has('box:' + r.node.eventBoxId))) continue;
-        if (pinnedIds.has(r.node.id)) continue; // 已置顶不再下沉到列表里
+    for (const original of results) {
+        // 固定召回、置顶命中使用同一轮本地快照的实际归属，避免旧检索结果误认独立节点。
+        const current = (fixedEnabled || pinnedIds.has(original.node.id)) ? localNodeMap.get(original.node.id) : undefined;
+        const r = current ? { ...original, node: current } : original;
+        if (fixedEnabled && r.node.charId !== charId) continue;
         if (r.node.archived) continue;          // 防御：理论上 archived 不会到这里
 
         const ebId = r.node.eventBoxId;
+        // 节点重复不代表同盒其余正文已读。只过滤真正独立的重复项；
+        // 盒候选要等按普通规则展开后，才知道是否有未注入的片段。
+        if (!ebId && (recentIds.has(r.node.id) || pinnedIds.has(r.node.id))) continue;
         if (ebId) {
             const cur = boxHits.get(ebId);
             if (!cur) {
@@ -144,14 +166,22 @@ export async function expandAndFormat(
     const renderItems: RenderItem[] = [];
 
     for (const [boxId, hit] of boxHits) {
-        const box = await EventBoxDB.getById(boxId);
-        if (!box) {
-            // box 丢失 → 退化为单条命中
-            renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
+        const box = selectedRecentBoxes.get(boxId) || await EventBoxDB.getById(boxId);
+        const pinnedHit = [...hit.hitNodeIds].some(id => pinnedIds.has(id));
+        if (!box || ((fixedEnabled || pinnedHit) && box.charId !== charId)) {
+            // box 丢失 → 退化为单条命中；不能重复已写入的固定或置顶正文。
+            if (!recentIds.has(hit.sample.node.id) && !pinnedIds.has(hit.sample.node.id)) {
+                renderItems.push(buildStandaloneItem(hit.sample, localNodeMap, now, omitDates));
+            }
             continue;
         }
-        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, fixedEnabled ? pinnedIds : undefined);
-        if (item) renderItems.push(item);
+        const pinnedBox = pinnedHit || (box.summaryNodeId && pinnedIds.has(box.summaryNodeId)) || box.liveMemoryIds.some(id => pinnedIds.has(id));
+        const item = await buildBoxItem(box, hit.topScore, localNodeMap, now, hit.guaranteed, omitDates, pinnedIds, false, fixedEnabled || !!pinnedBox);
+        if (!item) continue;
+        // 先按原普通通道选择最早 8 个活节点，再按实际注入 ID 去重。
+        // 不能先排除近期节点再选 8 个，那会悄悄扩大普通召回范围。
+        const novel = fixedEnabled ? removeCoveredBoxParts(item, recentIds) : item;
+        if (novel) renderItems.push(novel);
     }
 
     for (const r of standaloneItems) {
@@ -166,6 +196,21 @@ export async function expandAndFormat(
     });
     const finalItems = renderItems.slice(0, MAX_OUTPUT_ITEMS);
     const cutItems = renderItems.slice(MAX_OUTPUT_ITEMS);
+
+    // 同盒两路均有正文时，按两边已选片段的并集就地展示一份完整盒块。
+    // 固定预算仍在合并前按原块估算，普通补充仍消耗一个普通名额；
+    // 普通候选被 cap 截断则不会被偷偷合入近期块。
+    const mergedOrdinaryItems = new Set<RenderItem>();
+    const recentByBox = new Map(recentItems.filter(entry => entry.item.box).map(entry => [entry.item.box!.id, entry]));
+    for (const item of finalItems) {
+        const entry = item.box && recentByBox.get(item.box.id);
+        if (!entry) continue;
+        const mergedBox = mergeBoxRender(entry.item.box!, item.box!);
+        entry.item = withBoxRender(entry.item, mergedBox);
+        const roomLabel = getRoomLabel(entry.item.room as any, userName);
+        entry.text = `**[${roomLabel}]** ${entry.item.body}\n\n`;
+        mergedOrdinaryItems.add(item);
+    }
 
     // ── 召回回执：把这次实际注入 prompt 的 memoryId 落到 localStorage ──
     // 用途见 ./recallReceipts.ts。便利贴也算注入（用户对某条便利贴可能纠正）。
@@ -274,6 +319,7 @@ export async function expandAndFormat(
     // 按房间分组（保持房间显示顺序：卧室 > 客厅 > 书房 > 用户房间 > 自我房间 > 阁楼 > 窗台）
     const byRoom = new Map<string, RenderItem[]>();
     for (const it of finalItems) {
+        if (mergedOrdinaryItems.has(it)) continue;
         const arr = byRoom.get(it.room) || [];
         arr.push(it);
         byRoom.set(it.room, arr);
@@ -364,18 +410,19 @@ async function buildBoxItem(
     omitDates: boolean = false,
     excludedIds?: ReadonlySet<string>,
     preferRecent = false,
+    strictMembership = preferRecent,
 ): Promise<RenderItem | null> {
     // 加载 summary（如有）
     let summary: MemoryNode | null = null;
     if (box.summaryNodeId) {
         const s = localNodeMap.get(box.summaryNodeId) || (await MemoryNodeDB.getById(box.summaryNodeId)) || null;
-        if (s && (!preferRecent || (s.charId===box.charId && !s.archived)) && !excludedIds?.has(s.id)) summary = s;
+        if (s && (!strictMembership || (s.charId===box.charId && !s.archived)) && !excludedIds?.has(s.id)) summary = s;
     }
     // 加载活节点（按时间升序）
     const liveNodes: MemoryNode[] = [];
     for (const id of box.liveMemoryIds) {
         const n = localNodeMap.get(id) || (await MemoryNodeDB.getById(id));
-        if (n && (!preferRecent || (n.charId===box.charId && n.eventBoxId===box.id)) && !n.archived && !excludedIds?.has(n.id)) liveNodes.push(n);
+        if (n && (!strictMembership || (n.charId===box.charId && n.eventBoxId===box.id)) && !n.archived && !excludedIds?.has(n.id)) liveNodes.push(n);
     }
     liveNodes.sort((a, b) => effectiveNodeEventTime(a) - effectiveNodeEventTime(b));
 
@@ -394,43 +441,75 @@ async function buildBoxItem(
 
     // 渲染：盒子标题 + summary（如有）+ 活节点条目
     const liveToShow = preferRecent ? liveNodes.slice(-MAX_LIVE_NODES_PER_BOX) : liveNodes.slice(0, MAX_LIVE_NODES_PER_BOX);
-    const omitted = liveNodes.length - liveToShow.length;
-
-    let body = `📦 **事件盒：${box.name}**`;
-    if (box.tags.length > 0) body += `  〈${box.tags.slice(0, 6).join(' · ')}〉`;
-    body += '\n';
-
-    if (summary) {
-        const sDate = omitDates ? null : formatMemoryNodeDate(summary, now, box, id => localNodeMap.get(id));
-        body += sDate ? `- [${sDate}] ${summary.content}\n` : `- ${summary.content}\n`;
-    }
-
-    if (liveToShow.length > 0) {
-        body += summary ? `_新增片段_：\n` : '';
-        for (const n of liveToShow) {
-            if (omitDates) {
-                body += `- ${n.content}\n`;
-            } else {
-                const d = formatMemoryNodeDate(n, now);
-                const content = n.summaryDateRange !== undefined ? n.content : memoryContentWithDates(n);
-                body += d ? `- [${d}] ${content}\n` : `- ${content}\n`;
-            }
-        }
-        if (omitted > 0) body += `（另有 ${omitted} 条同盒活节点未展示）\n`;
-    }
-
-    const sourceIds: string[] = [];
-    if (summary) sourceIds.push(summary.id);
-    for (const n of liveToShow) sourceIds.push(n.id);
+    let heading = `📦 **事件盒：${box.name}**`;
+    if (box.tags.length > 0) heading += `  〈${box.tags.slice(0, 6).join(' · ')}〉`;
+    const summaryPart = summary ? {
+        id: summary.id,
+        eventTime: effectiveNodeEventTime(summary),
+        text: (() => {
+            const sDate = omitDates ? null : formatMemoryNodeDate(summary, now, box, id => localNodeMap.get(id));
+            return sDate ? `- [${sDate}] ${summary.content}\n` : `- ${summary.content}\n`;
+        })(),
+    } : null;
+    const liveParts: BoxRenderPart[] = liveToShow.map(n => {
+        const d = omitDates ? null : formatMemoryNodeDate(n, now);
+        const content = omitDates || n.summaryDateRange !== undefined ? n.content : memoryContentWithDates(n);
+        return { id: n.id, eventTime: effectiveNodeEventTime(n), text: d ? `- [${d}] ${content}\n` : `- ${content}\n` };
+    });
+    const boxRender = { id: box.id, heading, summary: summaryPart, live: liveParts, allLiveIds: liveNodes.map(n => n.id) };
 
     return {
         guaranteed,
         score: topScore,
         room,
-        body: body.trimEnd(),
+        body: renderBoxBody(boxRender),
         createdAt,
         importance,
         debugLabel: `box ${box.id} (${liveNodes.length} live${summary ? ' + summary' : ''})`,
-        sourceIds,
+        sourceIds: boxSourceIds(boxRender),
+        box: boxRender,
+    };
+}
+
+/** Box-level metadata is only a grouping key; coverage means actual rendered text. */
+function boxSourceIds(box: BoxRender): string[] {
+    return [...(box.summary ? [box.summary.id] : []), ...box.live.map(part => part.id)];
+}
+
+function renderBoxBody(box: BoxRender): string {
+    let body = box.heading + '\n';
+    if (box.summary) body += box.summary.text;
+    if (box.live.length > 0) {
+        if (box.summary) body += '_新增片段_：\n';
+        body += box.live.map(part => part.text).join('');
+        const shown = new Set(box.live.map(part => part.id));
+        const omitted = box.allLiveIds.filter(id => !shown.has(id)).length;
+        if (omitted > 0) body += `（另有 ${omitted} 条同盒活节点未展示）\n`;
+    }
+    return body.trimEnd();
+}
+
+function withBoxRender(item: RenderItem, box: BoxRender): RenderItem {
+    return { ...item, box, body: renderBoxBody(box), sourceIds: boxSourceIds(box) };
+}
+
+function removeCoveredBoxParts(item: RenderItem, coveredIds: ReadonlySet<string>): RenderItem | null {
+    if (!item.box) return item;
+    const box = item.box;
+    const summary = box.summary && !coveredIds.has(box.summary.id) ? box.summary : null;
+    const live = box.live.filter(part => !coveredIds.has(part.id));
+    if (!summary && live.length === 0) return null;
+    return withBoxRender(item, { ...box, summary, live });
+}
+
+function mergeBoxRender(recent: BoxRender, ordinary: BoxRender): BoxRender {
+    const liveById = new Map(recent.live.map(part => [part.id, part]));
+    for (const part of ordinary.live) if (!liveById.has(part.id)) liveById.set(part.id, part);
+    const live = [...liveById.values()].sort((a, b) => a.eventTime - b.eventTime);
+    return {
+        ...recent,
+        summary: recent.summary || ordinary.summary,
+        live,
+        allLiveIds: [...new Set([...recent.allLiveIds, ...ordinary.allLiveIds])],
     };
 }

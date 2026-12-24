@@ -131,7 +131,7 @@
         --safe-top: max(env(safe-area-inset-top, 0px), var(--standalone-safe-area-top, 0px));
         --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--standalone-safe-area-bottom, 0px));
         /* 全屏界面顶栏让开「安全区 + SullyOS 顶部状态栏(时间/电量, 约 1.5rem)」；背景仍铺满，只挪控件。 */
-        --chrome-top: calc(var(--safe-top) + 1.5rem);
+        --chrome-top: calc(var(--safe-top) + 1.5rem + var(--sully-fifth-top, 0px));
         --app-height: 100lvh;
         --keyboard-inset: 0px;
         --app-font: 'Quicksand', sans-serif;
@@ -166,12 +166,12 @@
          chrome-top 不再需要那 1.5rem 状态栏预留，退化成 safe-top，
          避免用 --chrome-top 让位的顶栏（交换日记/彼方/剧场等）顶部多留空白。 */
       html.sully-statusbar-hidden {
-        --chrome-top: var(--safe-top);
+        --chrome-top: calc(var(--safe-top) + var(--sully-fifth-top, 0px));
       }
       /* 紧凑显示：时间/电量嵌入安全区左右两侧，App 顶栏从安全区底部开始。
          无刘海设备仍至少留 1.5rem 给时间栏；有灵动岛时不把按钮顶进遮挡区。 */
       html.sully-statusbar-compact {
-        --chrome-top: max(var(--safe-top), 1.5rem);
+        --chrome-top: calc(max(var(--safe-top), 1.5rem) + var(--sully-fifth-top, 0px));
       }
       /* 外壳本身可多画一段 home 安全区，但不能因此把根页面变成可拖动的滚动容器。 */
       html.ios-standalone {
