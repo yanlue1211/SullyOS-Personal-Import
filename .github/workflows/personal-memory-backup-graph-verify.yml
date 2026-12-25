@@ -30,7 +30,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm vitest run utils/backupGraphRestore.test.ts utils/backupStoreStreaming.test.ts utils/backupRoundtrip.test.ts utils/backupSafetyPersonal.test.ts utils/backupVectorPages.test.ts utils/memoryPalace/linkPrecision.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=60000
+      - run: pnpm vitest run utils/backupImportPolicy.test.ts utils/backupGraphRestore.test.ts utils/backupStoreStreaming.test.ts utils/backupRoundtrip.test.ts utils/backupSafetyPersonal.test.ts utils/backupVectorPages.test.ts utils/memoryPalace/linkPrecision.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=60000
       - name: Install pinned Chromium test runner
         run: |
           mkdir -p "$RUNNER_TEMP/backup-graph-browser"

@@ -26,6 +26,27 @@ export function assertSupportedSullyBackup(input: unknown): asserts input is Rec
     }
 }
 
+/**
+ * 部分浏览器的 IndexedDB 异常（尤其是配额耗尽）只有 name，没有 message。
+ * 保留实际错误名称和最后报告的环节，不把事务中止臆断为配额问题。
+ * 是否保留原档由调用方的恢复/回滚流程判断。
+ */
+export function formatBackupImportFailure(error: unknown, current?: string): string {
+    const detail = error && typeof error === 'object' ? error as { name?: unknown; message?: unknown } : undefined;
+    const name = typeof detail?.name === 'string' ? detail.name : '';
+    const message = typeof detail?.message === 'string' ? detail.message.trim() : '';
+    const location = current ? `
+发生环节：${current}` : '';
+    if (error instanceof SyntaxError || name === 'SyntaxError') return 'JSON 格式错误';
+    if (name === 'QuotaExceededError') {
+        return '浏览器拒绝写入存档（QuotaExceededError）：实际存储配额不足。请检查设备剩余空间或浏览器存储限制后重试，不要清除站点数据。' + location;
+    }
+    if (name === 'AbortError') {
+        return '存档事务已中止（AbortError）' + (message ? `：${message}` : '，浏览器未提供具体原因。') + location;
+    }
+    return message || (typeof error === 'string' && error.trim()) || (name ? name + location : '未知错误');
+}
+
 export const IMPORT_IN_PROGRESS_KEY = 'sullyos_import_in_progress_v1';
 
 /**

@@ -176,7 +176,7 @@ import { exportMcdLocal } from '../utils/mcdMcpClient';
 import { exportMcpLocal } from '../utils/mcpClient';
 import { exportHome3DLocal } from '../utils/home3DBackup';
 import { exportDesktopSkinLocal } from '../utils/desktopSkinBackup';
-import { assertSupportedSullyBackup, createImportProgressMarker } from '../utils/backupImportPolicy';
+import { assertSupportedSullyBackup, createImportProgressMarker, formatBackupImportFailure } from '../utils/backupImportPolicy';
 import { createBuiltinSullyLive2DConfig, isBuiltinSullyLive2D, upgradeBuiltinSullyLive2DDefaults } from '../utils/builtinSullyLive2D';
 import { normalizeCharacterRoomAssetsInPlace } from '../utils/roomTemplateAssets';
 
@@ -6066,7 +6066,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
           console.error("Import Error:", e);
           setSysOperation({ status: 'idle', message: '', progress: 0 });
-          const msg = e instanceof SyntaxError ? 'JSON 格式错误' : (e.message || '未知错误');
+          const msg = formatBackupImportFailure(e, lastCurrent);
           importMarker.update('error', {
               sourceSize,
               current: lastCurrent,
