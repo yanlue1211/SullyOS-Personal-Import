@@ -105,6 +105,12 @@ describe('isolated image recovery', () => {
         try {await expect(readBlobsIndex(reader,{allowMissingImages:true})).rejects.toThrow(/非法条目/);}
         finally{await reader.close();}
     });
+    it('rejects an archive with blob files but a missing whole index', async () => {
+        const zip = new JSZip();zip.file('blobs/b_ok',valid);
+        const reader = await openBackupZip(asBlob(await zip.generateAsync({type:'uint8array'})));
+        try {await expect(readBlobsIndex(reader,{allowMissingImages:true})).rejects.toThrow(/缺少 blobs\/index.json/);}
+        finally{await reader.close();}
+    });
     it('source I/O rejection even for one file is not labeled bad archive data',async()=>{
         const writer=new JSZip();writer.file('data.json','{}');writer.file('assets/asset_1.png',valid);
         class BrokenSource extends Blob {

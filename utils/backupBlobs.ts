@@ -95,9 +95,17 @@ export async function writeBlobsToZip(
  * 所有校验（结构、字符集、声明的条目文件都在；普通迁移显式允许个别图片缺失）在返回前完成——调用方拿到非空结果时
  * 可以放心开始写回，不会出现「校验到一半才发现缺文件」的半程状态。
  */
-export async function readBlobsIndex(zip: ZipFileReader, options: { allowMissingImages?: boolean } = {}): Promise<BackupBlobIndexEntry[]> {
+export async function readBlobsIndex(zip: ZipFileReader & { files?: Record<string, { dir?: boolean }> }, options: { allowMissingImages?: boolean } = {}): Promise<BackupBlobIndexEntry[]> {
     const indexFile = zip.file(BLOBS_INDEX_FILE);
-    if (!indexFile) return [];
+    if (!indexFile) {
+        // A legitimate old/empty backup has neither an index nor blob entries.
+        // Existing binary files without their index indicate a structurally
+        // incomplete archive, not a single missing photo.
+        if (Object.entries(zip.files ?? {}).some(([name, file]) => name.startsWith('blobs/') && !file.dir)) {
+            throw new Error('损坏的备份包：有图片二进制但缺少 blobs/index.json，已中止导入。');
+        }
+        return [];
+    }
 
     let parsed: unknown;
     const indexText = await indexFile.async('string'); // 读取放在 try 外面：读文件失败、内存不足原样抛出

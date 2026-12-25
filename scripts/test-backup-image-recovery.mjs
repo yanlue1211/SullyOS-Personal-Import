@@ -134,8 +134,10 @@ try{
  const media=await invoke(await make('media_only'));assert.equal(media.ok,false);assert.match(media.message,/原存档保留/);assert.deepEqual(await snapshot(),before);
  const quota=await invoke(full,'quota');assert.equal(quota.ok,false);assert.match(quota.message,/空间/);assert.deepEqual(await snapshot(),before);
  const malformed=await invoke(Buffer.from('PK-INVALID-ZIP'));assert.equal(malformed.ok,false);assert.deepEqual(await snapshot(),before);
+ const noIndex=await JSZip.loadAsync(await make('full',{bad:true,v3:true}));noIndex.remove('blobs/index.json');
+ const indexFailure=await invoke(await noIndex.generateAsync({type:'nodebuffer'}));assert.equal(indexFailure.ok,false);assert.match(indexFailure.message,/缺少 blobs\/index.json/);assert.deepEqual(await snapshot(),before);
  const source=await invoke(await make('full',{bad:true}),'source');assert.equal(source.ok,false);assert.match(source.message,/QA source media range unreadable/);assert.deepEqual(await snapshot(),before);
  assert.deepEqual(errors,[]);
- console.log('IMAGE QA actual failure messages', {media:media.message,quota:quota.message,malformed:malformed.message,source:source.message});
+ console.log('IMAGE QA actual failure messages', {media:media.message,quota:quota.message,malformed:malformed.message,index:indexFailure.message,source:source.message});
  console.log('IMAGE QA v3 identity/healthy blob, media supplement/quota/source and bad archive rollback, zero browser errors');
 }finally{await browser.close();}
