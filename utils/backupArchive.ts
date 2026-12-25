@@ -75,7 +75,7 @@ export function createBackupArchive() {
                         entries.delete(name);
                         const size = Math.max(1, entry.blob.size);
                         await writer.add(name, new BlobReader(entry.blob), {
-                            level: entry.options?.compression === 'STORE' ? 0 : 6,
+                            level: entry.options?.compression === 'STORE' ? 0 : entry.options?.compressionOptions?.level ?? 6,
                             onprogress: (loaded, maximum) => {
                                 onProgress?.({ percent: total ? 100 * (done + size * (maximum ? loaded / maximum : 1)) / total : 100 });
                             },

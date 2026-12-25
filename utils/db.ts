@@ -30,7 +30,7 @@ import { putMessageVoice, readMessageVoice, deleteMessageVoice, type TtsAudioSou
 import { readLocalCursor } from './localRead';
 import {isPetBackdropId,parsePetRecord} from './desktopPet/petRecord';
 import { withoutPetObservation, applyFriendFeedMedia, collectFriendFeedMedia, isActivityTextAsset, isTextOnlyActivityAsset, isPersonalTextAsset } from './activityBackup';
-import { compactMemoryLink } from './memoryPalace/linkPrecision';
+import { restoreBackupTablePages } from './backupTableRestore';
 import { forgetDatabase, noteDatabaseCreated, noteDatabaseOpened, reportDatabaseFailure } from './databaseHealth';
 import { associateDatabaseOpen, beginDatabaseOpen, recordDatabaseOpen } from './databaseOpenDiagnostics';
 import {migrateLegacyWhiteboxPresets} from './legacyWhiteboxPresets';
@@ -5158,7 +5158,7 @@ export const DB = {
                   await restoreMessageMedia(db, chunk);
               } else await withStore(storeName, store => {
                   if (clearOnCommit) {if(storeName===STORE_ASSETS)clearOrdinaryAssets(store);else store.clear();}
-                  chunk.forEach(item => store.put(storeName === 'memory_links' ? compactMemoryLink(item) : item));
+                  chunk.forEach(item => store.put(item));
               });
               clearOnCommit = false;
               for (let j = i; j < end; j++) {
@@ -5610,40 +5610,42 @@ export const DB = {
       }, data.xhsStockImages?.length || 0);
 
       // Memory Palace (记忆宫殿)
+      // Only graph tables use this replacement path. ZIP preflight checks all shards
+      // before any write; the staged restore still protects the published database.
+      const restoreGraph = async (table: string, value: any[] | undefined, label: string) => {
+          if (!hasStore(table) || !Array.isArray(value)) return;
+          const pending = pendingBackupField(value);
+          const total = value.length;
+          async function* arrayPages() {
+              const rows = pending ? await pending.read() : value!;
+              const limit = table === 'memory_vectors' ? 128 : 512;
+              for (let i = 0; i < rows.length; i += limit) yield rows.slice(i, i + limit);
+          }
+          async function* normalizedPages() {
+              for await (const page of pending?.pages ? pending.pages() : arrayPages()) {
+                  const rows = page.filter(Boolean);
+                  if (table === 'memory_vectors') {
+                      yield rows.map((v: any) => {
+                          if (!Array.isArray(v.vector)) return v;
+                          const f32 = new Float32Array(v.vector);
+                          return { ...v, vector: new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength) };
+                      });
+                  } else yield rows;
+              }
+          }
+          await restoreBackupTablePages(db, table, normalizedPages(), pending?.orderedRows === true,
+              done => report(label, 'items', done, total));
+      };
       await runSection('记忆节点', data.memoryNodes !== undefined, async () => {
-          await clearAndAdd('memory_nodes', data.memoryNodes, '记忆节点', false);
+          await restoreGraph('memory_nodes', data.memoryNodes, '记忆节点');
           data.memoryNodes = undefined as any;
       }, data.memoryNodes?.length || 0);
       await runSection('记忆向量', data.memoryVectors !== undefined, async () => {
-          if (!data.memoryVectors || !hasStore('memory_vectors')) {
-              data.memoryVectors = undefined as any;
-              return;
-          }
-          await loaded(data.memoryVectors);
-          // Keep old vectors until the first replacement batch commits successfully.
-          if (!data.memoryVectors.length) await clearStore('memory_vectors');
-          const CHUNK_SIZE = 50;
-          const total = data.memoryVectors.length;
-          for (let i = 0; i < total; i += CHUNK_SIZE) {
-              const end = Math.min(i + CHUNK_SIZE, total);
-              const chunk = data.memoryVectors.slice(i, end).filter(Boolean).map((v: any) => {
-                  if (!v || !v.vector || !Array.isArray(v.vector)) return v;
-                  const f32 = new Float32Array(v.vector);
-                  return { ...v, vector: new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength) };
-              });
-              await withStore('memory_vectors', store => {
-                  if (i === 0) store.clear();
-                  chunk.forEach((item: any) => store.put(item));
-              });
-              for (let j = i; j < end; j++) {
-                  (data.memoryVectors as any[])[j] = undefined;
-              }
-              report('记忆向量', 'items', end, total);
-          }
+          await restoreGraph('memory_vectors', data.memoryVectors, '记忆向量');
           data.memoryVectors = undefined as any;
       }, data.memoryVectors?.length || 0);
       await runSection('记忆关系', data.memoryLinks !== undefined, async () => {
-          await clearAndAdd('memory_links', data.memoryLinks, '记忆关系', false);
+          await restoreGraph('memory_links', data.memoryLinks, '记忆关系');
           data.memoryLinks = undefined as any;
       }, data.memoryLinks?.length || 0);
       await runSection('话题盒', data.topicBoxes !== undefined, async () => {

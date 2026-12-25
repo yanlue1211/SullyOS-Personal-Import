@@ -1,3 +1,4 @@
+import { isLargeValueReadError, scanStoreByKey } from './indexedDbRead';
 /** A restore builds new IndexedDB files. Only the small catalogue transaction
  * publishes them. Never infer success from a progress label or from a file name. */
 const CATALOG='SullyOS_RestoreCatalog';
@@ -167,9 +168,33 @@ async function copyStore(source:IDBDatabase,target:IDBDatabase,key:string){
  await done(tx);
  if(n.result!==count)throw Error('临时存档复制校验失败：'+key);
 }
+async function verifyGraphLinks(db: IDBDatabase) {
+ // Count and decode under the same read transaction, as with the original
+ // per-record verification. Only the small indexed link table uses getAll pages.
+ const tx=db.transaction('memory_links');
+ const store=tx.objectStore('memory_links'), count=store.count();
+ let seen=0, last:IDBValidKey|undefined;
+ const read=()=>{
+  const req=store.getAll(last===undefined?undefined:IDBKeyRange.lowerBound(last,true),256);
+  req.onsuccess=()=>{
+   const rows=req.result;
+   seen+=rows.length;
+   if(rows.length===256){last=rows[rows.length-1].id;read()}
+  };
+  req.onerror=event=>{
+   if(!isLargeValueReadError(req.error))return;
+   event.preventDefault();event.stopPropagation();
+   scanStoreByKey(store,last,(_row,_key,next)=>{seen++;next()},()=>{},()=>tx.abort());
+  };
+ };
+ read();
+ await done(tx);
+ if(seen!==count.result)throw Error('恢复后记录校验失败：memory_links');
+}
 async function verifyRows(db:IDBDatabase){
  // A cursor decodes every record without loading an entire media library into RAM.
  for(const name of db.objectStoreNames){
+  if(name==='memory_links'){await verifyGraphLinks(db);continue;}
   const tx=db.transaction(name);
   const store=tx.objectStore(name);
   const expected=store.count(),cursor=store.openCursor();
@@ -183,7 +208,14 @@ export function requireRestoreSpace(free:number,needed:number){
  if(!Number.isFinite(free)||!Number.isFinite(needed)||needed<0||free<needed)
   throw Error('可用空间不足以同时保留新旧存档，恢复未开始。请先释放空间。');
 }
-export async function stageRestore(source:IDBDatabase,collaboration:IDBDatabase|undefined,bytes:number){
+export type ReplacedGraphStore = 'memory_nodes' | 'memory_vectors' | 'memory_links';
+export function replacedGraphStores(data: {memoryNodes?:unknown;memoryVectors?:unknown;memoryLinks?:unknown}, mediaOnly: boolean): ReplacedGraphStore[] {
+ if(mediaOnly)return [];
+ const pairs = [['memory_nodes',data.memoryNodes],['memory_vectors',data.memoryVectors],['memory_links',data.memoryLinks]] as const;
+ return pairs.filter(([,value])=>Array.isArray(value)).map(([name])=>name);
+}
+export async function stageRestore(source:IDBDatabase,collaboration:IDBDatabase|undefined,bytes:number,replacedGraph:readonly ReplacedGraphStore[]=[]){
+
  if(busy)throw Error('正在恢复另一份备份');
  if(!navigator.locks||!navigator.storage?.estimate)throw Error('当前环境无法检查空间或独占存档，请用支持安全恢复的浏览器打开');
  busy=true;
@@ -221,7 +253,13 @@ export async function stageRestore(source:IDBDatabase,collaboration:IDBDatabase|
    if(!db)continue;
    const twin=await createTwin(db,target[key]);
    twins[key]=twin;
-   for(const name of db.objectStoreNames)await copyStore(db,twin,name);
+   // A present, fully replacing graph field will be written from the verified
+   // backup into the empty twin. Copying the old million-row table first is
+   // redundant and does not improve rollback: the published source is untouched.
+   for(const name of db.objectStoreNames){
+    if(key==='main' && replacedGraph.includes(name as ReplacedGraphStore))continue;
+    await copyStore(db,twin,name);
+   }
   }
   staged=twins;
   let committed=false;

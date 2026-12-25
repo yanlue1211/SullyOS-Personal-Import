@@ -7,9 +7,9 @@ import { streamBackupArrayStore, streamBackupVectors } from './backupStoreStream
 import { collectBlobRefs } from './backupBlobs';
 import { assembleV2Backup, writeV2Backup } from './backupFormat';
 
-it('全备份逐条读连接并收敛精度，跨片零丢失，旧导入器可直接还原', async () => {
+it('全备份按8192条分片并保留历史权重，跨片零丢失，旧导入器可直接还原', async () => {
     const db = await openDB();
-    const count = 1203;
+    const count = 8203;
     await new Promise<void>((resolve, reject) => {
         const tx = db.transaction('memory_links', 'readwrite');
         const store = tx.objectStore('memory_links');
@@ -24,13 +24,13 @@ it('全备份逐条读连接并收敛精度，跨片零丢失，旧导入器可�
     try { result = await streamBackupArrayStore(zip, 'memory_links', 'memoryLinks'); }
     finally { forbidden.mockRestore(); }
     expect(result.count).toBe(count);
-    expect(result.parts).toBeGreaterThan(1);
+    expect(result.parts).toBe(2);
     await writeV2Backup(zip, { characters: [] }, { mode: 'full', prewrittenStores: { memoryLinks: result } });
     const loaded = await JSZip.loadAsync(await (await zip.generateBlob()).arrayBuffer(), { checkCRC32: true });
     const manifest = JSON.parse(await loaded.file('manifest.json')!.async('string'));
     const restored: any = await assembleV2Backup(loaded as any, manifest);
     expect(restored.memoryLinks).toHaveLength(count);
-    expect(restored.memoryLinks[1202]).toEqual({ id: 'edge_1202', sourceId: 'a', targetId: 'b1202', type: 'emotional', strength: 0.27895, extra: 1202 });
+    expect(restored.memoryLinks[8202]).toEqual({ id: 'edge_8202', sourceId: 'a', targetId: 'b8202', type: 'emotional', strength: 0.2789476291284245, extra: 8202 });
     expect((await DB.getRawStoreData('memory_links'))[0].strength).toBe(0.2789476291284245);
     await DB.importFullData(restored);
     expect(await DB.getRawStoreData('memory_links')).toHaveLength(count);
