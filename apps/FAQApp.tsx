@@ -121,6 +121,14 @@ interface ChangelogEntry {
 
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     {
+        id: 'personal-2026-12-25-typing-moments',
+        title: '个人版 · 私聊输入与圣诞特别时光',
+        subtitle: '私聊打字不再重绘消息列表 · 键盘展开时选人 · 圣诞活动生成修复',
+        date: '2026-12-25',
+        src: 'changelogs/personal-2026-12-25.html',
+        accent: 'from-emerald-50 to-stone-50 border-emerald-200',
+    },
+    {
         id: HOME_CHANGELOG,
         title: '3D 家园测试版 · 住进同一个日常',
         subtitle: '当面聊天接入上下文 · 小手机线上私聊 · 说话邀请与自动开口图解',

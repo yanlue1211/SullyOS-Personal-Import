@@ -36,8 +36,25 @@ describe('守夜请求预算', () => {
         expect(next).not.toHaveBeenCalled();
         expect(log.at(-1)).toMatchObject({stage:'stopped', count:1});
     });
+    it('失败和没有可用内容都留下原因，用户停下的不记', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const reason = Error('no service');
+            const q = new NightQueue(() => {});
+            await q.run(0,async () => { throw reason; },Boolean);
+            expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('第二章对白生成失败'));
+            await q.run(1,async () => '',Boolean);
+            expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('第三章对白'));
+            const pending = q.run(2,signal => new Promise((_,reject) => signal.addEventListener('abort',() => reject(signal.reason))),Boolean);
+            await new Promise(resolve => setTimeout(resolve));
+            q.stop();
+            await pending;
+            await new Promise(resolve => setTimeout(resolve));
+            expect(warn).toHaveBeenCalledTimes(2);
+        } finally { warn.mockRestore(); }
+    });
     it('只收录这一章的对白，不接受模型制定的结局和数值', async () => {
-        mocks.send.mockResolvedValueOnce({choices:[{message:{content:'{"music":"我来打拍子。","bell":"违禁","ending":"window","score":100}'}}]});
+        mocks.send.mockResolvedValueOnce({choices:[{message:{content:'<thought>{"music":"草稿"}</thought>{"music":"我来打拍子。","bell":"违禁","ending":"window","score":100}'}}]});
         const signal = new AbortController().signal;
         const actor={memoryPalaceInjection:'另一场召回',roomPlatesInjection:'另一场门牌'};
         expect(await prepareNextLines(actor as any, {} as any, {} as any, 1, [], signal)).toEqual({music:'我来打拍子。'});
@@ -45,5 +62,18 @@ describe('守夜请求预算', () => {
         expect(actor).toEqual({memoryPalaceInjection:'另一场召回',roomPlatesInjection:'另一场门牌'});
         expect(mocks.send.mock.calls[0][1].signal).toBe(signal);
         expect(mocks.send.mock.calls[0][2]).toBe(0);
+        expect(JSON.parse(mocks.send.mock.calls[0][1].body).max_tokens).toBe(4000);
     });
+});
+
+it('守夜固定输出用尽给出专用原因，不泄露响应原文或另发请求', async () => {
+    mocks.send.mockClear();
+    mocks.send.mockResolvedValueOnce({choices:[{finish_reason:'length',message:{content:'<think>仅用于测试的草稿</think>'}}]});
+    const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+    try {
+        const queue = new NightQueue(()=>{});
+        expect(await queue.run(0, signal => prepareNextLines({} as any, {} as any, {} as any, 1, [], signal), Boolean)).toBeUndefined();
+        expect(warn).toHaveBeenCalledWith('[Christmas2026] 守夜第二章对白达到输出上限，改用本地内容');
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+    } finally { warn.mockRestore(); }
 });
