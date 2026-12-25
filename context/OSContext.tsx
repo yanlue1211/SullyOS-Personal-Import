@@ -64,7 +64,7 @@ import { FEEDBACK_INVITATION_KEY, hasPriorFeedbackInstallEvidence, initializeFee
 import React, { createContext, useContext, useEffect, useState, useRef, useCallback } from 'react';
 import type { VRSARActivity } from '../types';
 import { APIConfig, AppID, OSTheme, VirtualTime, CharacterProfile, CharacterGroup, ChatTheme, Toast, FullBackupData, UserProfile, ApiPreset, GroupProfile, SystemLog, Worldbook, NovelBook, SongSheet, Message, RealtimeConfig, AppearancePreset, CloudBackupConfig, CloudBackupFile, MemoryPalaceFeatureFlags, SuspendedDate } from '../types';
-import {stageRestore} from '../utils/restoreGeneration';
+import {replacedGraphStores,stageRestore} from '../utils/restoreGeneration';
 import { DB, openDB, type NovelUpdate } from '../utils/db';
 import { streamWorkroomBackup } from '../features/workroom/backup';
 import { reportDatabaseFailure } from '../utils/databaseHealth';
@@ -176,7 +176,7 @@ import { exportMcdLocal } from '../utils/mcdMcpClient';
 import { exportMcpLocal } from '../utils/mcpClient';
 import { exportHome3DLocal } from '../utils/home3DBackup';
 import { exportDesktopSkinLocal } from '../utils/desktopSkinBackup';
-import { assertSupportedSullyBackup, createImportProgressMarker } from '../utils/backupImportPolicy';
+import { assertSupportedSullyBackup, createImportProgressMarker, formatBackupImportFailure } from '../utils/backupImportPolicy';
 import { createBuiltinSullyLive2DConfig, isBuiltinSullyLive2D, upgradeBuiltinSullyLive2DDefaults } from '../utils/builtinSullyLive2D';
 import { normalizeCharacterRoomAssetsInPlace } from '../utils/roomTemplateAssets';
 
@@ -5334,7 +5334,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
 
           // 进度条停在 70% 让用户看到接下来的"压缩中 X%"实际推进，而不是卡在 95% 干等。
-          // ZIP 逐文件压缩，统一 level 6；媒体原字节 STORE。
+          // ZIP 逐文件无损压缩，记忆节点/关系使用较快级别；媒体原字节 STORE。
           setSysOperation({ status: 'processing', message: '正在生成压缩包...', progress: 70 });
 
           // --- v2 分片序列化（替代老的单根 data.json）---
@@ -5609,7 +5609,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           showImportProgress('database','正在检查空间并准备临时存档…',30,{current:'保留原存档'});
           enteredRestore=true; restoringCount.current++; restoreGeneration.current++;
           const collaboration=hasCollaborationBackup?await (await import('../features/collaboration/store')).openCollaborationDatabase():undefined;
-          stage=await stageRestore(await openDB(),collaboration,Math.max(expanded,sourceSize));
+          stage=await stageRestore(await openDB(),collaboration,Math.max(expanded,sourceSize),replacedGraphStores(data,mediaOnly));
           // v3 blob 旁路：令牌原样在 JSON 里，二进制在 blobs/*。readBlobsIndex 先把索引
           // 与文件齐全性验完（此时一个字节没写），再按原令牌 id 写回 blob_assets——令牌
           // 身份保住，JSON 引用零改写、零重编码。中途失败直接中止导入：主数据尚未写库，
@@ -6066,7 +6066,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           }
           console.error("Import Error:", e);
           setSysOperation({ status: 'idle', message: '', progress: 0 });
-          const msg = e instanceof SyntaxError ? 'JSON 格式错误' : (e.message || '未知错误');
+          const msg = formatBackupImportFailure(e, lastCurrent);
           importMarker.update('error', {
               sourceSize,
               current: lastCurrent,

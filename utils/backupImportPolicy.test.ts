@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-    assertSupportedSullyBackup, createImportProgressMarker, IMPORT_IN_PROGRESS_KEY, readImportMarkerReport,
+    assertSupportedSullyBackup, formatBackupImportFailure, createImportProgressMarker, IMPORT_IN_PROGRESS_KEY, readImportMarkerReport,
     RESTORE_DAMAGED_ASSETS_KEY, saveRestoreDamagedAssets, readRestoreDamagedAssets, clearRestoreDamagedAssets,
 } from './backupImportPolicy';
 
@@ -28,6 +28,30 @@ describe('backup import policy', () => {
 
     it('rejects non-object payloads', () => {
         expect(() => assertSupportedSullyBackup([])).toThrow('备份内容无效');
+    });
+});
+
+describe('backup import failure explanation', () => {
+    it.each([new DOMException('', 'QuotaExceededError'), { name: 'QuotaExceededError', message: '', code: 22 }])('recognizes an empty browser quota error and includes the last reported section', error => {
+        const message = formatBackupImportFailure(error, '记忆关系');
+        expect(message).toContain('实际存储配额不足');
+        expect(message).toContain('QuotaExceededError');
+        expect(message).toContain('发生环节：记忆关系');
+        expect(message).toContain('不要清除站点数据');
+    });
+
+    it('reports an unnamed cause of a transaction abort without assuming a quota failure', () => {
+        expect(formatBackupImportFailure(new DOMException('', 'AbortError'), '记忆节点')).toContain('存档事务已中止（AbortError）');
+        expect(formatBackupImportFailure(new DOMException('', 'AbortError'), '记忆节点')).toContain('发生环节：记忆节点');
+        expect(formatBackupImportFailure(new DOMException('', 'AbortError'))).not.toContain('配额');
+        expect(formatBackupImportFailure(new DOMException('transaction became inactive', 'AbortError'))).toContain('transaction became inactive');
+    });
+
+    it('retains meaningful non-quota messages and named empty exceptions', () => {
+        expect(formatBackupImportFailure(new SyntaxError('bad token'))).toBe('JSON 格式错误');
+        expect(formatBackupImportFailure(new Error('备份已损坏'))).toBe('备份已损坏');
+        expect(formatBackupImportFailure(new DOMException('', 'DataError'), '聊天记录')).toBe('DataError\n发生环节：聊天记录');
+        expect(formatBackupImportFailure(null)).toBe('未知错误');
     });
 });
 

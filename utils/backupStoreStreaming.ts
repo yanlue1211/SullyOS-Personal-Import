@@ -1,7 +1,7 @@
 import type { BackupStoreScan } from './backupReadSnapshot';
 import { DB } from './db';
 import { VECTOR_BIN_FILE, VECTOR_INDEX_FILE, createV2ArrayFieldWriter, type ZipFileWriter } from './backupFormat';
-import { compactMemoryLink } from './memoryPalace/linkPrecision';
+import { backupPageRowLimit } from './backupPageReader';
 
 /** Optional shared snapshot, one record at a time. Transform must be
  * synchronous: waiting for external I/O inside an IDB cursor closes its tx.
@@ -17,14 +17,13 @@ export async function streamBackupArrayStore(
     } = {},
 ): Promise<{ parts: number; count: number }> {
     const writer = createV2ArrayFieldWriter(zip, field, {
-        limits: { maxLen: 4 * 1024 * 1024, maxItems: 500, hardMaxLen: 256 * 1024 * 1024 },
+        limits: { maxLen: 4 * 1024 * 1024, maxItems: backupPageRowLimit(storeName, 500), hardMaxLen: 256 * 1024 * 1024 },
         onSerialized: options.onSerialized,
     });
     let index = 0;
     const scan = options.scan ?? DB.streamRawStoreData;
     await scan(storeName, (item: any) => {
-        const row = storeName === 'memory_links' ? compactMemoryLink(item) : item;
-        writer.appendSync([options.transform ? options.transform(row, index++) : row]);
+        writer.appendSync([options.transform ? options.transform(item, index++) : item]);
     });
     return writer.finish();
 }

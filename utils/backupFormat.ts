@@ -211,7 +211,10 @@ export function createV2ArrayFieldWriter(
 
     const flush = () => {
         if (buf.length === 0) return;
-        zip.file(shardFileName(field, parts), '[' + buf.join(',') + ']');
+        // Fast lossless DEFLATE for potentially millions of small graph records.
+        const options = field === 'memoryNodes' || field === 'memoryLinks'
+            ? { compression: 'DEFLATE' as const, compressionOptions: { level: 1 } } : undefined;
+        zip.file(shardFileName(field, parts), '[' + buf.join(',') + ']', options);
         parts++;
         buf = [];
         bufLen = 0;
