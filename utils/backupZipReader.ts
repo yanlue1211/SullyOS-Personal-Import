@@ -41,9 +41,16 @@ export interface BackupZipReader {
 /** 包尾允许的多余数据。只有末尾目录不在文件最末时 zip.js 才会多读这么一段，正常包不受影响。 */
 const MAX_APPENDED_BYTES = 1024 * 1024;
 
+// Source I/O errors must not be mistaken for a single corrupt ZIP entry.
+class BackupSourceReadError extends Error {
+    name = 'NotReadableError';
+}
+const sourceReadFailure = (error: unknown): unknown => error instanceof DOMException || error instanceof RangeError
+    ? error : new BackupSourceReadError('备份文件读取失败，请重新选择完整文件。', { cause: error });
+
 // 读文件本身失败（DOMException）和内存不足（RangeError）不是包坏了，原样抛出。
 const asCorrupted = (error: unknown, what: string): unknown => (
-    error instanceof DOMException || error instanceof RangeError
+    error instanceof DOMException || error instanceof RangeError || error instanceof BackupSourceReadError
         ? error
         : new BackupCorruptError(`损坏的备份包：${what}`, { cause: error })
 );
@@ -230,9 +237,7 @@ class BackupBlobReader extends BlobReader {
         const range: { start: number; bytes?: Uint8Array } = { start };
         this.ranges.add(range);
         try {
-            range.bytes = await super.readUint8Array(start, length).catch(error => {
-                throw asCorrupted(error, `${entry.filename} 读取失败或校验不符`);
-            });
+            range.bytes = await super.readUint8Array(start, length).catch(error => { throw sourceReadFailure(error); });
             if (type === 'base64' || type === 'uint8array') {
                 const picture = storedPicture(entry, range.bytes);
                 if (picture) return type === 'uint8array' ? picture.slice() : await encodeImage(picture);
@@ -252,12 +257,27 @@ class BackupBlobReader extends BlobReader {
 
     override readUint8Array(offset: number, length: number) {
         const bytes = this.range(offset, length);
-        return bytes ? Promise.resolve(bytes) : super.readUint8Array(offset, length);
+        return bytes ? Promise.resolve(bytes) : super.readUint8Array(offset, length).catch(error => { throw sourceReadFailure(error); });
     }
 
     override createReadable(options?: CreateReadableOptions) {
         const bytes = options?.size && this.range(options.offset ?? 0, options.size);
-        if (!bytes) return super.createReadable(options);
+        if (!bytes) {
+            const reader = super.createReadable(options).getReader();
+            return new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                    try {
+                        const { done, value } = await reader.read();
+                        if (done) { controller.close(); reader.releaseLock(); }
+                        else controller.enqueue(value);
+                    } catch (error) {
+                        controller.error(sourceReadFailure(error));
+                        reader.releaseLock();
+                    }
+                },
+                cancel(reason) { return reader.cancel(reason).finally(() => reader.releaseLock()); },
+            });
+        }
         return new ReadableStream<Uint8Array>({ start(controller) {
             controller.enqueue(bytes);
             controller.close();

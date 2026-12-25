@@ -15,6 +15,7 @@ import { shouldShowAnniversaryGift, markAnniversaryGiftSeen } from '../utils/ann
 import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import { getDateSuspendBannerVisible, subscribeDateSuspendBannerVisibility } from '../utils/dateSuspendBannerPreference';
 import { IMPORT_IN_PROGRESS_KEY, useOS } from '../context/OSContext';
+import { RestoreDamagedAssetsStartupNotice } from './BackupMissingAssetsNotice';
 import StatusBar from './os/StatusBar';
 import { SARModuleMonitor } from './sar/SARModuleMonitor';
 import Launcher from '../apps/Launcher';
@@ -1330,6 +1331,8 @@ const PhoneShell: React.FC = () => {
            onReimport={handleReimportFromRecovery}
          />
        )}
+
+       <RestoreDamagedAssetsStartupNotice blocked={startupNoticesBlocked || !isDataLoaded || isLocked || showImportRecoveryPrompt} />
 
        {/* 见面 · 剧情首映：解锁后一次性出现 */}
        {!anniversaryHasPriority && !showDisclaimer && !showImportRecoveryPrompt && !showAuthorLetter && showUpdateNotification && (
