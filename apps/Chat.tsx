@@ -122,6 +122,7 @@ import { ActiveMsgClient } from '../utils/activeMsgClient';
 import ThinkingChainSettingsModal from '../components/chat/ThinkingChainSettingsModal';
 import ScheduleChangeNotice from '../components/chat/ScheduleChangeNotice';
 import { useChatAI } from '../hooks/useChatAI';
+import { useChatDraft } from '../hooks/useChatDraft';
 import { useChatAutoReply } from '../hooks/useChatAutoReply';
 import { cleanTextForTts, parseVoiceOutput } from '../utils/minimaxTts';
 import { collectVoiceBatchSubtitle, isPoisonedVoiceSubtitle } from '../utils/voiceSubtitle';
@@ -256,11 +257,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 初值 false 让首次打开也是淡入、且不会有"先显示再变透明"的闪烁。
     // 角色切换「登场」过场是否显示。切换/进入角色时由 useLayoutEffect 在绘制前置真，覆盖住加载、避免闪到新聊天。
     const [showEntry, setShowEntry] = useState(false);
-    const [input, setInput] = useState('');
+    const draft = useChatDraft(activeCharacterId);
+    const setInput = draft.set;
     const [experienceOpen,setExperienceOpen]=useState<false|'oracle'|'cleanup'>(false);
     const [personalMediaPanel, setPersonalMediaPanel] = useState<'voice' | 'visual' | null>(null);
     useEffect(() => {setPersonalMediaPanel(null);setExperienceOpen(false);}, [activeCharacterId]);
-    const [isInputFocused, setIsInputFocused] = useState(false);
     const [showPanel, setShowPanel] = useState<'none' | 'actions' | 'emojis' | 'chars'>('none');
     const [collaborationOpen, setCollaborationOpen] = useState(false);
     const [collaborationPreviewAssetId, setCollaborationPreviewAssetId] = useState<string | null>(null);
@@ -1282,8 +1283,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
             reloadMessages(LOAD_BATCH_SIZE);
             loadEmojiData();
-            const savedDraft = localStorage.getItem(draftKey);
-            setInput(savedDraft || '');
+            try { setInput(localStorage.getItem(draftKey) || ''); }
+            catch { /* Storage unavailable: keep this character’s in-memory draft. */ }
             if (char) {
                 setSettingsContextLimit(char.contextLimit || 500);
                 setSettingsContextRangeMode(resolveContextRangeMode(char));
@@ -1476,8 +1477,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     const handleInputChange = (val: string) => {
         setInput(val);
-        if (val.trim()) localStorage.setItem(draftKey, val);
-        else localStorage.removeItem(draftKey);
+        try {
+            if (val.trim()) localStorage.setItem(draftKey, val);
+            else localStorage.removeItem(draftKey);
+        } catch { /* The composer remains usable if device storage is unavailable. */ }
     };
 
     const animatedDecorations = useMemo(() => hasDecorationMotion(
@@ -1622,6 +1625,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     };
 
     const sendText = async (customContent?: string, customType?: MessageType, metadata?: any) => {
+        const input = draft.read();
         if (!char || (!input.trim() && !customContent)) return;
         // 只累加内存里的计数，这里不发任何请求；页面切走时才按区间报一次。见 utils/analytics.ts
         noteMessageSent();
@@ -1727,14 +1731,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             }
             if (manualAfterSend.current === char.id) manualAfterSend.current = null;
             // Return unsaved text to its own character's draft, without replacing any subsequent typing.
-            try {
-                const existing = localStorage.getItem(draftKey) || '';
-                const restored = existing ? text + '\n' + existing : text;
-                localStorage.setItem(draftKey, restored);
-                if (activeCharIdRef.current === char.id) setInput(restored);
-            } catch {
-                if (activeCharIdRef.current === char.id) setInput(previous => previous ? text + '\n' + previous : text);
-            }
+            // The store (like draftKey) is captured for the originating character, not the currently visible one.
+            const existing = draft.read();
+            let latest = existing;
+            if (!existing) { try { latest = localStorage.getItem(draftKey) || ''; } catch { /* In-memory fallback. */ } }
+            const restored = latest ? text + '\n' + latest : text;
+            setInput(restored);
+            try { localStorage.setItem(draftKey, restored); } catch { /* Still restored in this mounted chat. */ }
             if (activeCharIdRef.current === char.id && replyTarget) setReplyTarget(previous => previous || replyTarget);
             if (previewId !== null) changePendingText(previous => previous.filter(item => item.message.id !== previewId));
             addToast('消息未能保存，已尝试恢复草稿，请重新发送', 'error');
@@ -4001,14 +4004,17 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }), [emojis, activeCategory]);
 
     // Memoize ChatInputArea callbacks
-    const handleSendCallback = useCallback(() => handleSendText(), [char, input, replyTarget, inputPreferences]);
+    const latestSend = useRef(handleSendText);
+    useLayoutEffect(() => { latestSend.current = handleSendText; });
+    const handleSendCallback = useCallback(() => latestSend.current(), []);
     const handleCharSelectCallback = useCallback((id: string) => { setActiveCharacterId(id); setShowPanel('none'); }, []);
     const autoReply = useChatAutoReply({
         enabled: inputPreferences.autoReply,
         mediaComposerOpen: !!personalMediaPanel || !!experienceOpen || !!videoProgress,
         conversationId: activeCharacterId || null,
         active: (activeApp === AppID.Chat || !!homePhone) && !!char,
-        blocked: isInputFocused || !!input.trim() || showPanel !== 'none' || modalType !== 'none'
+        draft,
+        blocked: showPanel !== 'none' || modalType !== 'none'
             || selectionMode || isSummarizing || collaborationOpen || memoryRepairOpen || favoritesOpen
             || showProactiveModal || showArrivalAppointments || showActiveMsg2Modal || showAwayMessageModal || showThinkingChainModal || showInnerVoiceSettings
             || mcdAppOpen || luckinAppOpen || showForwardModal,
@@ -4583,7 +4589,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     personalMediaEnabled
                     compactHome={!!homePhone}
                     awayMessageOn={!!char?.awayMessage?.enabled}
-                    input={input} setInput={handleInputChange}
+                    input={draft} setInput={handleInputChange}
                     isTyping={isTyping || instantChatPending} selectionMode={selectionMode}
                     showPanel={showPanel} setShowPanel={setShowPanel}
                     onSend={handleSendCallback}
@@ -4593,7 +4599,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     autoReplyEnabled={inputPreferences.autoReply}
                     autoReplySeconds={autoReply.seconds}
                     onCancelAutoReply={autoReply.cancel}
-                    onInputFocusChange={setIsInputFocused}
+                    onInputFocusChange={autoReply.onInputFocusChange}
                     onDeleteSelected={handleBatchDelete}
                     onForwardSelected={handleForwardSelected}
                     onFavoriteSelected={handleFavoriteSelected}

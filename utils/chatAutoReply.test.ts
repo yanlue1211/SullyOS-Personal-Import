@@ -2,14 +2,19 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useChatDraft, type ChatDraft } from '../hooks/useChatDraft';
 import { useChatAutoReply } from '../hooks/useChatAutoReply';
 
 let root: Root;
 let container: HTMLDivElement;
 let options: Parameters<typeof useChatAutoReply>[0];
 let controls: ReturnType<typeof useChatAutoReply>;
+let draft: ChatDraft;
+let renderCount = 0;
 function Harness() {
-    controls = useChatAutoReply(options);
+    renderCount++;
+    draft = useChatDraft(options.conversationId);
+    controls = useChatAutoReply({ ...options, draft });
     return React.createElement('span', null, controls.seconds);
 }
 const render = (patch: Partial<typeof options> = {}) => {
@@ -161,6 +166,30 @@ it.each(['真实录音','虚拟语音','虚拟图片','虚拟视频'])('waits wh
     send(); advance(5000);
     expect(options.onGenerate).not.toHaveBeenCalled();
     render({ mediaComposerOpen: false });
+    advance(1999); expect(options.onGenerate).not.toHaveBeenCalled();
+    advance(1); expect(options.onGenerate).toHaveBeenCalledTimes(1);
+});
+
+// The composer subscribes to the text, the parent only needs a pending timer's readiness edges.
+it('keeps the private-chat parent idle through Chinese input, then resumes a pending timer only when unfocused and empty', () => {
+    act(() => controls.onInputFocusChange(true));
+    const idle = renderCount;
+    for (const val of ['n','ni','你','你好']) act(() => draft.set(val));
+    expect(renderCount).toBe(idle);
+    send(); advance(4500);
+    expect(options.onGenerate).not.toHaveBeenCalled();
+    act(() => controls.onInputFocusChange(false));
+    advance(4000);
+    expect(options.onGenerate).not.toHaveBeenCalled();
+    const withText = renderCount;
+    act(() => draft.set('你好呀'));
+    expect(renderCount).toBe(withText);
+    act(() => draft.set(''));
+    advance(1300);
+    act(() => draft.set('桌宠带话'));
+    advance(4000);
+    expect(options.onGenerate).not.toHaveBeenCalled();
+    act(() => draft.set('  '));
     advance(1999); expect(options.onGenerate).not.toHaveBeenCalled();
     advance(1); expect(options.onGenerate).toHaveBeenCalledTimes(1);
 });
