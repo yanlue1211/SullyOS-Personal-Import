@@ -156,7 +156,13 @@ export function readRestoreDamagedAssets(storage: Pick<Storage, 'getItem'> = loc
         const parsed = JSON.parse(storage.getItem(RESTORE_DAMAGED_ASSETS_KEY) || 'null');
         if (!parsed || !Array.isArray(parsed.items) || !parsed.items.length) return null;
         const items = parsed.items.filter((item: any) => item && typeof item.id === 'string')
-            .map((item: any): BackupMissingAsset => ({ id: item.id, locations: [], reason: 'damaged' }));
+            .map((item: any): BackupMissingAsset => ({
+                id: item.id,
+                locations: Array.isArray(item.locations) ? item.locations.filter((v: unknown) => typeof v === 'string').slice(0, 5) : [],
+                reason: item.reason === 'missing' ? 'missing' : 'damaged',
+                ...(item.moreLocations === true ? { moreLocations: true } : {}),
+                ...(item.retainedExisting === true ? { retainedExisting: true } : {}),
+            }));
         return items.length ? { total: Math.max(Number(parsed.total) || 0, items.length), items } : null;
     } catch {
         return null;

@@ -5,6 +5,8 @@ export interface BackupMissingAsset {
     /** 最多保留五处引用，不保留聊天正文、配置值或图片内容。 */
     locations: string[];
     moreLocations?: boolean;
+    reason?: 'missing' | 'damaged';
+    retainedExisting?: boolean;
 }
 
 /** 普通导出由 exportSystem 读取偏好；显式选项保留给已有调用方。 */

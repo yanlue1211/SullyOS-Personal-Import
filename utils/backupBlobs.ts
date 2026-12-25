@@ -14,7 +14,8 @@
 // 这样导出端没有「哪些 store 要处理」的名单可漏：任何字段里的令牌都会被收进来。
 
 import { extractRefs, DEFAULT_PREFIX } from '@rei-standard/blob-store';
-import { createDamagedPictureGuard, type ZipFileWriter, type ZipFileReader } from './backupFormat';
+import { assertBackupStillReadable, createDamagedPictureGuard, type ZipFileWriter, type ZipFileReader } from './backupFormat';
+import { crc32 } from './crc32';
 
 /** blob 旁路索引在 zip 里的固定文件名。v2 老包没有这个文件（读端以此区分，无需看版本号）。 */
 export const BLOBS_INDEX_FILE = 'blobs/index.json';
@@ -91,10 +92,10 @@ export async function writeBlobsToZip(
 
 /**
  * 读并校验 blobs/index.json。文件不存在返回 []（v2 老包 / 纯文字包）。
- * 所有校验（结构、字符集、声明的条目文件都在）在返回前完成——调用方拿到非空结果时
+ * 所有校验（结构、字符集、声明的条目文件都在；普通迁移显式允许个别图片缺失）在返回前完成——调用方拿到非空结果时
  * 可以放心开始写回，不会出现「校验到一半才发现缺文件」的半程状态。
  */
-export async function readBlobsIndex(zip: ZipFileReader): Promise<BackupBlobIndexEntry[]> {
+export async function readBlobsIndex(zip: ZipFileReader, options: { allowMissingImages?: boolean } = {}): Promise<BackupBlobIndexEntry[]> {
     const indexFile = zip.file(BLOBS_INDEX_FILE);
     if (!indexFile) return [];
 
@@ -109,17 +110,56 @@ export async function readBlobsIndex(zip: ZipFileReader): Promise<BackupBlobInde
         throw new Error('损坏的备份包：blobs/index.json 不是数组，已中止导入（数据未改动）。');
     }
 
+    const indexedIds = new Set<string>();
     for (const e of parsed as BackupBlobIndexEntry[]) {
         if (!e || typeof e.id !== 'string' || !ID_CHARSET.test(e.id)
+            || indexedIds.has(e.id)
             || typeof e.type !== 'string'
             || !Number.isSafeInteger(e.size) || e.size < 0) {
             throw new Error('损坏的备份包：blobs/index.json 含非法条目，已中止导入（数据未改动）。');
         }
-        if (!zip.file(blobEntryPath(e.id))) {
+        indexedIds.add(e.id);
+        if (!zip.file(blobEntryPath(e.id)) && !(options.allowMissingImages && isImageType(e.type))) {
             throw new Error(`损坏的备份包：索引声明了 blobs/${e.id} 但 zip 里没有，已中止导入（数据未改动）。`);
         }
     }
     return parsed as BackupBlobIndexEntry[];
+}
+
+export type UnavailableImageReason = 'missing' | 'damaged';
+const isImageType = (type: string) => /^image\/[a-z0-9.+-]+$/i.test(type);
+const imageName = (name: string) => /\.(?:png|apng|jpe?g|jfif|gif|webp|avif|bmp|ico|svg|heic|heif|tiff?|jxl|pbm|pgm|ppm|xbm)$/i.test(name);
+const generatedImage = (name: string) => /^asset_\d+(?:_\d+)?\.[a-z0-9]+$/i.test(name) && imageName(name);
+const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+
+/** Only test recognizable PNG bytes, not mislabeled historic JPEG/WebP or platform decode limits.
+ * A complete PNG must have valid chunk boundaries and CRC, IHDR, IDAT and IEND.
+ * Archive-level CRC checking still applies to every file, including non-PNG.
+ */
+export function hasProvablyBrokenPng(bytes: Uint8Array): boolean {
+    if (!bytes.length) return true;
+    if (bytes.length < 8 || !pngSignature.every((v, i) => bytes[i] === v)) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let pos = 8, header = false, data = false;
+    while (pos + 12 <= bytes.length) {
+        const length = view.getUint32(pos), kind = view.getUint32(pos + 4), end = pos + 12 + length;
+        if (end > bytes.length || crc32(bytes.subarray(pos + 4, end - 4)) !== view.getUint32(end - 4)) return true;
+        if (!header) {
+            if (kind !== 0x49484452 || length !== 13 || !view.getUint32(pos + 8) || !view.getUint32(pos + 12)) return true;
+            header = true;
+        }
+        if (kind === 0x49444154) data = true;
+        if (kind === 0x49454e44) return !data || length !== 0;
+        pos = end;
+    }
+    return true;
+}
+
+function isProvablyBrokenLegacyImage(base64: string): boolean {
+    if (!base64.length) return true;
+    // Avoid another large byte allocation on mobile. The ZIP has already checked its CRC.
+    if (!base64.startsWith('iVBORw0KGgo') || base64.length > 4 * 1024 * 1024) return false;
+    return hasProvablyBrokenPng(Uint8Array.from(atob(base64), c => c.charCodeAt(0)));
 }
 
 /**
@@ -139,6 +179,8 @@ export async function restoreBlobsFromZip(
         onYield?: () => Promise<void>;
         onProgress?: (done: number, total: number, id: string) => void;
         onDamaged?: (entry: BackupBlobIndexEntry) => void;
+        /** The personal restore only tolerates proven picture failures. Other blobs remain critical. */
+        onUnavailableImage?: (entry: BackupBlobIndexEntry, reason: UnavailableImageReason) => void | Promise<void>;
     } = {},
 ): Promise<number> {
     let done = 0;
@@ -148,12 +190,17 @@ export async function restoreBlobsFromZip(
         handled++;
         const file = zip.file(blobEntryPath(entry.id));
         if (!file) {
-            // readBlobsIndex 已验过文件都在；走到这说明调用方传了未经校验的索引。
-            throw new Error(`损坏的备份包：缺少 blobs/${entry.id}，已中止导入。`);
+            if (!opts.onUnavailableImage || !isImageType(entry.type)) throw new Error(`损坏的备份包：缺少 blobs/${entry.id}，已中止导入。`);
+            await assertBackupStillReadable(zip);
+            await opts.onUnavailableImage(entry, 'missing');
+            opts.onProgress?.(handled, entries.length, entry.id);
+            continue;
         }
-        const bytes = await skipDamaged(() => file.async('uint8array'));
+        const bytes = opts.onUnavailableImage && !isImageType(entry.type)
+            ? await file.async('uint8array') : await skipDamaged(() => file.async('uint8array'));
         if (!bytes) {
-            opts.onDamaged?.(entry);
+            if (opts.onUnavailableImage) await opts.onUnavailableImage(entry, 'damaged');
+            else opts.onDamaged?.(entry);
             opts.onProgress?.(handled, entries.length, entry.id);
             continue;
         }
@@ -162,6 +209,12 @@ export async function restoreBlobsFromZip(
                 `损坏的备份包：blobs/${entry.id} 实际 ${bytes.byteLength} 字节、索引声明 ${entry.size} 字节，` +
                 '备份可能被截断，已中止导入。',
             );
+        }
+        if (opts.onUnavailableImage && isImageType(entry.type) && hasProvablyBrokenPng(bytes)) {
+            await assertBackupStillReadable(zip);
+            await opts.onUnavailableImage(entry, 'damaged');
+            opts.onProgress?.(handled, entries.length, entry.id);
+            continue;
         }
         // zip 读出的视图可能背靠更大的共享 buffer（TS 5.7 起类型上也是 ArrayBufferLike）；
         // slice() 拷出等长独立 ArrayBuffer 再喂 Blob，与 avatarModelBackup 同款处理。
@@ -182,7 +235,7 @@ const estimateBase64Bytes = (base64: string) => {
 
 /**
  * v1/v2 备份的图片是 zip 里的 assets/* 文件，JSON 里只留 `assets/<文件名>` 路径。
- * 就地把 root 里的这些路径换回 data URL。包里没有的文件保留原路径；包里坏了的也保留原路径并报给 onDamaged。
+ * 就地把 root 里的这些路径换回 data URL。旧调用者行为不变；普通迁移通过 onUnavailableImage 明确识别并置空坏图，普通静态路径仍保留。
  * skipDamaged 传 createDamagedPictureGuard 的结果，一次恢复共用一个。
  */
 export async function restoreAssetFilesInPlace(
@@ -194,6 +247,9 @@ export async function restoreAssetFilesInPlace(
         onFile?: (filename: string, size: number | undefined, fileCount: number) => void;
         onRestored?: (filename: string, size: number, fileCount: number) => void;
         onDamaged?: (filename: string) => void;
+        /** Personal restore: distinguish archive entries from static paths, clear unavailable image fields only. */
+        onUnavailableImage?: (filename: string, reason: UnavailableImageReason) => void | Promise<void>;
+        verifySource?: () => Promise<void>;
         onYield?: () => Promise<void>;
     },
 ): Promise<void> {
@@ -205,6 +261,11 @@ export async function restoreAssetFilesInPlace(
         const v = parent[key];
         if (typeof v === 'string' && v.startsWith('assets/')) {
             const filename = v.slice('assets/'.length);
+            if (hooks.onUnavailableImage) {
+                // Literal path mentioned in a plain-text message is not an image field.
+                if (key === 'content' && parent.type === 'text' && typeof parent.role === 'string') return;
+                if (!((imageName(filename) && zip.file(v)) || generatedImage(filename))) return;
+            }
             const refs = refsByFile.get(filename) || [];
             refs.push({ parent, key });
             refsByFile.set(filename, refs);
@@ -232,12 +293,21 @@ export async function restoreAssetFilesInPlace(
         hooks.onFile?.(filename, fileInZip?.uncompressedSize || fileInZip?.compressedSize, fileCount);
         if (!fileInZip) {
             console.warn(`Missing asset in backup: assets/${filename}`);
+            if (hooks.onUnavailableImage) {
+                await hooks.verifySource?.();
+                await hooks.onUnavailableImage(filename, 'missing');
+                for (const ref of refs) ref.parent[ref.key] = '';
+            }
             continue;
         }
         const base64 = await hooks.skipDamaged(() => fileInZip.async('base64'));
-        if (base64 === null) {
+        if (base64 === null || (hooks.onUnavailableImage && isProvablyBrokenLegacyImage(base64))) {
             console.warn(`Failed to restore asset: assets/${filename}`);
-            hooks.onDamaged?.(filename);
+            if (hooks.onUnavailableImage) {
+                if (base64 !== null) await hooks.verifySource?.();
+                await hooks.onUnavailableImage(filename, 'damaged');
+                for (const ref of refs) ref.parent[ref.key] = '';
+            } else hooks.onDamaged?.(filename);
         } else {
             const ext = (filename.split('.').pop() || 'png').toLowerCase();
             const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'

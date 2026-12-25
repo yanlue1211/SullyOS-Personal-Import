@@ -73,7 +73,7 @@ import { clampClaudeTemperature, modelRejectsSamplingParams, stripSamplingParams
 import { buildMalformedImageDiagnostics, extractImagesInPlace, deepCloneForExport, stripBackupImages, parseImageDataUrlForBackup, type BackupObjectPath, type MalformedBackupImageDiagnostic } from '../utils/backupExport';
 import { isBlobRef, getBlobForRef, restoreBlobRef, migrateDataUrlToRef, migrateAppearancePresetBlobRefs, migrateChatThemeBlobRefs, resolveBlobRefsDeep, resolveRefToDataUrl, BLOBREF_PREFIX, deleteBlobRefIfUnreferenced } from '../utils/blobRef';
 import { resolveBlobRefsInRequestBody } from '../utils/apiBlobRefs';
-import { collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip } from '../utils/backupBlobs';
+import { collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip, restoreAssetFilesInPlace, type UnavailableImageReason } from '../utils/backupBlobs';
 import { recordMissingBackupAsset, writeMissingBackupAssets, type BackupMissingAsset } from '../utils/backupMissingAssets';
 import { stripSingleBackupSettings, backupRow } from '../utils/backupSecrets';
 import { resolveBackupInclude, type BackupPreferences } from '../utils/backupPreferences';
@@ -83,7 +83,7 @@ import { migrateSharkpanAssets } from '../utils/sharkpanAssetMigration';
 import { stripCompanionChatStyleResidue } from '../utils/companionThemeIsolation';
 import { SULLY_DEFAULT_AVATAR_URL, shouldMigrateSullyAvatar } from '../utils/sullyAvatar';
 import { exportStoryTheaterAppearanceSetting, restoreStoryTheaterAppearanceSetting } from '../utils/storyTheaterBackup';
-import { isZipFile, isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
+import { isZipFile, isMediaOnlyBackup, writeV2Backup, openLegacyBackup, loadAllBackupFields, readBackupField, assertBackupStillReadable, createDamagedPictureGuard, type BackupManifest, type ZipFileWriter, type ZipFileReader } from '../utils/backupFormat';
 import { externalizeVoiceMessageBlob, restoreVoiceMessageBlobs, shouldIncludeVoiceRelatedAssetInBackup } from '../utils/voiceMessageBackup';
 import { ensureCompanionVoiceAssetIdsForBackup, isCompanionVoiceAssetId } from '../utils/companionVoiceAssets';
 import { collectCharacterCompanionVoiceAssetIds } from '../utils/companionPresets';
@@ -176,7 +176,7 @@ import { exportMcdLocal } from '../utils/mcdMcpClient';
 import { exportMcpLocal } from '../utils/mcpClient';
 import { exportHome3DLocal } from '../utils/home3DBackup';
 import { exportDesktopSkinLocal } from '../utils/desktopSkinBackup';
-import { assertSupportedSullyBackup, createImportProgressMarker, formatBackupImportFailure } from '../utils/backupImportPolicy';
+import { assertSupportedSullyBackup, createImportProgressMarker, formatBackupImportFailure, saveRestoreDamagedAssets, clearRestoreDamagedAssets } from '../utils/backupImportPolicy';
 import { createBuiltinSullyLive2DConfig, isBuiltinSullyLive2D, upgradeBuiltinSullyLive2DDefaults } from '../utils/builtinSullyLive2D';
 import { normalizeCharacterRoomAssetsInPlace } from '../utils/roomTemplateAssets';
 
@@ -5445,6 +5445,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       let lastCurrent = '解析备份文件';
       let lastCurrentFile: string | undefined;
       let lastCurrentFileSize: number | undefined;
+      const unavailableImages = new Map<string, BackupMissingAsset>();
+      const noteUnavailableImage = (id: string, reason: UnavailableImageReason, label: string, retainedExisting = false) => {
+          recordMissingBackupAsset(unavailableImages, id, label);
+          const item = unavailableImages.get(id)!;
+          item.reason = reason;
+          if (retainedExisting) item.retainedExisting = true;
+      };
       const importMarker = createImportProgressMarker(sourceName);
       let enteredRestore=false;
       let stage:Awaited<ReturnType<typeof stageRestore>>|undefined;
@@ -5491,11 +5498,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               message: buildImportMessage(headline, update),
               progress: lastProgress,
           });
-      };
-
-      const estimateBase64Bytes = (base64: string) => {
-          const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
-          return Math.max(0, Math.floor(base64.length * 3 / 4) - padding);
       };
 
       let zip: BackupZipReader | null = null;
@@ -5604,121 +5606,74 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           // Hold the backend update until the new generation is durably visible.
           delete (data as any).amsg2GlobalConfig;
+          const blobEntries = zip ? await readBlobsIndex(zip, { allowMissingImages: true }) : [];
+          if (mediaOnly && zip) {
+              const missing = blobEntries.find(entry => !zip!.file(`blobs/${entry.id}`));
+              if (missing) throw new Error(`媒体补包中的图片缺失：blobs/${missing.id}。为避免覆盖已有图片，本次补包已中止。`);
+          }
           if(zip)await assertBackupStillReadable(zip);
           const expanded=zip?Object.values(zip.files).reduce((sum,file)=>sum+(file.uncompressedSize||0),0):sourceSize;
           showImportProgress('database','正在检查空间并准备临时存档…',30,{current:'保留原存档'});
           enteredRestore=true; restoringCount.current++; restoreGeneration.current++;
           const collaboration=hasCollaborationBackup?await (await import('../features/collaboration/store')).openCollaborationDatabase():undefined;
           stage=await stageRestore(await openDB(),collaboration,Math.max(expanded,sourceSize),replacedGraphStores(data,mediaOnly));
-          // v3 blob 旁路：令牌原样在 JSON 里，二进制在 blobs/*。readBlobsIndex 先把索引
-          // 与文件齐全性验完（此时一个字节没写），再按原令牌 id 写回 blob_assets——令牌
-          // 身份保住，JSON 引用零改写、零重编码。中途失败直接中止导入：主数据尚未写库，
-          // 已写回的部分只是孤儿 blob，由手动 GC 收口。v2 老包没有索引文件，这里是 no-op。
-          if (zip) {
-              const blobEntries = await readBlobsIndex(zip as unknown as ZipFileReader);
-              if (blobEntries.length > 0) {
-                  await restoreBlobsFromZip(
-                      zip as unknown as ZipFileReader,
-                      blobEntries,
-                      restoreBlobRef,
-                      {
-                          onYield: () => new Promise<void>(r => setTimeout(r, 0)),
-                          onProgress: (done, total, id) => {
-                              showImportProgress('assets', '正在恢复图片二进制...',
-                                  30 + Math.floor((done / Math.max(1, total)) * 5),
-                                  { current: `图片二进制 ${done}/${total}`, currentFile: id });
-                          },
+          // Individual picture failures are safe to skip only in ordinary restore.
+          // A media supplement can overwrite many nested fields, so absent images
+          // never erase a usable existing image; the whole supplement rolls back.
+          const protectMediaPatch = (id: string) => {
+              if (mediaOnly) throw new Error(`媒体补包中的图片无法恢复：${id}。为避免覆盖现有可用图片，本次补包已中止。`);
+          };
+          if (zip && blobEntries.length > 0) {
+              await restoreBlobsFromZip(
+                  zip, blobEntries, restoreBlobRef,
+                  {
+                      onYield: () => new Promise<void>(r => setTimeout(r, 0)),
+                      onProgress: (done, total, id) => {
+                          showImportProgress('assets', '正在恢复图片二进制...',
+                              30 + Math.floor((done / Math.max(1, total)) * 5),
+                              { current: `图片二进制 ${done}/${total}`, currentFile: id });
                       },
-                  );
-              }
+                      onUnavailableImage: async (entry, reason) => {
+                          const id = `blobs/${entry.id}`;
+                          protectMediaPatch(id);
+                          // The temporary database already has the source's blob
+                          // store. Never overwrite a known existing ID with bad bytes.
+                          const retained = !!await getBlobForRef(BLOBREF_PREFIX + entry.id);
+                          noteUnavailableImage(id, reason, '图片二进制', retained);
+                      },
+                  },
+              );
           }
 
           const hadAssetStoreBackup = data.assets !== undefined;
           const hadCustomIconsBackup = data.customIcons !== undefined;
           const hadAppearancePresetsBackup = data.appearancePresets !== undefined;
 
+          const skipDamagedImage = zip ? createDamagedPictureGuard(zip) : null;
           const restoreAssetsInPlace = async (root: any, label = '数据'): Promise<void> => {
-              if (!zip) return;
-
-              type Ref = { parent: any; key: string | number; filename: string };
-              const refsByFile = new Map<string, Ref[]>();
-              const seen = new WeakSet<object>();
-              const stack: any[] = [root];
-              while (stack.length) {
-                  const node = stack.pop();
-                  if (node === null || typeof node !== 'object') continue;
-                  if (seen.has(node)) continue;
-                  seen.add(node);
-                  if (Array.isArray(node)) {
-                      for (let i = 0; i < node.length; i++) {
-                          const v = node[i];
-                          if (typeof v === 'string' && v.startsWith('assets/')) {
-                              const filename = v.slice('assets/'.length);
-                              const refs = refsByFile.get(filename) || [];
-                              refs.push({ parent: node, key: i, filename });
-                              refsByFile.set(filename, refs);
-                          } else if (v && typeof v === 'object') {
-                              stack.push(v);
-                          }
-                      }
-                  } else {
-                      for (const k in node) {
-                          if (!Object.prototype.hasOwnProperty.call(node, k)) continue;
-                          const v = node[k];
-                          if (typeof v === 'string' && v.startsWith('assets/')) {
-                              const filename = v.slice('assets/'.length);
-                              const refs = refsByFile.get(filename) || [];
-                              refs.push({ parent: node, key: k, filename });
-                              refsByFile.set(filename, refs);
-                          } else if (v && typeof v === 'object') {
-                              stack.push(v);
-                          }
-                      }
-                  }
-              }
-
-              const entries = Array.from(refsByFile.entries());
-              if (entries.length === 0) return;
-
-              for (const [filename, refs] of entries) {
-                  const fileInZip = zip.file(`assets/${filename}`);
-                  const hintedSize = fileInZip?.uncompressedSize || fileInZip?.compressedSize;
-                  showImportProgress('assets', '正在恢复素材...', 35 + Math.floor((restoredAssetFiles.size / Math.max(1, totalAssetFiles || entries.length)) * 35), {
-                      current: label,
-                      currentFile: filename,
-                      currentFileSize: hintedSize,
-                      assetDone: restoredAssetFiles.size,
-                      assetTotal: totalAssetFiles || entries.length,
+              if (!zip || !skipDamagedImage) return;
+              const archive = zip;
+              const progress = (filename: string, size: number | undefined, fileCount: number) => {
+                  showImportProgress('assets', '正在恢复素材...', 35 + Math.floor((restoredAssetFiles.size / Math.max(1, totalAssetFiles || fileCount)) * 35), {
+                      current: label, currentFile: filename, currentFileSize: size,
+                      assetDone: restoredAssetFiles.size, assetTotal: totalAssetFiles || fileCount,
                   });
-
-                  try {
-                      if (!fileInZip) {
-                          throw Error(`素材缺失：${filename}`);
-                      }
-                      const base64 = await fileInZip.async("base64");
-                      const ext = (filename.split('.').pop() || 'png').toLowerCase();
-                      const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg'
-                          : ext === 'gif' ? 'image/gif'
-                          : ext === 'webp' ? 'image/webp'
-                          : 'image/png';
-                      const dataUri = `data:${mime};base64,${base64}`;
-                      for (const ref of refs) {
-                          ref.parent[ref.key] = dataUri;
-                      }
-                      const decodedSize = estimateBase64Bytes(base64);
+              };
+              await restoreAssetFilesInPlace(archive, root, {
+                  skipDamaged: skipDamagedImage,
+                  verifySource: () => assertBackupStillReadable(archive),
+                  onFile: progress,
+                  onRestored: (filename, size, count) => {
                       restoredAssetFiles.add(filename);
-                      showImportProgress('assets', '正在恢复素材...', 35 + Math.floor((restoredAssetFiles.size / Math.max(1, totalAssetFiles || entries.length)) * 35), {
-                          current: label,
-                          currentFile: filename,
-                          currentFileSize: decodedSize,
-                          assetDone: restoredAssetFiles.size,
-                          assetTotal: totalAssetFiles || entries.length,
-                      });
-                  } catch {
-                      throw Error(`备份素材无法恢复：${filename}`);
-                  }
-                  await new Promise<void>(resolve => setTimeout(resolve, 0));
-              }
+                      progress(filename, size, count);
+                  },
+                  onUnavailableImage: (filename, reason) => {
+                      const id = `assets/${filename}`;
+                      protectMediaPatch(id);
+                      noteUnavailableImage(id, reason, label);
+                  },
+                  onYield: () => new Promise<void>(resolve => setTimeout(resolve, 0)),
+              });
           };
 
           showImportProgress('database', '正在写入数据库...', 50, { current: '准备写入数据库', currentFile: '' });
@@ -5996,6 +5951,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const backendReady=await stage.commit(backupBackendConfig?{config:backupBackendConfig,allowBackendConnection}:undefined);
           published=true;
           importMarker.clear();
+          if (unavailableImages.size) saveRestoreDamagedAssets([...unavailableImages.values()]);
+          else clearRestoreDamagedAssets();
           // ─── 主动消息 2.0：导入后跟云端对一次账 ───
           // 导入换掉了整套角色，worker 那边却还停在导入前：旧档角色的远端任务变成无主任务
           // 到点照样推送，新档角色的 fire_pack 和工具凭据则停格在导入前那一刻。
@@ -6053,7 +6010,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           await snapshotLocalStorageMirror().catch(() => {});
           setSysOperation({ status: 'idle', message: '', progress: 100 });
           importMarker.clear();
-          addToast('恢复成功，系统即将重启...', 'success');
+          addToast(unavailableImages.size ? `恢复完成，跳过 ${unavailableImages.size} 份无法恢复的图片，重启后查看清单。` : '恢复成功，系统即将重启...', 'success');
           setTimeout(() => window.location.reload(), 1500);
 
       } catch (e: any) {
