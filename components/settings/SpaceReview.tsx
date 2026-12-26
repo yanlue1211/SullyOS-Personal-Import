@@ -25,7 +25,7 @@ function scheduleStorage(p: Picture) {
     if (p.scheduleDays) return `这 ${p.scheduleDays} 天共用一份图片文件，每天的日程只保存图片编号。`;
 }
 const where = (p:Picture)=>p.pair?'相册和私聊':titleOf(p);
-const actionText=(item:Picture)=>item.protected?'收藏保护':item.entry?.music?'清理前会重新核对下载地址，保留成品索引和任务号。':item.entry?.tts?'仅移除合成缓存，再次生成可能消耗额度。':item.entry?.pair?'合并相同录音，原消息仍能回听。':item.entry?.archive?'清理归档附件，保留原消息和已识别的文字。':selectable(item)?'移除未引用的重复副本。':'仅供查看';
+const actionText=(item:Picture)=>item.protected?'收藏保护':item.entry?.music?'清理前会重新核对下载地址，保留成品索引和任务号。':item.entry?.tts?'仅移除合成缓存，再次生成可能消耗额度。':item.entry?.pair?'合并相同录音，原消息仍能回听。':item.entry?.moment?'移除朋友圈原件与截帧，保留动态、评论和识别文字。':item.entry?.archive?.recognizedVideo?'移除原视频和截帧，保留视频理解文字。':item.entry?.archive?'清理归档附件，保留原消息和已识别的文字。':selectable(item)?'移除未引用的重复副本。':'仅供查看';
 function Thumb({item,large=false}:{item:Picture;large?:boolean}){
  const [src,set]=useState(''),[broken,fail]=useState(false);
  const audio=item.entry&&item.entry.group!=='图片与视频';
@@ -124,9 +124,11 @@ export default function SpaceReview({onClose}:{onClose:()=>void}){
     const remove=async()=>{
         if(!chosen.length||busy)return;
         const archived=chosen.filter(p=>p.entry?.archive).length;
+        const moments=chosen.filter(p=>p.entry?.moment).length;
         if(!await requestConfirm({title:'清理选中的 '+chosen.length+' 项？',variant:'danger',confirmText:'确认清理',
           message:<div className="text-left">
-           {archived>0&&<p>将移除 {archived} 条归档消息的媒体附件（含视频抽帧），保留消息和识别文字。附件无法撤销。</p>}
+           {archived>0&&<p>将移除 {archived} 条消息的媒体附件（含视频抽帧），保留消息和识别文字。附件无法撤销。</p>}
+           {moments>0&&<p>将移除朋友圈的 {moments} 份原件及截帧，保留动态、评论和识别文字。此操作无法撤销。</p>}
            {group==='语音'&&<p>合并重复录音，移除选中的合成语音缓存。再次合成可能消耗额度。</p>}
            {group==='音乐'&&<p>仅清理能重新获取的成品缓存，保留任务号和歌单。</p>}
            <p>已变化的文件会跳过。</p></div>}))return;

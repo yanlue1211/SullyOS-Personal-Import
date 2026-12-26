@@ -272,6 +272,9 @@ export async function restoreAssetFilesInPlace(
             if (hooks.onUnavailableImage) {
                 // Literal path mentioned in a plain-text message is not an image field.
                 if (key === 'content' && parent.type === 'text' && typeof parent.role === 'string') return;
+                // Legacy exports can contain literal filenames in human-readable fields.
+                if (typeof key === 'string' && ['name','title','bio','visionDescription'].includes(key)
+                    && !zip.file(v)) return;
                 if (!((imageName(filename) && zip.file(v)) || generatedImage(filename))) return;
             }
             const refs = refsByFile.get(filename) || [];

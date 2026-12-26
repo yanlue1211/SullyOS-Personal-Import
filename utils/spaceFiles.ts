@@ -21,8 +21,9 @@ export async function inventory(group:Entry['group'],characters:CharacterProfile
    const original=byMsg.get(a.id);
    if(!original||blocked.has(a.id))continue;
    const found=a.refs.length?byRef.get(a.id+':'+entry.ref):original;
-   if(found&&!found.protected&&!found.pair&&found.context!=='active'){
+   if(found&&!found.protected&&!found.pair&&(a.recognizedVideo||found.context!=='active')){
     found.entry=entry;found.video=entry.video;
+    if(a.recognizedVideo)found.title=entry.title;
    }
    continue;
   }

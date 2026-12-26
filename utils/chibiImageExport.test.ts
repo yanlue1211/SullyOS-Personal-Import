@@ -143,3 +143,14 @@ it('系统分享失败保留重试，不伪报保存成功', async () => {
     expect(ui.toast).toHaveBeenCalledWith('无法保存，请重试或长按图片保存');
     expect(ui.nodes.btnSavePng.disabled).toBe(false);
 });
+
+it('keeps home and VR controls for self pet without importing the session or replacing clothes',async()=>{
+    const {selfPetCharacter}=await import('./desktopPet/self');
+    const state={selected:{eyes:'eyes_1'},tintColor:{eyes:'#123456'}};
+    const home3D={hair:{hairTint:true,hairColor:'#111111',hairTipColor:'#222222'},updatedAt:1};
+    const vectorPet={project:{clothes:3},updatedAt:2};
+    const self=selfPetCharacter({name:'我',chibiStudio:{home3D,vectorPet},vrState:{chibi:{state,img:'portrait'},enabled:true}} as any);
+    expect(self.chibiStudio).toMatchObject({home3D,vectorPet,vr:{state}});
+    expect(self.vrState).toBeUndefined();
+    expect(self.chibiStudio?.vr?.img).toBeUndefined();
+});

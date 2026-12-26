@@ -26,8 +26,8 @@ import {externalMediaRefs,mediaTransaction,reviewMedia,scanOrphanMedia,type Medi
 import {withAssetReferenceLock} from '../../utils/assetReferenceLock';
 import {idbResult,transactionDone} from '../workroom/schema';
 import {tryAcquireMaintenanceLock,currentMaintenanceHolder,releaseMaintenanceLock} from '../../utils/maintenanceLock';
-import {readRealMedia} from './format';
-export interface ArchivedMediaCandidate {id:number;charId:string;kind:'image'|'video';signature:string;refs:string[];inlineBytes:number}
+import {mediaText,readRealMedia} from './format';
+export interface ArchivedMediaCandidate {recognizedVideo?:true;id:number;charId:string;kind:'image'|'video';signature:string;refs:string[];inlineBytes:number}
 export interface ArchivedMediaPreview {protectedBytes?:number;protectedFiles?:number;history?:MediaFile[];moments?:MomentTarget[];issue?:string;unreadable?:number;orphans?:MediaFile[];rows:ArchivedMediaCandidate[];bytes:number;images:number;videos:number;characters:number}
 // Strictly below the hidden-original boundary AND no newer than the successful memory waterline.
 export function isArchivedMediaMessage(m:Message,char:CharacterProfile|undefined,hwm:number):boolean{return !!char&&!m.groupId&&Number.isFinite(hwm)&&hwm>0&&m.id<=hwm&&m.id<(char.hideBeforeMessageId||0)&&!m.metadata?.mediaCleared;}
@@ -49,7 +49,14 @@ function candidate(m:Message):ArchivedMediaCandidate|undefined{
  }
  return {id:m.id,charId:m.charId,kind:media?.kind||'image',signature:signature(m),refs:[...refs],inlineBytes};
 }
-export async function scanArchivedMedia(charId?:string,onProgress?:(label:string)=>void):Promise<ArchivedMediaPreview>{
+// Explicit Space Manager selection only. Archive-only callers keep their original boundary.
+function recognizedVideo(m:Message){
+ if(m.role!=='user'||m.metadata?.mediaCleared||m.metadata?.secretNoteIds?.length||m.metadata?.source==='story_theater')return false;
+ const media=readRealMedia(m.metadata?.realMedia);
+ return media?.kind==='video' && (!!media.understanding ||
+   (typeof m.metadata?.visionDescription==='string' && !!m.metadata.visionDescription.trim()));
+}
+export async function scanArchivedMedia(charId?:string,onProgress?:(label:string)=>void,includeRecognized=false):Promise<ArchivedMediaPreview>{
  const favorites=await DB.getAssetRaw(CONTENT_FAVORITES_INDEX_ASSET_ID);
  const protectedItem=protectFavorites(favorites);
  const moments=charId?[]:await scanMoments(favorites);
@@ -57,8 +64,14 @@ export async function scanArchivedMedia(charId?:string,onProgress?:(label:string
  for(const char of chars)water.set(char.id,await getReliableMemoryPalaceHighWaterMark(char.id));
  const stories=new Map((await DB.getStoryTheaters()).map(e=>['story-theater:'+e.id,e]));
  const rows:ArchivedMediaCandidate[]=[];let after:IDBValidKey|null=null;
- for(;;){const page=await DB.getStoreRowsPage('messages',after,100);for(const m of page.rows as Message[])if((!charId||m.charId===charId)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,stories.get(m.charId)))){const value=candidate(m);if(value&&!protectedItem(m))rows.push(value);}if(page.lastKey===null||page.rows.length<100)break;after=page.lastKey;}
- for(const char of chars){const protectedIds=await loadCharacterContextMessageIds(char,rows.filter(r=>r.charId===char.id));for(let i=rows.length-1;i>=0;i--)if(rows[i].charId===char.id&&protectedIds.has(rows[i].id))rows.splice(i,1);}
+ for(;;){const page=await DB.getStoreRowsPage('messages',after,100);for(const m of page.rows as Message[])if((!charId||m.charId===charId)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||(includeRecognized&&recognizedVideo(m))||archivedStory(m,stories.get(m.charId)))){const value=candidate(m);if(value&&!protectedItem(m)){
+   if(includeRecognized && value.kind==='video'){
+    if(!recognizedVideo(m))continue;
+    value.recognizedVideo=true;
+   }
+   rows.push(value);
+  }}if(page.lastKey===null||page.rows.length<100)break;after=page.lastKey;}
+ for(const char of chars){const protectedIds=await loadCharacterContextMessageIds(char,rows.filter(r=>r.charId===char.id));for(let i=rows.length-1;i>=0;i--)if(rows[i].charId===char.id&&!rows[i].recognizedVideo&&protectedIds.has(rows[i].id))rows.splice(i,1);}
  const refs=new Set([...rows,...moments].flatMap(r=>r.refs));
  const byId=new Map(rows.map(r=>[r.id,r]));
  const projected=await scanOrphanMedia(await openDB(),onProgress,{refs,project:(store,row)=>{
@@ -110,8 +123,11 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress
   processed++;
   const m=await idbResult<Message|undefined>(tx.objectStore('messages').get(planned.id));
   const story=m?.metadata?.source==='story_theater'?await idbResult<any>(tx.objectStore('story_theaters').get(m.metadata.theaterId)):undefined;
-  if(!m||protectedItem(m)||protectedMessages.has(m.id)||m.charId!==planned.charId||!(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,story))||signature(m)!==planned.signature){skipped++;continue;}
-  const current=candidate(m);if(!current){skipped++;continue;}current.refs.forEach(r=>refs.add(r));
+  const allowed=m && (planned.recognizedVideo
+    ? recognizedVideo(m)
+    : !protectedMessages.has(m.id)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||archivedStory(m,story)));
+  if(!m||!allowed||protectedItem(m)||m.charId!==planned.charId||signature(m)!==planned.signature){skipped++;continue;}
+  const current=candidate(m);if(!current||current.kind!==planned.kind){skipped++;continue;}current.refs.forEach(r=>refs.add(r));
   const card=archivedCard(m);
   if(card){
    await idbResult(tx.objectStore('messages').put({...m,metadata:card.metadata}));
@@ -122,8 +138,18 @@ export async function clearArchivedMedia(preview:ArchivedMediaPreview,onProgress
   if(understanding)Object.assign(metadata,{archivedVideoUnderstanding:understanding});
   delete metadata.realMedia;
   const description=typeof metadata.visionDescription==='string'?metadata.visionDescription.trim():'';
-  const content=current.kind==='video'?m.content+'\n【原视频与截帧已清理】':(readRealMedia(m.metadata?.realMedia)?m.content:'【历史图片】')+'\n【原图已清理】';
-  await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;if(current.inlineBytes)releasedFiles++;
+  const original=readRealMedia(m.metadata?.realMedia);
+  let videoText=m.content;
+  if(original?.understanding){
+   const {visual,audio,audioStatus}=original.understanding;
+   if(!videoText.trim())videoText=mediaText(original);
+   else {
+    if(!videoText.includes(visual))videoText+='\n完整视频理解：'+visual;
+    if(audioStatus==='separate'&&audio&&!videoText.includes(audio))videoText+='\n音轨理解：'+audio;
+   }
+  }
+  const content=current.kind==='video'?videoText+'\n【原视频与截帧已清理】':(readRealMedia(m.metadata?.realMedia)?m.content:'【历史图片】')+'\n【原图已清理】';
+  await idbResult(tx.objectStore('messages').put({...m,type:'text',content:content+(description&&!content.includes(description)?'\n保留的画面描述：'+description:''),metadata}));cleared++;clearedIds.push(m.id);freedBytes+=current.inlineBytes;if(current.inlineBytes)releasedFiles++;
  }
  onProgress?.('正在检查共用文件引用…');
  const outcome=await reviewMedia(tx,mark,preview.orphans??[],refs,onProgress);

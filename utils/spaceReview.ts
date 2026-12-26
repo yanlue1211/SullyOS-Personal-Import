@@ -1,3 +1,4 @@
+import type {MomentTarget} from '../features/moments/cleanup';
 import {hashBlob} from '@rei-standard/blob-store';
 import {DB} from './db';
 import {scanArchivedMedia,clearArchivedMedia} from '../features/experience/cleanup';
@@ -10,25 +11,33 @@ import {inspectMusic,clearMusic,type MusicCandidate} from './downloadableMusic';
 import type {MediaFile} from './mediaReclaim';
 
 export type Entry={group:'图片与视频'|'语音'|'音乐';title:string;bytes:number;load:()=>Promise<unknown>;
- music?:MusicCandidate;app?:string;charId?:string;timestamp?:number;protected?:boolean;video?:boolean;ref?:string;archive?:ArchivedMediaCandidate;tts?:VoiceFile;pair?:RecordingPair;image?:MediaFile};
-export const actionable=(r:Entry)=>!r.protected&&!!(r.music||r.tts||r.pair||r.archive||r.image?.backup);
+ music?:MusicCandidate;app?:string;charId?:string;timestamp?:number;protected?:boolean;video?:boolean;ref?:string;archive?:ArchivedMediaCandidate;moment?:MomentTarget;tts?:VoiceFile;pair?:RecordingPair;image?:MediaFile};
+export const actionable=(r:Entry)=>!r.protected&&!!(r.music||r.tts||r.pair||r.moment||r.archive||r.image?.backup);
 const asset=(id:string)=>()=>DB.getAssetRaw(id);
 const blob=(id:string)=>()=>DB.getBlobAsset(id);
 export async function scanSpace(report:(s:string)=>void,group?:Entry["group"],signal?:AbortSignal){
  const rows:Entry[]=[];
  if(!group||group==='图片与视频'){
  report('核对图片引用与收藏…');
- const plan=await scanArchivedMedia(undefined,report);
+ const plan=await scanArchivedMedia(undefined,report,true);
  const names=new Map((await DB.getAllCharacters()).map(c=>[c.id,c.name]));
  const labels=new Map(plan.rows.flatMap(r=>r.refs.map(ref=>[ref.slice(8),names.get(r.charId)||'归档聊天'] as const)));
  const history=new Map(plan.history?.map(f=>['blobref:'+f.id,f]));
+ for(const moment of plan.moments??[]){
+  signal?.throwIfAborted();
+  const ref=moment.refs[0];
+  const original=history.get(ref)?.bytes ?? (await DB.getBlobAsset(ref.slice(8)))?.size;
+  if(!original)continue;
+  rows.push({group:'图片与视频',title:moment.kind==='video'?'朋友圈视频':'朋友圈原图',
+    app:'朋友圈',moment,video:moment.kind==='video',ref,bytes:original,load:blob(ref.slice(8))});
+ }
  for(const r of plan.rows){
   signal?.throwIfAborted();
   const ref=r.refs[0];
-  if(!r.inlineBytes&&(!ref||!history.has(ref)))continue;
+  if(!r.recognizedVideo&&!r.inlineBytes&&(!ref||!history.has(ref)))continue;
   const message=await DB.getMessageById(r.id);
   if(!message||message.metadata?.secretNoteIds?.length||!['image','video'].includes(message.type)&&!message.metadata?.realMedia)continue;
-  rows.push({group:'图片与视频',title:r.kind==='video'?'归档视频':'归档图片',archive:r,charId:r.charId,timestamp:message.timestamp,
+  rows.push({group:'图片与视频',title:r.recognizedVideo?'已识别视频':r.kind==='video'?'归档视频':'归档图片',archive:r,charId:r.charId,timestamp:message.timestamp,
     app:'聊天记录',ref,video:r.kind==='video',bytes:r.inlineBytes+r.refs.reduce((sum,key)=>sum+(history.get(key)?.bytes||0),0),
     load:ref?blob(ref.slice(8)):async()=> (await DB.getMessageById(r.id))?.content});
  }
@@ -101,10 +110,11 @@ export async function scanSpace(report:(s:string)=>void,group?:Entry["group"],si
 export async function releaseSelected(rows:Entry[],report:(s:string)=>void){
  rows=rows.filter(actionable);
  const orphans=rows.flatMap(r=>r.image?.backup?[r.image]:[]);
+ const moments=rows.flatMap(r=>r.moment?[r.moment]:[]);
  const archives=rows.flatMap(r=>r.archive?[r.archive]:[]);
  const music=rows.flatMap(r=>r.music?[r.music]:[]);
  let bytes=0;
- if(orphans.length||archives.length)bytes+=(await clearArchivedMedia({orphans,rows:archives,moments:[],images:0,videos:0,characters:0,bytes:0},report)).freedBytes;
+ if(orphans.length||archives.length||moments.length)bytes+=(await clearArchivedMedia({orphans,rows:archives,moments,images:0,videos:0,characters:0,bytes:0},report)).freedBytes;
  bytes+=await clearAudioFiles(rows.flatMap(r=>r.tts?[r.tts]:[]),rows.flatMap(r=>r.pair?[r.pair]:[]));
  if(music.length)bytes+=(await clearMusic(music,report)).bytes;
  return bytes;
