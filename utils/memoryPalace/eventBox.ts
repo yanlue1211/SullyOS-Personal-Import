@@ -13,7 +13,7 @@
  */
 
 import type { EventBox, MemoryDateRange, MemoryNode } from './types';
-import { EVENT_BOX_LIVE_HARD_CAP } from './types';
+import { EVENT_BOX_LIVE_HARD_CAP, EVENT_BOX_SEAL_THRESHOLD } from './types';
 import type { EventBoxHint } from './extraction';
 import { EventBoxDB, MemoryNodeDB } from './db';
 import { computeBoxArchivedDateRange, isValidMemoryDateRange, normalizeMemoryDateRange } from './memoryDate';
@@ -179,7 +179,7 @@ async function mergeBoxes(boxes: EventBox[]): Promise<EventBox> {
  *  - 收集 newMemory 自身和所有 existingMemory 当前所属的 box（去重）
  *  - 0 个 box → 用 hint 创建新 box，把 newMemory + 所有 existing 都加进去
  *  - 1 个 box → 加入该 box（缺的成员补齐）
- *  - 2+ 个 box → 合并为 1 个，再加齐成员
+ *  - 多盒默认只归主事件，手动关联保留原行为
  *
  * @returns 被触达（创建/加入/合并）的 box ID 集合（用于后续压缩判断）
  */
@@ -187,6 +187,7 @@ export async function bindMemoriesIntoEventBox(
     charId: string,
     links: { newMemoryId: string; existingMemoryId: string }[],
     hints: EventBoxHint[],
+    manual = false,
 ): Promise<Set<string>> {
     const touched = new Set<string>();
     if (links.length === 0) return touched;
@@ -205,7 +206,7 @@ export async function bindMemoriesIntoEventBox(
 
     for (const [newId, existingIds] of grouped) {
         const newNode = await MemoryNodeDB.getById(newId);
-        if (!newNode) continue;
+        if (!newNode || newNode.charId !== charId) continue;
 
         // 收集所有相关 box ID（含 newNode 自己的）
         const boxIds = new Set<string>();
@@ -213,7 +214,7 @@ export async function bindMemoriesIntoEventBox(
         const existingNodes: MemoryNode[] = [];
         for (const eId of existingIds) {
             const n = await MemoryNodeDB.getById(eId);
-            if (n) {
+            if (n && n.charId === charId) {
                 existingNodes.push(n);
                 if (n.eventBoxId) boxIds.add(n.eventBoxId);
             }
@@ -222,17 +223,39 @@ export async function bindMemoriesIntoEventBox(
         // 加载候选 box，区分"可写（未封盒且未满活节点硬上限）"和"已封盒/满员"
         // 活节点硬上限：LLM 压缩连续失败会让盒子无限膨胀到 40+ 条，后果是再也压不动
         //（token 爆、LLM 卡、UI 冻）。到硬上限就当成封盒处理，后续记忆开新盒。
+        if (!existingNodes.length) continue;
         const openBoxes: EventBox[] = [];
         const sealedBoxes: EventBox[] = [];
         const overflowBoxes: EventBox[] = [];
         for (const id of boxIds) {
             const b = await EventBoxDB.getById(id);
-            if (!b) continue;
+            if (!b || b.charId !== charId) continue;
             if (b.sealed) sealedBoxes.push(b);
             else if (b.liveMemoryIds.length >= EVENT_BOX_LIVE_HARD_CAP) overflowBoxes.push(b);
             else openBoxes.push(b);
         }
 
+        if (!manual) {
+            // O 编号按主事件优先。已在本轮入盒的节点优先留在原盒。
+            const first = boxIds.values().next().value;
+            const primary = openBoxes.find(box => box.id === first);
+            const incoming = new Set([newNode, ...existingNodes].filter(n => !n.eventBoxId).map(n => n.id));
+            if (!primary && newNode.eventBoxId) continue;
+            if (primary && primary.liveMemoryIds.length + incoming.size > EVENT_BOX_LIVE_HARD_CAP) {
+                if (newNode.eventBoxId) continue;
+                overflowBoxes.unshift(primary);
+                openBoxes.length = 0;
+            } else if (!primary) {
+                openBoxes.length = 0;
+            } else if (openBoxes.length > 1) {
+                const size = openBoxes.reduce((count, box) => count + box.liveMemoryIds.length, incoming.size);
+                const hint = hintByNew.get(newId);
+                const exact = size <= EVENT_BOX_SEAL_THRESHOLD && primary.name && primary.name === hint?.eventName &&
+                    openBoxes.every(box => !box.summaryNodeId && !box.archivedMemoryIds.length && !box.predecessorBoxId &&
+                        box.name === primary.name && new Set(box.tags.filter(tag => primary.tags.includes(tag) && hint?.eventTags?.includes(tag))).size >= 2);
+                if (!exact) openBoxes.splice(0, openBoxes.length, primary);
+            }
+        }
         let target: EventBox;
         if (openBoxes.length === 0) {
             // 全部相关 box 都已封盒/满员（或本来就没盒）→ 新建一个盒
@@ -240,7 +263,7 @@ export async function bindMemoriesIntoEventBox(
             const hint = hintByNew.get(newId);
             const prevPool = [...sealedBoxes, ...overflowBoxes];
             const predecessor = prevPool.length > 0
-                ? prevPool.sort((a, b) => (b.lastCompressedAt || b.updatedAt) - (a.lastCompressedAt || a.updatedAt))[0]
+                ? (!manual ? prevPool.find(b => b.id === boxIds.values().next().value) : undefined) ?? prevPool.sort((a, b) => (b.lastCompressedAt || b.updatedAt) - (a.lastCompressedAt || a.updatedAt))[0]
                 : null;
             target = newEventBox(
                 charId,
@@ -262,9 +285,9 @@ export async function bindMemoriesIntoEventBox(
 
         // 把 newNode + existing 全部加入（existing 里已在 sealed box 的那些跳过）
         const allIds = [newId, ...existingNodes
-            .filter(n => !n.eventBoxId || !sealedBoxes.some(b => b.id === n.eventBoxId))
+            .filter(n => !n.eventBoxId || (manual && !sealedBoxes.some(b => b.id === n.eventBoxId)))
             .map(n => n.id)];
-        await addMemoriesToBox(target, allIds);
+        await addMemoriesToBox(target, manual ? allIds : [...new Set(allIds)].filter(id => !target.liveMemoryIds.includes(id)).slice(0, EVENT_BOX_LIVE_HARD_CAP - target.liveMemoryIds.length));
         touched.add(target.id);
     }
 
@@ -286,6 +309,7 @@ export async function manuallyBindMemories(
         charId,
         [{ newMemoryId: idA, existingMemoryId: idB }],
         name ? [{ newMemoryId: idA, eventName: name, eventTags: tags || [] }] : [],
+        true,
     );
     const [boxId] = touched;
     if (!boxId) return null;

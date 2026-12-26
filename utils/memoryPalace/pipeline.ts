@@ -1902,6 +1902,22 @@ async function extractAndStoreMemories(
         // 6. 收集当前便利贴（供 LLM 判断是否需要提前摘除）
         const now = Date.now();
         const allCharNodes = await MemoryNodeDB.getByCharId(charId);
+        // 复用提取前快照和原 O 编号，不改变纠正目标或召回排序。
+        if (relatedMemoryRefs.length) {
+            const owners = new Map(allCharNodes.map(n => [n.id, n.eventBoxId] as const));
+            const keys = new Set(relatedMemoryRefs.map(r => owners.get(r.id)).filter((k): k is string => !!k));
+            const contexts = new Map<string, string>();
+            await Promise.all([...keys].map(async id => {
+                try {
+                    const box = await EventBoxDB.getById(id);
+                    if (!box || box.charId !== charId) return;
+                    const title = (box.name || '').slice(0, 32);
+                    const tags = (box.tags || []).slice(0, 4).join('·').slice(0, 32);
+                    contexts.set(id, ('【盒 ' + title + ' / ' + tags + '】').replace(/[\r\n]/g, ' '));
+                } catch { /* 缺少元数据时仍用原片段 */ }
+            }));
+            relatedMemoryRefs = relatedMemoryRefs.map(r => ({ ...r, boxContext: contexts.get(owners.get(r.id) || '') }));
+        }
         const pendingCorrectionTargets = new Set((await getCorrectionRequests(charId).catch(() => [])).map(request => request.targetId));
         const approvedCorrections = allCharNodes.filter(node => node.confirmedCorrection);
         for (const node of approvedCorrections) {
