@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
@@ -200,6 +201,7 @@ const GameMarkdown: React.FC<{ content: string, theme: any, customStyle?: { font
 };
 
 const GameApp: React.FC = () => {
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const { closeApp, characters, userProfile, apiConfig, addToast, updateCharacter, characterGroups } = useOS();
     const [view, setView] = useState<'lobby' | 'create' | 'play'>('lobby');
     const [games, setGames] = useState<GameSession[]>([]);
@@ -250,12 +252,17 @@ const GameApp: React.FC = () => {
     // 长按删除存档卡片
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressFired = useRef(false);
+    useEffect(() => () => {
+        if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    }, [view]);
     // 长按日志进入多选
     const logPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // UI Toggles
     const [showSystemMenu, setShowSystemMenu] = useState(false);
-    const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+    const currentGame = useRef({ activeGame, view, games });
+    React.useLayoutEffect(() => { currentGame.current = { activeGame, view, games }; });
+    const stillPlaying = () => currentGame.current.view === 'play' && currentGame.current.activeGame === activeGame;
     const [isArchiving, setIsArchiving] = useState(false);
     const [showTools, setShowTools] = useState(false); // Default hidden
     const [showParty, setShowParty] = useState(true);  // Default visible
@@ -690,7 +697,7 @@ ${playerContext}
         }
 
         if (activeGameIdRef.current === game.id) {
-            setUserInput(prev => prev === userInput ? '' : prev);
+            if (!isReroll) setUserInput(prev => prev === userInput ? '' : prev);
             setLastTokenUsage(null);
         }
         setIsTyping(true);
@@ -1000,22 +1007,31 @@ ${logText}
             return;
         }
 
-        // Keep logs up to and including the last user input
-        const contextLogs = logs.slice(0, lastUserIndex + 1);
-        
-        // Optimistic Update
-        const rolledBackGame = { ...activeGame, logs: contextLogs };
-        setActiveGame(rolledBackGame);
-        
-        // 显式传回退后的存档：handleAction 闭包里的 activeGame 还是回退前的，用它会把旧的那轮一起留下
+        if (!apiConfig.apiKey) {
+            addToast('请先配置 API，再重新推演。', 'info');
+            return;
+        }
+        if (!await requestConfirm({
+            title: '重新生成上一轮？',
+            message: '上一轮的旁白与角色行动将在推演成功后替换。',
+            confirmText: '重新生成',
+            variant: 'warning',
+        }) || !stillPlaying()) return;
+
+        // 只截断本次请求的上下文。失败时仍显示原回合，未发送的草稿也保留。
+        const rolledBackGame = { ...activeGame, logs: logs.slice(0, lastUserIndex + 1) };
         await handleAction("", true, rolledBackGame);
-        addToast('正在重新推演命运...', 'info');
         trackEvent('重新推演上一段剧情');
     };
 
     const handleRollbackLog = async (index: number) => {
         if (!activeGame) return;
-        if (!confirm("回退到此条记录？\n(注意：此操作将删除该条记录之后的所有内容，但不会自动重置HP/物品状态，请手动调整)")) return;
+        if (!await requestConfirm({
+            title: '回退到此条记录？',
+            message: '此操作将删除该条记录之后的所有内容，但不会自动重置 HP / 物品状态，请手动调整。',
+            confirmText: '确认回退',
+            variant: 'danger',
+        }) || !stillPlaying()) return;
         
         const newLogs = activeGame.logs.slice(0, index + 1);
         const updated = { ...activeGame, logs: newLogs };
@@ -1028,7 +1044,12 @@ ${logText}
 
     const handleRestart = async () => {
         if (!activeGame) return;
-        if (!confirm('确定要重置当前游戏吗？所有进度将丢失。')) return;
+        if (!await requestConfirm({
+            title: '重置当前游戏？',
+            message: '当前游戏的全部进度、剧情记录与背包状态都将被清空，无法恢复。',
+            confirmText: '确认重置',
+            variant: 'danger',
+        }) || !stillPlaying()) return;
 
         const initialLog: GameLog = {
             id: 'init',
@@ -1193,9 +1214,26 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
         }
     };
 
+    const requestDeleteGame = async (id: string) => {
+        const target = games.find(game => game.id === id);
+        if (!target) return;
+        if (!await requestConfirm({
+            title: `删除存档「${target.title}」？`,
+            message: '这个存档的剧情记录和进度会一起删除，无法恢复。',
+            confirmText: '删除',
+            variant: 'danger',
+        })) return;
+        if (currentGame.current.view !== view || !currentGame.current.games.includes(target)) return;
+        bumpGameRevision(id);
+        await DB.deleteGame(id);
+        setGames(prev => prev.filter(g => g.id !== id));
+        addToast('存档已删除', 'success');
+        trackEvent('删除跑团存档');
+    };
+
     const handleDeleteGame = (e: React.MouseEvent, id: string) => {
         e.stopPropagation();
-        setDeleteConfirmId(id);
+        void requestDeleteGame(id);
     };
 
     // 长按卡片删除：按住约 550ms 触发删除确认，并抑制随后的点击进入
@@ -1205,7 +1243,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
         longPressTimer.current = setTimeout(() => {
             longPressFired.current = true;
             if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(30);
-            setDeleteConfirmId(id);
+            void requestDeleteGame(id);
         }, 550);
     };
     const cancelLongPress = () => {
@@ -1219,16 +1257,6 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
         setActiveGame(g);
         setView('play');
         trackEvent('打开存档继续冒险');
-    };
-
-    const confirmDeleteGame = async () => {
-        if (!deleteConfirmId) return;
-        bumpGameRevision(deleteConfirmId);
-        await DB.deleteGame(deleteConfirmId);
-        setGames(prev => prev.filter(g => g.id !== deleteConfirmId));
-        setDeleteConfirmId(null);
-        addToast('存档已删除', 'success');
-        trackEvent('删除跑团存档');
     };
 
     // --- Renderers ---
@@ -1305,7 +1333,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                                 </div>
 
                                 {/* Delete Button */}
-                                <button onClick={(e) => handleDeleteGame(e, g.id)} className="absolute top-2 right-2 p-2 text-white/20 hover:text-red-400 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
+                                <button aria-label="删除存档" onClick={(e) => handleDeleteGame(e, g.id)} className="absolute top-2 right-2 p-2 text-white/20 hover:text-red-400 z-20 opacity-0 group-hover:opacity-100 transition-opacity">
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" /></svg>
                                 </button>
                             </div>
@@ -1345,15 +1373,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                     );
                 })()}
 
-                {/* Delete Save Confirm Modal (lobby) */}
-                <Modal isOpen={!!deleteConfirmId} title="删除存档" onClose={() => setDeleteConfirmId(null)} footer={
-                    <div className="flex gap-3 w-full">
-                        <button onClick={() => setDeleteConfirmId(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 font-bold rounded-2xl">取消</button>
-                        <button onClick={confirmDeleteGame} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-2xl shadow-lg shadow-red-200">删除</button>
-                    </div>
-                }>
-                    <p className="text-sm text-slate-600 text-center py-4">确定要删除这个存档吗？<br/><span className="text-xs text-red-400 mt-1 block">此操作不可恢复。</span></p>
-                </Modal>
+                {confirmDialog}
             </div>
         );
     }
@@ -1583,7 +1603,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                         <button onClick={() => setShowParty(!showParty)} className={`p-2 rounded ${activeGame.theme === 'modern' ? 'hover:bg-black/5' : 'hover:bg-white/10'} active:scale-95 transition-transform ${showParty ? theme.accent : 'opacity-50'}`}>
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z" /></svg>
                         </button>
-                        <button onClick={() => { setShowSystemMenu(true); trackEvent('打开跑团系统菜单'); }} className={`p-2 -mr-2 rounded ${activeGame.theme === 'modern' ? 'hover:bg-black/5' : 'hover:bg-white/10'} active:scale-95 transition-transform`}>
+                        <button aria-label="跑团系统菜单" onClick={() => { setShowSystemMenu(true); trackEvent('打开跑团系统菜单'); }} className={`p-2 -mr-2 rounded ${activeGame.theme === 'modern' ? 'hover:bg-black/5' : 'hover:bg-white/10'} active:scale-95 transition-transform`}>
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg>
                         </button>
                     </div>
@@ -1954,15 +1974,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                 </div>
             </Modal>
 
-            {/* Delete Save Confirm Modal */}
-            <Modal isOpen={!!deleteConfirmId} title="删除存档" onClose={() => setDeleteConfirmId(null)} footer={
-                <div className="flex gap-3 w-full">
-                    <button onClick={() => setDeleteConfirmId(null)} className="flex-1 py-3 bg-slate-100 text-slate-600 font-bold rounded-2xl">取消</button>
-                    <button onClick={confirmDeleteGame} className="flex-1 py-3 bg-red-500 text-white font-bold rounded-2xl shadow-lg shadow-red-200">删除</button>
-                </div>
-            }>
-                <p className="text-sm text-slate-600 text-center py-4">确定要删除这个存档吗？<br/><span className="text-xs text-red-400 mt-1 block">此操作不可恢复。</span></p>
-            </Modal>
+            {confirmDialog}
 
             {/* Archive Overlay */}
             {isArchiving && (

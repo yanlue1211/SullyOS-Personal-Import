@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
@@ -311,6 +312,7 @@ const renderNotebookContent = (text: string) => {
 };
 
 const RoomApp: React.FC = () => {
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
     const { activeApp, closeApp, openApp, characters, characterGroups, activeCharacterId, setActiveCharacterId, updateCharacter, apiConfig, addToast, userProfile } = useOS();
 
     // 桌面主题的「进小屋意图」：惰性读取（不清空，consume 在下方 effect），首帧就落到
@@ -343,7 +345,11 @@ const RoomApp: React.FC = () => {
     const [showSidebar, setShowSidebar] = useState(false);
     const [activePanel, setActivePanel] = useState<'todo' | 'notebook' | 'schedule'>('todo');
     const [roomSchedule, setRoomSchedule] = useState<DailySchedule | null>(null);
-    const [notebookPage, setNotebookPage] = useState(0);
+    const [requestedPage, setNotebookPage] = useState(0);
+    const notebookPage = Math.min(requestedPage, Math.max(0, notebookEntries.length - 1));
+    useLayoutEffect(() => {
+        if (requestedPage !== notebookPage) setNotebookPage(notebookPage);
+    }, [requestedPage, notebookPage]);
 
     // UI State
     const [isInitializing, setIsInitializing] = useState(false);
@@ -988,8 +994,23 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
     };
 
     // --- Deletion Handlers (Point 5) ---
+    // 弹窗打开期间切换角色或刷新数据时，不能用旧索引覆盖新列表。
+    const roomSnapshot = { activeApp, activeCharacterId, todaysTodo, notebookEntries, editingAsset, allCustomAssets, items };
+    const currentRoom = useRef(roomSnapshot);
+    useLayoutEffect(() => { currentRoom.current = roomSnapshot; });
+    const sameRoom = () => currentRoom.current.activeApp === activeApp && currentRoom.current.activeCharacterId === activeCharacterId;
+
     const handleDeleteTodo = async (index: number) => {
         if (!todaysTodo) return;
+        const item = todaysTodo.items[index];
+        if (!item) return;
+        const ok = await requestConfirm({
+            title: '删除这条今日计划？',
+            message: `「${item.text}」将被移除。`,
+            confirmText: '确认删除',
+            variant: 'danger',
+        });
+        if (!ok || !sameRoom() || currentRoom.current.todaysTodo !== todaysTodo) return;
         const newItems = todaysTodo.items.filter((_, i) => i !== index);
         const newTodo = { ...todaysTodo, items: newItems };
         setTodaysTodo(newTodo);
@@ -999,10 +1020,21 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
 
     const handleDeleteNote = async (id: string) => {
         const note = notebookEntries.find(n => n.id === id);
-        if (note && note.relatedMessageId) {
+        if (!note) return;
+        const ok = await requestConfirm({
+            title: '删除这页私密记事？',
+            message: note?.relatedMessageId
+                ? '将同时清除关联的对话记录，彻底粉碎后无法恢复。'
+                : '彻底粉碎后这页记事将无法恢复。',
+            confirmText: '确认删除',
+            variant: 'danger',
+        });
+        if (!ok || !sameRoom() || currentRoom.current.notebookEntries !== notebookEntries) return;
+        if (note.relatedMessageId) {
             await DB.deleteMessage(note.relatedMessageId);
         }
         await DB.deleteRoomNote(id);
+        if (!sameRoom()) return;
         setNotebookEntries(prev => prev.filter(n => n.id !== id));
         addToast('笔记已彻底粉碎 (相关记录已清除)', 'success');
     };
@@ -1244,7 +1276,15 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
 
     const deleteEditingAsset = async () => {
         if (!editingAsset) return;
-        const filtered = allCustomAssets.filter(a => a.id !== editingAsset.id);
+        const target = editingAsset;
+        const ok = await requestConfirm({
+            title: `删除自定义素材「${target.name}」？`,
+            message: '将从家具素材库永久移除，无法恢复。',
+            confirmText: '确认删除',
+            variant: 'danger',
+        });
+        if (!ok || !sameRoom() || currentRoom.current.editingAsset !== editingAsset || currentRoom.current.allCustomAssets !== allCustomAssets) return;
+        const filtered = allCustomAssets.filter(a => a.id !== target.id);
         await persistAssets(filtered);
         setEditingAsset(null);
         addToast('素材已删除', 'success');
@@ -1259,8 +1299,15 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
     };
 
     // New: Reset Sully
-    const resetSullyRoom = () => {
+    const resetSullyRoom = async () => {
         if (!char) return;
+        const ok = await requestConfirm({
+            title: '还原 Sully 的初始样板房？',
+            message: '当前房间内的家具布置将被替换为默认样板房布局。',
+            confirmText: '确认还原',
+            variant: 'warning',
+        });
+        if (!ok || !sameRoom() || currentRoom.current.items !== items) return;
         saveRoom(SULLY_FURNITURE);
         setShowSettingsModal(false);
         addToast('Sully 的房间已还原', 'success');
@@ -1927,6 +1974,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
     return (
         <div className="h-full w-full bg-[#f8fafc] flex flex-col relative overflow-hidden font-sans select-none">
 
+            {confirmDialog}
             {/* 「更新这一天」时一趟把整个房间生成出来（按次计费，所以一趟读完，之后逛屋不再等待）。
                 慢是必然的，这里用小字向用户解释清楚为什么。进门本身不再触发它。 */}
             {isInitializing && (
@@ -2046,7 +2094,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
             {showDream && char && <DreamTheater char={char} onExit={() => { setShowDream(false); if (launchedFromDesktopRef.current) closeApp(); }} />}
 
             {/* Sidebar Toggle Button */}
-            <button onClick={() => setShowSidebar(true)} className={`absolute right-0 top-1/2 -translate-y-1/2 bg-white/90 p-3 rounded-l-2xl shadow-lg border border-r-0 border-slate-200 transition-transform duration-300 z-[300] ${showSidebar ? 'translate-x-full' : 'translate-x-0'}`}>
+            <button aria-label="展开生活碎片" onClick={() => setShowSidebar(true)} className={`absolute right-0 top-1/2 -translate-y-1/2 bg-white/90 p-3 rounded-l-2xl shadow-lg border border-r-0 border-slate-200 transition-transform duration-300 z-[300] ${showSidebar ? 'translate-x-full' : 'translate-x-0'}`}>
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-5 h-5 text-slate-500"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
             </button>
             {showSidebar && <div className="absolute inset-0 z-[290] bg-black/20" onClick={() => setShowSidebar(false)}></div>}
@@ -2072,7 +2120,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                                         {item.done && <svg className="w-3 h-3 text-white" viewBox="0 0 20 20" fill="currentColor"><path d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"/></svg>}
                                     </div>
                                     <span onClick={() => handleToggleTodo(idx)} className={`text-sm leading-relaxed transition-all flex-1 cursor-pointer ${item.done ? 'text-slate-300 line-through decoration-slate-300' : 'text-slate-700 font-medium'}`}>{item.text}</span>
-                                    <button onClick={() => handleDeleteTodo(idx)} className="text-slate-300 hover:text-red-400 px-1 opacity-0 group-hover:opacity-100 transition-opacity">×</button>
+                                    <button aria-label="删除计划" onClick={() => handleDeleteTodo(idx)} className="text-slate-300 hover:text-red-400 px-1 opacity-0 group-hover:opacity-100 transition-opacity">×</button>
                                 </li>
                             ))}</ul> : <div className="text-center py-10 text-slate-400 text-xs">生成中...</div>}
                             <div className="mt-8 p-4 bg-yellow-50 rounded-xl border border-yellow-100 text-xs text-yellow-800 leading-relaxed italic relative"><span className="absolute -top-3 left-4"><img src={twemojiUrl('1f4cc')} alt="pin" className="w-6 h-6" /></span>这是 {char?.name} 今天的自动行程表。虽然你不能帮TA做，但可以监督TA哦。</div>
