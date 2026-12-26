@@ -98,30 +98,16 @@ export async function enrollSeed(blob:Blob,id:string,createCustom=false,transcri
 export async function seedVoiceStatus(id:string){
     return seedVoiceInfo(await seedRequest('/api/v3/tts/get_voice',{speaker_id:assertId(id)}));
 }
-const inline = new Set('happy excited sad angry nervous fearful panicked surprised disgusted desperate frustrated sarcastic stammering whispering shouting muttering tired crying trembling laughs chuckles giggles sobs scoffs gasps sighs pants wheezing groans sniffs sneezes yawns'.split(' ').concat(['inhales deeply','exhales sharply','clears throat','coughs']));
-const aliases:Record<string,string>={chuckle:'chuckles',laughing:'laughs',sighing:'sighs',cough:'coughs','clear-throat':'clears throat',gasp:'gasps',snorts:'scoffs',whispers:'whispering',amazed:'surprised'};
-const directions:Record<string,string>={calm:'语气平静自然',fluent:'自然流畅',mischievously:'调皮',reluctantly:'有些不情愿',curious:'好奇',serious:'认真',bored:'有些无聊',scornful:'轻蔑',empathetic:'温和体贴',asmr:'轻声细语','very slowly':'慢一点','very fast':'快一点','deep and loud shouting':'低沉地大喊'};
-export function seedInput(raw:string,lang:SeedDialect,rate=1,emotion?:string){
+export function seedInput(raw:string,lang:SeedDialect,rate=1,_emotion?:string){
     const language_code=seedLanguageCodes[lang];
     if(!language_code)throw Error('当前模型不支持该方言');
-    const instructions=['请讲'+lang+'。'];
-    let text=raw.replace(/<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>/g,'，').replace(/<[^>]*>/g,'')
-      .replace(/[\[【［(（]([^\]】］)）]*)[\]】］)）]/g,(_,cue:string)=>{
-          const name=cue.trim().toLowerCase(), tag=aliases[name]||name;
-          if(inline.has(tag))return '['+tag+']';
-          if(directions[name])instructions.push(directions[name]);
-          return '';
-      }).trim();
-    if(!text.replace(/\[[^\]]+\]/g,'').replace(/[\s，。！？、：；,.!?]/g,''))throw Error('方言语音缺少台词');
-    if(emotion&&!/^\[/.test(text)){
-        const label=aliases[emotion]||emotion;
-        if(inline.has(label))text='['+label+']'+text;
-        else if(directions[emotion])instructions.push(directions[emotion]);
-    }
+    const text=raw.replace(/<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>/g,'，').replace(/<[^>]*>/g,'')
+        .replace(/[\[【［(（][^\]】］)）]*[\]】］)）]/g,'').trim();
+    if(!text.replace(/[\s，。！？、：；,.!?]/g,''))throw Error('方言语音缺少台词');
     return {text,model_id:SEED_MODEL,language_code,
         output_format:{format:'mp3',sample_rate:24000,bit_rate:64000},
-        voice_settings:{speed:rate, instructions:[...new Set(instructions)].slice(0,4),dialect_boost:true},
-        enable_inline_tag:true};
+        voice_settings:{speed:rate, instructions:['请讲'+lang+'。'],dialect_boost:true},
+        enable_inline_tag:false};
 }
 export function decodeSeedAudio(raw:string){
     const parts:ArrayBuffer[]=[];

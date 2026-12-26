@@ -23,9 +23,10 @@ describe('Seed dialect and lab',()=>{
     expect(selectedDialects({...config,seedLanguages:[]})).toEqual([]);
     forgetSeedCredentials();expect(seedReady()).toBe(false);expect(credentials().key).toBe('ali-secret');
  });
- it('maps only documented controls, preserves spoken cues and uses actual language code',()=>{
-   expect(seedInput('嗯，[sarcastic]哎(laughs)好嘛<#0.5#>（旁白）','四川话',.9)).toMatchObject({text:'嗯，[sarcastic]哎[laughs]好嘛，',model_id:'doubao-seed-tts-3.0',language_code:'zh-CN-x-sichuan',voice_settings:{speed:.9,dialect_boost:true}});
-   expect(seedInput('哎','山东话',1,'happy').text).toBe('[happy]哎');
+ it('drops all performance cues while preserving interjections and accent',()=>{
+   expect(seedInput('嗯，[sarcastic]哎(laughs)好嘛<#0.5#>（旁白）','四川话',.9)).toMatchObject({text:'嗯，哎好嘛，',enable_inline_tag:false,model_id:'doubao-seed-tts-3.0',language_code:'zh-CN-x-sichuan',voice_settings:{speed:.9,dialect_boost:true}});
+   expect(seedInput('[curious]哎','山东话',1,'happy')).toMatchObject({text:'哎',voice_settings:{instructions:['请讲山东话。']}});
+   expect(()=>seedInput('[happy](sighs)','山东话')).toThrow('缺少台词');
    expect(seedInput('啥','河南话').language_code).toBe('zh-CN-x-henan');
    expect(()=>seedInput('嗯','青岛话' as any)).toThrow();
  });

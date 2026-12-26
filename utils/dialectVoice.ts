@@ -84,12 +84,12 @@ export function dialectPrompt(char: CharacterProfile, call=false) {
     const langs = availableDialects(char.secondVoice);
     if (!langs.length || (!call && char.chatVoiceLang)) return '';
     const mixed = langs.includes('四川话') && langs.includes('重庆话');
-    return '\n可用方言：'+langs.join('、')+'。平时照常说普通话，想说方言时随语境自然选择，不必轮换或刻意展示。每条语音只选一种主口音，用 <语音 dialect="'+langs[0]+'">方言口语台词</语音>，dialect 填本条实际选用的方言全名。可按当下语气加 emotion 属性。'
+    return '\n可用方言：'+langs.join('、')+'。平时照常说普通话，想说方言时随语境自然选择，不必轮换或刻意展示。每条语音只选一种主口音，用 <语音 dialect="'+langs[0]+'">方言口语台词</语音>，dialect 填本条实际选用的方言全名。'
         +(langs.includes('青岛话')?'选择青岛话时，用青岛本地人日常聊天的说法，口头语随语境自然带出。':'')
         +(dialectProfile(char.secondVoice).cosy?'自然换气处用标点断句。':'')
         +(mixed?'四川话和重庆话的口头语、用词可以在同一句里自然混用，仍只标一个主口音，不拆句。':'')
         +(call?'一次回复只选一种口音，选方言时只把说出口的台词放在一个语音标签里，不重复台词，旁白留在外面。':'仍按平时习惯决定要不要发语音，普通语音格式不变。')
-        +'方言沿用平时的情绪和拟声标记，保留嗯、哎等口头语。另外仅在方言台词内可偶尔用 [mischievously] 调皮、[sarcastic] 讽刺、[reluctantly] 不情愿、[whispers] 耳语、[tired] 疲倦、[curious] 好奇。按需使用，不堆标签。';
+        +'仅方言语音不加情绪属性、情绪标签或拟声标记。直接写说出口的话，保留嗯、哎等口头语和自然标点。';
 }
 export function markedDialect(text: string): Dialect | undefined {
     const tag = text?.match(/<[语語]音[^>]*>/)?.[0];
@@ -117,24 +117,10 @@ export function adaptDialectCues(text:string, mini=false) {
 }
 export function dialectText(raw: string) {
     return raw.replace(/<[^>]*>/g,'')
-        .replace(/[\[【［(（]([^\]】］)）]*)[\]】］)）]/g, (_,cue:string)=>{
-            const key=cue.trim().toLowerCase();
-            const tag=sounds.get(key) || key;
-            return styles.has(tag)||reverseSounds.has(tag)?'['+tag+']':'';
-        }).trim();
+        .replace(/[\[【［(（][^\]】］)）]*[\]】］)）]/g,'').trim();
 }
-// CosyVoice 接受自然语言演绎指令，不把千问的行内控制符当作台词。
-const cosyTones = new Map(Object.entries({
-    sarcastic:'略带讽刺', mischievously:'语气调皮', reluctantly:'有点不情愿', whispers:'低声耳语',
-    tired:'带着倦意', curious:'语气好奇', excited:'兴奋', amazed:'惊叹', serious:'认真严肃',
-    trembling:'声音微颤', bored:'有点无聊', scornful:'略带轻蔑', panicked:'语气惊慌',
-    'very slowly':'缓慢地说','very fast':'快速地说','deep and loud shouting':'低沉地大喊',
-    crying:'带哭腔', empathetic:'温和体贴', asmr:'轻声细语', shouting:'大声喊',
-    cough:'轻咳一下', 'clears throat':'轻轻清嗓', laughing:'带笑意', giggles:'忍着笑', sighing:'带叹息感', snorts:'略带嗤笑', gasp:'像是吃了一惊',
-}));
-// 合并同一处的标点、拟声和显式停顿，只在两段有效台词之间生成 break。
-function cosyScript(raw:string,lang:Dialect,mood:string) {
-    const cues = new Set<string>();
+// 方言只按标点和显式停顿断句，旧消息中的表演标记不转成指令或停顿。
+function cosyScript(raw:string,lang:Dialect) {
     const parts:string[]=[];
     let pause=0,explicit=0,spoken=false;
     const tokens=raw.split(/(<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>|<[^>]*>|[\[【［(（][^\]】］)）]*[\]】］)）]|[，,、：:；;。！？!?…\n.]+[”’」』]*|[ \t]+)/);
@@ -150,39 +136,27 @@ function cosyScript(raw:string,lang:Dialect,mood:string) {
             const m=s.match(/^<#\s*([\d.]+)\s*#>$/);
             if(m)explicit=Math.max(explicit,Math.min(5000,Math.round(Number(m[1])*1000)));
         }else if(/^[\[【［(（]/.test(s)){
-            const key=s.slice(1,-1).trim().toLowerCase();
-            const tag=sounds.get(key)||key;
-            const tone=cosyTones.get(tag)||emotions.get(tag);
-            if(tone)cues.add(tone.replace(/。$/,''));
-            if(reverseSounds.has(tag)||['breath','inhale','exhale','pant','sniffs','groans'].includes(tag))
-                pause=Math.max(pause,tag==='sighing'?280:160);
+            continue;
         }else{
             parts.push(s);
             if(/^[ \t]+$/.test(s)||(/^[.,:]$/.test(s)&&/\d$/.test(tokens[i-1])&&/^\d/.test(tokens[i+1])))continue;
             pause=Math.max(pause,/[。！？!?…\n.]/.test(s)?280:140);
         }
     }
-    const directions=[...cues];
-    if(mood&&!directions.some(x=>[...emotions.values()].includes(x+'。')))directions.push(mood.replace(/。$/,''));
-    const tone=directions.slice(0,3).join('，');
     return {text:'<speak>'+parts.join('')+'</speak>',enable_ssml:true,
-        instruction:'请讲'+lang+'。'+(tone?tone+'。':'')};
+        instruction:'请讲'+lang+'。'};
 }
-export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,emotion?:string) {
+export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,_emotion?:string) {
     const profile=dialectProfile(d);
     if(profile.seed||!supportsDialect(d,lang))throw Error('当前模型不支持该方言');
     const text=dialectText(raw);
-    if(!adaptDialectCues(text).trim())throw Error('方言语音缺少台词');
+    if(!text.replace(/[\s，。！？、：；,.!?]/g,''))throw Error('方言语音缺少台词');
     const rate=Math.max(.5,Math.min(1.5,profile.rates?.[lang]||1));
-    const lead=raw.trim().match(/^[\[【［]\s*([a-z]+)\s*[\]】］]/i)?.[1]?.toLowerCase();
-    const mood=emotions.get(lead||'') || emotions.get(emotion||'') || '';
     if(profile.cosy){
-        return {voice:profile.id,rate,...cosyScript(raw,lang,mood),format:'mp3',sample_rate:24000};
+        return {voice:profile.id,rate,...cosyScript(raw,lang),format:'mp3',sample_rate:24000};
     }
-    const hasStyle=[...text.matchAll(cuePattern)].some(m=>styles.has(m[1]));
-    // 带标签时沿用试听页的纯文本模式，避免 SSML 与标签解析相互影响。
-    return {voice:profile.id,rate,instruction:(lang==='青岛话'?'请讲地道的青岛话，青岛本地口音明显一些，像街坊日常聊天。':'请讲'+lang+'。')+(hasStyle?'':mood),
-        ...(text.includes('[')?{text}:{text:punctuate(text),enable_ssml:true}),format:'mp3',sample_rate:24000};
+    return {voice:profile.id,rate,instruction:lang==='青岛话'?'请讲地道的青岛话，青岛本地口音明显一些，像街坊日常聊天。':'请讲'+lang+'。',
+        text:punctuate(text),enable_ssml:true,format:'mp3',sample_rate:24000};
 }
 export function punctuate(text: string) {
     const chunks = text.split(/([，,、：:；;。！？!?…\n]+[”’」』]*|\.+(?![.\d]))/);
@@ -233,14 +207,14 @@ export function voiceStatusText(status?:string) {
         default: return '音色状态待确认，请稍后再检查'+(status?'（'+status+'）':'');
     }
 }
-export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,emotion?:string) {
+export async function dialectSpeech(raw:string,lang:Dialect,d?:SecondVoice,_emotion?:string) {
     const {model,id,seed,rates}=dialectProfile(d);
     if(!d?.enabled||!id)throw Error('请先启用第二语言并绑定所选模型音色');
     if(seed){
         if(!supportsDialect(d,lang))throw Error('当前模型不支持该方言');
-        return seedSpeech(id,seedInput(raw,lang as SeedDialect,Math.max(.5,Math.min(1.5,rates?.[lang]||1)),emotion));
+        return seedSpeech(id,seedInput(raw,lang as SeedDialect,Math.max(.5,Math.min(1.5,rates?.[lang]||1))));
     }
-    const data=await request(dialectInput(raw,lang,d,emotion),model);
+    const data=await request(dialectInput(raw,lang,d),model);
     const events=data.startsWith('{')?[data]:data.split(/\r?\n/).filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trim()).filter(x=>x&&x!=='[DONE]');
     const parts: ArrayBuffer[]=[];
     let done=false,url='';
