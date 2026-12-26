@@ -198,6 +198,9 @@ describe('/netease/* 上游请求地址不带用户数据', () => {
   ];
 
   it.each(cases)('%s：凭据和业务参数都在 POST 表单正文里，地址只带 timestamp', async (action, body) => {
+    // 固定时钟，避免真实毫秒时间戳偶然包含测试验证码。afterEach 会恢复 Date.now。
+    const now = 1700000000000;
+    vi.spyOn(Date, 'now').mockReturnValue(now);
     stubUpstream();
     const res = await callNetease(action, body, COOKIE);
     expect(res.status).toBe(200);
@@ -207,6 +210,7 @@ describe('/netease/* 上游请求地址不带用户数据', () => {
     const decodedUrl = decodeURIComponent(url.href);
     for (const secret of SECRETS) expect(decodedUrl).not.toContain(secret);
     expect([...url.searchParams.keys()]).toEqual(['timestamp']);
+    expect(url.searchParams.get('timestamp')).toBe(String(now));
 
     expect(init.method).toBe('POST');
     const headers = new Headers(init.headers);
