@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -134,8 +135,21 @@ const McpConnectionConsole: React.FC<{
         trackEvent('添加 MCP 服务器');
     };
 
-    const removeServer = (server: McpServerConfig) => {
-        if (!window.confirm(`删除「${server.name || '未命名服务器'}」？\n\n本机保存的 URL、凭据和工具清单会一并删除。`)) return;
+    const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
+    const currentServers = React.useRef(servers);
+    React.useLayoutEffect(() => { currentServers.current = servers; }, [servers]);
+    const removeServer = async (server: McpServerConfig) => {
+        const ok = await requestConfirm({
+            title: `删除「${server.name || '未命名服务器'}」？`,
+            message: '本机保存的 URL、凭据和工具清单会一并删除。',
+            confirmText: '确认删除',
+            variant: 'danger',
+        });
+        if (!ok) return;
+        if (currentServers.current !== servers) {
+            addToast('服务器列表已更新，请重新确认。', 'info');
+            return;
+        }
         resetMcpSession(server.id);
         persist(servers.filter(item => item.id !== server.id));
         setExpandedId(current => current === server.id ? null : current);
@@ -193,6 +207,7 @@ const McpConnectionConsole: React.FC<{
 
     return (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-700">
+            {confirmDialog}
             <header className="border-b border-violet-100 bg-violet-50/60 px-4 py-4">
                 <div className="flex items-start justify-between gap-4">
                     <div>

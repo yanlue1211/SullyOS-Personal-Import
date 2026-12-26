@@ -52,3 +52,17 @@ it('opens the author-style library first and keeps import fields behind its entr
  await act(async()=>back.click());
  expect(input.closest('[hidden]')).not.toBeNull();
 });
+
+import PlaylistSongButton from '../apps/music/PlaylistSongButton';
+it('歌曲菜单二次确认取消后保留菜单，确认只移出一次',async()=>{
+ const remove=vi.fn();
+ await act(async()=>root.render(<PlaylistSongButton song={{id:12,name:'夜雨',artists:'乐队'} as any} onPlay={m.play} onRemove={remove}/>));
+ await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="更多操作 夜雨"]')!.click());
+ const press=(label:string)=>act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent===label)!.click());
+ await press('移出当前歌单');
+ await press('取消');
+ expect(remove).not.toHaveBeenCalled();
+ await press('移出当前歌单');
+ await press('移除');
+ expect(remove).toHaveBeenCalledTimes(1);
+});

@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import LyricCompletionPanel from './LyricCompletionPanel';
 import {lyricFields,type LyricTrack,type LyricCandidate} from '../../utils/lyricCompletion';
 import BulkSongImport from './BulkSongImport';
@@ -31,6 +32,19 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
  const character=characters.find(c=>c.id===owner);
  const profile:CharMusicProfile=character?.musicProfile||{bio:'',genreTags:[],signatureArtists:[],playlists:character?[]:userPlaylists,likedSongIds:[],recentPlays:[],initializedAt:Date.now(),updatedAt:Date.now()};
  const selected=profile.playlists.find(p=>p.id===playlist);
+ const {requestConfirm,confirmDialog}=useConfirmDialog({portal:true,zIndex:11000});
+ const target=React.useRef({owner,selected,playlists:profile.playlists});
+ React.useLayoutEffect(()=>{target.current={owner,selected,playlists:profile.playlists};});
+ const deletePlaylist=async()=>{
+  if(!selected)return;
+  const ok=await requestConfirm({title:`删除歌单「${selected.title}」？`,message:'只删除歌单，歌曲文件会保留。',confirmText:'删除'});
+  if(!ok)return;
+  if(target.current.owner!==owner||target.current.selected!==selected||target.current.playlists!==profile.playlists){
+   addToast('歌单已变化，请重新确认。','info');return;
+  }
+  if(await save({...profile,playlists:profile.playlists.filter(p=>p.id!==playlist)}))setPlaylist('');
+ };
+
  const save=async(next:CharMusicProfile)=>{try{if(character)await updateCharacter(character.id,{musicProfile:{...next,updatedAt:Date.now()}});else await savePersonalPlaylistEdits(profile.playlists,next.playlists);return true}catch{addToast('歌单保存失败','error');return false}};
  const add=async(song:Song)=>{
   if(!selected)return;
@@ -79,6 +93,7 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
  const companions=(listeningTogetherWith||[]).flatMap(id=>{const c=characters.find(c=>c.id===id);return c?[{id:c.id,name:c.name,avatar:c.avatar}]:[];});
  const titles={songs:'本地音乐',import:'导入歌曲',playlists:'歌单管理',lyrics:'歌词管理'};
  return <div role="dialog" aria-modal="true" aria-label="音乐管理" className="music-library absolute inset-0 z-50 flex flex-col overflow-hidden" style={{background:`linear-gradient(180deg,#ffffff 0%,${C.bg} 50%,${C.bgDeep} 100%)`,color:C.text}}>
+ {confirmDialog}
   <BokehBg/>
   <MizuHeader title={titles[panel]} onBack={()=>panel==='songs'?onClose():setPanel('songs')} right={<button type="button" aria-label="打开歌曲导入" disabled={busy} className="music-library-plus" onClick={()=>setPanel('import')}><Plus size={18} weight="bold"/></button>}/>
   <main className="relative flex-1 overflow-y-auto px-3 pt-3 shizuku-scrollbar" style={{paddingBottom:current?'180px':'28px'}}>
@@ -101,7 +116,7 @@ export default function MusicLibraryManager({onClose, initialOwner='',initialPla
     <div className="flex gap-2"><input aria-label="歌单名称" className={input} value={playlistName} onChange={e=>setPlaylistName(e.target.value)} placeholder="歌单名称" maxLength={100}/><button className={button} disabled={!playlistName.trim()} onClick={()=>{const id=crypto.randomUUID();save({...profile,playlists:[...profile.playlists,{id,title:playlistName.trim(),description:'',coverStyle:'gradient-01',songs:[],createdAt:Date.now(),updatedAt:Date.now()}]});setPlaylist(id);setPlaylistName('');}}>新建</button></div>
     <select aria-label="选择歌单" className={input} value={playlist} onChange={e=>(setExtra([]),setPlaylist(e.target.value))}><option value="">选择歌单</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>{p.title}（{p.songs.length}）</option>)}</select>
     {selected&&<><button className={button} disabled={!playlistName.trim()} onClick={()=>{save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,title:playlistName.trim(),updatedAt:Date.now()}:p)});setPlaylistName('');}}>用上方名称改名</button>
-    <button className={button} onClick={()=>{if(!window.confirm(`删除歌单「${selected.title}」？歌曲文件会保留。`))return;save({...profile,playlists:profile.playlists.filter(p=>p.id!==playlist)});setPlaylist('');}}>删除歌单</button>
+    <button className={button} onClick={deletePlaylist}>删除歌单</button>
     {selected.songs.map((s,index)=><PlaylistSongButton key={s.id} song={s} onPlay={()=>playSong(s,{alsoSetQueue:true,replaceQueue:selected.songs,startIdx:index})} onRemove={()=>save({...profile,playlists:profile.playlists.map(p=>p.id===playlist?{...p,songs:p.songs.filter(x=>x.id!==s.id),updatedAt:Date.now()}:p)})}/> )}</>}
    </section>}</div>
    {panel==='import'&&ready&&<select aria-label="导入目标歌单" className={input} value={playlist} onChange={e=>(setExtra([]),setPlaylist(e.target.value))}><option value="">{character?'请选择角色歌单':'仅加入我的曲库'}</option>{profile.playlists.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select>}
