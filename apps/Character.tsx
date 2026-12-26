@@ -1,3 +1,4 @@
+import { resolveFishModel, supportsFishSpeed } from '../utils/fishAudioTts';
 import ChatTimeSwitch from '../components/settings/ChatTimeSwitch';
 import { DialectSettings } from '../components/DialectSettings';
 import { GlobalWorldbookSettings } from '../components/character/GlobalWorldbookSettings';
@@ -1773,6 +1774,8 @@ ${isInitialGeneration ? `
                                    <p className="text-[10px] text-slate-400">
                                        {apiConfig.ttsProvider === 'elevenlabs' && isElevenLabsV4Model(apiConfig.elevenLabsModel)
                                            ? '当前 ElevenLabs v4 不支持数值语速，这个值会保留给其他模型。v4 请用 [measured]、[Quick, light, playful pace] 等 Audio Tags 控制节奏。'
+                                           : apiConfig.ttsProvider === 'fishaudio' && !supportsFishSpeed(resolveFishModel(formData, apiConfig))
+                                           ? '当前鱼声免费模型只支持默认语速 1.0。这里的设置会保留给其他模型。'
                                            : '越小越慢、越像娓娓道来。1.0 正常；觉得“赶”就拉到 0.85–0.95。MiniMax、鱼声与支持语速参数的 ElevenLabs 模型共用该角色的语速。'}
                                    </p>
                                </div>

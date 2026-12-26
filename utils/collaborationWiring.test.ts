@@ -54,7 +54,9 @@ describe('collaboration sidecar wiring', () => {
 
   it('keeps collaboration persistence in its own IndexedDB database', () => {
     const store = read('features/collaboration/store.ts');
-    expect(store).toContain("const DB_NAME = 'SullyOS_Collaboration'");
+    expect(store).toMatch(/const DB_NAME\s*=\s*databaseName\('collaboration'\)/);
+    expect(store).toContain('indexedDB.open(DB_NAME, DB_VERSION)');
+    expect(read('utils/restoreGeneration.ts')).toMatch(/collaboration:\s*'SullyOS_Collaboration'/);
     expect(store).not.toContain("from '../../utils/db'");
   });
 

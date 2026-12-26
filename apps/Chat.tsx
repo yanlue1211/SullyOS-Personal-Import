@@ -1653,7 +1653,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         // 用户手打"麦请求"三个字 → 等价于点击麦克风按钮 (拉起麦当劳菜单)
         // 不落库, 跟按钮点击行为完全一致, 避免出现"banner 在但菜单没拉起"的诡异状态
         if (!customContent && type === 'text' && text === MCD_ACTIVATE_TRIGGER) {
-            setInput(''); localStorage.removeItem(draftKey);
+            handleInputChange('');
             if (!isMcdConfigured()) {
                 addToast('请先到设置 → 麦当劳 启用并填入 MCP Token', 'info');
                 return;
@@ -1666,12 +1666,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
         // 用户手打"瑞一杯" → 激活角色瑞幸点单模式 (注入提示词+工具+定位, 角色自己点)
         if (!customContent && type === 'text' && text === LUCKIN_ACTIVATE_TRIGGER) {
-            setInput(''); localStorage.removeItem(draftKey);
+            handleInputChange('');
             activateLuckin();
             return;
         }
         if (!customContent && type === 'text' && text === LUCKIN_DEACTIVATE_TRIGGER) {
-            setInput(''); localStorage.removeItem(draftKey);
+            handleInputChange('');
             deactivateLuckin();
             return;
         }
@@ -1735,7 +1735,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             const existing = draft.read();
             let latest = existing;
             if (!existing) { try { latest = localStorage.getItem(draftKey) || ''; } catch { /* In-memory fallback. */ } }
-            const restored = latest ? text + '\n' + latest : text;
+            const restored = latest ? input + '\n' + latest : input;
             setInput(restored);
             try { localStorage.setItem(draftKey, restored); } catch { /* Still restored in this mounted chat. */ }
             if (activeCharIdRef.current === char.id && replyTarget) setReplyTarget(previous => previous || replyTarget);

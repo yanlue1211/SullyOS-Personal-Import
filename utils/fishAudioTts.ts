@@ -22,6 +22,10 @@ import { isStaticWebDeployment } from './staticWebDeployment';
 const FISH_PROXY_PATH = '/api/fishaudio/tts';
 const FISH_UPSTREAM = 'https://api.fish.audio/v1/tts';
 const DEFAULT_FISH_MODEL = 's2.1-pro';
+export const resolveFishModel = (char: CharacterProfile, apiConfig: APIConfig) =>
+  (char.voiceProfile?.fishModel || apiConfig.fishAudioModel || DEFAULT_FISH_MODEL).trim() || DEFAULT_FISH_MODEL;
+
+export const supportsFishSpeed = (model: string) => !/-free$/i.test(model.trim());
 
 /**
  * 鱼声语音演出规范 —— 与 MiniMax 版同源（呼吸、句长、情绪节奏的原理一致），
@@ -361,7 +365,7 @@ export async function synthesizeSpeechFishDetailed(
   const referenceId = normalizeFishReferenceId(vp?.fishReferenceId);
   if (!referenceId) throw new Error('角色未配置鱼声音色（reference_id）');
 
-  const model = (vp?.fishModel || apiConfig.fishAudioModel || DEFAULT_FISH_MODEL).trim() || DEFAULT_FISH_MODEL;
+  const model = resolveFishModel(char, apiConfig);
 
   // Fish-aware 清洗：保留方括号 cue / 圆括号特效，只清系统标记和 MiniMax 残留。
   let spoken = cleanTextForTtsFish(text);
@@ -390,10 +394,11 @@ export async function synthesizeSpeechFishDetailed(
     // 展开数字/日期为自然读法，长文本更稳。
     normalize: true,
   };
-  // 语速：角色配了就用角色的；没配则默认 0.9（比 1.0 慢一档）——鱼声默认读得偏赶，
-  // 尤其外语长段落容易"一口气念完"，稍微放慢更像真人说话、段落停顿也更听得出。
-  const speed = (typeof vp?.speed === 'number' && vp.speed > 0) ? vp.speed : 0.9;
-  payload.prosody = { speed: Math.max(0.5, Math.min(2, speed)) };
+  // 免费模型只接受默认语速，传自定义 prosody 会返回 400。
+  if (supportsFishSpeed(model)) {
+    const speed = (typeof vp?.speed === 'number' && vp.speed > 0) ? vp.speed : 0.9;
+    payload.prosody = { speed: Math.max(0.5, Math.min(2, speed)) };
+  }
 
   const cacheKey = hashTtsParams({
     kind: 'fishaudio-tts',
