@@ -154,7 +154,7 @@ export default function CleanupManager({
             setConfirm(false);setResult('');setPreview(null);setIncludeRecognized(e.target.checked);
           }}/>
           同时清理我发的已识别视频（含最近聊天，保留理解文字）
-        </label>
+        </label>}
         <p className="text-xs text-stone-500">
           一隅会清理有识别文字的未收藏原图，保留识别文字。聊天默认只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。原生读图无需另存识别结果，哔哔只清理当时附带的图片。保留消息文字、已有画面描述和记忆总结，不清理表情包与相册。全部范围还会清理朋友圈已识别、未收藏的原图、视频和截帧，保留识别文字，并检查超过
           72 小时、能确认无引用的残留图片和视频。
