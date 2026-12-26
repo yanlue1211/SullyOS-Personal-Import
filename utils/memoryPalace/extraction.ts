@@ -256,8 +256,8 @@ function clampVA(x: number): number {
  */
 export function buildRelatedMemoriesBlock(relatedMemories: RelatedMemoryRef[]): string {
     if (relatedMemories.length === 0) return '';
-    return `\n## 已有记忆（如果新记忆与某条旧记忆描述的是同一件事或直接相关，请在 relatedTo 中标注编号，并给出 eventName / eventTags 用于建/合并事件盒）\n${
-        relatedMemories.map((r, i) => `O${i}. [${r.room}] ${r.content}`).join('\n')
+    return `\n## 已有记忆（如果新记忆与某条旧记忆描述的是同一具体事件（包括进展、结局、澄清），请在 relatedTo 中标注编号，并给出 eventName / eventTags 用于建/合并事件盒）\n${
+        relatedMemories.map((r, i) => `O${i}. [${r.room}]${r.boxContext ? " " + r.boxContext : ""} ${r.content}`).join('\n')
     }\n`;
 }
 
@@ -268,12 +268,12 @@ export function buildRelatedToRule(): string {
     return `\n9. **事件盒关联**（relatedTo / sameAs + eventName + eventTags）：
    **与旧记忆同事件** → 在 relatedTo 中写对应 O 编号（如 ["O0", "O3"]）。
    **与本次输出的其它新记忆同事件** → 在 sameAs 中写它们在本次 JSON 数组里的**0 基索引**（只能指向前面已输出的项，例如写 ["0"] 表示和数组第一条是同一件事）。
-   注意：只标注真正同一件事的（同一事件的后续/结局/复现/直接因果），不要勉强（仅"主题相似"不算）。
+   注意：只标注真正同一件事的（同一具体事件的后续/结果/澄清/直接因果），不要勉强（仅"主题相似"不算）。
    只要 relatedTo 或 sameAs 任一非空，必须同时写：
    - eventName：这件事的名字（5-12 字，名词短语，如"买衣服的话题"、"和领导的冲突"）
    - eventTags：3-6 个详细搜索 tag（具体名词、人物、地点、动作，便于日后召回）
    都没关联就不写 relatedTo / sameAs / eventName / eventTags 四个字段。
-10. **不重复绑定**：一条新记忆和多条已有/新记忆都相关时，把编号都写全；eventName / eventTags 只写一份（描述这件事整体）。
+10. **先辨主事件**：一条只写一件事，独立事件分条。比较具体对象、行动、时间和因果。新进展、完成、取消、改期、解除误会优先接回对应原事件，区分当时的猜测和后来确认的事实。同一事件只选一个最贴切的旧盒，最强证据编号排第一。顺带提到的物品、背景、同一人物或场所、另一次相似经历只在正文交代，不用 relatedTo 或 sameAs 串起来。盒名、标签仅作线索，正文不够确定时独立保留。
 11. **纠正旧记忆**（corrects，可选，独立于上面的记忆条目，作为 JSON 数组的额外项）：
    仅在对话中**用户明确指出某条已有记忆记错了 / 已过时 / 不准确**时使用。识别信号：用户用"不对/不是/我说错了/已经不是了/搞错了/那是XX不是YY"之类的反驳句式，明确指向你刚才的某个说法。
    如果命中，在输出的 JSON 数组**末尾**追加一项，格式为：
@@ -384,6 +384,7 @@ export function parseRelatedToAndHints(
 
 /** 向量检索命中的已有记忆引用，用于跨时间事件关联 */
 export interface RelatedMemoryRef {
+    boxContext?: string;
     id: string;       // MemoryNode.id
     room: string;
     content: string;  // 截断的内容摘要
