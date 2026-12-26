@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowClockwise,
@@ -1448,10 +1449,24 @@ const CompanionHome: React.FC = () => {
     addToast(`已切换触摸预设「${preset.name}」`, 'success');
   };
 
-  const deleteStartupPreset = () => {
+  const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
+  const presetState = { id: character?.id, settings: character?.companionTouchSettings, settingsGenerating,
+    selectedStartupPresetId, selectedTouchPresetId };
+  const currentPreset = useRef(presetState);
+  React.useLayoutEffect(() => { currentPreset.current = presetState; });
+  const deleteStartupPreset = async () => {
     if (!character || !selectedStartupPresetId || settingsGenerating) return;
     const preset = character.companionTouchSettings?.startupPresets?.find(item => item.id === selectedStartupPresetId);
-    if (!preset || !window.confirm(`删除开场预设「${preset.name}」？`)) return;
+    if (!preset) return;
+    const ok = await requestConfirm({
+      title: `删除开场预设「${preset.name}」？`,
+      message: '将删除这条已保存的开场预设，当前编辑器里的草稿内容仍会保留。',
+      confirmText: '确认删除',
+      variant: 'danger',
+    });
+    const now = currentPreset.current;
+    if (!ok || now.settingsGenerating || now.id !== character.id ||
+        now.settings !== character.companionTouchSettings || now.selectedStartupPresetId !== selectedStartupPresetId) return;
     const before = companionTouchSettingsBase();
     const after = removeCompanionStartupPreset(before, selectedStartupPresetId);
     updateCharacter(character.id, { companionTouchSettings: after });
@@ -1461,10 +1476,19 @@ const CompanionHome: React.FC = () => {
     addToast('开场预设已删除；当前草稿仍保留', 'success');
   };
 
-  const deleteTouchPreset = () => {
+  const deleteTouchPreset = async () => {
     if (!character || !selectedTouchPresetId || settingsGenerating) return;
     const preset = character.companionTouchSettings?.touchPresets?.find(item => item.id === selectedTouchPresetId);
-    if (!preset || !window.confirm(`删除触摸预设「${preset.name}」？`)) return;
+    if (!preset) return;
+    const ok = await requestConfirm({
+      title: `删除触摸预设「${preset.name}」？`,
+      message: '将删除这条已保存的触摸预设，当前反馈配置仍会保留。',
+      confirmText: '确认删除',
+      variant: 'danger',
+    });
+    const now = currentPreset.current;
+    if (!ok || now.settingsGenerating || now.id !== character.id ||
+        now.settings !== character.companionTouchSettings || now.selectedTouchPresetId !== selectedTouchPresetId) return;
     const before = companionTouchSettingsBase();
     const after = removeCompanionTouchPreset(before, selectedTouchPresetId);
     updateCharacter(character.id, { companionTouchSettings: after });
@@ -2061,6 +2085,7 @@ const CompanionHome: React.FC = () => {
 
   return (
     <div className="relative h-full w-full overflow-hidden select-none" data-companion-frame={frameStyle} data-companion-layout="stage" data-wardrobe-hint-active={wardrobeDiscoveryActive ? 'true' : 'false'}>
+      {confirmDialog}
       <style>{`
         @keyframes companion-ripple {
           from { opacity:.8; transform:translate(-50%,-50%) scale(.25); }

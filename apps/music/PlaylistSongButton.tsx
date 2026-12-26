@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import {DownloadSimple,SkipForward,Queue,Playlist,ShareNetwork,PencilSimple,MinusCircle} from '@phosphor-icons/react';
 import React,{useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -33,6 +34,20 @@ export default function PlaylistSongButton({song,onPlay,onRemove}:{song:Song;onP
  </div>
 }
 function SongMenu({song,onRemove,close}:{song:Song;onRemove?:()=>void;close:()=>void}){
+ const {requestConfirm,confirmDialog}=useConfirmDialog({portal:true,zIndex:11000});
+ const latest=React.useRef({song,onRemove});
+ React.useLayoutEffect(()=>{latest.current={song,onRemove};});
+ const confirmRemoval=async()=>{
+  const ok=await requestConfirm({
+   title:`移除《${song.name}》？`,
+   message:onRemove?'仅从当前歌单移出。':'从我的曲库移除，歌单和源文件保留。',
+   confirmText:'移除',
+  });
+  if(!ok||latest.current.song!==song)return;
+  if(onRemove)latest.current.onRemove?.();
+  else removeLocalSong(song.id);
+  close();
+ };
  const {queue=[],idx=-1,setQueue,patchSongLyrics,localAlbumSongs,removeLocalSong}=useMusic();
  const {characters,updateCharacter,addToast}=useOS();
  const [page,go]=useState('main'),[lists,setLists]=useState<PersonalPlaylist[]>([]),[selected,pick]=useState<string[]>([]),[title,name]=useState('');
@@ -85,6 +100,7 @@ function SongMenu({song,onRemove,close}:{song:Song;onRemove?:()=>void;close:()=>
  const inChar=characters.some(c=>c.musicProfile?.playlists.some(p=>contains(p,song)));
  return createPortal(<div className="fixed inset-0 flex items-center justify-center bg-slate-900/30 backdrop-blur-sm p-5" style={{zIndex:10000}} onClick={back}>
  <section role="dialog" aria-modal="true" aria-label="歌曲操作" className="w-full max-w-sm rounded-[28px] p-5 shadow-2xl max-h-[80dvh] overflow-y-auto overscroll-contain space-y-2" style={{background:C.bg,color:C.text}} onClick={e=>e.stopPropagation()}>
+ {confirmDialog}
  <header className="flex items-center gap-3 pb-3"><MusicCover value={draft.albumPic} className="rounded-2xl w-14 h-14 object-cover"/><div className="min-w-0 flex-1"><h3 className="truncate font-semibold">{song.name}</h3><p className="truncate text-xs" style={{color:C.muted}}>{song.artists}</p></div><button aria-label="关闭" disabled={busy} className="w-10 h-10" onClick={close}>×</button></header>
  {page==='share'?<ShareSongPanel song={song} onClose={back}/>:page==='add'?<>
  {lists.map(p=>{const has=contains(p,song);return <button key={p.id} disabled={busy||has} className={btn} onClick={()=>pick(ids=>ids.includes(p.id)?ids.filter(id=>id!==p.id):[...ids,p.id])}>{has?'✓ 已收录 · ':selected.includes(p.id)?'☑ ':'☐ '}{p.title}</button>})}
@@ -103,8 +119,8 @@ function SongMenu({song,onRemove,close}:{song:Song;onRemove?:()=>void;close:()=>
  <button className={btn} onClick={()=>go('share')}><ShareNetwork size={18} weight="duotone" color={C.primary}/>分享给角色</button>
  <button className={btn} disabled={busy} onClick={()=>run(async()=>{setLists(await readPersonalPlaylists());go('edit')})}><PencilSimple size={18} weight="duotone" color={C.primary}/>编辑歌曲与歌词</button>
  {(song.remoteAudioUrl||song.localAssetKey)&&<button className={btn} disabled={busy} onClick={download}><DownloadSimple size={18} color={C.primary}/>{busy?'处理中…':'下载歌曲'}</button>}
- {onRemove&&<button className={btn} style={{color:C.danger}} onClick={()=>{if(confirm('从当前歌单移出这首歌？')){close();onRemove()}}}><MinusCircle size={18} weight="duotone" color={C.primary}/>移出当前歌单</button>}
- {local&&!onRemove&&<button className={btn} style={{color:C.danger}} onClick={()=>{if(confirm('从我的曲库移除？歌单和源文件保留。')){removeLocalSong(song.id);close()}}}><MinusCircle size={18} weight="duotone" color={C.primary}/>从曲库移除</button>}
+ {onRemove&&<button className={btn} style={{color:C.danger}} onClick={confirmRemoval}><MinusCircle size={18} weight="duotone" color={C.primary}/>移出当前歌单</button>}
+ {local&&!onRemove&&<button className={btn} style={{color:C.danger}} onClick={confirmRemoval}><MinusCircle size={18} weight="duotone" color={C.primary}/>从曲库移除</button>}
  </>}
  {error&&<p role="alert" className="text-xs">{error}</p>}
  </section></div>,document.body);
