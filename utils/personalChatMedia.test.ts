@@ -52,6 +52,10 @@ it('space manager cleans a recognized current video and a selected Moments photo
   const originalRef=await putImageBlob(new Blob(['movie'],{type:'video/webm'}));
   const video={kind:'video',name:'1.webm',inPerson:false,originalRef,frames:[],
     understanding:{visual:'猫在窗台',audioStatus:'separate',audio:'风声'}};
+  const solo=await putImageBlob(new Blob(['solo'],{type:'video/webm'}));
+  const frame=await putImageBlob(new Blob(['frame'],{type:'image/png'}));
+  const second=await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'抽帧',
+    metadata:{realMedia:{...video,understanding:undefined,originalRef:solo,frames:[{image:frame,timeSeconds:0}]},visionDescription:'窗外下雪'}});
   const id=await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'片段',metadata:{realMedia:video}});
   const pending=await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'等待',
     metadata:{realMedia:{...video,understanding:undefined,originalRef:await putImageBlob(new Blob(['pending'],{type:'video/webm'})),frames:[{timeSeconds:1,image:originalRef}]},visionPending:true}});
@@ -60,12 +64,18 @@ it('space manager cleans a recognized current video and a selected Moments photo
     media:[{kind:'image',virtual:false,ref,description:'夕阳',frames:[{image:ref,timeSeconds:0}]}]};
   const db=await openDB(),tx=db.transaction(MOMENTS_STORE,'readwrite');
   const done=transactionDone(tx);tx.objectStore(MOMENTS_STORE).put(post);await done;
+  const {scanArchivedMedia}=await import('../features/experience/cleanup');
+  expect((await scanArchivedMedia(char.id)).rows).toHaveLength(0);
+  expect((await scanArchivedMedia(char.id,undefined,true)).rows.map(r=>r.id)).toEqual([second,id]);
   const items=await inventory('图片与视频',[char],new AbortController().signal,()=>{});
   const chosen=items.filter(selectable).map(p=>p.entry!);
   expect(chosen.some(e=>e.archive?.id===pending)).toBe(false);
-  const picked=chosen.filter(e=>e.archive?.id===id||e.moment?.id===post.id);
-  expect(picked).toHaveLength(2);
+  const picked=chosen.filter(e=>e.archive?.id===second||e.archive?.id===id||e.moment?.id===post.id);
+  expect(picked).toHaveLength(3);
   await releaseSelected(picked,()=>{});
+  expect(await getBlobForRef(solo)).toBeNull();
+  expect(await getBlobForRef(frame)).toBeNull();
+  expect((await DB.getMessageById(second))?.content).toContain('窗外下雪');
   const message=await DB.getMessageById(id);
   expect(message?.metadata?.realMedia).toBeUndefined();
   expect(message?.content).toContain('猫在窗台');

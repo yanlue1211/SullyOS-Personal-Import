@@ -49,7 +49,7 @@ function candidate(m:Message):ArchivedMediaCandidate|undefined{
  }
  return {id:m.id,charId:m.charId,kind:media?.kind||'image',signature:signature(m),refs:[...refs],inlineBytes};
 }
-// Explicit Space Manager selection only. Archive-only callers keep their original boundary.
+// Only expand the boundary on explicit selection. Story archives keep their own checks.
 function recognizedVideo(m:Message){
  if(m.role!=='user'||m.metadata?.mediaCleared||m.metadata?.secretNoteIds?.length||m.metadata?.source==='story_theater')return false;
  const media=readRealMedia(m.metadata?.realMedia);
@@ -65,7 +65,7 @@ export async function scanArchivedMedia(charId?:string,onProgress?:(label:string
  const stories=new Map((await DB.getStoryTheaters()).map(e=>['story-theater:'+e.id,e]));
  const rows:ArchivedMediaCandidate[]=[];let after:IDBValidKey|null=null;
  for(;;){const page=await DB.getStoreRowsPage('messages',after,100);for(const m of page.rows as Message[])if((!charId||m.charId===charId)&&(isArchivedMediaMessage(m,owners.get(m.charId),water.get(m.charId)||0)||(includeRecognized&&recognizedVideo(m))||archivedStory(m,stories.get(m.charId)))){const value=candidate(m);if(value&&!protectedItem(m)){
-   if(includeRecognized && value.kind==='video'){
+   if(includeRecognized && value.kind==='video' && m.metadata?.source!=='story_theater'){
     if(!recognizedVideo(m))continue;
     value.recognizedVideo=true;
    }
