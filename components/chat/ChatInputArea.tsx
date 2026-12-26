@@ -101,6 +101,34 @@ interface ChatInputAreaProps {
     acnh?: boolean;
 }
 
+// Subscribe below the tool and thumbnail panels. A keystroke should only
+// reconcile the composer, even after the sticker drawer has been opened.
+function DraftComposer({ source, activeCharacterId, suggestionEmojis, suggest, children }: {
+    source: string | ChatDraft;
+    activeCharacterId: string;
+    suggestionEmojis: Emoji[];
+    suggest: boolean;
+    children: (state: {
+        input: string;
+        suggestedEmojis: Emoji[];
+        isComposing: boolean;
+        setIsComposing: (value: boolean) => void;
+        setDismissedSuggestionInput: (value: string) => void;
+    }) => React.ReactElement;
+}) {
+    const input = useChatDraftText(source);
+    const [isComposing, setIsComposing] = useState(false);
+    const [dismissedSuggestionInput, setDismissedSuggestionInput] = useState<string | null>(null);
+    const suggestedEmojis = useMemo(() => suggest && !isComposing && dismissedSuggestionInput !== input
+        ? findEmojiSuggestions(suggestionEmojis, input) : [],
+    [suggest, isComposing, dismissedSuggestionInput, suggestionEmojis, input]);
+
+    useEffect(() => {
+        setDismissedSuggestionInput(null);
+    }, [input, activeCharacterId]);
+    return children({ input, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput });
+}
+
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     input: inputSource, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
@@ -135,7 +163,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     chromeStyle = 'soft',
     acnh = false,
 }) => {
-    const input = useChatDraftText(inputSource);
     const chatImageInputRef = useRef<HTMLInputElement>(null);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
@@ -145,20 +172,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     const sendButtonRef = useRef<HTMLButtonElement>(null);
     const suggestionsRef = useRef<HTMLDivElement>(null);
     const [isInputFocused, setIsInputFocused] = useState(false);
-    const [isComposing, setIsComposing] = useState(false);
-    const [dismissedSuggestionInput, setDismissedSuggestionInput] = useState<string | null>(null);
-    const suggestedEmojis = useMemo(() => emojiSuggestionsEnabled && !isComposing && !selectionMode
-        && showPanel === 'none' && dismissedSuggestionInput !== input
-        ? findEmojiSuggestions(suggestionEmojis, input) : [],
-    [emojiSuggestionsEnabled, isComposing, selectionMode, showPanel, dismissedSuggestionInput, suggestionEmojis, input]);
-
-    useEffect(() => {
-        setDismissedSuggestionInput(null);
-    }, [input, activeCharacterId]);
     const canSwitchToGenerate = sendButtonGenerates && !!onGenerate;
     const canEndEditing = canSwitchToGenerate || autoReplyEnabled;
     const isGenerateButton = canSwitchToGenerate && !isInputFocused;
-    const primaryButtonDisabled = isGenerateButton ? false : !input.trim();
 
     useEffect(() => {
         if (showPanel === 'none' || cameraOpen || exportEmojis) return;
@@ -769,129 +785,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     const actionPageCount = Math.max(1, Math.ceil(actionTiles.length / ACTION_PAGE_SIZE));
     useEffect(() => setActionsPage(page => Math.min(page, actionPageCount - 1)), [actionPageCount]);
 
-    return (
+    const panels = (
         <>
-        {emojiSelectionMode && (
-            <div className={`fixed inset-0 z-[-1] ${isPixelStyle ? 'bg-[#eadfce]/70 backdrop-blur-[2px]' : isDiscordStyle ? 'bg-slate-950/70 backdrop-blur-[2px]' : 'bg-white/60 backdrop-blur-[2px]'}`} />
-        )}
-        {exportEmojis && <EmojiExportDialog emojis={exportEmojis} groups={categories} onClose={() => setExportEmojis(null)} />}
-        {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
-        <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
-        {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
-        {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
-            {suggestedEmojis.length > 0 && (
-                <div ref={suggestionsRef} role="region" aria-label="表情包联想"
-                    className={`sully-chat-emoji-suggestions sully-emoji-suggestions shrink-0 relative z-40 border-b px-4 pb-2 pt-2 ${shellClass} ${isDiscordStyle ? 'border-white/10 bg-slate-900 text-slate-300' : isPixelStyle ? 'border-[#8f674a]/20 text-[#8f674a]' : 'border-slate-100 text-slate-500'}`}>
-                    <div className="flex items-center justify-between gap-2">
-                        <span className="text-[10px]">表情联想 · 点击发送</span>
-                        <button type="button" aria-label="收起表情联想" onClick={() => setDismissedSuggestionInput(input)}
-                            className="-mr-2 flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-slate-400/10">×</button>
-                    </div>
-                    <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1">
-                        {suggestedEmojis.map(emoji => (
-                            <button key={emoji.url} type="button" aria-label={`发送表情：${emoji.name}`} title={emoji.name}
-                                onMouseDown={event => event.preventDefault()}
-                                onClick={() => {
-                                    if (isComposing || textareaRef.current?.value !== input) return;
-                                    setInput('');
-                                    onPanelAction('send-emoji', emoji);
-                                    textareaRef.current?.focus({ preventScroll: true });
-                                }}
-                                className="flex w-16 shrink-0 flex-col items-center gap-1 rounded-xl p-1 hover:bg-slate-400/10 active:scale-95 transition-transform motion-reduce:transition-none">
-                                <TokenImg value={emoji.url} alt={emoji.name} decoding="async" className="h-12 w-12 object-contain" />
-                                <span className="w-full truncate text-center text-[10px]">{emoji.name}</span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            )}
-            {autoReplySeconds !== null && !selectionMode && (
-                <div className={`sully-chat-auto-reply shrink-0 relative z-40 flex min-h-10 items-center justify-center gap-1 px-4 text-xs text-slate-500 ${shellClass}`}>
-                    <span role="status">即将回复 · {autoReplySeconds} 秒</span>
-                    <button type="button" onClick={onCancelAutoReply} className="min-h-11 px-3 font-bold text-primary" aria-label="取消自动回复">取消</button>
-                </div>
-            )}
-        <div ref={inputBarRef} className={`sully-chat-inputbar ${shellClass} ${!isDiscordStyle && !isPixelStyle ? 'text-slate-800' : ''} pb-safe shrink-0 z-40 relative`}>
-            {selectionMode ? (
-                <div className={`p-3 flex gap-2 ${isPixelStyle ? 'bg-[#f3e7d6]' : isDiscordStyle ? (reducedBlur ? 'bg-slate-900/95' : 'bg-slate-900/60 backdrop-blur-md') : (reducedBlur ? 'bg-white/95' : 'bg-white/50 backdrop-blur-md')}`}>
-                    {onFavoriteSelected && <button type="button" onClick={onFavoriteSelected} disabled={!favoriteSelectedCount}
-                        className="flex-1 min-w-0 py-3 text-xs font-bold rounded-xl bg-amber-100 text-amber-900 disabled:opacity-40 flex flex-col items-center justify-center gap-1">
-                        <Star size={18} weight="bold" />合并收藏 ({favoriteSelectedCount})
-                    </button>}
-                    {onForwardSelected && (
-                        <button
-                            onClick={() => { onForwardSelected?.(); trackEvent('转发选中的消息'); }}
-                            disabled={selectedCount === 0}
-                            className={`flex-1 py-3 font-bold rounded-xl shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2 ${selectedCount === 0 ? 'bg-slate-200 text-slate-400 shadow-none' : 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-blue-200'}`}
-                        >
-                            <ShareNetwork className="w-5 h-5" weight="bold" />
-                            转发 ({selectedCount})
-                        </button>
-                    )}
-                    <button
-                        onClick={() => { onDeleteSelected(); trackEvent('批量删除选中的消息'); }}
-                        className={`${onForwardSelected ? 'flex-1' : 'w-full'} py-3 bg-red-500 text-white font-bold rounded-xl shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2`}
-                    >
-                        <Trash className="w-5 h-5" weight="bold" />
-                        删除 ({selectedCount})
-                    </button>
-                </div>
-            ) : (
-                <div className="sully-chat-composer p-3 px-4 flex gap-3 items-end relative">
-                    <button data-chat-panel-toggle aria-label="聊天功能" aria-expanded={showPanel === 'actions'} onPointerDown={e=>panelPointer(e,'actions')} onClick={e=>{if(e.detail===0)openPanel('actions');}} className={`sully-chat-actions-button ${actionButtonClass}`}>
-                        <Plus className="w-6 h-6" weight="bold" />
-                    </button>
-                    <div className={`sully-chat-input-wrap flex-1 min-w-0 flex items-center px-1 transition-all ${useIOSStandaloneInputFix ? 'overflow-visible' : 'overflow-hidden'} ${inputWrapClass} ${isPixelStyle ? 'focus-within:bg-[#fff7ed]' : isDiscordStyle ? 'focus-within:bg-slate-800 focus-within:border-white/20' : 'border border-transparent focus-within:bg-white focus-within:border-primary/30'}`}>
-                        <textarea
-                            ref={textareaRef}
-                            rows={1}
-                            value={input}
-                            onChange={(e) => setInput(e.target.value)}
-                            onKeyDown={handleKeyDown}
-                            onPointerDown={e=>{if(e.button!==0||showPanel==='none')return;e.preventDefault();textareaRef.current?.focus({preventScroll:true});setShowPanel('none');}}
-                            onFocus={handleInputFocus}
-                            onBlur={() => setIsInputFocused(false)}
-                            onCompositionStart={() => setIsComposing(true)}
-                            onCompositionEnd={() => setIsComposing(false)}
-                            inputMode="text"
-                            enterKeyHint={enterToSend ? 'send' : 'enter'}
-                            autoCorrect="on"
-                            autoCapitalize="sentences"
-                            className={`sully-chat-textarea flex-1 min-w-0 bg-transparent px-4 py-3 ${useIOSStandaloneInputFix ? 'text-[16px]' : 'text-[15px]'} resize-none max-h-24 no-scrollbar ${isDiscordStyle ? 'text-white placeholder:text-slate-500' : isPixelStyle ? 'text-[#6a4c35] placeholder:text-[#9b8677]' : 'placeholder:text-slate-400'}`}
-                            placeholder="Message..."
-                            style={{ height: 'auto' }}
-                        />
-                        <button data-chat-panel-toggle aria-label="表情包" aria-expanded={showPanel==='emojis'} hidden={compactHome} onPointerDown={e=>panelPointer(e,'emojis')} onClick={e=>{if(e.detail===0)openPanel('emojis');}} className={`p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
-                            <Smiley className="w-6 h-6" weight="regular" />
-                        </button>
-                    </div>
-                    <button
-                        ref={sendButtonRef}
-                        data-guide={isGenerateButton ? 'generate' : undefined}
-                        type="button"
-                        onPointerDown={e => {
-                            // 保留点下时的发送模式与光标，避免 blur 先于 click 把这一下变成生成。
-                            if (canEndEditing && isInputFocused && e.button === 0) e.preventDefault();
-                        }}
-                        onClick={isGenerateButton ? onGenerate : onSend}
-                        disabled={primaryButtonDisabled}
-                        aria-label={isGenerateButton ? (isTyping ? '停止回复' : '生成回复') : '发送文字'}
-                        title={isGenerateButton ? (isTyping ? '停止回复' : '让对方回复已发送的消息') : '发送文字'}
-                        className={`sully-chat-send-button ${sendButtonClass} ${primaryButtonDisabled ? 'opacity-45 shadow-none' : ''}`}
-                    >
-                        {sendButtonStyle === 'pill'
-                            ? <span>{isGenerateButton ? (isTyping ? '停止' : '生成') : '发送'}</span>
-                            : isGenerateButton
-                                ? (isTyping ? <span className="block w-3.5 h-3.5 rounded-sm bg-current" /> : <Lightning className="w-5 h-5" weight="fill" />)
-                                : <PaperPlaneTilt className="w-5 h-5" weight="fill" />}
-                    </button>
-
-                    {emojiSelectionMode && (
-                        <div className={`absolute inset-0 z-10 ${isPixelStyle ? 'bg-[#eadfce]/70 backdrop-blur-[2px]' : isDiscordStyle ? 'bg-slate-950/70 backdrop-blur-[2px]' : 'bg-slate-900/20 backdrop-blur-[2px]'}`} />
-                    )}
-                </div>
-            )}
-
             {/* Panels — always mounted, height transitions for smooth open/close */}
             {!selectionMode && (
                 <div
@@ -1197,7 +1092,142 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                     )}
                 </div>
             )}
+        </>
+    );
+
+    return (
+        <>
+        {emojiSelectionMode && (
+            <div className={`fixed inset-0 z-[-1] ${isPixelStyle ? 'bg-[#eadfce]/70 backdrop-blur-[2px]' : isDiscordStyle ? 'bg-slate-950/70 backdrop-blur-[2px]' : 'bg-white/60 backdrop-blur-[2px]'}`} />
+        )}
+        {exportEmojis && <EmojiExportDialog emojis={exportEmojis} groups={categories} onClose={() => setExportEmojis(null)} />}
+        {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
+        <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
+        {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
+        <DraftComposer source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
+            suggest={emojiSuggestionsEnabled && !selectionMode && showPanel === 'none'}>
+        {({ input, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput }) => {
+            const primaryButtonDisabled = !isGenerateButton && !input.trim();
+            return <>
+        {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
+            {suggestedEmojis.length > 0 && (
+                <div ref={suggestionsRef} role="region" aria-label="表情包联想"
+                    className={`sully-chat-emoji-suggestions sully-emoji-suggestions shrink-0 relative z-40 border-b px-4 pb-2 pt-2 ${shellClass} ${isDiscordStyle ? 'border-white/10 bg-slate-900 text-slate-300' : isPixelStyle ? 'border-[#8f674a]/20 text-[#8f674a]' : 'border-slate-100 text-slate-500'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px]">表情联想 · 点击发送</span>
+                        <button type="button" aria-label="收起表情联想" onClick={() => setDismissedSuggestionInput(input)}
+                            className="-mr-2 flex h-8 w-8 items-center justify-center rounded-full text-base hover:bg-slate-400/10">×</button>
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1">
+                        {suggestedEmojis.map(emoji => (
+                            <button key={emoji.url} type="button" aria-label={`发送表情：${emoji.name}`} title={emoji.name}
+                                onMouseDown={event => event.preventDefault()}
+                                onClick={() => {
+                                    if (isComposing || textareaRef.current?.value !== input) return;
+                                    setInput('');
+                                    onPanelAction('send-emoji', emoji);
+                                    textareaRef.current?.focus({ preventScroll: true });
+                                }}
+                                className="flex w-16 shrink-0 flex-col items-center gap-1 rounded-xl p-1 hover:bg-slate-400/10 active:scale-95 transition-transform motion-reduce:transition-none">
+                                <TokenImg value={emoji.url} alt={emoji.name} decoding="async" className="h-12 w-12 object-contain" />
+                                <span className="w-full truncate text-center text-[10px]">{emoji.name}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {autoReplySeconds !== null && !selectionMode && (
+                <div className={`sully-chat-auto-reply shrink-0 relative z-40 flex min-h-10 items-center justify-center gap-1 px-4 text-xs text-slate-500 ${shellClass}`}>
+                    <span role="status">即将回复 · {autoReplySeconds} 秒</span>
+                    <button type="button" onClick={onCancelAutoReply} className="min-h-11 px-3 font-bold text-primary" aria-label="取消自动回复">取消</button>
+                </div>
+            )}
+        <div ref={inputBarRef} className={`sully-chat-inputbar ${shellClass} ${!isDiscordStyle && !isPixelStyle ? 'text-slate-800' : ''} pb-safe shrink-0 z-40 relative`}>
+            {selectionMode ? (
+                <div className={`p-3 flex gap-2 ${isPixelStyle ? 'bg-[#f3e7d6]' : isDiscordStyle ? (reducedBlur ? 'bg-slate-900/95' : 'bg-slate-900/60 backdrop-blur-md') : (reducedBlur ? 'bg-white/95' : 'bg-white/50 backdrop-blur-md')}`}>
+                    {onFavoriteSelected && <button type="button" onClick={onFavoriteSelected} disabled={!favoriteSelectedCount}
+                        className="flex-1 min-w-0 py-3 text-xs font-bold rounded-xl bg-amber-100 text-amber-900 disabled:opacity-40 flex flex-col items-center justify-center gap-1">
+                        <Star size={18} weight="bold" />合并收藏 ({favoriteSelectedCount})
+                    </button>}
+                    {onForwardSelected && (
+                        <button
+                            onClick={() => { onForwardSelected?.(); trackEvent('转发选中的消息'); }}
+                            disabled={selectedCount === 0}
+                            className={`flex-1 py-3 font-bold rounded-xl shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2 ${selectedCount === 0 ? 'bg-slate-200 text-slate-400 shadow-none' : 'bg-gradient-to-r from-blue-500 to-indigo-500 text-white shadow-blue-200'}`}
+                        >
+                            <ShareNetwork className="w-5 h-5" weight="bold" />
+                            转发 ({selectedCount})
+                        </button>
+                    )}
+                    <button
+                        onClick={() => { onDeleteSelected(); trackEvent('批量删除选中的消息'); }}
+                        className={`${onForwardSelected ? 'flex-1' : 'w-full'} py-3 bg-red-500 text-white font-bold rounded-xl shadow-lg active:scale-95 transition-transform flex items-center justify-center gap-2`}
+                    >
+                        <Trash className="w-5 h-5" weight="bold" />
+                        删除 ({selectedCount})
+                    </button>
+                </div>
+            ) : (
+                <div className="sully-chat-composer p-3 px-4 flex gap-3 items-end relative">
+                    <button data-chat-panel-toggle aria-label="聊天功能" aria-expanded={showPanel === 'actions'} onPointerDown={e=>panelPointer(e,'actions')} onClick={e=>{if(e.detail===0)openPanel('actions');}} className={`sully-chat-actions-button ${actionButtonClass}`}>
+                        <Plus className="w-6 h-6" weight="bold" />
+                    </button>
+                    <div className={`sully-chat-input-wrap flex-1 min-w-0 flex items-center px-1 transition-all ${useIOSStandaloneInputFix ? 'overflow-visible' : 'overflow-hidden'} ${inputWrapClass} ${isPixelStyle ? 'focus-within:bg-[#fff7ed]' : isDiscordStyle ? 'focus-within:bg-slate-800 focus-within:border-white/20' : 'border border-transparent focus-within:bg-white focus-within:border-primary/30'}`}>
+                        <textarea
+                            ref={textareaRef}
+                            rows={1}
+                            value={input}
+                            onChange={(e) => setInput(e.target.value)}
+                            onKeyDown={handleKeyDown}
+                            onPointerDown={e=>{if(e.button!==0||showPanel==='none')return;e.preventDefault();textareaRef.current?.focus({preventScroll:true});setShowPanel('none');}}
+                            onFocus={handleInputFocus}
+                            onBlur={() => setIsInputFocused(false)}
+                            onCompositionStart={() => setIsComposing(true)}
+                            onCompositionEnd={() => setIsComposing(false)}
+                            inputMode="text"
+                            enterKeyHint={enterToSend ? 'send' : 'enter'}
+                            autoCorrect="on"
+                            autoCapitalize="sentences"
+                            className={`sully-chat-textarea flex-1 min-w-0 bg-transparent px-4 py-3 ${useIOSStandaloneInputFix ? 'text-[16px]' : 'text-[15px]'} resize-none max-h-24 no-scrollbar ${isDiscordStyle ? 'text-white placeholder:text-slate-500' : isPixelStyle ? 'text-[#6a4c35] placeholder:text-[#9b8677]' : 'placeholder:text-slate-400'}`}
+                            placeholder="Message..."
+                            style={{ height: 'auto' }}
+                        />
+                        <button data-chat-panel-toggle aria-label="表情包" aria-expanded={showPanel==='emojis'} hidden={compactHome} onPointerDown={e=>panelPointer(e,'emojis')} onClick={e=>{if(e.detail===0)openPanel('emojis');}} className={`p-2 shrink-0 ${isDiscordStyle ? 'text-slate-400 hover:text-sky-300' : isPixelStyle ? 'text-[#8f674a] hover:text-[#a16207]' : 'text-slate-400 hover:text-primary'}`}>
+                            <Smiley className="w-6 h-6" weight="regular" />
+                        </button>
+                    </div>
+                    <button
+                        ref={sendButtonRef}
+                        data-guide={isGenerateButton ? 'generate' : undefined}
+                        type="button"
+                        onPointerDown={e => {
+                            // 保留点下时的发送模式与光标，避免 blur 先于 click 把这一下变成生成。
+                            if (canEndEditing && isInputFocused && e.button === 0) e.preventDefault();
+                        }}
+                        onClick={isGenerateButton ? onGenerate : onSend}
+                        disabled={primaryButtonDisabled}
+                        aria-label={isGenerateButton ? (isTyping ? '停止回复' : '生成回复') : '发送文字'}
+                        title={isGenerateButton ? (isTyping ? '停止回复' : '让对方回复已发送的消息') : '发送文字'}
+                        className={`sully-chat-send-button ${sendButtonClass} ${primaryButtonDisabled ? 'opacity-45 shadow-none' : ''}`}
+                    >
+                        {sendButtonStyle === 'pill'
+                            ? <span>{isGenerateButton ? (isTyping ? '停止' : '生成') : '发送'}</span>
+                            : isGenerateButton
+                                ? (isTyping ? <span className="block w-3.5 h-3.5 rounded-sm bg-current" /> : <Lightning className="w-5 h-5" weight="fill" />)
+                                : <PaperPlaneTilt className="w-5 h-5" weight="fill" />}
+                    </button>
+
+                    {emojiSelectionMode && (
+                        <div className={`absolute inset-0 z-10 ${isPixelStyle ? 'bg-[#eadfce]/70 backdrop-blur-[2px]' : isDiscordStyle ? 'bg-slate-950/70 backdrop-blur-[2px]' : 'bg-slate-900/20 backdrop-blur-[2px]'}`} />
+                    )}
+                </div>
+            )}
+
+            {panels}
         </div>
+            </>;
+        }}
+        </DraftComposer>
         </>
     );
 };
