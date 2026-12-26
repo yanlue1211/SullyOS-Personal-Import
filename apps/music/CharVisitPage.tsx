@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import PlaylistSongButton from './PlaylistSongButton';
 /**
  * Char 拜访页 — 访问某个角色的网易云风格"小号主页"
@@ -95,6 +96,13 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
   };
 
   const profile = char?.musicProfile;
+  const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
+  const snapshot = { charId, profile, selectedSongIds, expandedPl, initializing, fillingPl };
+  const latest = useRef(snapshot);
+  React.useLayoutEffect(() => { latest.current = snapshot; });
+  const unchanged = useCallback(() => latest.current.charId === charId &&
+    latest.current.profile === profile && !latest.current.fillingPl && !latest.current.initializing,
+    [charId, profile]);
   const initialized = !!(char && CharMusicPersona.isInitialized(char));
 
   // 拜访时刷新 char 此刻在听的歌（纯本地计算，零网络）
@@ -145,10 +153,17 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
   /** 清掉旧档案重新走一次 LLM —— 给旧版保底生成的"告五人"账号用。 */
   const doRegenerate = useCallback(async () => {
     if (!char || initializing) return;
-    const ok = typeof window !== 'undefined'
-      ? window.confirm(`清空 ${char.name} 现有的音乐人格，重新让 LLM 生成？\n（歌单里已填的歌也会丢）`)
-      : true;
+    const ok = await requestConfirm({
+      title: '重新生成音乐人格？',
+      message: `清空 ${char.name} 现有的音乐人格，重新让 LLM 生成？（歌单里已填的歌也会丢失）`,
+      confirmText: '重新生成',
+      variant: 'warning',
+    });
     if (!ok) return;
+    if (!unchanged()) {
+      addToast('音乐资料正在更新或已变化，请重新确认。', 'info');
+      return;
+    }
     setInitializing(true);
     try {
       const newProfile = await CharMusicPersona.initialize(char, userProfile, apiConfig);
@@ -160,7 +175,7 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
     } finally {
       setInitializing(false);
     }
-  }, [char, initializing, userProfile, apiConfig, updateCharacter, addToast]);
+  }, [char, initializing, userProfile, apiConfig, updateCharacter, addToast, requestConfirm, unchanged]);
 
   const togglePlaylist = (plId: string) => {
     setExpandedPl(prev => (prev === plId ? null : plId));
@@ -168,13 +183,20 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
   };
 
   /** 把当前选中的歌从歌单里一起删掉（弹一次确认） */
-  const deleteSelected = (pl: CharPlaylist) => {
+  const deleteSelected = async (pl: CharPlaylist) => {
     if (!char || !profile || selectedSongIds.size === 0) return;
     const n = selectedSongIds.size;
-    const ok = typeof window !== 'undefined'
-      ? window.confirm(`从《${pl.title}》移除选中的 ${n} 首歌？`)
-      : true;
+    const ok = await requestConfirm({
+      title: '移除选中歌曲？',
+      message: `确定从《${pl.title}》移除选中的 ${n} 首歌吗？`,
+      confirmText: '移除',
+      variant: 'danger',
+    });
     if (!ok) return;
+    if (!unchanged() || latest.current.selectedSongIds !== selectedSongIds || latest.current.expandedPl !== pl.id) {
+      addToast('音乐资料正在更新或已变化，请重新确认。', 'info');
+      return;
+    }
     const nextPlaylists = removeSongsFromPlaylist(profile.playlists, pl.id, selectedSongIds, Date.now());
     updateCharacter(char.id, {
       musicProfile: { ...profile, playlists: nextPlaylists, updatedAt: Date.now() },
@@ -302,6 +324,7 @@ const CharVisitPage: React.FC<Props> = ({ charId, onBack, onOpenPlayer, onManage
   return (
     <div className="flex flex-col h-full relative"
       style={{ background: `linear-gradient(180deg, #ffffff 0%, ${C.bg} 50%, ${C.bgDeep} 100%)` }}>
+      {confirmDialog}
       <BokehBg />
       <MizuHeader
         title={`拜访 · ${char.name}`}
