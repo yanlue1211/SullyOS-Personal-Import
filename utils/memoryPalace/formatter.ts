@@ -93,9 +93,11 @@ export async function expandAndFormat(
     const fixedEnabled = !!options?.recentRecall?.hours;
     let recentItems: Array<{ key: string; item: RenderItem; text: string }> = [];
     const selectedRecentBoxes = new Map<string, EventBox>();
+    let recallBoxes: EventBox[] | undefined;
     if (fixedEnabled) {
         try {
             const boxes = await EventBoxDB.getByCharId(charId);
+            recallBoxes = boxes;
             const candidates = findRecentRecallCandidates(allCharNodes, boxes, charId, options!.recentRecall!.hours, now, pinnedIds);
             const rendered: typeof recentItems = [];
             for (const candidate of candidates) {
@@ -194,8 +196,22 @@ export async function expandAndFormat(
         if (b.score !== a.score) return b.score - a.score;
         return b.createdAt - a.createdAt;
     });
-    const finalItems = renderItems.slice(0, MAX_OUTPUT_ITEMS);
-    const cutItems = renderItems.slice(MAX_OUTPUT_ITEMS);
+    let finalItems = renderItems.slice(0, MAX_OUTPUT_ITEMS);
+    if (MAX_OUTPUT_ITEMS > 1 && finalItems.some(i => i.box)) {
+        try {
+            const boxes = recallBoxes ?? await EventBoxDB.getByCharId(charId);
+            finalItems = await supplementContinuations(finalItems, MAX_OUTPUT_ITEMS, boxes, charId, selectedRecentBoxes, async box => {
+                const local = { ...box, liveMemoryIds: box.liveMemoryIds.filter(id => localNodeMap.has(id)),
+                    summaryNodeId: box.summaryNodeId && localNodeMap.has(box.summaryNodeId) ? box.summaryNodeId : null };
+                const item = await buildBoxItem(local, 0, localNodeMap, now, false, omitDates, pinnedIds, false, true);
+                return item && fixedEnabled ? removeCoveredBoxParts(item, recentIds) : item;
+            });
+        } catch (err) {
+            console.warn('[MemoryPalace] 延续盒补充失败，保留原召回', err);
+        }
+    }
+    const includedBoxes = new Set(finalItems.map(i => i.box?.id));
+    const cutItems = renderItems.filter(i => i.box ? !includedBoxes.has(i.box.id) : !finalItems.includes(i));
 
     // 同盒两路均有正文时，按两边已选片段的并集就地展示一份完整盒块。
     // 固定预算仍在合并前按原块估算，普通补充仍消耗一个普通名额；
@@ -270,7 +286,7 @@ export async function expandAndFormat(
         }
     });
     if (cutItems.length > 0) {
-        console.groupCollapsed(`✂️ 被截断的 ${cutItems.length} 条（排在 15 名之外，不注入）`);
+        console.groupCollapsed(`✂️ 被截断的 ${cutItems.length} 条（本轮不注入）`);
         cutItems.forEach((it, i) => {
             console.log(
                 `#${MAX_OUTPUT_ITEMS + i + 1} [${it.room}] score=${it.score.toFixed(3)}`
@@ -400,6 +416,62 @@ function buildStandaloneItem(
 }
 
 // ─── 子渲染：整个 EventBox（summary + 活节点） ──────────
+
+// 仅从原始入选盒走一步。已有配对、精确命中和新增配对不作为替换目标。
+async function supplementContinuations(
+    selected: RenderItem[], cap: number, boxes: EventBox[], charId: string,
+    recent: ReadonlyMap<string, EventBox>, render: (box: EventBox) => Promise<RenderItem | null>,
+): Promise<RenderItem[]> {
+    const items = selected.slice();
+    const byId = new Map(boxes.filter(b => b.charId === charId).map(b => [b.id, b]));
+    const children = new Map<string, EventBox[]>();
+    const parent = new Map<string, EventBox>();
+    for (const box of byId.values()) {
+        const prev = box.predecessorBoxId && byId.get(box.predecessorBoxId);
+        if (!prev || prev.id === box.id || prev.predecessorBoxId === box.id) continue;
+        parent.set(box.id, prev);
+        const list = children.get(prev.id) || [];
+        list.push(box);
+        children.set(prev.id, list);
+    }
+    const seen = new Set([...recent.keys(), ...selected.flatMap(i => i.box ? [i.box.id] : [])]);
+    const keep = new Set(selected.filter(i => i.guaranteed));
+    const forward: [RenderItem, EventBox][] = [];
+    const backward: [RenderItem, EventBox][] = [];
+    for (const seed of selected) {
+        if (!seed.box) continue;
+        const id = seed.box.id;
+        const prev = parent.get(id);
+        if (prev) backward.push([seed, prev]);
+        const next = children.get(id) || [];
+        next.sort((a, b) => b.createdAt - a.createdAt);
+        for (const child of next) forward.push([seed, child]);
+    }
+    const links = [...forward, ...backward];
+    for (const [seed, box] of links) if (seen.has(box.id)) keep.add(seed);
+    let added = 0;
+    for (const [seed, box] of links) {
+        if (added >= 3) break;
+        const index = items.indexOf(seed);
+        if (index < 0 || seen.has(box.id)) continue;
+        let slot = items.length;
+        if (slot >= cap) {
+            do { slot--; } while (slot > index && keep.has(items[slot]));
+            if (slot <= index) continue;
+        }
+        const item = await render(box);
+        if (!item || !item.box) continue;
+        const relation = box.predecessorBoxId === seed.box!.id ? '后续' : '前情';
+        const name = byId.get(seed.box!.id)!.name;
+        const extra = withBoxRender(item, { ...item.box, heading: item.box.heading + '（《' + name + '》的' + relation + '）' });
+        items[slot] = extra;
+        keep.add(extra);
+        keep.add(seed);
+        seen.add(box.id);
+        added++;
+    }
+    return items;
+}
 
 async function buildBoxItem(
     box: EventBox,
