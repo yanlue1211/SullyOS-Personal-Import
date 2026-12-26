@@ -18,12 +18,20 @@ it('only the ellipsis opens actions, removal requires confirmation and never pla
  expect(host.textContent).not.toContain('分享给角色');
  const open=async()=>act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="更多操作 测试歌"]')!.click());
  const erase=async()=>act(async()=>[...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(b=>b.textContent==='移出当前歌单')!.click());
- const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+ const answer=async(label:string)=>act(async()=>{
+  const prompt=[...document.querySelectorAll('[role=dialog]')].find(el=>el.textContent?.includes('移除《测试歌》'));
+  expect(prompt).toBeTruthy();
+  [...prompt!.querySelectorAll('button')].find(b=>b.textContent===label)!.click();
+ });
  await open();
  const dialog=document.querySelector('[role=dialog]')!;
  expect(dialog.textContent).toContain('分享给角色');expect(dialog.textContent).toContain('加入歌单');
  await erase();expect(remove).not.toHaveBeenCalled();
- await erase();expect(confirm).toHaveBeenCalledTimes(2);
+ await answer('取消');
+ expect(remove).not.toHaveBeenCalled();
+ expect(dialog.isConnected).toBe(true);
+ await erase();expect(remove).not.toHaveBeenCalled();
+ await answer('移除');
  expect(remove).toHaveBeenCalledTimes(1);expect(play).not.toHaveBeenCalled();
  expect(document.querySelector('[role=dialog]')).toBeNull();
  await act(async()=>root.unmount());
