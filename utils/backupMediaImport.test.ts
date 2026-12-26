@@ -58,3 +58,10 @@ it('fills the matching photo from a pre-mode media archive and preserves memory 
 
 
 });
+
+it('leaves literal filenames in text when a legacy picture is missing',async()=>{
+ const {restoreAssetFilesInPlace}=await import('./backupBlobs');
+ const value='assets/asset_123_0.png',row={name:value,visionDescription:value,avatar:value};
+ await restoreAssetFilesInPlace({file:()=>null},row,{skipDamaged:read=>read(),onUnavailableImage:()=>{}});
+ expect(row).toEqual({name:value,visionDescription:value,avatar:''});
+});

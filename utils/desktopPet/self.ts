@@ -9,12 +9,18 @@ export function isSelfPet(id?:string|null):boolean {
 }
 
 export function selfPetCharacter(user:UserProfile):CharacterProfile {
-    const vectorPet = user.chibiStudio?.vectorPet;
+    // Only expose the editor controls to the studio, never the user's VR session.
+    const {vectorPet,home3D}=user.chibiStudio ?? {};
+    const state=user.vrState?.chibi?.state;
     return {
         id: SELF_PET_ID,
         name: user.name?.trim() || '自己',
         avatar: user.avatar || '',
-        ...(vectorPet ? {chibiStudio:{vectorPet}} : {}),
+        ...(vectorPet || home3D || state ? {chibiStudio:{
+            ...(vectorPet ? {vectorPet} : {}),
+            ...(home3D ? {home3D} : {}),
+            ...(state ? {vr:{state,updatedAt:0}} : {}),
+        }} : {}),
         description: '',
         systemPrompt: '',
         memories: [],

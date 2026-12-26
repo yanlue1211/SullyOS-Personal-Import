@@ -24,7 +24,7 @@
 
 - 入口固定 `https://voice.cn-beijing.volces.com`，`X-Api-Key` 与请求 ID，`POST /api/v3/tts/voice_clone` 登记 `speaker_id`、base64 实际格式录音、中文 language；`POST /api/v3/tts/get_voice` 查询。返回服务商的 `speaker_id`，只有状态 2/4 且有 3.0（model_type=5）结果才判为就绪。
 - 复刻支持已有账号槽位，或账号开通后付费时使用自定义名称。已有槽位训练可能覆盖其音色，页面需额外明确勾选。样本 10–60 秒且 10MB 内，WAV/MP3/M4A/AAC/OGG；不在页面支持需额外精确参数的裸 PCM。首次合成可能激活付费槽位；应用不代购买、不开通套餐、不自动发送训练或重试。
-- 合成 `POST /api/v3/text-to-speech/{voice_id}/streaming`，指定 model_id、language_code、MP3 24k、语速、原位情绪/拟声标签、安全的语言指导。已知不同模型标签作兼容转换，不把标签原文送去朗读，未映射标签删除。普通中文语气词保留；显式停顿改成自然标点，不能同时承诺 SSML 毫秒控制和 Inline Tag。JSONL 接收必须有完整结束事件与音频片段，不播放失败的半截。
+- 合成 `POST /api/v3/text-to-speech/{voice_id}/streaming`，指定 model_id、language_code、MP3 24k、语速、方言口音。五种方言模型统一移除情绪、拟声和表演标签，忽略情绪属性，保留中文语气词。豆包关闭行内标签，显式停顿改成自然标点。普通话不变。JSONL 接收必须有完整结束事件与音频片段，不播放失败的半截。
 - 同音色可以跨多个被支持的方言，目标方言样本或可改善主口音的自然度，官方没有保证一段山东/四川样本总优于普通话，用同样三句话 A/B 判断。
 
 官方参考：[3.0 接入概述](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-intro?lang=zh)、[3.0 语种表（含复刻 language 列）](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-language-support?lang=zh)、[音色注册](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-voice-cloning-register?lang=zh)、[音色查询](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-voice-query?lang=zh)、[HTTP 合成](https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-http-streaming?lang=zh)、[Inline Tag](https://docs.volcengine.com/docs/doubao-voice/audio-emotion-tag-inline-best-practices?lang=zh)。

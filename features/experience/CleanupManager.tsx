@@ -42,6 +42,7 @@ export default function CleanupManager({
     [error, setError] = useState(''),
     [result, setResult] = useState('');
   const running = useRef(false);
+  const [includeRecognized, setIncludeRecognized] = useState(false);
   const [revision, rescan] = useState(0);
   useEffect(() => {
     let active = true;
@@ -54,7 +55,7 @@ export default function CleanupManager({
     void Promise.all([
       scanArchivedMedia(scope || undefined, (label) => {
         if (active) setProgress(label);
-      }),
+      }, includeRecognized),
       settingsMedia('photo', scope || undefined),
       scope?undefined:inspectMusic().then(rows=>rows.reduce((n,r)=>n+r.bytes,0)).catch(()=>undefined),
     ])
@@ -74,7 +75,7 @@ export default function CleanupManager({
     return () => {
       active = false;
     };
-  }, [scope, revision]);
+  }, [scope, revision, includeRecognized]);
   const clear = async () => {
     if (!preview || busy || running.current) return;
     running.current = true;
@@ -131,6 +132,7 @@ export default function CleanupManager({
             setPreview(null);
             setConfirm(false);
             setResult('');
+            setIncludeRecognized(false);
             setScope(e.target.value);
           }}
           className="w-full p-3 rounded-xl border"
@@ -147,8 +149,14 @@ export default function CleanupManager({
             </option>
           ))}
         </select>
+        {!scope.startsWith('story-theater:') && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" disabled={busy} checked={includeRecognized} onChange={e=>{
+            setConfirm(false);setResult('');setPreview(null);setIncludeRecognized(e.target.checked);
+          }}/>
+          同时清理我发的已识别视频（含最近聊天，保留理解文字）
+        </label>}
         <p className="text-xs text-stone-500">
-          一隅会清理有识别文字的未收藏原图，保留识别文字。聊天只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。原生读图无需另存识别结果，哔哔只清理当时附带的图片。保留消息文字、已有画面描述和记忆总结，不清理表情包与相册。全部范围还会清理朋友圈已识别、未收藏的原图、视频和截帧，保留识别文字，并检查超过
+          一隅会清理有识别文字的未收藏原图，保留识别文字。聊天默认只清理已完成记忆整理、并已退出原文上下文的聊天图片和真实图片／视频（含截帧）；独立剧情须已成功归档到事件盒或向量记忆。原生读图无需另存识别结果，哔哔只清理当时附带的图片。保留消息文字、已有画面描述和记忆总结，不清理表情包与相册。全部范围还会清理朋友圈已识别、未收藏的原图、视频和截帧，保留识别文字，并检查超过
           72 小时、能确认无引用的残留图片和视频。
         </p>
         {busy ? (
@@ -157,7 +165,7 @@ export default function CleanupManager({
           preview && (
             <p>
               {!scope && <span className="block">朋友圈 {preview.moments?.filter(m => m.kind === 'image').length || 0} 张图片、{preview.moments?.filter(m => m.kind === 'video').length || 0} 段视频</span>}
-              一隅 {photos?.targets.length || 0} 张原图，归档 {preview.images} 张图片、{preview.videos}{' '}
+              一隅 {photos?.targets.length || 0} 张原图，聊天及剧情 {preview.images} 张图片、{preview.videos}{' '}
               段视频，涉及 {preview.characters} 个角色／剧情空间。
               {preview.unreadable ? (
                 <span className="block text-amber-700">
@@ -188,6 +196,7 @@ export default function CleanupManager({
         {confirm ? (
           <div className="p-3 bg-amber-50 rounded-xl space-y-3">
             <p>
+              {includeRecognized && <strong className="block">本次包含尚未归档的已识别视频，原件和截帧将移除。</strong>}
               确认移除上述附件、{!!preview?.moments?.length && "朋友圈原图与视频（含截帧）、"}一隅未收藏原图和 {residual.length}{' '}
               个无引用文件？已下载的旧备份不会随之缩小，清理后新导出的备份会按现存资源生成。未备份的原文件清理后无法恢复。
             </p>

@@ -39,3 +39,51 @@ it('never sends a recording storage reference as text to the dialogue model', ()
   expect(JSON.stringify(apiMessages)).toContain('你好，语气轻快');
   expect(JSON.stringify(apiMessages)).not.toContain('blobref:');
 });
+
+it('space manager cleans a recognized current video and a selected Moments photo without changing their text',async()=>{
+  const {DB,openDB}=await import('./db');
+  const {putImageBlob,getBlobForRef}=await import('./blobRef');
+  const {inventory,selectable}=await import('./spaceFiles');
+  const {releaseSelected}=await import('./spaceReview');
+  const {MOMENTS_STORE}=await import('../features/moments/schema');
+  const {idbResult,transactionDone}=await import('../features/workroom/schema');
+  const char={id:'cleanup-a',name:'A',contextRangeMode:'manual',contextLimit:50} as any;
+  await DB.saveCharacter(char);
+  const originalRef=await putImageBlob(new Blob(['movie'],{type:'video/webm'}));
+  const video={kind:'video',name:'1.webm',inPerson:false,originalRef,frames:[],
+    understanding:{visual:'猫在窗台',audioStatus:'separate',audio:'风声'}};
+  const solo=await putImageBlob(new Blob(['solo'],{type:'video/webm'}));
+  const frame=await putImageBlob(new Blob(['frame'],{type:'image/png'}));
+  const second=await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'抽帧',
+    metadata:{realMedia:{...video,understanding:undefined,originalRef:solo,frames:[{image:frame,timeSeconds:0}]},visionDescription:'窗外下雪'}});
+  const id=await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'片段',metadata:{realMedia:video}});
+  const pending=await DB.saveMessage({charId:char.id,role:'user',type:'text',content:'等待',
+    metadata:{realMedia:{...video,understanding:undefined,originalRef:await putImageBlob(new Blob(['pending'],{type:'video/webm'})),frames:[{timeSeconds:1,image:originalRef}]},visionPending:true}});
+  const ref=await putImageBlob(new Blob(['picture'],{type:'image/png'}));
+  const post={id:'p-clean',kind:'post',owner:'user',revision:1,at:Date.now(),text:'周末',comments:[{text:'好看'}],
+    media:[{kind:'image',virtual:false,ref,description:'夕阳',frames:[{image:ref,timeSeconds:0}]}]};
+  const db=await openDB(),tx=db.transaction(MOMENTS_STORE,'readwrite');
+  const done=transactionDone(tx);tx.objectStore(MOMENTS_STORE).put(post);await done;
+  const {scanArchivedMedia}=await import('../features/experience/cleanup');
+  expect((await scanArchivedMedia(char.id)).rows).toHaveLength(0);
+  expect((await scanArchivedMedia(char.id,undefined,true)).rows.map(r=>r.id)).toEqual([second,id]);
+  const items=await inventory('图片与视频',[char],new AbortController().signal,()=>{});
+  const chosen=items.filter(selectable).map(p=>p.entry!);
+  expect(chosen.some(e=>e.archive?.id===pending)).toBe(false);
+  const picked=chosen.filter(e=>e.archive?.id===second||e.archive?.id===id||e.moment?.id===post.id);
+  expect(picked).toHaveLength(3);
+  await releaseSelected(picked,()=>{});
+  expect(await getBlobForRef(solo)).toBeNull();
+  expect(await getBlobForRef(frame)).toBeNull();
+  expect((await DB.getMessageById(second))?.content).toContain('窗外下雪');
+  const message=await DB.getMessageById(id);
+  expect(message?.metadata?.realMedia).toBeUndefined();
+  expect(message?.content).toContain('猫在窗台');
+  expect(message?.content).toContain('风声');
+  expect(message?.content).toContain('片段');
+  expect(await getBlobForRef(originalRef)).not.toBeNull(); // still referenced by pending message
+  const restored=await idbResult<any>(db.transaction(MOMENTS_STORE).objectStore(MOMENTS_STORE).get(post.id));
+  expect(restored).toMatchObject({text:'周末',comments:post.comments,media:[{cleared:true,description:'夕阳'}]});
+  expect(restored.media[0].ref).toBeUndefined();
+  expect(await getBlobForRef(ref)).toBeNull();
+});
