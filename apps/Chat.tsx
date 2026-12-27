@@ -1229,6 +1229,18 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const LOAD_BATCH_SIZE = 30;
 
     const olderRowRef = useRef<{ owner: string; row: HTMLElement; top: number } | null>(null);
+    const loadedInboxId = useRef<string>();
+    useEffect(() => {
+        loadedInboxId.current = undefined;
+        if (!activeCharacterId || liveTrial) return;
+        const markVisible = () => {
+            if (document.visibilityState === 'visible' && loadedInboxId.current === activeCharacterId)
+                clearUnread(activeCharacterId);
+        };
+        document.addEventListener('visibilitychange', markVisible);
+        return () => document.removeEventListener('visibilitychange', markVisible);
+    }, [activeCharacterId, !!liveTrial, clearUnread]);
+
     const reloadMessages = useCallback(async (requestedVisibleCount: number, prepend = false) => {
         if (!activeCharacterId) return;
 
@@ -1264,6 +1276,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             }
             setTotalMsgCount(exhausted ? chatScopeMsgs.length : totalCount);
             setMessages(chatScopeMsgs.slice(-requestedVisibleCount));
+            if (!prepend && !liveTrial && scrollRef.current?.isConnected) {
+                loadedInboxId.current = charIdAtStart;
+                if (document.visibilityState === 'visible') clearUnread(charIdAtStart);
+            }
         };
         try {
             const { messages: recent, totalCount } = await DB.getRecentMessagesWithCount(activeCharacterId, fetchLimit, accept);
@@ -1282,7 +1298,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 applyResult(recent, totalCount);
             } catch { /* give up silently */ }
         }
-    }, [activeCharacterId]);
+    }, [activeCharacterId, !!liveTrial, clearUnread]);
 
     useEffect(() => {
         if (activeCharacterId) {
@@ -1310,7 +1326,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 setSettingsContextRangeMode(resolveContextRangeMode(char));
                 setSettingsHideSysLogs(char.hideSystemLogs || false);
                 setSettingsHtmlModeCustomPrompt((char as any).htmlModeCustomPrompt || '');
-                clearUnread(char.id);
             }
             // Per-character translation toggle + language pair
             try {
@@ -1453,7 +1468,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     useEffect(() => {
         if (activeCharacterId) {
             reloadMessages(visibleCountRef.current);
-            clearUnread(activeCharacterId);
         }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- clearUnread is stable (useCallback with []), omit to prevent stale-dep lint noise
     }, [lastMsgTimestamp, activeCharacterId, char?.hideSystemLogs, reloadMessages, clearUnread]);
