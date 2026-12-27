@@ -116,3 +116,32 @@ for (const entry of ['api', 'vision', 'audio', 'backup'] as const) {
         expect(saved.apiKey).toBe('saved-key'); expect(saved.model).toBe('saved-model');
     });
 }
+
+it('主 API 免密测试不发送占位凭据，换地址后忽略旧模型列表', async () => {
+    saved = { baseUrl: 'https://own.test/v1', apiKey: '', model: 'demo', apiType: 'openai' } as APIConfig;
+    await act(async () => root.render(createElement(Harness)));
+    await act(async () => { if (!apiSection().querySelector('[role=tab]')) apiSection().querySelector('button')!.click(); });
+    const find = (name: string) => [...apiSection().querySelectorAll('button')].find(b => b.textContent?.trim() === name)!;
+    const test = find('🧪 测试连接');
+    expect(test.disabled).toBe(false);
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ choices: [{ message: { content: 'ok' } }] }));
+    await act(async () => test.click());
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
+    expect(apiSection().textContent).toContain('连接成功');
+    const apply = vi.fn();
+    context.setAvailableModels = apply;
+    let finish!: (res: Response) => void;
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await act(async () => find('刷新模型列表').click());
+    const input = [...apiSection().querySelectorAll('input')].find(el => el.value === saved.baseUrl)!;
+    await act(async () => {
+        input.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'https://next.test/v1');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(fetcher.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    await act(async () => finish(Response.json({data:[{id:'stale'}]})));
+    expect(apply).not.toHaveBeenCalled();
+    expect(apiSection().textContent).not.toContain('连接成功');
+    expect(saved.baseUrl).toBe('https://own.test/v1');
+});

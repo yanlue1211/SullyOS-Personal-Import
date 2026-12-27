@@ -1,4 +1,4 @@
-import {validateAuxiliaryApiDraft} from '../../utils/auxiliaryApi';
+import {auxiliaryApiHeaders,validateAuxiliaryApiDraft} from '../../utils/auxiliaryApi';
 import { ApiInput, ApiSecretInput } from './ApiInput';
 import React, {useEffect, useId, useRef, useState} from 'react';
 import {CaretDown, PaperPlaneTilt, ChatsCircle, Stack, ArrowClockwise} from '@phosphor-icons/react';
@@ -44,7 +44,7 @@ export const BackgroundApiEditor:React.FC<Props>=({value,inheritedApi,presets=[]
     if(!validAddress(api.baseUrl)){setError('请先填写有效的 HTTP / HTTPS API 地址，或选择已有预设');return;}
     invalidate();const current=version.current,controller=new AbortController();request.current=controller;setLoading(true);setError('');setStatus('');
     try{
-      const response=await fetchLlm(`${api.baseUrl}/models`,{signal:controller.signal,headers:{Authorization:`Bearer ${api.apiKey||'sk-none'}`}});
+      const response=await fetchLlm(`${api.baseUrl}/models`,{signal:controller.signal,headers:auxiliaryApiHeaders(api)});
       if(!response.ok)throw new Error(`HTTP ${response.status}`);
       const next=extractModelIds(await response.json());if(current!==version.current)return;
       setModels(next);setPickerModel(api.model||next[0]||'');setPicker(true);

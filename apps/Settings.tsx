@@ -1,3 +1,5 @@
+import { useApiProbe } from '../hooks/useApiProbe';
+import { auxiliaryApiHeaders, isValidHttpApiUrl } from '../utils/auxiliaryApi';
 import {ActiveMsgSettingsEntry} from '../components/settings/ActiveMsgSettingsEntry';
 import {DoubaoSpeechSettings,useDoubaoSpeechDraft} from '../components/settings/DoubaoSpeechSettings';
 import {CompanionVideoSettings} from '../components/companion/CompanionVideoSettings';
@@ -1132,6 +1134,17 @@ const Settings: React.FC = () => {
   const [statusMsg, setStatusMsg] = useState('');
   const [testingApi, setTestingApi] = useState(false);
   const [testApiResult, setTestApiResult] = useState<string | null>(null);
+  const canTestDialogue = isValidHttpApiUrl(normalizeApiBaseUrl(localUrl)) && !!normalizeApiModel(localModel);
+  const beginModels = useApiProbe(localUrl, localKey, localApiType, localModel, false);
+  const beginTest = useApiProbe(localUrl, localKey, localApiType, localModel, localStream);
+  React.useLayoutEffect(() => {
+    setIsLoadingModels(false);
+    setStatusMsg(previous => previous === '配置已保存' ? previous : '');
+  }, [localUrl, localKey, localApiType, localModel]);
+  React.useLayoutEffect(() => {
+    setTestingApi(false);
+    setTestApiResult(null);
+  }, [localUrl, localKey, localApiType, localModel, localStream]);
   const importInputRef = useRef<HTMLInputElement>(null);
   const avatarModelBackupInputRef = useRef<HTMLInputElement>(null);
   const refreshAvatarModelInventory = useCallback(async () => {
@@ -1597,16 +1610,18 @@ const Settings: React.FC = () => {
   const fetchModels = async () => {
     const baseUrl = normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType);
     const apiKey = normalizeApiCredential(localKey);
-    if (!baseUrl) { setStatusMsg('请先填写 URL'); return; }
+    if (!isValidHttpApiUrl(baseUrl)) { setStatusMsg('请先填写有效的 HTTP / HTTPS API 地址'); return; }
+    const probe = beginModels();
     setIsLoadingModels(true);
     setStatusMsg('正在连接...');
     try {
         const response = await fetchLlm(`${baseUrl}/models`, {
             method: 'GET',
-            headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
+            signal: probe.signal, headers: auxiliaryApiHeaders({ apiKey })
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await safeResponseJson(response);
+        if (!probe.current()) return;
         // Support common OpenAI-compatible and nested gateway response formats.
         const models = extractModelIds(data);
         if (models.length > 0) {
@@ -1618,10 +1633,10 @@ const Settings: React.FC = () => {
             setStatusMsg(`获取到 ${models.length} 个模型`);
         } else { setStatusMsg('模型列表为空或格式不兼容'); }
     } catch (error: any) {
-        console.error(error);
+        if (!probe.current()) return;
         setStatusMsg(`连接失败${error?.message ? `：${error.message}` : ''}`);
     } finally {
-        setIsLoadingModels(false);
+        if (probe.current()) setIsLoadingModels(false);
     }
   };
 
@@ -2832,15 +2847,16 @@ const Settings: React.FC = () => {
 
                 <button
                     onClick={async () => {
-                        if (!localUrl.trim() || !localKey.trim() || !localModel.trim()) return;
+                        if (!canTestDialogue) return;
+                        const probe = beginTest();
                         setTestingApi(true);
                         setTestApiResult(null);
                         try {
-                            const res = await fetchLlm(`${normalizeLlmBaseUrl(localUrl, localApiType)}/chat/completions`, {
+                            const res = await fetchLlm(`${normalizeLlmBaseUrl(normalizeApiBaseUrl(localUrl), localApiType)}/chat/completions`, {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${localKey.trim()}` },
+                                signal: probe.signal, headers: auxiliaryApiHeaders({ apiKey: localKey }),
                                 body: JSON.stringify({
-                                    model: localModel.trim(),
+                                    model: normalizeApiModel(localModel),
                                     messages: [{ role: 'user', content: 'Hi' }],
                                     max_tokens: 5,
                                     stream: localStream,
@@ -2851,20 +2867,20 @@ const Settings: React.FC = () => {
                                 // 走 safeResponseJson —— 它能透明把 SSE 流响应拼成普通 chat/completion 结构
                                 const data = await safeResponseJson(res);
                                 const reply = extractContent(data);
-                                setTestApiResult(`✅ 连接成功 — 模型回复: "${reply.slice(0, 30)}"`);
+                                if (probe.current()) setTestApiResult(`✅ 连接成功 — 模型回复: "${reply.slice(0, 30)}"`);
                             } else {
                                 const text = await res.text().catch(() => '');
-                                setTestApiResult(`❌ HTTP ${res.status}: ${text.slice(0, 100)}`);
+                                if (probe.current()) setTestApiResult(`❌ HTTP ${res.status}: ${text.slice(0, 100)}`);
                             }
                         } catch (err: any) {
-                            setTestApiResult(`❌ 连接失败: ${err.message}`);
+                            if (probe.current()) setTestApiResult(`❌ 连接失败: ${err.message}`);
                         } finally {
-                            setTestingApi(false);
+                            if (probe.current()) setTestingApi(false);
                         }
                     }}
-                    disabled={testingApi || !localUrl.trim() || !localKey.trim() || !localModel.trim()}
+                    disabled={testingApi || !canTestDialogue}
                     className={`w-full py-2.5 rounded-2xl font-bold text-sm border mt-2 active:scale-95 transition-all ${
-                        testingApi || !localUrl.trim() || !localKey.trim() || !localModel.trim()
+                        testingApi || !canTestDialogue
                             ? 'border-slate-200 text-slate-400 bg-slate-50'
                             : 'border-primary/30 text-primary bg-primary/5 hover:bg-primary/10'
                     }`}
