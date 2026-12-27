@@ -1,3 +1,4 @@
+import { withAddedAt } from './memoryPalace/db';
 import type { APIConfig, Message, StoryArchiveReviewDraft, StoryArchiveReviewItem, StoryTheaterArchive, StoryTheaterEntry } from '../types';
 import { DB, openDB } from './db';
 import { crc32 } from './crc32';
@@ -181,7 +182,7 @@ export function confirmStoryArchiveReview(entryId: string, draftId: string, revi
                 tx.objectStore('messages').put({ ...row, metadata: { ...row.metadata, theaterArchived: true, theaterArchiveStrategy: draft.strategy } });
             }
             for (const { node, vector } of vectors) {
-                tx.objectStore('memory_nodes').add(node);
+                tx.objectStore('memory_nodes').add(withAddedAt(node));
                 tx.objectStore('memory_vectors').add({ ...vector, vector: vecForStorage(vector.vector) });
             }
             return { ...fresh, pendingArchiveReview: undefined, archives: [...fresh.archives, {

@@ -16,7 +16,7 @@ const fixture = async (suffix: string) => {
     const nodeId = charId + '-node';
     const otherId = charId + '-new';
     const node: MemoryNode = { id: nodeId, charId, content: '以前的文字', tags: ['旧'], room: 'bedroom',
-        importance: 8, mood: 'happy', embedded: true, createdAt: 123, lastAccessedAt: 456, accessCount: 7,
+        importance: 8, mood: 'happy', embedded: true, addedAt: 456, createdAt: 123, lastAccessedAt: 456, accessCount: 7,
         eventBoxId: charId + '-box', archived: false };
     const newNode = { ...node, id: otherId, content: '导出之后的新记忆', tags: ['新'], eventBoxId: undefined };
     const memories = [{ id: 'linked', date: '2026-12-01', summary: node.content, palaceMemoryId: nodeId },

@@ -8,7 +8,7 @@ import { askLinkedArchiveDeletion, deleteNodeAndLinkedArchive, LINKED_ARCHIVE_DE
 
 afterEach(() => { vi.restoreAllMocks(); document.querySelectorAll('dialog').forEach(dialog => dialog.remove()); });
 async function seed(id: string) {
-    const node: MemoryNode = { id, charId: `char-${id}`, content: '宫殿后来修改的内容', createdAt: 1, room: 'living_room', tags: [], importance: 5, mood: '', embedded: false, lastAccessedAt: 1, accessCount: 0 };
+    const node: MemoryNode = { id, charId: `char-${id}`, content: '宫殿后来修改的内容', addedAt: 2, createdAt: 1, room: 'living_room', tags: [], importance: 5, mood: '', embedded: false, lastAccessedAt: 1, accessCount: 0 };
     const memories: MemoryFragment[] = [
         { id: 'linked', date: '2026-09-16', summary: '最初的快照', mood: 'palace', palaceMemoryId: id },
         { id: 'legacy', date: '2026-09-16', summary: '最初的快照', mood: 'palace' },

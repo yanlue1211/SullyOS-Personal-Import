@@ -12,7 +12,7 @@ import type { MemoryEntity, MemoryNode, MemoryRoom } from './types';
 import type { LightLLMConfig } from './pipeline';
 import { parseCompleteExternalMemoryReply } from './externalMemory';
 import { extractContent,safeFetchJson } from '../safeApi';
-import { safeParseJsonArray } from './jsonUtils';
+
 import { buildSARMemoryBoundaryInstruction, formatMessageForPrompt } from '../messageFormat';
 import { readRecallRuntimeSnapshot } from './trace';
 import { hasRelativeTime, hasMatchingRelativeSource, relativeTimeEnabled } from './relativeTime';
@@ -531,7 +531,7 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
         const data = await safeFetchJson(
             `${llmConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
             {
-                method: 'POST',__sullyTimeoutIncludesBody:!!fictionalDates,
+                method: 'POST',__sullyTimeoutIncludesBody:true,
                 headers: {
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${llmConfig.apiKey}`,
@@ -556,12 +556,13 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
         if (['length', 'max_tokens'].includes(data.choices?.[0]?.finish_reason)) {
             throw new Error('记忆提取输出被截断，请降低每批原文数量后重试');
         }
-        if(fictionalDates&&data.choices?.[0]?.finish_reason==='content_filter')throw Error('剧情记忆提取被上游拦截');
-        const parsed = fictionalDates ? parseCompleteExternalMemoryReply(reply) : safeParseJsonArray(reply);
-        if(fictionalDates&&!parsed.every(validStoryExtractionItem))throw Error('模型返回了缺少事件正文或 room 的条目，本批未归档');
-
-        if (parsed.length === 0 && !/^\s*(?:```(?:json)?\s*)?\[\s*\]\s*(?:```)?\s*$/i.test(reply)) {
-            throw new Error('记忆提取未返回有效 JSON，原文保留，请重试');
+        if (data.choices?.[0]?.finish_reason === 'content_filter') throw Error('记忆提取被上游拦截');
+        const parsed = parseCompleteExternalMemoryReply(reply);
+        if (!parsed.every(item => validStoryExtractionItem(item) &&
+            (fictionalDates || ('content' in item ? VALID_ROOMS.includes(item.room)
+                : item.unpin ? !!pinnedMemories?.[Number(item.unpin.slice(1))]
+                : !!relatedMemories?.[Number(item.correct.slice(1))])))) {
+            throw Error('模型返回了缺少事件正文或 room 的条目，或无效指令，本批未归档');
         }
 
         console.log(`🏰 [Extraction] 缓冲区提取完成：从 ${messages.length} 条消息中提取 ${parsed.length} 条记忆`);

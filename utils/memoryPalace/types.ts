@@ -89,6 +89,7 @@ export interface MemoryNode {
     /** Russell 环形情感模型 · 唤醒度：-1 极平静 → +1 极激烈 */
     arousal?: number;
     embedded: boolean;          // 是否已向量化
+    addedAt?: number;          // 首次入库，旧档与批量导入沿用事件日期
     createdAt: number;          // timestamp ms
     lastAccessedAt: number;     // timestamp ms
     accessCount: number;

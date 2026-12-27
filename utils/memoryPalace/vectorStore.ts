@@ -34,6 +34,7 @@ async function vectorizeAndStoreUnlocked(
     embeddingConfig: EmbeddingConfig,
     remoteVectorConfig?: RemoteVectorConfig,
     options: {
+        imported?: boolean;
         skipDedup?: boolean;
         /** 补向量前确认原记忆存在、正文没变。 */
         existingOnly?: boolean;
@@ -98,7 +99,7 @@ async function vectorizeAndStoreUnlocked(
         const writtenById = new Map(written.map(node => [node.id, node]));
         committed = entries.filter(entry => writtenById.has(entry.node.id))
             .map(entry => ({ ...entry, node: writtenById.get(entry.node.id)! }));
-    } else await MemoryNodeDB.saveVectorizedMany(entries);
+    } else await MemoryNodeDB.saveVectorizedMany(entries, { imported: options.imported });
     const committedIds = new Set(committed.map(entry => entry.node.id));
     for (const node of nodes) if (committedIds.has(node.id)) node.embedded = true;
     // Only publish remote state after the local batch committed successfully.
