@@ -1,3 +1,4 @@
+import { readCharacterIds } from './characterIds';
 import {FRIEND_POST_TEXT_LIMIT, FRIEND_COMMENT_TEXT_LIMIT} from './friendFeedLimits';
 import {DB, openDB} from './db';
 import {createLocalId} from './localId.js';
@@ -204,11 +205,16 @@ export async function updateFriendRelation(change:{kind:'follow';sourceId:string
     });
 }
 
-export const readFriendFeed = async () => {
-    const state = parseFriendFeed(await DB.getAsset(FRIEND_FEED_KEY));
-    normalizePublicFriendFeed(state, await DB.getAllCharacters());
+/** 解锁、回前台和互动通知都会读。只用角色编号重建广场成员和账号关系。 */
+export async function readFriendFeedSnapshot(raw: string | null) {
+    const state = parseFriendFeed(raw);
+    if (!state.publicFeed && !state.circles.length) return state;
+    const keys = await readCharacterIds();
+    normalizePublicFriendFeed(state, keys.map(id => ({ id })));
     return state;
-};
+}
+
+export const readFriendFeed = async () => readFriendFeedSnapshot(await DB.getAsset(FRIEND_FEED_KEY));
 
 export function announceFriendFeedChanged() {
     if (typeof window === 'undefined') return;
