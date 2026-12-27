@@ -2744,7 +2744,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
     // ============================================================
     const affColor = (a: number) => a >= 40 ? '#4ade80' : a >= 0 ? '#8b9cff' : a >= -40 ? '#fbbf24' : '#fb7185';
     const kindBadge = (c: PhoneContact) => {
-        if (c.kind === 'real') return { icon: <LinkSimple size={11} weight="bold" />, label: '真人', color: '#a78bfa' };
+        if (c.kind === 'real') return { icon: <LinkSimple size={11} weight="bold" />, label: '角色', color: '#a78bfa' };
         return { icon: <User size={11} weight="fill" />, label: 'NPC', color: '#94a3b8' };
     };
 
@@ -2843,7 +2843,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                         <button disabled={!selectedContactIds.length}
                             onClick={() => askConfirm({
                                 title: `清空选中的 ${selectedContactIds.length} 段对话？`,
-                                desc: '只清掉这几段聊天记录（保留联系人；真人对方手机里的镜像、相关私聊卡片、话题盒记忆一并清），之后可重新生成。',
+                                desc: '只清掉这几段聊天记录（保留联系人；关联角色手机里的镜像、相关私聊卡片、话题盒记忆一并清），之后可重新生成。',
                                 confirmLabel: '清空对话', danger: true, onConfirm: handleBatchClearConversations,
                             })}
                             className="pointer-events-auto px-6 py-3 rounded-full text-[12px] font-semibold text-white bg-rose-500 disabled:opacity-40 active:scale-95 transition flex items-center gap-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.5)]">
@@ -4238,7 +4238,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                         <div className="grid grid-cols-2 gap-2">
                             {([
                                 { id: 'npc', name: 'NPC', desc: '虚构路人' },
-                                { id: 'real', name: '真人', desc: '绑定神经链接角色' },
+                                { id: 'real', name: '角色', desc: '绑定神经链接角色' },
                             ] as const).map(opt => {
                                 const active = ncKind === opt.id;
                                 return (
@@ -4258,7 +4258,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                                 <option value="">— 选择一个角色 —</option>
                                 {characters.filter(c => c.id !== targetChar?.id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                             </select>
-                            <p className="text-[9px] text-slate-400 mt-1">真人之间可发起双向对话，对话会同步进对方的手机。</p>
+                            <p className="text-[9px] text-slate-400 mt-1">角色之间可发起双向对话，对话会同步进对方的手机。</p>
                         </div>
                     ) : (
                         <input value={ncName} onChange={e => setNcName(e.target.value)} placeholder="联系人名字（虚构）" className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm" />
@@ -4271,7 +4271,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                 {selectedContact && (
                     <div className="space-y-3">
                         <p className="text-[11.5px] text-slate-500 leading-relaxed">
-                            甄别/绑定错了在这改。会保留这段对话、备注、了解和好感；改成真人会把对话同步进对方手机，原来错绑的角色那边会清掉。
+                            甄别/绑定错了在这改。会保留这段对话、备注、了解和好感；改成角色会把对话同步进对方手机，原来错绑的角色那边会清掉。
                         </p>
                         {/* 转为虚构 */}
                         <button

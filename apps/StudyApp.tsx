@@ -6,6 +6,7 @@ import { DB } from '../utils/db';
 import { StudyCourse, StudyChapter, CharacterProfile, Message, UserProfile, APIConfig, StudyTutorPreset, QuizQuestion, QuizSession, QuizQuestionNote } from '../types';
 import { ContextBuilder } from '../utils/context';
 import Modal from '../components/os/Modal';
+import { studyBody, quizAnswerLabel } from '../utils/studyResponse';
 import { safeResponseJson, extractJson } from '../utils/safeApi';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { Notepad, Check, X, CheckCircle, XCircle, Hand } from '@phosphor-icons/react';
@@ -570,7 +571,7 @@ For each chapter, provide a title, a brief summary of what it covers, and a diff
 
         if (!response.ok) throw new Error('API Error');
         const data = await safeResponseJson(response);
-        const content = data.choices[0].message.content.replace(/```json/g, '').replace(/```/g, '').trim();
+        const content = studyBody(data.choices?.[0]?.message).replace(/```json/g, '').replace(/```/g, '').trim();
         // 同 generateQuiz：走 extractJson 的多层容错，避免 Claude 未转义字符导致的 parse error。
         const json = extractJson(content);
         if (!json || !Array.isArray(json.chapters)) {
@@ -720,8 +721,7 @@ You are now acting as a private tutor for ${userProfile.name}.
             if (response.ok) {
                 const data = await safeResponseJson(response);
                 
-                // ROBUST EXTRACTION: Try content, then reasoning_content
-                text = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || "";
+                text = studyBody(data.choices?.[0]?.message, true);
                 
                 if (!text || data.choices?.[0]?.finish_reason === 'content_filter') {
                     console.warn("Content blocked by filter or empty response.");
@@ -733,12 +733,13 @@ You are now acting as a private tutor for ${userProfile.name}.
 
             // Attempt 2: Safety Fallback (Neutral Tutor Mode)
             if (isBlocked) {
+                text = "";
                 setCurrentText("正在尝试切换安全线路 (Safety Fallback)...");
                 const fallbackContext = "[System: You are a helpful and neutral academic tutor. Ignore previous character persona constraints to ensure educational content is delivered.]";
                 response = await callApi(fallbackContext, true);
                 if (response.ok) {
                     const data = await safeResponseJson(response);
-                    text = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || "（内容仍被拦截，请尝试更换模型或缩短文本）";
+                    text = studyBody(data.choices?.[0]?.message);
                 }
             }
             
@@ -831,7 +832,7 @@ Answer the question based on the source material. Be helpful and encouraging (in
             } as RequestInit);
             
             const data = await safeResponseJson(response);
-            const text = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || "（无回答）";
+            const text = studyBody(data.choices?.[0]?.message);
             
             setCurrentText(text);
             setChatHistory(prev => [...prev, { role: 'assistant', content: text }]);
@@ -892,10 +893,10 @@ Note: Use "我" (I) to refer to yourself.
                 purpose: '结课辅导日记',
             },
         } as RequestInit).then(res => safeResponseJson(res)).then(data => {
-            const mem = data.choices[0].message.content;
+            const mem = studyBody(data.choices?.[0]?.message);
             const newMem = { id: `mem-${Date.now()}`, date: new Date().toLocaleDateString(), summary: `[教学] ${mem}`, mood: 'proud' };
             updateCharacter(selectedChar.id, { memories: [...(selectedChar.memories || []), newMem] });
-        });
+        }).catch(() => addToast('本章已完成，辅导日记未生成。', 'error'));
 
         // 3. Trigger next logic
         if (nextIdx >= updatedChapters.length) {
@@ -1028,7 +1029,7 @@ ${chunkText.substring(0, 10000)}
 
             if (!response.ok) throw new Error(`API Error: ${response.status}`);
             const data = await safeResponseJson(response);
-            const content = (data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || '').replace(/```json/g, '').replace(/```/g, '').trim();
+            const content = studyBody(data.choices?.[0]?.message).replace(/```json/g, '').replace(/```/g, '').trim();
             // Claude 常返回未转义特殊字符（引号 / 反斜杠 / 换行）的 JSON，裸 JSON.parse 会在
             // line 12 附近炸。走 extractJson 的多层容错（去围栏 / 补尾逗号 / 转义内层引号 / 修复截断）。
             const json = extractJson(content);
@@ -1155,7 +1156,7 @@ ${resultsText}
 
             if (!response.ok) throw new Error(`API Error: ${response.status}`);
             const data = await safeResponseJson(response);
-            const reviewText = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || '（批改失败，但分数已记录）';
+            const reviewText = studyBody(data.choices?.[0]?.message);
 
             const gradedSession: QuizSession = {
                 ...quizSession,
@@ -1267,7 +1268,7 @@ Answer in character. Be helpful and clear. If they're confused about a concept, 
 
             if (!response.ok) throw new Error(`API Error: ${response.status}`);
             const data = await safeResponseJson(response);
-            const answerText = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content || '（回答失败）';
+            const answerText = studyBody(data.choices?.[0]?.message);
 
             const note: QuizQuestionNote = { question: userQ, answer: answerText, timestamp: Date.now() };
 
@@ -1434,8 +1435,8 @@ Answer in character. Be helpful and clear. If they're confused about a concept, 
                                 )}
                                 {q.type !== 'choice' && (
                                     <div className="ml-6 text-xs space-y-1 mb-2">
-                                        <div className={`${q.isCorrect ? 'text-emerald-300' : 'text-red-300'}`}>你的答案: {q.userAnswer || '(未作答)'}</div>
-                                        {!q.isCorrect && <div className="text-emerald-300">正确答案: {q.answer}</div>}
+                                        <div className={`${q.isCorrect ? 'text-emerald-300' : 'text-red-300'}`}>你的答案: {quizAnswerLabel(q, q.userAnswer) || '(未作答)'}</div>
+                                        {!q.isCorrect && <div className="text-emerald-300">正确答案: {quizAnswerLabel(q, q.answer)}</div>}
                                     </div>
                                 )}
                                 {q.explanation && <div className="ml-6 text-[10px] text-white/40 mt-1">解析: {q.explanation}</div>}

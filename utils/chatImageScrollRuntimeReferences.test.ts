@@ -17,7 +17,9 @@ describe('chat image bottom anchoring wiring', () => {
   it('re-anchors only while the user is still following the newest message', () => {
     const source = readFileSync(path.resolve(__dirname, '../apps/Chat.tsx'), 'utf8');
 
-    expect(source).toContain('pendingMediaAutoScrollIdRef.current = currentLastId');
+    expect(source).toContain('const actualLastId = pendingLast?.message.id');
+    expect(source).toContain('pendingMediaAutoScrollIdRef.current = actualLastId');
+    expect(source).toContain('windowedFocusMsgId !== null || pendingMediaAutoScrollIdRef.current !== messageId');
     expect(source).toContain('if (distanceFromBottom > 96) pendingMediaAutoScrollIdRef.current = null');
     expect(source).toContain('pendingMediaAutoScrollIdRef.current !== messageId');
     expect(source).toContain('onScroll={handleChatScroll}');

@@ -21,12 +21,12 @@ describe('用户反馈回归保护', () => {
         const source = read('../components/date/story/StoryTheaterSession.tsx');
         const send = source.slice(source.indexOf('const send = useCallback'), source.indexOf('const archivedCount ='));
         const preflight = send.indexOf('const promptEntry = await archiveIfNeeded() || entry;');
-        const completion = send.indexOf('const generated = await callCompletion');
+        const completion = send.indexOf('const generated = await acceptMeetingReply(generation,()=>callCompletion');
 
         expect(preflight).toBeGreaterThanOrEqual(0);
         expect(completion).toBeGreaterThan(preflight);
         expect(send).toContain('mirrorArchived(message, promptEntry)');
-        expect(send).toContain('promptEntry.archives.filter');
+        expect(send).toContain('storySummaryBoxes(promptEntry.archives)');
     });
 
     it('剧情预算里的预设只统计启用项，不把关闭的提示词算进总量', () => {
@@ -59,7 +59,7 @@ describe('用户反馈回归保护', () => {
         const osContext = read('../context/OSContext.tsx');
 
         expect(osContext).toContain('clampClaudeTemperature(parsed)');
-        expect(osContext.indexOf('clampClaudeTemperature(parsed)')).toBeLessThan(osContext.indexOf('await originalFetch(...sendArgs)'));
+        expect(osContext.indexOf('clampClaudeTemperature(parsed)')).toBeLessThan(osContext.indexOf('await fetchLlm(sendArgs[0], sendArgs[1], nativeTransport, true)'));
     });
 
     it('静态 PNG 触摸反馈不再按情绪 key 重挂载图片或重播闪白动画', () => {
@@ -77,7 +77,8 @@ describe('用户反馈回归保护', () => {
         const item = read('../components/chat/MessageItem.tsx');
 
         expect(chat).toContain('chat_translate_expanded_${activeCharacterId}');
-        expect(modals).toContain('原文与译文同时展开');
+        expect(modals).toContain('<TranslationStylePicker value={translationExpanded');
+        expect(read('../components/chat/TranslationStylePicker.tsx')).toContain("'bubble', '同时展开'");
         expect(item).toContain('showExpandedTranslation');
         expect(item).toContain('{renderContent(langBContent)}');
     });
