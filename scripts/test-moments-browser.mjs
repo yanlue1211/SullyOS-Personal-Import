@@ -154,8 +154,9 @@ try {
   await music.getByRole('button',{name:'更多操作 留下的歌曲',exact:true}).click();
   await music.getByRole('dialog',{name:'歌曲操作'}).waitFor();
   assert.equal(await music.locator('[data-play-count]').getAttribute('data-play-count'),'0');
-  music.once('dialog',d=>d.accept());
   await music.getByRole('button',{name:'移出当前歌单',exact:true}).click();
+  await music.getByText('仅从当前歌单移出。',{exact:true}).waitFor();
+  await music.getByRole('button',{name:'移除',exact:true}).click();
   await track.waitFor({state:'hidden'});
   await music.reload();
   await music.getByRole('button',{name:'展开歌单 测试歌单'}).click();
