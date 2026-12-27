@@ -1223,7 +1223,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // How many messages to load per batch (initial load + each "load more" click)
     const LOAD_BATCH_SIZE = 30;
 
-    const reloadMessages = useCallback(async (requestedVisibleCount: number) => {
+    const olderRowRef = useRef<{ owner: string; row: HTMLElement; top: number } | null>(null);
+    const reloadMessages = useCallback(async (requestedVisibleCount: number, prepend = false) => {
         if (!activeCharacterId) return;
 
         const charIdAtStart = activeCharacterId;
@@ -1242,6 +1243,20 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             // 有计数、点击却加载不出任何东西的幽灵按钮。倒序游标没取满 fetchLimit 条
             // 即说明该角色的单聊消息已全部在手，此时把总数钳到实际可展示的条数。
             const exhausted = recent.length < fetchLimit;
+            if (prepend) {
+                if (requestedVisibleCount <= visibleCountRef.current || historyWindowRangeRef.current) return;
+                // 读取期间用户可能继续滑动。提交前才记录可见行，避免浏览器已自动补偿时重复加高度。
+                const port = scrollRef.current;
+                if (port) {
+                    const top = port.getBoundingClientRect().top;
+                    const row = Array.from(port.querySelectorAll<HTMLElement>('[id^="chat-msg-"]'))
+                        .find(node => node.getBoundingClientRect().bottom > top);
+                    if (row) olderRowRef.current = { owner: charIdAtStart, row, top: row.getBoundingClientRect().top - top };
+                }
+                pendingMediaAutoScrollIdRef.current = null;
+                visibleCountRef.current = requestedVisibleCount;
+                setVisibleCount(requestedVisibleCount);
+            }
             setTotalMsgCount(exhausted ? chatScopeMsgs.length : totalCount);
             setMessages(chatScopeMsgs.slice(-requestedVisibleCount));
         };
@@ -1506,6 +1521,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             lastMsgIdRef.current = currentLastId;
         }
     }, [messages, pendingText, activeCharacterId, selectionMode, windowedFocusMsgId]);
+
+    useLayoutEffect(() => {
+        const saved = olderRowRef.current;
+        olderRowRef.current = null;
+        const port = scrollRef.current;
+        if (!saved || saved.owner !== activeCharacterId || !port || !port.contains(saved.row) || windowedFocusMsgId !== null) return;
+        port.scrollTop += saved.row.getBoundingClientRect().top - port.getBoundingClientRect().top - saved.top;
+    }, [visibleCount, activeCharacterId, windowedFocusMsgId]);
 
     useChatViewportAnchor(scrollRef, activeCharacterId, !!char && !selectionMode && windowedFocusMsgId === null);
 
@@ -4270,9 +4293,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     <div className="flex justify-center mb-6">
                         <button onClick={async () => {
                             const nextVisibleCount = visibleCount + LOAD_BATCH_SIZE;
-                            visibleCountRef.current = nextVisibleCount;
-                            setVisibleCount(nextVisibleCount);
-                            await reloadMessages(nextVisibleCount);
+                            await reloadMessages(nextVisibleCount, true);
                         }} className="sully-chat-history-load px-4 py-2 bg-white/60 bg-white/50 backdrop-blur-sm rounded-full text-xs text-slate-500 shadow-sm border border-white hover:bg-white transition-colors">加载历史消息 ({collapsedCount})</button>
                     </div>
                 )}

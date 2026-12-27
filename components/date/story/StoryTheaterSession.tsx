@@ -32,7 +32,7 @@ import {materializeVisionDescriptions} from '../../../utils/visionApi';
 import { selectCurrentStoryMedia } from '../../../utils/storyTheaterVisionTurn';
 import {resolveBlobRefsInRequestBody} from '../../../utils/apiBlobRefs';
 import {meetingAppearance} from '../../../utils/meetingAppearance';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import { generateStoryArchiveSummary } from '../../../utils/storyTheaterArchive';
 import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
@@ -311,6 +311,14 @@ export const StoryOutput: React.FC<{ content: string; onChoose?: (text: string) 
     return reading ? <div><div className='meeting-prose'>{blocks.filter(block=>block.kind==='story').map((block,index)=><p key={index}>{block.text}</p>)}</div>{(blocks.some(block=>block.kind!=='story')||relationship)&&<details className='mt-5 text-slate-500'><summary className='cursor-pointer text-xs py-2'>场景与补充</summary>{rendered}</details>}</div> : rendered;
 };
 
+// 草稿变化时复用已解析的正文和折叠区，角色或消息变化仍会更新。
+const StoryMessageBody = React.memo(({ message, actors, onChoose }: {
+    message: Message;
+    actors: CharacterProfile[];
+    onChoose?: (text: string) => void;
+}) => <StoryOutput content={message.content} onChoose={onChoose} affinityInputs={affinityInputsFromMessage(message, actors)} />);
+
+
 const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline,onOpenArchiveReview,onArchiveError,archiveError,onTailChange, onEntryChange }) => {
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast, groups, realtimeConfig } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
@@ -386,6 +394,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const sendLock = useRef(false);
 
     const archiveLock = useRef(false);
+    const readingRef = useRef<HTMLElement>(null);
+    const manualPage = useRef<number | null>(null);
+    const turnPage = (page: number) => {
+        manualPage.current = page;
+        setMessagePage(page);
+    };
+    useLayoutEffect(() => {
+        if (manualPage.current === messagePage) readingRef.current?.scrollTo({ top: 0, behavior: 'instant' });
+        manualPage.current = null;
+    }, [messagePage]);
     const bottomRef = useRef<HTMLDivElement>(null);
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
@@ -1021,7 +1039,15 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         {!entry.writesToCharacterMemory&&entry.archiveMode!=='manual'&&!entry.pendingArchiveReview&&batchReady&&<div className="flex justify-end px-5 items-center text-xs text-violet-700">{archiveError&&<span role='alert'>{archiveError}</span>}<button disabled={sending||!!memoryStatus} className="min-h-10 shrink-0" onClick={()=>{failedArchiveThisTurn.current=false;void archiveIfNeeded()}}>{archiveError?'重试归档':'立即归档'}</button></div>}
         </header>
 
-        <main className='meeting-reading-page story-page-scroll story-session-reading flex-1 overflow-y-auto px-5 py-7'>
+        <main ref={readingRef}
+            onMouseDownCapture={event => {
+                // 先让原生 summary 收到点击，避免软键盘在按下和抬起之间收起、挪走目标。
+                if (document.activeElement instanceof HTMLTextAreaElement && (event.target as Element).closest('summary')) event.preventDefault();
+            }}
+            onClickCapture={event => {
+                if (document.activeElement instanceof HTMLTextAreaElement && (event.target as Element).closest('summary')) document.activeElement.blur();
+            }}
+            className='meeting-reading-page story-page-scroll story-session-reading flex-1 overflow-y-auto px-5 py-7'>
             <div className='max-w-2xl mx-auto'>
                 {due&&!batchReady&&!entry.writesToCharacterMemory&&entry.archiveMode!=='manual'&&<p className='text-xs'>为保留最近的完整对话，请再推进一轮后归档。</p>}
                 {historyState==='failed'?<div role="alert">暂时读不到本剧情的楼层。<button onClick={()=>void loadMessages()}>重新读取楼层</button></div>:historyState==='loading'?null:messages.length === 0 ? <section className='py-10 border-y border-slate-200'>
@@ -1031,7 +1057,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     <p className='mt-6 text-[10px] text-slate-400'>{canWriteOpening ? '输入框留空，点击推进即可开场' : '这一幕由你先落笔'}</p>
                 </section> : entry.writesToCharacterMemory && <div className='mb-8 py-3 border-y border-amber-200 text-center text-[11px] text-amber-700'>和朋友们已经分别相处了一段时间……</div>}
 
-                {pageCount > 1 && <StoryPagination className='mb-4' page={messagePage} pageCount={pageCount} onChange={setMessagePage} />}
+                {pageCount > 1 && <StoryPagination className='mb-4' page={messagePage} pageCount={pageCount} onChange={turnPage} />}
                 {pageArchivedIds.length > 0 && <div className='mb-7 px-1 flex items-center justify-between gap-3 text-[9px] text-slate-400'><span>本页共 {pageArchivedIds.length} 条已归档原文 · 点击可展开查看</span><button onClick={togglePageArchives} className='shrink-0 px-3 py-1.5 rounded-full bg-white border border-slate-200 font-bold text-violet-600'>{allPageArchivesExpanded ? '全部收起' : '全部展开'}</button></div>}
 
                 <div className='space-y-8'>
@@ -1057,17 +1083,17 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                                 {isExpanded && <div className='pb-5 pl-7'>
                                     {message.role === 'user'
                                         ? <p className='text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.metadata?.realMedia?<RealMediaView text={message.content} value={message.metadata.realMedia}/>:message.content}</p>
-                                        : <StoryOutput content={message.content} affinityInputs={affinityInputsFromMessage(message, actors)} />}
+                                        : <StoryMessageBody message={message} actors={actors} />}
                                 </div>}
                             </details>;
                         }
                         const dateLabel = !entry.writesToCharacterMemory && storyFloorDate(message) && <div className="text-xs mb-2 text-violet-600 break-words">{storyFloorDate(message)}</div>;
                         if (message.role === 'user') return <section key={message.id} {...pressHandlersFor(message)} className='meeting-user-turn pl-4 border-l-2 border-violet-300'>{dateLabel}<div className='meeting-user-label text-[9px] tracking-[.16em] font-bold text-violet-500'>你写下</div><p className='meeting-prose mt-2 text-sm leading-7 text-slate-600 whitespace-pre-wrap'>{message.metadata?.realMedia?<RealMediaView text={message.content} value={message.metadata.realMedia}/>:message.content}</p></section>;
                         const isLatest = message.id === sceneTail(messages)?.id;
-                        return <article key={message.id} {...pressHandlersFor(message)}>{dateLabel}<StoryOutput content={message.content} onChoose={choice => setInput(choice)} affinityInputs={affinityInputsFromMessage(message, actors)} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sending} onClick={() => void send(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
+                        return <article key={message.id} {...pressHandlersFor(message)}>{dateLabel}<StoryMessageBody message={message} actors={actors} onChoose={setInput} />{isLatest && <div className='mt-4 flex items-center justify-end gap-2'><span className='w-1.5 h-1.5 rounded-full bg-violet-400' /><button disabled={sending} onClick={() => void send(message)} className='inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-slate-200 bg-white text-[10px] font-bold text-slate-500 disabled:opacity-40'>{rerollingId === message.id ? <SpinnerGap size={12} className='animate-spin' /> : <ArrowClockwise size={12} />}换一种写法</button></div>}</article>;
                     })}
                 </div>
-                {pageCount > 1 && <StoryPagination className='mt-8' page={messagePage} pageCount={pageCount} onChange={setMessagePage} />}
+                {pageCount > 1 && <StoryPagination className='mt-8' page={messagePage} pageCount={pageCount} onChange={turnPage} />}
                 {archivedCount > 0 && <div className='mt-10 flex items-center justify-center gap-2 text-[9px] text-slate-400'><Archive size={13} />{archivedCount} 条旧内容已归档，仍会通过所选记忆方式参与续写</div>}
                 <div ref={bottomRef} className='h-6' />
             </div>

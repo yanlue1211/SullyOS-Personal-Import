@@ -15,8 +15,8 @@ function Preview(){
         const thread=storyTheaterThreadId(draft.id);
         if(!(await DB.getMessagesByCharId(thread,true)).length){
             await DB.saveCharacter(chars[0] as any);
-            for(let i=0;i<8;i++){
-                await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'第'+i+'段。\n'+('坐在窗前读书，等雨慢慢停下来。'.repeat(8)+'\n').repeat(3),metadata:{source:'story_theater',theaterId:draft.id}});
+            for(let i=0;i<18;i++){
+                await DB.saveMessage({charId:thread,role:'assistant',type:'text',content:'第'+i+'段。\n'+('坐在窗前读书，等雨慢慢停下来。'.repeat(8)+'\n').repeat(3)+'<backstage>窗外下雨</backstage>',metadata:{source:'story_theater',theaterId:draft.id}});
             }
         }
         setEntry(draft);
