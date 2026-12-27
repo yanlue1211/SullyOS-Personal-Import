@@ -4,7 +4,7 @@ import './ChatSkins.css';
 
 export const skins = {
   gold: ['奶油黄', '#fff6d8', '#ffe9b3', '#704322', '#a06a08'],
-  purple: ['透明紫', 'transparent', 'transparent', '#6c59a4', '#7655ac'],
+  purple: ['浅紫色', '#f2ebff', '#f2ebff', '#6c59a4', '#7655ac'],
   green: ['浅草绿', '#f0f9ee', '#e2f5de', '#2c5e4d', '#35634d'],
   blue: ['海洋蓝', '#bee0ee6b', '#ffffff7a', '#376c89', '#4d8fae'],
   silver: ['银白', '#ffffff', '#e8ecf1', '#455467', '#59718a'],
@@ -40,7 +40,7 @@ export function SkinPicker({ value, choose }: { value?: string; choose: (id: str
               onClick={() => choose(id)}
               className="text-xs py-3 rounded-xl border"
               style={{
-                background: id === 'purple' ? '#f4effe' : 'linear-gradient(' + top + ',' + base + ')',
+                background: 'linear-gradient(' + top + ',' + base + ')',
                 color: ink,
                 outline: (value || 'original') === id ? '2px solid currentColor' : 'none',
               }}

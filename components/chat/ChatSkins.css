@@ -75,7 +75,7 @@
 }
 [data-chat-skin='purple'] .sully-chat-composer {
   --field-art: url('../../assets/chat/purple-field.png');
-  --field-base: transparent;
+  --field-base: #f2ebff;
 }
 [data-chat-skin='silver'] .sully-chat-composer {
   --field-art: url('../../assets/chat/silver-field.png');

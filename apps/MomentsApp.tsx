@@ -187,10 +187,14 @@ export default function MomentsApp() {
     abort = useRef<AbortController>();
   const char = os.characters.find((x) => x.id === charId),
     participant = config.participants[charId] || participantDefaults();
+  const socialName = (id: string, fallback: string) => {
+    const person = os.characters.find(c => c.id === id);
+    return person?.socialName?.trim() || person?.name || fallback;
+  };
   const name = (id: string) =>
     id === "user"
       ? os.userProfile.name
-      : os.characters.find((c) => c.id === id)?.name || "已离开的好友";
+      : socialName(id, "已离开的好友");
   const avatar = (id: string) =>
     id === "user"
       ? os.userProfile.avatar
@@ -439,7 +443,12 @@ export default function MomentsApp() {
                   这里还没有可见的动态。生活会慢慢发生。
                 </p>
               )}
-              {posts.map((p) => (
+              {posts.map(post => ({
+                ...post,
+                name: socialName(post.owner, post.name),
+                comments: post.comments.map(c => ({ ...c, name: socialName(c.authorId, c.name) })),
+                likes: post.likes.map(l => ({ ...l, name: socialName(l.authorId, l.name) })),
+              })).map((p) => (
                 <article className="mm-post" key={p.id}>
                   <button
                     className="mm-author-avatar"

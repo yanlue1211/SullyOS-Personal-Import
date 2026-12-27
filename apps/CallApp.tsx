@@ -1,3 +1,4 @@
+import { LAUNCH, takeRedial, showResult, summary, historyChanged, type Result, type Target } from '../features/personal/calls/results';
 import {answerDecision,answerPrompt} from '../features/personal/calls/outgoing';
 import {isChatPreviewMessage} from '../utils/chatMessageVisibility';
 import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
@@ -1842,7 +1843,20 @@ const CallApp: React.FC = () => {
     dial.current=null;
     setRinging(false);
   };
-  useLocalBackHandler(()=>{if(!dial.current)return false;cancelDial();return true},45);
+  const finishDial=async(outcome:'cancelled'|'unanswered'|'refused',reason?:string)=>{
+    if(!dial.current || !selectedChar)return;
+    cancelDial();
+    const result:Result={charId:selectedChar.id,mode:callMode,outcome};
+    showResult(result);
+    await DB.saveMessage({charId:selectedChar.id,role:'user',type:'text',
+      content:'['+summary(result)+']',metadata:{callResult:result}})
+      .catch(()=>addToast('通话记录未能保存','error'));
+    if(reason)await DB.saveMessage({charId:selectedChar.id,role:'assistant',type:'text',
+      content:reason,metadata:{outgoingDeclined:callMode}})
+      .catch(()=>addToast('拒接理由未能保存','error'));
+    historyChanged(selectedChar.id);
+  };
+  useLocalBackHandler(()=>{if(!dial.current)return false;void finishDial('cancelled');return true},45);
   useEffect(()=>()=>{dial.current?.abort();dial.current=null},[]);
   useEffect(()=>{cancelDial()},[selectedCharId,callMode,viewMode,incomingLaunch]);
   const dialSelected = async (camera:UserCameraMode) => {
@@ -1855,7 +1869,7 @@ const CallApp: React.FC = () => {
     const controller=new AbortController();
     dial.current=controller;
     setRinging(true);
-    const timer=window.setTimeout(()=>{if(dial.current===controller){cancelDial();addToast('暂时无人接听','info')}},25000);
+    const timer=window.setTimeout(()=>{if(dial.current===controller){void finishDial('unanswered')}},25000);
     try{
       const recent=await DB.getRecentMessagesWithCount(selectedChar.id,6,isChatPreviewMessage);
       if(controller.signal.aborted)return;
@@ -1869,10 +1883,7 @@ const CallApp: React.FC = () => {
       if(answer.accepted){
         beginSelectedCall(camera,answer.text);
       }else{
-        addToast(selectedChar.name+' 拒接了通话','info');
-        await DB.saveMessage({charId:selectedChar.id,role:'assistant',type:'text',
-          content:answer.text,metadata:{outgoingDeclined:callMode}})
-          .catch(()=>addToast('拒接记录未能保存','error'));
+        await finishDial('refused',answer.text);
       }
     }catch{
       if(!controller.signal.aborted)addToast('呼叫失败，请稍后再拨','error');
@@ -1892,6 +1903,27 @@ const CallApp: React.FC = () => {
     }
     void dialSelected('off');
   };
+  const [redial,setRedial]=useState<Target>();
+  useEffect(()=>{
+    const receive=()=>{
+      const request=takeRedial();
+      if(!request)return;
+      setShowCallUpdateAnnouncement(false);
+      setShowCallPreferences(false);
+      setSelectedCharId(request.charId);
+      setCallMode(request.mode);
+      setViewMode('role-select');
+      setRedial(request);
+    };
+    receive();
+    window.addEventListener(LAUNCH,receive);
+    return ()=>window.removeEventListener(LAUNCH,receive);
+  },[]);
+  useEffect(()=>{
+    if(!redial || selectedChar?.id!==redial.charId || callMode!==redial.mode || viewMode!=='role-select')return;
+    setRedial(undefined);
+    if(!incomingLaunch && !suspendedCall)requestSelectedCall();
+  },[redial,selectedChar?.id,callMode,viewMode,incomingLaunch,suspendedCall]);
   const finishCallSetupGuide = () => {
     try { localStorage.setItem(CALL_SETUP_GUIDE_KEY, 'complete'); } catch { /* private WebView */ }
     void dialSelected(setupCameraMode);
@@ -3490,7 +3522,7 @@ ${sentencePlan}`;
         {lightTheme && <style>{CALL_LIGHT_THEME_CSS}</style>}
         {ringing&&<div role="dialog" aria-label="正在呼叫" className="absolute inset-0 z-[200] flex flex-col items-center justify-center gap-6 bg-slate-900/95 text-white">
           <strong>{selectedChar?.name}</strong><span>{callMode==='video'?'视频':'语音'}呼叫中…</span>
-          <button className="rounded-full bg-rose-500 text-white px-6 py-3" onClick={cancelDial}>取消呼叫</button>
+          <button className="rounded-full bg-rose-500 text-white px-6 py-3" onClick={()=>void finishDial('cancelled')}>取消呼叫</button>
         </div>}
         {avatarImportOverlay}
         {vroidBetaOverlay}

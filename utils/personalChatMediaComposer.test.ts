@@ -70,11 +70,11 @@ describe('hold-to-record composer', () => {
     await act(async () => grant({ getAudioTracks: () => [{ readyState: 'live', muted: false }], getTracks: () => [{ stop: stopTrack }] }));
     expect(stopTrack).toHaveBeenCalled();
   });
-  it('switches to virtual voice on a right swipe and back on a left swipe', async () => {
+  it('switches to virtual voice on a left swipe and back on a right swipe', async () => {
     await act(async () => root.render(React.createElement(Composer, { conversationId: 'a', onSend })));
     const swipe = async (start: number, end: number) => { await act(async () => { const section = host.querySelector('section')!; section.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: start, clientY: 50 })); section.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: end, clientY: 50 })); }); };
-    await swipe(20, 120); expect(host.querySelector('textarea')).not.toBeNull();
-    await swipe(120, 20); expect(host.querySelector('textarea')).toBeNull();
+    await swipe(120, 20); expect(host.querySelector('textarea')).not.toBeNull();
+    await swipe(20, 120); expect(host.querySelector('textarea')).toBeNull();
   });
 });
 
@@ -111,8 +111,8 @@ it('swipes from the microphone without recording and back from the empty text ar
     for (const [name,x] of [['pointerdown',a],['pointermove',b],['pointerup',b]] as const)
       target.dispatchEvent(new MouseEvent(name,{bubbles:true,clientX:x,clientY:20}));
   });
-  await slide(host.querySelector('[aria-label="按住录音"]')!,100,170);
+  await slide(host.querySelector('[aria-label="按住录音"]')!,170,80);
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
-  await slide(host.querySelector('textarea')!,170,80);
+  await slide(host.querySelector('textarea')!,80,170);
   expect(host.querySelector('[aria-label="按住录音"]')).not.toBeNull();
 });

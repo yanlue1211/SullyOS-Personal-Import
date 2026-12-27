@@ -166,7 +166,7 @@ const CharacterWidget = React.memo(({
                         <div className="relative rounded-2xl px-3.5 py-2.5"
                             style={{ background: '#FFFBF2', border: '2px solid #ece0c8', boxShadow: '0 4px 12px -5px rgba(120,90,40,0.25)' }}>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                                <span className="text-[13px] font-extrabold truncate" style={{ color: '#725d42' }}>{char?.name || 'Resident'}</span>
+                                <span className="text-[13px] font-extrabold truncate" style={{ color: '#725d42' }}>{char?.socialName?.trim() || char?.name || 'Resident'}</span>
                                 <span className="text-[11px] leading-none">{unreadCount > 0 ? '💬' : '🍃'}</span>
                             </div>
                             <div className="text-[11px] leading-snug line-clamp-2" style={{ color: '#9f8b68' }}>{lastMessage}</div>
@@ -233,7 +233,7 @@ const CharacterWidget = React.memo(({
                      <div className="flex-1 min-w-0 flex flex-col justify-center gap-1" style={{ color: contentColor }}>
                          <div className="flex items-center gap-1.5">
                              <h3 className={`text-[15px] font-bold tracking-wide truncate ${paper ? '' : 'drop-shadow-md'}`}>
-                                 {char?.name || 'NO SIGNAL'}
+                                 {char?.socialName?.trim() || char?.name || 'NO SIGNAL'}
                              </h3>
                              {unreadCount > 0 ? (
                                  <div className="px-1.5 py-px rounded-full text-[8px] font-bold uppercase tracking-[0.15em]"
@@ -369,7 +369,7 @@ let _lastPageIndex = 0;
 // --- Main Launcher ---
 
 const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false }) => {
-  const { openApp: openBuiltin, openCustomApp, characters, activeCharacterId, theme, updateTheme, lastMsgTimestamp, isDataLoaded, unreadMessages } = useOS();
+  const { enterConversation, openApp: openBuiltin, openCustomApp, characters, activeCharacterId, theme, updateTheme, lastMsgTimestamp, isDataLoaded, unreadMessages } = useOS();
 
   // Local state for widget data to prevent context trashing
   const [widgetChar, setWidgetChar] = useState<CharacterProfile | null>(staticPreview ? characters[0] || null : null);
@@ -508,7 +508,9 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
               return;
           }
 
-          const targetChar = characters.find(c => c.id === activeCharacterId) || characters[0];
+          let lastChat = '';
+          try { lastChat = localStorage.getItem('inbox.lastChat') || ''; } catch {}
+          const targetChar = characters.find(c => c.id === lastChat) || characters.find(c => c.id === activeCharacterId) || characters[0];
           setWidgetChar(targetChar);
 
           try {
@@ -978,7 +980,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
                             char={widgetChar}
                             unreadCount={widgetUnread}
                             lastMessage={lastMessage}
-                            onClick={() => openBuiltin(AppID.Chat)}
+                            onClick={() => widgetChar ? enterConversation(widgetChar.id, false) : openBuiltin(AppID.Chat)}
                             contentColor={contentColor}
                             paper={paper}
                         />

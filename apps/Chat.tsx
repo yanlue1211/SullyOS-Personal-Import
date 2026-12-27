@@ -23,7 +23,7 @@ import ArrivalCard from '../components/chat/ArrivalCard';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
-import {SkinPicker,skinVars,keepDecorations} from '../components/chat/ChatSkins';
+import {skinVars,keepDecorations} from '../components/chat/ChatSkins';
 import { lifeBadge, LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
 import ChatCharacterProfile from '../components/chat/ChatCharacterProfile';
 import { ChatTrialControls, type ChatDecorationTrial } from '../components/chat/ChatDecorationTrial';
@@ -3385,6 +3385,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             if(!char || owner && owner!==char.id)return;
             void reloadMessages(visibleCount);
         };
+        window.addEventListener('call-history-updated',refresh);
         window.addEventListener('home-secrets-updated',refresh);
         window.addEventListener('friend-feed-history-updated',refresh);
         window.addEventListener('workroom-history-updated',refresh);
@@ -3393,6 +3394,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         window.addEventListener('tapnest-history-updated',refresh);
         window.addEventListener('songwriting-history-updated',refresh);
         return()=>{
+            window.removeEventListener('call-history-updated',refresh);
             window.removeEventListener('home-secrets-updated',refresh);
             window.removeEventListener('friend-feed-history-updated',refresh);
             window.removeEventListener('workroom-history-updated',refresh);
@@ -4641,7 +4643,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
                 <ChatInputArea
                     skinActive={!!skin}
-                    skinPicker={!homePhone&&!liveTrial?<SkinPicker value={skinId} choose={id=>void updateTheme({chatSkins:{...baseOsTheme.chatSkins,[char.id]:id}})}/>:undefined}
                     personalMediaEnabled
                     compactHome={!!homePhone}
                     awayMessageOn={!!char?.awayMessage?.enabled}

@@ -591,6 +591,9 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
         const persistedChar = await DB.getCharacter(char.id);
         volatileTail += buildLifeStatusContext(newestLifeStatus(char.lifeStatus, persistedChar?.lifeStatus), Date.now(),
             input.recallEntryPoint === 'proactive_chat');
+        if (char.timeAwarenessEnabled !== false) {
+            volatileTail += '有明确耗时的活动按开始时间和实际经过时长推进，最近确认时间不等于开始时间。没有新依据时不要因连续聊天提前结束活动或反复重置进度，状态标签与正文保持一致。';
+        }
         volatileTail += '生活状态的 text 只写 2–8 个字的短标签，例如「后台化妆」「录制中」「刚睡醒」。省掉具体地点、品牌和前因后果。';
     }
     if (input.appPrompt) volatileTail += input.appPrompt.scene;

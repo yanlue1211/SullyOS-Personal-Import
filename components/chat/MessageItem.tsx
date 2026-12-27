@@ -1,3 +1,5 @@
+import { labels as callLabels, REDIAL } from '../../features/personal/calls/results';
+import { Phone as PhoneResultIcon, VideoCamera as VideoResultIcon } from '@phosphor-icons/react';
 import { libraryReadingProgress } from '../../utils/vrWorld/libraryCard';
 import type { VRCardMeta } from '../../types';
 import { markedDialect } from '../../utils/dialectVoice';
@@ -3511,6 +3513,20 @@ const MessageItem = React.memo(({
 
     // --- Enhanced Text Rendering (Markdown Lite) ---
     const renderContent = (text: string) => {
+        const result = m.metadata?.callResult;
+        if (result && result.charId === m.charId && text === displayContent && !m.groupId
+            && ['voice','video'].includes(result.mode) && Object.hasOwn(callLabels,result.outcome)) {
+            const Icon = result.mode === 'video' ? VideoResultIcon : PhoneResultIcon;
+            return <button type="button" className="inline-flex items-center gap-3 py-1 font-medium"
+                aria-label={'重新拨打'+(result.mode==='video'?'视频':'语音')+'通话'}
+                onClick={e=>{
+                    if(selectionMode)return;
+                    e.stopPropagation();
+                    window.dispatchEvent(new CustomEvent(REDIAL,{detail:{charId:m.charId,mode:result.mode}}));
+                }}>
+                <Icon size={22} weight="fill"/>{callLabels[result.outcome as keyof typeof callLabels]}<span aria-hidden="true">〉</span>
+            </button>;
+        }
         // 1. Split by Code Blocks (triple backtick)
         const parts = text.split(/(```[\s\S]*?```)/g);
         return parts.map((part, index) => {

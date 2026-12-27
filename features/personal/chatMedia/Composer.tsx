@@ -52,7 +52,7 @@ export default function MediaComposer({ voiceSkin, conversationId, onSend, onRec
     const dx = e.clientX - from.x;
     if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(e.clientY - from.y)) return;
     stopGesture();
-    setMode(visualOnly ? dx > 0 ? '视频' : '图片' : dx > 0 ? '语音' : '录音');
+    setMode(visualOnly ? dx > 0 ? '视频' : '图片' : dx < 0 ? '语音' : '录音');
   };
   useEffect(() => { onBusyChange?.(busy || recording); }, [busy, recording, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);

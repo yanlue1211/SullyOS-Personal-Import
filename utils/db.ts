@@ -1369,7 +1369,7 @@ export const DB = {
             changedConversation(msg);
             const newId = request.result as number;
             if(msg.groupId && msg.role==='assistant' && typeof window!=='undefined')
-                window.dispatchEvent(new CustomEvent('inbox-group-message',{detail:msg.groupId}));
+                window.dispatchEvent(new CustomEvent('inbox-group-message',{detail:msg}));
             recordProactiveUserActivity(msg, timestamp);
             if (msg.metadata?.source === 'story_theater_memory' && msg.metadata.theaterTimestampVersion !== 1) invalidateStoryTimelineRepair(db);
             // 水位线自愈：新消息的自增 id 必然大于既有一切消息 id，也就必然大于水位线

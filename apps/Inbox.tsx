@@ -13,6 +13,17 @@ import { cachedPreview, readPreview, watchInbox } from '../utils/inboxCache';
 import TokenImg from '../components/os/TokenImg';
 import './Inbox.css';
 
+import { groupDraft, useChatDraftText } from '../hooks/useChatDraft';
+import { hint, privateDraft } from '../utils/inboxHints';
+
+function Summary({id, group, body, alert}: {id:string; group:boolean; body:string; alert:string}) {
+  const draft = useChatDraftText(group ? groupDraft(id) : privateDraft(id)).trim();
+  return <span className="sully-inbox-preview">
+    <span className="sully-inbox-hints">{alert && '[' + alert + ']'}{draft && '[草稿]'}</span>
+    <span className="sully-inbox-preview-text">{draft.slice(0,100) || body}</span>
+  </span>;
+}
+
 let scrollPosition = 0;
 export default function Inbox() {
   const {
@@ -37,6 +48,7 @@ export default function Inbox() {
   const held = useRef(false);
   const stop = () => window.clearTimeout(timer.current);
   useEffect(() => stop, []);
+  const favorites = theme.inboxFavorites || [];
   const pins = theme.inboxPins || [];
   const names = new Map(characters.map((c) => [c.id, chatCharacterDisplayName(c)]));
   const rows = [
@@ -159,7 +171,8 @@ export default function Inbox() {
               </span>
               <span className="sully-inbox-summary">
                 <strong className="sully-inbox-name">{r.name}</strong>
-                <span className="sully-inbox-preview">{r.body}</span>
+                <Summary id={r.id} group={r.group} body={r.body}
+                  alert={!r.count ? '' : r.group ? hint(r.key) : favorites.includes(r.id) ? '特别关心' : ''}/>
               </span>
               <span className="sully-inbox-meta">
                 <time className="sully-inbox-time" title={r.time ? new Date(r.time).toLocaleString('zh-CN') : undefined}>{inboxTime(r.time)}</time>
@@ -200,6 +213,11 @@ export default function Inbox() {
               >
                 {pins.includes(menu) ? '取消置顶' : '置顶聊天'}
               </button>
+            {characters.some(c => c.id === menu) && <button onClick={() => {
+              void updateTheme({ inboxFavorites: favorites.includes(menu)
+                ? favorites.filter(id => id !== menu) : [...favorites, menu] });
+              select('');
+            }}>{favorites.includes(menu) ? '取消特别关心' : '设为特别关心'}</button>}
             <button
               className="pb-5"
               onClick={() => select('')}

@@ -1,3 +1,4 @@
+import { markHint, mentionFor } from '../utils/inboxHints';
 import { useInboxUnread } from '../hooks/useInboxUnread';
 import type { CustomAppPackage } from '../utils/customApps/types';
 import { bankMediaRow } from '../utils/bank/cafeBackupMedia';
@@ -2241,7 +2242,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   useEffect(()=>{
     const receive=(event:Event)=>{
-      const key='group:'+(event as CustomEvent).detail;
+      const message = (event as CustomEvent).detail;
+      const key = 'group:' + (typeof message === 'string' ? message : message.groupId);
+      const tag = mentionFor(message, userProfileRef.current.name);
+      if (tag) markHint(key, tag);
       setUnreadMessages(old=>({...old,[key]:(old[key]||0)+1}));
       setLastMsgTimestamp(Date.now());
     };
@@ -2249,6 +2253,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     return ()=>window.removeEventListener('inbox-group-message',receive);
   },[]);
   const clearUnread = useCallback((charId: string) => {
+      if (charId.startsWith('group:')) markHint(charId);
       setUnreadMessages(prev => {
           if (!prev[charId]) return prev; // no change needed — avoid unnecessary re-render
           const next = { ...prev };
@@ -6110,6 +6115,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setInboxOrigin({tool});
     setActiveApp(tool);
   };
+  useEffect(() => {
+    if (activeApp === AppID.Chat && activeCharacterId) {
+      try { localStorage.setItem('inbox.lastChat', activeCharacterId); } catch {}
+    }
+  }, [activeApp, activeCharacterId]);
   const enterConversation = (id:string, group:boolean) => {
     setInboxOrigin(group ? {groupId:id} : {});
     if (!group) setActiveCharacterId(id);

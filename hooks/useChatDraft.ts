@@ -21,8 +21,12 @@ function createDraft() {
     };
 }
 
-// Only keep drafts in this mounted group app. Returning to a group restores
-// its text, and a delayed send retains the originating store.
+// Share group stores across app remounts. Late sends still target the same store.
+const groups = new Map<string, ReturnType<typeof createDraft>>();
+export function groupDraft(id: string) {
+    if (!groups.has(id)) groups.set(id, createDraft());
+    return groups.get(id)!;
+}
 export function useChatDraft(conversationId: string | null | undefined) {
     const drafts = useRef(new Map<string, ReturnType<typeof createDraft>>());
     const draft = useMemo(() => (conversationId && drafts.current.get(conversationId)) || createDraft(), [conversationId]);

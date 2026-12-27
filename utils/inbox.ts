@@ -1,3 +1,4 @@
+import { summary } from '../features/personal/calls/results';
 import type { Message } from '../types';
 import { chatPreviewText, isChatPreviewMessage } from './chatMessageVisibility';
 
@@ -6,6 +7,8 @@ export const inboxHint = '.sully-inbox、.sully-inbox-row 等消息列表专属�
 export const groupPreview = (m: Message) => isChatPreviewMessage({ ...m, groupId: undefined });
 export function preview(m?: Message) {
   if (!m) return '暂无消息';
+  if (m.metadata?.callResult) return '[' + summary(m.metadata.callResult) + ']';
+  if (m.metadata?.outgoingDeclined) return '[' + (m.metadata.outgoingDeclined === 'video' ? '视频' : '语音') + '通话 · 对方已拒绝] ' + m.content.slice(0,60);
   if (String(m.type).includes('video') || /^data:video\//.test(m.content)) return '[视频]';
   if (/^data:audio\//.test(m.content)) return '[语音]';
   return chatPreviewText({ ...m, content: m.content.slice(0, 220) }).slice(0, 100);

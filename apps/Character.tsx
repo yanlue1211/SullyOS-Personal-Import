@@ -1419,6 +1419,7 @@ ${isInitialGeneration ? `
                                </div>
                                <div className="min-w-0 flex-1 space-y-3">
                                    <input value={formData.name} onChange={(e) => handleChange('name', e.target.value)} className="w-full bg-transparent py-1 text-xl font-medium text-slate-800 border-b border-slate-200" placeholder="名称" />
+                                   <input aria-label="网名" placeholder="网名（首页和朋友圈）" value={formData.socialName || ''} onChange={e => handleChange('socialName', e.target.value)} className="w-full bg-transparent py-1 text-sm text-slate-700 border-b border-slate-200" />
                                    <div className="flex min-w-0 items-center gap-2 border-b border-slate-200">
                                        <input value={characterRemark(formData.description)} onChange={(e) => handleChange('description', e.target.value)} className="min-w-0 flex-1 bg-transparent py-1 text-sm text-slate-500 outline-none focus-visible:ring-1 focus-visible:ring-primary" placeholder="输入备注" aria-label="输入备注" />
                                        <label title="聊天显示备注" className="relative flex shrink-0 cursor-pointer items-center gap-1.5 py-2 text-[10px] text-slate-400">

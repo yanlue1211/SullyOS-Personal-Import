@@ -20,7 +20,6 @@ const EMOJI_PAGE_SIZE = 40;
 const ACTION_PAGE_SIZE = 8;
 
 interface ChatInputAreaProps {
-    skinPicker?:React.ReactNode;
     skinActive?:boolean;
     compactHome?: boolean;
     personalMediaEnabled?: boolean;
@@ -133,7 +132,7 @@ function DraftComposer({ source, activeCharacterId, suggestionEmojis, suggest, c
 }
 
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
-    input: inputSource, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false, skinPicker, skinActive,
+    input: inputSource, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false, skinActive,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
@@ -794,7 +793,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             {/* Panels — always mounted, height transitions for smooth open/close */}
             {!selectionMode && (
                 <div
-                    className={`sully-chat-panel ${panelClass} overflow-hidden relative z-0 flex flex-col will-change-[max-height] transition-[max-height] duration-200 ease-out`}
+                    className={`sully-chat-panel ${showPanel === 'none' ? 'border-0' : panelClass} overflow-hidden relative z-0 flex flex-col will-change-[max-height] transition-[max-height] duration-200 ease-out`}
                     style={{ maxHeight: showPanel !== 'none' ? '18rem' : '0px' }}
                 >
 
@@ -989,7 +988,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                      )}
                      {showPanel === 'chars' && (
                         <div className="p-5 space-y-6 overflow-y-auto no-scrollbar">
-                            {skinPicker}
                             <div>
                                 <button
                                     type="button"

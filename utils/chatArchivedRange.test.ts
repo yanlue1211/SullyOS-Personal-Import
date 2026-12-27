@@ -35,6 +35,7 @@ describe('ChatApp 已归档空范围的发送保护', () => {
         const history = await DB.getMessagesByCharId(char.id, true);
         const mirror = await DB.getAssetRaw(`mp_hwm_v1_${char.id}`);
         const profileBefore = JSON.stringify(char);
+        const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => {});
         const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('不应发送请求'));
         const root = createRoot(document.createElement('div'));
         try {
@@ -47,8 +48,10 @@ describe('ChatApp 已归档空范围的发送保护', () => {
             expect(await DB.getAssetRaw(`mp_hwm_v1_${char.id}`)).toEqual(mirror);
             expect(JSON.stringify(char)).toBe(profileBefore);
             const after = await DB.getMessagesByCharId(char.id, true);
-            expect(after.filter(m => m.role !== 'system')).toEqual(history);
-            expect(after.at(-1)?.content).toContain('请再发一条消息');
+            // 回复失败只进入调试终端，不往聊天历史插入报错。
+            expect(after).toEqual(history);
+            expect(diagnostic).toHaveBeenCalledWith('[Chat] 回复处理失败',
+                expect.objectContaining({message: expect.stringContaining('请再发一条消息')}));
         } finally { act(() => root.unmount()); }
     });
 });
