@@ -3418,6 +3418,57 @@ ${realtimeWorld}` : "");
   }
 });
 
+// utils/characterLifeStatus.ts
+var LIFE_STATUS_KEY = "life_status_v1";
+var statusText = (value) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+var lifeBadgeFields = (status2) => readBadge(status2);
+function readBadge(row) {
+  const label = typeof row.label === "string" ? Array.from(row.label.replace(/[^\p{L}\p{N}]/gu, "")).slice(0, 3).join("") : "";
+  const emoji = typeof row.emoji === "string" ? row.emoji.slice(0, 48).match(/(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)/u)?.[0] : void 0;
+  return { ...label ? { label } : {}, ...emoji ? { emoji } : {} };
+}
+function parseLifeStatus(value) {
+  if (!value || typeof value !== "object") return;
+  const row = value;
+  const text3 = statusText(row.text);
+  if (!text3 || !Number.isFinite(row.occurredAt) || row.occurredAt <= 0 || !Number.isFinite(row.updatedAt) || row.updatedAt < row.occurredAt || !["chat", "away", "scheduled", "kanata"].includes(row.source)) return;
+  return { ...readBadge(row), text: text3, occurredAt: row.occurredAt, updatedAt: row.updatedAt, source: row.source };
+}
+function newestLifeStatus(first, second) {
+  const current = parseLifeStatus(first);
+  const incoming = parseLifeStatus(second);
+  return incoming && (!current || incoming.occurredAt > current.occurredAt) ? incoming : current;
+}
+function takeLifeStatus(raw) {
+  let badge = {};
+  let text3 = "";
+  const body = raw.replace(
+    /<(think|thinking|thought|心声)\s*>[\s\S]*?(?:<\/\1\s*>|$)|<生活状态\s*>([\s\S]*?)(?:<\/生活状态\s*>|$)/gi,
+    (match, protectedTag, payload) => {
+      if (protectedTag) return match;
+      if (/<\/生活状态\s*>$/.test(match)) {
+        try {
+          const row = JSON.parse(payload);
+          const next = statusText(row?.text);
+          if (next) {
+            text3 = next;
+            badge = readBadge(row);
+          }
+        } catch {
+        }
+      }
+      return "";
+    }
+  );
+  return { body, text: text3, ...badge };
+}
+function buildLifeStatusContext(value, now, outreach = false) {
+  const status2 = parseLifeStatus(value);
+  const age = status2 ? now - status2.occurredAt : -1;
+  const observation = status2 && age >= 0 && age < 12 * 36e5 ? `\u6700\u8FD1\u4E00\u6B21\u786E\u8BA4\u7684\u5B9E\u9645\u72B6\u6001\uFF08${Math.floor(age / 6e4)} \u5206\u949F\u524D\uFF09\uFF1A${JSON.stringify(status2.text)}\u3002\u72B6\u6001\u4F1A\u8FC7\u65F6\uFF0C\u8BF7\u7ED3\u5408\u65E5\u7A0B\u3001\u6700\u8FD1\u7ECF\u5386\u548C\u5F53\u524D\u65F6\u95F4\u5224\u65AD\u662F\u5426\u4ECD\u6210\u7ACB\u3002` : "\u7ED3\u5408\u65E5\u7A0B\u3001\u6700\u8FD1\u7ECF\u5386\u548C\u5F53\u524D\u65F6\u95F4\u5224\u65AD\u6B64\u523B\u5B9E\u9645\u72B6\u6001\u3002";
+  return "\n\n\u3010\u5F53\u524D\u751F\u6D3B\u72B6\u6001\u3011" + observation + '\u65E5\u7A0B\u662F\u8BA1\u5212\uFF0C\u72B6\u6001\u662F\u5B9E\u9645\u60C5\u51B5\u3002\u72B6\u6001\u662F\u89D2\u8272\u81EA\u5DF1\u7684\u751F\u6D3B\u4E8B\u5B9E\uFF0C\u6CA1\u6709\u4F5C\u4E3A\u53F0\u8BCD\u544A\u8BC9\u5BF9\u65B9\u3002\u7761\u7720\u4E0D\u4F1A\u9501\u5B9A\u884C\u4E3A\u3002\u6536\u5230\u6D88\u606F\u65F6\u53EF\u80FD\u7EE7\u7EED\u7761\uFF0C\u4E5F\u53EF\u80FD\u88AB\u63D0\u9192\u5435\u9192\u6216\u81EA\u5DF1\u9192\u6765\uFF0C\u7531\u5F53\u4E0B\u60C5\u5883\u51B3\u5B9A\u3002\u72B6\u6001\u6709\u53D8\u5316\u65F6\uFF0C\u5728\u5176\u4ED6\u8F93\u51FA\u4E4B\u540E\u53E6\u8D77\u4E00\u884C\u9644 <\u751F\u6D3B\u72B6\u6001>{"text":"\u5177\u4F53\u751F\u6D3B\u72B6\u6001","emoji":"\u4E00\u4E2A\u8868\u60C5","label":"\u77ED\u72B6\u6001"}</\u751F\u6D3B\u72B6\u6001>\u3002label \u81EA\u62DF\uFF0C\u6700\u591A\u4E09\u4E2A\u6C49\u5B57\uFF0C\u8D34\u5408\u5F53\u4E0B\u6D3B\u52A8\u6216\u5FC3\u60C5\u3002\u65E0\u53D8\u5316\u53EF\u7701\u7565\u3002' + (outreach ? "\u5982\u679C\u51B3\u5B9A\u4E0D\u8054\u7CFB\uFF0C\u4FDD\u7559\u539F\u9759\u9ED8\u6807\u8BB0\uFF0C\u4E5F\u53EF\u9644\u4E0A\u751F\u6D3B\u72B6\u6001\u3002" : "");
+}
+
 // worker/amsg/src/index.ts
 init_amsgAwayFailure();
 
@@ -17444,45 +17495,6 @@ function isRecallFenceCurrent(required, actual) {
   return floor === 0 || typeof actual === "number" && Number.isSafeInteger(actual) && actual >= floor;
 }
 
-// utils/characterLifeStatus.ts
-var LIFE_STATUS_KEY = "life_status_v1";
-var statusText = (value) => typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 80) : "";
-function parseLifeStatus(value) {
-  if (!value || typeof value !== "object") return;
-  const row = value;
-  const text3 = statusText(row.text);
-  if (!text3 || !Number.isFinite(row.occurredAt) || row.occurredAt <= 0 || !Number.isFinite(row.updatedAt) || row.updatedAt < row.occurredAt || !["chat", "away", "scheduled", "kanata"].includes(row.source)) return;
-  return { text: text3, occurredAt: row.occurredAt, updatedAt: row.updatedAt, source: row.source };
-}
-function newestLifeStatus(first, second) {
-  const current = parseLifeStatus(first);
-  const incoming = parseLifeStatus(second);
-  return incoming && (!current || incoming.occurredAt > current.occurredAt) ? incoming : current;
-}
-function takeLifeStatus(raw) {
-  let text3 = "";
-  const body = raw.replace(
-    /<(think|thinking|thought|心声)\s*>[\s\S]*?(?:<\/\1\s*>|$)|<生活状态\s*>([\s\S]*?)(?:<\/生活状态\s*>|$)/gi,
-    (match, protectedTag, payload) => {
-      if (protectedTag) return match;
-      if (/<\/生活状态\s*>$/.test(match)) {
-        try {
-          text3 = statusText(JSON.parse(payload)?.text) || text3;
-        } catch {
-        }
-      }
-      return "";
-    }
-  );
-  return { body, text: text3 };
-}
-function buildLifeStatusContext(value, now, outreach = false) {
-  const status2 = parseLifeStatus(value);
-  const age = status2 ? now - status2.occurredAt : -1;
-  const observation = status2 && age >= 0 && age < 12 * 36e5 ? `\u6700\u8FD1\u4E00\u6B21\u786E\u8BA4\u7684\u5B9E\u9645\u72B6\u6001\uFF08${Math.floor(age / 6e4)} \u5206\u949F\u524D\uFF09\uFF1A${JSON.stringify(status2.text)}\u3002\u72B6\u6001\u4F1A\u8FC7\u65F6\uFF0C\u8BF7\u7ED3\u5408\u65E5\u7A0B\u3001\u6700\u8FD1\u7ECF\u5386\u548C\u5F53\u524D\u65F6\u95F4\u5224\u65AD\u662F\u5426\u4ECD\u6210\u7ACB\u3002` : "\u7ED3\u5408\u65E5\u7A0B\u3001\u6700\u8FD1\u7ECF\u5386\u548C\u5F53\u524D\u65F6\u95F4\u5224\u65AD\u6B64\u523B\u5B9E\u9645\u72B6\u6001\u3002";
-  return "\n\n\u3010\u5F53\u524D\u751F\u6D3B\u72B6\u6001\u3011" + observation + '\u65E5\u7A0B\u662F\u8BA1\u5212\uFF0C\u72B6\u6001\u662F\u5B9E\u9645\u60C5\u51B5\u3002\u72B6\u6001\u662F\u89D2\u8272\u81EA\u5DF1\u7684\u751F\u6D3B\u4E8B\u5B9E\uFF0C\u6CA1\u6709\u4F5C\u4E3A\u53F0\u8BCD\u544A\u8BC9\u5BF9\u65B9\u3002\u7761\u7720\u4E0D\u4F1A\u9501\u5B9A\u884C\u4E3A\u3002\u6536\u5230\u6D88\u606F\u65F6\u53EF\u80FD\u7EE7\u7EED\u7761\uFF0C\u4E5F\u53EF\u80FD\u88AB\u63D0\u9192\u5435\u9192\u6216\u81EA\u5DF1\u9192\u6765\uFF0C\u7531\u5F53\u4E0B\u60C5\u5883\u51B3\u5B9A\u3002\u72B6\u6001\u6709\u53D8\u5316\u65F6\uFF0C\u5728\u5176\u4ED6\u8F93\u51FA\u4E4B\u540E\u53E6\u8D77\u4E00\u884C\u9644 <\u751F\u6D3B\u72B6\u6001>{"text":"\u7B80\u77ED\u7684\u81EA\u7531\u72B6\u6001"}</\u751F\u6D3B\u72B6\u6001>\u3002\u65E0\u53D8\u5316\u53EF\u7701\u7565\u3002' + (outreach ? "\u5982\u679C\u51B3\u5B9A\u4E0D\u8054\u7CFB\uFF0C\u4FDD\u7559\u539F\u9759\u9ED8\u6807\u8BB0\uFF0C\u4E5F\u53EF\u9644\u4E0A\u751F\u6D3B\u72B6\u6001\u3002" : "");
-}
-
 // worker/amsg/src/rescue.ts
 init_amsgFirePack();
 
@@ -27723,6 +27735,7 @@ ${userHoliday}` });
     if (decision.decision !== "tool-request" && lifeStatus.text) {
       const occurredAt = Date.now();
       stash.lifeStatus = {
+        ...lifeBadgeFields(lifeStatus),
         text: lifeStatus.text,
         occurredAt,
         updatedAt: occurredAt,

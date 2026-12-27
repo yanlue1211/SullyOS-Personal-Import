@@ -7,6 +7,7 @@ it('anchors cross-hour history to the current clock without making a history seg
  expect(p.recencyTail).toContain('【历史时间锚点】');
  expect(p.recencyTail).toContain('当前时间 (Now)');
  expect(p.recencyTail).toContain('完整日期');
+ expect(p.recencyTail).toContain('聊天轮数不代表时间');
  expect(p.recencyTail).toContain('凌晨聊过的话题即使下午又提起');
  expect(p.recencyTail).toContain('也不代表凌晨的事刚刚发生或刚刚说过');
  expect(p.recencyTail).toContain('旧心声、旧日程');

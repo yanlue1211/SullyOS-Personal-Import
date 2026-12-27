@@ -1114,7 +1114,7 @@ ${voiceActingGuide()}`;
         // prompt bytes, worldbook ordering and cache breakpoints unchanged.
         const emojiNameReminder = promptOptions?.appRules === undefined && emojis.length > 0 ? buildEmojiNameReminder() : '';
         const timestampReminder = promptOptions?.appRules === undefined && char.timeAwarenessEnabled !== false
-            ? '\n【历史时间锚点】此刻以“当前时间 (Now)”为准；聊天历史的完整日期是当时发言的时间。凌晨聊过的话题即使下午又提起，也不代表凌晨的事刚刚发生或刚刚说过；“刚才”只能指实际很近的事情。旧心声、旧日程中的“今天/明天/今晚”也只属于当时。事件发生时间与消息时间可能不同，应依据事实，不确定时不编造；' + USER_NIGHT + '正文和心声都遵守，不展示时间核对步骤。\n' : '';
+            ? '\n【历史时间锚点】此刻以“当前时间 (Now)”为准；聊天历史的完整日期是当时发言的时间。凌晨聊过的话题即使下午又提起，也不代表凌晨的事刚刚发生或刚刚说过；“刚才”只能指实际很近的事情。旧心声、旧日程中的“今天/明天/今晚”也只属于当时。事件发生时间与消息时间可能不同，应依据事实，不确定时不编造；' + USER_NIGHT + '凡是约了时间、说过还需多久或有持续时长的事，按当时的消息时间、实际开始时间和当前时间判断进度。计划开始不等于已经开始，聊天轮数不代表时间。刚开始一件要半小时的事，几分钟后通常还在进行，除非有明确新消息，否则别提前说快好了、已完成或已到。预计时间到了也不等于已经完成。无需主动汇报进度。正文和心声都遵守，不展示时间核对步骤。\n' : '';
         // Keep exact recall metadata for reasoning. Only guide spoken recollections in chat.
         const recollectionReminder = promptOptions?.appRules === undefined
             ? '\n【闲聊回忆】日期只用来核对先后，聊往事先说记得的细节，能不提时间就不提。需要定位时按真实间隔说“前两天”“上星期”；超过一个月通常只说“二月那阵子”或“那时候”，有依据才说“过年那会儿”。别照抄几月几号或距今多少天。拿不准就说大概或坦白记不清，缺时间依据不猜。对方问具体哪天、核对约定或纪念日等确需精确时，按可靠的事件日期回答。\n'

@@ -1,3 +1,4 @@
+import {lifeBadgeFields} from '../../../utils/characterLifeStatus';
 import { diagnoseAwayFailure } from '../../../utils/amsgAwayFailure';
 import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_TTL_DAYS, CLOUD_GEN_PURPOSE_META_KEY } from '../../../utils/amsgCloudGenJob';
 import { settleCloudGenFire } from './cloudGenFire';
@@ -3271,7 +3272,7 @@ export const amsgHooks = {
     if (decision.decision !== 'tool-request' && lifeStatus.text) {
       const occurredAt = Date.now();
       stash.lifeStatus = {
-        text: lifeStatus.text, occurredAt, updatedAt: occurredAt,
+        ...lifeBadgeFields(lifeStatus), text: lifeStatus.text, occurredAt, updatedAt: occurredAt,
         source: stash.instant ? 'chat' : stash.away ? 'away' : 'scheduled',
       };
     }

@@ -1,3 +1,4 @@
+import {lifeBadgeFields} from '../../utils/characterLifeStatus';
 import {finishRead} from './followup';
 export {FOLLOWUP} from './followup';
 import {takeLifeStatus} from '../../utils/characterLifeStatus';
@@ -24,7 +25,7 @@ export async function consumeWishActions(raw:string,charId:string,turnId:string,
  const lifeStatus=action.action==='open'?takeLifeStatus(text):undefined;
  if(action.action==='open')action.leadIn=prepareOpenLeadIn(lifeStatus!.body);
  const result=await perform(charId,'char',action,turnId);const privateAction=!result.public&&!['list','review'].includes(result.action);
- const remainder=lifeStatus?.text?'<生活状态>'+JSON.stringify({text:lifeStatus.text})+'</生活状态>':'';
+ const remainder=lifeStatus?.text?'<生活状态>'+JSON.stringify({...lifeBadgeFields(lifeStatus), text:lifeStatus.text})+'</生活状态>':'';
  return {text:privateAction?'':result.leadIn?.length?remainder:text,result:wishResultForModel(result),privateAction};
  }catch(e){const error=e instanceof Error?e.message:String(e);onFailure?.(error);return {text:'',result:JSON.stringify({error,executed:false}),privateAction:true};}
 }
