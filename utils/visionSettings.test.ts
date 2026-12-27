@@ -22,7 +22,7 @@ let saved: APIConfig;
 const container = document.createElement('div');
 document.body.append(container);
 const root = createRoot(container);
-function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' }) {
+function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' | 'appearance' }) {
     const [apiConfig, setApiConfig] = useState(saved);
     context = {
         apiConfig, updateApiConfig: (patch: Partial<APIConfig>) => {
@@ -32,7 +32,7 @@ function Harness({ entry }: { entry?: 'api' | 'vision' | 'audio' | 'backup' }) {
         },
         theme: {}, realtimeConfig: {}, cloudBackupConfig: {}, characters: [], groups: [],
         userProfile: {}, apiPresets: [], availableModels: [], sysOperation: { status: 'idle' },
-        addToast: vi.fn(), systemLogs: [], clearLogs: vi.fn(),
+        updateTheme: vi.fn(), updateCharacter: vi.fn(), addToast: vi.fn(), systemLogs: [], clearLogs: vi.fn(),
     };
     return entry ? createElement(FloatingSettingsContext.Provider, { value: { entry, close: vi.fn(), open: vi.fn() } }, createElement(Settings)) : createElement(Settings);
 }
@@ -144,4 +144,24 @@ it('主 API 免密测试不发送占位凭据，换地址后忽略旧模型列�
     expect(apply).not.toHaveBeenCalled();
     expect(apiSection().textContent).not.toContain('连接成功');
     expect(saved.baseUrl).toBe('https://own.test/v1');
+});
+
+it('外观急救取消不动样式，确认只还原全局和角色聊天白框', async () => {
+    saved = { baseUrl: 'https://main.test/v1', apiKey: '', model: 'main' };
+    await act(async () => { root.render(createElement(Harness, { entry: 'appearance' })); });
+    context.theme.chatChromeCustomCss = 'global';
+    context.characters.push({ id: 'one', chromeCustomCss: 'local' });
+    const click = async (label: string) => {
+        const button = [...container.querySelectorAll('button')].find(b => b.textContent?.trim() === label);
+        expect(button, label).toBeTruthy();
+        await act(async () => button!.click());
+    };
+    await click('一键还原全部聊天白框美化（救援）');
+    await click('取消');
+    expect(context.updateTheme).not.toHaveBeenCalled();
+    expect(context.updateCharacter).not.toHaveBeenCalled();
+    await click('一键还原全部聊天白框美化（救援）');
+    await click('还原');
+    expect(context.updateTheme).toHaveBeenCalledWith({ chatChromeCustomCss: '' });
+    expect(context.updateCharacter).toHaveBeenCalledWith('one', { chromeCustomCss: '' });
 });

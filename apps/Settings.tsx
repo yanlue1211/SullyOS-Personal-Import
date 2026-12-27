@@ -724,7 +724,13 @@ const Settings: React.FC = () => {
   };
   // 一键还原全部「聊天白框自定义 CSS」：清掉全局 + 每个角色自带的。
   // 兼作救援：单角色的坏 CSS 把聊天界面整崩、进不去该角色设置时，从这里一键全清即可恢复。
-  const resetAllChromeCss = () => {
+  const resetAllChromeCss = async () => {
+    const ok = await requestConfirm({
+      title: '还原全部聊天白框美化？',
+      message: '将清除全局与所有角色的聊天白框 CSS，聊天记录、角色设定与预设收藏均会保留。',
+      confirmText: '还原',
+    });
+    if (!ok) return;
     let n = 0;
     if (theme.chatChromeCustomCss) { updateTheme({ chatChromeCustomCss: '' }); n++; }
     (characters || []).forEach((c: any) => {
@@ -2373,7 +2379,7 @@ const Settings: React.FC = () => {
             <div className="mt-4 border-t border-slate-100 pt-4">
                 <p className="text-xs text-slate-500 leading-relaxed">聊天白框 CSS 导致界面异常、无法进入角色设置时，还原全局及全部角色的白框美化，其他聊天外观设置不受影响。</p>
                 <button type="button"
-                    onClick={() => { if (window.confirm('确定还原全部聊天白框美化？将清空「全局」以及「每个角色」的自定义 CSS（其它聊天外观设置不受影响）。')) resetAllChromeCss(); }}
+                    onClick={resetAllChromeCss}
                     className="mt-3 w-full rounded-xl bg-amber-600 px-4 py-3 text-xs font-bold text-white shadow-sm transition active:scale-[.98]">
                     一键还原全部聊天白框美化（救援）
                 </button>
@@ -4787,7 +4793,20 @@ const Settings: React.FC = () => {
                           <span className="text-[9px] bg-rose-100 text-rose-500 px-1.5 py-0.5 rounded-full">持续维护</span>
                       </div>
                       <label className="relative inline-flex items-center cursor-pointer">
-                          <input type="checkbox" checked={rtXhsMcpEnabled && rtXhsMode === 'lite'} onChange={e => { if (e.target.checked) { if (!window.confirm(XHS_RISK_TEXT + '\n\n确定要开启吗？')) return; setRtXhsMcpEnabled(true); setRtXhsEnabled(true); setRtXhsMode('lite'); } else { setRtXhsMcpEnabled(false); setRtXhsEnabled(false); } }} className="sr-only peer" />
+                          <input type="checkbox" checked={rtXhsMcpEnabled && rtXhsMode === 'lite'} onChange={async e => {
+                            if (e.target.checked) {
+                              const ok = await requestConfirm({
+                                title: '小红书 Lite 风险提示',
+                                message: XHS_RISK_TEXT,
+                                confirmText: '确认开启',
+                                variant: 'warning',
+                              });
+                              if (!ok) return;
+                              setRtXhsMcpEnabled(true); setRtXhsEnabled(true); setRtXhsMode('lite');
+                            } else {
+                              setRtXhsMcpEnabled(false); setRtXhsEnabled(false);
+                            }
+                          }} className="sr-only peer" />
                           <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-500"></div>
                       </label>
                   </div>
@@ -5025,10 +5044,10 @@ const Settings: React.FC = () => {
           </div>
       </Modal>
 
-      <PushVapidSettingsModal
-        open={showVapidModal}
+      {showVapidModal && <PushVapidSettingsModal
+        open
         onClose={() => { setShowVapidModal(false); setVapidReadyTick((n) => n + 1); }}
-      />
+      />}
       {confirmDialog}
       <ActiveMsgGlobalSettingsModal
         isOpen={showAmsg2Modal}
