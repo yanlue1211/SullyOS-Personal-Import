@@ -88,7 +88,10 @@ function MediaTile({ media, onClick }: { media: Media; onClick: () => void }) {
     </button>
   );
 }
-function Viewer({ media, onClose }: { media: Media; onClose: () => void }) {
+function Viewer({ media, onClose, save }: { save?: (value:string)=>Promise<void>; media: Media; onClose: () => void }) {
+  const [draft, setDraft] = useState<string>();
+  const [saving,setSaving] = useState(false);
+  const [error,setError] = useState("");
   const url = useBlobRefUrl(media.ref);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -128,7 +131,21 @@ function Viewer({ media, onClose }: { media: Media; onClose: () => void }) {
             : "照片描述"
           : "画面识别"}
       </h3>
-      <p>{media.description}</p>
+      {draft === undefined ? <>
+        <p>{media.description}</p>
+        {save && <button type="button" onClick={()=>setDraft(media.description)}>修改识别文字</button>}
+      </> : <div className="p-3">
+        <textarea aria-label="识别文字" className="w-full rounded-xl p-3 text-sm text-slate-800 bg-white" rows={6} maxLength={8000} value={draft} onChange={e=>setDraft(e.target.value)} />
+        {error && <p role="alert">{error}</p>}
+        <button type="button" disabled={saving} className="p-3" onClick={()=>setDraft(undefined)}>取消</button>
+        <button type="button" className="p-3" disabled={saving||!draft.trim()} onClick={async()=>{
+          if(!save||saving)return;
+          setSaving(true);
+          try { await save(draft.trim()); onClose(); }
+          catch(e){setError(e instanceof Error?e.message:"未能保存，请重试");}
+          finally{setSaving(false);}
+        }}>保存</button>
+      </div>}
     </dialog>
   );
 }
@@ -147,6 +164,7 @@ export default function MomentsApp() {
     [viewer, setViewer] = useState("user"),
     [charId, setCharId] = useState("");
   const [apiMonitor,setApiMonitor]=useState(false);
+  const [imageSource,setImageSource]=useState<{post?:Post; index:number}>();
   const [editing,setEditing]=useState<Post>();
   const [deleting,setDeleting]=useState<Post>();
   const [text, setText] = useState(""),
@@ -475,7 +493,7 @@ export default function MomentsApp() {
                           <MediaTile
                             key={i}
                             media={m}
-                            onClick={() => setImage(m)}
+                            onClick={() => { setImageSource({post:p,index:i}); setImage(m); }}
                           />
                         ))}
                       </div>
@@ -1027,7 +1045,7 @@ export default function MomentsApp() {
             <div className="mm-grid">
               {media.map((m, i) => (
                 <div className="mm-draft-media" key={i}>
-                  <MediaTile media={m} onClick={() => setImage(m)} />
+                  <MediaTile media={m} onClick={() => { setImageSource({index:i}); setImage(m); }} />
                   <button
                     aria-label="移除媒体"
                     onClick={() => setMedia((v) => v.filter((_, j) => j !== i))}
@@ -1387,7 +1405,19 @@ export default function MomentsApp() {
           </section>
         </div>
       )}
-      {image && <Viewer media={image} onClose={() => setImage(undefined)} />}
+      {image && <Viewer media={image} save={imageSource && (!imageSource.post || viewer==="user") ? async description=>{
+        const {post,index}=imageSource;
+        if(!post){
+          if(media[index]!==image) throw Error("图片已变化，请重新打开");
+          setMedia(items=>items.map((item,i)=>i===index?{...item,description}:item));
+          return;
+        }
+        const original=await getRow<Post>(post.id);
+        if(!original||original.deletedAt||original.revision!==post.revision||original.media[index]?.description!==image.description) throw Error("动态已变化，请重新打开");
+        const updated=original.media.map((item,i)=>i===index?{...item,description}:item);
+        await revisePost("user",post.id,{text:original.text,media:updated,visibility:original.visibility,theme:original.theme},true,original.revision);
+        setPosts(list=>list.map(item=>item.id===post.id&&item.revision===post.revision?{...item,media:updated,revision:item.revision+1}:item));
+      } : undefined} onClose={() => setImage(undefined)} />}
     </div>
   );
 }

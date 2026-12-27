@@ -592,6 +592,7 @@ const processInboxMessageWithPostProcessing = async (
   persistTimestamp?: number,
   replyRun?: ReplyRun,
   skipTypingSignal?: AbortSignal,
+  onAssistantSaved?: (id: number) => void,
 ): Promise<void> => {
   const replyStep = <T>(operation: () => Promise<T>) => withReplyCancellation(replyRun, operation);
   // 这一趟从云端旁路存储取回来的东西，等整条消息处理成功了再去删（见 OffloadedCleanup）。
@@ -738,6 +739,7 @@ const processInboxMessageWithPostProcessing = async (
     }
   }
   await replyStep(async () => applyAssistantPostProcessing(bodyWithInnerVoice, {
+    onAssistantSaved,
     isProactive: isProactiveStatusDelivery(message),
     replyRun,
     char,
@@ -1716,6 +1718,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
     try {
       // 'active-msg-received' 事件里的 sentAt 维持原口径（发送时刻优先）：
       // 它只喂 toast / 未读预览，不进聊天记录，别跟落库口径搅在一起。
+      const savedBubbles = new Set<number>();
       const eventSentAt = message.sentAt || message.receivedAt || Date.now();
       activeMsgTrace('runtime-inbox-message', {
         sessionId: (message as any).sessionId || (message.metadata as any)?.sessionId,
@@ -1820,7 +1823,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
 
       if (looksLikeAssistantText) {
         try {
-          await replyStep(async () => processInboxMessageWithPostProcessing(message, persistTimestamp, replyRun, typingController.signal));
+          await replyStep(async () => processInboxMessageWithPostProcessing(message, persistTimestamp, replyRun, typingController.signal, id => savedBubbles.add(id)));
           routed = true;
         } catch (postErr) {
           if (replyRun?.signal.aborted || isReplyStopped(message.taskUuid)) continue;
@@ -1978,6 +1981,7 @@ const flushInboxToChatImpl = async (trigger: FlushTrigger, charId?: string): Pro
       // 驱动 toast / 未读 / 通知。body 用原文做预览即可。
       window.dispatchEvent(new CustomEvent('active-msg-received', {
         detail: {
+          bubbleCount: Math.max(1, savedBubbles.size),
           charId: message.charId,
           charName: message.charName,
           body: message.previewBody || message.body,

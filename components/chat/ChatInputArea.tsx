@@ -1141,9 +1141,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                 </div>
             )}
             {autoReplySeconds !== null && !selectionMode && (
-                <div className={`sully-chat-auto-reply shrink-0 relative z-40 flex min-h-10 items-center justify-center gap-1 px-4 text-xs text-slate-500 ${shellClass}`}>
+                <div className={`sully-chat-auto-reply shrink-0 relative z-40 flex self-center mx-auto my-1 w-fit rounded-full items-center justify-center gap-1 pl-3 pr-1 text-[11px] text-slate-600 bg-white/65 backdrop-blur-sm`}>
                     <span role="status">即将回复 · {autoReplySeconds} 秒</span>
-                    <button type="button" onClick={onCancelAutoReply} className="min-h-11 px-3 font-bold text-primary" aria-label="取消自动回复">取消</button>
+                    <button type="button" onClick={onCancelAutoReply} className="min-h-7 px-2 text-primary" aria-label="取消自动回复">取消</button>
                 </div>
             )}
         <div ref={inputBarRef} className={`sully-chat-inputbar ${shellClass} ${!isDiscordStyle && !isPixelStyle ? 'text-slate-800' : ''} pb-safe shrink-0 z-40 relative`}>

@@ -9,7 +9,7 @@ interface ScheduleChangeNoticeProps {
 /** ChatApp 顶部短暂浮出的日程修订回执；全部零件都有稳定白框 CSS 钩子。 */
 const ScheduleChangeNotice: React.FC<ScheduleChangeNoticeProps> = ({ detail, onDone }) => {
     useEffect(() => {
-        const timer = window.setTimeout(onDone, 4300);
+        const timer = window.setTimeout(onDone, 5000);
         return () => window.clearTimeout(timer);
     }, [detail.eventId, onDone]);
 

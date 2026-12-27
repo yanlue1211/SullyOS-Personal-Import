@@ -261,6 +261,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const draft = useChatDraft(activeCharacterId);
     const setInput = draft.set;
     const [experienceOpen,setExperienceOpen]=useState<false|'oracle'|'cleanup'>(false);
+    const [voiceBusy, setVoiceBusy] = useState(false);
     const [personalMediaPanel, setPersonalMediaPanel] = useState<'voice' | 'visual' | null>(null);
     useEffect(() => {setPersonalMediaPanel(null);setExperienceOpen(false);}, [activeCharacterId]);
     const [showPanel, setShowPanel] = useState<'none' | 'actions' | 'emojis' | 'chars'>('none');
@@ -2166,7 +2167,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
         switch (type) {
             case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
-            case 'voice-input': setShowPanel('none'); setPersonalMediaPanel('voice'); break;
+            case 'voice-input':
+                if (!voiceBusy) {
+                    setShowPanel('none');
+                    setPersonalMediaPanel(old => old === 'voice' ? null : 'voice');
+                }
+                break;
             case 'virtual-media': setShowPanel('none'); setPersonalMediaPanel('visual'); break;
             case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'collaboration': setShowPanel('none'); setCollaborationOpen(true); break;
@@ -4311,7 +4317,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
              />}
 
             <StreamingVoiceBar state={streamingVoice.state} onStop={stopStreamingVoice} />
-            <div data-chat-scrollport="" ref={scrollRef} onScroll={handleChatScroll} onClick={() => setShowPanel('none')} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
+            <div data-chat-scrollport="" ref={scrollRef} onScroll={handleChatScroll} onClick={() => { setShowPanel('none'); if (!voiceBusy && personalMediaPanel === 'voice') setPersonalMediaPanel(null); }} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
                 <ChatSubtitleLayer settings={subtitleSettings} enabled={translationEnabled && translationExpanded && translationStyle === 'subtitle'}>
                 {windowedFocusMsgId !== null && (
                     <div className="sticky top-0 z-20 flex justify-center pb-2 pointer-events-none">
@@ -4631,16 +4637,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     <button type="button" className="ml-3 underline" onClick={() => videoRunRef.current?.abort()}>取消</button>
                 </div>, document.body)}
                 {experienceOpen&&<ExperienceTools key={char.id} scopeId={char.id} disabled={isTyping} initialTool={experienceOpen||'menu'} initialOpen onClose={()=>setExperienceOpen(false)} onSend={async message=>{if(isOracleControl(message)){autoReply.cancel();await saveOracleControl(char.id,message);await reloadMessages(visibleCountRef.current);setExperienceOpen(false);return;}await handleSendText(message.content,'text',message.metadata);}}/>}
-                {!selectionMode && personalMediaPanel && <PersonalMediaComposer voiceSkin={skin && personalMediaPanel==='voice'?skin:undefined} key={`${char.id}:${personalMediaPanel}`} sheet visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
-                    if (blob) {
-                        const wav = await prepareRecording(blob);
-                        signal?.throwIfAborted();
-                        const ref = await putImageBlob(wav);
-                        if (recognition && !completedRecognition) registerRecordingRecognition(ref, recognition);
-                        await handleSendText(ref, 'audio', { duration, fileName: 'voice.wav', ...(completedRecognition ? recordingMetadata(completedRecognition, true) : {}) });
-                    } else await handleSendText(content, 'text');
-                }} />}
-
+                <div className="shrink-0" ref={el => { if (el) el.inert = voiceBusy; }} onPointerDownCapture={event => {
+                    if (!voiceBusy && personalMediaPanel === 'voice' && !(event.target as Element).closest('.sully-chat-tool-voice')) setPersonalMediaPanel(null);
+                }}>
                 <ChatInputArea
                     skinActive={!!skin}
                     personalMediaEnabled
@@ -4698,6 +4697,16 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     chromeStyle={osTheme.chatChromeStyle}
                     acnh={acnh}
                 />
+                </div>
+                {!selectionMode && personalMediaPanel && <PersonalMediaComposer voiceSkin={skin && personalMediaPanel==='voice'?skin:undefined} key={`${char.id}:${personalMediaPanel}`} sheet={personalMediaPanel === 'visual'} onBusyChange={setVoiceBusy} visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
+                    if (blob) {
+                        const wav = await prepareRecording(blob);
+                        signal?.throwIfAborted();
+                        const ref = await putImageBlob(wav);
+                        if (recognition && !completedRecognition) registerRecordingRecognition(ref, recognition);
+                        await handleSendText(ref, 'audio', { duration, fileName: 'voice.wav', ...(completedRecognition ? recordingMetadata(completedRecognition, true) : {}) });
+                    } else await handleSendText(content, 'text');
+                }} />}
             </div>
             </div>
             {/* 聊天舞台在上方结束，以下系统弹窗不继承角色白框 CSS / 私聊文字颜色 */}
