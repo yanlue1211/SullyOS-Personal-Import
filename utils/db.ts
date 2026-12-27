@@ -1,3 +1,4 @@
+import { changedConversation } from './inboxCache';
 import { isRecordableLifeDate } from './localDate';
 import { restoreBankMedia } from './bank/cafeBackupMedia';
 import {prepareScheduleWrite,readScheduleCover} from './scheduleCover';
@@ -1365,6 +1366,7 @@ export const DB = {
         request.onsuccess = () => clearStaleMemoryMirror(transaction, msg.charId, request.result as number);
         // request 成功后事务仍可能回滚。主动消息通知和定时任务销账都必须等提交。
         transaction.oncomplete = () => {
+            changedConversation(msg);
             const newId = request.result as number;
             if(msg.groupId && msg.role==='assistant' && typeof window!=='undefined')
                 window.dispatchEvent(new CustomEvent('inbox-group-message',{detail:msg.groupId}));
@@ -1417,6 +1419,7 @@ export const DB = {
       };
       tx.oncomplete = () => {
         if (inserted) {
+          changedConversation(msg);
           recordProactiveUserActivity(msg, msg.timestamp ?? Date.now());
           try {
             for (const key of [`mp_lastMsgId_${msg.charId}`, ...(msg.groupId ? [`mp_lastMsgId_group_${msg.groupId}`] : [])]) {
@@ -1472,7 +1475,7 @@ export const DB = {
         };
       };
       tx.oncomplete = () => {
-        if (result !== null) { try { const key = `mp_lastMsgId_${charId}`; if (Number(localStorage.getItem(key)) >= result) localStorage.removeItem(key); } catch {} }
+        if (result !== null) { changedConversation({charId}); try { const key = `mp_lastMsgId_${charId}`; if (Number(localStorage.getItem(key)) >= result) localStorage.removeItem(key); } catch {} }
         resolve(result);
       };
       tx.onerror = () => reject(failure || tx.error);
@@ -1495,6 +1498,7 @@ export const DB = {
                 if (data.content !== content) deleteMessageVoice(transaction.objectStore(STORE_ASSETS), id);
                 data.content = content;
                 store.put(data);
+                transaction.addEventListener('complete', () => changedConversation(data));
             } else {
                 reject(new Error('Message not found'));
             }
@@ -1550,7 +1554,7 @@ export const DB = {
       const uniqueIds = [...new Set(ids)];
       let processed = 0;
       let saved = false;
-      tx.oncomplete = () => resolve(saved);
+      tx.oncomplete = () => { changedConversation({charId}); resolve(saved); };
       tx.onabort = () => reject(tx.error);
       for (const id of uniqueIds) {
         const request = store.get(id);
@@ -1579,7 +1583,7 @@ export const DB = {
       const store = tx.objectStore(STORE_MESSAGES);
       const request = store.get(id);
       let applied = false;
-      tx.oncomplete = () => resolve(applied);
+      tx.oncomplete = () => { if (applied) changedConversation({charId}); resolve(applied); };
       tx.onabort = () => reject(tx.error);
       request.onsuccess = () => {
         const row = request.result as Message | undefined;
@@ -1645,6 +1649,7 @@ export const DB = {
             if (data) {
                 (data as any).metadata = updater((data as any).metadata);
                 store.put(data);
+                transaction.addEventListener('complete', () => changedConversation(data));
                 resolve();
             } else {
                 reject(new Error('Message not found'));
@@ -1700,6 +1705,7 @@ export const DB = {
           }
 
           transaction.oncomplete = () => {
+              deletedMessages.forEach(changedConversation);
               if (effects) {
                   announceLibraryDeletionEffects(effects);
               }
@@ -1745,6 +1751,7 @@ export const DB = {
       };
       request.onerror = () => reject(request.error);
       transaction.oncomplete = () => {
+          changedConversation({charId});
           if (effects) announceLibraryDeletionEffects(effects);
           announceSecretNotesChanged(charId);
           resolve();
@@ -2753,6 +2760,7 @@ export const DB = {
                   const key = `mp_lastMsgId_${charId}`;
                   if (firstMessageId && parseInt(localStorage.getItem(key) || '0', 10) >= firstMessageId) localStorage.removeItem(key);
               } catch { /* same best-effort preference repair as saveMessage */ }
+              if (firstMessageId) changedConversation({charId});
               resolve(delivered);
           };
           tx.onerror = tx.onabort = () => reject(tx.error || new Error('本地定时消息投递失败'));

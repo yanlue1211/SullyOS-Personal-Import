@@ -108,7 +108,8 @@ const CharacterCard: React.FC<{
 );
 
 const Character: React.FC = () => {
-  const { closeApp, openApp, characters, activeCharacterId, setActiveCharacterId, addCharacter, updateCharacter, deleteCharacter, characterGroups, createCharacterGroup, renameCharacterGroup, deleteCharacterGroup, apiConfig, addToast, userProfile, worldbooks, addWorldbook } = useOS();
+  const { inboxOrigin, closeApp, openApp, characters, activeCharacterId, setActiveCharacterId, addCharacter, updateCharacter, deleteCharacter, characterGroups, createCharacterGroup, renameCharacterGroup, deleteCharacterGroup, apiConfig, addToast, userProfile, worldbooks, addWorldbook } = useOS();
+  const [addingFriend, setAddingFriend] = useState(!!inboxOrigin?.tool);
   const launchIntent = characterLaunch.peek();
   const [view, setView] = useState<'list' | 'detail'>(() => launchIntent ? 'detail' : 'list');
   const [charPage, setCharPage] = useState(0); // 角色列表分页（每页 6 个，仅未建分组时）
@@ -379,6 +380,7 @@ const Character: React.FC = () => {
   }, [formData]);
 
   const handleBack = () => {
+      if (inboxOrigin?.tool) return closeApp();
       if (view === 'detail') {
           setView('list');
           setEditingId(null);
@@ -1247,6 +1249,12 @@ ${isInitialGeneration ? `
 
   return (
     <div className="h-full w-full bg-slate-50/30 font-light relative">
+       {addingFriend && <Modal isOpen title="添加朋友" onClose={closeApp}>
+         <div className="grid gap-3 text-sm">
+           <button className="p-4 rounded-xl bg-violet-50" onClick={() => { setAddingFriend(false); void handleAddCharacter(); }}>新建角色</button>
+           <button className="p-4 rounded-xl bg-slate-50" onClick={() => { setAddingFriend(false); cardImportRef.current?.click(); }}>导入角色卡</button>
+         </div>
+       </Modal>}
        {view === 'list' ? (
            <div className="flex flex-col h-full animate-fade-in relative"
                 style={{ background: 'linear-gradient(180deg, #f5f2fb 0%, #ece6f6 100%)' }}>

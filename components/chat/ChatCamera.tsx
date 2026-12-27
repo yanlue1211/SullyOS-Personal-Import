@@ -21,10 +21,10 @@ const Live2DAvatarCanvas = lazy(() => import('../call/Live2DAvatarCanvas'));
 
 type Sticker = { id: number; text: string; x: number; y: number; size: number; angle: number; image?: HTMLCanvasElement; light?: boolean; lightStrength?: number; rim?: number; softness?: number; skinWarmth?: number; opacity?: number; glow?: boolean };
 
-export default function ChatCamera({ onClose, onGallery, onCapture, character }: {
-    onClose: () => void; onGallery: () => void; onCapture: (file: File) => void; character?: CharacterProfile;
+export default function ChatCamera({ onClose, onGallery, onCapture, character, direct = false }: {
+    onClose: () => void; onGallery: () => void; onCapture: (file: File) => void; character?: CharacterProfile; direct?: boolean;
 }) {
-    const [mode, setMode] = useState<'choose' | 'camera'>('choose');
+    const [mode, setMode] = useState<'choose' | 'camera'>(direct ? 'camera' : 'choose');
     const [trackCamera] = useState(createCameraAnalytics);
     // 转交浏览器原生文件选择器时不恢复旧焦点，避免与系统选图器抢焦点或重新聚焦输入框收起工具栏。
     const restoreFocusRef = useRef(true);

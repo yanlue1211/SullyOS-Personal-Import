@@ -398,3 +398,13 @@ it('consumes the opening touch click instead of activating a tile that moved und
  act(()=>tile.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1})));expect(props.onPanelAction).not.toHaveBeenCalled();pointerdown(tile);act(()=>tile.click());expect(props.onPanelAction).toHaveBeenLastCalledWith('oracle');
 });
 it('keeps oracle without a separate real-video entry and puts cleanup on the final page',()=>{renderInput({showPanel:'actions'});const groups=[...container.querySelectorAll('[aria-label^="聊天功能第"]')];const last=groups.at(-1)!;expect(last.textContent).toContain('清理旧缓存');expect([...container.querySelectorAll('button')].some(button => button.textContent?.trim() === '视频')).toBe(false);expect(container.textContent).toContain('我谕');expect(container.textContent).not.toContain('真实视频／我谕');});
+
+it('opens the viewfinder immediately from the dedicated camera, without the source chooser', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    try {
+    renderInput({ skinActive: true });
+    await act(async () => container.querySelector<HTMLButtonElement>('.sully-chat-tool-camera')!.click());
+    expect(document.querySelector('.chat-camera')).not.toBeNull();
+    expect(document.querySelector('.chat-camera-chooser')).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
+});
