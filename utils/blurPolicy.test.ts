@@ -4,6 +4,7 @@ import path from 'node:path';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import ChatRuntimeStyle from '../components/chat/ChatRuntimeStyle';
 import MessageItem from '../components/chat/MessageItem';
 import ChatHeaderShell from '../components/chat/ChatHeaderShell';
 import { AppID, type ChatTheme, type Message } from '../types';
@@ -354,7 +355,7 @@ describe('多层毛玻璃去重与滚动列表滤镜守卫', () => {
             host.remove();
         });
 
-        it('system 与 interaction 消息胶囊使用高不透明度底色且不带 backdrop-blur 类名', async () => {
+        it('system 与 interaction 消息胶囊使用高不透明度底色且实际关闭背景模糊', async () => {
             const sysMsg: Message = {
                 id: 1,
                 charId: 'c1',
@@ -377,6 +378,7 @@ describe('多层毛玻璃去重与滚动列表滤镜守卫', () => {
                     React.createElement(
                         React.Fragment,
                         null,
+                        React.createElement(ChatRuntimeStyle),
                         React.createElement(MessageItem, {
                             msg: sysMsg,
                             isFirstInGroup: true,
@@ -409,8 +411,17 @@ describe('多层毛玻璃去重与滚动列表滤镜守卫', () => {
                 );
             });
 
-            expect(host.innerHTML).not.toContain('backdrop-blur');
-            expect(host.innerHTML).toContain('bg-white/60');
+            // Published whiteboxes match these two legacy classes. Check the runtime
+            // cascade and reject blur utilities everywhere else in the message tree.
+            const notices = host.querySelectorAll('.sully-chat-system-notice, .sully-chat-poke');
+            expect(notices).toHaveLength(2);
+            expect([...host.querySelectorAll('[class*="backdrop-blur"]')]).toEqual([...notices]);
+            for (const notice of notices) {
+                const style = getComputedStyle(notice);
+                expect(style.getPropertyValue('backdrop-filter')).toBe('none');
+                expect(style.backgroundColor).toBe('rgba(255, 255, 255, 0.6)');
+                expect(notice.classList.contains('bg-white/60')).toBe(true);
+            }
         });
 
         it('bubbleVariant="ios" 在常规环境保留内联 backdropFilter，在 data-reduced-blur 下省略', async () => {

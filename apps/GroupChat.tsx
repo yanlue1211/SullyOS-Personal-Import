@@ -17,7 +17,7 @@ import {VideoCamera} from '@phosphor-icons/react';
 import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import GroupTopicDate from '../components/chat/GroupTopicDate';
-import { ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
+import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT, ChatDayDivider } from '../components/chat/ChatAvatarTimestamp';
 import { getLocalDateKey } from '../utils/localDate';
 import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
@@ -195,6 +195,7 @@ const GroupMessageItem = React.memo(({
     bubbleVariant = 'modern',
     messageSpacing = 'default',
     showTimestamp = 'always',
+    avatarPlacement = 'beside',
     timestampPosition = 'below',
     startsTimeSegment = false,
     startsDay = false,
@@ -227,7 +228,8 @@ const GroupMessageItem = React.memo(({
     bubbleVariant?: 'modern' | 'flat' | 'outline' | 'shadow' | 'wechat' | 'ios',
     messageSpacing?: 'compact' | 'default' | 'spacious',
     showTimestamp?: 'always' | 'hover' | 'never',
-    timestampPosition?: 'below' | 'top_center',
+    avatarPlacement?: 'beside' | 'above_group',
+    timestampPosition?: 'below' | 'top_center' | 'below_avatar',
     startsTimeSegment?: boolean,
     startsDay?: boolean,
 }) => {
@@ -288,7 +290,8 @@ const GroupMessageItem = React.memo(({
     // Time formatting
     const timeStr = formatChatTimestamp(msg.timestamp);
     const showTopTimeDivider = timestampPosition === 'top_center' && startsTimeSegment && showTimestamp !== 'never';
-    const showBelowTimestamp = timestampPosition !== 'top_center' && isLastInGroup && showTimestamp !== 'never';
+    const showAvatarTime = timestampPosition === 'below_avatar' && showTimestamp !== 'never';
+    const showBelowTimestamp = timestampPosition === 'below' && isLastInGroup && showTimestamp !== 'never';
     const isWechatTopCapsule = bubbleVariant === 'wechat';
 
     const clearLongPressTimer = () => {
@@ -378,7 +381,7 @@ const GroupMessageItem = React.memo(({
         }
     };
 
-    const renderAvatar = (forceVisible = false) => (
+    const renderAvatar = (forceVisible = false) => (<>
         <div className={`relative ${avatarSizeClass} z-0 sully-chat-message-avatar`}>
             {(forceVisible || shouldShowAvatar) && (
                 <>
@@ -401,7 +404,9 @@ const GroupMessageItem = React.memo(({
                 </>
             )}
         </div>
-    );
+        {showAvatarTime && (forceVisible || shouldShowAvatar) && forceVisible === (avatarPlacement === 'above_group') &&
+            <ChatAvatarTimestamp timestamp={msg.timestamp} hover={showTimestamp === 'hover'} />}
+    </>);
 
     // Special Content Renderers
     const [expanded, setExpanded] = useState(()=>readChatTranslationExpanded(msg.charId));
@@ -512,7 +517,11 @@ const GroupMessageItem = React.memo(({
             )}
             <div
                 className={`${themeScopeClass} sully-chat-message ${isUser ? 'sully-chat-message-user justify-end' : 'sully-chat-message-ai justify-start'} ${isFirstInGroup ? 'sully-chat-message-group-first' : ''} ${isLastInGroup ? 'sully-chat-message-group-last' : ''} flex items-end ${spacingClass} px-3 w-full group relative transition-[padding] duration-300 ${selectionMode ? 'pl-12' : ''}`}
-                style={{ '--sully-chat-message-avatar-size': `${avatarSizePx}px` } as React.CSSProperties}
+                style={{
+                '--sully-chat-message-avatar-size': `${avatarSizePx}px`,
+                '--sully-chat-avatar-time-space': showAvatarTime ? `${AVATAR_TIMESTAMP_HEIGHT}px` : undefined,
+                minHeight: showAvatarTime && shouldShowAvatar && avatarPlacement === 'beside' ? avatarSizePx + AVATAR_TIMESTAMP_HEIGHT : undefined,
+            } as React.CSSProperties}
             >
             {selectionMode && (
                 <div className="absolute left-3 top-1/2 -translate-y-1/2 cursor-pointer z-20" onClick={handleClick}>
@@ -2393,6 +2402,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             isLatestMessage={!nextMessage}
                             avatarShape={osTheme.chatAvatarShape}
                             avatarSize={osTheme.chatAvatarSize}
+                            avatarPlacement={osTheme.chatAvatarPlacement}
                             avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
                             bubbleVariant={osTheme.chatBubbleStyle}
                             messageSpacing={osTheme.chatMessageSpacing}
@@ -2417,6 +2427,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             isLastInGroup={all[i + 1]?.charId !== bubble.charId}
                             isLatestMessage={i === all.length - 1}
                             avatarShape={osTheme.chatAvatarShape} avatarSize={osTheme.chatAvatarSize}
+                            avatarPlacement={osTheme.chatAvatarPlacement}
                             avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
                             bubbleVariant={osTheme.chatBubbleStyle} messageSpacing={osTheme.chatMessageSpacing}
                             showTimestamp="never"
