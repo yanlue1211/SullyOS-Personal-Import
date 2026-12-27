@@ -1977,7 +1977,7 @@ const SongwritingApp: React.FC = () => {
                                     ? '完整长歌（最长 4 分钟）— 自费走 Replicate，约 ¥0.1-0.3/首'
                                     : provider === 'minimax-paid'
                                         ? '完整长歌（最长 4-6 分钟）— 出歌更快、不易排队'
-                                        : '完整长歌（最长 4-6 分钟）— 完全免费 · 用你已填的 MiniMax Key'}
+                                        : '仅请求旧版 music-2.6-free，是否可用以账号权限为准。'}
                             </p>
                         </div>
 
@@ -2121,7 +2121,7 @@ const SongwritingApp: React.FC = () => {
                             <span>
                                 {provider === 'ace-step'
                                     ? '约 30-60s 出歌 · ~¥0.1-0.3/首'
-                                    : '约 30-60s 出歌 · 免费完整长歌'}
+                                    : provider === 'minimax-paid' ? 'MiniMax 付费录制 · 按服务商规则计费' : 'MiniMax 旧版免费模型 · 不自动转付费'}
                             </span>
                         </div>
 
