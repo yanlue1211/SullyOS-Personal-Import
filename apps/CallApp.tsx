@@ -19,7 +19,7 @@ import type {CallMeter} from '../features/personal/calls/callActivity';
 import './CallApp.css';
 import {callHandsFreeWaitReason,isCallPlaybackActive} from '../features/personal/calls/readiness';
 import CallRecordingPlayback, { type CallRecording } from '../features/personal/chatMedia/CallRecordingPlayback';
-import { CALL_RECORDING_GUIDE, VIDEO_NARRATION_GUIDE, VOICE_CALL_NARRATION_GUIDE, stripCallNarration, splitCallNarration } from '../features/personal/chatMedia/callFormat';
+import { cleanCallKeepsake, CALL_RECORDING_GUIDE, VIDEO_NARRATION_GUIDE, VOICE_CALL_NARRATION_GUIDE, stripCallNarration, splitCallNarration } from '../features/personal/chatMedia/callFormat';
 import { audioBlobToPayload, recognizeUserRecording, isAudioApiReady } from '../utils/audioApi';
 import { resolveDialogueApi } from '../utils/characterApi';
 import { setAmsgActiveCall } from '../utils/amsgInteractionGuard';
@@ -256,7 +256,8 @@ const CallSnapshotImage: React.FC<{ imageRef?: string; expired?: boolean; compac
 const summarizeKeepsakeLine = (transcript: CallBubble[], charName: string) => {
   const assistantLine = [...transcript].reverse().find(item => item.role === 'assistant' && item.text.trim());
   if (!assistantLine) return `这通电话我会悄悄收藏，下次也记得来找我。 —— ${charName}`;
-  const normalized = assistantLine.text.replace(/\s+/g, ' ').trim();
+  const display = extractVoiceTag(assistantLine.text).display;
+  const normalized = cleanCallKeepsake(stripCallNarration(display).trim() || display).replace(/\s+/g, ' ').trim();
   const cutAt = normalized.search(/[。！？!?]/);
   const sentence = cutAt >= 0 ? normalized.slice(0, cutAt + 1) : normalized.slice(0, 42);
   const polished = sentence.length > 48 ? `${sentence.slice(0, 48)}…` : sentence;

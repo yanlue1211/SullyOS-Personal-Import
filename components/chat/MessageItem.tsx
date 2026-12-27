@@ -1,3 +1,4 @@
+import { cleanCallKeepsake } from '../../features/personal/chatMedia/callFormat';
 import { parseYearReviewCard } from '../../utils/yearReview/chatCard';
 import YearReviewChatCardView from './YearReviewChatCard';
 import { labels as callLabels, REDIAL } from '../../features/personal/calls/results';
@@ -1548,7 +1549,7 @@ const MessageItem = React.memo(({
             const pack = stickerCard(m);
             if (pack) return commonLayout(<div {...interactionProps}><React.Suspense fallback={null}><StickerDeliveryCard card={pack}/></React.Suspense></div>);
             const yearReview = parseYearReviewCard(scoreData);
-            if (yearReview) return commonLayout(<YearReviewChatCardView card={yearReview} interactionProps={interactionProps} selectionMode={selectionMode} renderOverlay={renderChatOverlayPortal} />);
+            if (yearReview) return <div className="flex justify-center my-3"><YearReviewChatCardView card={yearReview} interactionProps={interactionProps} selectionMode={selectionMode} renderOverlay={renderChatOverlayPortal} /></div>;
             if(scoreData?.type==='pet_postcard'||scoreData?.type==='pet_view_card')return commonLayout(<React.Suspense fallback="正在展开卡片…"><PetChatCard data={scoreData}/></React.Suspense>);
             if (scoreData?.type === 'lifesim_reset_card') {
                 return (
@@ -1712,7 +1713,7 @@ const MessageItem = React.memo(({
             const durationSec = Math.max(1, Number(m.metadata?.durationSec || 0));
             const turnCount = Math.max(1, Number(m.metadata?.turnCount || 1));
             const durationText = `${String(Math.floor(durationSec / 60)).padStart(2, '0')}:${String(durationSec % 60).padStart(2, '0')}`;
-            const callMemo = String(m.metadata?.keepsakeLine || `“今天这通电话，我会记很久。” —— ${m.metadata?.characterName || charName}`);
+            const callMemo = cleanCallKeepsake(String(m.metadata?.keepsakeLine || '')) || `“今天这通电话，我会记很久。” —— ${m.metadata?.characterName || charName}`;
             const memoTitle = m.metadata?.characterName || charName;
             const memoAvatar = m.metadata?.characterAvatar || charAvatar;
             const timeHint = durationSec <= 240 ? '差不多是一杯咖啡的时间' : '像听完一首喜欢的歌再多一点';
@@ -3111,6 +3112,9 @@ const MessageItem = React.memo(({
     if (m.type === 'score_card') {
         let scoreData: any = null;
         try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
+
+        const yearReview = parseYearReviewCard(scoreData);
+        if (yearReview) return commonLayout(<YearReviewChatCardView card={yearReview} interactionProps={interactionProps} selectionMode={selectionMode} renderOverlay={renderChatOverlayPortal} />);
 
         if (scoreData?.type === 'lifesim_reset_card') {
             return commonLayout(<LifeSimResetCardView card={scoreData} />);

@@ -60,3 +60,8 @@ it('同步期间防连点，已有卡片给出提示，失败后仍可再试', a
     await act(async () => sync.click());
     expect(mocks.toast).toHaveBeenLastCalledWith('私聊中已有这条记录，无需重复同步', 'info');
 });
+
+it('已卸载虚构应用的快捷方式回到查手机桌面', async () => {
+    await act(async () => mocks.shortcut({ characterId: 'c', entryId: 'custom-removed' }));
+    expect(button('添加虚构应用')).toBeDefined();
+});
