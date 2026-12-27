@@ -21,6 +21,7 @@ function visit(node:ts.Node){
 visit(source);
 const value=(expr:ts.Expression,id:string):string=>{
  if(ts.isIdentifier(expr)&&expr.text==='activeCharacterId'||ts.isPropertyAccessExpression(expr)&&expr.getText(source)==='char.id')return id;
+ if(ts.isBinaryExpression(expr)&&expr.operatorToken.kind===ts.SyntaxKind.BarBarToken&&expr.left.getText(source)==='wardrobeCharacter?.id')return value(expr.right,id);
  if(ts.isTemplateExpression(expr))return expr.head.text+expr.templateSpans.map(span=>value(span.expression,id)+span.literal.text).join('');
  throw Error('Unrecognized chat key: '+expr.getText(source));
 };

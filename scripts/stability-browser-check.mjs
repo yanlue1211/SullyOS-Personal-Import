@@ -24,6 +24,8 @@ try{
   await page.getByRole('button',{name:'关闭',exact:true}).click();
   assert.equal(await page.getByRole('button',{name:'查看报错',exact:true}).count(),0);
   await page.evaluate(()=>window.diagnosticTest.reset());
+  // React commits reset asynchronously. Do not mistake the previous burst for the new script error.
+  await page.waitForFunction(()=>window.diagnosticTest.items.length===0);
   await page.evaluate(()=>window.diagnosticTest.loadScript(false));
   await page.waitForFunction(()=>window.diagnosticTest.items.some(x=>x.context?.runtime?.opaque));
   await page.evaluate(()=>window.diagnosticTest.loadScript(true));
