@@ -1,3 +1,5 @@
+import { parseYearReviewCard } from '../../utils/yearReview/chatCard';
+import YearReviewChatCardView from './YearReviewChatCard';
 import { labels as callLabels, REDIAL } from '../../features/personal/calls/results';
 import { Phone as PhoneResultIcon, VideoCamera as VideoResultIcon } from '@phosphor-icons/react';
 import { libraryReadingProgress } from '../../utils/vrWorld/libraryCard';
@@ -1545,6 +1547,8 @@ const MessageItem = React.memo(({
             try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
             const pack = stickerCard(m);
             if (pack) return commonLayout(<div {...interactionProps}><React.Suspense fallback={null}><StickerDeliveryCard card={pack}/></React.Suspense></div>);
+            const yearReview = parseYearReviewCard(scoreData);
+            if (yearReview) return commonLayout(<YearReviewChatCardView card={yearReview} interactionProps={interactionProps} selectionMode={selectionMode} renderOverlay={renderChatOverlayPortal} />);
             if(scoreData?.type==='pet_postcard'||scoreData?.type==='pet_view_card')return commonLayout(<React.Suspense fallback="正在展开卡片…"><PetChatCard data={scoreData}/></React.Suspense>);
             if (scoreData?.type === 'lifesim_reset_card') {
                 return (

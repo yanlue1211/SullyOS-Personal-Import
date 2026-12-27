@@ -1,3 +1,5 @@
+import { trackEvent } from '../utils/analytics';
+import { isYearReviewOpen, YEAR_REVIEW_YEAR } from '../utils/yearReview/opening';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
 /**
@@ -1235,6 +1237,7 @@ export const SpecialMomentsApp: React.FC = () => {
     };
 
     // 入口沿用原来的开放范围。卡片标记按各活动日历单独计算。
+    const [showYearReview, setShowYearReview] = useState(false);
     const visibility = useMemo(() => {
         const n = new Date();
         const later = n.getFullYear()>2026;
@@ -1247,6 +1250,7 @@ export const SpecialMomentsApp: React.FC = () => {
     }, []);
 
     useAppShortcut(AppID.SpecialMoments, (intent) => {
+        if (intent.entryId === 'yearReview' && isYearReviewOpen()) setShowYearReview(true);
         if (intent.entryId === 'christmas' && visibility.christmas.show && !showChristmasSession) {
             momentView.current = { kind: 'christmas' };
             setLobbyKey(k => k + 1);
@@ -1470,6 +1474,7 @@ export const SpecialMomentsApp: React.FC = () => {
     const christmasChoice = christmasChoiceCharId ? characters.find(c => c.id === christmasChoiceCharId) : null;
     const availableReplay = readChristmasReplay(christmasChoice?.specialMomentRecords?.[CHRISTMAS_RECORD_KEY]?.customData?.replaySnapshot);
     const christmasChar = characters.find(c => c.id === christmasCharId);
+    if (showYearReview) return <React.Suspense fallback={<div>正在打开年度报告…</div>}><YearReviewSession onClose={() => setShowYearReview(false)} /></React.Suspense>;
     if (showChristmasSession && christmasChar && !christmasReplaySnapshot) {
         if (!prior) {
             const user = resolveCharacterUser(userProfile, christmasChar);
@@ -1628,6 +1633,17 @@ export const SpecialMomentsApp: React.FC = () => {
         <div className="h-full w-full">
             <MomentLobby key={lobbyKey} memory={momentView} characters={characters} groups={characterGroups} current={activeCharacterId}
                 close={closeApp} blocked={!!(christmasChoiceCharId||qixiChoiceCharId||xmasDeleteTargetId||wdDeleteTargetId||l520DeleteTargetId||deleteTargetId)}
+                lead={isYearReviewOpen() && (
+                    <button
+                        type="button"
+                        onClick={() => { trackEvent('打开年度报告', { 入口: '特别时光' }); setShowYearReview(true); }}
+                        className="sm-annual"
+                    >
+                        <span>{YEAR_REVIEW_YEAR}</span>
+                        <strong>年度报告</strong>
+                        <span>你和糯米机的这一年</span>
+                    </button>
+                )}
                 events={[
                     ...(visibility.christmas.show?[{
                         kind:'christmas' as const,
@@ -1791,3 +1807,5 @@ const ConfirmDeleteModal: React.FC<{
         </div>
     </div>
 );
+
+const YearReviewSession = React.lazy(() => import('./yearReview/YearReviewSession'));

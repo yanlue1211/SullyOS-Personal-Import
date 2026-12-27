@@ -231,7 +231,7 @@ const DevDebugPanel: React.FC = () => {
     const activeCount = useMemo(
         () => (flags.skipPromptBuild ? 1 : 0)
             + (flags.skipEmotionEval ? 1 : 0)
-            + (flags.forceHomeSecretRoll ? 1 : 0)
+            + (flags.forceHomeSecretRoll ? 1 : 0) + (flags.yearReviewPreview ? 1 : 0)
             + (flags.mergeSystemMessages ? 1 : 0)
             // 「在录」= 总开关开 且 至少勾了一类——否则浮球红点会骗人「在录」其实 isCaptureEnabled
             // 任何类别都返 false。
@@ -465,6 +465,13 @@ const DevDebugPanel: React.FC = () => {
                             detail="主回复仍照常发送，但不启动情绪副评估（本地和即时对话都不跑）。"
                             checked={flags.skipEmotionEval}
                             onChange={(checked) => updateFlag('skipEmotionEval', checked)}
+                        />
+                        <div className="h-px bg-white/10" />
+                        <ToggleRow
+                            title="提前看年度报告"
+                            detail="按已开放处理，入口在特别时光。"
+                            checked={!!flags.yearReviewPreview}
+                            onChange={(checked) => updateFlag('yearReviewPreview', checked)}
                         />
                         <div className="h-px bg-white/10" />
                         <ToggleRow

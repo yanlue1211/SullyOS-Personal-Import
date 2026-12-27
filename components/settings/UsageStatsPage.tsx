@@ -1,3 +1,7 @@
+import { AppID } from '../../types';
+import { trackEvent } from '../../utils/analytics';
+import { appShortcutLaunch } from '../../utils/appShortcutLaunch';
+import { isYearReviewOpen, YEAR_REVIEW_YEAR } from '../../utils/yearReview/opening';
 import StorageUsagePanel from './StorageUsagePanel';
 import SpaceManagerIcon from '../os/SpaceManagerIcon';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -59,7 +63,7 @@ export default function UsageStatsPage({ initialTab="stats", onSpace }: { initia
 }
 
 function UsageStatsTab() {
-    const { characters, groups } = useOS();
+    const { characters, groups, openApp } = useOS();
     const [range, setRange] = useState<Range>('all');
     const [stats, setStats] = useState<UsageStats | null>(null);
     const [statsFailed, setStatsFailed] = useState(false);
@@ -142,7 +146,21 @@ function UsageStatsTab() {
         { label: range === 'all' ? '第一次发言' : '这一年第一次发言', value: summary.firstUserMessageAt === null ? '还没有' : formatDate(summary.firstUserMessageAt) },
     ];
 
+    const openYearReview = () => {
+        trackEvent('打开年度报告', { 入口: '使用情况页' });
+        appShortcutLaunch.request({ appId: AppID.SpecialMoments, entryId: 'yearReview' });
+        openApp(AppID.SpecialMoments);
+    };
+
     return <div className="space-y-5">
+        {isYearReviewOpen() && <button type="button" onClick={openYearReview}
+            className="flex w-full items-center justify-between gap-3 rounded-3xl bg-[#66735a] px-5 py-4 text-left text-white shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
+            <span className="min-w-0">
+                <span className="block text-[10px] font-semibold tracking-[0.3em] opacity-90">{YEAR_REVIEW_YEAR}</span>
+                <span className="block text-base font-bold">年度报告</span>
+            </span>
+            <span aria-hidden="true" className="text-lg opacity-80">›</span>
+        </button>}
         <div role="radiogroup" aria-label="时间范围" className="-mx-1 flex gap-2 overflow-x-auto px-1 no-scrollbar">
             {(['all', ...years] as Range[]).map(item => <button key={item} type="button" role="radio" aria-checked={range === item} onClick={() => selectRange(item)}
                 className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all ${range === item ? 'border-primary bg-primary text-white' : 'border-slate-200 bg-white text-slate-600 active:bg-slate-50'}`}>

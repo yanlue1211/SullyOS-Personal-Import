@@ -122,7 +122,7 @@ function dressStudio(doc:Document,tide:Tide){
     return files;
 }
 
-export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:()=>void;voiceBusy:boolean;char:CharacterProfile;close:()=>void;report:(text:string)=>void;tide?:Tide}){
+export function PetStudio({char,close,report,voice,voiceBusy,tide='day',onUse}:{onUse?:(project:import('../../utils/desktopPet/runtime').Project)=>Promise<void>;voice?:()=>void;voiceBusy?:boolean;char:CharacterProfile;close:()=>void;report:(text:string)=>void;tide?:Tide}){
     const frame=useRef<HTMLIFrameElement>(null),saving=useRef(false);
     const [tools,setTools]=useState<HTMLElement|null>(null);
     const [history,setHistory]=useState(false);
@@ -137,6 +137,8 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
     function installTheme(){
         const doc=frame.current?.contentDocument;
         const menu=doc && dressStudio(doc,tide);
+        const save=doc?.getElementById('petSave');
+        if (save && onUse) { save.textContent='用于合照'; save.setAttribute('aria-label','用于合照'); }
         if(menu)setTools(menu);
         else setPhase('error');
     }
@@ -181,7 +183,7 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
                     recordStudioAction(event.data.action,event.data.format);break;
                 case 'vector_pet_ready':
                     installTheme();
-                    child.postMessage({type:'vector_pet_init',faces:faceSources(char),project:char.chibiStudio?.vectorPet?.project,charId:char.id,builtinSully:char.id===BUILTIN_SULLY_ID,charName:char.name,spaceId:SESSION_SPACE_ID},location.origin);break;
+                    child.postMessage({type:'vector_pet_init',temporary:!!onUse,faces:faceSources(char),project:char.chibiStudio?.vectorPet?.project,charId:char.id,builtinSully:char.id===BUILTIN_SULLY_ID,charName:char.name,spaceId:SESSION_SPACE_ID},location.origin);break;
                 case 'vector_pet_close':if(!saving.current)close();break;
                 case 'vector_pet_portrait_failed':
                     petEvent('立绘导出失败');break;
@@ -192,6 +194,10 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
                 case 'vector_pet_save':
                     if(saving.current)return;
                     saving.current=true;
+                    if(onUse){
+                        void onUse(event.data.project).catch(()=>report('造型载入失败，请重试')).finally(()=>{saving.current=false;});
+                        break;
+                    }
                     void saveVectorPet(char.id,event.data.project).then(slot=>{
                         child.postMessage({type:'vector_pet_saved'},location.origin);
                         report(slot.img?'桌宠造型已保存':'造型已保存，暂未生成缩略图');
@@ -199,11 +205,11 @@ export function PetStudio({char,close,report,voice,voiceBusy,tide='day'}:{voice:
             }
         }
         window.addEventListener('message',message);return ()=>window.removeEventListener('message',message);
-    },[char,close,report,tide]);
+    },[char,close,report,tide,onUse]);
     return <div className="pet-studio" data-pet-private data-tide={tide} data-phase={phase} data-build-badge={__BUILD_BADGE_VISIBLE__ || undefined}>
         {tools && createPortal(<>
             <button type="button" className="studio-voice" onClick={()=>{if(!saving.current)setHistory(true);}}>历史版本</button>
-            <button type="button" className="studio-voice" disabled={voiceBusy} onClick={voice}>语料工坊</button>
+            {voice && <button type="button" className="studio-voice" disabled={voiceBusy} onClick={voice}>语料工坊</button>}
         </>,tools)}
         {history && <PetLookHistory id={char.id} name={char.name} close={()=>setHistory(false)} restore={project=>{
             const child=frame.current?.contentWindow as (Window & {restorePetVersion?:(value:unknown)=>void}) | null;

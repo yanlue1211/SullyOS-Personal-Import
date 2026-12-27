@@ -1,3 +1,5 @@
+import { appShortcutLaunch } from '../utils/appShortcutLaunch';
+import { markYearReviewIntroSeen, shouldShowYearReviewIntro } from '../utils/yearReview/opening';
 import { FifthSlot, FifthRibbon, TRIP_HEIGHT, useFifthTrip } from './events/christmas/fifth/FifthPresence';
 import {CompanionSessionSlot} from './companion/CompanionSessionSlot';
 import RecalledSoundNotice from './os/RecalledSoundNotice';
@@ -795,16 +797,32 @@ const PhoneShell: React.FC = () => {
 
   // 「该备份啦」提醒 — local-first 数据只在本机，隔 N 天（默认 7，可在设置里改）没导出就弹一次
   const [showBackupReminder, setShowBackupReminder] = useState(false);
+  const [showYearReviewIntro, setShowYearReviewIntro] = useState(false);
+  const yearReady = !idlePreloadBlocked && !isLocked && isDataLoaded && activeApp === AppID.Launcher && !showBackupReminder && !shouldShowUpdateNotification();
+  useEffect(() => {
+    if (yearReady && shouldShowYearReviewIntro()) setShowYearReviewIntro(true);
+  }, [yearReady]);
+  const closeYearReviewIntro = (go: boolean) => {
+    markYearReviewIntroSeen();
+    setShowYearReviewIntro(false);
+    trackEvent('年度报告开场页', { 操作: go ? '去看看' : '以后再说' });
+    if (!go) return;
+    trackEvent('打开年度报告', { 入口: '开场页' });
+    appShortcutLaunch.request({ appId: AppID.SpecialMoments, entryId: 'yearReview' });
+    openApp(AppID.SpecialMoments);
+  };
+
   useEffect(()=>subscribeToBackupDone(()=>{if(!shouldShowBackupReminder())setShowBackupReminder(false);}),[]);
   useEffect(() => {
     if (anniversaryHasPriority || startupNoticesBlocked || showImportRecoveryPrompt || showAuthorLetter || showUpdateNotification || showQixiLaunchPopup || showLike520Popup) return;
     if (!isDataLoaded || isLocked) return;
+    if (showYearReviewIntro || shouldShowYearReviewIntro()) return;
     if (shouldShowBackupReminder()) {
       setShowBackupReminder(true);
       // 只报「从未备份 / 已过期」这一个二选一，不报具体天数、也不报用户设的提醒间隔。
       trackEvent('弹出该备份啦提醒', { state: daysSinceLastBackup() == null ? '从未备份' : '已过期' });
     }
-  }, [anniversaryHasPriority, startupNoticesBlocked, showImportRecoveryPrompt, showAuthorLetter, showUpdateNotification, showQixiLaunchPopup, showLike520Popup, isDataLoaded, isLocked]);
+  }, [anniversaryHasPriority, startupNoticesBlocked, showImportRecoveryPrompt, showAuthorLetter, showUpdateNotification, showQixiLaunchPopup, showLike520Popup, isDataLoaded, isLocked, showYearReviewIntro]);
 
   const dismissBackupReminder = () => {
     markBackupReminderShown();
@@ -1363,6 +1381,7 @@ const PhoneShell: React.FC = () => {
          blocked={activeApp !== AppID.Launcher || !!suspendedCall || !!suspendedDate || !!errorDialog || sysOperation.status !== 'idle' || anniversaryHasPriority || showDisclaimer || showImportRecoveryPrompt || showAuthorLetter || showUpdateNotification || shouldShowUpdateNotification() || showQixiLaunchPopup || showLike520Popup || showBackupReminder}
        />
        {/* 「该备份啦」提醒（local-first 数据只在本机，隔 N 天没导出弹一次） */}
+       {yearReady && showYearReviewIntro && <Suspense fallback={null}><YearReviewIntro onGo={() => closeYearReviewIntro(true)} onLater={() => closeYearReviewIntro(false)} /></Suspense>}
        {!anniversaryHasPriority && !showDisclaimer && !showImportRecoveryPrompt && !showAuthorLetter && !showUpdateNotification && !showQixiLaunchPopup && !showLike520Popup && showBackupReminder && (
          <BackupReminderController
            onDismiss={dismissBackupReminder}
@@ -1374,3 +1393,5 @@ const PhoneShell: React.FC = () => {
 };
 
 export default PhoneShell;
+
+const YearReviewIntro = React.lazy(() => import('./yearReview/YearReviewIntro'));
