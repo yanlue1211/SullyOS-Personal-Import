@@ -90,17 +90,18 @@ function prepareEars(character){
   }
   slice('face',silhouette+holes.join(''));
 }
-// Conjugate the shared rotation into each part's local axes. Add it after
-// the authored transform so differently scaled or mirrored trims stay mounted.
+// Animate an identity wrapper in the parent's coordinates. CSS transform on
+// the piece itself would replace its SVG placement on some mobile browsers.
 function followLayers(character,slots){
   const layers=[],hosts=new Map(),toCharacter=DOMMatrix.fromMatrix(character.getScreenCTM()).inverse();
   function register(node,point,weight){
-    const matrix=toCharacter.multiply(node.getScreenCTM()),inverse=matrix.inverse();
-    const transform=getComputedStyle(node).transform;
-    const base=new DOMMatrix(transform==='none'?undefined:transform);
-    layers.push({node,base,rotate(degrees){
+    const matrix=toCharacter.multiply(node.parentNode.getScreenCTM());
+    const toParent=matrix.inverse();
+    if(!Number.isFinite(toParent.a))return;
+    const motion=svg('g',{'data-wear-motion':'',style:'transform-origin:0 0;transform-box:view-box'});
+    layers.push({node,motion,rotate(degrees){
       const rotation=new DOMMatrix().translate(point.x,point.y).rotate(degrees*weight).translate(-point.x,-point.y);
-      return inverse.multiply(rotation).multiply(matrix).toString();
+      return toParent.multiply(rotation).multiply(matrix).toString();
     }});
   }
   for(const ear of character.querySelectorAll('[data-pet-ear]')){
@@ -156,12 +157,21 @@ export function wearFeedback(character){
     if(expr==='pout'){blink('pout',0);showBlush(character,0);return;}
     if(expr==='dizzy'){blink('dizzy',0);return;}
   }
-  function stop(){
+  function unwrap(){
+    for(const {node,motion} of layers || []){
+      if(node.parentNode===motion)motion.replaceWith(node);
+    }
+    // A live character keeps the same artwork until refresh. Reuse its hinges
+    // and empty groups without measuring every path on each return from idle.
+    if(!live)layers=null;
+  }
+  function stop(keepLayers=false){
     clearTimeout(idleTimer);idleTimer=null;clearTimeout(blinkTimer);openEyes();
     clearTimeout(chewTimer);chewTimer=null;character.classList.remove('pet-chewing');
     clearBlush(character);
     if(body){body.onfinish=null;body.cancel();body=null;}
-    followers.forEach(a=>a.cancel());followers=[];
+    followers.forEach(a=>{a.onfinish=null;a.cancel();});followers=[];
+    if(!keepLayers)unwrap();
     character.style.removeProperty('translate');
   }
   const allowed=()=>!reduced.matches && !document.hidden;
@@ -187,17 +197,22 @@ export function wearFeedback(character){
   function act(kind='wear',dir=1,onFinish){
     const current=body?getComputedStyle(character).transform:carry || 'none';
     const lift=character.style.translate;
-    const prior=(layers || []).map(({node,base})=>{
-      const current=getComputedStyle(node).transform;
-      return base.inverse().multiply(new DOMMatrix(current==='none'?undefined:current)).toString();
-    });
-    stop();carry=null;
-    if(!allowed()){
+    // An interrupted reaction starts at its visible pose, already in parent space.
+    const animate=allowed();
+    const prior=animate && followers.length ? layers.map(({motion})=>getComputedStyle(motion).transform) : null;
+    stop(animate);carry=null;
+    if(!animate){
       if(kind==='happy' || kind==='cheer' || kind==='eat')showBlush(character,700);
       return;
     }
     ground();
     layers ??= followLayers(character,slots);
+    // Finish geometry reads before changing the tree. Leave the authored
+    // scale, position and reflection on the inner node.
+    if(!prior)for(const {node,motion} of layers){
+      node.replaceWith(motion);
+      motion.append(node);
+    }
     let duration=195,lag=.8,hold=false,oscillate=false;
     let keys=[frame(.31,pose(.946),'ease-out'),frame(.46,pose(.946)),frame(1,'none')];
     if(kind==='press' || kind==='lift'){
@@ -324,25 +339,28 @@ export function wearFeedback(character){
     else if(kind==='dizzy'){blink('dizzy',duration*.92);}
     else if(kind==='observe'){setTimeout(()=>{if(live)blink(false,90);},380);}
 
-    for(const [i,{node,rotate}] of layers.entries()){
-      const startLayer=prior[i] || 'none';
+    for(const [i,{motion,rotate}] of layers.entries()){
+      const rest='none',startLayer=prior?.[i] || rest;
       const followerKeys=oscillate
-        ? [frame(0,startLayer),frame(.22,rotate(-dir*lag)),frame(.52,rotate(dir*lag*.9)),frame(.78,rotate(-dir*lag*.45)),frame(1,'none')]
-        : [frame(0,startLayer),frame(.2,startLayer),frame(.57,rotate(-dir*lag)),frame(.82,rotate(dir*lag*.22)),frame(1,'none')];
-      followers.push(node.animate(followerKeys,{duration:duration+(hold?0:75),composite:'add'}));
+        ? [frame(0,startLayer),frame(.22,rotate(-dir*lag)),frame(.52,rotate(dir*lag*.9)),frame(.78,rotate(-dir*lag*.45)),frame(1,rest)]
+        : [frame(0,startLayer),frame(.2,startLayer),frame(.57,rotate(-dir*lag)),frame(.82,rotate(dir*lag*.22)),frame(1,rest)];
+      followers.push(motion.animate(followerKeys,{duration:duration+(hold?0:75)}));
     }
+    // The editor expects clothes to be direct children again after preview.
+    if(followers.length)followers[followers.length-1].onfinish=()=>{followers=[];unwrap();};
     if(!hold)body.onfinish=()=>{body=null;if(onFinish)onFinish();else idle();};
   }
   function refresh(){
     carry=body?getComputedStyle(character).transform:carry;
     queueMicrotask(()=>{carry=null;});
-    stop();ready=false;layers=null;live=false;
+    live=false;stop();ready=false;
   }
   function resume(){stop();if(character.isConnected)idle();}
   reduced.addEventListener('change',resume);
   document.addEventListener('visibilitychange',resume);
   return {
-    stop,refresh,play:act,setExpression,
+    // The studio can edit transforms in place after stopping the preview.
+    stop(){stop();},refresh,play:act,setExpression,
     dispose(){live=false;stop();reduced.removeEventListener('change',resume);document.removeEventListener('visibilitychange',resume);},
     mount(interactive,figure){
       slots=clothSlots(figure);live=interactive;

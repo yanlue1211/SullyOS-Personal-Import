@@ -162,7 +162,7 @@ const fetchUpstreamWeb = async (
  */
 export async function minimaxFetch(
   proxyPath: string,
-  init: { method?: string; headers?: Record<string, string>; body?: string },
+  init: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
   noRetry = false,
 ): Promise<MiniMaxResponseLike> {
   const region = currentRegion;
@@ -170,6 +170,13 @@ export async function minimaxFetch(
   const url = resolveMinimaxUrl(proxyPath);
 
   if (!isNative()) {
+    // 只有 Vite 开发服务器提供音乐代理。录制可能计费，断线、网关错误或
+    // HTML 响应均不能证明上游没收到请求，不能套用下方的自动重发。
+    if (proxyPath === '/api/minimax/music') {
+      return import.meta.env?.DEV && !shouldBypassWebProxy(proxyPath)
+        ? wrapWebResponse(await fetch(url, enrichedInit))
+        : fetchUpstreamWeb(proxyPath, enrichedInit, region);
+    }
     if (shouldBypassWebProxy(proxyPath)) {
       return fetchUpstreamWeb(proxyPath, enrichedInit, region);
     }
@@ -183,6 +190,7 @@ export async function minimaxFetch(
       }
       return wrapWebResponse(res);
     } catch (error) {
+      if (init.signal?.aborted) throw error;
       if (PROXY_ENDPOINTS[proxyPath]) {
         return fetchUpstreamWeb(proxyPath, enrichedInit, region);
       }

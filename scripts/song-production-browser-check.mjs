@@ -7,7 +7,7 @@ try{
  for(const width of [320,390]){
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true});const page=await context.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));await page.route('https://qa-vocal.invalid/**',r=>r.abort());
-  await page.goto('http://127.0.0.1:5183/test/fixtures/song-production-browser.html');
+  await page.goto('http://127.0.0.1:5183/test/fixtures/song-production-browser.html',{timeout:120000});
   await page.getByText('晚风试唱',{exact:true}).click();
   const tabs=await page.locator('.sw-tabs button').evaluateAll(ns=>ns.map(n=>({text:n.textContent,x:n.getBoundingClientRect().x+n.getBoundingClientRect().width/2})));
   if(tabs.map(t=>t.text).join('|')!=='歌词本|创作对话|修改历史|人声曲谱|专属歌声')throw Error('wrong tab order');
@@ -17,7 +17,7 @@ try{
   if(await dialog.count()!==1)throw Error('duplicate production dialogs');
   await dialog.getByRole('button',{name:/海绵音乐/}).click();await dialog.getByLabel('自由创作设想').waitFor();
   await page.screenshot({path:`test-results/song-production/haimian-${width}.png`});
-  await dialog.getByRole('button',{name:/MiniMax 免费版/}).click();await page.screenshot({path:`test-results/song-production/minimax-${width}.png`});
+  await dialog.getByRole('button',{name:/MiniMax 旧版免费模型.*不自动转付费/}).click();await page.screenshot({path:`test-results/song-production/minimax-${width}.png`});
   await dialog.getByRole('button',{name:/ACE-Step/}).click();await page.screenshot({path:`test-results/song-production/acestep-${width}.png`});
   await dialog.getByRole('button',{name:'取消',exact:true}).click();
   if(await page.getByRole('button',{name:/试听第\d+句人声曲调/}).count()!==2)throw Error('missing per-line vocal playback');

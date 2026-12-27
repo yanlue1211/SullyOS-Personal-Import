@@ -4,6 +4,7 @@ import { ApiSecretInput, ApiInput } from './ApiInput';
 import React, { useEffect, useRef, useState } from 'react';
 import SettingsDetailPage from './SettingsDetailPage';
 import AmsgTabBar from './AmsgTabBar';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import ConfirmDialog from '../os/ConfirmDialog';
 import { ActiveMsg2GlobalConfig, CharacterProfile, RealtimeConfig } from '../../types';
 import {
@@ -378,6 +379,8 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
 
   // 已经存过盘的那个 Worker 地址。清空确认要用它：确认之前不能换地址，
   // 取消远端任务的那几个请求还得发到旧那台上去。
+  const detachScope = React.useMemo(() => ({}), [isOpen, config?.workerUrl, config?.serverToken]);
+  const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true, scope: detachScope });
   const savedWorkerUrlRef = useRef('');
 
   /**
@@ -563,20 +566,34 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
    * 这句提示必须把「任务不会被取消」写明白，并且把旧地址记进备忘——地址一清，本地就
    * 再没有别的地方记得它，用户想回去清都找不到门。
    */
-  const confirmDetachWorker = async (previousUrl: string): Promise<boolean> => {
-    const ok = confirm(`清空 Worker 地址之后，那台 Worker 上已经排好的定时任务不会被取消——它们仍会按时触发、照常推送，只是这边管不到了。\n\n地址：${previousUrl}\n\n想连任务一起停掉的话，请先用下面「高级信息」里的「清空云端数据」清一遍，再回来清空地址。\n\n仍然清空吗？`);
-    if (!ok) return false;
+  const confirmDetachWorker = async (previousUrl: string, current: () => boolean): Promise<boolean> => {
+    const ok = await requestConfirm({
+      title: '清空 Worker 地址？',
+      message: (
+        <div className="space-y-2">
+          <p>清空 Worker 地址之后，那台 Worker 上已经排好的定时任务不会被取消——它们仍会按时触发、照常推送，只是这边管不到了。</p>
+          <p className="font-mono text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 break-all text-slate-700">{previousUrl}</p>
+          <p>想连任务一起停掉的话，请先用「高级信息」里的「清空云端数据」清理，再回来清空地址。</p>
+        </div>
+      ),
+      confirmText: '仍然清空',
+      cancelText: '保留地址',
+      variant: 'warning',
+    });
+    if (!ok || !current()) return false;
     rememberDetachedWorker(previousUrl);
     addToast('地址已清空，云端那份没动。想清的话把地址填回来，用「清空云端数据」清一遍。', 'info');
     return true;
   };
 
-  const persistGlobalConfig = async () => {
+  const persistGlobalConfig = async (active: () => boolean) => {
     if (!config) return;
     const previousUrl = savedWorkerUrlRef.current;
     const nextUrl = config.workerUrl || '';
     if (isWorkerUrlCleared(previousUrl, nextUrl)) {
-      if (!await confirmDetachWorker(previousUrl)) {
+      const current = () => active() && savedWorkerUrlRef.current === previousUrl;
+      if (!await confirmDetachWorker(previousUrl, current)) {
+        if (!current()) return;
         // 用户反悔：把地址填回输入框，别留一个「界面空着、库里还存着」的错位。
         patchConfig({ workerUrl: savedWorkerUrlRef.current });
         return;
@@ -600,8 +617,9 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
 
   useEffect(() => {
     if (!isOpen || !config) return;
-    const timer = setTimeout(() => { void persistGlobalConfig(); }, 1000);
-    return () => clearTimeout(timer);
+    let active = true;
+    const timer = setTimeout(() => { void persistGlobalConfig(() => active); }, 1000);
+    return () => { active = false; clearTimeout(timer); };
   }, [config?.workerUrl, config?.serverToken, isOpen]);
 
   const handleToggleMasterSwitch = async () => {
@@ -2012,6 +2030,7 @@ const ActiveMsgGlobalSettingsModal: React.FC<ActiveMsgGlobalSettingsModalProps> 
       </div>
     </SettingsDetailPage>
     {/* 摆在 Modal 外面：它自己是全屏 fixed 定位，放进面板里会被面板的动画容器框住。 */}
+    {confirmDialog}
     <ConfirmDialog
       isOpen={pauseConfirmOpen}
       title="暂停后台任务"

@@ -25,7 +25,9 @@ const os = {characters:[{id:'c',name:'测试角色',roomConfig:{items:[]}}], cha
 vi.mock('../context/OSContext', () => ({useOS:()=>os}));
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
+const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo');
 beforeEach(() => {
+    if (!originalScrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: vi.fn() });
     vi.clearAllMocks();
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     host = document.createElement('div');
@@ -35,6 +37,7 @@ beforeEach(() => {
 afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
+    if (!originalScrollTo) Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
     localStorage.removeItem('room_sample_offer_dismissed_c');
     vi.unstubAllGlobals();
 });
