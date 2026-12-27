@@ -1,3 +1,4 @@
+import { useInboxUnread } from '../hooks/useInboxUnread';
 import type { CustomAppPackage } from '../utils/customApps/types';
 import { bankMediaRow } from '../utils/bank/cafeBackupMedia';
 import {emotionPatch, persistEmotionSettings, type EmotionSettings} from '../utils/emotionApiSync';
@@ -1127,7 +1128,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [errorDialog, setErrorDialog] = useState<{ title: string; details: string; advice?: ErrorAdvice } | null>(null);
   
   const [lastMsgTimestamp, setLastMsgTimestamp] = useState<number>(0);
-  const [unreadMessages, setUnreadMessages] = useState<Record<string, number>>({});
+  const [unreadMessages, setUnreadMessages] = useInboxUnread();
   const [proactiveComposingChars, setProactiveComposingChars] = useState<Record<string, true>>({});
   
   // LOGS
@@ -2190,7 +2191,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           if (cancelled) return;
                           hasNewMessage = true;
                           // Use refs for latest state (avoids stale closure & unnecessary deps)
-                          const isChattingWithThisChar = activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === char.id;
+                          const isChattingWithThisChar = document.visibilityState === 'visible' && activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === char.id;
 
                           // If not chatting specifically with this char right now, mark as unread
                           if (!isChattingWithThisChar) {
@@ -2266,7 +2267,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // Always bump timestamp so Chat reloads messages if currently open
           setLastMsgTimestamp(Date.now());
 
-          const isChattingWithThisChar = (activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId);
+          const isChattingWithThisChar = document.visibilityState === 'visible' &&
+              ((activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId));
           if (!isChattingWithThisChar) {
               const isVisible = document.visibilityState === 'visible';
               if (isVisible) {
@@ -2356,7 +2358,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current});
           }
 
-          const isChattingWithThisChar = (activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId);
+          const isChattingWithThisChar = document.visibilityState === 'visible' &&
+              ((activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId));
           if (!isChattingWithThisChar) {
               const isVisible = document.visibilityState === 'visible';
               if (isVisible) {
@@ -2456,7 +2459,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (!charId) return;
           setLastMsgTimestamp(Date.now());
           rearmAwayAfterReply(charId);
-          const isChattingWithThisChar = (activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId);
+          const isChattingWithThisChar = document.visibilityState === 'visible' &&
+              ((activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId));
           if (!isChattingWithThisChar) {
               setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + 1 }));
               if (document.visibilityState === 'visible') {
@@ -4097,6 +4101,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     VRScheduler.stop?.(id);
     setCharacters(prev => { const remaining = prev.filter(c => c.id !== id); if (remaining.length > 0 && activeCharacterId === id) { setActiveCharacterId(remaining[0].id); } return remaining; });
     await DB.deleteCharacter(id);
+    clearUnread(id);
     // 表情分类不随角色级联删除会留下「幽灵专属包」：单聊面板被可见性过滤掉（删不掉），
     // 群聊面板/提示词却还能看到。删完角色顺手按剩余角色清一次残留（详见 DB.cleanupEmojiResidue）。
     try {
@@ -4191,6 +4196,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const deleteGroup = async (id: string) => {
       const removed = groups.find(g => g.id === id);
       await DB.deleteGroup(id);
+      clearUnread('group:' + id);
       setGroups(prev => prev.filter(g => g.id !== id));
       if (removed) markGroupMembersDirty(removed.members, groups.filter(g => g.id !== id));
   };

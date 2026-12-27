@@ -8,7 +8,7 @@ import Inbox from '../apps/Inbox';
 const openInboxTool = vi.fn();
 const getRecentMessagesWithCount = vi.fn(async () => ({messages:[]}));
 vi.mock('../context/OSContext', () => ({useOS: () => ({
-  characters:[{id:'menu-test',name:'测试'}],groups:[],theme:{},unreadMessages:{},openInboxTool
+  characters:[{id:'menu-test',name:'测试'}],groups:[],theme:{},unreadMessages:{'menu-test':120},openInboxTool
 })}));
 vi.mock('./db', () => ({DB: {getRecentMessagesWithCount: (...args:[]) => getRecentMessagesWithCount(...args)}}));
 vi.mock('../components/os/TokenImg', () => ({default:()=>null}));
@@ -23,6 +23,10 @@ it('opens three inbox actions and keeps previews on focus and remount',async()=>
   try {
     await act(async()=>root.render(<Inbox/>));
     expect(host.querySelector('header')?.textContent).not.toContain('美化');
+    const meta = host.querySelector('.sully-inbox-meta')!;
+    expect(meta.firstElementChild?.tagName).toBe('TIME');
+    expect(meta.querySelector('.sully-inbox-badge')?.textContent).toBe('99+');
+    expect(host.querySelector('.sully-inbox-avatar .sully-inbox-badge')).toBeNull();
     for (const [title,app] of [['添加朋友',AppID.Character],['创建群聊',AppID.GroupChat]]) {
       await click('更多操作');
       expect(host.querySelectorAll('nav button')).toHaveLength(3);

@@ -602,17 +602,21 @@ const GroupChat: React.FC = () => {
     const playChatNotificationSound = useChatNotificationSound();
     const { closeApp, groups, createGroup, updateGroup, deleteGroup, characters, apiConfig, addToast, userProfile, virtualTime, characterGroups, theme: osTheme, customThemes, realtimeConfig } = useOS();
     const reducedBlur = useReducedBlur();
-    const {inboxOrigin,clearUnread} = useOS();
+    const {inboxOrigin,clearUnread,unreadMessages} = useOS();
     const initialGroup = groups.find(g=>g.id===inboxOrigin?.groupId);
     const [view, setView] = useState<'list' | 'chat'>(initialGroup?'chat':'list');
     const [activeGroup, setActiveGroup] = useState<GroupProfile | null>(initialGroup || null);
-    useEffect(()=>{
-        if(view!=='chat'||!activeGroup)return;
-        const mark=()=>clearUnread('group:'+activeGroup.id);
+    const groupUnreadKey = view === 'chat' && activeGroup ? 'group:' + activeGroup.id : '';
+    const unreadHere = unreadMessages?.[groupUnreadKey];
+    useEffect(() => {
+        if (!unreadHere || !groupUnreadKey) return;
+        const mark = () => {
+            if (document.visibilityState === 'visible') clearUnread(groupUnreadKey);
+        };
         mark();
-        window.addEventListener('inbox-group-message',mark);
-        return ()=>window.removeEventListener('inbox-group-message',mark);
-    },[view,activeGroup?.id,clearUnread]);
+        document.addEventListener('visibilitychange', mark);
+        return () => document.removeEventListener('visibilitychange', mark);
+    }, [groupUnreadKey, unreadHere, clearUnread]);
     const videoInputRef=useRef<HTMLInputElement>(null);
     const videoRunRef=useRef<AbortController|null>(null);
     const videoOwnerRef=useRef(activeGroup?.id);videoOwnerRef.current=activeGroup?.id;

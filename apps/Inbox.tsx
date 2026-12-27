@@ -150,20 +150,20 @@ export default function Inbox() {
                 held.current = false;
               }}
             >
-              <span className="relative">
+              <span className="shrink-0">
                 {r.avatar ? (
                   <TokenImg className="sully-inbox-avatar" alt="" value={r.avatar} />
                 ) : (
                   <span className="sully-inbox-avatar">{r.group ? '群' : r.name[0]}</span>
                 )}
-                {r.count > 0 && <span className="sully-inbox-badge">{r.count > 99 ? '99+' : r.count}</span>}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <strong className="sully-inbox-name truncate">{r.name}</strong>
-                  <time className="sully-inbox-time">{inboxTime(r.time)}</time>
-                </span>
-                <span className="sully-inbox-preview block truncate">{r.body}</span>
+              <span className="sully-inbox-summary">
+                <strong className="sully-inbox-name">{r.name}</strong>
+                <span className="sully-inbox-preview">{r.body}</span>
+              </span>
+              <span className="sully-inbox-meta">
+                <time className="sully-inbox-time" title={r.time ? new Date(r.time).toLocaleString('zh-CN') : undefined}>{inboxTime(r.time)}</time>
+                {r.count > 0 && <span aria-label={r.count+'条未读'} className="sully-inbox-badge">{r.count > 99 ? '99+' : r.count}</span>}
               </span>
             </button>
           ))}
