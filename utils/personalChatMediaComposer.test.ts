@@ -103,3 +103,16 @@ it('lets the user edit both recognition fields before sending', async () => {
   await expect(onSend.mock.calls[0][4]).resolves.toEqual({ transcript: '新字幕', analysis: '新语气' });
   expect(onSend.mock.calls[0][5]).toEqual({ transcript: '新字幕', analysis: '新语气' });
 });
+
+it('swipes from the microphone without recording and back from the empty text area', async () => {
+  await act(async () => root.render(React.createElement(Composer, {conversationId:'a', onSend})));
+  expect(host.textContent).not.toContain('右滑');
+  const slide = async (target: Element, a: number, b: number) => act(async () => {
+    for (const [name,x] of [['pointerdown',a],['pointermove',b],['pointerup',b]] as const)
+      target.dispatchEvent(new MouseEvent(name,{bubbles:true,clientX:x,clientY:20}));
+  });
+  await slide(host.querySelector('[aria-label="按住录音"]')!,100,170);
+  expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  await slide(host.querySelector('textarea')!,170,80);
+  expect(host.querySelector('[aria-label="按住录音"]')).not.toBeNull();
+});

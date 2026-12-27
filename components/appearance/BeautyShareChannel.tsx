@@ -1,3 +1,5 @@
+import { inboxScope, inboxHint } from '../../utils/inbox';
+import { validateScopedCss } from '../../utils/scopedCss';
 import {SkinPicker} from "../chat/ChatSkins";
 import {embeddedWhiteboxParts} from '../../utils/whiteboxParts';
 import {CollaborationStore} from '../../features/collaboration/store';
@@ -116,6 +118,7 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
   useEffect(()=>{let alive=true;migrateLegacyWhiteboxPresets(DB).then(list=>{if(alive&&Array.isArray(list))setLegacyCss(list.filter(item=>typeof item.code==='string').map(item=>validateDecoration({format:'sullyos-chat-decoration',version:1,name:item.name||'白框预设',parts:{css:item.code}})));}).catch(()=>setError('旧版白框预设读取失败'));return()=>{alive=false;};},[]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [inboxDraft, setInboxDraft] = useState<string>();
   const [notice,setNotice]=useState('');
   const restoreCategory = async () => {
     setBusy(true); onBusyChange(true); setError('');
@@ -453,6 +456,20 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     {page==='library'&&<div className="wardrobe-file-actions">{category==='collaboration'&&<button disabled={busy} onClick={async()=>{setBusy(true);try{const preset=createDraft?await createDraft():{format:'sullyos-chat-decoration' as const,version:1 as const,name:'我的协同工作',parts:{collaboration:validateCollaborationAppearance(await CollaborationStore.loadSettings())}};setSaveCurrent({preset,key:'decoration_global_collaboration'});}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>保存当前样式</button>}{category==='avatar'?<WardrobeConfirmAction label="摘下头像框" confirm="确认摘下" disabled={busy||applying||!targetCharacter} onConfirm={restoreCategory}>摘下当前角色和你的头像框？本机收藏会保留。</WardrobeConfirmAction>:category!=='all'&&category!=='chat'&&<button disabled={busy||applying|| (!!targetCharacterId&&!targetCharacter)} onClick={()=>void restoreCategory()}>恢复默认</button>}{!targetCharacterId&&(category==='schedule'||category==='journal')&&<button disabled={busy} onClick={()=>setSaveCurrent({preset:makeAppPreset(category,'我的'+(category==='schedule'?'日程表':'交换日记'),category==='schedule'?theme.scheduleCardAppearance:theme.journalAppearance),key:'decoration_global_'+category})}>保存当前样式</button>}{DECORATION_WORKSHOPS.filter(([id])=>id===category&&belongsInBeautyLibrary([id],libraryContext)).map(([id,label])=><button key={id} disabled={busy} onClick={()=>openMaker(id)}>{label}制作器 ＋</button>)}</div>}
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
+    {page==='library' && category==='whitebox' && <details className="rounded-xl bg-white/80 p-3 text-sm">
+      <summary>消息列表美化 · 全局</summary>
+      <textarea className="w-full h-44 border rounded-xl p-3 my-2" aria-label="消息列表 CSS"
+        placeholder={inboxHint} value={inboxDraft ?? theme.inboxCss ?? ''} onChange={e=>setInboxDraft(e.target.value)}/>
+      <button disabled={busy || inboxDraft===undefined} onClick={async()=>{
+        const css = inboxDraft ?? '';
+        const result = validateScopedCss(css, inboxScope, inboxHint);
+        if(css.trim() && !result.isValid) { setError(result.errors[0]); return; }
+        setBusy(true);
+        try { await updateTheme({inboxCss:css}); setNotice('消息列表美化已保存'); }
+        catch { setError('消息列表美化保存失败'); }
+        finally { setBusy(false); }
+      }}>保存列表样式</button>
+    </details>}
     {page==="library"&&targetCharacterId&&target&&category==="whitebox"&&<SkinPicker value={theme.chatSkins?.[target]} choose={id=>void updateTheme({chatSkins:{...theme.chatSkins,[target]:id}})}/>}
     {page === 'library' && <fieldset data-dress-guide="collection" disabled={busy} className="border-0 p-0 m-0 min-w-0">{!(['bubbles','psyche','profile','schedule','journal','date','story'].includes(category) && visibleEntries.length===0) && <BeautyWardrobe getUsage={getUsage} key={category} searchOpen={searchOpen} title={category === 'all' ? '我的收藏' : BEAUTY_CATEGORIES.find(([value]) => value === category)?.[1]} entries={visibleEntries} onEdit={editEntry} onDelete={setDeleteEntry} onUpdate={checkUpdate} onShare={entry=>{setShareSource(entry.id);setPage('mine');}} onExport={entry=>exportEntry(entry)} onApply={entry => { void applyLocal(entry); }}/>}</fieldset>}
     {page==='receive'&&<div data-dress-guide="import-page"><BeautyImportHub key={cssDraft?.text} initialCss={cssDraft} initialCategory={category==='profile'||category==='collaboration'||category==='date'||category==='story'?category:undefined} busy={busy} onFile={file=>{void importFile(file);}} onCssBatch={async items=>{await saveLibraryDecorationBatch(items);trackBeauty('import','css');await refreshSaved();setNotice(`已导入 ${items.length} 份白框，请到收藏中选择应用`);}} onCss={async(preset,origin)=>{await saveLibraryDecoration(preset,origin);trackBeauty('import','css');await refreshSaved();setReceived({kind:'chat-decoration',preset,name:preset.name});setApplyAll(false);}} codePanel={<BeautySharePanel key="receiver" surface="receive" kind="appearance" unified embedded defaultOpen initialTab="receive" sources={[]} onBusyChange={value=>{setBusy(value);onBusyChange(value);}} onReceive={receive} receivedMessage="已保存到本机预设，可选择立即应用。"/>}/></div>}

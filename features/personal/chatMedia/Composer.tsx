@@ -43,11 +43,21 @@ export default function MediaComposer({ voiceSkin, conversationId, onSend, onRec
   const held = useRef(false);
   const sendAbort = useRef<AbortController>();
   const timer = useRef<ReturnType<typeof setInterval>>();
-  const swipe = useRef<{ x: number; y: number }>();
+  const swipe = useRef<{ x: number; y: number; id: number }>();
+  const holdDelay = useRef<ReturnType<typeof setTimeout>>();
+  const stopGesture = () => { clearTimeout(holdDelay.current); swipe.current = undefined; };
+  const switchMode = (e: React.PointerEvent) => {
+    const from = swipe.current;
+    if (!from || from.id !== e.pointerId || recording || busy || recordingOnly) return;
+    const dx = e.clientX - from.x;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(e.clientY - from.y)) return;
+    stopGesture();
+    setMode(visualOnly ? dx > 0 ? '视频' : '图片' : dx > 0 ? '语音' : '录音');
+  };
   useEffect(() => { onBusyChange?.(busy || recording); }, [busy, recording, onBusyChange]);
   useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
   const cleanup = () => {
-    recognition.current = undefined; held.current = false; sendAbort.current?.abort(); epoch.current++; clearInterval(timer.current);
+    stopGesture(); recognition.current = undefined; held.current = false; sendAbort.current?.abort(); epoch.current++; clearInterval(timer.current);
     if (recorder.current?.state === 'recording') recorder.current.stop();
     stream.current?.getTracks().forEach(track => track.stop());
   };
@@ -106,8 +116,13 @@ export default function MediaComposer({ voiceSkin, conversationId, onSend, onRec
   };
   const modes = visualOnly ? ['图片', '视频'] as const : recordingOnly ? ['录音'] as const : ['录音', '语音'] as const;
   const content = <section role={sheet ? 'dialog' : undefined} aria-modal={sheet || undefined} aria-label={visualOnly ? '虚拟影像' : '发送语音'}
-    onPointerDown={e => { if ((e.target as HTMLElement).closest('button, textarea, audio')) return; swipe.current = { x: e.clientX, y: e.clientY }; }}
-    onPointerUp={e => { const from = swipe.current; swipe.current = undefined; if (!from || recording || busy || recordingOnly) return; const dx = e.clientX - from.x; if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(e.clientY - from.y)) return; setMode(visualOnly ? dx > 0 ? '视频' : '图片' : dx > 0 ? '语音' : '录音'); }}
+    onPointerDown={e => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest('button, audio') || (e.target instanceof HTMLTextAreaElement && e.target.value)) return;
+      swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    }}
+    onPointerMove={switchMode}
+    onPointerUp={e => { switchMode(e); stopGesture(); }}
+    onPointerCancel={stopGesture}
     data-skin-voice={voiceSkin?'true':undefined} style={{ ...voiceSkin, touchAction: 'pan-y' }}
     className={`sully-media-composer ${dark ? 'bg-white/[0.04] text-white/80 border border-white/10' : 'bg-white text-slate-700'} ${sheet ? 'rounded-t-[28px] px-5 pt-4 pb-6 w-full shadow-xl' : 'rounded-2xl px-4 py-3 mx-3 mb-2'}`}>
     <div className="flex items-center justify-between gap-3 mb-4"><div className="flex gap-5" role="tablist" aria-label="发送方式">{modes.map(kind => <button type="button" role="tab" aria-selected={kind === mode} disabled={recording || busy} key={kind} onClick={() => setMode(kind)} className={`flex items-center gap-1.5 pb-2 text-sm border-b-2 ${mode === kind ? dark ? 'text-white border-white font-medium' : 'text-slate-900 border-slate-900 font-medium' : dark ? 'text-white/40 border-transparent' : 'text-slate-400 border-transparent'}`}>{kind === '录音' ? <Microphone size={17} /> : kind === '语音' ? <ChatText size={17} /> : kind === '图片' ? <Image size={17} /> : <VideoCamera size={17} />}{kind === '录音' ? '真实语音' : `虚拟${kind}`}</button>)}</div>{onClose && <button type="button" aria-label="关闭语音面板" disabled={busy || recording} onClick={onClose} className="p-2 text-slate-400"><X size={19} /></button>}</div>
@@ -115,17 +130,31 @@ export default function MediaComposer({ voiceSkin, conversationId, onSend, onRec
       {blob ? <div className="py-2"><Preview blob={blob} /><button type="button" disabled={busy} onClick={() => { resetRecognition(); setBlob(undefined); setSeconds(0); }} className="inline-flex gap-1 items-center mt-3 text-xs text-slate-400"><ArrowCounterClockwise size={14} />重新录制</button></div> : <>
         <button type="button" aria-label="按住录音" disabled={disabled}
           onContextMenu={e => e.preventDefault()}
-          onPointerDown={e => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); e.currentTarget.setPointerCapture?.(e.pointerId); void start(); }}
-          onPointerUp={e => { e.stopPropagation(); release(); }}
+          onPointerDown={e => {
+            if (e.button !== 0 || recording || busy || swipe.current) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            if (recordingOnly || e.pointerType === 'mouse') { void start(); return; }
+            // Give a horizontal flick priority over opening the microphone.
+            swipe.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+            holdDelay.current = setTimeout(() => { swipe.current = undefined; void start(); }, 220);
+          }}
+          onPointerMove={e => {
+            const from = swipe.current;
+            if (from && Math.abs(e.clientX - from.x) > 10) clearTimeout(holdDelay.current);
+            switchMode(e);
+          }}
+          onPointerUp={e => { e.stopPropagation(); switchMode(e); stopGesture(); release(); }}
           onPointerCancel={() => { cleanup(); setRecording(false); setBusy(false); }}
-          onLostPointerCapture={release}
+          onLostPointerCapture={() => { stopGesture(); release(); }}
           onKeyDown={e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); void start(); } }}
           onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') release(); }}
           style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
           className={`w-20 h-20 rounded-full inline-flex items-center justify-center transition-colors ${recording ? 'bg-rose-100 text-rose-500' : dark ? 'bg-white/10 text-white/75' : 'bg-slate-100 text-slate-600'} disabled:opacity-50`}><Microphone size={34} weight={recording ? 'fill' : 'regular'} /></button>
-        <p className="text-sm mt-3">{recording ? `松开结束 · ${Math.floor(seconds)} 秒` : busy ? '正在获取麦克风权限' : '按住说话'}</p><p className={`text-[11px] mt-1 ${dark ? 'text-white/40' : 'text-slate-400'}`}>{recordingOnly ? '最长 2 分钟' : '右滑输入虚拟语音 · 最长 2 分钟'}</p>
+        <p className="text-sm mt-3">{recording ? `松开结束 · ${Math.floor(seconds)} 秒` : busy ? '正在获取麦克风权限' : '按住说话'}</p>
       </>}
-    </div> : <textarea rows={3} value={text} maxLength={4000} onChange={e => setText(e.target.value)} placeholder={mode === '语音' ? '输入想说的话…' : `描述${mode}中的画面…`} className="w-full bg-slate-50 rounded-2xl p-3 text-sm outline-none resize-none" />}
+    </div> : <textarea style={{touchAction: text ? 'auto' : 'pan-y'}} rows={3} value={text} maxLength={4000} onChange={e => setText(e.target.value)} placeholder={mode === '语音' ? '输入想说的话…' : `描述${mode}中的画面…`} className="w-full bg-slate-50 rounded-2xl p-3 text-sm outline-none resize-none" />}
     {mode === '录音' && blob && onRecognize && <div className="mt-3 space-y-2 text-left select-text">
       {recognizing && <p role="status" className="text-xs text-slate-400">正在识别原文和语气，可以直接发送，识别会继续…</p>}
       {recognized && <>

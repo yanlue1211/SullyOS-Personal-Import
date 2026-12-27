@@ -3,12 +3,12 @@ import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { isChatPreviewMessage } from '../utils/chatMessageVisibility';
-import { inboxTime, preview, inboxOrder, groupPreview, inboxScope, inboxHint } from '../utils/inbox';
-import { validateScopedCss } from '../utils/scopedCss';
+import { inboxTime, preview, inboxOrder, groupPreview } from '../utils/inbox';
+import { cachedPreview, readPreview, watchInbox } from '../utils/inboxCache';
 import TokenImg from '../components/os/TokenImg';
 import './Inbox.css';
 
-type Summary = { time: number; body: string };
+let scrollPosition = 0;
 export default function Inbox() {
   const {
     characters,
@@ -18,13 +18,12 @@ export default function Inbox() {
     theme,
     updateTheme,
     unreadMessages,
-    lastMsgTimestamp,
     addToast,
   } = useOS();
   const [query, search] = useState('');
-  const [data, setData] = useState<Record<string, Summary>>({});
+  const [, redraw] = React.useReducer(value => value + 1, 0);
   const [menu, select] = useState('');
-  const [css, edit] = useState<string>();
+  const list = useRef<HTMLElement>(null);
   const timer = useRef<number>();
   const held = useRef(false);
   const stop = () => window.clearTimeout(timer.current);
@@ -49,37 +48,43 @@ export default function Inbox() {
       group: true,
     })),
   ];
-  const signature = JSON.stringify(rows.map((r) => [r.key, r.name]));
+  const signature = JSON.stringify(rows.map(r => r.key));
+  React.useLayoutEffect(() => {
+    const node = list.current!;
+    node.scrollTop = scrollPosition;
+    return () => { scrollPosition = node.scrollTop; };
+  }, []);
   useEffect(() => {
     let disposed = false;
-    const load = async () => {
-      const next: Record<string, Summary> = {};
-      await Promise.all(
-        rows.map(async (r) => {
-          const [m] = (
-            r.group
-              ? await DB.getRecentGroupMessagesWithCount(r.id, 1, groupPreview)
-              : await DB.getRecentMessagesWithCount(r.id, 1, isChatPreviewMessage)
-          ).messages;
-          const sender = r.group && m ? (m.role === 'user' ? '我' : names.get(m.charId)) : '';
-          next[r.key] = { time: m?.timestamp || 0, body: (sender ? sender + '：' : '') + preview(m) };
-        }),
-      );
-      if (!disposed) setData(next);
-    };
-    const refresh = () =>
-      void load().catch(() => {
-        if (!disposed) addToast('消息预览读取失败', 'error');
+    let frame = 0;
+    const refresh = () => {
+      frame = 0;
+      const pending = rows.map(r => readPreview(r.key, async () => {
+        const [m] = (r.group
+          ? await DB.getRecentGroupMessagesWithCount(r.id, 1, groupPreview)
+          : await DB.getRecentMessagesWithCount(r.id, 1, isChatPreviewMessage)).messages;
+        return { time: m?.timestamp || 0, body: preview(m),
+          sender: r.group && m ? (m.role === 'user' ? '我' : m.charId) : undefined };
+      })).filter(Boolean);
+      if (pending.length) void Promise.allSettled(pending).then(results => {
+        if (disposed) return;
+        redraw();
+        if (results.some(r => r.status === 'rejected')) addToast('消息预览读取失败', 'error');
       });
-    refresh();
-    window.addEventListener('focus', refresh);
-    return () => {
-      disposed = true;
-      window.removeEventListener('focus', refresh);
     };
-  }, [signature, lastMsgTimestamp]);
+    const unsubscribe = watchInbox(rows.map(r => r.key), () => {
+      if (!frame) frame = requestAnimationFrame(refresh);
+    });
+    refresh();
+    return () => { disposed = true; unsubscribe(); cancelAnimationFrame(frame); };
+  }, [signature]);
   const visible = rows
-    .map((r) => ({ ...r, ...data[r.key], pinned: pins.includes(r.key), count: unreadMessages[r.key] || 0 }))
+    .map(r => {
+      const item = cachedPreview(r.key);
+      const sender = item?.sender === '我' ? '我' : names.get(item?.sender || '');
+      return { ...r, time: item?.time || 0, body: (sender ? sender + '：' : '') + (item?.body || ''),
+        pinned: pins.includes(r.key), count: unreadMessages[r.key] || 0 };
+    })
     .filter((r) => (r.name + r.alias + (r.body || '')).toLowerCase().includes(query.trim().toLowerCase()))
     .sort(inboxOrder);
   const total = Object.values(unreadMessages).reduce((a, b) => a + b, 0);
@@ -92,7 +97,6 @@ export default function Inbox() {
             ‹
           </button>
           <b>消息{total ? ' (' + total + ')' : ''}</b>
-          <button onClick={() => edit(theme.inboxCss || '')}>美化</button>
         </header>
         <input
           type="search"
@@ -102,7 +106,7 @@ export default function Inbox() {
           value={query}
           onChange={(e) => search(e.target.value)}
         />
-        <section className="sully-inbox-list">
+        <section ref={list} className="sully-inbox-list">
           {visible.map((r) => (
             <button
               key={r.key}
@@ -154,12 +158,12 @@ export default function Inbox() {
           {!visible.length && <p className="text-center mt-12 opacity-60">暂无匹配会话</p>}
         </section>
       </main>
-      {(menu || css !== undefined) && (
+      {menu && (
         <div
           className="absolute inset-0 z-50 bg-black/25 flex items-end"
           onClick={() => {
             select('');
-            edit(undefined);
+
           }}
         >
           <section
@@ -167,7 +171,6 @@ export default function Inbox() {
             className="w-full rounded-t-3xl bg-white p-6 pb-safe flex flex-col gap-5"
             onClick={(e) => e.stopPropagation()}
           >
-            {menu ? (
               <button
                 onClick={() => {
                   void updateTheme({
@@ -178,32 +181,11 @@ export default function Inbox() {
               >
                 {pins.includes(menu) ? '取消置顶' : '置顶聊天'}
               </button>
-            ) : (
-              <>
-                <b>消息列表美化</b>
-                <textarea
-                  className="h-52 text-sm border rounded-xl p-3"
-                  placeholder="粘贴协同工作的消息列表 CSS"
-                  value={css}
-                  onChange={(e) => edit(e.target.value)}
-                />
-                <button
-                  onClick={() => {
-                    const v = validateScopedCss(css || '', inboxScope, inboxHint);
-                    if (css?.trim() && !v.isValid) return addToast(v.errors[0], 'error');
-                    void updateTheme({ inboxCss: css });
-                    edit(undefined);
-                  }}
-                >
-                  保存
-                </button>
-              </>
-            )}
             <button
               className="pb-5"
               onClick={() => {
                 select('');
-                edit(undefined);
+
               }}
             >
               取消
