@@ -148,3 +148,14 @@ export async function getUserLocationPreview(userName?: string): Promise<{ conte
     return { context: renderUserLocationContext(snapshot, userName), ...(snapshot?.kind === 'place' && snapshot.attribution ? {attribution:snapshot.attribution} : {}),
         failureHint: snapshot?.kind === 'unavailable' ? snapshot.failureHint || snapshot.description : undefined };
 }
+
+/** 点单只取本次位置，代理仅接收约公里级坐标。 */
+export async function getPositionOutsideHiddenPlaces() {
+    const regions = loadUserLocationConfig().regions;
+    const fix = await getCurrentPositionSmart({ quiet: true });
+    if (!isLocationFix(fix) || matchUserPrivacyRegion(fix, regions) ||
+        matchUserPrivacyRegion(fix, loadUserLocationConfig().regions)) {
+        throw new Error('位置不可用或处于隐藏地点范围内，请选择城市。');
+    }
+    return { ...fix, longitude: Number(fix.longitude.toFixed(2)), latitude: Number(fix.latitude.toFixed(2)) };
+}

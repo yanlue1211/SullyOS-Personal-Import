@@ -296,3 +296,59 @@ export const restoreAvatarModelBackup = async (
 
   return result;
 };
+
+type Selection = { vrm?: boolean; live2d?: boolean };
+const indexPath = 'avatar-models/index.json';
+const portableId = (id: string) => /^video-avatar-[a-zA-Z0-9_-]{1,160}$/.test(id);
+type LinkedModel = { id: string; bytes: number; owners: string[]; format: VideoAvatarConfig['format'] };
+
+/** Keep binary packages out of the JSON writer. The index contains no scripts or executable settings. */
+export async function writeLinkedModels(zip: import('./backupFormat').ZipFileWriter, selection: Selection, missing: (id:string)=>void) {
+  const models = new Map<string, LinkedModel>();
+  for (const char of await DB.getAllCharacters()) {
+    for (const config of [char.videoAvatar, ...(char.videoAvatarWardrobe || [])]) {
+      if (!config || !selection[config.format] || (config.format === 'live2d' && config.builtIn)) continue;
+      const id = config.assetId;
+      if (!portableId(id)) { missing(id); continue; }
+      const known = models.get(id);
+      if (known) { if (!known.owners.includes(char.id)) known.owners.push(char.id); continue; }
+      const blob = await DB.getBlobAsset(id);
+      if (!blob?.size) { missing(id); continue; }
+      const path = 'avatar-models/' + id;
+      if (zip.fileBlob) zip.fileBlob(path, blob, {compression:'STORE'});
+      else zip.file(path, new Uint8Array(await blob.arrayBuffer()), {compression:'STORE'});
+      models.set(id,{ id, bytes:blob.size, owners:[char.id], format:config.format });
+    }
+  }
+  if (models.size) zip.file(indexPath, JSON.stringify([...models.values()]));
+}
+
+/** A supplement can fill an exact model reference but cannot change the active outfit. */
+export async function restoreLinkedModels(zip: import('./backupFormat').ZipFileReader, report: (id:string,reason:'missing'|'damaged')=>void) {
+  const index = zip.file(indexPath);
+  if (!index) return;
+  if ((index.uncompressedSize ?? 0) > 4 * 1024 * 1024) throw Error('模型清单过大');
+  const records: LinkedModel[] = JSON.parse(await index.async('string'));
+  if (!Array.isArray(records)) throw Error('模型清单格式错误');
+  const chars = new Map((await DB.getAllCharacters()).map(c => [c.id,c]));
+  for (const item of records) {
+    if (!item || typeof item.id !== 'string' || !portableId(item.id) || !Number.isSafeInteger(item.bytes)
+        || item.bytes < 1 || !Array.isArray(item.owners) || !['vrm','live2d'].includes(item.format)) throw Error('模型清单字段错误');
+    const {id} = item;
+    const matched = item.owners.some(owner => {
+      const c = chars.get(owner);
+      return c && [c.videoAvatar,...(c.videoAvatarWardrobe || [])].some(m => m?.assetId === id && m.format === item.format);
+    });
+    if (!matched) { report(id,'missing'); continue; }
+    if ((await DB.getBlobAsset(id))?.size) continue;
+    const entry = zip.file('avatar-models/' + id);
+    if (!entry) { report(id,'missing'); continue; }
+    if (entry.uncompressedSize !== undefined && entry.uncompressedSize !== item.bytes) { report(id,'damaged'); continue; }
+    let blob: Blob;
+    try {
+      blob = entry.pagedBlob ? await entry.pagedBlob() : new Blob([(await entry.async('uint8array')).slice().buffer]);
+    } catch { report(id,'damaged'); continue; }
+    if (blob.size !== item.bytes) { report(id,'damaged'); continue; }
+    await DB.putBlobAsset(id, blob.slice(0, blob.size, item.format === 'vrm' ? 'model/gltf-binary' : 'application/zip'));
+  }
+}

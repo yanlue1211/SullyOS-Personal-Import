@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getCurrentPositionSmart } from '../../utils/geo';
+import { getPositionOutsideHiddenPlaces } from '../../utils/userLocation';
 
 /**
  * 瑞幸定位选择 (点"瑞一杯"时弹出)
@@ -36,7 +36,7 @@ const LuckinLocationModal: React.FC<{
     const useGeo = async () => {
         setLocating(true); setErr(null); setGeo(null);
         try {
-            const r = await getCurrentPositionSmart(); // 原生走 Capacitor 插件(弹权限), 浏览器走 navigator
+            const r = await getPositionOutsideHiddenPlaces(); // 原生走 Capacitor 插件(弹权限), 浏览器走 navigator
             setGeo({ lng: r.longitude, lat: r.latitude, acc: r.accuracy });
         } catch (e: any) {
             setErr(e?.message || '定位失败, 直接选城市也行');
@@ -69,7 +69,7 @@ const LuckinLocationModal: React.FC<{
                     <button onClick={useGeo} disabled={locating}
                         className="w-full p-3 rounded-xl bg-white border border-[#E6DFCF] text-[13px] font-bold text-[#0B1F3A] active:scale-[0.98] disabled:opacity-60">
                         {locating ? '定位中…' : '📡 用我的定位'}
-                        <span className="block text-[10px] font-normal text-slate-400 mt-0.5">开了手机精确定位走 GPS, 梯子不影响; 关了会退回 IP 定位, 可能被梯子带偏</span>
+                        <span className="block text-[10px] font-normal text-slate-400 mt-0.5">查店只发送约公里级位置，附近门店顺序可能有偏差。也可以直接选城市。</span>
                     </button>
 
                     {err && <div className="text-[11px] text-red-600 bg-red-50 rounded-lg p-2">{err}</div>}
@@ -82,7 +82,7 @@ const LuckinLocationModal: React.FC<{
                                 <div className="text-[11px] font-bold text-slate-700">
                                     {poor ? '⚠️ 定位精度较低' : '✅ 定位成功'} · 精度 ±{geo.acc >= 1000 ? `${accKm.toFixed(1)}km` : `${Math.round(geo.acc)}m`}
                                 </div>
-                                <div className="text-[10px] text-slate-500 font-mono mt-0.5">{geo.lat.toFixed(5)}, {geo.lng.toFixed(5)}</div>
+                                <div className="text-[10px] text-slate-500 font-mono mt-0.5">{geo.lat.toFixed(2)}, {geo.lng.toFixed(2)}</div>
                                 {poor && <div className="text-[10px] text-amber-700 mt-1 leading-snug">这多半是 IP 定位 (可能被梯子带偏)。要么开手机精确定位重试, 要么直接选下面城市。</div>}
                                 <button onClick={() => onPick(geo.lng, geo.lat, poor ? '我的定位(粗略)' : '我的定位')}
                                     className="mt-1.5 w-full py-1.5 bg-[#0B1F3A] text-white text-[12px] font-bold rounded-lg active:scale-95">

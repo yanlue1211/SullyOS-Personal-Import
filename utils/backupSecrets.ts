@@ -22,6 +22,9 @@ export const LOCAL_SECRET_KEYS: Readonly<Record<string, SecretRule>> = {
     os_cloud_backup_config: /^(?:password|githubToken)$/,
     push_vapid_v1: /^vapidPrivateKey$/,
     'aetheros.mcp.servers': /^(?:token|proxyKey|customHeaders\.value)$/,
+    'sully:weibo-session:v1': 'whole',
+    'sully:weibo-session:v2': 'whole',
+    os_xhs_spider_v3_session: 'whole',
     sully_music_cfg_v1: /^cookie$/,
     [USER_LOCATION_STORAGE_KEY]: /^(?:amapKey|geoapifyKey)$/,
     browser_brave_key: 'whole',
@@ -54,7 +57,7 @@ export function localSecretRule(key: string): SecretRule | undefined {
 const keyMaps = ['eventNotifFlags','worldHomeLocal','luckinLocal','mcdLocal','memoryPalaceFlags','mcpLocal'];
 const connectionFields = ['apiConfig','apiPresets','checkPhoneApi','realtimeConfig','memoryPalaceConfig',
     'studyApiConfig','cloudBackupConfig','remoteVectorConfig','pushVapid','beautyAuthorLocal','vrPostOffice',
-    'userLocationSettings','browserConfig'];
+    'userLocationSettings','browserConfig','availableModels'];
 export const privateAssets = ['ls_mirror_v1','friend_feed_api','desktop_pet_api','moments_kanata_api_v1'];
 const secretField = /(?:apiKey|appSecret|serverToken|masterKey|githubToken|cookie|xsecToken|braveKey|anonKey|vapidPrivateKey|^password$|^proxyKey)$/i;
 
@@ -87,7 +90,7 @@ export function stripSingleBackupSettings(data:Record<string,any>) {
     // Exclude whole endpoint groups, including URLs containing query credentials and serialized MCP headers.
     for(const key of connectionFields)delete data[key];
     for(const field of keyMaps)if(data[field])data[field]=Object.fromEntries(
-        Object.entries(data[field]).filter(([key])=>!localSecretRule(key) && !/(?:secret|token|cookie|password|api_?key|auth|credential)/i.test(key)));
+        Object.entries(data[field]).filter(([key])=>key !== 'os_analytics' && !localSecretRule(key) && !/(?:secret|token|cookie|password|api_?key|auth|credential)/i.test(key)));
     if(data.collaborationSettings)data.collaborationSettings=clean(data.collaborationSettings);
     delete data.amsg2GlobalConfig;
 }
@@ -140,4 +143,30 @@ export async function retainConnections(db:IDBDatabase,store:string,rows:any[]){
         for(const id of privateAssets)if(saved.has(id)&&saved.get(id))result.push(saved.get(id));
     }
     return result;
+}
+
+/** Apply before staging. A declined connection never gets paired with local credentials. */
+export async function chooseBackupConnections(
+    data: Record<string, any>, mediaOnly: boolean,
+    confirmConnections?: () => Promise<boolean> | boolean,
+    confirmAuthor?: () => Promise<boolean> | boolean,
+) {
+    if (mediaOnly || data.apiKeysStripped === true || !(await confirmConnections?.())) {
+        stripSingleBackupSettings(data);
+        return;
+    }
+    if (data.beautyAuthorLocal) {
+        const { readRememberedBeautyAuthor } = await import('./beautyAuthorBackup');
+        const { readBeautySession } = await import('./beautyShareClient');
+        const saved = readRememberedBeautyAuthor();
+        const active = readBeautySession();
+        const incoming = data.beautyAuthorLocal;
+        if ((saved && (saved.authorCode !== incoming.authorCode || saved.password !== incoming.password))
+            || (active && active.authorCode !== incoming.authorCode)) {
+            if (!(await confirmAuthor?.())) delete data.beautyAuthorLocal;
+        } else if (saved) {
+            // Avoid clearing a valid login just to write the same identity back.
+            delete data.beautyAuthorLocal;
+        }
+    }
 }

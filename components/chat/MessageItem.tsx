@@ -1,3 +1,4 @@
+import { withoutLuckinLocation } from '../../utils/luckinLocation';
 import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT } from './ChatAvatarTimestamp';
 import { cleanCallKeepsake } from '../../features/personal/chatMedia/callFormat';
 import { parseYearReviewCard } from '../../utils/yearReview/chatCard';
@@ -2343,7 +2344,7 @@ const MessageItem = React.memo(({
     }
 
     if (m.type === 'luckin_card') {
-        const meta = m.metadata || {};
+        const meta = withoutLuckinLocation(m).metadata || {};
         const kind = meta.luckinCardKind;
         // 来自小程序的卡片 (proposal / cart / candidate) → 主聊天里只渲染一张"刷卡"占位
         if (kind === 'proposal' || kind === 'cart' || kind === 'candidate' || meta.fromLuckinMiniApp) {
@@ -2383,7 +2384,7 @@ const MessageItem = React.memo(({
                     deptId={meta.luckinToolArgs?.deptId}
                     args={meta.luckinToolArgs}
                     preview={meta.luckinToolResult}
-                    loc={meta.luckinLoc}
+                    charId={m.charId}
                 />
             );
         }
@@ -2394,7 +2395,6 @@ const MessageItem = React.memo(({
                 args={meta.luckinToolArgs}
                 result={meta.luckinToolResult}
                 error={meta.luckinToolError}
-                rawText={meta.luckinToolRawText}
                 kind={kind || 'generic'}
                 onSendCart={onLuckinSendCart}
                 onCandidate={onLuckinCandidate}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getCurrentPositionSmart } from './geo';
 import { queryAmapLocation } from './amapUserLocation';
-import { getBackgroundUserLocationContext, getUserLocationContext, getUserLocationPreview, refreshUserLocation, saveUserLocationConfig } from './userLocation';
+import { getPositionOutsideHiddenPlaces, getBackgroundUserLocationContext, getUserLocationContext, getUserLocationPreview, refreshUserLocation, saveUserLocationConfig } from './userLocation';
 import { AmapLocationError } from './amapUserLocation';
 import {
     isUserLocationLookupUrl, locationDistanceMeters, matchUserPrivacyRegion, userLocationPlaceName,
@@ -273,4 +273,12 @@ it('rechecks audience while a device lookup is in flight',async()=>{
     const request=getUserLocationContext('小雨','a');
     saveUserLocationConfig({...config,characterIds:[]});resolve(fix);
     expect(await request).toBe('');expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('瑞幸定位单独检查隐藏地点，只交出粗略位置，不请求地图',async()=>{
+    saveUserLocationConfig({...config, enabled:false});
+    await expect(getPositionOutsideHiddenPlaces()).rejects.toThrow('隐藏地点');
+    vi.mocked(getCurrentPositionSmart).mockResolvedValue({...outside, longitude:120.014321});
+    expect((await getPositionOutsideHiddenPlaces()).longitude).toBe(120.01);
+    expect(fetchMock).not.toHaveBeenCalled();
 });

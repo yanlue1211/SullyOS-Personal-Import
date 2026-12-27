@@ -1,3 +1,4 @@
+import { setLuckinSessionLocation } from '../utils/luckinLocation';
 import { dialectSpeech, dialectText, adaptDialectCues, routedDialect } from '../utils/dialectVoice';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
@@ -2295,9 +2296,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setShowLuckinLoc(true); // 先选定位 (GPS 常抓到机房位置, 让用户选城市)
     }, [addToast]);
 
-    // 选完定位 → 正式激活角色瑞幸模式, 把坐标注入给角色
+    // 选完定位 → 正式激活角色瑞幸模式, 只把位置名称提供给角色
     const onLuckinLocationPick = useCallback((lng: number, lat: number, cityName?: string) => {
-        luckinChatRef.current = { active: true, longitude: lng, latitude: lat, cityName };
+        setLuckinSessionLocation({ longitude: lng, latitude: lat });
+        luckinChatRef.current = { active: true, cityName };
         setLuckinMode(true);
         setShowLuckinLoc(false);
         trackEvent('开启瑞一杯聊天点单');
@@ -2312,9 +2314,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [addToast]);
 
     const deactivateLuckin = useCallback(() => {
+        setLuckinSessionLocation(null);
         luckinChatRef.current = { active: false };
         setLuckinMode(false);
     }, []);
+
+    useEffect(() => { deactivateLuckin(); return () => setLuckinSessionLocation(null); }, [char?.id, deactivateLuckin]);
 
     // 用户在菜单卡里点"发送给角色"时, 把购物车作为 user 消息插入
     const handleMcdSendCart = useCallback(async (items: import('../components/chat/McdCard').McdCartItem[]) => {

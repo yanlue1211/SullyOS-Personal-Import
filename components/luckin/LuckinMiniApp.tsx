@@ -1,3 +1,4 @@
+import { getPositionOutsideHiddenPlaces } from '../../utils/userLocation';
 /**
  * 瑞幸小程序 (按真实官方 MCP 文档实现)
  *
@@ -48,8 +49,7 @@ interface CartLine {
 interface OrderContext {
     deptId: number | string;
     storeName?: string;
-    longitude: number;
-    latitude: number;
+
 }
 
 type Step = 'location' | 'store' | 'menu' | 'review' | 'success';
@@ -123,14 +123,16 @@ const LocationStep: React.FC<{ onPick: (lng: number, lat: number) => void }> = (
     const [lng, setLng] = useState('');
     const [lat, setLat] = useState('');
 
-    const useGeo = () => {
-        if (!navigator.geolocation) { setErr('当前环境不支持定位, 请手动选城市或输入经纬度'); return; }
+    const useGeo = async () => {
         setLocating(true); setErr(null);
-        navigator.geolocation.getCurrentPosition(
-            (pos) => { setLocating(false); onPick(pos.coords.longitude, pos.coords.latitude); },
-            (e) => { setLocating(false); setErr(`定位失败: ${e.message}。可手动选城市或输入经纬度`); },
-            { enableHighAccuracy: true, timeout: 8000 }
-        );
+        try {
+            const fix = await getPositionOutsideHiddenPlaces();
+            onPick(fix.longitude, fix.latitude);
+        } catch (e: any) {
+            setErr(e?.message || '定位失败, 请手动选择城市或输入经纬度');
+        } finally {
+            setLocating(false);
+        }
     };
 
     const submitManual = () => {
@@ -216,7 +218,7 @@ const StoreStep: React.FC<{ loc: { lng: number; lat: number }; onPick: (ctx: Ord
                     <div className="text-center py-8 text-[12px] text-slate-500">附近没查到门店, 换个位置或门店名试试。</div>
                 ) : stores.map((s: any, i: number) => (
                     <button key={s.deptId || i}
-                        onClick={() => onPick({ deptId: s.deptId, storeName: s.deptName, longitude: loc.lng, latitude: loc.lat })}
+                        onClick={() => onPick({ deptId: s.deptId, storeName: s.deptName })}
                         className="w-full p-3 rounded-xl bg-white border border-[#E6DFCF] active:scale-[0.99] active:bg-[#FAF7F0] transition text-left">
                         <div className="flex items-start gap-2">
                             <span className="text-xl shrink-0 mt-0.5">🏪</span>
@@ -532,12 +534,13 @@ const MenuStep: React.FC<{
 // ========== Step 4: 确认订单 (previewOrder → createOrder) ==========
 
 const ReviewStep: React.FC<{
+    loc: { lng: number; lat: number };
     ctx: OrderContext;
     cart: Map<string, CartLine>;
     onCart: (line: { skuCode: string; productId: number | string; name: string; price?: any; spec?: string }, delta: number) => void;
     onBack: () => void;
     onOrderPlaced: (orderResult: any) => void;
-}> = ({ ctx, cart, onCart, onBack, onOrderPlaced }) => {
+}> = ({ loc, ctx, cart, onCart, onBack, onOrderPlaced }) => {
     const lines = (Array.from(cart.values()) as CartLine[]);
     const localTotal = lines.reduce((s: number, l: CartLine) => {
         const p = typeof l.price === 'string' ? parseFloat(l.price) : (typeof l.price === 'number' ? l.price : 0);
@@ -578,8 +581,8 @@ const ReviewStep: React.FC<{
             const args: any = {
                 deptId: ctx.deptId,
                 productList: productList(),
-                longitude: ctx.longitude,
-                latitude: ctx.latitude,
+                longitude: loc.lng,
+                latitude: loc.lat,
             };
             const coupons = preview?.couponCodeList;
             if (Array.isArray(coupons) && coupons.length) args.couponCodeList = coupons;
@@ -1075,8 +1078,8 @@ const LuckinMiniApp: React.FC<LuckinMiniAppProps> = ({ open, onClose, char, mess
                     {step === 'menu' && ctx && (
                         <MenuStep ctx={ctx} cart={cart} onCart={updateCart} onProductsSeen={handleProductsSeen} onBack={() => setStep('store')} onReview={() => setStep('review')} />
                     )}
-                    {step === 'review' && ctx && (
-                        <ReviewStep ctx={ctx} cart={cart} onCart={updateCart} onBack={() => setStep('menu')} onOrderPlaced={handleOrderPlaced} />
+                    {step === 'review' && ctx && loc && (
+                        <ReviewStep loc={loc} ctx={ctx} cart={cart} onCart={updateCart} onBack={() => setStep('menu')} onOrderPlaced={handleOrderPlaced} />
                     )}
                     {step === 'success' && ctx && orderResult && (
                         <SuccessStep ctx={ctx} orderResult={orderResult} onClose={onClose} />

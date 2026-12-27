@@ -961,6 +961,7 @@ const Settings: React.FC = () => {
    * 对方的 App 会静默连上来，把 ta 的 API 凭据和聊天上下文写进你的 D1，而 ta 手里的
    * 主密钥能解开你那台机器上所有的密文。换设备恢复自己的备份才需要它。
    */
+  const [exportModels, setExportModels] = useState({vrm:false, live2d:false});
   const [exportApiKeys, setExportApiKeys] = useState(() => readBackupPreferences().includeApiKeys);
   const [exportBackendConnection, setExportBackendConnection] = useState(() => readBackupPreferences().includeBackendConnection);
   const [showVapidModal, setShowVapidModal] = useState(false);
@@ -1702,7 +1703,7 @@ const Settings: React.FC = () => {
 
           // Trigger export (Context handles loading state UI)
           setExportMissingAssets([]);
-          const blob = await exportSystem(mode, { includeApiKeys: exportApiKeys, includeBackendConnection: exportBackendConnection, onMissingAssets: setExportMissingAssets });
+          const blob = await exportSystem(mode, { models:exportModels, includeApiKeys: exportApiKeys, includeBackendConnection: exportBackendConnection, onMissingAssets: setExportMissingAssets });
 
           const complete=backupCompletionOnce();
           const fileName = `Sully_Backup_${mode}_${new Date().toISOString().slice(0, 10)}.zip`;
@@ -1733,6 +1734,16 @@ const Settings: React.FC = () => {
 
   // 本地导入和云端恢复共用。备份里带着 Worker 后端连接时问一句：程序分不清这份文件是自己的
   // 还是别人的（换新设备时用户 id 本来就对不上），只有拿着文件的人知道，所以把话问出去。
+  const confirmConnections = () => requestConfirm({
+      title: '是否迁移备份中的连接和账号？',
+      message: '仅导入数据会保留本机 API、云备份、远端记忆库及登录设置。只在确认备份来自你自己的设备时迁移连接，主动消息 Worker 会另外询问。',
+      confirmText: '迁移我的连接', cancelText: '仅导入数据', variant: 'warning',
+  });
+  const confirmAuthor = () => requestConfirm({
+      title: '美化作者身份冲突',
+      message: '备份中的作者身份或密码与本机不同。替换后会退出当前美化作者登录。',
+      confirmText: '替换作者身份', cancelText: '保留本机身份', variant: 'warning',
+  });
   const confirmBackendRestore = (workerUrl: string) => requestConfirm({
       title: '恢复主动消息后端连接',
       message: <span className="whitespace-pre-line">{`备份中的 Worker 地址：${workerUrl}\n\n只连接你自己的 Worker。连上他人的 Worker 会把 API 密钥和聊天记录写入对方服务器。跳过连接仍可恢复其余数据。`}</span>,
@@ -1746,7 +1757,7 @@ const Settings: React.FC = () => {
       if (!file) return;
 
       // Pass the File object directly to importSystem
-      importSystem(file, { confirmBackendRestore }).catch(err => {
+      importSystem(file, { confirmBackendRestore, confirmConnections, confirmAuthor }).catch(err => {
           console.error(err);
           // 只上报归类后的固定枚举：报错原文（可能含文件路径/内容片段）只留在 console
           const rawMessage = String(err?.message || '');
@@ -1970,7 +1981,7 @@ const Settings: React.FC = () => {
       }
       setShowCloudRestoreModal(false);
       try {
-          await cloudRestoreFromWebDAV(file, { confirmBackendRestore });
+          await cloudRestoreFromWebDAV(file, { confirmBackendRestore, confirmConnections, confirmAuthor });
       } catch (err: any) {
           // 只区分「下载阶段」还是「导入阶段」，报错原文只进 showError / console
           trackEvent('从云端恢复失败', {
@@ -2428,12 +2439,21 @@ const Settings: React.FC = () => {
                 { id: 'primary', label: '本地文件', content: <>
 
             <BackupMissingAssetsNotice items={exportMissingAssets} />
+            <fieldset className="mb-3 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
+                <legend>整合备份和媒体补包 · 附带模型</legend>
+                <div className="flex gap-6">{(['vrm','live2d'] as const).map(format =>
+                    <label key={format} className="flex items-center gap-2 min-h-11">
+                        <input type="checkbox" checked={exportModels[format]} onChange={e=>setExportModels({...exportModels,[format]:e.target.checked})}/>
+                        {format==='vrm'?'VRM':'Live2D'}
+                    </label>)}</div>
+                <p>模型可能很大。补包只补同一角色缺失的模型文件，换设备请先恢复角色资料。</p>
+            </fieldset>
             <label className="mb-3 flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 cursor-pointer">
                 <input type="checkbox" className="mt-0.5 shrink-0" checked={exportApiKeys}
                     onChange={e=>setExportApiKeys(updateBackupPreferences({includeApiKeys:e.target.checked}).includeApiKeys)} />
                 <span className="text-[11px] leading-relaxed text-slate-600">
                     <b>备份包含 API 密钥</b>
-                    <span className="block">本地和云端共用。关闭后不带全局连接设置、预设库和 Worker 连接，恢复时沿用本机配置。换设备需重新配置。聊天和图片中的私人信息仍会保留。</span>
+                    <span className="block">默认关闭，本地和云端共用。关闭后不带全局连接设置、预设库和 Worker 连接，恢复时沿用本机配置。换设备需重新配置。聊天和图片中的私人信息仍会保留。</span>
                 </span>
             </label>
 
@@ -4904,6 +4924,20 @@ const Settings: React.FC = () => {
                   <p className="text-[10px] text-blue-700/70 leading-relaxed">
                       启用后，在聊天里点 + 号 → 第二页 → 瑞一杯，发送"瑞一杯"激活，角色就能为你查门店、搜咖啡、选规格、下单到店自提、查取餐码。
                   </p>
+                          <button type="button" className="w-full py-3 text-xs rounded-xl border" onClick={async () => {
+                              if (!window.confirm('清除本机所有角色瑞幸卡片中的旧定位、原始响应和精确距离？保留聊天、门店与订单。已导出的文件不会改变。')) return;
+                              try {
+                                  const { clearLuckinLocations } = await import('../utils/luckinLocation');
+                                  const { openDB } = await import('../utils/db');
+                                  const count = await clearLuckinLocations(await openDB());
+                                  setLuckinTestStatus('✅ 已清理 ' + count + ' 张瑞幸卡片');
+                              } catch { setLuckinTestStatus('❌ 清理失败，请重试'); }
+                          }}>清除历史点单定位</button>
+                          {luckinTestStatus && (
+                              <div className={`p-2 rounded-lg text-[11px] whitespace-pre-line leading-relaxed ${luckinTestStatus.startsWith('✅') ? 'bg-emerald-50 text-emerald-700' : luckinTestStatus.startsWith('❌') ? 'bg-red-50 text-red-600' : 'bg-slate-50 text-slate-600'}`}>
+                                  {luckinTestStatus}
+                              </div>
+                          )}
                   {luckinEnabled && (
                       <div className="space-y-2">
                           <div>
@@ -4913,11 +4947,6 @@ const Settings: React.FC = () => {
                           <button onClick={testLuckinApi} disabled={luckinTesting} className="w-full py-2 bg-blue-100 text-blue-700 text-xs font-bold rounded-xl active:scale-95 transition-transform disabled:opacity-60">
                               {luckinTesting ? '测试中…' : '测试连接'}
                           </button>
-                          {luckinTestStatus && (
-                              <div className={`p-2 rounded-lg text-[11px] whitespace-pre-line leading-relaxed ${luckinTestStatus.startsWith('✅') ? 'bg-emerald-50 text-emerald-700' : luckinTestStatus.startsWith('❌') ? 'bg-red-50 text-red-600' : 'bg-slate-50 text-slate-600'}`}>
-                                  {luckinTestStatus}
-                              </div>
-                          )}
                           <p className="text-[10px] text-blue-700/70 leading-relaxed">
                               1. 访问 <a href="https://open.lkcoffee.com" target="_blank" className="underline">open.lkcoffee.com</a> 用瑞幸账号登录，复制 Token（有效期约 1 个月）<br/>
                               2. Token 保存在本机配置中；使用点单功能时会随 MCP 请求由网络 Worker 转发，项目不主动留存<br/>

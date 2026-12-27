@@ -82,7 +82,7 @@ import { isBlobRef, getBlobForRef, restoreBlobRef, migrateDataUrlToRef, migrateA
 import { resolveBlobRefsInRequestBody } from '../utils/apiBlobRefs';
 import { collectBlobRefs, writeBlobsToZip, readBlobsIndex, restoreBlobsFromZip, restoreAssetFilesInPlace, type UnavailableImageReason } from '../utils/backupBlobs';
 import { recordMissingBackupAsset, writeMissingBackupAssets, type BackupMissingAsset } from '../utils/backupMissingAssets';
-import { stripSingleBackupSettings, backupRow } from '../utils/backupSecrets';
+import { chooseBackupConnections, stripSingleBackupSettings, backupRow } from '../utils/backupSecrets';
 import { resolveBackupInclude, type BackupPreferences } from '../utils/backupPreferences';
 import { initPwaIcon, clearPwaIcon } from '../utils/appIcon';
 import { LEGACY_DEFAULT_WALLPAPER, isLegacyDefaultWallpaper, shouldPreserveLegacyDefaultWallpaper } from '../utils/wallpaperCompat';
@@ -373,6 +373,7 @@ export type DeleteCharacterResult = { status: 'deleted'; cloudPending?: boolean;
  * `done` 的时候页面正在刷新，调用方拿到它基本没机会做别的。
  */
 type SystemExportOptions = Partial<BackupPreferences> & {
+    models?: { vrm: boolean; live2d: boolean };
     onMissingAssets?: (items: BackupMissingAsset[]) => void;
 };
 
@@ -385,6 +386,8 @@ export interface ImportSystemOptions {
    * 可信的身份标记，换新设备时用户 id 本来就跟备份里对不上——而那恰恰是最正当的自己人。
    * 能判断的只有拿着文件的人，所以这里只负责把话问出去，不猜。
    */
+  confirmConnections?: () => boolean | Promise<boolean>;
+  confirmAuthor?: () => boolean | Promise<boolean>;
   confirmBackendRestore?: (workerUrl: string) => boolean | Promise<boolean>;
 }
 
@@ -5404,6 +5407,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
           // Keep dangling references in the exported JSON, but tell the user exactly which original files are missing.
           // Do not rewrite the original DB or treat an incomplete media backup as a fully restorable archive.
+          if (mode !== 'text_only' && (exportOptions.models?.vrm || exportOptions.models?.live2d)) {
+              const { writeLinkedModels } = await import('../utils/avatarModelBackup');
+              await writeLinkedModels(zip, exportOptions.models, id => recordMissingBackupAsset(missingAssetRecords, id, '角色模型'));
+          }
           const missingAssets = [...missingAssetRecords.values()];
           writeMissingBackupAssets(zip as unknown as ZipFileWriter, missingAssets);
 
@@ -5577,7 +5584,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 旧包缺 mode 时，用 mediaAssets/characters 形状识别；补图不重置 SAR。
           const mediaOnly = isMediaOnlyBackup(data);
           const hasIncomingCharacters = !mediaOnly && Array.isArray(data.characters);
-          if(data.apiKeysStripped === true)stripSingleBackupSettings(data);
+          await chooseBackupConnections(data, mediaOnly, importOptions.confirmConnections, importOptions.confirmAuthor);
           const replacesPrimaryHistory = !mediaOnly
               && (Object.prototype.hasOwnProperty.call(data, 'characters')
                   || Object.prototype.hasOwnProperty.call(data, 'messages'));
@@ -5725,6 +5732,10 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               },
           });
 
+          if (zip && data.collaborationBackupMode !== 'text_only' && zip.file('avatar-models/index.json')) {
+              const { restoreLinkedModels } = await import('../utils/avatarModelBackup');
+              await restoreLinkedModels(zip, (id,reason) => noteUnavailableImage(id, reason, '角色模型（缺失或角色与模型不匹配）'));
+          }
           // 写库没用到的分片字段（协同工作、几个设置数组）都不大，一次读进来，下面照常当普通对象用。
           await loadAllBackupFields(data);
 
