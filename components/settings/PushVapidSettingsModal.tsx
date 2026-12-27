@@ -1,3 +1,4 @@
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
 import React, { useEffect, useState } from 'react';
 import Modal from '../os/Modal';
 import { useOS } from '../../context/OSContext';
@@ -20,6 +21,7 @@ interface PushVapidSettingsModalProps {
  */
 export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ open, onClose }) => {
   const { addToast } = useOS();
+  const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
 
   const [publicKey, setPublicKey] = useState('');
   const [privateKey, setPrivateKey] = useState('');
@@ -39,6 +41,19 @@ export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ 
   };
 
   const handleGenerate = async () => {
+    const saved = loadPushVapid();
+    const hasExisting = Boolean(
+      publicKey.trim() || privateKey.trim() || saved.vapidPublicKey.trim() || saved.vapidPrivateKey.trim(),
+    );
+    if (hasExisting) {
+      const ok = await requestConfirm({
+        title: '重新生成 VAPID 密钥对？',
+        message: '新密钥对会覆盖现有密钥并立即保存。重新部署 Worker 后，旧设备的推送订阅都会失效，需要重新开启推送。',
+        confirmText: '确认重新生成',
+        variant: 'warning',
+      });
+      if (!ok) return false;
+    }
     setGenerating(true);
     try {
       const kp = await generateVapidKeyPair();
@@ -49,18 +64,26 @@ export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ 
       addToast('已生成新的 VAPID 密钥对', 'success');
       // 只报「这次生成成没成」。不带「之前配没配过」——那等于上报凭据配置状态。
       trackEvent('生成 VAPID 密钥对', { result: 'success' });
+      return true;
     } catch (e) {
       const err = e as { message?: string } | null;
       addToast(err?.message ?? '生成失败', 'error');
       // 只报「失败了」这一件事：报错原文可能带路径，留在 toast / console 里就够。
       trackEvent('生成 VAPID 密钥对', { result: 'error' });
+      return false;
     } finally {
       setGenerating(false);
     }
   };
 
-  const handleClear = () => {
-    if (!confirm('确定清空 VAPID 密钥对？之后重新部署的 Worker 会换成新的一对，推送订阅需要重建。')) {
+  const handleClear = async () => {
+    const ok = await requestConfirm({
+      title: '清空 VAPID 密钥对？',
+      message: '之后重新部署的 Worker 会换成新的一对密钥，旧设备的推送订阅需要重建。',
+      confirmText: '确认清空',
+      variant: 'danger',
+    });
+    if (!ok) {
       trackEvent('清空 VAPID 密钥对', { confirmed: false });
       return;
     }
@@ -92,7 +115,7 @@ export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ 
     let pub = publicKey.trim();
     let priv = privateKey.trim();
     if (!pub || !priv) {
-      await handleGenerate();
+      if (!await handleGenerate()) return;
       const v = loadPushVapid();
       pub = v.vapidPublicKey;
       priv = v.vapidPrivateKey;
@@ -135,6 +158,7 @@ export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ 
           </button>
           <button
             type="button"
+            disabled={generating}
             onClick={handleSave}
             className="flex-1 py-3 bg-indigo-500 text-white font-bold rounded-2xl shadow-lg shadow-indigo-200 text-sm"
           >
@@ -247,6 +271,7 @@ export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ 
           <div className="text-center">
             <button
               type="button"
+              disabled={generating}
               onClick={handleClear}
               className="text-[11px] text-rose-500 hover:text-rose-600 font-medium underline-offset-2 hover:underline"
             >
@@ -255,6 +280,7 @@ export const PushVapidSettingsModal: React.FC<PushVapidSettingsModalProps> = ({ 
           </div>
         )}
       </div>
+      {confirmDialog}
     </Modal>
   );
 };
