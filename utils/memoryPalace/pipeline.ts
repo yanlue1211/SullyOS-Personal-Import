@@ -29,8 +29,6 @@ import { loadCharacterContextMessages } from '../chatContextRange';
 import type { CharacterAccommodationPolicy, MemoryPalaceWaterlineConfig, Message } from '../../types';
 import type { EmbeddingConfig, EventBox, MemoryNode, PersonalityStyle, RemoteVectorConfig, ScoredMemory } from './types';
 import {
-    countOneShotPendingMessages,
-    countUnprocessedBufferMessages,
     getOneShotTargetHighWaterMark,
 } from './bufferCount';
 import {
@@ -89,7 +87,8 @@ import { runConsolidation } from './consolidation';
 import { rerankDocuments } from './rerank';
 // 认知消化由用户在记忆宫殿 App 手动触发，不在聊天管线中自动运行
 import { MemoryNodeDB, MemoryVectorDB, MemoryLinkDB, AnticipationDB, EventBoxDB } from './db';
-import { DB } from '../db';
+import { DB, openDB } from '../db';
+import { visitPrivateMessages } from '../privateMessagePages';
 import { isMessageSemanticallyRelevant, formatMessageForPrompt } from '../messageFormat';
 import { sanitizeQuerySourceMessages } from './querySanitizer';
 import { getLocalDateKey } from '../localDate';
@@ -1686,6 +1685,32 @@ async function loadCharacterWaterline(
     }
 }
 
+/** 仅用于界面统计。按 id 倒序先留出指定条数的私聊原文，再数其余有语义的消息。 */
+async function countPendingSemanticMessages(
+    charId: string,
+    retainRecentMessages: number,
+    signal?: AbortSignal,
+): Promise<number> {
+    if (signal?.aborted) return 0;
+    const db = await openDB();
+    const retained = Math.max(0, Math.floor(retainRecentMessages));
+    const countFrom = async (waterline: number) => {
+        let originalCount = 0;
+        let semanticCount = 0;
+        await visitPrivateMessages(db, charId, waterline, message => {
+            if (++originalCount > retained && isMessageSemanticallyRelevant(message)) semanticCount++;
+        }, signal);
+        return signal?.aborted ? 0 : semanticCount;
+    };
+    const before = await getReliableMemoryPalaceHighWaterMark(charId);
+    const count = await countFrom(before);
+    if (signal?.aborted) return 0;
+    // 分页允许后台整理继续写入。水位变化时按新边界重算一次，避免连续写入令设置页一直等待。
+    const after = await getReliableMemoryPalaceHighWaterMark(charId);
+    if (signal?.aborted) return 0;
+    return before === after ? count : countFrom(after);
+}
+
 /**
  * 计算当前"真正可被 pipeline 处理"的缓冲区消息数。
  *
@@ -1696,17 +1721,16 @@ async function loadCharacterWaterline(
  *
  * 切勿用"id > hwm"裸过滤——那会把当前热区也算进未同步，
  * 导致 UI 显示的"未同步条数"远大于 pipeline 实际能处理的量
- * （表现：弹窗说有几百条未同步，点立即追平却跑不出新 hwm）。
+ * （表现：弹窗说有几百条未同步，点「立即同步历史消息」却跑不出新 hwm）。
  */
 export async function getMemoryPalaceUnprocessedBufferCount(
     charId: string,
     waterlineOverride?: MemoryPalaceWaterlineConfig,
 ): Promise<number> {
-    const allMessages = await DB.getMessagesByCharId(charId, true);
-    const semantic = allMessages.filter(m => !m.groupId && isMessageSemanticallyRelevant(m));
-    const highWaterMark = await getReliableMemoryPalaceHighWaterMark(charId);
+    const semanticCount = await countPendingSemanticMessages(charId, 0);
     const waterline = await loadCharacterWaterline(charId, waterlineOverride);
-    return countUnprocessedBufferMessages(semantic, highWaterMark, waterline.hotZoneSize);
+    // 热区按语义消息计。水位之后未满热区时，整段都不参与处理。
+    return Math.max(0, semanticCount - waterline.hotZoneSize);
 }
 
 /**
@@ -1716,17 +1740,9 @@ export async function getMemoryPalaceUnprocessedBufferCount(
 export async function getMemoryPalaceOneShotPendingCount(
     charId: string,
     retainRecentMessages: number = 0,
+    signal?: AbortSignal,
 ): Promise<number> {
-    const allMessages = await DB.getMessagesByCharId(charId, true);
-    const privateMessages = allMessages.filter(message => !message.groupId);
-    const semantic = privateMessages.filter(message => isMessageSemanticallyRelevant(message));
-    const highWaterMark = await getReliableMemoryPalaceHighWaterMark(charId);
-    return countOneShotPendingMessages(
-        semantic,
-        privateMessages,
-        highWaterMark,
-        retainRecentMessages,
-    );
+    return countPendingSemanticMessages(charId, retainRecentMessages, signal);
 }
 
 /** 并发锁：防止多次 AI 回复同时触发 processNewMessages 产生竞态 */

@@ -1,3 +1,4 @@
+import { readCharacterIds } from '../utils/characterIds';
 function replyBubbleCount(event: Event): number {
   const count = (event as CustomEvent).detail?.bubbleCount;
   return Number.isSafeInteger(count) && count > 0 ? count : 1;
@@ -2449,8 +2450,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               return;
           }
           // 无 buffs 的纯刷新信号 (runPushTailPipeline 等): 从 DB 兜底重读该角色 buff.
-          DB.getAllCharacters().then(all => {
-              const updated = all.find(c => c.id === charId);
+          DB.getCharacter(charId).then(updated => {
               if (!updated) return;
               syncBuffIntoMemory(updated.activeBuffs, updated.buffInjection);
           }).catch(() => {});
@@ -2675,8 +2675,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               if (memoryChains.get(charId) === task) memoryChains.delete(charId);
           });
       };
-      const drain = () => { if (document.hidden) return; void DB.getAllCharacters().then(async rows => {
-          for (const char of rows) await drainWorkroomOutbox(char.id);
+      const drain = () => { if (document.hidden) return; void readCharacterIds().then(async ids => {
+          for (const id of ids) await drainWorkroomOutbox(id);
       }).catch(error => console.warn('[Workroom] Chat outbox retained for retry', error)); };
       const openWorkroom = () => setActiveApp(AppID.Workroom);
       const askWorkroom = (event:Event) => { const id=(event as CustomEvent).detail?.charId; if(typeof id==='string'){setActiveCharacterId(id);setActiveApp(AppID.Chat);} };
@@ -3388,8 +3388,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       const tasksAdoptedHandler = (e: Event) => {
           const charId = ((e as CustomEvent).detail || {}).charId as string | undefined;
           if (!charId) return;
-          void DB.getAllCharacters().then(all => {
-              const fresh = all.find(c => c.id === charId);
+          void DB.getCharacter(charId).then(fresh => {
               if (!fresh) return;
               setCharacters(prev => prev.map(c => {
                   if (c.id !== charId) return c;
@@ -3467,8 +3466,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           if (detail.target === 'character') {
               const charId = detail.charId;
               if (!charId) return;
-              void DB.getAllCharacters().then(all => {
-                  const fresh = all.find(c => c.id === charId);
+              void DB.getCharacter(charId).then(fresh => {
                   if (!fresh) return;
                   const freshModule = fresh.vrState?.sarModule;
                   setCharacters(prev => prev.map(c => {

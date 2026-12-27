@@ -2926,20 +2926,22 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setVectorizePendingCount(null);
             return;
         }
-        let cancelled = false;
+        const controller = new AbortController();
+        setVectorizePendingCount(null);
         (async () => {
             try {
                 const { getMemoryPalaceOneShotPendingCount } = await import('../utils/memoryPalace/pipeline');
                 const n = await getMemoryPalaceOneShotPendingCount(
                     char.id,
                     retainRecentForVectorize ? 10 : 0,
+                    controller.signal,
                 );
-                if (!cancelled) setVectorizePendingCount(n);
+                if (!controller.signal.aborted) setVectorizePendingCount(n);
             } catch {
                 // 算不出就不显示条数，不影响按钮可用
             }
         })();
-        return () => { cancelled = true; };
+        return () => { controller.abort(); };
     }, [modalType, char?.id, char?.memoryPalaceEnabled, retainRecentForVectorize]);
 
     const handleForceVectorize = async () => {
