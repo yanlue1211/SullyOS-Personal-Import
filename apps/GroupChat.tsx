@@ -602,8 +602,17 @@ const GroupChat: React.FC = () => {
     const playChatNotificationSound = useChatNotificationSound();
     const { closeApp, groups, createGroup, updateGroup, deleteGroup, characters, apiConfig, addToast, userProfile, virtualTime, characterGroups, theme: osTheme, customThemes, realtimeConfig } = useOS();
     const reducedBlur = useReducedBlur();
-    const [view, setView] = useState<'list' | 'chat'>('list');
-    const [activeGroup, setActiveGroup] = useState<GroupProfile | null>(null);
+    const {inboxOrigin,clearUnread} = useOS();
+    const initialGroup = groups.find(g=>g.id===inboxOrigin?.groupId);
+    const [view, setView] = useState<'list' | 'chat'>(initialGroup?'chat':'list');
+    const [activeGroup, setActiveGroup] = useState<GroupProfile | null>(initialGroup || null);
+    useEffect(()=>{
+        if(view!=='chat'||!activeGroup)return;
+        const mark=()=>clearUnread('group:'+activeGroup.id);
+        mark();
+        window.addEventListener('inbox-group-message',mark);
+        return ()=>window.removeEventListener('inbox-group-message',mark);
+    },[view,activeGroup?.id,clearUnread]);
     const videoInputRef=useRef<HTMLInputElement>(null);
     const videoRunRef=useRef<AbortController|null>(null);
     const videoOwnerRef=useRef(activeGroup?.id);videoOwnerRef.current=activeGroup?.id;
@@ -2295,7 +2304,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 }}
                 triggerIcon={isTyping ? 'stop' : 'lightning'}
                 hideTrigger={inputPreferences.sendButtonGenerates && !isTyping}
-                onClose={() => setView('list')}
+                onClose={() => inboxOrigin?.groupId ? closeApp() : setView('list')}
                 onTriggerAI={() => triggerGroupAI(messages, true)}
                 onShowCharsPanel={openGroupSettings}
                 hideBuffs

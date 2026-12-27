@@ -1363,6 +1363,8 @@ export const DB = {
         // request 成功后事务仍可能回滚。主动消息通知和定时任务销账都必须等提交。
         transaction.oncomplete = () => {
             const newId = request.result as number;
+            if(msg.groupId && msg.role==='assistant' && typeof window!=='undefined')
+                window.dispatchEvent(new CustomEvent('inbox-group-message',{detail:msg.groupId}));
             recordProactiveUserActivity(msg, timestamp);
             if (msg.metadata?.source === 'story_theater_memory' && msg.metadata.theaterTimestampVersion !== 1) invalidateStoryTimelineRepair(db);
             // 水位线自愈：新消息的自增 id 必然大于既有一切消息 id，也就必然大于水位线
@@ -1785,7 +1787,7 @@ export const DB = {
       });
   },
 
-  getRecentGroupMessagesWithCount: async (groupId: string, limit: number): Promise<{ messages: Message[], totalCount: number }> => {
+  getRecentGroupMessagesWithCount: async (groupId: string, limit: number, accept?: (message: Message) => boolean): Promise<{ messages: Message[], totalCount: number }> => {
       const db = await openDB();
       return new Promise((resolve, reject) => {
           const transaction = db.transaction(STORE_MESSAGES, 'readonly');
@@ -1799,7 +1801,7 @@ export const DB = {
               cursorReq.onsuccess = () => {
                   const cursor = cursorReq.result;
                   if (cursor && collected.length < limit) {
-                      collected.push(cursor.value as Message);
+                      if(!accept || accept(cursor.value)) collected.push(cursor.value as Message);
                       cursor.continue();
                   } else {
                       resolve({ messages: collected.reverse(), totalCount });

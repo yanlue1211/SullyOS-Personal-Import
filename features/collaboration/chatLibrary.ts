@@ -8,6 +8,7 @@ const BEAUTIFICATION_KINDS = new Set([
   'bubble-theme',
   'whitebox-css',
   'appearance-preset',
+  'inbox-css',
   'journal-css',
   'schedule-css',
   'psyche-css',

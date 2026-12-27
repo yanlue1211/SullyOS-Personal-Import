@@ -5,6 +5,7 @@ export enum AppID {
   Launcher = 'launcher',
   Settings = 'settings',
   Character = 'character',
+  Inbox = 'chat_inbox',
   Chat = 'chat',
   GroupChat = 'group_chat', 
   Gallery = 'gallery',
@@ -196,6 +197,9 @@ export interface JournalAppearance {
 }
 
 export interface OSTheme {
+  inboxCss?: string;
+  inboxPins?: string[];
+  chatSkins?: Record<string,string>;
   scheduleAppTheme?: import('./utils/timeContract').TimeContractTheme;
   chatProfileAppearance?: import('./utils/chatProfileAppearance').ChatProfileAppearance;
   storyAppearance?: import('./utils/meetingAppearance').MeetingAppearance;

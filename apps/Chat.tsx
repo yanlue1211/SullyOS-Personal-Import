@@ -3865,6 +3865,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return target ? `白框已存入预设，并应用给 ${target.name}` : '白框已保存到预设';
         }
 
+        if (artifact.kind === 'inbox-css') {
+            await updateTheme({inboxCss:String(artifact.payload.css||'')});
+            return '消息列表美化已启用';
+        }
         if (artifact.kind === 'journal-css') {
             await updateTheme({ journalAppearance: { preset: 'original', customCss: String(artifact.payload.css || '') } });
             return '交换日记美化已保存并启用';
