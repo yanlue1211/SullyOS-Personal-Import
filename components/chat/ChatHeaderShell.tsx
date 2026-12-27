@@ -124,6 +124,8 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     const lifeStatusButtonRef = useRef<HTMLButtonElement>(null);
     const lifeStatusPanelRef = useRef<HTMLDivElement>(null);
     const buffPanelRef = useRef<HTMLDivElement>(null);
+    const signatureRef = useRef<HTMLButtonElement>(null);
+    const buffLabels = buffs.map(buff => buff.label).join(' | ');
     const buffPreviewRef = useRef<HTMLDivElement>(null);
     const measureChipRefs = useRef<Array<HTMLSpanElement | null>>([]);
     const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,7 +165,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
         const handler = (e: PointerEvent) => {
             const target = e.target as Node;
             const clickedInsideCard = !!cardRef.current?.contains(target);
-            const clickedInsideBuffPanel = !!buffPanelRef.current?.contains(target);
+            const clickedInsideBuffPanel = !!buffPanelRef.current?.contains(target) || !!signatureRef.current?.contains(target);
             const clickedInsideLifeStatus = !!lifeStatusButtonRef.current?.contains(target)
                 || !!lifeStatusPanelRef.current?.contains(target);
             if (!clickedInsideCard && !clickedInsideBuffPanel && !clickedInsideLifeStatus) {
@@ -324,9 +326,21 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
         if (!lifeStatusText && buffs.length === 0) return null;
         return (
             <div className={`sully-chat-buffs relative w-full min-w-0 max-w-full ${centered ? 'flex justify-center' : ''}`}>
+                {!lifeStatusText && buffs.length > 0 && (
+                    <button type="button" ref={signatureRef} className="sully-chat-buff-signature"
+                        style={{display:'none'}} data-labels={buffLabels} aria-expanded={isBuffListExpanded}
+                        aria-label={`${buffLabels}，查看全部情绪`}
+                        onClick={e => {
+                            e.stopPropagation();
+                            setOpenBuff(null);
+                            setIsBuffListExpanded(prev => !prev);
+                        }}>
+                        <span>{buffs[0].label}</span>
+                    </button>
+                )}
                 <div
                     ref={buffPreviewRef}
-                    className={`flex w-full min-w-0 max-w-full items-center gap-0.5 overflow-x-auto whitespace-nowrap pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${centered ? 'justify-center' : ''}`}
+                    className={`sully-chat-buff-chips flex w-full min-w-0 max-w-full items-center gap-0.5 overflow-x-auto whitespace-nowrap pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${centered ? 'justify-center' : ''}`}
                 >
                     {lifeStatusText && <button type="button" ref={lifeStatusButtonRef}
                         aria-label={`查看完整生活状态：${lifeStatusText}`}
@@ -393,8 +407,8 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     const floatingStatusNodes = (lastTokenUsage || isEmotionEvaluating || isMemoryPalaceProcessing) ? (
         <div className={`absolute ${extraAction ? 'right-20' : 'right-12'} top-1/2 -translate-y-1/2 flex items-center gap-1.5 pointer-events-none`}>
             {lastTokenUsage && (
-                <div className={`sully-chat-token text-[9px] px-1.5 py-0.5 rounded-md font-mono border whitespace-nowrap ${isDarkHeader ? 'bg-slate-800 text-slate-300 border-white/10' : isPixelHeader ? 'bg-[#fff7ed] text-[#8f674a] border-[#8f674a]/20' : 'bg-slate-100/95 text-slate-400 border-slate-200'}`} title={tokenPillTitle}>
-                    {tokenPillText}
+                <div className={`sully-chat-token text-[9px] px-1.5 py-0.5 rounded-md font-mono border whitespace-nowrap ${isDarkHeader ? 'bg-slate-800 text-slate-300 border-white/10' : isPixelHeader ? 'bg-[#fff7ed] text-[#8f674a] border-[#8f674a]/20' : 'bg-slate-100/95 text-slate-400 border-slate-200'}`} title={tokenPillTitle} data-token-total={shortTokens(lastTokenUsage)}>
+                    <span className="sully-chat-token-details">{tokenPillText}</span>
                 </div>
             )}
             {isEmotionEvaluating && (
@@ -433,8 +447,8 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                 <div className="sully-chat-status flex items-center gap-2 flex-wrap">
                     {!shortStatus && onlineStatusNode}
                     {lastTokenUsage && (
-                        <div className={`sully-chat-token text-[9px] px-1.5 py-0.5 rounded-md font-mono border whitespace-nowrap ${isDarkHeader ? 'bg-slate-800 text-slate-300 border-white/10' : isPixelHeader ? 'bg-[#fff7ed] text-[#8f674a] border-[#8f674a]/20' : 'bg-slate-100 text-slate-400 border-slate-200'}`} title={tokenPillTitle}>
-                            {tokenPillText}
+                        <div className={`sully-chat-token text-[9px] px-1.5 py-0.5 rounded-md font-mono border whitespace-nowrap ${isDarkHeader ? 'bg-slate-800 text-slate-300 border-white/10' : isPixelHeader ? 'bg-[#fff7ed] text-[#8f674a] border-[#8f674a]/20' : 'bg-slate-100 text-slate-400 border-slate-200'}`} title={tokenPillTitle} data-token-total={shortTokens(lastTokenUsage)}>
+                            <span className="sully-chat-token-details">{tokenPillText}</span>
                         </div>
                     )}
                     {isEmotionEvaluating && (
@@ -517,8 +531,8 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                 </div>
             )}
 
-            {isBuffListExpanded && hiddenBuffCount > 0 && (
-                <div ref={buffPanelRef} className="absolute top-full left-4 right-4 mt-1 bg-white text-slate-800 rounded-xl shadow-lg border border-slate-200 p-3 z-40">
+            {isBuffListExpanded && buffs.length > 0 && (
+                <div ref={buffPanelRef} className="sully-chat-buff-panel absolute top-full left-4 right-4 mt-1 bg-white text-slate-800 rounded-xl shadow-lg border border-slate-200 p-3 z-40">
                     <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">全部状态</div>
                     <div className="max-h-36 overflow-y-auto pr-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                         <div className="flex flex-wrap gap-1.5">

@@ -4434,6 +4434,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             onPlayVoice={onPlayVoiceStable}
                             avatarShape={osTheme.chatAvatarShape}
                             avatarSize={osTheme.chatAvatarSize}
+                            avatarPlacement={osTheme.chatAvatarPlacement}
                             avatarMode={osTheme.chatAvatarMode}
                             bubbleVariant={osTheme.chatBubbleStyle}
                             messageSpacing={osTheme.chatMessageSpacing}
@@ -4523,6 +4524,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                                     onToggleSelect={() => {}}
                                     avatarShape={osTheme.chatAvatarShape}
                                     avatarSize={osTheme.chatAvatarSize}
+                                    avatarPlacement={osTheme.chatAvatarPlacement}
                                     avatarMode={osTheme.chatAvatarMode}
                                     bubbleVariant={osTheme.chatBubbleStyle}
                                     messageSpacing={osTheme.chatMessageSpacing}

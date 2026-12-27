@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {describe,it,expect,vi} from 'vitest';
+import {BUILTIN_WHITEBOX_PRESETS} from './builtinWhitebox';
 import {CHAT_PREVIEW_SCENES,CHAT_TYPE_SAMPLES} from './chatPreviewFixtures';
 import {renderChatDecorationSample} from '../components/chat/ChatDecorationSample';
 import {WHITEBOX_AI_PROMPT,WHITEBOX_SCOPE_REGEX,WHITEBOX_SCOPE_HINT} from './chatWhitebox';
@@ -58,4 +59,17 @@ describe('complete whitebox contract',()=>{
   expect(resolvePsycheAppearance({chatPsyche:{styleId:'ink'}},{thinkingChainStyle:'neon'}).styleId).toBe('neon');
   expect(resolvePsycheAppearance({chatPsyche:{styleId:'ink'}}).styleId).toBe('ink');
  });
+});
+
+it('黑猫织雪预览显示头像时间、情绪和总用量，保留个人用量明细与加号入口',()=>{
+  const preset=BUILTIN_WHITEBOX_PRESETS.find(item=>item.id==='builtin-snow-knit')!.read();
+  const {markup,css}=renderChatDecorationSample(preset,'conversation',undefined,{panel:true});
+  const chat=document.createElement('div');
+  chat.innerHTML=markup;
+  expect(chat.querySelector('.sully-chat-avatar-timestamp')).toBeTruthy();
+  expect(chat.querySelector('.sully-chat-buff-signature')?.getAttribute('data-labels')).toContain('安心');
+  expect(chat.querySelector('.sully-chat-token')?.getAttribute('data-token-total')).toBe('1,200');
+  expect(chat.querySelector('.sully-chat-token-details')?.textContent).toContain('读');
+  expect(chat.querySelector('.sully-chat-inputbar[data-panel="actions"] [data-action-icon="transfer"]')).toBeTruthy();
+  expect(css).toContain('.sully-chat-trigger[data-icon="stop"]');
 });

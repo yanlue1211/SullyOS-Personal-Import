@@ -8,7 +8,7 @@ import EmojiImage from '../components/chat/EmojiImage';
 import BlobRefStyle from '../components/chat/BlobRefStyle';
 import { webcrypto } from 'node:crypto';
 import { Blob as NodeBlob } from 'node:buffer';
-import silver from '../presets/chat/silver-halo.css?raw';
+import silver from '../presets/chat/silver-halo.css.txt?raw';
 import { resolveHaloDisplayCss } from './silverHaloCompatibility';
 import { acquireChatCssImage, ChatTokenImg } from '../components/chat/chatMedia';
 import { getBlobForRef } from './blobRef';
