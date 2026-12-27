@@ -94,8 +94,12 @@
   opacity: 0.66;
 }
 .sully-inbox-preview {
-  opacity: 0.68;
   font-size: 13px;
+}
+.sully-inbox-preview-text { opacity: 0.68; }
+.sully-inbox-hints { color: #e44835; }
+@media (max-width: 355px) {
+  .sully-inbox-hints { font-size: 11px; }
 }
 .sully-inbox-badge {
   background: #f64b36;

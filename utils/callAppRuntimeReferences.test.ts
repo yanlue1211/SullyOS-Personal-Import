@@ -224,7 +224,8 @@ describe('CallApp runtime references', () => {
 
     expect(source).toContain("const CALL_SETUP_GUIDE_KEY = 'sully-call-setup-guide-v2'");
     expect(source).toContain("openCallSetupGuide(hasSelectedVideoVisual ? 'camera' : 'model')");
-    expect(source).toContain('beginSelectedCall(setupCameraMode)');
+    expect(source).toContain('dialSelected(setupCameraMode)');
+    expect(source).toContain('beginSelectedCall(camera,answer.text)');
     expect(source).toContain('onChooseFakeImage={() => chooseFakeUserCameraImage(false)}');
     expect(source).toContain('const chooseStaticAvatarImage = () =>');
     expect(source).toContain("selectedVisualSource !== 'model'");

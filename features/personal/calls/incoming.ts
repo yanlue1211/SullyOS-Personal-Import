@@ -1,3 +1,4 @@
+import { showResult, historyChanged, type Result } from './results';
 import { waitForReplyDisplay } from '../../../utils/chatReplyCancellation';
 import type { CharacterProfile } from '../../../types';
 import { DB } from '../../../utils/db';
@@ -46,8 +47,14 @@ export function clearIncomingCall(id: string) {
 export async function settleIncomingCall(call:IncomingCall,outcome:'accepted'|'declined'|'missed'|'busy'|'permission-revoked') {
   if(!clearIncomingCall(call.id))return false;
 
+  const callResult:Result|undefined = outcome==='declined' || outcome==='missed'
+    ? {charId:call.charId,mode:call.mode,outcome} : undefined;
   const label={accepted:'已接听',declined:'已拒接',missed:'未接听',busy:'通话占线', 'permission-revoked':'来电权限已关闭'}[outcome];
-  await DB.saveMessage({charId:call.charId,role:'assistant',type:'text',content:`[${call.mode==='video'?'视频':'语音'}通话邀请：${label}]`,metadata:{source:'incoming_call',incomingCallId:call.id,incomingCallOutcome:outcome}}).catch(error=>console.warn('[IncomingCall] 保存来电记录失败',error));
+  await DB.saveMessage({charId:call.charId,role:'assistant',type:'text',content:`[${call.mode==='video'?'视频':'语音'}通话邀请：${label}]`,metadata:{callResult,source:'incoming_call',incomingCallId:call.id,incomingCallOutcome:outcome}}).catch(error=>console.warn('[IncomingCall] 保存来电记录失败',error));
+  if(callResult) {
+    historyChanged(call.charId);
+    showResult(callResult);
+  }
   return true;
 }
 export function queueIncomingCallLaunch(call:IncomingCall) { localStorage.setItem(LAUNCH_KEY,JSON.stringify(call));if(typeof window!=='undefined')window.dispatchEvent(new Event(INCOMING_CALL_LAUNCH)); }

@@ -75,7 +75,7 @@ import { UsersThree, Money, GearSix, Image as ImageIcon, ArrowsClockwise, PaintB
 import ChatHeaderShell from '../components/chat/ChatHeaderShell';
 import { subscribeChatReplies } from '../utils/chatReplyLock';
 import { isGroupReplyActive, notifyGroupMessagesSaved, runGroupRound, subscribeGroupMessages } from '../utils/groupChat/roundRegistry';
-import { useChatDraft } from '../hooks/useChatDraft';
+import { groupDraft } from '../hooks/useChatDraft';
 import { useChatDecorationViewport, useChatViewportAnchor } from '../utils/useChatViewportAnchor';
 import { hasDecorationMotion } from '../utils/chatDecorationViewport';
 import ChatInputArea from '../components/chat/ChatInputArea';
@@ -634,7 +634,7 @@ const GroupChat: React.FC = () => {
     const [totalMsgCount, setTotalMsgCount] = useState(0);
     const MESSAGE_PAGE_SIZE = 50;
     const [visibleCount, setVisibleCount] = useState(MESSAGE_PAGE_SIZE);
-    const draft = useChatDraft(activeGroup?.id);
+    const draft = groupDraft(activeGroup?.id || '');
     const setInput = draft.set;
     const hasDraft = React.useSyncExternalStore(draft.subscribe, draft.hasText, draft.hasText);
     const [inputPreferences, setInputPreferences] = useState(loadChatInputPreferences);

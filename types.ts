@@ -198,6 +198,7 @@ export interface JournalAppearance {
 
 export interface OSTheme {
   inboxCss?: string;
+  inboxFavorites?: string[];
   inboxPins?: string[];
   chatSkins?: Record<string,string>;
   scheduleAppTheme?: import('./utils/timeContract').TimeContractTheme;
@@ -3394,6 +3395,7 @@ export interface CharacterProfile {
   videoCallPerformancePersonaGeneratedAt?: number;
   description: string;
   /** Only the chat title uses the remark; the canonical name stays unchanged. */
+  socialName?: string;
   chatShowRemark?: boolean;
   systemPrompt: string;
   worldview?: string;
