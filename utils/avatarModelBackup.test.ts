@@ -13,7 +13,7 @@ vi.mock('./db', () => ({ DB: dbMock }));
 
 import {
   AVATAR_MODEL_BACKUP_FORMAT,
-  createAvatarModelBackup,
+  createAvatarModelBackup, writeLinkedModels, restoreLinkedModels,
   getAvatarModelBackupInventory,
   restoreAvatarModelBackup,
 } from './avatarModelBackup';
@@ -57,6 +57,26 @@ describe('avatar model backup', () => {
     dbMock.putBlobAsset.mockResolvedValue(undefined);
     dbMock.deleteBlobAsset.mockResolvedValue(undefined);
     dbMock.saveCharacter.mockResolvedValue(undefined);
+  });
+
+  it('embeds only requested formats; fills matching missing files without changing the outfit',async()=>{
+    const zip = new JSZip();
+    const report = vi.fn();
+    await writeLinkedModels(zip as any,{},report);
+    expect(Object.keys(zip.files)).toHaveLength(0);
+    await writeLinkedModels(zip as any,{vrm:true},report);
+    expect(zip.file('avatar-models/'+vrmConfig.assetId)).toBeTruthy();
+    expect(zip.file('avatar-models/'+live2dConfig.assetId)).toBeNull();
+    await restoreLinkedModels(zip as any, report);
+    expect(dbMock.putBlobAsset).not.toHaveBeenCalled();
+    dbMock.getBlobAsset.mockResolvedValue(null);
+    await restoreLinkedModels(zip as any, report);
+    expect(dbMock.putBlobAsset).toHaveBeenCalledWith(vrmConfig.assetId,expect.objectContaining({size:3}));
+    expect(dbMock.saveCharacter).not.toHaveBeenCalled();
+    dbMock.getAllCharacters.mockResolvedValue([sourceCharacters[1]]);
+    await restoreLinkedModels(zip as any, report);
+    expect(report).toHaveBeenCalledWith(vrmConfig.assetId,'missing');
+    expect(dbMock.putBlobAsset).toHaveBeenCalledTimes(1);
   });
 
   it('lists only source model blobs and reports their real stored size', async () => {

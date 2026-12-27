@@ -2,7 +2,7 @@
  * 备份偏好：控制「整包备份里带哪些东西」。
  *
  * 文件导出（手动导出和 iOS 自动备份）经过 OSContext 的 exportSystem，由它读取这份偏好。
- * 个人 GitHub / WebDAV 云备份是自己换机用的，始终携带后台连接和 API 密钥，不受这两个开关影响。
+ * 个人 GitHub / WebDAV 云备份和手动导出沿用同一选择。
  *
  * 存在设备级的共享设置里（见 userSpaces 的 sharedKeys），切换用户空间不会变。
  */
@@ -14,7 +14,7 @@ export interface BackupPreferences {
     includeBackendConnection: boolean;
     /**
      * 文件导出带不带 API 密钥、密码、令牌这类凭据（登记在 utils/backupSecrets.ts）。
-     * 默认带，老用户导出的内容不变；关闭后省略连接组或清空密钥，恢复时沿用本机已有配置。
+     * 默认不带，保留既有明确选择；关闭后省略连接组或清空密钥，恢复时沿用本机已有配置。
      */
     includeApiKeys: boolean;
 }
@@ -27,8 +27,8 @@ export function readBackupPreferences(): BackupPreferences {
     return {
         // 只认严格的 true：这一项决定钥匙会不会被打包带走，宁可漏带也不能误带。
         includeBackendConnection: stored?.includeBackendConnection === true,
-        // 只认严格的 false：默认带，老用户没碰过这个开关时备份内容和以前一样。
-        includeApiKeys: stored?.includeApiKeys !== false,
+        // 仅在本机明确选择后携带凭据。
+        includeApiKeys: stored?.includeApiKeys === true,
     };
 }
 

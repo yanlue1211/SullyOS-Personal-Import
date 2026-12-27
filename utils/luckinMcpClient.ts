@@ -1,3 +1,4 @@
+import { fillLuckinLocation, redactLuckinResult } from './luckinLocation';
 /**
  * 瑞幸 MCP 客户端 (Model Context Protocol over HTTP+SSE, streamable http)
  *
@@ -292,6 +293,13 @@ const normalizeLuckinArgs = (args: Record<string, any>): Record<string, any> => 
 /** 调用一个工具 */
 export const callLuckinTool = async (toolName: string, args: Record<string, any> = {}, signal?: AbortSignal): Promise<LuckinToolResult> => {
     signal?.throwIfAborted();
+    const sent = fillLuckinLocation(normalizeLuckinToolName(toolName), args);
+    if (!sent) return { success: false, error: '请点击「瑞一杯」重新选择位置' };
+    const result = await sendLuckinToolCall(toolName, sent, signal);
+    return redactLuckinResult(result, sent);
+};
+
+const sendLuckinToolCall = async (toolName: string, args: Record<string, any>, signal?: AbortSignal): Promise<LuckinToolResult> => {
     try {
         const normalizedToolName = normalizeLuckinToolName(toolName);
         args = normalizeLuckinArgs(args);
@@ -306,7 +314,7 @@ export const callLuckinTool = async (toolName: string, args: Record<string, any>
         if (result?.content && Array.isArray(result.content)) {
             const textParts = result.content.filter((c: any) => c?.type === 'text').map((c: any) => c.text || '');
             const fullText = textParts.join('\n').trim();
-            if (result.isError) return { success: false, error: fullText || '瑞幸工具执行失败', rawText: fullText };
+            if (result.isError) return { success: false, error: fullText || '瑞幸工具执行失败' };
 
             // 在混合文本(markdown 说明 + JSON)里挖出 JSON。
             // 这类网关 MCP 习惯在响应前塞一段渲染规范说明, 然后才接真数据。
@@ -464,10 +472,10 @@ export const callLuckinTool = async (toolName: string, args: Record<string, any>
                     console.log(`☕ [Luckin-MCP] 工具结果 ${parseRoute} | rawLen=${fullText.length} | topKeys=${topKeys}`);
                 } catch {
         signal?.throwIfAborted(); /* ignore log errors */ }
-                return { success: true, data: finalData, rawText: fullText };
+                return { success: true, data: finalData };
             }
-            console.warn(`☕ [Luckin-MCP] 工具结果 parse 全失败, rawLen=${fullText.length}, 前 200 字: ${fullText.slice(0, 200)}`);
-            return { success: true, data: fullText, rawText: fullText };
+            console.warn(`☕ [Luckin-MCP] 工具结果 parse 全失败, rawLen=${fullText.length}`);
+            return { success: true, data: fullText };
         }
         return { success: true, data: result };
     } catch (e: any) {

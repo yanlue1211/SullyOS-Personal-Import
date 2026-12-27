@@ -1,3 +1,4 @@
+import { withoutLuckinLocation } from './luckinLocation';
 import { changedConversation } from './inboxCache';
 import { isRecordableLifeDate } from './localDate';
 import { restoreBankMedia } from './bank/cafeBackupMedia';
@@ -1094,6 +1095,8 @@ export const DB = {
   //
   // 性能：走 [charId, type] 复合索引直取 vr_card，成本只跟该角色 vr_card 条数相关，
   // 跟总消息量无关——上万条聊天的用户也不会把整段历史读进内存。
+  getLuckinCards: async (charId: string) =>
+      readLocalCursor<Message>(await openDB(), STORE_MESSAGES, { index: 'charId_type', query: IDBKeyRange.only([charId, 'luckin_card']) }),
   getVRCardsByCharId: async (charId: string, limit?: number, accept: (message: Message) => boolean = () => true): Promise<Message[]> => {
     const db = await openDB();
     const indexed = db.transaction(STORE_MESSAGES, 'readonly').objectStore(STORE_MESSAGES).indexNames.contains('charId_type');
@@ -1396,7 +1399,7 @@ export const DB = {
         const store = transaction.objectStore(STORE_MESSAGES);
         const timestamp = typeof msg.timestamp === 'number' ? msg.timestamp : Date.now();
         const { timestamp: _ignored, ...payload } = msg;
-        const request = store.add({ ...payload, timestamp });
+        const request = store.add(withoutLuckinLocation({ ...payload, timestamp }));
         request.onsuccess = () => clearStaleMemoryMirror(transaction, msg.charId, request.result as number);
         // request 成功后事务仍可能回滚。主动消息通知和定时任务销账都必须等提交。
         transaction.oncomplete = () => {
@@ -4904,7 +4907,7 @@ export const DB = {
           ...workroomBackup,
           yiyuRecords,
           momentsRecords: await exportMoments(db),
-          characters, characterGroups, messages, customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, customApps, customAppData, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
+          characters, characterGroups, messages: messages.map(withoutLuckinLocation), customThemes: themes, savedEmojis: emojis, emojiCategories, assets, galleryImages, userProfile, diaries, tasks, anniversaries, roomTodos, roomNotes, groups, savedJournalStickers: journalStickers, socialPosts, courses, games, worldbooks, customApps, customAppData, storyTheaters, storyTheaterPresets, storyTheaterMasks, novels,
           bankState: mainState ? { ...mainState, id: undefined } : undefined,
           bankDollhouse: dollhouseRecord?.data || undefined,
           bankTransactions: bankTx,

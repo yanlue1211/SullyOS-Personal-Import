@@ -1,13 +1,15 @@
 import { expect,it } from 'vitest';
-import {backupRow,stripSingleBackupSettings,privateAssets} from './backupSecrets';
+import {chooseBackupConnections,backupRow,stripSingleBackupSettings,privateAssets} from './backupSecrets';
 import {persistEmotionSettings} from './emotionApiSync';
 import {DB,openDB} from './db';
 import {readBackupPreferences,updateBackupPreferences,BACKUP_PREFERENCES_KEY} from './backupPreferences';
 import JSZip from 'jszip';
 import {assembleV2Backup,writeV2Backup} from './backupFormat';
 const api={apiKey:'test-private',baseUrl:'https://local.invalid',model:'local'};
-it('defaults to existing backups, respects opt out',()=>{
+it('defaults to no credentials, respects explicit opt in',()=>{
     localStorage.removeItem(BACKUP_PREFERENCES_KEY);
+    expect(readBackupPreferences().includeApiKeys).toBe(false);
+    updateBackupPreferences({includeApiKeys:true});
     expect(readBackupPreferences().includeApiKeys).toBe(true);
     updateBackupPreferences({includeApiKeys:false});
     expect(readBackupPreferences().includeApiKeys).toBe(false);
@@ -70,4 +72,23 @@ it('keeps an existing role API when an older backup has no slot',()=>{
     expect(backupRow('characters',{id:'a',name:'new'},local)).toEqual({
         id:'a',name:'new',dialogueApi:api,emotionConfig:{enabled:false,api},
     });
+});
+it('data-only selection keeps all connection groups local including cloud backup, vector store and usage preference',async()=>{
+    const data:any={cloudBackupConfig:api,remoteVectorConfig:api,apiConfig:api,amsg2GlobalConfig:api,beautyAuthorLocal:api,
+        eventNotifFlags:{os_analytics:'1'},characters:[{id:'keep'}]};
+    await chooseBackupConnections(data,false,()=>false);
+    expect(data).toEqual({apiKeysStripped:true,eventNotifFlags:{},characters:[{id:'keep'}]});
+});
+it('requires separate consent for conflicting beauty identities',async()=>{
+    const author=await import('./beautyAuthorBackup');
+    author.rememberBeautyAuthor('A-0123456789ABCDEF','test-password-1234');
+    try {
+        const incoming={...author.readRememberedBeautyAuthor(),authorCode:'A-FEDCBA9876543210'};
+        const data:any={apiConfig:api,beautyAuthorLocal:incoming};
+        await chooseBackupConnections(data,false,()=>true,()=>false);
+        expect(data).toEqual({apiConfig:api});
+        data.beautyAuthorLocal=incoming;
+        await chooseBackupConnections(data,false,()=>true,()=>true);
+        expect(data.beautyAuthorLocal).toEqual(incoming);
+    } finally { author.forgetBeautyAuthor(); }
 });

@@ -1,3 +1,4 @@
+import { withoutLuckinLocation } from './luckinLocation';
 // v2/v3 备份格式：分片读写的纯逻辑，刻意不碰 React / DOM / Capacitor，只依赖一个最小的
 // zip 读写接口，好在 node 测试环境里拿真 jszip 单测往返。
 //
@@ -224,7 +225,7 @@ export function createV2ArrayFieldWriter(
         if (finished) throw new Error(`备份分片 ${field} 已结束，不能继续写入。`);
         let s: string;
         try {
-            s = JSON.stringify(item);
+            s = JSON.stringify(field === 'messages' ? withoutLuckinLocation(item) : item);
         } catch (e: any) {
             throw new Error(`备份序列化失败（${field} 第 ${inputIndex} 条）：${e?.message || e}`);
         }
