@@ -1,4 +1,4 @@
-import { readApiSecret } from '../test/helpers/apiField';
+import { editApiText, readApiSecret } from '../test/helpers/apiField';
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -20,13 +20,14 @@ vi.mock('./activeMsgClient', () => ({
 }));
 // Opening the form must not contact a deployment service or save fake test credentials.
 vi.mock('./cfProvision', () => ({}));
-vi.mock('./amsgStateSync', () => ({ isWorkerUrlCleared: () => false }));
+vi.mock('./amsgStateSync', () => ({ isWorkerUrlCleared: (prev: string, next: string) => !!prev && !next }));
 vi.mock('./activeMsgStore', () => ({
   ActiveMsgStore: { saveGlobalConfig: vi.fn().mockResolvedValue(undefined) },
   maskActiveMsgUserId: (value: string) => value,
 }));
 vi.mock('./analytics', () => ({ trackEvent: vi.fn() }));
 
+import { ActiveMsgStore } from './activeMsgStore';
 import ActiveMsgGlobalSettingsModal from '../components/settings/ActiveMsgGlobalSettingsModal';
 import { fetchWorkerDiagnostics } from './activeMsgClient';
 
@@ -261,4 +262,28 @@ it('opens the saved backend first, keeps one visible panel and resets to overvie
  await render();
  expect(host.querySelector('[aria-selected=true]')?.textContent).toBe('概览');
  expect(client.getGlobalConfig).toHaveBeenCalledTimes(2);
+});
+
+it.each(['保留地址', '仍然清空', '关闭设置'])('清空后台地址需确认，%s', async action => {
+  const workerUrl = 'https://worker.invalid';
+  client.getGlobalConfig.mockResolvedValue({ ...initialConfig, workerUrl });
+  await render();
+  const input = host.querySelector<HTMLInputElement>('input[placeholder="https://amsg.你的账号.workers.dev"]')!;
+  const save = vi.mocked(ActiveMsgStore.saveGlobalConfig);
+  save.mockClear();
+  editApiText(input, '');
+  await act(async () => { await vi.advanceTimersByTimeAsync(1050); });
+  const dialog = [...document.querySelectorAll('[role="dialog"]')].find(el => el.textContent?.includes('清空 Worker 地址？'))!;
+  expect(dialog.textContent).toContain('定时任务不会被取消');
+  expect(save).not.toHaveBeenCalled();
+  if (action === '关闭设置') await render(false);
+  else await act(async () => {
+    [...dialog.querySelectorAll('button')].find(b => b.textContent === action)!.click();
+  });
+  expect(dialog.isConnected).toBe(false);
+  if (action === '仍然清空') expect(save).toHaveBeenCalledWith(expect.objectContaining({workerUrl: ''}));
+  else {
+    expect(save).not.toHaveBeenCalled();
+    if (action === '保留地址') expect(input.value).toBe(workerUrl);
+  }
 });

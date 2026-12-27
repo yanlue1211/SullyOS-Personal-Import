@@ -121,6 +121,12 @@ describe('MemoryPalaceApp list scroll preservation and return sync', () => {
         expect(detailScroll).not.toBeNull();
         expect(detailScroll!.scrollTop).toBe(0);
 
+        await act(async () => { findClickableByText('删除这条记忆').click(); });
+        expect(dialog()?.textContent).toContain('删除后无法恢复');
+        await choose('取消');
+        expect(dialog()).toBeNull();
+        expect(host.textContent).toContain('第二条海边烟花记忆');
+
         // 编辑标签并保存（不改正文，不触发 Embedding API）
         await act(async () => {
             findClickableByText('编辑').click();
@@ -185,4 +191,36 @@ describe('MemoryPalaceApp list scroll preservation and return sync', () => {
         expect(restoredPalace!.scrollTop).toBe(260);
         expect(host.textContent).toContain('阿泽 的记忆宫殿');
     });
+});
+
+const dialog = () => document.querySelector('[role="dialog"]');
+const choose = async (label: string) => {
+    const button = [...dialog()!.querySelectorAll('button')].find(b => b.textContent === label)!;
+    await act(async () => { button.click(); });
+};
+it('本地清空保留两步确认，第二步取消不执行清空', async () => {
+    await act(async () => { root.render(React.createElement(MemoryPalaceApp)); });
+    await act(async () => { host.querySelector<HTMLElement>('[title^="记忆宫殿全局配置"]')!.click(); });
+    await act(async () => { findClickableByText('仅清空本地').click(); });
+    expect(dialog()?.textContent).toContain('云端保留');
+    await choose('继续');
+    expect(dialog()?.textContent).toContain('再次确认清空');
+    await choose('取消');
+    expect(dialog()).toBeNull();
+    expect(host.textContent).toContain('仅清空本地');
+});
+
+it('批量删除先展示数量，取消保留勾选和正文', async () => {
+    await MemoryNodeDB.saveMany([makeNode('batch-confirm', '周末出门散步', Date.now())]);
+    await act(async () => { root.render(React.createElement(MemoryPalaceApp)); });
+    for (const label of ['阿泽', '查看全部记忆', '选择', '全选']) {
+        await act(async () => { findClickableByText(label).click(); });
+    }
+    const button = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('删除 ('))!;
+    expect(button.disabled).toBe(false);
+    await act(async () => { button.click(); });
+    expect(dialog()?.textContent).toContain('选中的 ' + button.textContent!.match(/\d+/)![0] + ' 条记忆');
+    await choose('取消');
+    expect(button.disabled).toBe(false);
+    expect(host.textContent).toContain('周末出门散步');
 });

@@ -14,7 +14,7 @@ export interface ConfirmRequestOptions {
  * 基于 Promise 的应用内二次确认 Hook。
  * 页面级组件可直接默认渲染（便于限定在家园小手机作用域及常规单测宿主节点内）；
  */
-export function useConfirmDialog(options?: { portal?: boolean; zIndex?: number }): {
+export function useConfirmDialog(options?: { portal?: boolean; zIndex?: number; scope?: unknown }): {
     requestConfirm: (req: ConfirmRequestOptions) => Promise<boolean>;
     confirmDialog: React.ReactNode;
 } {
@@ -29,7 +29,18 @@ export function useConfirmDialog(options?: { portal?: boolean; zIndex?: number }
         resolve?.(confirmed);
     }, []);
 
+    // 切换角色、页面或正在编辑的对象时取消旧确认。
+    const scope = options?.scope;
+    const activeScope = useRef(scope);
+    React.useLayoutEffect(() => {
+        if (!Object.is(activeScope.current, scope)) {
+            activeScope.current = scope;
+            if (resolverRef.current) settle(false);
+        }
+    }, [scope, settle]);
+
     const requestConfirm = useCallback((req: ConfirmRequestOptions): Promise<boolean> => {
+        if (!Object.is(activeScope.current, scope)) return Promise.resolve(false);
         if (resolverRef.current) {
             const prevResolve = resolverRef.current;
             resolverRef.current = null;
@@ -39,7 +50,7 @@ export function useConfirmDialog(options?: { portal?: boolean; zIndex?: number }
             resolverRef.current = resolve;
             setPending(req);
         });
-    }, []);
+    }, [scope]);
 
     useEffect(() => {
         return () => {

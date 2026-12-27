@@ -40,6 +40,7 @@ import {
     type AceStepInput,
 } from '../utils/aceStepApi';
 import {
+    resolveMusicKey,
     synthesizeSongMinimax,
     buildMinimaxMusicPrompt,
     buildMinimaxMusicLyrics,
@@ -1082,11 +1083,12 @@ const SongwritingApp: React.FC = () => {
     // --- ACE-Step audio synth (preview view) ---
 
     // Provider availability — detected from configured keys
-    const hasMiniMaxKey = !!(apiConfig.minimaxApiKey || apiConfig.apiKey);
+    const hasMiniMaxKey = !!resolveMusicKey(apiConfig);
     const hasReplicateKey = !!apiConfig.aceStepApiKey?.trim();
 
     /** Pick the best default provider given keys + previous song setting. */
     const pickDefaultProvider = useCallback((song?: SongSheet | null): MusicProvider => {
+        if (song?.musicProvider === 'minimax-free') return 'minimax-free';
         if (song?.musicProvider) {
             // Honor previous choice if its key is still configured
             if (song.musicProvider === 'ace-step' && hasReplicateKey) return 'ace-step';
@@ -1184,7 +1186,7 @@ const SongwritingApp: React.FC = () => {
                 return;
             }
         } else {
-            if (!apiConfig.minimaxApiKey && !apiConfig.apiKey) {
+            if (!resolveMusicKey(apiConfig)) {
                 addToast('请先在「设置」里填 MiniMax API Key', 'error');
                 return;
             }
@@ -1922,7 +1924,7 @@ const SongwritingApp: React.FC = () => {
                             </div>
                             {(() => {
                                 const opts: { id: MusicProvider | 'haimian'; title: string; sub: string; available: boolean; needs: string }[] = [
-                                    { id: 'minimax-free', title: 'MiniMax 免费版', sub: '不花钱 · 完整长歌', available: hasMiniMaxKey, needs: 'MiniMax Key' },
+                                    { id: 'minimax-free', title: 'MiniMax 旧版免费模型', sub: '可能不可用 · 不自动转付费', available: hasMiniMaxKey, needs: 'MiniMax Key' },
                                     { id: 'minimax-paid', title: 'MiniMax 付费版', sub: 'Token Plan · 完整长歌', available: hasMiniMaxKey, needs: 'MiniMax Key' },
                                     { id: 'ace-step',     title: 'ACE-Step',       sub: '~$0.015 · 完整长歌', available: hasReplicateKey, needs: 'Replicate Token' },
                                     { id: 'haimian',      title: '海绵音乐',         sub: '专属音色 · 完整歌曲', available: true, needs: '' },
