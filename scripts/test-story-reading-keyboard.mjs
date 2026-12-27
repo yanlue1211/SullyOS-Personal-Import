@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 mkdirSync('test-results/starwish',{recursive:true});
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH});
 try{
  for(const width of [320,390])for(const plain of [false,true]){
     const page=await browser.newPage({viewport:{width,height:844},isMobile:true,hasTouch:true});
@@ -52,6 +52,22 @@ try{
     assert.equal(await composer.inputValue(),'保留草稿');
     assert.equal(requests,0);assert.deepEqual(errors,[]);
     await page.screenshot({path:'test-results/starwish/story-wrap-'+width+'-'+plain+'.png'});
+    if(!plain)await reading.getByText('场景与补充',{exact:true}).last().tap();
+    const summary=reading.getByText('幕后与余波',{exact:true}).last();
+    await summary.scrollIntoViewIfNeeded();
+    await composer.focus();
+    await composer.evaluate(n=>n.addEventListener('blur',()=>document.documentElement.style.setProperty('--app-height','844px'),{once:true}));
+    await summary.tap();
+    assert(await summary.evaluate(n=>n.closest('details').open),'first tap after typing');
+    await summary.tap();
+    assert(!await summary.evaluate(n=>n.closest('details').open),'second tap closes');
+    for(const label of ['更早一页','更新一页']){
+        await reading.getByRole('button',{name:label}).last().tap();
+        await page.waitForTimeout(400);
+        assert.equal(await reading.evaluate(n=>n.scrollTop),0,label);
+    }
+    assert.equal(await composer.inputValue(),'保留草稿');
+    assert.deepEqual(errors,[]);
     await page.close();console.log('PASS '+width+' plain='+plain+': stable character wrapping and width across focus, blur, resize and touch');
  }
  const desktop=await browser.newPage({viewport:{width:1000,height:844}});

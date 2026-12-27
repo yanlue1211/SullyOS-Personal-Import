@@ -13,7 +13,7 @@ with sync_playwright() as pw:
  def route(r):
   u=r.request.url
   if not u.startswith('http://127.0.0.1:5183/'): return r.abort()
-  if 'tailwind.cdn.js' in u: return r.fulfill(body='',content_type='application/javascript')
+  if 'tailwind.cdn.js' in u: return r.fulfill(body=open('public/vendor/tailwind-3.4.17.js','rb').read(),content_type='application/javascript')
   if '/components/chat/ChatInputArea.tsx' in u:
    res=r.fetch();s=res.text()
    marker='const chatImageInputRef ='
@@ -35,6 +35,19 @@ with sync_playwright() as pw:
   localStorage.setItem('os_last_active_char_id','type-a');localStorage.setItem('sully-chat-input-preferences-v1',JSON.stringify({autoReply:false,enterToSend:true,emojiSuggestions:true}));}""")
  p.reload(wait_until='domcontentloaded',timeout=90000); t=p.locator('textarea.sully-chat-textarea');t.wait_for(timeout=60000)
  p.wait_for_function("document.querySelectorAll('[id^=chat-msg-]').length >= 20");t.focus();p.wait_for_timeout(850)
+ if mode=='new':
+  port=p.locator('[data-chat-scrollport]')
+  port.evaluate('n=>n.style.overflowAnchor="none"')
+  for _ in range(2):
+   port.evaluate('n=>n.scrollTop=0');p.wait_for_timeout(250)
+   rows=p.locator('[id^=chat-msg-]');count=rows.count()
+   first=rows.first.element_handle();before=first.bounding_box()['y']
+   p.locator('.sully-chat-history-load').tap()
+   p.wait_for_function("count=>document.querySelectorAll('[id^=chat-msg-]').length>count",arg=count)
+   p.wait_for_timeout(400)
+   assert abs(first.bounding_box()['y']-before)<2,(before,first.bounding_box())
+  print('PASS: two older batches retain reading offset',flush=True)
+  port.evaluate('n=>n.scrollTop=n.scrollHeight');t.focus();p.wait_for_timeout(350)
  # Isolate input-triggered work from unrelated minute ticks and entry animations.
  p.clock.pause_at('2026-12-25T10:00:00Z');p.wait_for_timeout(500)
  n=p.locator('[id^=chat-msg-]').count()
