@@ -123,14 +123,17 @@
   grid-area: 1 / 1;
   background: transparent !important;
   border: none !important;
-  padding: 9px 0 5px;
+  padding: 7px 0;
   box-shadow: none;
   border-radius: 0;
 }
 [data-chat-skin] .sully-chat-textarea {
   padding: 0 .42rem;
-  line-height: 1.25;
-  font-size: clamp(.92rem,4.35vw,1.08rem);
+  font: inherit;
+  font-size: .875rem;
+  line-height: 1.4;
+  text-align: left;
+  align-self: center;
   max-height: 4.15rem;
   min-height: 1.2rem;
   color: #273440;
@@ -251,8 +254,11 @@
 }
 .sully-media-composer[data-skin-voice] {
   background: linear-gradient(white, var(--skin-top)), #fff;
-  min-height: 270px;
-  max-height: 72dvh;
+  min-height: min(270px, 36dvh);
+  max-height: 42dvh;
+  flex-shrink: 0;
+  margin: 0;
+  border-radius: 0;
   overflow-y: auto;
   color: var(--skin-ink);
   padding-bottom: calc(16px + var(--safe-bottom, 0px));

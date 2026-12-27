@@ -1,3 +1,4 @@
+import { parseYearReviewCard } from './yearReview/chatCard';
 import { wishMessageText } from '../features/starwish/message';
 import { chatRecallNote, isUnreadRecall } from './chatReadState';
 import { isLegacyChatReplyDiagnostic } from './chatReplyDiagnostics';
@@ -173,6 +174,7 @@ export function normalizeMessageContent(
         if (responseStatus) return responseStatusContext(responseStatus, charName);
         try {
             const card = msg.metadata?.scoreCard || JSON.parse(msg.content);
+            if (parseYearReviewCard(card)) return '[年度报告] ' + card.summary;
             if (card?.type === 'lifesim_reset_card') {
                 return formatLifeSimResetCardForContext(card, charName);
             }

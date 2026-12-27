@@ -90,3 +90,9 @@
     .sm-lobby{color-scheme:dark;--paper:#222325;--field:#303235;--line:#484749;--text:#fff8eb;--muted:#cec1b9}
     .sm-lobby[data-kind]{--accent:#ffdb9b;--pale:#403731}
 }
+
+.sm-lead{max-width:930px;margin:0 auto 15px}
+.sm-lobby .sm-annual{display:block;width:100%;padding:18px clamp(16px,4.6vw,26px);border-radius:22px;text-align:left;background:#66735a;color:#fffef7}
+.sm-annual span{display:block;font-size:.835rem;line-height:1.68}
+.sm-annual span:first-child{font:600 min(.78rem,3.4vw)/1.45 Georgia,serif;letter-spacing:.04em;margin-bottom:3px}
+.sm-annual strong{display:block;font:700 clamp(1rem,4.9vw,1.35rem)/1.45 "Songti SC",STSong,Georgia,serif}

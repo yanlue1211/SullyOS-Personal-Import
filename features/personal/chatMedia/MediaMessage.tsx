@@ -6,14 +6,14 @@ import { createPortal } from 'react-dom';
 import type { Message } from '../../../types';
 import { useBlobRefUrl } from '../../../utils/blobRef';
 import { parseVirtualMedia } from './format';
-export default function MediaMessage({ message }: { message: Message }) {
+export default function MediaMessage({ message, voiceStyle }: { message: Message; voiceStyle?: import('../../../types').ChatTheme['ai'] }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (!open) return; const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); }; window.addEventListener('keydown', close); return () => window.removeEventListener('keydown', close); }, [open]);
   const url = useBlobRefUrl(message.type === 'audio' && !message.metadata?.audioCleared ? message.content : undefined);
   const media = parseVirtualMedia(message.content);
   const caption = recordingText(message.metadata);
   if (message.type === 'audio' && message.role === 'user') return <RecordingEditTrigger id={message.id} transcript={caption.transcript} analysis={caption.analysis}>
-    <SentVoiceBar url={url} seconds={Math.ceil(message.metadata?.duration || 0)} words={caption.transcript} analysis={caption.analysis} cleared={message.metadata?.audioCleared}/>
+    <SentVoiceBar theme={voiceStyle} url={url} seconds={Math.ceil(message.metadata?.duration || 0)} words={caption.transcript} analysis={caption.analysis} cleared={message.metadata?.audioCleared}/>
   </RecordingEditTrigger>;
   if (message.type === 'audio') return <RecordingEditTrigger id={message.id} transcript={caption.transcript} analysis={caption.analysis}><div className="sully-voice-bar rounded-2xl bg-white/90 border border-slate-200 p-3 max-w-[270px] text-slate-700">
     <div className="text-xs mb-2">🎙 语音 · {Math.ceil(message.metadata?.duration || 0)} 秒</div>
@@ -26,7 +26,7 @@ export default function MediaMessage({ message }: { message: Message }) {
   const isVoice = media.kind === '语音';
   const isVideo = media.kind === '视频';
   const title = isVideo ? '一段视频' : '一张照片';
-  if (isVoice && message.role === 'user') return <SentVoiceBar virtual words={media.description} seconds={Math.max(1,Math.ceil(media.description.length/4))}/>;
+  if (isVoice && message.role === 'user') return <SentVoiceBar theme={voiceStyle} virtual words={media.description} seconds={Math.max(1,Math.ceil(media.description.length/4))}/>;
   if (isVoice) return <div className="sully-virtual-media max-w-[250px]"><button type="button" onClick={event => { event.stopPropagation(); setOpen(true); }} className="rounded-2xl border border-slate-200 bg-white/90 px-4 py-3 text-sm text-slate-600">🎙 语音 · {Math.max(1, Math.ceil(media.description.length / 4))}″　点击查看</button>{open && createPortal(<div role="dialog" aria-modal="true" aria-label="语音文字" className="fixed inset-0 z-[700] bg-black/50 flex items-center justify-center p-5" onClick={event => { event.stopPropagation(); if (event.target === event.currentTarget) setOpen(false); }}><div className="max-w-md w-full rounded-3xl bg-white p-6 shadow-2xl" onClick={event => event.stopPropagation()}><button type="button" className="float-right text-slate-400" onClick={() => setOpen(false)}>✕</button><p className="whitespace-pre-wrap break-words text-slate-700 leading-7">{media.description}</p></div></div>, document.body)}</div>;
   return <div className="sully-virtual-media w-[min(68vw,265px)] max-w-full">
     <button type="button" aria-label={`查看${title}`} onClick={event => { event.stopPropagation(); setOpen(true); }} className="relative block w-full overflow-hidden rounded-[22px] border border-white/80 bg-gradient-to-br from-[#e5edf1] via-[#d5e1e7] to-[#b9cad5] text-slate-700 shadow-[0_8px_26px_rgba(68,94,112,0.15)] text-left">

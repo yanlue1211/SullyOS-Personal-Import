@@ -44,6 +44,7 @@ export const CHAT_GEN_EVENTS = {
 } as const;
 
 export interface ChatGenDetail {
+    bubbleCount?: number;
     charId: string;
     charName: string;
     /** replyFailed / emotionFailed：失败原因（仅向用户展示） */

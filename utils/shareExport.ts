@@ -244,3 +244,42 @@ export async function shareOrDownloadFile(options: ShareOrDownloadOptions): Prom
     URL.revokeObjectURL(url);
     return 'downloaded';
 }
+
+export async function shareOrDownloadImages(files: File[], shareTitle: string): Promise<'shared' | 'downloaded' | 'cancelled'> {
+    if (Capacitor.isNativePlatform()) {
+        const uris: string[] = [];
+        for (const file of files) {
+            await Filesystem.writeFile({ path: file.name, data: await blobToBase64(file), directory: Directory.Cache });
+            uris.push((await Filesystem.getUri({ path: file.name, directory: Directory.Cache })).uri);
+        }
+        try {
+            await Share.share({ title: shareTitle, files: uris });
+            return 'shared';
+        } catch (error) {
+            if (isShareCancelled(error)) return 'cancelled';
+            throw error;
+        }
+    }
+    try {
+        if (navigator.canShare?.({ files })) {
+            await navigator.share({ title: shareTitle, files });
+            return 'shared';
+        }
+    } catch (error) {
+        if (isShareCancelled(error)) return 'cancelled';
+        // Chromium 一次最多分享 10 个文件、合计 50 MB，超了 canShare 照样返回 true，到 share 才拒绝，这时改成下载
+        console.warn('Web Share Images', error);
+    }
+    for (const file of files) {
+        const url = URL.createObjectURL(file);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = file.name;
+        document.body.appendChild(anchor);
+        try { anchor.click(); }
+        finally { anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+        // 连着点得太快，有的浏览器只下得到最后一个
+        await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    return 'downloaded';
+}

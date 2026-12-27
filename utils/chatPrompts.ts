@@ -1,3 +1,4 @@
+import { parseYearReviewCard } from './yearReview/chatCard';
 import { dialectPrompt } from './dialectVoice';
 import {USER_NIGHT} from './userNight';
 import {loadRelationshipContext} from '../features/interweave/request';
@@ -1499,7 +1500,7 @@ ${voiceActingGuide()}`;
                         const card = m.metadata?.scoreCard || JSON.parse(m.content);
                         const qixiCard = tryParseQixiEventChatCard(card);
                         const christmasCard = tryParseChristmasEventChatCard(card);
-                        if (card?.type === 'lifesim_reset_card') {
+                        if (parseYearReviewCard(card)) { content = `${timeStr} [年度报告] ${card.summary}`; } else if (card?.type === 'lifesim_reset_card') {
                             content = `${timeStr} ${formatLifeSimResetCardForContext(card, char?.name)}`;
                         } else if (qixiCard) {
                             content = `${timeStr} ${formatQixiEventCardForContext(qixiCard, 'char')}`;

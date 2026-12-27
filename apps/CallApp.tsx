@@ -1,5 +1,5 @@
 import { LAUNCH, takeRedial, showResult, summary, historyChanged, type Result, type Target } from '../features/personal/calls/results';
-import {answerDecision,answerPrompt} from '../features/personal/calls/outgoing';
+import {answerDecision,answerPrompt,CALL_RHYTHM} from '../features/personal/calls/outgoing';
 import {isChatPreviewMessage} from '../utils/chatMessageVisibility';
 import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import { adaptDialectCues, routedDialect, dialectPrompt, dialectSpeech } from '../utils/dialectVoice';
@@ -37,6 +37,7 @@ import { minimaxFetch } from '../utils/minimaxEndpoint';
 import { resolveMiniMaxApiKey } from '../utils/minimaxApiKey';
 import { getCachedTts, saveCachedTts } from '../utils/ttsCache';
 import { buildMiniMaxTtsCacheKey, buildMiniMaxTtsPayload, cleanTextForTts, convertHexAudioToBlob, fetchRemoteAudioBlob, getMiniMaxParamVersion, prepareMiniMaxSpeechText, VALID_EMOTIONS, stripEmotionTags, VOICE_ACTING_GUIDE } from '../utils/minimaxTts';
+import { collectCallSpeech } from '../utils/collectCallSpeech';
 import { normalizeVoiceTags } from '../utils/sanitize';
 import { FISH_VOICE_ACTING_GUIDE, stripFishMarkupForDisplay } from '../utils/fishAudioTts';
 import { resolveTtsProvider, getElevenLabsModel, getTtsProvider, getVoicePromptOverride } from '../utils/ttsProvider';
@@ -350,7 +351,7 @@ export const extractVoiceTag = (text: string): { display: string; speech: string
   if (!match) return { display: adaptDialectCues(text), speech: '', voiceText: '', emotion: undefined };
   const rawEmotion = (match[1] || '').trim().toLowerCase();
   const emotion = VALID_EMOTIONS.has(rawEmotion) ? rawEmotion : undefined;
-  const voiceText = match[2].trim();
+  const voiceText = collectCallSpeech(text);
   const separateDisplay = text.replace(/<[语語]音[^>]*>[\s\S]*?<\/\s*[语語]音\s*>/g, '').trim();
   const display = adaptDialectCues(callVoiceTagDisplay(text, separateDisplay, body => stripCallTextFormatting(body)));
   return { display, speech: voiceText, voiceText, emotion, voiceIsVisible: !hasCallDisplayDialogue(separateDisplay) };
@@ -518,8 +519,7 @@ const buildCallPrompt = (
 
 ### 关于回复的长度
 
-日常闲聊跟着对方的节奏走。对方随口说一句，你也可以只应一声、接半句话，给对方留个接话的空当。想说的说完就停，不用凑句数，也不用每次都另起话题或追问。
-碰到自己真想聊的事，或对方想听你细讲，就顺着说下去，长短看当下有多少话想说。${mode === 'video' ? '镜头里的动作、神情和环境可以用旁白多写一点，嘴上说的话照样可以很短。' : ''}
+${CALL_RHYTHM}${mode === 'video' ? '镜头里的动作、神情和环境可以用旁白多写一点，嘴上说的话照样可以很短。' : ''}
 
 ### 让声音有情绪（重要——直接写进文本，不要靠旁白）
 
@@ -1347,6 +1347,12 @@ const CallApp: React.FC = () => {
   // 抛错或返回空 url 都表示没有可播放音频，由调用方降级为纯文字。
   const synthesizeCallAudioUrl = async (rawText: string, emotion?: string, playStream = false): Promise<{ url: string; traceIds: string[] }> => {
     rawText = stripCallSourceLabels(stripCallNarration(rawText)).trim();
+    // Collect every spoken segment before provider-specific single-tag parsing.
+    const spoken = collectCallSpeech(normalizeVoiceTags(rawText));
+    if (spoken) {
+      const opening = normalizeVoiceTags(rawText).match(/<[语語]音[^>]*>/)?.[0] ?? '<语音>';
+      rawText = opening + spoken + '</语音>';
+    }
     if (!rawText) throw new Error('这条只有静音旁白，没有可朗读台词');
     if (activeTtsProvider === 'elevenlabs') {
       if (!selectedChar) throw new Error('未选择角色');
@@ -1876,7 +1882,7 @@ const CallApp: React.FC = () => {
       const response=await safeFetchJson(api.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
         method:'POST',signal:controller.signal,
         headers:{'Content-Type':'application/json',Authorization:'Bearer '+(api.apiKey||'sk-none')},
-        body:JSON.stringify({model:api.model,stream:false,max_tokens:512,messages:answerPrompt(selectedChar,callMode,userProfile?.name||'用户',recent.messages)})
+        body:JSON.stringify({model:api.model,stream:false,max_tokens:512,messages:answerPrompt(selectedChar,callMode,userProfile?.name||'用户',recent.messages,Date.now(),currentVoiceActingGuide())})
       },0,0,{appName:'电话',charId:selectedChar.id,charName:selectedChar.name,purpose:'接听判断'});
       if(controller.signal.aborted)return;
       const answer=answerDecision(extractContent(response));
@@ -2432,7 +2438,7 @@ ${sentencePlan}`;
   // Native ended/pause events and streaming completion can arrive before React's
   // status label catches up. Reconcile against actual playback once each call tick.
   const actualCallPlayback = isCallPlaybackActive(audioRef.current,streamingVoice.state?.status,silentSpeechTimerRef.current!==null,isVoiceAudioPriming(audioRef.current!));
-  const handsFreeWaitReason = callHandsFreeWaitReason({inCall:viewMode==='in-call',visible:callPageVisible,modalOpen:showHangupConfirm||showUserCameraModePicker,generating:!!callTextAbortRef.current||callState==='connecting'||callState==='thinking',playbackActive:actualCallPlayback,manualRecording:isListening||callRecordingBusy,transcribing:isTranscribing,draft:draftInput});
+  const handsFreeWaitReason = callHandsFreeWaitReason({inCall:viewMode==='in-call',visible:callPageVisible,modalOpen:!!editingBubble||!!voiceFavoriteTarget||showHangupConfirm||showUserCameraModePicker,generating:!!callTextAbortRef.current||callState==='connecting'||callState==='thinking',playbackActive:actualCallPlayback,manualRecording:isListening||callRecordingBusy,transcribing:isTranscribing,draft:draftInput});
   useEffect(()=>{
     if(viewMode==='in-call'&&callState==='speaking'&&!actualCallPlayback&&!callTextAbortRef.current){setIsAudioPlaying(false);setCallState('listening');}
   },[elapsedSeconds,viewMode,callState,actualCallPlayback]);
@@ -3138,10 +3144,7 @@ ${sentencePlan}`;
       }, 0);
       setTraceId(traceIds.filter(Boolean).join(' | '));
       setBubbles(prev => prev.map(b => (b.id === assistantBubbleId ? { ...b, audioUrl: finalUrl } : b)));
-      if (assistantDbId) {
-        const target = bubbles.find(b => b.id === assistantBubbleId);
-        await DB.updateMessage(assistantDbId, target?.text || assistantText);
-      }
+      // Text was saved before synthesis. Never overwrite a later transcript edit.
       setCallState('listening');
     } catch (e: any) {
       if (e?.name === 'AbortError') return;
@@ -3244,7 +3247,7 @@ ${sentencePlan}`;
   }, [selectedChar?.id]);
   useEffect(()=>{const changed=(event:Event)=>{const row=(event as CustomEvent<Message>).detail;const apply=(bubble:CallBubble):CallBubble=>bubble.dbId===row.id?{...bubble,innerVoice:row.metadata?.innerVoice}:bubble;setBubbles(previous=>previous.map(apply));setCallRecords(previous=>previous.map(record=>({...record,transcript:record.transcript.map(apply)})));if(row.charId===selectedChar?.id)markCallTurnDirty();};window.addEventListener('personal-message-edited',changed);return()=>window.removeEventListener('personal-message-edited',changed);},[selectedChar?.id]);
   const startEditBubble = (bubble: CallBubble) => {
-    if (bubble.role !== 'user') return;
+    if (generatingAudioBubbleId || rerollingBubbleId || callTextAbortRef.current || sendingBusy) return addToast('等这一轮生成完再修改', 'info');
     setEditingBubble(bubble);
     setEditingText(bubble.text === '[语音]' ? '' : bubble.text);
     setEditingAnalysis(bubble.recording?.analysis || '');
@@ -3254,12 +3257,22 @@ ${sentencePlan}`;
     const next = editingText.trim();
     if (editingBubble.recording && editingBubble.dbId) { try { await editRecordingText(editingBubble.dbId, next, editingAnalysis); setEditingBubble(null); } catch { addToast('语音识别修改保存失败，请重试', 'error'); } return; }
     if (!next) return addToast('内容不能为空', 'error');
-    setBubbles(prev => prev.map(b => b.id === editingBubble.id ? { ...b, text: next } : b));
-    if (editingBubble.dbId) await DB.updateMessage(editingBubble.dbId, next);
+    if (editingBubble.dbId) {
+      try {
+        const saved = await DB.getMessageById(editingBubble.dbId);
+        if (!saved || saved.content !== editingBubble.text) return addToast('发言已变化，请重新打开', 'info');
+        await DB.updateMessage(editingBubble.dbId, next);
+      } catch { return addToast('修改未能保存，请重试', 'error'); }
+    }
+    if (editingBubble.role === 'assistant' && viewMode === 'in-call') { pauseAudio(); streamingVoice.stop(); setAudioUrl(''); }
+    const applyEdit = (b: CallBubble) => (editingBubble.dbId ? b.dbId === editingBubble.dbId : b.id === editingBubble.id) ? { ...b, text: next, audioUrl: undefined } : b;
+    setBubbles(prev => prev.map(applyEdit));
+    setCallRecords(prev => prev.map(record => ({...record,transcript:record.transcript.map(applyEdit)})));
+    markCallTurnDirty();
     setEditingBubble(null);
     setEditingText('');
     addToast('已更新发言', 'success');
-    trackEvent('修改自己的通话发言');
+    trackEvent('修改通话发言');
   };
   const handleRerollAssistant = async (bubble: CallBubble) => {
     if (!selectedChar || bubble.role !== 'assistant') return;
@@ -3931,6 +3944,19 @@ ${sentencePlan}`;
       </div>
     );
   }
+  const editCallDialog = editingBubble && (
+        <div className="absolute inset-0 bg-black/60 flex items-end z-50">
+          <div className={`w-full border-t border-white/10 p-5 space-y-3 ${lightTheme ? 'bg-[#f6f4fc]' : 'bg-[#120c22]'}`}>
+            <div className="text-sm text-white/70">{editingBubble.role === 'assistant' ? '修改角色发言 · 下次播放重新合成' : '改一下刚才说的话'}</div>
+            <textarea value={editingText} onChange={(e) => setEditingText(e.target.value)} className="w-full h-24 bg-black/30 rounded-xl p-3 text-sm outline-none resize-none placeholder:text-white/30" placeholder="重新措辞……" autoFocus />
+            {editingBubble.recording && <label className="block text-xs text-white/60">语气、背景声等说明<textarea value={editingAnalysis} onChange={event => setEditingAnalysis(event.target.value)} className="w-full h-24 mt-2 bg-black/30 rounded-xl p-3 text-sm" /></label>}
+            <div className="flex gap-2">
+              <button onClick={() => setEditingBubble(null)} className="flex-1 py-2.5 rounded-xl border border-white/15 text-white/70 transition active:scale-[0.97]">算了</button>
+              <button onClick={saveEditedBubble} className="keep-white flex-1 py-2.5 rounded-xl font-medium text-white transition active:scale-[0.97]" style={{ backgroundColor: accentColor }}>就这样</button>
+            </div>
+          </div>
+        </div>
+      );
   if (viewMode === 'record-detail' && recordDetail) {
     return (
       <div className={`h-full w-full bg-gradient-to-b text-white px-5 pb-6 flex flex-col ${lightTheme ? 'sully-call-light from-[#f5f2fd] via-[#eef0f8] to-[#eef0f8]' : 'from-[#140d28] via-[#0a0613] to-[#0a0613]'}`} style={{ paddingTop: 'max(2.5rem, var(--safe-top))' }}>
@@ -4022,7 +4048,9 @@ ${sentencePlan}`;
           className="keep-white w-full py-3 rounded-2xl mt-4 font-medium text-white transition active:scale-[0.98]"
           style={{ backgroundColor: accentColor }}
         >再打一通</button>
+        {editCallDialog}
         <VoiceFavoriteActionSheet
+          onEdit={() => { if (voiceFavoriteTarget) startEditBubble(voiceFavoriteTarget.bubble); setVoiceFavoriteTarget(null); }}
           open={!!voiceFavoriteTarget}
           favorited={voiceFavoriteSaved}
           busy={voiceFavoriteBusy}
@@ -4603,24 +4631,13 @@ ${sentencePlan}`;
           </div>
         </div>
       )}
-      {editingBubble && (
-        <div className="absolute inset-0 bg-black/60 flex items-end z-50">
-          <div className={`w-full border-t border-white/10 p-5 space-y-3 ${lightTheme ? 'bg-[#f6f4fc]' : 'bg-[#120c22]'}`}>
-            <div className="text-sm text-white/70">改一下刚才说的话</div>
-            <textarea value={editingText} onChange={(e) => setEditingText(e.target.value)} className="w-full h-24 bg-black/30 rounded-xl p-3 text-sm outline-none resize-none placeholder:text-white/30" placeholder="重新措辞……" autoFocus />
-            {editingBubble.recording && <label className="block text-xs text-white/60">语气、背景声等说明<textarea value={editingAnalysis} onChange={event => setEditingAnalysis(event.target.value)} className="w-full h-24 mt-2 bg-black/30 rounded-xl p-3 text-sm" /></label>}
-            <div className="flex gap-2">
-              <button onClick={() => setEditingBubble(null)} className="flex-1 py-2.5 rounded-xl border border-white/15 text-white/70 transition active:scale-[0.97]">算了</button>
-              <button onClick={saveEditedBubble} className="keep-white flex-1 py-2.5 rounded-xl font-medium text-white transition active:scale-[0.97]" style={{ backgroundColor: accentColor }}>就这样</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {editCallDialog}
       <VoiceFavoriteActionSheet
         open={!!voiceFavoriteTarget}
         favorited={voiceFavoriteSaved}
         busy={voiceFavoriteBusy}
         title="通话语音"
+        onEdit={() => { if (voiceFavoriteTarget) startEditBubble(voiceFavoriteTarget.bubble); setVoiceFavoriteTarget(null); }}
         preview={voiceFavoriteTarget ? (stripCallTextFormatting(extractVoiceTag(voiceFavoriteTarget.bubble.text).display) || stripTtsMarkupForDisplay(extractVoiceTag(voiceFavoriteTarget.bubble.text).voiceText, apiConfig)) : ''}
         onToggle={() => void toggleCallVoiceFavorite()}
         onClose={() => { if (!voiceFavoriteBusy) setVoiceFavoriteTarget(null); }}

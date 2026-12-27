@@ -503,6 +503,7 @@ export interface PostProcessCtx {
      */
     spokenAt?: number;
     /** 上下文消息窗 — 用来匹配 quote 目标 */
+    onAssistantSaved?: (id: number) => void;
     contextMsgs: Message[];
     /** 发给 API 的完整 messages 数组 — 2nd-pass LLM 调用要带上 */
     fullMessages: any[];
@@ -765,7 +766,10 @@ export async function applyAssistantPostProcessing(
             msg = { ...msg, metadata: { ...msg.metadata, privateReply: isDirectPrivateReply } };
         }
         const id = await (ctx.replyRun?.saveMessage ?? DB.saveMessage)(messageTimestamp != null ? { ...msg, timestamp: messageTimestamp } : msg);
-        if (msg.role === 'assistant') lastAssistantMessageId = id;
+        if (msg.role === 'assistant') {
+            lastAssistantMessageId = id;
+            if (!msg.groupId && !msg.metadata?.proactiveHint) ctx.onAssistantSaved?.(id);
+        }
         return id;
     };
     const {

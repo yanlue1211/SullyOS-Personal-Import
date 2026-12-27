@@ -1,3 +1,7 @@
+function replyBubbleCount(event: Event): number {
+  const count = (event as CustomEvent).detail?.bubbleCount;
+  return Number.isSafeInteger(count) && count > 0 ? count : 1;
+}
 import { markHint, mentionFor } from '../utils/inboxHints';
 import { useInboxUnread } from '../hooks/useInboxUnread';
 import type { CustomAppPackage } from '../utils/customApps/types';
@@ -2372,7 +2376,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               } else {
                   awayActiveMsgCount += 1;
               }
-              setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + 1 }));
+              setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + replyBubbleCount(e) }));
               const preview = (body || `${charName} sent an active message`).replace(/\s+/g, ' ').trim() || `${charName} sent an active message`;
               void sendProactiveNativeNotification(charId, charName, preview);
               // SW push handler 已经 fire 过系统通知（不在前台时露出真实内容、在前台时
@@ -2467,7 +2471,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           const isChattingWithThisChar = document.visibilityState === 'visible' &&
               ((activeAppRef.current === AppID.Chat && activeCharIdScheduleRef.current === charId) || isEmbeddedChatVisible(charId));
           if (!isChattingWithThisChar) {
-              setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + 1 }));
+              setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + replyBubbleCount(e) }));
               if (document.visibilityState === 'visible') {
                   addToast(`${charName || '角色'} 回复了消息`, 'success');
               }

@@ -206,6 +206,17 @@ export interface GuardedCommitResult {
 }
 
 export const MemoryNodeDB = {
+    countByRoom: async (room: MemoryRoom): Promise<number> => {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const req = db.transaction(STORE_MEMORY_NODES, 'readonly').objectStore(STORE_MEMORY_NODES)
+                .index('room').count(IDBKeyRange.only(room));
+            req.onsuccess = () => resolve(req.result || 0);
+            req.onerror = () => reject(req.error);
+        });
+    },
+
+
     /**
      * 后台整理（消化、向量化、摘便利贴、门牌回填打标…）的写回入口。
      *
@@ -713,6 +724,23 @@ export const MemoryVectorDB = {
 // ─── MemoryLink CRUD ──────────────────────────────────
 
 export const MemoryLinkDB = {
+    countBySourceIds: async (ids: string[]): Promise<number> => {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_MEMORY_LINKS, 'readonly');
+            const index = tx.objectStore(STORE_MEMORY_LINKS).index('sourceId');
+            let total = 0;
+            for (const id of ids) {
+                const req = index.count(IDBKeyRange.only(id));
+                req.onsuccess = () => { total += req.result; };
+            }
+            tx.oncomplete = () => resolve(total);
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error ?? new Error('记忆关联没有数完'));
+        });
+    },
+
+
     save: (link: MemoryLink) => put<MemoryLink>(STORE_MEMORY_LINKS, compactMemoryLink(link)),
 
     delete: (id: string) => deleteByKey(STORE_MEMORY_LINKS, id),

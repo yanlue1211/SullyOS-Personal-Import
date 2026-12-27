@@ -989,6 +989,40 @@ export const DB = {
     });
   },
 
+  countMessagesByIndex: async (indexName: string, key?: IDBValidKey): Promise<number> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const index = transaction.objectStore(STORE_MESSAGES).index(indexName);
+      const request = key === undefined ? index.count() : index.count(IDBKeyRange.only(key));
+      request.onsuccess = () => resolve(request.result || 0);
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  /** 某个角色全部消息的编号，升序，不读行。要把整段历史过一遍时先拿编号，再用 getMessagesByIds 分批读。 */
+  getMessageIdsByCharId: async (charId: string): Promise<number[]> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_MESSAGES, 'readonly').objectStore(STORE_MESSAGES).index('charId').getAllKeys(IDBKeyRange.only(charId));
+      request.onsuccess = () => resolve((request.result || []).filter((id): id is number => typeof id === 'number'));
+      request.onerror = () => reject(request.error);
+    });
+  },
+
+  /** 按编号读一批消息，已经删掉的跳过。 */
+  getMessagesByIds: async (ids: number[]): Promise<Message[]> => {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_MESSAGES, 'readonly');
+      const store = transaction.objectStore(STORE_MESSAGES);
+      const requests = ids.map(id => store.get(id));
+      transaction.oncomplete = () => resolve(requests.flatMap(request => (request.result ? [request.result as Message] : [])));
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error('getMessagesByIds aborted'));
+    });
+  },
+
   getRecentMessagesByCharId: async (charId: string, limit: number, includeProcessed: boolean = false, firstMatch?: (message:Message)=>boolean): Promise<Message[]> => {
     const db = await openDB();
     await ensureStoryTimelineRepair(db);
@@ -1495,7 +1529,10 @@ export const DB = {
         req.onsuccess = () => {
             const data = req.result as Message;
             if (data) {
-                if (data.content !== content) deleteMessageVoice(transaction.objectStore(STORE_ASSETS), id);
+                if (data.content !== content) {
+                    deleteMessageVoice(transaction.objectStore(STORE_ASSETS), id);
+                    if (data.role === 'assistant' && data.metadata?.source === 'call') delete data.metadata.audioUrl;
+                }
                 data.content = content;
                 store.put(data);
                 transaction.addEventListener('complete', () => changedConversation(data));

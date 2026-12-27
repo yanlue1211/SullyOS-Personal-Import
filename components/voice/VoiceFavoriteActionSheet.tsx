@@ -8,6 +8,7 @@ interface VoiceFavoriteActionSheetProps {
     busy?: boolean;
     title?: string;
     preview?: string;
+    onEdit?: () => void;
     onToggle: () => void;
     onClose: () => void;
 }
@@ -18,6 +19,7 @@ const VoiceFavoriteActionSheet: React.FC<VoiceFavoriteActionSheetProps> = ({
     busy = false,
     title = '语音消息',
     preview,
+    onEdit,
     onToggle,
     onClose,
 }) => {
@@ -32,6 +34,7 @@ const VoiceFavoriteActionSheet: React.FC<VoiceFavoriteActionSheetProps> = ({
                     </div>
                     <button type="button" onClick={onClose} className="w-8 h-8 grid place-items-center rounded-full text-slate-400 active:bg-black/5" aria-label="关闭"><X size={17} /></button>
                 </div>
+                {onEdit && <button type="button" disabled={busy} className="w-full rounded-xl bg-white p-3 mb-2 text-sm" onClick={onEdit}>修改内容</button>}
                 <button
                     type="button"
                     disabled={busy}

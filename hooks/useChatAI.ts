@@ -2073,7 +2073,9 @@ export const useChatAI = ({
                 commentAuthorNameCache: commentAuthorNameCacheRef.current,
                 commentParentIdCache: commentParentIdCacheRef.current,
             };
+            const savedBubbles = new Set<number>();
             await replyStep(async () => applyAssistantPostProcessing(sarReply.canonical, {
+                onAssistantSaved: id => savedBubbles.add(id),
                 replyRun,
                 char,
                 userProfile,
@@ -2223,7 +2225,7 @@ export const useChatAI = ({
             // 当前挂载的 Chat（可能是切走又切回后新 mount 的实例，本闭包的 setMessages
             // 对它已失效）会重新 reloadMessages；用户不在该会话时补未读 + toast。
             // 即时对话路径不发：它的落库回落走 'active-msg-received'（activeMsgRuntime）。
-            announceChatGen(CHAT_GEN_EVENTS.replyArrived, { charId: char.id, charName: char.name });
+            announceChatGen(CHAT_GEN_EVENTS.replyArrived, { bubbleCount: savedBubbles.size, charId: char.id, charName: char.name });
 
             // 防穿帮闸：仅当这轮请求真的成功、回执确实进了模型上下文并产出已落库的
             // 回复，才标记已告知；失败/中断路径不标，下轮重新注入（回执不丢）。

@@ -261,6 +261,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const draft = useChatDraft(activeCharacterId);
     const setInput = draft.set;
     const [experienceOpen,setExperienceOpen]=useState<false|'oracle'|'cleanup'>(false);
+    const [voiceBusy, setVoiceBusy] = useState(false);
     const [personalMediaPanel, setPersonalMediaPanel] = useState<'voice' | 'visual' | null>(null);
     useEffect(() => {setPersonalMediaPanel(null);setExperienceOpen(false);}, [activeCharacterId]);
     const [showPanel, setShowPanel] = useState<'none' | 'actions' | 'emojis' | 'chars'>('none');
@@ -2166,7 +2167,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
         switch (type) {
             case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
-            case 'voice-input': setShowPanel('none'); setPersonalMediaPanel('voice'); break;
+            case 'voice-close': if (!voiceBusy) setPersonalMediaPanel(null); break;
+            case 'voice-input':
+                if (!voiceBusy) {
+                    setShowPanel('none');
+                    setPersonalMediaPanel(old => old === 'voice' ? null : 'voice');
+                }
+                break;
             case 'virtual-media': setShowPanel('none'); setPersonalMediaPanel('visual'); break;
             case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'collaboration': setShowPanel('none'); setCollaborationOpen(true); break;
@@ -4311,7 +4318,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
              />}
 
             <StreamingVoiceBar state={streamingVoice.state} onStop={stopStreamingVoice} />
-            <div data-chat-scrollport="" ref={scrollRef} onScroll={handleChatScroll} onClick={() => setShowPanel('none')} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
+            <div data-chat-scrollport="" ref={scrollRef} onScroll={handleChatScroll} onClick={() => { setShowPanel('none'); if (!voiceBusy && personalMediaPanel === 'voice') setPersonalMediaPanel(null); }} className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain pt-6 pb-6 no-scrollbar" style={{ backgroundImage: activeTheme.type === 'custom' && activeTheme.user.backgroundImage ? 'none' : undefined }}>
                 <ChatSubtitleLayer settings={subtitleSettings} enabled={translationEnabled && translationExpanded && translationStyle === 'subtitle'}>
                 {windowedFocusMsgId !== null && (
                     <div className="sticky top-0 z-20 flex justify-center pb-2 pointer-events-none">
@@ -4631,17 +4638,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     <button type="button" className="ml-3 underline" onClick={() => videoRunRef.current?.abort()}>取消</button>
                 </div>, document.body)}
                 {experienceOpen&&<ExperienceTools key={char.id} scopeId={char.id} disabled={isTyping} initialTool={experienceOpen||'menu'} initialOpen onClose={()=>setExperienceOpen(false)} onSend={async message=>{if(isOracleControl(message)){autoReply.cancel();await saveOracleControl(char.id,message);await reloadMessages(visibleCountRef.current);setExperienceOpen(false);return;}await handleSendText(message.content,'text',message.metadata);}}/>}
-                {!selectionMode && personalMediaPanel && <PersonalMediaComposer voiceSkin={skin && personalMediaPanel==='voice'?skin:undefined} key={`${char.id}:${personalMediaPanel}`} sheet visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
-                    if (blob) {
-                        const wav = await prepareRecording(blob);
-                        signal?.throwIfAborted();
-                        const ref = await putImageBlob(wav);
-                        if (recognition && !completedRecognition) registerRecordingRecognition(ref, recognition);
-                        await handleSendText(ref, 'audio', { duration, fileName: 'voice.wav', ...(completedRecognition ? recordingMetadata(completedRecognition, true) : {}) });
-                    } else await handleSendText(content, 'text');
-                }} />}
-
                 <ChatInputArea
+                    voicePanelOpen={personalMediaPanel === 'voice'}
+                    voiceBusy={voiceBusy}
                     skinActive={!!skin}
                     personalMediaEnabled
                     compactHome={!!homePhone}
@@ -4698,6 +4697,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     chromeStyle={osTheme.chatChromeStyle}
                     acnh={acnh}
                 />
+                {!selectionMode && personalMediaPanel && <PersonalMediaComposer voiceSkin={skin && personalMediaPanel==='voice'?skin:undefined} key={`${char.id}:${personalMediaPanel}`} sheet={personalMediaPanel === 'visual'} onBusyChange={setVoiceBusy} visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
+                    if (blob) {
+                        const wav = await prepareRecording(blob);
+                        signal?.throwIfAborted();
+                        const ref = await putImageBlob(wav);
+                        if (recognition && !completedRecognition) registerRecordingRecognition(ref, recognition);
+                        await handleSendText(ref, 'audio', { duration, fileName: 'voice.wav', ...(completedRecognition ? recordingMetadata(completedRecognition, true) : {}) });
+                    } else await handleSendText(content, 'text');
+                }} />}
             </div>
             </div>
             {/* 聊天舞台在上方结束，以下系统弹窗不继承角色白框 CSS / 私聊文字颜色 */}
@@ -4868,7 +4876,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onOpenHistoryCleanup={() => { setModalType('none'); setShowHistoryCleanup(true); }} onArchive={handleFullArchive}
                 onCreatePrompt={createNewPrompt} onEditPrompt={editSelectedPrompt} onSavePrompt={handleSavePrompt} onDeletePrompt={handleDeletePrompt}
                 onSetHistoryStart={handleSetHistoryStart} onRestoreAdaptiveContext={restoreAdaptiveContext} onJumpToMessageInChat={handleJumpToMessageInChat} onEnterSelectionMode={handleEnterSelectionMode}
-                onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage?.type === 'audio') { setModalType('none'); addToast('长按语音卡片或声音细节可修改原文和语气', 'info'); return; } if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
+                onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage?.type === 'audio') { setModalType('none'); addToast('长按语音卡片可修改原文和语气', 'info'); return; } if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
                 onConfirmEditMessage={confirmEditMessage} onDeleteMessage={handleDeleteMessage} onRecallMessage={selectedMessage?.role === 'user' && !selectedMessage.metadata?.chatRecall && isPrivateDialogue(selectedMessage) ? handleRecallMessage : undefined} onCopyMessage={handleCopyMessage}
                 messageFavorited={!!(selectedMessage && contentFavoriteIds.has(contentFavoriteIdForMessage(selectedMessage)))}
                 onToggleMessageFavorite={selectedMessage ? () => handleToggleContentFavorite(selectedMessage) : undefined}
