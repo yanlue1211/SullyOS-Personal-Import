@@ -398,7 +398,8 @@ interface OSContextType {
   appManagerInstallPackage: CustomAppPackage | null;
   openAppManagerToInstall: (pkg: CustomAppPackage) => void;
   consumeAppManagerFocus: () => void;
-  inboxOrigin?: { groupId?: string };
+  inboxOrigin?: { groupId?: string; tool?: AppID.Character | AppID.GroupChat };
+  openInboxTool: (tool: AppID.Character | AppID.GroupChat) => void;
   enterConversation: (id: string, group: boolean) => void;
   openApp: (appId: AppID) => void;
   closeApp: () => void;
@@ -6098,21 +6099,25 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     openApp(AppID.AppManager);
   };
   const consumeAppManagerFocus = () => { setAppManagerFocusId(null); setAppManagerInstallPackage(null); };
-  const [inboxOrigin, setInboxOrigin] = useState<{groupId?:string}>();
+  const [inboxOrigin, setInboxOrigin] = useState<{groupId?:string; tool?: AppID.Character | AppID.GroupChat}>();
+  const openInboxTool = (tool: AppID.Character | AppID.GroupChat) => {
+    setInboxOrigin({tool});
+    setActiveApp(tool);
+  };
   const enterConversation = (id:string, group:boolean) => {
     setInboxOrigin(group ? {groupId:id} : {});
     if (!group) setActiveCharacterId(id);
     setActiveApp(group ? AppID.GroupChat : AppID.Chat);
   };
   useEffect(() => {
-    if (activeApp !== AppID.Chat && activeApp !== AppID.GroupChat) setInboxOrigin(undefined);
+    if (activeApp !== AppID.Chat && activeApp !== AppID.GroupChat && activeApp !== inboxOrigin?.tool) setInboxOrigin(undefined);
   }, [activeApp]);
   const openApp = (appId: AppID) => {
     setInboxOrigin(undefined);
     setActiveApp(appId);
   };
   const closeApp = () => {
-    const back = inboxOrigin && activeApp === (inboxOrigin.groupId ? AppID.GroupChat : AppID.Chat);
+    const back = inboxOrigin && activeApp === (inboxOrigin.tool ?? (inboxOrigin.groupId ? AppID.GroupChat : AppID.Chat));
     setInboxOrigin(undefined);
     setActiveApp(back ? AppID.Inbox : AppID.Launcher);
   };
@@ -6179,7 +6184,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }, [activeApp, closeApp]);
 
   const value: OSContextType = {
-    inboxOrigin, enterConversation,
+    inboxOrigin, enterConversation, openInboxTool,
     activeApp,
     activeCustomAppId,
     openCustomApp,

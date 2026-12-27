@@ -1,5 +1,4 @@
-import { inboxScope, inboxHint } from '../../utils/inbox';
-import { validateScopedCss } from '../../utils/scopedCss';
+import InboxStyleEditor from './InboxStyleEditor';
 import {SkinPicker} from "../chat/ChatSkins";
 import {embeddedWhiteboxParts} from '../../utils/whiteboxParts';
 import {CollaborationStore} from '../../features/collaboration/store';
@@ -118,7 +117,6 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
   useEffect(()=>{let alive=true;migrateLegacyWhiteboxPresets(DB).then(list=>{if(alive&&Array.isArray(list))setLegacyCss(list.filter(item=>typeof item.code==='string').map(item=>validateDecoration({format:'sullyos-chat-decoration',version:1,name:item.name||'白框预设',parts:{css:item.code}})));}).catch(()=>setError('旧版白框预设读取失败'));return()=>{alive=false;};},[]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [inboxDraft, setInboxDraft] = useState<string>();
   const [notice,setNotice]=useState('');
   const restoreCategory = async () => {
     setBusy(true); onBusyChange(true); setError('');
@@ -458,17 +456,7 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     {notice&&<p role="status">{notice}</p>}
     {page==='library' && category==='whitebox' && <details className="rounded-xl bg-white/80 p-3 text-sm">
       <summary>消息列表美化 · 全局</summary>
-      <textarea className="w-full h-44 border rounded-xl p-3 my-2" aria-label="消息列表 CSS"
-        placeholder={inboxHint} value={inboxDraft ?? theme.inboxCss ?? ''} onChange={e=>setInboxDraft(e.target.value)}/>
-      <button disabled={busy || inboxDraft===undefined} onClick={async()=>{
-        const css = inboxDraft ?? '';
-        const result = validateScopedCss(css, inboxScope, inboxHint);
-        if(css.trim() && !result.isValid) { setError(result.errors[0]); return; }
-        setBusy(true);
-        try { await updateTheme({inboxCss:css}); setNotice('消息列表美化已保存'); }
-        catch { setError('消息列表美化保存失败'); }
-        finally { setBusy(false); }
-      }}>保存列表样式</button>
+      <InboxStyleEditor/>
     </details>}
     {page==="library"&&targetCharacterId&&target&&category==="whitebox"&&<SkinPicker value={theme.chatSkins?.[target]} choose={id=>void updateTheme({chatSkins:{...theme.chatSkins,[target]:id}})}/>}
     {page === 'library' && <fieldset data-dress-guide="collection" disabled={busy} className="border-0 p-0 m-0 min-w-0">{!(['bubbles','psyche','profile','schedule','journal','date','story'].includes(category) && visibleEntries.length===0) && <BeautyWardrobe getUsage={getUsage} key={category} searchOpen={searchOpen} title={category === 'all' ? '我的收藏' : BEAUTY_CATEGORIES.find(([value]) => value === category)?.[1]} entries={visibleEntries} onEdit={editEntry} onDelete={setDeleteEntry} onUpdate={checkUpdate} onShare={entry=>{setShareSource(entry.id);setPage('mine');}} onExport={entry=>exportEntry(entry)} onApply={entry => { void applyLocal(entry); }}/>}</fieldset>}

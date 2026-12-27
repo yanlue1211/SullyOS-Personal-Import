@@ -1,3 +1,8 @@
+import { Plus, UserPlus, UsersThree, Palette } from '@phosphor-icons/react';
+import { AppID } from '../types';
+import Modal from '../components/os/Modal';
+import InboxStyleEditor from '../components/appearance/InboxStyleEditor';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import React, { useState, useEffect, useRef } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
@@ -14,6 +19,7 @@ export default function Inbox() {
     characters,
     groups,
     closeApp,
+    openInboxTool,
     enterConversation,
     theme,
     updateTheme,
@@ -23,6 +29,9 @@ export default function Inbox() {
   const [query, search] = useState('');
   const [, redraw] = React.useReducer(value => value + 1, 0);
   const [menu, select] = useState('');
+  const [actions, showActions] = useState(false);
+  const [beauty, showBeauty] = useState(false);
+  useLocalBackHandler(() => { showActions(false); showBeauty(false); select(''); return true; }, 40, actions || beauty || !!menu);
   const list = useRef<HTMLElement>(null);
   const timer = useRef<number>();
   const held = useRef(false);
@@ -97,6 +106,9 @@ export default function Inbox() {
             ‹
           </button>
           <b>消息{total ? ' (' + total + ')' : ''}</b>
+          <button aria-label="更多操作" aria-expanded={actions} onClick={() => showActions(!actions)}>
+            <Plus size={25} className="mx-auto"/>
+          </button>
         </header>
         <input
           type="search"
@@ -158,13 +170,20 @@ export default function Inbox() {
           {!visible.length && <p className="text-center mt-12 opacity-60">暂无匹配会话</p>}
         </section>
       </main>
+      {actions && <div className="sully-inbox-overlay" onClick={() => showActions(false)}>
+        <nav className="sully-inbox-actions" aria-label="消息操作">
+          <button onClick={() => openInboxTool(AppID.Character)}><UserPlus/>添加朋友</button>
+          <button onClick={() => openInboxTool(AppID.GroupChat)}><UsersThree/>创建群聊</button>
+          <button onClick={() => showBeauty(true)}><Palette/>美化设置</button>
+        </nav>
+      </div>}
+      {beauty && <Modal isOpen title="消息列表美化" onClose={() => showBeauty(false)}>
+        <InboxStyleEditor onSaved={() => showBeauty(false)}/>
+      </Modal>}
       {menu && (
         <div
           className="absolute inset-0 z-50 bg-black/25 flex items-end"
-          onClick={() => {
-            select('');
-
-          }}
+          onClick={() => select('')}
         >
           <section
             role="dialog"
@@ -183,10 +202,7 @@ export default function Inbox() {
               </button>
             <button
               className="pb-5"
-              onClick={() => {
-                select('');
-
-              }}
+              onClick={() => select('')}
             >
               取消
             </button>

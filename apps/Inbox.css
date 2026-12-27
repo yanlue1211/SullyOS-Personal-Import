@@ -89,3 +89,39 @@
   text-align: center;
   padding: 0 4px;
 }
+.sully-inbox-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  color: #253933;
+}
+.sully-inbox-actions {
+  position: absolute;
+  top: calc(var(--safe-top, 0px) + 51px);
+  right: 13px;
+  padding: 4px 14px;
+  background: white;
+  border-radius: 14px;
+  box-shadow: 0 5px 25px #213c3526;
+}
+.sully-inbox-actions::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  right: 14px;
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  background: white;
+}
+.sully-inbox-actions button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+  width: 100%;
+  height: 46px;
+  font-size: 15px;
+}
+.sully-inbox-actions svg { font-size: 20px; }
+.sully-inbox-actions button + button { border-top: 1px solid #edf2ef; }

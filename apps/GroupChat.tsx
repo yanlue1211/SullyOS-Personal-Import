@@ -703,7 +703,7 @@ const GroupChat: React.FC = () => {
     // UI State — 面板状态对齐私聊 ChatInputArea 的 showPanel 约定
     const [showPanel, setShowPanel] = useState<'none' | 'actions' | 'emojis' | 'chars'>('none');
     const [activeEmojiCategory, setActiveEmojiCategory] = useState('default');
-    const [modalType, setModalType] = useState<'none' | 'create' | 'settings' | 'transfer' | 'member_select' | 'message-options' | 'edit-message' | 'packet-detail' | 'chrome-css' | 'chrome-sound' | 'html-prompt' | 'help'>('none');
+    const [modalType, setModalType] = useState<'none' | 'create' | 'settings' | 'transfer' | 'member_select' | 'message-options' | 'edit-message' | 'packet-detail' | 'chrome-css' | 'chrome-sound' | 'html-prompt' | 'help'>(inboxOrigin?.tool ? 'create' : 'none');
     const [tempHtmlPrompt, setTempHtmlPrompt] = useState('');
     const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
     const [replyTarget, setReplyTarget] = useState<Message | null>(null);
@@ -1054,16 +1054,22 @@ const GroupChat: React.FC = () => {
 
     // --- Logic: Group Management ---
 
-    const handleCreateGroup = () => {
+    const creatingGroup = useRef(false);
+    const handleCreateGroup = async () => {
+        if (creatingGroup.current) return;
         if (!tempGroupName.trim() || selectedMembers.size < 2) {
             addToast('请输入群名并至少选择2名成员', 'error');
             return;
         }
-        createGroup(tempGroupName, Array.from(selectedMembers));
+        creatingGroup.current = true;
+        try { await createGroup(tempGroupName, Array.from(selectedMembers)); }
+        catch { addToast('群聊创建失败，请重试', 'error'); return; }
+        finally { creatingGroup.current = false; }
         setModalType('none');
         setTempGroupName('');
         setSelectedMembers(new Set());
         addToast('群聊已创建', 'success');
+        if (inboxOrigin?.tool) closeApp();
     };
 
     const handleUpdateGroupInfo = async () => {
@@ -2165,7 +2171,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     )}
                 </div>
 
-                <Modal isOpen={modalType === 'create'} title="创建群聊" onClose={() => setModalType('none')} footer={<button onClick={handleCreateGroup} className="w-full py-3 bg-violet-500 text-white font-bold rounded-2xl shadow-lg shadow-violet-200">创建</button>}>
+                <Modal isOpen={modalType === 'create'} title="创建群聊" onClose={() => inboxOrigin?.tool ? closeApp() : setModalType('none')} footer={<button onClick={handleCreateGroup} className="w-full py-3 bg-violet-500 text-white font-bold rounded-2xl shadow-lg shadow-violet-200">创建</button>}>
                     <div className="space-y-4">
                         <input value={tempGroupName} onChange={e => setTempGroupName(e.target.value)} placeholder="群聊名称" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:ring-2 focus:ring-violet-500/20 transition-all" />
                         <div>
