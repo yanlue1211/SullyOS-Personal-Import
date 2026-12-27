@@ -23,7 +23,7 @@ async function fixture(charId: string, sealed = false) {
     const target: MemoryNode = {
         id: `${charId}-original`, charId, content: oldFact, room: 'user_room', tags: ['草莓'],
         eventBoxId: box.id, embedded: false, importance: 5, mood: 'neutral', accessCount: 0,
-        createdAt: Date.parse('2026-11-10T12:00:00+08:00'), lastAccessedAt: 0,
+        addedAt: 123, createdAt: Date.parse('2026-11-10T12:00:00+08:00'), lastAccessedAt: 0,
     };
     const summary = { ...target, id: `${charId}-summary`, content: `${oldFact}。她喜欢喝茶。`, isBoxSummary: true };
     await MemoryNodeDB.save(target);

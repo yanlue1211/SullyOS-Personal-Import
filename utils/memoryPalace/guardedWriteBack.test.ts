@@ -4,6 +4,7 @@ import { DB } from '../db';
 import { MemoryNodeDB, MemoryVectorDB, RoomPlateDB } from './db';
 import { runCognitiveDigestion } from './digestion';
 import * as extraction from './extraction';
+import * as review from './extractionReview';
 import { processNewMessages } from './pipeline';
 import * as related from './relatedMemories';
 import { bootstrapPlatesFromHistory } from './roomPlates';
@@ -195,6 +196,7 @@ describe('后台整理写回：期间被删 / 被改的记忆', () => {
     });
 
     it('提取时摘便利贴：提取期间删掉的不复活，重新置顶的不被摘，其余照常摘掉', async () => {
+        vi.spyOn(review, 'reviewExtraction').mockResolvedValue('accept');
         const charId = 'guard-extract-unpin';
         for (let i = 0; i < 60; i++) {
             await DB.saveMessage({ charId, role: i % 2 ? 'assistant' : 'user', type: 'text', content: `第${i}句`, timestamp: 1000 + i } as any);

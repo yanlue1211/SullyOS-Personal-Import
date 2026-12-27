@@ -1,3 +1,4 @@
+import { isMemoryAddedAfter } from './memoryDate';
 import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — 认知消化 (Cognitive Digestion)
@@ -153,8 +154,8 @@ function resetDigestRounds(charId: string): void {
     try { localStorage.setItem(ROUND_KEY(charId), '0'); } catch {}
 }
 
-function markDigested(charId: string): void {
-    try { localStorage.setItem(LAST_DIGEST_KEY(charId), String(Date.now())); } catch {}
+function markDigested(charId: string, at: number): void {
+    try { localStorage.setItem(LAST_DIGEST_KEY(charId), String(at)); } catch {}
 }
 
 /** 上次消化时间戳（回看窗口的左边界；0 = 从未消化过） */
@@ -237,7 +238,7 @@ async function gatherDigestMaterial(charId: string): Promise<{
     // "这段时间我们经历了什么"。cap 防爆（首次消化 sinceTs=0 会圈住全部历史）。
     const sinceTs = getLastDigestTs(charId);
     const recentEpisodes = allNodes
-        .filter(n => (n.room === 'living_room' || n.room === 'bedroom') && !n.archived && n.createdAt > sinceTs)
+        .filter(n => (n.room === 'living_room' || n.room === 'bedroom') && !n.archived && isMemoryAddedAfter(n, sinceTs))
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, REFLECT_EPISODE_CAP)
         .reverse(); // 时间正序呈现，让 LLM 按经历发生的顺序读
@@ -935,6 +936,7 @@ async function runCognitiveDigestionUnlocked(
 
     try {
     // 收集材料
+    const snapshotAt = Date.now();
     const material = await gatherDigestMaterial(charId);
 
     // 如果没有任何待消化的东西（含回看窗口），仍然做一次孤儿节点向量化（历史遗留的 embedded:false 补齐）
@@ -951,7 +953,7 @@ async function runCognitiveDigestionUnlocked(
         emptyResult.plateUpdated = [];
         await saveDigestReport(charId, trigger, userName, null, emptyResult, {}, []);
         // 计数器已在进场时归零（见函数开头），这里只推进 lastDigestTs
-        markDigested(charId);
+        markDigested(charId, snapshotAt);
         return emptyResult;
     }
 
@@ -999,7 +1001,7 @@ async function runCognitiveDigestionUnlocked(
     await saveDigestReport(charId, trigger, userName, material, result, plateSubmissions, plateUpdated, platesCloudPending);
 
     // 标记时间（计数器已在进场时归零）
-    markDigested(charId);
+    markDigested(charId, snapshotAt);
 
     const total = result.resolved.length + result.deepened.length + result.faded.length +
         result.fulfilled.length + result.disappointed.length + result.internalized.length +

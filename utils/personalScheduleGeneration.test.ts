@@ -62,7 +62,7 @@ it('reads seven prior calendar days, not today or another character; sends only 
  const today=getScheduleDateKey(char);
  const prior=addLocalDays(today,-1);
  const oldest=addLocalDays(today,-7);
- const row=(id:string,date:string,activity:string)=>({id:`${id}_${date}`,charId:id,date,generatedAt:Date.now(),slots:[{startTime:'10:00',activity,description:'PRIVATE_DESCRIPTION_NOT_NEEDED'}]});
+ const row=(id:string,date:string,activity:string)=>({id:`${id}_${date}`,charId:id,date,generatedAt:new Date(date+'T12:00:00').getTime(),slots:[{startTime:'10:00',activity,description:'PRIVATE_DESCRIPTION_NOT_NEEDED'}]});
  for(const record of [row(char.id,prior,'健身'),row(char.id,oldest,'录音'),row(char.id,addLocalDays(today,-8),'八天前的活动'),row('unrelated-char',prior,'他人活动')]) await DB.saveDailySchedule(record);
  const history=await loadRecentSchedulePlans(char.id,today);
  expect(history.map(s=>s.date)).toEqual([oldest,prior]);

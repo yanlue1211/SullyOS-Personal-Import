@@ -1,5 +1,9 @@
 import { withMemoryActivity } from './overwriteGate';
-import { advanceProcessedWaterline } from './highWaterMark';
+import { bm25Index } from './bm25Index';
+import { notifyMemoryNodesChanged } from './nodeChanges';
+import { withAddedAt, vecForStorage } from './db';
+import { deferExtraction, extractionDeferred, reviewExtraction } from './extractionReview';
+import { advanceWaterline } from './highWaterMark';
 import { getCorrectionRequests } from './characterCorrection';
 import { isChatConversationEntry } from './trace';
 
@@ -1788,11 +1792,11 @@ export interface PipelineResult {
      * 软跳过原因（非错误）：LLM 根本没跑，原因可能是缓冲区未到阈值 / 热区还没被挤出 / 已有任务在跑。
      * caller 看到这个字段就应当提示"聊天还不够，继续聊"，而不是报"LLM 提取失败"。
      */
-    skipReason?: 'lock' | 'hot_zone' | 'threshold' | 'manual';
+    skipReason?: 'lock' | 'hot_zone' | 'threshold' | 'manual' | 'cooldown';
 }
 
 /** 构造一个"软跳过"结果，统一 caller 的分支处理 */
-function makeSkipResult(reason: 'lock' | 'hot_zone' | 'threshold' | 'manual'): PipelineResult {
+function makeSkipResult(reason: 'lock' | 'hot_zone' | 'threshold' | 'manual' | 'cooldown'): PipelineResult {
     return { stored: 0, skipped: 0, memories: [], batches: [], skipReason: reason };
 }
 
@@ -1831,6 +1835,7 @@ async function extractAndStoreMemories(
     requireAllBatches: boolean = false,
     fictionalDates?: ReadonlyMap<number, string>,
     storyCommit?: VectorBatchCommit,
+    reviewedCommit?: VectorBatchCommit,
 ): Promise<ExtractCoreResult> {
         // 5. 构建精简上下文：角色档案 + 用户档案 + 相关已有记忆
         let charContext = '';
@@ -1997,21 +2002,38 @@ async function extractAndStoreMemories(
             };
         }
 
+        if (reviewedCommit) {
+            if (!batchResults.length || batchResults.some(batch => !batch.ok)) throw new Error('提取不完整');
+            const decision = await reviewExtraction(charName, toProcess.length, allMemories, allUnpinIds.size, allCorrections.map(c => c.note));
+            if (decision === 'retry') {
+                return extractAndStoreMemories(toProcess, charId, charName, embeddingConfig, llmConfig,
+                    userName, onProgress, skipDedup, requireAllBatches, fictionalDates, storyCommit, reviewedCommit);
+            }
+            if (decision !== 'accept') throw new Error('已取消提取，原文保留');
+            if (!allMemories.length) await reviewedCommit([]);
+        }
+
         // 所有需要保留的批次均提取成功后再摘除便利贴；严格模式下避免半成功副作用。
         // allCharNodes 是提取开始前读的：写回时重读，期间被删的不复活、被用户改过（含重新置顶）的不动，只改 pinnedUntil。
         const unpin = () => MemoryNodeDB.commitGuarded([...allUnpinIds]
             .map(id => allCharNodes.find(n => n.id === id))
             .filter((node): node is NonNullable<typeof node> => Boolean(node))
             .map(node => ({ snapshot: node, patch: { pinnedUntil: null } })));
-        if (!storyCommit && allUnpinIds.size > 0) {
+        if (!reviewedCommit && !storyCommit && allUnpinIds.size > 0) {
             await unpin();
             console.log(`📌 [Pipeline] 摘除 ${allUnpinIds.size} 条便利贴`);
         }
 
+        const finishUnpin = async () => {
+            if (reviewedCommit && allUnpinIds.size) {
+                try { await unpin(); } catch (e) { console.warn('记忆已确认，便利贴更新失败', e); }
+            }
+        };
         const memories = allMemories;
 
         if (memories.length === 0) {
-            console.warn(`🏰 [Pipeline] 所有批次共提取 0 条记忆（${toProcess.length} 条消息），不更新高水位，下次重试`);
+            await finishUnpin();
+            console.warn(`🏰 [Pipeline] 所有批次共提取 0 条记忆（${toProcess.length} 条消息），没有新增节点`);
             return { stored: 0, skipped: 0, memories: [], batches: batchResults, crossTimeLinks: allCrossTimeLinks, eventBoxHints: allEventBoxHints, corrections: allCorrections };
         }
 
@@ -2037,16 +2059,17 @@ async function extractAndStoreMemories(
         let committingStory = false;
         const vectorResult = await vectorizeAndStore(memories, embeddingConfig, getRemoteVectorConfig(), {
             skipDedup,
-            commit: storyCommit && (async entries => {
+            commit: reviewedCommit ?? (storyCommit && (async entries => {
                 committingStory = true;
                 onProgress?.('正在将独立向量和剧情楼层一起写入本机…');
                 await storyCommit(entries);
-            }),
+            })),
         }).catch(error => {
             if (!storyCommit) throw error;
             const stage = committingStory ? '本机归档未完成' : 'Embedding 向量化失败';
             throw new Error(`${stage}：${error?.message || error}`);
         });
+        await finishUnpin();
         if (storyCommit) {
             // Source edits or a failed archive transaction must also leave existing memories alone.
             try {
@@ -2205,7 +2228,10 @@ async function processNewMessagesUnlocked(
     onProgress?: (stage: string) => void,
     options: ProcessNewMessagesOptions = {},
 ): Promise<PipelineResult | null> {
-    if (!force && !options.manualMaintenanceStep && readMaintenanceSettings().enabled) return makeSkipResult('manual');
+    if (!force && !options.manualMaintenanceStep) {
+        if (readMaintenanceSettings().enabled) return makeSkipResult('manual');
+        if (extractionDeferred(charId)) return makeSkipResult('cooldown');
+    }
     // 并发锁：同一角色同时只能跑一次
     if (processingLocks.has(charId)) {
         console.log(`🏰 [Pipeline] 跳过：${charName} 已有处理任务在运行`);
@@ -2261,8 +2287,8 @@ async function processNewMessagesUnlocked(
 
             // 边界内只有纯媒体/系统壳时没有内容需要送 LLM，但这些原文本身也无需继续注入。
             if (buffer.length === 0) {
-                await advanceProcessedWaterline(charId, targetHighWaterMark);
-                onProgress?.('聊天原文边界已同步');
+                // 没有可供模型检查的语义消息，不推断空结果。
+                onProgress?.('没有可提取的聊天原文，进度未变');
                 return {
                     stored: 0,
                     skipped: 0,
@@ -2315,43 +2341,39 @@ async function processNewMessagesUnlocked(
         //       skipDedup=true：聊天总结里"上周担心工作 / 这周担心工作"cosine 完全可能 > 0.9
         //       但是两件不同时间的事，cosine 去重会精准误杀；而 high-water-mark 已保证
         //       消息不会被重复处理，去重在这条路径上收益小、误伤大。
+        const newHighWaterMark = drainBuffer ? targetHighWaterMark : toProcess[toProcess.length - 1].id;
+        const review = {
+            previous: lastProcessedId,
+            messages: privateMessages.filter(m => m.id > lastProcessedId && m.id <= newHighWaterMark),
+        };
+        const commit: VectorBatchCommit = async entries => {
+            await advanceWaterline(charId, newHighWaterMark, review, tx => {
+                for (const { node, vector } of entries) {
+                    tx.objectStore('memory_nodes').add(withAddedAt(node));
+                    tx.objectStore('memory_vectors').add({ ...vector, vector: vecForStorage(vector.vector) });
+                }
+            });
+            deferExtraction(charId, false);
+            if (entries.length) {
+                bm25Index.onNodesSaved(entries.map(entry => entry.node));
+                notifyMemoryNodesChanged(charId);
+            }
+        };
         const core = await extractAndStoreMemories(
             toProcess, charId, charName, embeddingConfig, llmConfig, userName, onProgress, true,
-            true, // A failed batch must never be hidden by another batch's successful waterline advance.
+            true, undefined, undefined, commit,
         );
-
-        if (core.memories.length === 0) {
-            const allBatchesSucceeded = core.batches.length > 0 && core.batches.every(batch => batch.ok);
-            if (drainBuffer && options.requireAllBatches && allBatchesSucceeded) {
-                // LLM 成功读完但判断没有值得长期保存的记忆，仍可视为完成了本次记忆处理。
-                await advanceProcessedWaterline(charId, targetHighWaterMark);
-                onProgress?.('记忆整理完成，本段没有新增长期记忆');
-                return {
-                    stored: 0,
-                    skipped: 0,
-                    processedMessages: toProcess.length,
-                    memories: [],
-                    batches: core.batches,
-                    autoArchive: null,
-                };
-            }
-            // helper 内已打印"提取 0 条"或失败批次日志；严格模式不会推进水位线。
-            return { stored: 0, skipped: 0, processedMessages: toProcess.length, memories: [], batches: core.batches };
+        if (!core.memories.length) {
+            const failed = !core.batches.length || core.batches.some(batch => !batch.ok);
+            if (failed) deferExtraction(charId, true);
+            else onProgress?.('记忆整理完成，本段没有新增长期记忆');
+            return { stored: 0, skipped: 0, processedMessages: toProcess.length, memories: [], batches: core.batches, autoArchive: null };
         }
 
-        // 9. 只有真的存成功了才更新高水位
-        if (core.stored === 0) {
-            console.warn(`🏰 [Pipeline] 向量化后 0 条存储成功，不更新高水位`);
-            return { stored: 0, skipped: core.skipped, memories: [], batches: core.batches };
-        }
-        const newHighWaterMark = drainBuffer
-            ? targetHighWaterMark
-            : toProcess[toProcess.length - 1].id;
-        // Resolve committed nodes before advancing the waterline; read failures must not hide messages.
         const storedNodes = (await Promise.all(core.memories.map(memory => MemoryNodeDB.getById(memory.id))))
             .filter((node): node is import('./types').MemoryNode => !!node);
         const autoArchive = buildAutoArchiveFragments(storedNodes, newHighWaterMark, true);
-        await advanceProcessedWaterline(charId, newHighWaterMark);
+
         console.log(`✅ [Pipeline] 缓冲区处理完成：${core.stored} 条记忆, hwm ${lastProcessedId} → ${newHighWaterMark}`);
         onProgress?.(`记忆整理完成！新增 ${core.stored} 条记忆`);
 
@@ -2377,6 +2399,7 @@ async function processNewMessagesUnlocked(
         return pipelineResult;
 
     } catch (err: any) {
+        deferExtraction(charId, true);
         console.error(`❌ [Pipeline] processNewMessages 失败 (charId=${charId}):`, err.message, err.stack?.split('\n')[1] || '');
         return null;
     } finally {
@@ -2491,7 +2514,7 @@ async function importExternalMemoryTextUnlocked(
             extraction.memories,
             embeddingConfig,
             getRemoteVectorConfig(),
-            { skipDedup: false },
+            { skipDedup: false, imported: true },
         );
 
         // 只拿本次真正写入的节点建链；被向量去重跳过的候选不能留下悬空边。
@@ -2636,7 +2659,11 @@ export const ingestDiaryToPalace: typeof ingestDiaryToPalaceUnlocked = (...args)
 
 /** Hold the maintenance lease before reading model inputs. */
 export const processNewMessages: typeof processNewMessagesUnlocked = (...args) =>
-    withMemoryActivity(() => processNewMessagesUnlocked(...args));
+    withMemoryActivity(async () => {
+        if (typeof navigator === 'undefined' || !navigator.locks?.request) return processNewMessagesUnlocked(...args);
+        return navigator.locks.request('sully:extract:' + args[1], { ifAvailable: true },
+            lock => lock ? processNewMessagesUnlocked(...args) : Promise.resolve(makeSkipResult('lock')));
+    });
 
 /** Hold the maintenance lease before reading model inputs. */
 export const importExternalMemoryText: typeof importExternalMemoryTextUnlocked = (...args) =>

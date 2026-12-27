@@ -137,10 +137,10 @@ export class WaterlineChangedError extends Error {}
 type CalibrationReview = { previous: number; messages: Message[] };
 
 /** 校准和自动提取共用同事务比较，另一标签页晚结束的整理只能向前推进。 */
-async function advanceWaterline(charId: string, target: number, review?: CalibrationReview) {
+export async function advanceWaterline(charId: string, target: number, review?: CalibrationReview, write?: (tx: IDBTransaction) => void) {
     const db = await openDB();
     await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(review ? ['assets', 'messages'] : ['assets'], 'readwrite');
+        const tx = db.transaction(write ? ['assets', 'messages', 'memory_nodes', 'memory_vectors'] : review ? ['assets', 'messages'] : ['assets'], 'readwrite');
         const assets = tx.objectStore('assets');
         const mirror = assets.get(MIRROR_KEY(charId));
         let committed = 0;
@@ -171,7 +171,10 @@ async function advanceWaterline(charId: string, target: number, review?: Calibra
                 const row = cursor.result;
                 if (!row || Number(row.primaryKey) > target) {
                     if (index !== review.messages.length) changed();
-                    else save();
+                    else {
+                        try { write?.(tx); save(); }
+                        catch (error) { tx.abort(); reject(error); }
+                    }
                     return;
                 }
                 if (Number(row.primaryKey) <= current) {
@@ -183,6 +186,7 @@ async function advanceWaterline(charId: string, target: number, review?: Calibra
                     const expected = review.messages[index++];
                     if (!expected || expected.charId !== charId || expected.groupId || expected.id !== message.id ||
                         expected.timestamp !== message.timestamp || expected.content !== message.content ||
+                        write && JSON.stringify(expected.metadata) !== JSON.stringify(message.metadata) ||
                         expected.type !== message.type || expected.role !== message.role) { changed(); return; }
                 }
                 row.continue();

@@ -33,7 +33,7 @@ export default function MemoryMaintenancePanel({ config, update, char, userName 
                 const result = await processNewMessagesWithAutoArchive([], char.id, char.name, emb, llm, userName, false, setMessage, { manualMaintenanceStep: true, requireAllBatches: true });
                 if (!result || result.batches.some(batch => !batch.ok)) throw new Error('提取未完成，请稍后重试；原文仍保留。');
                 if (result.skipReason === 'lock') throw new Error('已有提取任务运行，请稍后再试。');
-                setMessage(result.skipReason ? '原文尚未达到整理阈值，可继续检查已有事件盒。' : result.stored ? '记忆已提取并保存。下一步只压缩一个达到条件的事件盒。' : '本批没有提取到新记忆，原文仍保留。可继续检查已有事件盒。');
+                setMessage(result.skipReason ? '原文尚未达到整理阈值，可继续检查已有事件盒。' : result.stored ? '记忆已提取并保存。下一步只压缩一个达到条件的事件盒。' : '本批确认无新增记忆，整理进度已更新。可继续检查已有事件盒。');
                 advance(1);
             } else if (step === 1) {
                 const boxes = await EventBoxDB.getByCharId(char.id);

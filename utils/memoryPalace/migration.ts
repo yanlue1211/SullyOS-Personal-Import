@@ -455,7 +455,7 @@ async function migrateOldMemoriesUnlocked(
         // 远程同步：以前这里传 undefined 导致迁移写入的新节点只落本地 IDB，
         // 跨设备或本地清空后就彻底丢失。现在跟着 pipeline.ts processNewMessages 一样
         // 透传 remoteConfig，让每条新节点的向量也 fire-and-forget upsert 到 Supabase。
-        const vecResult = await vectorizeAndStore(chunkNodes, embeddingConfig, remoteConfig);
+        const vecResult = await vectorizeAndStore(chunkNodes, embeddingConfig, remoteConfig, { imported: true });
         const vecElapsed = ((Date.now() - vecStart) / 1000).toFixed(1);
         migrated += vecResult.stored;
         skipped += vecResult.skipped;

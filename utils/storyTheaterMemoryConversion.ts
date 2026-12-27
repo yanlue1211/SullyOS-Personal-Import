@@ -1,3 +1,4 @@
+import { withAddedAt } from './memoryPalace/db';
 import type {CharacterProfile,Message,StoryTheaterArchive,StoryTheaterEntry} from '../types';
 import {DB,openDB} from './db';
 import {parseLocalDateKey} from './localDate';
@@ -64,7 +65,7 @@ export async function commitStoryMemoryConversion(snapshot:StoryTheaterEntry,arc
     for(const {node,vector} of entries){
      if(node.charId!==char.id||vector.charId!==char.id||node.id!==vector.memoryId)throw new Error('记忆所属角色不匹配');
      const floats=ensureFloat32(vector.vector);
-     tx.objectStore('memory_nodes').put(node);
+     tx.objectStore('memory_nodes').add(withAddedAt(node));
      tx.objectStore('memory_vectors').put({...vector,vector:new Uint8Array(floats.buffer.slice(floats.byteOffset,floats.byteOffset+floats.byteLength))});
     }
     if(fragments.length)tx.objectStore('characters').put({...character,memories:mergePalaceFragmentsIntoMemories(character.memories??[],fragments)});

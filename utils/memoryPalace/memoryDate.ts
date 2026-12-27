@@ -1,5 +1,7 @@
 import type { EventBox, MemoryDateRange, MemoryNode } from './types';
 
+export const isMemoryAddedAfter = (node: MemoryNode, since: number): boolean => (node.addedAt ?? node.createdAt) >= since;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function localDayNumber(date: Date): number {
