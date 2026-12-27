@@ -5,14 +5,14 @@ import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
 import EmojiExportDialog from './EmojiExportDialog';
 import ChatCamera from './ChatCamera';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ShareNetwork, HandTap, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, Microphone, Images, MapPin } from '@phosphor-icons/react';
+import { Camera, ShareNetwork, HandTap, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, Microphone, Images, MapPin } from '@phosphor-icons/react';
 import { CharacterProfile, ChatTheme, EmojiCategory, Emoji } from '../../types';
 import { PRESET_THEMES } from './ChatConstants';
 import TokenImg from '../os/TokenImg';
 import { AcnhActionTile } from '../os/acnhIcons';
 import { isIOSStandaloneWebApp } from '../../utils/iosStandalone';
 import { trackEvent } from '../../utils/analytics';
-import { findEmojiSuggestions } from '../../utils/emojiSuggestions';
+import { prepareEmojiSuggestions } from '../../utils/emojiSuggestions';
 import { useEmojiThumbnailCache } from '../../utils/useEmojiThumbnailCache';
 import { useReducedBlur } from '../../utils/blurPolicy';
 
@@ -20,6 +20,8 @@ const EMOJI_PAGE_SIZE = 40;
 const ACTION_PAGE_SIZE = 8;
 
 interface ChatInputAreaProps {
+    skinPicker?:React.ReactNode;
+    skinActive?:boolean;
     compactHome?: boolean;
     personalMediaEnabled?: boolean;
 
@@ -119,9 +121,10 @@ function DraftComposer({ source, activeCharacterId, suggestionEmojis, suggest, c
     const input = useChatDraftText(source);
     const [isComposing, setIsComposing] = useState(false);
     const [dismissedSuggestionInput, setDismissedSuggestionInput] = useState<string | null>(null);
+    const matchEmoji=useMemo(()=>suggest?prepareEmojiSuggestions(suggestionEmojis):null,[suggest,suggestionEmojis]);
     const suggestedEmojis = useMemo(() => suggest && !isComposing && dismissedSuggestionInput !== input
-        ? findEmojiSuggestions(suggestionEmojis, input) : [],
-    [suggest, isComposing, dismissedSuggestionInput, suggestionEmojis, input]);
+        ? matchEmoji?.(input) ?? [] : [],
+    [suggest, isComposing, dismissedSuggestionInput, matchEmoji, input]);
 
     useEffect(() => {
         setDismissedSuggestionInput(null);
@@ -130,7 +133,7 @@ function DraftComposer({ source, activeCharacterId, suggestionEmojis, suggest, c
 }
 
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
-    input: inputSource, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false,
+    input: inputSource, setInput, isTyping, selectionMode, compactHome=false, personalMediaEnabled=false, skinPicker, skinActive,
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
@@ -163,6 +166,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     chromeStyle = 'soft',
     acnh = false,
 }) => {
+    const photosOnly=useRef<HTMLInputElement>(null);
     const chatImageInputRef = useRef<HTMLInputElement>(null);
     const [cameraOpen, setCameraOpen] = useState(false);
     const [exportEmojis, setExportEmojis] = useState<Emoji[] | null>(null);
@@ -985,6 +989,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                      )}
                      {showPanel === 'chars' && (
                         <div className="p-5 space-y-6 overflow-y-auto no-scrollbar">
+                            {skinPicker}
                             <div>
                                 <button
                                     type="button"
@@ -1102,6 +1107,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         )}
         {exportEmojis && <EmojiExportDialog emojis={exportEmojis} groups={categories} onClose={() => setExportEmojis(null)} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
+        {skinActive&&<AlbumPhotoPicker key={'photos:'+activeCharacterId} inputRef={photosOnly} onImageSelect={onImageSelect}/>}
         <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
         {cameraOpen && <ChatCamera character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
         <DraftComposer source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
@@ -1217,6 +1223,13 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                                 : <PaperPlaneTilt className="w-5 h-5" weight="fill" />}
                     </button>
 
+                    {skinActive && <div className="sully-chat-tools">
+                        <button aria-label="语音" className="sully-chat-tool-voice" onClick={()=>onPanelAction('voice-input')}><Microphone/></button>
+                        <button aria-label="相册" className="sully-chat-tool-photos" onClick={()=>{setShowPanel('none');photosOnly.current?.click()}}><Image/></button>
+                        <button aria-label="相机" className="sully-chat-tool-camera" onClick={()=>{setShowPanel('none');setCameraOpen(true)}}><Camera/></button>
+                        <button aria-label="表情" data-chat-panel-toggle className="sully-chat-tool-emoji" onPointerDown={e=>panelPointer(e,'emojis')} onClick={e=>{if(!e.detail)openPanel('emojis')}}><Smiley/></button>
+                        <button aria-label="更多" data-chat-panel-toggle className="sully-chat-tool-more" onPointerDown={e=>panelPointer(e,'actions')} onClick={e=>{if(!e.detail)openPanel('actions')}}><Plus/></button>
+                    </div>}
                     {emojiSelectionMode && (
                         <div className={`absolute inset-0 z-10 ${isPixelStyle ? 'bg-[#eadfce]/70 backdrop-blur-[2px]' : isDiscordStyle ? 'bg-slate-950/70 backdrop-blur-[2px]' : 'bg-slate-900/20 backdrop-blur-[2px]'}`} />
                     )}

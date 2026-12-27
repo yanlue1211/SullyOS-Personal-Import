@@ -398,6 +398,8 @@ interface OSContextType {
   appManagerInstallPackage: CustomAppPackage | null;
   openAppManagerToInstall: (pkg: CustomAppPackage) => void;
   consumeAppManagerFocus: () => void;
+  inboxOrigin?: { groupId?: string };
+  enterConversation: (id: string, group: boolean) => void;
   openApp: (appId: AppID) => void;
   closeApp: () => void;
   theme: OSTheme;
@@ -2235,6 +2237,15 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       return () => { cancelled = true; if (schedulerRef.current) clearInterval(schedulerRef.current); };
   }, [isDataLoaded, hasScheduledCharacters]);
 
+  useEffect(()=>{
+    const receive=(event:Event)=>{
+      const key='group:'+(event as CustomEvent).detail;
+      setUnreadMessages(old=>({...old,[key]:(old[key]||0)+1}));
+      setLastMsgTimestamp(Date.now());
+    };
+    window.addEventListener('inbox-group-message',receive);
+    return ()=>window.removeEventListener('inbox-group-message',receive);
+  },[]);
   const clearUnread = useCallback((charId: string) => {
       setUnreadMessages(prev => {
           if (!prev[charId]) return prev; // no change needed — avoid unnecessary re-render
@@ -6087,10 +6098,24 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     openApp(AppID.AppManager);
   };
   const consumeAppManagerFocus = () => { setAppManagerFocusId(null); setAppManagerInstallPackage(null); };
+  const [inboxOrigin, setInboxOrigin] = useState<{groupId?:string}>();
+  const enterConversation = (id:string, group:boolean) => {
+    setInboxOrigin(group ? {groupId:id} : {});
+    if (!group) setActiveCharacterId(id);
+    setActiveApp(group ? AppID.GroupChat : AppID.Chat);
+  };
+  useEffect(() => {
+    if (activeApp !== AppID.Chat && activeApp !== AppID.GroupChat) setInboxOrigin(undefined);
+  }, [activeApp]);
   const openApp = (appId: AppID) => {
+    setInboxOrigin(undefined);
     setActiveApp(appId);
   };
-  const closeApp = () => setActiveApp(AppID.Launcher);
+  const closeApp = () => {
+    const back = inboxOrigin && activeApp === (inboxOrigin.groupId ? AppID.GroupChat : AppID.Chat);
+    setInboxOrigin(undefined);
+    setActiveApp(back ? AppID.Inbox : AppID.Launcher);
+  };
   // 从聊天直接进入某角色的见面：切换当前角色 + 标记自动进入 + 打开见面 App
   const openDateWithChar = (charId: string) => {
     setActiveCharacterId(charId);
@@ -6154,6 +6179,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }, [activeApp, closeApp]);
 
   const value: OSContextType = {
+    inboxOrigin, enterConversation,
     activeApp,
     activeCustomAppId,
     openCustomApp,

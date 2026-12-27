@@ -1,3 +1,6 @@
+import {answerDecision,answerPrompt} from '../features/personal/calls/outgoing';
+import {isChatPreviewMessage} from '../utils/chatMessageVisibility';
+import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import { adaptDialectCues, routedDialect, dialectPrompt, dialectSpeech } from '../utils/dialectVoice';
 import { fitChatImagesToBudget } from '../utils/chatImageBudget';
 import {selectedVideoApi} from '../utils/videoUnderstanding';
@@ -1787,7 +1790,9 @@ const CallApp: React.FC = () => {
       primeVoiceAudio(element, SILENT_CALL_AUDIO_DATA_URL);
     }
   };
-  const beginSelectedCall = (cameraMode: UserCameraMode = 'off') => {
+  const incomingGreeting=useRef<{charId:string;text:string}|null>(null);
+  const beginSelectedCall = (cameraMode: UserCameraMode = 'off',greeting?:string) => {
+    incomingGreeting.current=greeting&&selectedChar?{charId:selectedChar.id,text:greeting}:null;
     closeCallSetupGuide();
     resetCurrentCall();
     primeCallAudioFromGesture();
@@ -1827,6 +1832,55 @@ const CallApp: React.FC = () => {
 
   useEffect(() => { setLocalCallPresence(currentSessionId,viewMode==='in-call'&&!['idle','ended','error'].includes(callState));return()=>setLocalCallPresence(currentSessionId,false); }, [viewMode,callState,currentSessionId]);
 
+  const [askBeforeCall,setAskBeforeCall]=useState(()=>{
+    try{return localStorage.getItem('call-ask-before-connect')==='1'}catch{return false}
+  });
+  const [ringing,setRinging]=useState(false);
+  const dial=useRef<AbortController|null>(null);
+  const cancelDial=()=>{
+    dial.current?.abort();
+    dial.current=null;
+    setRinging(false);
+  };
+  useLocalBackHandler(()=>{if(!dial.current)return false;cancelDial();return true},45);
+  useEffect(()=>()=>{dial.current?.abort();dial.current=null},[]);
+  useEffect(()=>{cancelDial()},[selectedCharId,callMode,viewMode,incomingLaunch]);
+  const dialSelected = async (camera:UserCameraMode) => {
+    if(!selectedChar||dial.current)return;
+    if(!askBeforeCall){beginSelectedCall(camera);return}
+    const api=resolveDialogueApi(apiConfig,selectedChar);
+    if(!api.baseUrl){addToast('请先配置聊天 API','error');return}
+    closeCallSetupGuide();
+    primeCallAudioFromGesture();
+    const controller=new AbortController();
+    dial.current=controller;
+    setRinging(true);
+    const timer=window.setTimeout(()=>{if(dial.current===controller){cancelDial();addToast('暂时无人接听','info')}},25000);
+    try{
+      const recent=await DB.getRecentMessagesWithCount(selectedChar.id,6,isChatPreviewMessage);
+      if(controller.signal.aborted)return;
+      const response=await safeFetchJson(api.baseUrl.replace(/\/+$/,'')+'/chat/completions',{
+        method:'POST',signal:controller.signal,
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+(api.apiKey||'sk-none')},
+        body:JSON.stringify({model:api.model,stream:false,max_tokens:512,messages:answerPrompt(selectedChar,callMode,userProfile?.name||'用户',recent.messages)})
+      },0,0,{appName:'电话',charId:selectedChar.id,charName:selectedChar.name,purpose:'接听判断'});
+      if(controller.signal.aborted)return;
+      const answer=answerDecision(extractContent(response));
+      if(answer.accepted){
+        beginSelectedCall(camera,answer.text);
+      }else{
+        addToast(selectedChar.name+' 拒接了通话','info');
+        await DB.saveMessage({charId:selectedChar.id,role:'assistant',type:'text',
+          content:answer.text,metadata:{outgoingDeclined:callMode}})
+          .catch(()=>addToast('拒接记录未能保存','error'));
+      }
+    }catch{
+      if(!controller.signal.aborted)addToast('呼叫失败，请稍后再拨','error');
+    }finally{
+      window.clearTimeout(timer);
+      if(dial.current===controller){dial.current=null;setRinging(false)}
+    }
+  };
   const requestSelectedCall = () => {
     if (callMode === 'video') {
       let guideCompleted = false;
@@ -1836,11 +1890,11 @@ const CallApp: React.FC = () => {
         return;
       }
     }
-    beginSelectedCall('off');
+    void dialSelected('off');
   };
   const finishCallSetupGuide = () => {
     try { localStorage.setItem(CALL_SETUP_GUIDE_KEY, 'complete'); } catch { /* private WebView */ }
-    beginSelectedCall(setupCameraMode);
+    void dialSelected(setupCameraMode);
   };
   const finishCall = async (endedBy: 'user' | 'character', finalBubbles = bubbles) => {
     if (finishingSession.current === currentSessionId) return;
@@ -2634,14 +2688,18 @@ ${sentencePlan}`;
   // 默认开启；关闭后 CallApp 会等待用户先说，ChatApp 不受影响。
   const greetingFiredRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!callPreferences.characterInitiative || viewMode !== 'in-call' || bubbles.length > 0) return;
+    if (viewMode !== 'in-call' || bubbles.length > 0) return;
+    const first=incomingGreeting.current;
+    const prepared=first&&first.charId===selectedChar?.id?first.text:undefined;
+    if(!prepared&&!callPreferences.characterInitiative)return;
     if (!selectedChar?.id || greetingFiredRef.current === currentSessionId) return;
     greetingFiredRef.current = currentSessionId;
+    incomingGreeting.current=null;
     void (async () => {
       try {
         setCallState('connecting');
         const greetingReply = prepareCallAssistantReply(
-          await requestAssistantReply('（电话刚接通。你先开口——像平时接到这个人电话一样自然地说第一句话。不要解释规则，就是最自然的那个“喂”“诶”或者符合你性格的开场。）'),
+          prepared ? parseCallAssistantMessage({content:prepared},false) : await requestAssistantReply('（电话刚接通。你先开口——像平时接到这个人电话一样自然地说第一句话。不要解释规则，就是最自然的那个“喂”“诶”或者符合你性格的开场。）'),
           callMode === 'video' && selectedChar?.videoCallPerformanceQuality !== 'high',
         );
         if (selectedChar?.innerVoiceEnabled === false) greetingReply.innerVoice = undefined;
@@ -3430,6 +3488,10 @@ ${sentencePlan}`;
     return (
       <div className={`relative h-full w-full bg-gradient-to-b text-white flex flex-col overflow-hidden ${lightTheme ? 'sully-call-light from-[#f5f2fd] via-[#eef0f8] to-[#e9ecf5]' : 'from-[#140d28] via-[#0a0613] to-[#05030c]'}`}>
         {lightTheme && <style>{CALL_LIGHT_THEME_CSS}</style>}
+        {ringing&&<div role="dialog" aria-label="正在呼叫" className="absolute inset-0 z-[200] flex flex-col items-center justify-center gap-6 bg-slate-900/95 text-white">
+          <strong>{selectedChar?.name}</strong><span>{callMode==='video'?'视频':'语音'}呼叫中…</span>
+          <button className="rounded-full bg-rose-500 text-white px-6 py-3" onClick={cancelDial}>取消呼叫</button>
+        </div>}
         {avatarImportOverlay}
         {vroidBetaOverlay}
         {showCallUpdateAnnouncement && (
@@ -3730,6 +3792,13 @@ ${sentencePlan}`;
                 </details>
               </div>
             )}
+            <label className="flex items-center gap-2 text-xs text-white/80">
+              <input type="checkbox" checked={askBeforeCall} onChange={e=>{
+                const enabled=e.target.checked;setAskBeforeCall(enabled);
+                try{localStorage.setItem('call-ask-before-connect',enabled?'1':'0')}catch{}
+              }}/>
+              由对方决定是否接听 · 一次请求含开场或拒接理由
+            </label>
             <button onClick={requestSelectedCall}
               className="relative w-full py-3.5 rounded-2xl overflow-hidden transition active:scale-[0.98]"
               style={{ background: `linear-gradient(to right, ${accentColor}26, ${accentColor}4d, ${accentColor}26)`, border: `1px solid ${accentColor}80`, boxShadow: `0 0 22px ${accentColor}40` }}>
@@ -3906,6 +3975,11 @@ ${sentencePlan}`;
         <button
           onClick={() => {
             setSelectedCharId(recordDetail.characterId || selectedCharId);
+            if(askBeforeCall){
+              if(recordDetail.mode==='video'||recordDetail.mode==='voice')setCallMode(recordDetail.mode);
+              setViewMode('role-select');
+              return;
+            }
             resetCurrentCall();
             primeCallAudioFromGesture();
             setCallStartedAt(Date.now());

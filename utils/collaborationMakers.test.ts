@@ -138,7 +138,7 @@ title: 夜航日记
 
   it('covers every user-facing maker in the registry', () => {
     expect(Object.keys(COLLABORATION_MAKER_MAP).sort()).toEqual([
-      'appearance-preset', 'bubble-theme', 'character-card', 'custom-app', 'journal-css',
+      'appearance-preset', 'bubble-theme', 'character-card', 'custom-app', 'inbox-css', 'journal-css',
       'psyche-css', 'schedule-css', 'whitebox-css', 'worldbook',
     ]);
   });

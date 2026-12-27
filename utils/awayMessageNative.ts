@@ -1,3 +1,4 @@
+import {lifeBadgeFields} from './characterLifeStatus';
 import { shouldSkipAwayForQuietHours } from './awayMessageQuietHours';
 import { getLastRealUserMessageAt } from './amsg2ExpireGuard';
 import { takeLifeStatus } from './characterLifeStatus';
@@ -94,7 +95,7 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
       || resolveAmsgInteractionLock(refreshed, isAmsgActiveCall(char.id), isAmsgActiveDate(char.id))) return;
 
   if (lifeStatus.text) await DB.saveCharacterLifeStatus(char.id, {
-    text: lifeStatus.text, occurredAt: now, updatedAt: Date.now(), source: 'away',
+    ...lifeBadgeFields(lifeStatus), text: lifeStatus.text, occurredAt: now, updatedAt: Date.now(), source: 'away',
   });
   if (silent) {
     markLocalAwayTickChecked(char.id, anchor, tick);

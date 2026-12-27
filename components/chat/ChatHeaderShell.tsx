@@ -46,6 +46,9 @@ interface ChatHeaderShellProps {
     /** 隐藏顶栏情绪 buff 栏（Appearance 里的「显示情绪栏」开关）。 */
     hideBuffs?: boolean;
     lifeStatusText?: string;
+    shortStatus?: string;
+    statusTime?: number;
+    otherUnread?: number;
     headerStyle?: 'default' | 'minimal' | 'gradient' | 'wechat' | 'telegram' | 'discord' | 'pixel';
     avatarShape?: 'circle' | 'rounded' | 'square';
     headerAlign?: 'left' | 'center';
@@ -91,7 +94,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
     triggerIcon = 'lightning',
     hideTrigger = false,
     hideBuffs = false,
-    lifeStatusText,
+    lifeStatusText, shortStatus, statusTime, otherUnread,
     headerStyle = 'default',
     avatarShape = 'circle',
     headerAlign = 'left',
@@ -337,7 +340,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                             setIsBuffListExpanded(false);
                         }}
                         className="sully-chat-life-status shrink-0 max-w-[8rem] truncate rounded-[10px] border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-[3px] text-left text-[9px] font-bold leading-none text-emerald-700 dark:text-emerald-200 cursor-pointer">
-                        {statusLabel}
+                        {shortStatus || statusLabel}
                     </button>}
                     {visibleBuffs.map((buff) => (
                         <button
@@ -428,7 +431,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
             <div className="sully-chat-info flex-1 min-w-0 flex flex-col items-start text-left">
                 <div className={`sully-chat-name font-bold ${primaryTextClass}`}>{chatCharacterDisplayName(activeCharacter)}</div>
                 <div className="sully-chat-status flex items-center gap-2 flex-wrap">
-                    {onlineStatusNode}
+                    {!shortStatus && onlineStatusNode}
                     {lastTokenUsage && (
                         <div className={`sully-chat-token text-[9px] px-1.5 py-0.5 rounded-md font-mono border whitespace-nowrap ${isDarkHeader ? 'bg-slate-800 text-slate-300 border-white/10' : isPixelHeader ? 'bg-[#fff7ed] text-[#8f674a] border-[#8f674a]/20' : 'bg-slate-100 text-slate-400 border-slate-200'}`} title={tokenPillTitle}>
                             {tokenPillText}
@@ -498,6 +501,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                         <CaretLeft className="w-5 h-5" weight="bold" />
                     </button>
 
+                    {!!otherUnread && <button aria-label="返回其他未读会话" onClick={onClose} className="sully-other-unread">{otherUnread>99?'99+':otherUnread}</button>}
                     <div onClick={onShowCharsPanel} className="sully-chat-identity flex-1 min-w-0 flex items-center gap-3 cursor-pointer">
                         {renderStandardInfo()}
                     </div>
@@ -550,6 +554,7 @@ const ChatHeaderShell: React.FC<ChatHeaderShellProps> = ({
                             onClick={() => setIsLifeStatusExpanded(false)} aria-label="关闭生活状态详情">关闭</button>
                     </div>
                     <p className="text-sm leading-relaxed whitespace-pre-wrap break-words">{lifeStatusText}</p>
+                    {statusTime && <time className="block mt-2 text-xs opacity-60">更新于 {new Date(statusTime).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time>}
                 </div>
             )}
 

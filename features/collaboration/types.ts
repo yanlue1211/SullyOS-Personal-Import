@@ -21,6 +21,7 @@ export type CollaborationMakerKind =
   | 'bubble-theme'
   | 'whitebox-css'
   | 'appearance-preset'
+  | 'inbox-css'
   | 'journal-css'
   | 'schedule-css'
   | 'psyche-css'

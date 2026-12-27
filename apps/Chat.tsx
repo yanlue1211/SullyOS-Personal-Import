@@ -13,7 +13,7 @@ import { prepareChatPhoto } from '../utils/chatPhotoUpload';
 import ChatRecordManager from '../components/chat/ChatRecordManager';
 import { ChatSubtitleLayer } from '../components/chat/ChatSubtitleLayer';
 import { readChatTranslationStyle, readSubtitleSettings, saveSubtitleSettings, type ChatTranslationStyle } from '../utils/chatTranslationStyle';
-import { readChatRefreshTail, pickVoiceHydrationTargets } from '../utils/chatPerfHelpers';
+import { pickVoiceHydrationTargets } from '../utils/chatPerfHelpers';
 import ArrivalAppointmentModal from '../components/chat/ArrivalAppointmentModal';
 import { ActiveMsgStore } from '../utils/activeMsgStore';
 import { isAmsg2WorkerActive } from '../utils/amsgGlobalGate';
@@ -23,7 +23,8 @@ import ArrivalCard from '../components/chat/ArrivalCard';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
-import { LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
+import {SkinPicker,skinVars,keepDecorations} from '../components/chat/ChatSkins';
+import { lifeBadge, LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
 import ChatCharacterProfile from '../components/chat/ChatCharacterProfile';
 import { ChatTrialControls, type ChatDecorationTrial } from '../components/chat/ChatDecorationTrial';
 import { resolveThinkingChainSettings } from '../utils/thinkingChainPrompt';
@@ -428,6 +429,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [showingTargetIds, setShowingTargetIds] = useState<Set<number>>(new Set());
 
     const savedChar = characters.find(c => c.id === activeCharacterId) || characters[0];
+    const {inboxOrigin}=useOS();
     const char = useMemo(() => liveTrial && savedChar ? { ...savedChar, ...liveTrial.patch } : savedChar, [liveTrial, savedChar]);
     // Resolve each side once per chat, not once per freshly mounted avatar.
     const resolvedCharAvatar = useBlobRefUrl(char?.avatar) || '';
@@ -584,10 +586,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setMessages(msgs);
     }, []);
 
-    const loadRefreshMessages = useCallback((charId: string) => readChatRefreshTail(
-        limit => DB.getRecentMessagesByCharId(charId, limit), visibleCountRef.current,
-        message => isVisibleChatMessage(message, !!charRef.current?.hideSystemLogs),
-    ), []);
+    // UI refreshes must cross the memory archive boundary, just like opening the chat.
+    // Keep model history reads and the archive high-water mark independent.
+    const loadRefreshMessages = useCallback(async (charId: string) => {
+        const wanted=visibleCountRef.current;
+        const accept=(row: Message)=>isVisibleChatMessage(row, !!charRef.current?.hideSystemLogs);
+        return (await DB.getRecentMessagesWithCount(charId,wanted+16,accept)).messages;
+    }, []);
 
     // 即时对话的「正在输入…」：受理 / 收到回复 / 超时判失败都会广播一次，界面跟着它亮灭。
     // 进这个角色时先读一次落盘记录——上一轮的回复可能是在应用关着的时候还没回来。
@@ -1741,9 +1746,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
         let savedUserMsgId: number;
         try {
-        const recent = await DB.getRecentMessagesByCharId(char.id, 40, true);
-        const lastTurn = recent.findLast(message => message.role === 'assistant' &&
-            (message.metadata?.responseStatus || (isPrivateDialogue(message) && !message.metadata?.chatRecall)));
+        const [lastTurn] = await DB.getRecentMessagesByCharId(char.id, 40, true, message =>
+            message.role === 'assistant' && !!(message.metadata?.responseStatus || (isPrivateDialogue(message) && !message.metadata?.chatRecall)));
         if (lastTurn && isPrivateDialogue(lastTurn) && !lastTurn.metadata?.responseStatus &&
             (lastTurn.metadata?.privateReply ?? (!lastTurn.metadata?.activeMsg2 && !lastTurn.metadata?.awayMessage)) &&
             Date.now() - lastTurn.timestamp < privateReadWindowMinutes(char.privateReadWindowMinutes) * 60_000 && isPrivateDialogue(msgPayload)) {
@@ -1774,7 +1778,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (previewId !== null) {
             // Establish visual identity before a refresh can expose the real ID.
             previewIdentityRef.current.set(savedUserMsgId, previewId);
-            changePendingText(previous => previous.map(item => item.message.id === previewId ? { ...item, savedId: savedUserMsgId } : item));
+            // One commit swaps the preview for its real row. Reuse unchanged history objects.
+            if (activeCharIdRef.current === char.id) {
+                setMessages(previous => previous.some(message => message.id === savedUserMsgId)
+                    ? previous : [...previous, { ...msgPayload, id: savedUserMsgId, timestamp }]
+                        .sort((a,b)=>a.id-b.id).slice(-visibleCountRef.current));
+                setTotalMsgCount(count=>count+1);
+            }
+            changePendingText(previous => previous.filter(item => item.message.id !== previewId));
         }
         finishDateOnOnlineUserSend(char);
         // Recognition belongs to the saved recording, independent of a later AI reply.
@@ -1786,7 +1797,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         // 小红书链接 → xhs_card。主路径不依赖任何后端：小红书分享文案自带标题（【标题】）
         // 和笔记 id/token，直接解析就能建卡，让「没部署小红书 MCP」的用户也能让角色看到分享了哪篇笔记。
         // 配了 MCP 的话再抓详情补正文/封面/作者（锦上添花，抓失败也不影响基础卡）。
-        if (type === 'text' && !parseChatLocation(text)) {
+        if (previewId === null && type === 'text' && !parseChatLocation(text)) {
             let xhsCardCreated = false;
             let webpageCardCreated = false;
             const xhsFullNote = extractXhsNoteLink(text);
@@ -1942,13 +1953,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             }
         }
 
-        await reloadMessages(visibleCountRef.current);
-        if (previewId !== null) {
-            // A failed refresh must not hide an already committed bubble. Only the actual DB ID is appended.
-            if (activeCharIdRef.current === char.id) setMessages(previous => previous.some(message => message.id === savedUserMsgId)
-                ? previous : [...previous, { ...msgPayload, id: savedUserMsgId, timestamp }].sort((a, b) => a.id - b.id).slice(-visibleCountRef.current));
-            changePendingText(previous => previous.filter(item => item.message.id !== previewId));
-        }
+        if (previewId === null) await reloadMessages(visibleCountRef.current);
         // 最新用户消息（或替换它的小红书/网页卡片）已全部落库。
         // 交给原有的 1.5s 合批队列刷新主动消息云端上下文；
         // 不在发送按钮里强行 await 一次 PUT，避免和自动回复的 finally、
@@ -3865,6 +3870,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return target ? `白框已存入预设，并应用给 ${target.name}` : '白框已保存到预设';
         }
 
+        if (artifact.kind === 'inbox-css') {
+            await updateTheme({inboxCss:String(artifact.payload.css||'')});
+            return '消息列表美化已启用';
+        }
         if (artifact.kind === 'journal-css') {
             await updateTheme({ journalAppearance: { preset: 'original', customCss: String(artifact.payload.css || '') } });
             return '交换日记美化已保存并启用';
@@ -3949,12 +3958,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // 仅处理本轮已匹配的 ID；旧回复、未预览的卡片和二次回复仍正常显示。
     const streamPreviewActive = streamingBubbles.length > 0 || !!streamingThinking;
     const renderedMessages = useMemo(() => {
-        const visible = selectionMode || windowedFocusMsgId !== null
+        const withPending = selectionMode || windowedFocusMsgId !== null
             ? displayMessages : appendPendingChatText(displayMessages, pendingText, activeCharacterId);
+        const visible = withPending===displayMessages ? displayMessages : withPending.slice(-visibleCount);
         if (selectionMode || !streamPreviewActive || !streamingHandoverIds.length) return visible;
         const pending = new Set(streamingHandoverIds);
         return visible.filter(message => !pending.has(message.id));
-    }, [displayMessages, streamPreviewActive, streamingHandoverIds, selectionMode, windowedFocusMsgId, pendingText, activeCharacterId]);
+    }, [displayMessages, streamPreviewActive, streamingHandoverIds, selectionMode, windowedFocusMsgId, pendingText, activeCharacterId, visibleCount]);
 
     const timeSegmentStarts = useMemo(() => computeTimeSegmentStarts(renderedMessages), [renderedMessages]);
     const lastNonSystemRenderedMessage = useMemo(() => {
@@ -4056,6 +4066,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     // cannot depend on whether this render takes the empty-state return.
     const mergedFineTune = useMemo(() => mergeChatFineTune(osTheme, homePhone?undefined:char?.chatFineTune), [osTheme, char?.chatFineTune,!!homePhone]);
     const chatFineTuneCss = useMemo(() => buildChatFineTuneCss({...mergedFineTune,chatShowTimestamp:osTheme.chatShowTimestamp}), [mergedFineTune,osTheme.chatShowTimestamp]);
+    const skinId=(!homePhone&&!liveTrial&&char && baseOsTheme.chatSkins?.[char.id])||undefined;
+    const skin=skinVars(skinId);
+    const chromeLayers=useMemo(()=>[osTheme.chatChromeCustomCss,char?.chromeCustomCss].map(css=>skin?keepDecorations(css):css),[skinId,osTheme.chatChromeCustomCss,char?.chromeCustomCss]);
     const selectedAvatarFrameCss=useMemo(()=>avatarFrameLayer([osTheme.chatChromeCustomCss,char?.chromeCustomCss].filter(Boolean).join('\n')),[osTheme.chatChromeCustomCss,char?.chromeCustomCss]);
     // Chat may temporarily have no valid selected character; preserve hook order.
     // 但若 init 期间某个 store 读取失败（数据其实还在 IndexedDB 里），characters 可能暂时为空，
@@ -4133,8 +4146,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         <div className={`h-full w-full relative overflow-hidden ${homePhone ? '' : 'text-slate-900'}`}>
             <ChatRuntimeStyle />
             <div
-                className={`sully-chat-root ${finalRootClass}`}
-                style={finalRootStyle}
+                className={`sully-chat-root ${finalRootClass}`} data-chat-skin={skin?skinId:undefined}
+                style={skin?{...finalRootStyle,...skin}:finalRootStyle}
             >
              {/* 聊天细节微调（外观 App 可视化设置生成）：排在用户自定义 CSS 之前——
                  同为 !important 时后写的胜，手写美化代码永远可覆盖可视化设置。 */}
@@ -4144,8 +4157,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                  守护样式统一放在气泡主题 customCss 之后（见下），保证对所有用户 CSS 都能兜底。 */}
              {/* 心象卡片自定义 CSS（per-character）：作用于 .sully-psyche-* 各零件，编辑入口在个性装扮 / 聊天装扮的心象分栏 */}
              {!homePhone && resolvePsycheAppearance(osTheme, char).customCss && <style>{resolvePsycheAppearance(osTheme, char).customCss}</style>}
-             {osTheme.chatChromeCustomCss && <BlobRefStyle css={osTheme.chatChromeCustomCss}/>}
-             {!homePhone && char.chromeCustomCss && <BlobRefStyle css={char.chromeCustomCss}/>}
+             {chromeLayers[0] && <BlobRefStyle css={chromeLayers[0]}/>}
+             {!homePhone && chromeLayers[1] && <BlobRefStyle css={chromeLayers[1]}/>}
              {scheduleChangeNotice && (
                <ScheduleChangeNotice
                  key={scheduleChangeNotice.eventId}
@@ -4268,7 +4281,10 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 }}
                 headerStyle={osTheme.chatHeaderStyle}
                 avatarShape={osTheme.chatAvatarShape}
-                headerAlign={osTheme.chatHeaderAlign}
+                headerAlign={skin?'left':osTheme.chatHeaderAlign}
+                shortStatus={skin?(lifeStatus?lifeBadge(lifeStatus):' '):undefined}
+                statusTime={skin?lifeStatus?.updatedAt:undefined}
+                otherUnread={skin&&inboxOrigin?Object.entries(unreadMessages).reduce((sum,[key,n])=>sum+(key===char.id?0:n),0):0}
                 headerDensity={osTheme.chatHeaderDensity}
                 statusStyle={osTheme.chatStatusStyle}
                 chromeStyle={osTheme.chatChromeStyle}
@@ -4599,7 +4615,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     <button type="button" className="ml-3 underline" onClick={() => videoRunRef.current?.abort()}>取消</button>
                 </div>, document.body)}
                 {experienceOpen&&<ExperienceTools key={char.id} scopeId={char.id} disabled={isTyping} initialTool={experienceOpen||'menu'} initialOpen onClose={()=>setExperienceOpen(false)} onSend={async message=>{if(isOracleControl(message)){autoReply.cancel();await saveOracleControl(char.id,message);await reloadMessages(visibleCountRef.current);setExperienceOpen(false);return;}await handleSendText(message.content,'text',message.metadata);}}/>}
-                {!selectionMode && personalMediaPanel && <PersonalMediaComposer key={`${char.id}:${personalMediaPanel}`} sheet visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
+                {!selectionMode && personalMediaPanel && <PersonalMediaComposer voiceSkin={skin && personalMediaPanel==='voice'?skin:undefined} key={`${char.id}:${personalMediaPanel}`} sheet visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
                     if (blob) {
                         const wav = await prepareRecording(blob);
                         signal?.throwIfAborted();
@@ -4610,6 +4626,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 }} />}
 
                 <ChatInputArea
+                    skinActive={!!skin}
+                    skinPicker={!homePhone&&!liveTrial?<SkinPicker value={skinId} choose={id=>void updateTheme({chatSkins:{...baseOsTheme.chatSkins,[char.id]:id}})}/>:undefined}
                     personalMediaEnabled
                     compactHome={!!homePhone}
                     awayMessageOn={!!char?.awayMessage?.enabled}

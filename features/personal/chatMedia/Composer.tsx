@@ -6,6 +6,7 @@ interface Props {
   conversationId: string;
   onSend: (content: string, audio?: Blob, duration?: number, signal?: AbortSignal, recognition?: Promise<RecordingRecognition>, completedRecognition?: RecordingRecognition) => Promise<void>;
   onRecognize?: (audio: Blob) => Promise<RecordingRecognition>;
+  voiceSkin?: React.CSSProperties;
   recordingOnly?: boolean;
   visualOnly?: boolean;
   disabled?: boolean;
@@ -16,7 +17,7 @@ interface Props {
   sheet?: boolean;
   onRecordingsChanged?: () => void | Promise<void>;
 }
-export default function MediaComposer({ conversationId, onSend, onRecognize, recordingOnly = false, visualOnly = false, disabled = false, dark = false, onRecordingStart, onBusyChange, onClose, sheet = false }: Props) {
+export default function MediaComposer({ voiceSkin, conversationId, onSend, onRecognize, recordingOnly = false, visualOnly = false, disabled = false, dark = false, onRecordingStart, onBusyChange, onClose, sheet = false }: Props) {
   const [mode, setMode] = useState<VirtualMediaKind | '录音'>(visualOnly ? '图片' : '录音');
   const [text, setText] = useState('');
   const [blob, setBlob] = useState<Blob>();
@@ -107,7 +108,7 @@ export default function MediaComposer({ conversationId, onSend, onRecognize, rec
   const content = <section role={sheet ? 'dialog' : undefined} aria-modal={sheet || undefined} aria-label={visualOnly ? '虚拟影像' : '发送语音'}
     onPointerDown={e => { if ((e.target as HTMLElement).closest('button, textarea, audio')) return; swipe.current = { x: e.clientX, y: e.clientY }; }}
     onPointerUp={e => { const from = swipe.current; swipe.current = undefined; if (!from || recording || busy || recordingOnly) return; const dx = e.clientX - from.x; if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(e.clientY - from.y)) return; setMode(visualOnly ? dx > 0 ? '视频' : '图片' : dx > 0 ? '语音' : '录音'); }}
-    style={{ touchAction: 'pan-y' }}
+    data-skin-voice={voiceSkin?'true':undefined} style={{ ...voiceSkin, touchAction: 'pan-y' }}
     className={`sully-media-composer ${dark ? 'bg-white/[0.04] text-white/80 border border-white/10' : 'bg-white text-slate-700'} ${sheet ? 'rounded-t-[28px] px-5 pt-4 pb-6 w-full shadow-xl' : 'rounded-2xl px-4 py-3 mx-3 mb-2'}`}>
     <div className="flex items-center justify-between gap-3 mb-4"><div className="flex gap-5" role="tablist" aria-label="发送方式">{modes.map(kind => <button type="button" role="tab" aria-selected={kind === mode} disabled={recording || busy} key={kind} onClick={() => setMode(kind)} className={`flex items-center gap-1.5 pb-2 text-sm border-b-2 ${mode === kind ? dark ? 'text-white border-white font-medium' : 'text-slate-900 border-slate-900 font-medium' : dark ? 'text-white/40 border-transparent' : 'text-slate-400 border-transparent'}`}>{kind === '录音' ? <Microphone size={17} /> : kind === '语音' ? <ChatText size={17} /> : kind === '图片' ? <Image size={17} /> : <VideoCamera size={17} />}{kind === '录音' ? '真实语音' : `虚拟${kind}`}</button>)}</div>{onClose && <button type="button" aria-label="关闭语音面板" disabled={busy || recording} onClick={onClose} className="p-2 text-slate-400"><X size={19} /></button>}</div>
     {mode === '录音' ? <div className="text-center select-none py-1">
@@ -133,6 +134,7 @@ export default function MediaComposer({ conversationId, onSend, onRecognize, rec
       </>}
       {!recognizing && !recognized && <button type="button" disabled={busy} onClick={() => beginRecognition(blob)} className="text-xs">重试识别</button>}
     </div>}
+    {voiceSkin && <div className="flex justify-center mt-4">{modes.map(kind=><button type="button" key={kind} aria-label={'切换到'+kind} disabled={busy||recording} onClick={()=>setMode(kind)} className="p-2"><span className="block h-2 w-2 rounded-full" style={{background:mode===kind?'var(--skin-accent)':'#ddd'}}/></button>)}</div>}
     {error && <p role="alert" className="text-rose-500 text-xs mt-3">{error}</p>}
     {(blob || mode !== '录音') && <div className="flex justify-end mt-3"><button type="button" disabled={busy || disabled || recording || (mode === '录音' ? !blob : !text.trim())} onClick={() => void send()} className="rounded-full bg-slate-800 text-white px-4 py-2 text-xs flex items-center gap-1 disabled:opacity-30">{busy ? '处理中…' : '发送'}<ArrowUp size={14} /></button></div>}
   </section>;

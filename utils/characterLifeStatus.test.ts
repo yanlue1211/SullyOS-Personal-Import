@@ -23,3 +23,8 @@ describe('character life status', () => {
     expect(buildLifeStatusContext(old, 200)).toContain('被提醒吵醒');
   });
 });
+it('keeps a single emoji and a short label through persistence without exposing metadata',()=>{
+ const {body,...data}=takeLifeStatus('你好<生活状态>{"emoji":"👩‍🎤🎵","label":"练声中呀","text":"在排练室练声"}</生活状态>');
+ expect(body).toBe('你好');
+ expect(newestLifeStatus(undefined,{...data,occurredAt:1,updatedAt:2,source:'chat'})).toMatchObject({emoji:'👩‍🎤',label:'练声中',text:'在排练室练声'});
+});

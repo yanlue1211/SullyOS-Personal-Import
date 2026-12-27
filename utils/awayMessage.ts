@@ -1,3 +1,4 @@
+import {lifeBadgeFields} from './characterLifeStatus';
 import {isCompanionPresent} from './companion/presence';
 import { takeLifeStatus } from './characterLifeStatus';
 /**
@@ -505,7 +506,7 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
   // 明确选择静默也消费这一节拍，防止用户多次切回前台重复烧 API。
   // 下一节拍仍可重新判断；用户新消息/结束见面改变 anchor 也能重新开始。
   if (lifeStatus.text) await DB.saveCharacterLifeStatus(char.id, {
-    text: lifeStatus.text, occurredAt: now, updatedAt: Date.now(), source: 'away',
+    ...lifeBadgeFields(lifeStatus), text: lifeStatus.text, occurredAt: now, updatedAt: Date.now(), source: 'away',
   });
   if (decidedSilent) {
     markLocalAwayTickChecked(char.id, awayAnchor, tick);

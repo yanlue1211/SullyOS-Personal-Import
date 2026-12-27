@@ -1,3 +1,4 @@
+import {lifeBadgeFields} from './characterLifeStatus';
 import { takeLifeStatus } from './characterLifeStatus';
 import { consumePhotoChoices } from './photoChoice';
 import { resolveEmojiForSend } from './emojiNameResolver';
@@ -727,7 +728,7 @@ export async function applyAssistantPostProcessing(
     if (lifeStatus.text) {
         const occurredAt = ctx.lifeStatusOccurredAt || spokenAt || Date.now();
         await replyStep(() => DB.saveCharacterLifeStatus(char.id, {
-            text: lifeStatus.text, occurredAt, updatedAt: Math.max(Date.now(), occurredAt), source: 'chat',
+            ...lifeBadgeFields(lifeStatus), text: lifeStatus.text, occurredAt, updatedAt: Math.max(Date.now(), occurredAt), source: 'chat',
         }));
     }
     const responseStatusAllowed=ctx.isProactive!==true&&!(mcdInheritMeta?.source==='active_msg_2'&&isProactiveStatusDelivery(mcdInheritMeta.activeMsg2||{}));

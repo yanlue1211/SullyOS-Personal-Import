@@ -1,3 +1,4 @@
+import {lifeBadgeFields} from '../characterLifeStatus';
 import { resolveCharTimeZone } from '../timezone';
 import { prepareSocialPrivateReply, commitSocialPrivateReply } from '../chatSocialReply';
 import { buildLifeStatusContext, takeLifeStatus, newestLifeStatus } from '../characterLifeStatus';
@@ -656,7 +657,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         aiContent = lifeStatus.body.trim();
         if (!manual && aiContent === '[[SILENT]]') {
             if (lifeStatus.text) await DB.saveCharacterLifeStatus(char.id, {
-                text: lifeStatus.text, occurredAt: callStart, updatedAt: Date.now(), source: 'kanata',
+                ...lifeBadgeFields(lifeStatus), text: lifeStatus.text, occurredAt: callStart, updatedAt: Date.now(), source: 'kanata',
             });
             return { ok: false, room: room.id, reason: 'character-declined' };
         }
@@ -1050,7 +1051,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         if (!(room.id === 'sar' && sarMode === 'fishing')) await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'vr_card', content: cardLines.join('\n'), metadata: meta });
         await commitSocialPrivateReply(social, privateReply);
         if (lifeStatus.text || activity) await DB.saveCharacterLifeStatus(char.id, {
-            text: (lifeStatus.text || activity).slice(0, 80),
+            ...lifeBadgeFields(lifeStatus), text: (lifeStatus.text || activity).slice(0, 80),
             occurredAt: callStart, updatedAt: Date.now(), source: 'kanata',
         });
         // Only a successfully parsed and saved activity can change the title, and only its actor.

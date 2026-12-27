@@ -419,7 +419,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
   const { apps: installedApps } = useInstalledCustomApps(!staticPreview);
   const openApp = useCallback((id: AppID) => {
     if (id.startsWith('capp:')) openCustomApp(id.slice(5));
-    else openBuiltin(id);
+    else openBuiltin(id === AppID.Chat ? AppID.Inbox : id);
   }, [openBuiltin, openCustomApp]);
   const availableGridApps = useMemo(() => {
     return INSTALLED_APPS.filter(app =>
@@ -978,7 +978,7 @@ const Launcher: React.FC<{ staticPreview?: boolean }> = ({ staticPreview = false
                             char={widgetChar}
                             unreadCount={widgetUnread}
                             lastMessage={lastMessage}
-                            onClick={() => openApp(AppID.Chat)}
+                            onClick={() => openBuiltin(AppID.Chat)}
                             contentColor={contentColor}
                             paper={paper}
                         />
