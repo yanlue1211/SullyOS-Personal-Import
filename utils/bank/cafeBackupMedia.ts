@@ -30,10 +30,13 @@ export function bankMediaRow(row: MediaRecord): MediaRecord {
     }, firedStaff: projectImages(row.firedStaff, 'avatar') };
 }
 
+function missing(record: MediaRecord, patch?: Partial<MediaRecord>) {
+    return Object.fromEntries(Object.entries(patch ?? {}).filter(([key]) => !record[key]));
+}
 function patchImages(records: MediaRecord[] | undefined, media: MediaRecord[]) {
     if (!Array.isArray(records)) return records;
     const byId = new Map(media.map(record => [record.id, record]));
-    return records.map(record => ({ ...record, ...byId.get(record.id) }));
+    return records.map(record => ({ ...record, ...missing(record,byId.get(record.id)) }));
 }
 
 export function restoreBankMedia(store: IDBObjectStore, incoming: MediaRecord) {
@@ -48,14 +51,14 @@ export function restoreBankMedia(store: IDBObjectStore, incoming: MediaRecord) {
             const roomsById = new Map<string, MediaRecord>(media.data.rooms.map((room: MediaRecord) => [room.id, room]));
             const rooms = current.data.rooms.map((room: MediaRecord) => {
                 const patch = roomsById.get(room.id);
-                return patch ? { ...room, ...patch, stickers: patchImages(room.stickers, patch.stickers) } : room;
+                return patch ? { ...room, ...missing(room,patch), stickers: patchImages(room.stickers, patch.stickers) } : room;
             });
             store.put({ ...current, data: { ...current.data, rooms } });
             return;
         }
         if (!current.shop) return;
         const avatars = [...media.firedStaff, ...media.shop.staff];
-        const shop = { ...current.shop, ...imageFields(media.shop, ['background']) };
+        const shop = { ...current.shop, ...missing(current.shop,imageFields(media.shop, ['background'])) };
         if (shop.staff) shop.staff = patchImages(shop.staff, avatars);
         if (shop.guestbook) shop.guestbook = patchImages(shop.guestbook, media.shop.guestbook);
         store.put({ ...current, shop, ...(current.firedStaff ? { firedStaff: patchImages(current.firedStaff, avatars) } : {}) });

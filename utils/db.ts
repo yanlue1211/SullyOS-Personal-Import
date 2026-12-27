@@ -1,3 +1,4 @@
+import { LocalMediaRestore, isImagePatchStore, preserveLocalMedia, restrictSupplement, fillImages, pickImages } from './backupLocalMedia';
 import { withoutLuckinLocation } from './luckinLocation';
 import { changedConversation } from './inboxCache';
 import { isRecordableLifeDate } from './localDate';
@@ -4956,6 +4957,7 @@ export const DB = {
   importFullData: async (
       data: FullBackupData,
       options: {
+          onUnmatchedMedia?: (table:string,id:string) => void;
           beforeWrite?: (root: any, label: string) => Promise<void>;
           onProgress?: (progress: {
               label: string;
@@ -4974,6 +4976,9 @@ export const DB = {
   ): Promise<void> => {
       const db = await openDB();
       const mediaOnly = isMediaOnlyBackup(data);
+      if (mediaOnly) restrictSupplement(data);
+      const textOnly = data.collaborationBackupMode === 'text_only';
+      const unmatched = (table:string,id:string) => options.onUnmatchedMedia?.(table,id);
       const retainKeys = data.apiKeysStripped === true && !mediaOnly;
       const momentsBackup = mediaOnly ? undefined : data.momentsRecords !== undefined ? validateMomentsBackup(await readBackupField(data.momentsRecords)) : Array.isArray(data.characters) ? [] : undefined;
       const workroomFields = mediaOnly ? {} : Object.fromEntries(
@@ -5196,7 +5201,10 @@ export const DB = {
           if (!hasStore(storeName) || !items) return;
           items = await loaded(items);
 
-          const CHUNK_SIZE = 50;
+          const protectedRows = (textOnly || mediaOnly) && isImagePatchStore(storeName)
+              && !(mediaOnly && (storeName === STORE_MESSAGES || storeName === STORE_CHARACTERS))
+              ? new LocalMediaRestore(db, storeName, mediaOnly, id => unmatched(storeName,id)) : undefined;
+          const CHUNK_SIZE = protectedRows && storeName === STORE_CHARACTERS ? 1 : 50;
           const total = items.length;
           let clearOnCommit = replace;
           for (let i = 0; i < total; i += CHUNK_SIZE) {
@@ -5208,7 +5216,9 @@ export const DB = {
               }
               await beforeWrite(chunk, label, restoreAssets);
               if (mediaOnly && storeName === STORE_MESSAGES) {
-                  await restoreMessageMedia(db, chunk);
+                  await restoreMessageMedia(db, chunk, id => unmatched(storeName,String(id)));
+              } else if (protectedRows) {
+                  await protectedRows.write(chunk);
               } else await withStore(storeName, store => {
                   if (clearOnCommit) {if(storeName===STORE_ASSETS)clearOrdinaryAssets(store);else store.clear();}
                   chunk.forEach(item => store.put(item));
@@ -5219,7 +5229,8 @@ export const DB = {
               }
               report(label, 'items', end, total);
           }
-          if (clearOnCommit) await clearStore(storeName);
+          if (protectedRows) await protectedRows.finish(replace);
+          else if (clearOnCommit) await clearStore(storeName);
       };
 
       const clearAndAdd = async (
@@ -5299,10 +5310,19 @@ export const DB = {
               await beforeWrite(data.mediaAssets, '角色媒体', true);
               const mediaAssets = data.mediaAssets;
               const existingChars = await getAllFromStore<CharacterProfile>(STORE_CHARACTERS);
+              const owners = new Set(existingChars.map(c=>c.id));
+              for (const item of mediaAssets) if (!owners.has(item.charId)) unmatched('角色素材',item.charId);
               if (existingChars.length > 0) {
                   const updatedChars = existingChars.map(c => {
                       const media = mediaAssets.find(m => m.charId === c.id);
-                      return media ? applyMediaToChar(c, media) : c;
+                      if (!media) return c;
+                      const proposal = applyMediaToChar(c, media);
+                      const next = fillImages(c, pickImages(proposal));
+                      const updated = {...next};
+                      for (const field of ['avatar','chatBackground','dateBackground','dateEntryBackground','companionAvatar','companionTouchSettings','chatWhiteboxBackground'] as const) {
+                          if (!c[field] && proposal[field]) (updated as any)[field] = proposal[field];
+                      }
+                      return updated;
                   });
                   await putItems(STORE_CHARACTERS, updatedChars, '角色资料', false);
               }
@@ -5376,6 +5396,12 @@ export const DB = {
               throw new Error('活动文字备份格式不正确');
           }
           if(retainKeys) records=(await retainConnections(db,STORE_ASSETS,records)).filter(row=>row.id!=='ls_mirror_v1');
+          if (textOnly) {
+              for (const record of records) {
+                  const current = await DB.getAsset(record.id);
+                  if (typeof current === 'string') record.data = preserveLocalMedia('assets',{data:current},record).data;
+              }
+          }
           // A present section replaces its own subset, including an empty one.
           // Other assets (pictures, themes, and the separately restored feed) survive.
           await withStore(STORE_ASSETS, store => {
@@ -5383,7 +5409,7 @@ export const DB = {
               keys.onsuccess = () => {
                   const incomingPersonal = new Set(records.filter(a=>isPersonalTextAsset(a.id)).map(a=>a.id));
                   // Older text archives do not know these new records; missing must not mean delete.
-                  for (const key of keys.result) if (typeof key === 'string' && key !== 'friend_feed_v1' && isActivityTextAsset(key) && (!isPersonalTextAsset(key) || incomingPersonal.has(key))) store.delete(key);
+                  for (const key of keys.result) if (typeof key === 'string' && key !== 'friend_feed_v1' && !(textOnly && key.startsWith('font_library_')) && isActivityTextAsset(key) && (!isPersonalTextAsset(key) || incomingPersonal.has(key))) store.delete(key);
                   for (const item of records) store.put(item);
               };
           });
@@ -5391,7 +5417,8 @@ export const DB = {
       });
       await runSection('好友圈', data.friendFeed !== undefined && !mediaOnly, async () => {
           const {FRIEND_FEED_KEY, parseFriendFeed} = await import('./friendFeed');
-          const state = parseFriendFeed(JSON.stringify(data.friendFeed));
+          const saved = parseFriendFeed(JSON.stringify(data.friendFeed));
+          const state = textOnly ? preserveLocalMedia('feed',parseFriendFeed(await DB.getAsset(FRIEND_FEED_KEY)),saved) : saved;
           await DB.saveAsset(FRIEND_FEED_KEY, JSON.stringify(state));
       });
       await runSection('哔哔图片', data.friendFeedMedia !== undefined, async () => {
@@ -5483,7 +5510,7 @@ export const DB = {
                   .filter(app => iconById.has(app.id))
                   .map(app => {
                       const { icon, packageIcon } = iconById.get(app.id)!;
-                      return { ...app, icon, ...(typeof packageIcon === 'string' ? { packageIcon } : {}) };
+                      return { ...app, icon:app.icon || icon, ...(!app.packageIcon && typeof packageIcon === 'string' ? { packageIcon } : {}) };
                   });
               await putItems(STORE_CUSTOM_APPS, patched, '自定义 App 图标', false);
           }
@@ -5781,6 +5808,12 @@ export const DB = {
       await runSection('用户资料', data.userProfile !== undefined, async () => {
           if (!hasStore(STORE_USER)) return;
           await beforeWrite(data.userProfile, '用户资料', true);
+          if (textOnly || mediaOnly) {
+              const user = await DB.getUserProfile();
+              data.userProfile = mediaOnly ? (user && fillImages(user,pickImages(data.userProfile))) || undefined
+                  : preserveLocalMedia(STORE_USER,user,data.userProfile);
+              if (!data.userProfile) return;
+          }
           await withStore(STORE_USER, store => {
               store.clear();
               if (data.userProfile) {
@@ -5793,6 +5826,11 @@ export const DB = {
       await runSection('银行状态', data.bankState !== undefined || data.bankDollhouse !== undefined, async () => {
           if (!hasStore(STORE_BANK_DATA)) return;
           await beforeWrite([data.bankState, data.bankDollhouse], '银行状态', true);
+          if (textOnly) {
+              const bank = await getAllFromStore<any>(STORE_BANK_DATA);
+              if (data.bankState) data.bankState = preserveLocalMedia(STORE_BANK_DATA,bank.find(b=>b.id==='main_state'),data.bankState);
+              if (data.bankDollhouse) data.bankDollhouse = preserveLocalMedia(STORE_BANK_DATA,bank.find(b=>b.id==='dollhouse_state')?.data,data.bankDollhouse);
+          }
           await withStore(STORE_BANK_DATA, store => {
               if (mediaOnly) {
                   if (data.bankState) restoreBankMedia(store, { ...data.bankState, id: 'main_state' });

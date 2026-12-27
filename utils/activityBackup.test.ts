@@ -116,7 +116,7 @@ describe('October release: Settings backup categories', () => {
             {id:FRIEND_FEED_KEY,data:JSON.stringify(feed('blobref:old-photo'))},
             {id:'friend_feed_api',data:'old-api'},
         ]} as any);
-        expect((await currentFeed()).posts[0]).toMatchObject({text:'保留当前正文',images:[{url:'blobref:old-photo',thumbnail:'blobref:old-photo'}]});
+        expect((await currentFeed()).posts[0]).toMatchObject({text:'保留当前正文',images:[{url:'blobref:current',thumbnail:'blobref:current'}]});
         expect(await DB.getAsset('friend_feed_api')).toBe('current-api');
     });
 
