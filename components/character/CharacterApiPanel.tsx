@@ -1,3 +1,4 @@
+import { auxiliaryApiHeaders, isValidHttpApiUrl } from '../../utils/auxiliaryApi';
 import React, { useRef, useState } from 'react';
 import type { CharacterProfile, DialogueApiConfig } from '../../types';
 import { useOS } from '../../context/OSContext';
@@ -28,6 +29,9 @@ export default function CharacterApiPanel({ character, onChange }: {
     requestVersion.current += 1;
     setDraft(null); setPicker(false); setLoading(false); setTesting(false); setStatus('');
   };
+  React.useLayoutEffect(() => {
+    close();
+  }, [character.id]);
   const changeDraft = (patch: Partial<DialogueApiConfig>) => {
     // A response from the previous provider must never populate the next provider's picker.
     requestVersion.current += 1;
@@ -44,11 +48,11 @@ export default function CharacterApiPanel({ character, onChange }: {
   const fetchModels = async () => {
     if (!draft) return;
     const api = pickDialogueApi(draft);
-    if (!api.baseUrl) { setStatus('请先填写 API URL'); return; }
+    if (!isValidHttpApiUrl(api.baseUrl)) { setStatus('请先填写有效的 HTTP / HTTPS API 地址'); return; }
     const version = ++requestVersion.current;
     setLoading(true); setStatus('');
     try {
-      const response = await fetchLlm(`${api.baseUrl}/models`, { headers: { Authorization: `Bearer ${api.apiKey || 'sk-none'}` } });
+      const response = await fetchLlm(`${api.baseUrl}/models`, { headers: auxiliaryApiHeaders(api) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const next = extractModelIds(await response.json());
       if (version !== requestVersion.current) return;
@@ -62,11 +66,12 @@ export default function CharacterApiPanel({ character, onChange }: {
   const testConnection = async () => {
     if (!draft) return;
     const api = pickDialogueApi(draft);
+    if (!isValidHttpApiUrl(api.baseUrl) || !api.model) { setStatus('请填写有效的 API 地址和模型'); return; }
     const version = ++requestVersion.current;
     setTesting(true); setStatus('');
     try {
       const response = await fetchLlm(`${api.baseUrl}/chat/completions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey || 'sk-none'}` },
+        method: 'POST', headers: auxiliaryApiHeaders(api),
         body: JSON.stringify({ model: api.model, messages: [{ role: 'user', content: 'Hi' }], max_tokens: 5, stream: api.stream ?? false }),
         __sullyMeta: { appId: 'character', appName: '神经链接', charId: character.id, charName: character.name, purpose: '测试连接' },
       } as RequestInit);
