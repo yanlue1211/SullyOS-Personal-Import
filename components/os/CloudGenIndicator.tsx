@@ -51,7 +51,7 @@ export const pickCloudGenPill = (
 const collapsedJobIds = new Set<string>();
 
 // 全局「云端生成」提示 —— 挂在 PhoneShell，贴着安全区下方（与挂起的通话、见面条同一高度）。
-// 在飞的提示是一次性的：弹出停 3 秒、或者上滑，就往上收起；日程写好后的「日程好了 · 进入」一直留着，上滑收走。
+// 在飞的提示是一次性的：弹出停 3 秒、或者上滑，就往上收起；日程完成提示停留 5 秒，仍可点击进入或提前上滑。
 const CloudGenIndicator: React.FC = () => {
     const [records, setRecords] = useState<CloudGenJobRecord[]>(listCloudGenJobs);
     const [, setVersion] = useState(0);
@@ -74,6 +74,7 @@ const CloudGenIndicator: React.FC = () => {
     const pill = picked?.kind === 'running' && !picked.uncertain && picked.jobIds.every((id) => collapsedJobIds.has(id)) ? null : picked;
     const runningKey = pill?.kind === 'running' && !pill.uncertain ? pill.jobIds.join(',') : '';
 
+    const scheduleKey = pill?.kind === 'landed' && pill.record.purpose === 'schedule' ? pill.record.jobId : '';
     const collapse = () => {
         if (!pill || leaving) return;
         setLeaving(true);
@@ -87,12 +88,12 @@ const CloudGenIndicator: React.FC = () => {
     };
 
     useEffect(() => {
-        if (!runningKey) return;
-        const timer = window.setTimeout(collapse, CLOUD_GEN_HINT_MS);
+        if (leaving || (!runningKey && !scheduleKey)) return;
+        const timer = window.setTimeout(collapse, scheduleKey ? 5000 : CLOUD_GEN_HINT_MS);
         return () => window.clearTimeout(timer);
         // 只按「这一批在飞任务」计时；同一批里重渲染不重新计时。
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [runningKey]);
+    }, [runningKey, scheduleKey, leaving]);
 
     if (!pill) return null;
 

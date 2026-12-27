@@ -2167,6 +2167,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
         switch (type) {
             case 'oracle': case 'archived-cleanup': setShowPanel('none');setExperienceOpen(type==='archived-cleanup'?'cleanup':type);break;
+            case 'voice-close': if (!voiceBusy) setPersonalMediaPanel(null); break;
             case 'voice-input':
                 if (!voiceBusy) {
                     setShowPanel('none');
@@ -4637,10 +4638,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     <button type="button" className="ml-3 underline" onClick={() => videoRunRef.current?.abort()}>取消</button>
                 </div>, document.body)}
                 {experienceOpen&&<ExperienceTools key={char.id} scopeId={char.id} disabled={isTyping} initialTool={experienceOpen||'menu'} initialOpen onClose={()=>setExperienceOpen(false)} onSend={async message=>{if(isOracleControl(message)){autoReply.cancel();await saveOracleControl(char.id,message);await reloadMessages(visibleCountRef.current);setExperienceOpen(false);return;}await handleSendText(message.content,'text',message.metadata);}}/>}
-                <div className="shrink-0" ref={el => { if (el) el.inert = voiceBusy; }} onPointerDownCapture={event => {
-                    if (!voiceBusy && personalMediaPanel === 'voice' && !(event.target as Element).closest('.sully-chat-tool-voice')) setPersonalMediaPanel(null);
-                }}>
                 <ChatInputArea
+                    voicePanelOpen={personalMediaPanel === 'voice'}
+                    voiceBusy={voiceBusy}
                     skinActive={!!skin}
                     personalMediaEnabled
                     compactHome={!!homePhone}
@@ -4697,7 +4697,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     chromeStyle={osTheme.chatChromeStyle}
                     acnh={acnh}
                 />
-                </div>
                 {!selectionMode && personalMediaPanel && <PersonalMediaComposer voiceSkin={skin && personalMediaPanel==='voice'?skin:undefined} key={`${char.id}:${personalMediaPanel}`} sheet={personalMediaPanel === 'visual'} onBusyChange={setVoiceBusy} visualOnly={personalMediaPanel === 'visual'} onClose={() => setPersonalMediaPanel(null)} conversationId={char.id} onRecognize={isAudioApiReady(apiConfig.audioApi) ? async blob => recognizeUserRecording(await audioBlobToPayload(await prepareRecording(blob), 'voice.wav'), apiConfig.audioApi!) : undefined} onSend={async (content, blob, duration, signal, recognition, completedRecognition) => {
                     if (blob) {
                         const wav = await prepareRecording(blob);
@@ -4877,7 +4876,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onOpenHistoryCleanup={() => { setModalType('none'); setShowHistoryCleanup(true); }} onArchive={handleFullArchive}
                 onCreatePrompt={createNewPrompt} onEditPrompt={editSelectedPrompt} onSavePrompt={handleSavePrompt} onDeletePrompt={handleDeletePrompt}
                 onSetHistoryStart={handleSetHistoryStart} onRestoreAdaptiveContext={restoreAdaptiveContext} onJumpToMessageInChat={handleJumpToMessageInChat} onEnterSelectionMode={handleEnterSelectionMode}
-                onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage?.type === 'audio') { setModalType('none'); addToast('长按语音卡片或声音细节可修改原文和语气', 'info'); return; } if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
+                onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage?.type === 'audio') { setModalType('none'); addToast('长按语音卡片可修改原文和语气', 'info'); return; } if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
                 onConfirmEditMessage={confirmEditMessage} onDeleteMessage={handleDeleteMessage} onRecallMessage={selectedMessage?.role === 'user' && !selectedMessage.metadata?.chatRecall && isPrivateDialogue(selectedMessage) ? handleRecallMessage : undefined} onCopyMessage={handleCopyMessage}
                 messageFavorited={!!(selectedMessage && contentFavoriteIds.has(contentFavoriteIdForMessage(selectedMessage)))}
                 onToggleMessageFavorite={selectedMessage ? () => handleToggleContentFavorite(selectedMessage) : undefined}

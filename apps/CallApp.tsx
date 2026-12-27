@@ -2438,7 +2438,7 @@ ${sentencePlan}`;
   // Native ended/pause events and streaming completion can arrive before React's
   // status label catches up. Reconcile against actual playback once each call tick.
   const actualCallPlayback = isCallPlaybackActive(audioRef.current,streamingVoice.state?.status,silentSpeechTimerRef.current!==null,isVoiceAudioPriming(audioRef.current!));
-  const handsFreeWaitReason = callHandsFreeWaitReason({inCall:viewMode==='in-call',visible:callPageVisible,modalOpen:showHangupConfirm||showUserCameraModePicker,generating:!!callTextAbortRef.current||callState==='connecting'||callState==='thinking',playbackActive:actualCallPlayback,manualRecording:isListening||callRecordingBusy,transcribing:isTranscribing,draft:draftInput});
+  const handsFreeWaitReason = callHandsFreeWaitReason({inCall:viewMode==='in-call',visible:callPageVisible,modalOpen:!!editingBubble||!!voiceFavoriteTarget||showHangupConfirm||showUserCameraModePicker,generating:!!callTextAbortRef.current||callState==='connecting'||callState==='thinking',playbackActive:actualCallPlayback,manualRecording:isListening||callRecordingBusy,transcribing:isTranscribing,draft:draftInput});
   useEffect(()=>{
     if(viewMode==='in-call'&&callState==='speaking'&&!actualCallPlayback&&!callTextAbortRef.current){setIsAudioPlaying(false);setCallState('listening');}
   },[elapsedSeconds,viewMode,callState,actualCallPlayback]);
@@ -3264,8 +3264,8 @@ ${sentencePlan}`;
         await DB.updateMessage(editingBubble.dbId, next);
       } catch { return addToast('修改未能保存，请重试', 'error'); }
     }
-    if (editingBubble.role === 'assistant') { pauseAudio(); streamingVoice.stop(); setAudioUrl(''); }
-    const applyEdit = (b: CallBubble) => b.id === editingBubble.id ? { ...b, text: next, audioUrl: undefined } : b;
+    if (editingBubble.role === 'assistant' && viewMode === 'in-call') { pauseAudio(); streamingVoice.stop(); setAudioUrl(''); }
+    const applyEdit = (b: CallBubble) => (editingBubble.dbId ? b.dbId === editingBubble.dbId : b.id === editingBubble.id) ? { ...b, text: next, audioUrl: undefined } : b;
     setBubbles(prev => prev.map(applyEdit));
     setCallRecords(prev => prev.map(record => ({...record,transcript:record.transcript.map(applyEdit)})));
     markCallTurnDirty();
@@ -3944,6 +3944,19 @@ ${sentencePlan}`;
       </div>
     );
   }
+  const editCallDialog = editingBubble && (
+        <div className="absolute inset-0 bg-black/60 flex items-end z-50">
+          <div className={`w-full border-t border-white/10 p-5 space-y-3 ${lightTheme ? 'bg-[#f6f4fc]' : 'bg-[#120c22]'}`}>
+            <div className="text-sm text-white/70">{editingBubble.role === 'assistant' ? '修改角色发言 · 下次播放重新合成' : '改一下刚才说的话'}</div>
+            <textarea value={editingText} onChange={(e) => setEditingText(e.target.value)} className="w-full h-24 bg-black/30 rounded-xl p-3 text-sm outline-none resize-none placeholder:text-white/30" placeholder="重新措辞……" autoFocus />
+            {editingBubble.recording && <label className="block text-xs text-white/60">语气、背景声等说明<textarea value={editingAnalysis} onChange={event => setEditingAnalysis(event.target.value)} className="w-full h-24 mt-2 bg-black/30 rounded-xl p-3 text-sm" /></label>}
+            <div className="flex gap-2">
+              <button onClick={() => setEditingBubble(null)} className="flex-1 py-2.5 rounded-xl border border-white/15 text-white/70 transition active:scale-[0.97]">算了</button>
+              <button onClick={saveEditedBubble} className="keep-white flex-1 py-2.5 rounded-xl font-medium text-white transition active:scale-[0.97]" style={{ backgroundColor: accentColor }}>就这样</button>
+            </div>
+          </div>
+        </div>
+      );
   if (viewMode === 'record-detail' && recordDetail) {
     return (
       <div className={`h-full w-full bg-gradient-to-b text-white px-5 pb-6 flex flex-col ${lightTheme ? 'sully-call-light from-[#f5f2fd] via-[#eef0f8] to-[#eef0f8]' : 'from-[#140d28] via-[#0a0613] to-[#0a0613]'}`} style={{ paddingTop: 'max(2.5rem, var(--safe-top))' }}>
@@ -4035,7 +4048,9 @@ ${sentencePlan}`;
           className="keep-white w-full py-3 rounded-2xl mt-4 font-medium text-white transition active:scale-[0.98]"
           style={{ backgroundColor: accentColor }}
         >再打一通</button>
+        {editCallDialog}
         <VoiceFavoriteActionSheet
+          onEdit={() => { if (voiceFavoriteTarget) startEditBubble(voiceFavoriteTarget.bubble); setVoiceFavoriteTarget(null); }}
           open={!!voiceFavoriteTarget}
           favorited={voiceFavoriteSaved}
           busy={voiceFavoriteBusy}
@@ -4616,19 +4631,7 @@ ${sentencePlan}`;
           </div>
         </div>
       )}
-      {editingBubble && (
-        <div className="absolute inset-0 bg-black/60 flex items-end z-50">
-          <div className={`w-full border-t border-white/10 p-5 space-y-3 ${lightTheme ? 'bg-[#f6f4fc]' : 'bg-[#120c22]'}`}>
-            <div className="text-sm text-white/70">{editingBubble.role === 'assistant' ? '修改角色发言 · 下次播放重新合成' : '改一下刚才说的话'}</div>
-            <textarea value={editingText} onChange={(e) => setEditingText(e.target.value)} className="w-full h-24 bg-black/30 rounded-xl p-3 text-sm outline-none resize-none placeholder:text-white/30" placeholder="重新措辞……" autoFocus />
-            {editingBubble.recording && <label className="block text-xs text-white/60">语气、背景声等说明<textarea value={editingAnalysis} onChange={event => setEditingAnalysis(event.target.value)} className="w-full h-24 mt-2 bg-black/30 rounded-xl p-3 text-sm" /></label>}
-            <div className="flex gap-2">
-              <button onClick={() => setEditingBubble(null)} className="flex-1 py-2.5 rounded-xl border border-white/15 text-white/70 transition active:scale-[0.97]">算了</button>
-              <button onClick={saveEditedBubble} className="keep-white flex-1 py-2.5 rounded-xl font-medium text-white transition active:scale-[0.97]" style={{ backgroundColor: accentColor }}>就这样</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {editCallDialog}
       <VoiceFavoriteActionSheet
         open={!!voiceFavoriteTarget}
         favorited={voiceFavoriteSaved}

@@ -16925,6 +16925,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.memoryDive", label: "\u8BB0\u5FC6\u6F5C\u884C" },
       { id: "apps.christmas", label: "\u7279\u522B\u65F6\u5149\xB7\u5723\u8BDE" },
       { id: "apps.like520", label: "\u7279\u522B\u65F6\u5149\xB7520" },
+      { id: "apps.yearReview", label: "\u7279\u522B\u65F6\u5149\xB7\u5E74\u5EA6\u62A5\u544A" },
       { id: "apps.qixi", label: "\u7279\u522B\u65F6\u5149\xB7\u4E03\u5915" },
       { id: "apps.valentine", label: "\u7279\u522B\u65F6\u5149\xB7\u60C5\u4EBA\u8282" },
       { id: "apps.whiteDay", label: "\u7279\u522B\u65F6\u5149\xB7\u767D\u8272\u60C5\u4EBA\u8282" },

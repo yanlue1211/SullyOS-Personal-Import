@@ -298,7 +298,7 @@ export default function YearReviewSession({ onClose }: { onClose: () => void }) 
                     {option(NONE, '不用点评', '只看数字，不调用模型')}
                 </div>
 
-                <p className="m-0 shrink-0 text-xs leading-[1.7] text-slate-500">{choice === NONE ? '不调用模型。写过评论的报告会存进历史。' : '会用对话模型请 TA 写一次点评。写好的报告会存进历史，TA 也会记得。'}</p>
+                <p className="m-0 shrink-0 text-xs leading-[1.7] text-slate-500">{choice === NONE ? '不调用模型。写过评论的报告会存进历史。' : '请 TA 用对话模型写点评，格式有误最多重试两次。报告存入历史，TA 也会记得。'}</p>
             </div>
             <div className="mt-auto flex shrink-0 flex-col gap-1">
                 <button type="button" onClick={start} className="h-[52px] rounded-[18px] bg-[#66735a] text-base font-bold text-white">{choice === NONE ? '开始' : '下一步'}</button>
