@@ -93,8 +93,8 @@ describe('聊天历史的图片加载', () => {
         await act(async () => resolve(new Blob(['original'], { type: 'image/png' })));
         const url = list.querySelector('img')!.src;
         expect(create).toHaveBeenCalledTimes(1);
-        expect(document.querySelector('.chat-image-viewer img')?.getAttribute('src')).toBe(url);
-        expect(document.querySelector<HTMLButtonElement>('.chat-image-viewer [aria-label="保存图片"]')?.disabled).toBe(false);
+        expect(document.querySelector('dialog.fullscreen-layer img')?.getAttribute('src')).toBe(url);
+        expect(document.querySelector<HTMLButtonElement>('dialog.fullscreen-layer [aria-label="保存图片"]')?.disabled).toBe(false);
         expect(getBlobForRef).toHaveBeenCalledTimes(1);
         act(() => root.render(h(ChatTokenImg, { value: 'blobref:next' })));
         expect(list.querySelector('img')!.getAttribute('src')).toBeNull();

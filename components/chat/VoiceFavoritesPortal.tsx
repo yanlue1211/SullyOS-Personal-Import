@@ -1,3 +1,4 @@
+import ImageViewer from '../os/ImageViewer';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -342,7 +343,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                         <ol className="mt-3 space-y-3">
                             {item.conversation.map(entry => <li key={entry.messageId} className={`rounded-xl p-3 ${entry.role === 'user' ? 'ml-4 bg-violet-50' : 'mr-4 bg-slate-100'}`}>
                                 <div className="text-[10px] text-slate-500">{entry.senderName} · {formatTime(entry.timestamp)}</div>
-                                {entry.type === 'image' ? (entry.content ? <TokenImg value={entry.content} alt="收藏对话中的图片" className="mt-2 max-w-full max-h-80 object-contain rounded-lg" /> : <p className="mt-2 text-xs text-slate-400">图片未包含在这份备份中</p>)
+                                {entry.type === 'image' ? (entry.content ? <button type="button" aria-label="查看收藏大图" onClick={e => {e.stopPropagation(); setPreviewImage(entry.content);}}><TokenImg value={entry.content} alt="收藏对话中的图片" className="mt-2 max-w-full max-h-80 object-contain rounded-lg" /></button> : <p className="mt-2 text-xs text-slate-400">图片未包含在这份备份中</p>)
                                     : <p className="mt-1 text-sm whitespace-pre-wrap break-words">{entry.content || '（无文字内容）'}</p>}
                             </li>)}
                         </ol>
@@ -593,12 +594,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                 </footer>
             </div>
 
-            {previewImage && (
-                <div className="absolute inset-0 z-20 bg-black/95 grid place-items-center p-3" onClick={() => setPreviewImage(null)}>
-                    <button type="button" onClick={() => setPreviewImage(null)} className="absolute top-[max(16px,env(safe-area-inset-top))] right-4 w-10 h-10 grid place-items-center rounded-full bg-white/10 text-white" aria-label="关闭图片预览"><X size={22} /></button>
-                    <img src={previewImage} alt="收藏图片预览" className="max-w-full max-h-full object-contain" onClick={event => event.stopPropagation()} />
-                </div>
-            )}
+            {previewImage && <ImageViewer images={[{sources:[previewImage], originalFile:true, name:'收藏图片'}]} onClose={() => setPreviewImage(null)} />}
         </div>
     );
 

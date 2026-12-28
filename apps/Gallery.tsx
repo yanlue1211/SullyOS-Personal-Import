@@ -1,3 +1,5 @@
+import { ImageStage } from '../components/os/ImageViewer';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import {loadRelationshipContext} from '../features/interweave/request';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -168,6 +170,8 @@ const Gallery: React.FC = () => {
         else if (view === 'grid') { setView('albums'); setActiveCharId(null); }
         else closeApp();
     };
+
+    useLocalBackHandler(() => { handleBack(); return true; }, 60, view === 'detail' && !confirmDialog?.isOpen);
 
     // Long-press handlers for album deletion
     const handleAlbumPressStart = useCallback((charId: string) => {
@@ -417,14 +421,11 @@ CRITICAL: Stay in character. If there's conversation context, your comment shoul
             )}
 
             {/* Main Image */}
-            <div className="flex-1 min-h-0 w-full flex items-center justify-center bg-black relative overflow-hidden">
-                <TokenImg
-                    value={selectedImage.url}
-                    className="max-w-full max-h-full object-contain"
-                    alt="Detail"
-                />
-            </div>
-
+            <ImageStage images={images.map(img => ({sources:[img.url]}))}
+                index={images.findIndex(img => img.id === selectedImage.id)}
+                onIndexChange={index => handleImageClick(images[index])}>
+                {view => view.stage}
+            </ImageStage>
             {exportImage.status && <p role="status" className="shrink-0 text-xs text-white/80 px-4 py-2 bg-black">{exportImage.status}</p>}
             {/* Review & Context Section */}
             <div className="flex flex-col shrink-0 min-h-0 max-h-[60%] w-full bg-[#161616] border-t border-white/10 z-40 pb-safe">

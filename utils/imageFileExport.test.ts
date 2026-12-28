@@ -51,7 +51,10 @@ it('Android cancellation does not trigger a second download',async()=>{
 });
 
 it('routes the chat viewer and character gallery through the same original-file export hook',()=>{
-    for(const path of ['components/chat/ChatImage.tsx','apps/Gallery.tsx']){
+    for (const path of ['components/chat/ChatImage.tsx','apps/GroupChat.tsx']) {
+        expect(readFileSync(path,'utf8')).toContain('originalFile: true');
+    }
+    for(const path of ['components/os/ImageViewer.tsx','apps/Gallery.tsx']){
         const source=readFileSync(path,'utf8');
         expect(source).toContain('useImageFileExport(');
         expect(source).toContain('exportImage.save()');

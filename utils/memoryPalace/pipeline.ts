@@ -2008,7 +2008,7 @@ async function extractAndStoreMemories(
 
         if (reviewedCommit) {
             if (!batchResults.length || batchResults.some(batch => !batch.ok)) throw new Error('提取不完整');
-            const decision = await reviewExtraction(charName, toProcess.length, allMemories, allUnpinIds.size, allCorrections.map(c => c.note));
+            const decision = await reviewExtraction(charName, toProcess.length, allMemories, allUnpinIds.size, allCorrections.map(c => c.note), userName);
             if (decision === 'retry') {
                 forgetMemoryResult('memory-extract',charId,pendingMemory('memory-extract',charId)?.jobId);
                 return extractAndStoreMemories(toProcess, charId, charName, embeddingConfig, llmConfig,
