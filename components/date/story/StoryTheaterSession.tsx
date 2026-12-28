@@ -842,7 +842,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const wishReceipt=promptEntry.writesToCharacterMemory?pendingSceneWishPrompt(history,{scopeId:threadId,source:'story_theater',theaterId:entry.id},actors):'';
             const healthActors=promptEntry.writesToCharacterMemory?actors:[];
             const healthParts=await Promise.all(healthActors.map(async actor=>{
-                const info=await healthPrompt(actor.id,undefined,rerollTarget?.id,true,true);
+                const info=await healthPrompt(actor.id,undefined,rerollTarget?.id,true,true,modelText);
                 return info?'患者 '+actor.name+'：'+info:'';
             }));
             const wishPrompt=[wishCatalog,wishReceipt,...healthParts,healthActors.length>1&&healthParts.some(Boolean)?'多人时本轮仅记录一位患者，每条安愈动作必须加“患者”字段填其全名，其他人只记作陪同。':''].filter(Boolean).join('\n\n');

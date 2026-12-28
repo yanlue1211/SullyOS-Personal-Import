@@ -24,7 +24,7 @@ import {
 } from "../features/anyu/model";
 import { read, current, write } from "../features/anyu/store";
 import { undo } from "../features/anyu/rollback";
-import { generate } from "../features/anyu/report";
+import { generate, attachReport } from "../features/anyu/report";
 import "./Anyu.css";
 const date = (t: number) => new Date(t).toLocaleString("zh-CN");
 const tabs = ["今日", "身体", "趋势", "档案"];
@@ -267,7 +267,7 @@ function Journal({ id }: { id: string }) {
       }
       const update = reply
         ? { ...e, notes: [...e.notes, { visibility: "角色", text: raw }] }
-        : { ...e, report: raw };
+        : attachReport(b, e, raw);
       set(
         await write(
           { ...b, events: b.events.map((v) => (v.id === e.id ? update : v)) },

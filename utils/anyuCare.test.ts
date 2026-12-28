@@ -109,3 +109,35 @@ it("多动作、复查许可、重掷撤销、私人批注隔离", async () => {
   expect(after.events.some((e) => e.source === source)).toBe(false);
   expect(context(after)).not.toContain("能力解锁");
 });
+it("报告只接纳复查许可的已有动作，不把许可写成已完成", async () => {
+  const { attachReport } = await import("../features/anyu/report");
+  const b = adopt(blank("x"), create(), "").next,
+    c = b.cases[0];
+  const e = entry(c.id, "复查", "完成");
+  const saved = attachReport(b, e, '医生许可<许可>["跳舞","未知目标"]</许可>');
+  expect(saved.report).toEqual("医生许可");
+  expect(saved.milestones).toEqual([{ label: "能力解锁", goal: "跳舞" }]);
+  expect(
+    attachReport(b, { ...e, label: "护理" }, '护理<许可>["跳舞"]</许可>')
+      .milestones,
+  ).toEqual([]);
+});
+it("预约不会解锁或增加治疗进度，取消后不再提醒", async () => {
+  const { fromAction } = await import("../features/anyu/model");
+  const b = adopt(blank("x"), create(), "").next,
+    c = b.cases[0];
+  const data = {
+    病项: c.name,
+    事件: "预约",
+    详情: "约定陪同",
+    日期: "2027-02-01",
+  };
+  const first = fromAction(b, data, 3)!;
+  b.events.push(first);
+  expect(context(b)).toContain(data.日期);
+  expect(first.delta).toBe(0);
+  const cancel = fromAction(b, { ...data, 事件: "取消预约" }, 4)!;
+  cancel.at = first.at + 1;
+  b.events.push(cancel);
+  expect(context(b)).not.toContain(data.日期);
+});

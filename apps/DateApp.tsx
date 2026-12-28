@@ -585,7 +585,7 @@ const DateApp: React.FC = () => {
         const modelText = isContinueTurn
             ? buildInPersonContinueInstruction(userProfile?.name, char.name)
             : text;
-        const healthChar={...char}, healthScene=await healthPrompt(char.id,healthChar,undefined,true,true);
+        const healthChar={...char}, healthScene=await healthPrompt(char.id,healthChar,undefined,true,true,modelText);
         const { messages } = await DatePrompts.buildSessionPayload({
             char: healthChar,
             userProfile,
@@ -709,7 +709,7 @@ const DateApp: React.FC = () => {
         // 历史裁到被重掷的那一轮为止：见面回复之后用户又在普通聊天里发过消息时，
         // validMsgs（全来源）的尾巴不是这条 date user，直接传进去会把那条聊天消息当成
         // 「待重发的最后一条」砍掉，同时 date user 又被追加一次（丢一条、重一条）。
-        const healthChar={...char}, healthScene=await healthPrompt(char.id,healthChar,lastMsg.id,true,true);
+        const healthChar={...char}, healthScene=await healthPrompt(char.id,healthChar,lastMsg.id,true,true,lastUserMsg.content);
         const { messages } = await DatePrompts.buildSessionPayload({
             char: healthChar,
             userProfile,

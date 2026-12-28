@@ -111,7 +111,7 @@ export async function write(
           timestamp: Date.now(),
           metadata: {
             anyuId: e.id,
-            anyuSource: e.cards?.length ? undefined : e.source,
+            anyuSource: e.source,
           },
         });
         add.onsuccess = () => {
@@ -146,7 +146,7 @@ export async function current(id: string) {
     check = b.checked;
   tick(b);
   return n !== b.events.length || check !== b.checked
-    ? write(b, b.events.slice(n))
+    ? write(b, b.events.slice(n), undefined, true)
     : b;
 }
 export async function prompt(
@@ -155,6 +155,7 @@ export async function prompt(
   omit?: number,
   actions = true,
   offline = false,
+  sceneText = "",
 ) {
   try {
     const b = await current(id);
@@ -177,10 +178,13 @@ export async function prompt(
       .join("；");
     const carry = main + (recent ? "\n已记过，不重复结算：" + recent : "");
     if (!offline) return carry;
+    const reviewing =
+      /检查|复查|医院|病历|报告|医生|诊断|就诊|批注|上次.*伤/.test(sceneText);
     const history = b.events
       .filter((e) => ["复查", "就诊", "陪同复查", "自主就诊"].includes(e.label))
       .sort((a, z) => z.at - a.at)
-      .slice(0, 3)
+      .filter((e) => reviewing || Date.now() - e.at < 30 * 60000)
+      .slice(0, reviewing ? 3 : 1)
       .map((e, i) =>
         [
           new Date(e.at).toLocaleDateString(),
@@ -190,6 +194,7 @@ export async function prompt(
           e.report?.slice(0, i ? 450 : 4500),
           ...e.notes
             .filter((n) => ["重要", "公开"].includes(n.visibility))
+            .slice(-6)
             .map((n) => n.text.slice(0, 300)),
         ]
           .filter(Boolean)
@@ -223,7 +228,11 @@ export async function record(
     if (
       c.next &&
       c.next <= Date.now() &&
-      ["康复", "复查", "护理"].includes(e.label)
+      (/复查|就诊|医院/.test(c.plan)
+        ? ["复查", "就诊"]
+        : ["康复", "护理"]
+      ).includes(e.label) &&
+      (!c.accompany || (!!e.companion && !/独自|自己|无人/.test(e.companion)))
     ) {
       e.formerly = c.next;
       e.accompanied = c.accompany;

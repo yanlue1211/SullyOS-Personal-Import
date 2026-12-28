@@ -6,7 +6,7 @@ import { OSPreviewProvider } from "../context/OSContext";
 import { DB } from "./db";
 import Anyu from "../apps/AnyuApp";
 import { AnyuPopup } from "../features/anyu/Popup";
-import { read } from "../features/anyu/store";
+import { read, record } from "../features/anyu/store";
 import * as report from "../features/anyu/report";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 it("建档审核、弹窗、护理及报告、切换角色隔离", async () => {
@@ -88,6 +88,40 @@ it("建档审核、弹窗、护理及报告、切换角色隔离", async () => {
     );
     expect(stub).toHaveBeenCalledTimes(2);
     await click("收好记录");
+    const source = await DB.saveMessage({
+      charId: chars[0].id,
+      role: "assistant",
+      type: "text",
+      content: "医生检查完了",
+    });
+    await act(async () => {
+      await record(
+        chars[0].id,
+        { 病项: "咽炎", 事件: "就诊", 详情: "门诊检查" },
+        source,
+      );
+    });
+    await tick();
+    expect(host.querySelector("[role=dialog]")?.textContent).toContain(
+      "就诊已记录",
+    );
+    expect(stub).toHaveBeenCalledTimes(2);
+    stub.mockResolvedValueOnce("诊室结果");
+    await click("生成完整报告");
+    expect(stub).toHaveBeenCalledTimes(3);
+    expect(host.querySelector("[role=dialog]")?.textContent).toContain(
+      "诊室结果",
+    );
+    await click("收好记录");
+    await click("档案");
+    await click("全面体检 ·");
+    await click("删除体检并查看撤销范围");
+    const kept = await read(chars[0].id);
+    expect(kept.exams).toHaveLength(0);
+    expect(kept.cases).toHaveLength(1);
+    expect(kept.events.find((e) => e.source === source)?.report).toBe(
+      "诊室结果",
+    );
     const select = host.querySelector("header select") as HTMLSelectElement;
     await act(async () => {
       select.value = chars[1].id;

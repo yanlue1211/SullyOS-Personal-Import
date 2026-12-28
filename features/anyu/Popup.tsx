@@ -40,7 +40,7 @@ export function AnyuPopup() {
     wait(true);
     warn("");
     try {
-      const [{ read, write }, { generate }] = await Promise.all([
+      const [{ read, write }, { generate, attachReport }] = await Promise.all([
         import("./store"),
         import("./report"),
       ]);
@@ -54,7 +54,8 @@ export function AnyuPopup() {
         ]);
         return;
       }
-      e.report = await generate(os, b, ctrl.signal, false, [], e);
+      const raw = await generate(os, b, ctrl.signal, false, [], e);
+      Object.assign(e, attachReport(b, e, raw));
       ctrl.signal.throwIfAborted();
       await write(b, [e]);
       set((old) => old.slice(1));
