@@ -8,7 +8,11 @@
 import React, { useState, useCallback, useMemo } from 'react';
 import type { PixelAsset } from './types';
 import type { MemoryRoom } from '../../utils/memoryPalace/types';
-import { PixelAssetDB } from './pixelHomeDb';
+import { useOS } from '../../context/OSContext';
+import { useConfirmDialog } from '../../hooks/useConfirmDialog';
+import AssetEditSheet from './AssetEditSheet';
+import AssetTagRow from './AssetTagRow';
+import { PixelAssetDB, PRESET_ASSET_TAG } from './pixelHomeDb';
 import PixelAssetGenerator from './PixelAssetGenerator';
 import { trackEvent } from '../../utils/analytics';
 import { shareOrDownloadBlob } from '../../utils/shareExport';
@@ -45,6 +49,8 @@ const ROOM_OPTIONS: Array<{ id: MemoryRoom | 'all_rooms'; label: string; tag: st
 ];
 
 const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSelecting }) => {
+  const { addToast } = useOS();
+  const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
   /** 顶部大 tab：仓库浏览 vs 像素工坊（合并自底部入口，避免混淆） */
   const [subView, setSubView] = useState<'library' | 'workshop'>('library');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -54,9 +60,7 @@ const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSel
   const [roomFilter, setRoomFilter] = useState<string>('all_rooms');
   const [sortBy, setSortBy] = useState<'newest' | 'name'>('newest');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
-  const [showTagInput, setShowTagInput] = useState<string | null>(null);
-  const [tagInput, setTagInput] = useState('');
+  const editingAsset = assets.find(a => a.id === editingId);
 
   // 筛选 + 排序
   const filtered = useMemo(() => {
@@ -106,63 +110,52 @@ const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSel
     }
   }, [selectMode, onSelectAsset]);
 
-  // 重命名
-  const startRename = useCallback((asset: PixelAsset) => {
-    setEditingId(asset.id);
-    setEditName(asset.name);
-  }, []);
-
-  const saveRename = useCallback(async () => {
-    if (!editingId || !editName.trim()) return;
-    const asset = assets.find(a => a.id === editingId);
-    if (asset) {
-      await PixelAssetDB.save({ ...asset, name: editName.trim() });
-      onChanged();
+  // 改名和标签都经这里写库，返回是否有改动落盘
+  const updateAssets = useCallback(async (ids: Iterable<string>, change: (asset: PixelAsset) => PixelAsset | null) => {
+    let changed = false;
+    try {
+      for (const id of ids) if (await PixelAssetDB.update(id, change)) changed = true;
+    } catch (error) {
+      console.error('像素素材的名称或标签保存失败:', error);
+      addToast('素材保存失败，可能是存储空间不足', 'error');
     }
-    setEditingId(null);
-  }, [editingId, editName, assets, onChanged]);
+    if (changed) onChanged();
+    return changed;
+  }, [onChanged, addToast]);
 
-  // 添加标签
-  const addTag = useCallback(async (assetId: string, tag: string) => {
-    const asset = assets.find(a => a.id === assetId);
-    if (!asset || !tag.trim()) return;
+  // 重命名
+  const renameAsset = useCallback((id: string, name: string) => {
+    const next = name.trim();
+    if (next) void updateAssets([id], a => a.name === next ? null : { ...a, name: next });
+  }, [updateAssets]);
+
+  // 添加标签（单件、批量共用）
+  const addTag = useCallback(async (ids: Iterable<string>, tag: string) => {
     const t = tag.trim().toLowerCase();
-    if (asset.tags.includes(t)) return;
-    await PixelAssetDB.save({ ...asset, tags: [...asset.tags, t] });
-    onChanged();
-    setTagInput('');
-    trackEvent('给像素素材加标签');
-  }, [assets, onChanged]);
+    return !!t && updateAssets(ids, a => a.tags.includes(t) ? null : { ...a, tags: [...a.tags, t] });
+  }, [updateAssets]);
 
   // 移除标签
-  const removeTag = useCallback(async (assetId: string, tag: string) => {
-    const asset = assets.find(a => a.id === assetId);
-    if (!asset) return;
-    await PixelAssetDB.save({ ...asset, tags: asset.tags.filter(t => t !== tag) });
-    onChanged();
-  }, [assets, onChanged]);
-
-  // 批量加标签
-  const batchAddTag = useCallback(async (tag: string) => {
-    if (!tag.trim()) return;
-    const t = tag.trim().toLowerCase();
-    for (const id of selectedIds) {
-      const asset = assets.find(a => a.id === id);
-      if (asset && !asset.tags.includes(t)) {
-        await PixelAssetDB.save({ ...asset, tags: [...asset.tags, t] });
-      }
-    }
-    onChanged();
-  }, [selectedIds, assets, onChanged]);
+  const removeTag = useCallback((id: string, tag: string) => {
+    void updateAssets([id], a => ({ ...a, tags: a.tags.filter(t => t !== tag) }));
+  }, [updateAssets]);
 
   // 删除选中
   const handleDeleteSelected = useCallback(async () => {
+    if (selectedIds.size === 0) return;
+    const ok = await requestConfirm({
+      title: `删除选中的 ${selectedIds.size} 件像素素材？`,
+      message: '删除后无法恢复，房间内使用这些素材的家具也会失去对应图像。',
+      confirmText: '确认删除',
+      variant: 'danger',
+    });
+    if (!ok) return;
     for (const id of selectedIds) await PixelAssetDB.delete(id);
     setSelectedIds(new Set());
     setSelectMode(false);
     onChanged();
     trackEvent('批量删除像素素材');
-  }, [selectedIds, onChanged]);
+  }, [selectedIds, onChanged, requestConfirm]);
 
   // 导出
   const handleExportZip = useCallback(async () => {
@@ -297,7 +290,7 @@ const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSel
         <div className="flex gap-1.5">
           {selectMode && selectedIds.size > 0 && (
             <>
-              <BatchTagBtn onAdd={batchAddTag} />
+              <BatchTagBtn onAdd={tag => void addTag(selectedIds, tag)} />
               <button onClick={handleDeleteSelected}
                 className="px-2 py-1 rounded text-[10px] font-bold bg-red-700 text-white active:scale-95">删除</button>
             </>
@@ -317,8 +310,6 @@ const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSel
         <div className="grid grid-cols-3 gap-2">
           {filtered.map(asset => {
             const isSelected = selectedIds.has(asset.id);
-            const isEditing = editingId === asset.id;
-            const isTagging = showTagInput === asset.id;
             return (
               <div key={asset.id} className={`relative bg-slate-800 rounded-xl overflow-hidden border-2 transition-all ${
                 isSelected ? 'border-amber-500' : 'border-transparent'
@@ -332,62 +323,31 @@ const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSel
                 </button>
 
                 {/* 尺寸标签 */}
-                <span className="absolute top-1 right-1 text-[8px] bg-black/60 text-slate-300 px-1 rounded">
+                <span className="pointer-events-none absolute top-1 right-1 text-[10px] bg-black/60 text-slate-300 px-1 rounded">
                   {asset.pixelSize}px
                 </span>
 
                 {/* 多选勾 */}
                 {selectMode && (
-                  <div className={`absolute top-1 left-1 w-4 h-4 rounded-full border-2 flex items-center justify-center ${
+                  <div className={`pointer-events-none absolute top-1 left-1 w-4 h-4 rounded-full border-2 flex items-center justify-center ${
                     isSelected ? 'bg-amber-500 border-amber-500' : 'border-slate-500 bg-black/30'
                   }`}>
-                    {isSelected && <span className="text-white text-[8px]">✓</span>}
+                    {isSelected && <span className="text-white text-[10px]">✓</span>}
                   </div>
                 )}
 
                 {/* 底部信息区 */}
                 <div className="px-1.5 pb-1.5 space-y-1">
-                  {/* 名称（可编辑） */}
-                  {isEditing ? (
-                    <input value={editName} onChange={e => setEditName(e.target.value)}
-                      onBlur={saveRename} onKeyDown={e => e.key === 'Enter' && saveRename()}
-                      autoFocus className="w-full bg-slate-700 text-[9px] text-white px-1 py-0.5 rounded outline-none" />
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <span className="text-[9px] text-slate-300 font-medium truncate flex-1">{asset.name}</span>
-                      {!selectMode && (
-                        <button onClick={() => startRename(asset)}
-                          className="text-[8px] text-slate-500 hover:text-slate-300 shrink-0">改名</button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* 标签 */}
-                  <div className="flex flex-wrap gap-0.5 items-center">
-                    {asset.tags.map(t => (
-                      <span key={t} className="inline-flex items-center gap-px text-[8px] bg-slate-700 text-slate-400 px-1 rounded group">
-                        {t}
-                        {!selectMode && (
-                          <button onClick={() => removeTag(asset.id, t)}
-                            className="text-slate-600 hover:text-red-400 hidden group-hover:inline ml-0.5">x</button>
-                        )}
-                      </span>
-                    ))}
-                    {!selectMode && !isTagging && (
-                      <button onClick={() => { setShowTagInput(asset.id); setTagInput(''); }}
-                        className="text-[8px] text-slate-600 hover:text-slate-300">+标签</button>
-                    )}
-                    {isTagging && (
-                      <input value={tagInput} onChange={e => setTagInput(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') { addTag(asset.id, tagInput); setShowTagInput(null); }
-                          if (e.key === 'Escape') setShowTagInput(null);
-                        }}
-                        onBlur={() => { if (tagInput.trim()) addTag(asset.id, tagInput); setShowTagInput(null); }}
-                        autoFocus placeholder="输入标签"
-                        className="w-12 bg-slate-700 text-[8px] text-white px-1 py-0.5 rounded outline-none" />
+                  <div className="flex items-center gap-1">
+                    <span className="text-[11px] text-slate-300 font-medium truncate flex-1">{asset.name}</span>
+                    {!selectMode && (
+                      // 可点范围往下扩到标签行（只读），不往上盖住图片按钮
+                      <button onClick={() => setEditingId(asset.id)} aria-label={`编辑${asset.name}`}
+                        className="relative before:absolute before:-left-2.5 before:-right-1.5 before:top-0 before:-bottom-6 before:content-[''] text-xs text-slate-400 hover:text-slate-300 shrink-0">编辑</button>
                     )}
                   </div>
+
+                  <AssetTagRow tags={asset.tags.filter(tag => tag !== PRESET_ASSET_TAG)} />
 
                   {/* 调色板 */}
                   <div className="flex h-1 rounded-full overflow-hidden">
@@ -401,6 +361,17 @@ const AssetLibrary: React.FC<Props> = ({ assets, onChanged, onSelectAsset, isSel
           })}
         </div>
       </div>
+      {editingAsset && (
+        <AssetEditSheet
+          key={editingAsset.id}
+          asset={editingAsset}
+          onRename={name => renameAsset(editingAsset.id, name)}
+          onAddTag={tag => void addTag([editingAsset.id], tag).then(added => { if (added) trackEvent('给像素素材加标签'); })}
+          onRemoveTag={tag => removeTag(editingAsset.id, tag)}
+          onClose={() => setEditingId(null)}
+        />
+      )}
+      {confirmDialog}
     </div>
   );
 };
@@ -422,7 +393,7 @@ const BatchTagBtn: React.FC<{ onAdd: (tag: string) => void }> = ({ onAdd }) => {
   return (
     <div className="flex gap-1 items-center">
       <input value={value} onChange={e => setValue(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter' && value.trim()) { onAdd(value); setOpen(false); setValue(''); } }}
+        onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229 && value.trim()) { onAdd(value); setOpen(false); setValue(''); } }}
         autoFocus placeholder="标签名"
         className="w-14 bg-slate-700 text-[10px] text-white px-1.5 py-1 rounded outline-none" />
       <button onClick={() => { if (value.trim()) { onAdd(value); setOpen(false); setValue(''); } }}
