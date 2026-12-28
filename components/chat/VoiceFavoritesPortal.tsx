@@ -34,6 +34,8 @@ import {
     type VoiceFavoriteSource,
 } from '../../utils/voiceFavorites';
 import { normalizeChatSearchText, searchableChatMessageText } from '../../utils/chatMessageSearch';
+import { matchesSearch, searchTerms } from '../../utils/textSearch';
+import SearchField from '../os/SearchField';
 import TokenImg from '../os/TokenImg';
 import { shareOrDownloadBlob } from '../../utils/shareExport';
 import { useConfirmDialog } from '../../hooks/useConfirmDialog';
@@ -177,18 +179,19 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
             const resolvedMessage = resolved && 'message' in resolved ? resolved.message : null;
             const message = resolvedMessage || item.snapshot;
             if (message?.type === 'emoji') return false;
-            const searchableText = normalizeChatSearchText([
+            const speech = savedSpeech(item);
+            const searchableText = [
                 item.charName,
-                messageTypeLabel(message?.type),
-                savedSpeech(item) || searchableChatMessageText(message),
-            ].join('\n'));
-            return searchableText.includes(normalizedSearchQuery);
+                speech ? '语音' : messageTypeLabel(message?.type),
+                speech || searchableChatMessageText(message),
+            ].join(' ');
+            return matchesSearch(searchableText, normalizedSearchQuery);
         });
     }, [chatItems, normalizedSearchQuery, resolvedItems]);
     const searchedVoices = useMemo<Favorite[]>(() => [...voiceItems.filter(item => {
         if (owner && ownerKey(item) !== owner) return false;
-        return !normalizedSearchQuery || [item.charName, item.originalText, item.spokenText, item.translation, voiceFavoriteSourceLabel(item.source)]
-            .some(text => text && normalizeChatSearchText(text).includes(normalizedSearchQuery));
+        return !normalizedSearchQuery || matchesSearch([item.charName, item.originalText, item.spokenText, item.translation, voiceFavoriteSourceLabel(item.source)]
+            .filter(Boolean).join(' '), normalizedSearchQuery);
     }), ...searchedChatItems.filter(item => savedSpeech(item))], [voiceItems, owner, normalizedSearchQuery, searchedChatItems]);
     const textItems = useMemo(() => searchedChatItems.filter(item => !savedSpeech(item)), [searchedChatItems]);
     const activeItems = useMemo<Favorite[]>(() => {
@@ -417,7 +420,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
         const primary = item.originalText || item.spokenText || '';
         const showTranslation = item.translation && item.translation.trim() !== primary.trim();
         const showSpoken = item.spokenText && item.spokenText.trim() !== primary.trim()
-            && (!showTranslation || (searchActive && item.spokenText !== item.translation && normalizeChatSearchText(item.spokenText).includes(normalizedSearchQuery)));
+            && (!showTranslation || (searchActive && item.spokenText !== item.translation && searchTerms(normalizedSearchQuery).some(term => normalizeChatSearchText(item.spokenText!).includes(term))));
         const active = playingId === item.id;
         return (
             <article key={item.id} className="favorite-row flex gap-3 py-4 border-b border-slate-900/10">
@@ -535,27 +538,12 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                     </div>
                     {searchOpen && (
                         <div className="mt-2">
-                            <div className="relative">
-                                <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                                <input
-                                    autoFocus
-                                    type="search"
-                                    value={searchQuery}
-                                    onChange={event => {
-                                        if (!searchActive) setSearchTab(tab === 'voice' ? 'voice' : 'all');
-                                        setSearchQuery(event.target.value);
-                                    }}
-                                    placeholder="搜索聊天、语音原文或译文"
-                                    className="w-full h-10 rounded-xl border border-slate-900/10 bg-white/80 pl-9 pr-10 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-violet-300 focus:bg-white"
-                                    aria-label="搜索聊天和语音收藏"
-                                />
-                                {searchQuery && (
-                                    <button type="button" onClick={() => setSearchQuery('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 grid place-items-center rounded-full text-slate-400 active:bg-black/5" aria-label="清空收藏搜索">
-                                        <X size={14} weight="bold" />
-                                    </button>
-                                )}
-                            </div>
-                            {searchHydrating && <p className="mt-1.5 px-1 text-[10px] text-slate-500">正在补读旧版收藏…</p>}
+                            <SearchField autoFocus value={searchQuery} onChange={value => {
+                                if (!searchActive) setSearchTab(tab === 'voice' ? 'voice' : 'all');
+                                setSearchQuery(value);
+                            }} aria-label="搜索聊天和语音收藏" placeholder="搜索聊天、语音原文或译文"
+                                inputClassName="w-full h-10 rounded-xl border border-slate-900/10 bg-white/80 text-[12px] text-slate-800 outline-none placeholder:text-slate-400 focus:border-violet-300 focus:bg-white" />
+                            {searchHydrating && <p className="mt-1.5 px-1 text-xs text-slate-600">正在补读旧版收藏…</p>}
                         </div>
                     )}
                     <div className="grid grid-cols-3 gap-1.5 mt-2 rounded-2xl bg-slate-900/5 p-1" role="tablist" aria-label="收藏分类">
