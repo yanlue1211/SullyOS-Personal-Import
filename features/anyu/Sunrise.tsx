@@ -1,6 +1,6 @@
 import React from "react";
 import { fields, type Exam, type Finding } from "./exam";
-import { status, type Book, type Case } from "./model";
+import { trait, status, type Book, type Case } from "./model";
 const icons = [
   "M3 16a9 9 0 0118 0M2 19h20M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5M8 16a4 4 0 018 0",
   "M4 7h16a1 1 0 011 1v12H3V8a1 1 0 011-1ZM9 7V4h6v3M9 13h6M12 10v6",
@@ -96,7 +96,8 @@ export function Overview({
       />
       <div className="ay-stats">
         {[
-          ["调养中", live.length],
+          ["调养中", live.filter((x) => !trait(x)).length],
+          ["长期关注", live.filter(trait).length],
           ["已恢复", b.cases.length - live.length],
           ["体检存档", b.exams?.length || 0],
         ].map(([k, v]) => (
@@ -106,13 +107,43 @@ export function Overview({
           </span>
         ))}
       </div>
-      {soon && (
+      {b.cases.length > 0 && (
+        <section>
+          <h3>
+            {!b.enabled
+              ? "安愈已暂停"
+              : b.auto
+                ? "日常照护已开启"
+                : "由你记录日常照护"}
+          </h3>
+          <p>
+            {!b.enabled
+              ? "可在档案里重新开启。"
+              : b.auto
+                ? "聊天和见面时，角色可记录实际发生的护理和复查。没记上时可手动补记。"
+                : "可在档案里允许角色自主护理和就诊。"}
+          </p>
+          <small>日常记录不额外调用 API · 完整报告按次生成</small>
+        </section>
+      )}
+      {soon && b.enabled && (
         <div className="ay-next">
-          <b>{soon.accompany ? "约好陪同" : "下次安排"}</b> {soon.plan} ·{" "}
-          {new Date(soon.next).toLocaleDateString("zh-CN")}
+          <b>
+            {soon.accompany
+              ? "等你陪同"
+              : soon.mode === "自动"
+                ? "按时自动记录"
+                : soon.mode === "自主"
+                  ? "由角色安排"
+                  : "等你记录"}
+          </b>{" "}
+          {soon.plan} · {new Date(soon.next).toLocaleDateString("zh-CN")}
         </div>
       )}
-      <button className="ay-launch" onClick={report}>
+      <button
+        className={b.exams?.length && !b.pendingExam ? "ay-link" : "ay-launch"}
+        onClick={report}
+      >
         <i>
           <Glyph n={4} />
         </i>
@@ -121,7 +152,7 @@ export function Overview({
           <small>
             {b.pendingExam
               ? "已保存草稿 · 无需再次调用"
-              : "个人资料与全部病项 · 1 次 API"}
+              : "核对伤病、体质与既往史 · 1 次 API"}
           </small>
         </span>
         <Glyph n={5} />
@@ -149,11 +180,19 @@ export function Overview({
               <em>{s.phase}</em>
             </div>
             <p>{s.done ? "已恢复日常活动" : x.limit || x.kind}</p>
-            <progress max="100" value={s.progress} />
-            <small>
-              {s.elapsed} 天 · 活动能力 {s.ability}%
-              {s.rest ? " · 预计还需 " + Math.ceil(s.rest / 24) + " 天" : ""}
-            </small>
+            {trait(x) ? (
+              <small>长期保留 · 只在相关情境提及</small>
+            ) : (
+              <>
+                <progress max="100" value={s.progress} />
+                <small>
+                  {s.elapsed} 天 · 活动能力 {s.ability}%
+                  {s.rest
+                    ? " · 预计还需 " + Math.ceil(s.rest / 24) + " 天"
+                    : ""}
+                </small>
+              </>
+            )}
             <div className="ay-row">
               <button className="primary" onClick={() => open("case:" + x.id)}>
                 记录诊疗
@@ -174,6 +213,7 @@ export function ExamView({
   edit,
   apply,
   discard,
+  recommend,
 }: {
   exam: Exam;
   b: Book;
@@ -182,6 +222,7 @@ export function ExamView({
   edit: (x: Case) => void;
   apply: () => void;
   discard: () => void;
+  recommend: () => void;
 }) {
   const keys = fields.filter((k) => exam.profile[k]);
   return (
@@ -218,7 +259,13 @@ export function ExamView({
       <h3 className="ay-title">逐项观察　{exam.findings.length}</h3>
       {change && (
         <small>
-          勾选要收录的项目。推测项请先核对，不会自动确诊。数值用于剧情模拟。
+          已选 {exam.findings.filter((f) => f.selected).length} 项 · 待核实{" "}
+          {exam.findings.filter((f) => f.uncertain).length}{" "}
+          项。保存只收录已勾选项。
+          <button className="ay-link" onClick={recommend}>
+            使用推荐安排 · 有计划的新项目让角色自己安排
+          </button>
+          不改变人设接管选择，不自动生成报告。
         </small>
       )}
       {!exam.findings.length && <section>本次没有单独收录的病项。</section>}
@@ -266,21 +313,32 @@ export function ExamView({
                   </div>
                 ),
             )}
-            <div className="ay-meters">
-              <span>恢复 {x.base}%</span>
-              <span>疼痛 {x.pain}/10</span>
-              <span>活动 {x.ability}%</span>
-            </div>
-            <p>
-              {x.days ? "预计 " + x.days + " 天" : "随实际经历推进"} · 上限{" "}
-              {x.cap}% · {x.recur ? "可复发" : "未开启复发"}
-            </p>
+            {!trait(x) && (
+              <>
+                <div className="ay-meters">
+                  <span>恢复 {x.base}%</span>
+                  <span>疼痛 {x.pain}/10</span>
+                  <span>活动 {x.ability}%</span>
+                </div>
+                <p>
+                  {x.days ? "预计 " + x.days + " 天" : "随实际经历推进"} · 上限{" "}
+                  {x.cap}% · {x.recur ? "可复发" : "未开启复发"}
+                </p>
+              </>
+            )}
             {x.goals.map((g) => (
               <em key={g}>{g}</em>
             ))}
             {x.plan && (
               <p>
-                {x.plan} · 每 {x.interval} 天
+                {x.plan} · 每 {x.interval} 天 ·{" "}
+                {x.accompany
+                  ? "等你陪同"
+                  : x.mode === "自主"
+                    ? "角色安排"
+                    : x.mode === "自动"
+                      ? "自动记录"
+                      : "手动记录"}
               </p>
             )}
             {change && !exists && (
@@ -320,6 +378,11 @@ export function ExamView({
           <b>{exam.name}的读后感</b>
           <p>{exam.reflection}</p>
         </blockquote>
+      )}
+      {!change && (
+        <button className="ay-link" onClick={discard}>
+          删除体检并查看撤销范围
+        </button>
       )}
       {change && (
         <div className="ay-actions">

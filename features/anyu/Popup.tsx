@@ -1,41 +1,123 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { useOS } from "../../context/OSContext";
 import { useLocalBackHandler } from "../../hooks/useLocalBackHandler";
+const Journal = React.lazy(() => import("../../apps/AnyuApp"));
+type Item = { id: string; text: string; visit?: string };
 export function AnyuPopup() {
-  const [items, set] = useState<string[]>([]);
+  const os = useOS(),
+    [items, set] = useState<Item[]>([]),
+    [journal, open] = useState(""),
+    [busy, wait] = useState(false),
+    [error, warn] = useState(""),
+    lock = useRef<AbortController | null>(null);
+  const item = items[0];
   useEffect(() => {
     const receive = (ev: Event) => {
-      const text = (ev as CustomEvent).detail.text;
-      if (text) set((old) => [...old, text]);
+      const d = (ev as CustomEvent<Item>).detail;
+      if (d.text) set((old) => [...old, d]);
     };
+    const show = (ev: Event) => open((ev as CustomEvent<string>).detail);
+    window.addEventListener("anyu-open", show);
     window.addEventListener("anyu-change", receive);
-    return () => window.removeEventListener("anyu-change", receive);
+    return () => {
+      lock.current?.abort();
+      window.removeEventListener("anyu-open", show);
+      window.removeEventListener("anyu-change", receive);
+    };
   }, []);
   const close = () => {
-    set((old) => old.slice(1));
+    if (!lock.current) {
+      set((old) => old.slice(1));
+      warn("");
+    }
     return true;
   };
-  useLocalBackHandler(close, 90, !!items.length);
-  return items.length ? (
-    <div
-      className="absolute inset-0 flex items-center justify-center p-5 bg-black/30 backdrop-blur-sm"
-      style={{ zIndex: 99999 }}
-    >
-      <section
-        role="dialog"
-        aria-label="安愈记录"
-        className="w-full max-w-md max-h-[75%] flex flex-col bg-white rounded-3xl p-5 text-indigo-950 border-t-4 border-orange-200"
-      >
-        <strong className="mb-3 text-lg">安愈 · 新记录</strong>
-        <div className="whitespace-pre-wrap break-words overflow-y-auto text-sm leading-7 select-text">
-          {items[0]}
+  useLocalBackHandler(close, 90, !!item);
+  async function report() {
+    if (lock.current || !item.visit) return;
+    const ctrl = new AbortController();
+    lock.current = ctrl;
+    wait(true);
+    warn("");
+    try {
+      const [{ read, write }, { generate }] = await Promise.all([
+        import("./store"),
+        import("./report"),
+      ]);
+      const b = await read(item.id),
+        e = b.events.find((x) => x.id === item.visit);
+      if (!e || !e.source) throw Error("这次就诊已撤销");
+      if (e.report) {
+        set((old) => [
+          { ...item, text: e.report!, visit: undefined },
+          ...old.slice(1),
+        ]);
+        return;
+      }
+      e.report = await generate(os, b, ctrl.signal, false, [], e);
+      ctrl.signal.throwIfAborted();
+      await write(b, [e]);
+      set((old) => old.slice(1));
+    } catch (err) {
+      warn((err as Error).message);
+    } finally {
+      lock.current = null;
+      wait(false);
+    }
+  }
+  return (
+    <>
+      {journal && (
+        <div className="absolute inset-0" style={{ zIndex: 99998 }}>
+          <React.Suspense
+            fallback={<button onClick={() => open("")}>返回剧情</button>}
+          >
+            <Journal initialId={journal} dismiss={() => open("")} />
+          </React.Suspense>
         </div>
-        <button
-          className="mt-4 bg-indigo-800 text-white rounded-full min-h-12"
-          onClick={close}
+      )}
+      {item && (
+        <div
+          className="absolute inset-0 flex items-center justify-center p-5 bg-black/30 backdrop-blur-sm"
+          style={{ zIndex: 99999 }}
         >
-          收好记录
-        </button>
-      </section>
-    </div>
-  ) : null;
+          <section
+            role="dialog"
+            aria-label="安愈记录"
+            className="w-full max-w-md max-h-[80%] flex flex-col bg-white rounded-3xl p-5 text-indigo-950 border-t-4 border-orange-200"
+          >
+            <strong className="mb-3 text-lg">
+              {os.characters.find((c) => c.id === item.id)?.name} ·{" "}
+              {item.visit ? "就诊已记录" : "安愈记录"}
+            </strong>
+            <div className="whitespace-pre-wrap break-words overflow-y-auto text-sm leading-7 select-text">
+              {item.text}
+            </div>
+            {error && <p className="text-sm text-red-700">{error}</p>}
+            {item.visit && (
+              <>
+                <small className="mt-3">
+                  普通记录已保存。完整报告会把相关病历和上下文发给角色对话 API。
+                </small>
+                <button
+                  disabled={busy}
+                  className="mt-3 bg-indigo-800 text-white rounded-full min-h-12"
+                  onClick={report}
+                >
+                  {busy ? "正在生成…" : "生成完整报告 · 1 次 API"}
+                </button>
+              </>
+            )}
+            <button
+              disabled={busy}
+              className="mt-3 bg-indigo-50 text-indigo-900 rounded-full min-h-12"
+              onClick={close}
+            >
+              {item.visit ? "保留普通记录，继续剧情" : "收好记录"}
+            </button>
+          </section>
+        </div>
+      )}
+    </>
+  );
 }

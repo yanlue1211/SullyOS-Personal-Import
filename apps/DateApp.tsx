@@ -585,8 +585,9 @@ const DateApp: React.FC = () => {
         const modelText = isContinueTurn
             ? buildInPersonContinueInstruction(userProfile?.name, char.name)
             : text;
+        const healthChar={...char}, healthScene=await healthPrompt(char.id,healthChar,undefined,true,true);
         const { messages } = await DatePrompts.buildSessionPayload({
-            char,
+            char: healthChar,
             userProfile,
             allMsgs: preparedAllMsgs,
             emojis,
@@ -598,7 +599,7 @@ const DateApp: React.FC = () => {
         // 线下会话也可让角色自行预约未来的 2.0 主动联系，和离开后自动消息分开。
         const scheduling = await prepareInPersonScheduling([char], true, true, new Map([[char.id, currentEncounterId]]));
         insertInPersonScheduleContext(messages, scheduling.prompt);
-        insertInPersonScheduleContext(messages, await healthPrompt(char.id));
+        insertInPersonScheduleContext(messages, healthScene);
         insertInPersonScheduleContext(messages, await sceneWishPrompt([char]));
         insertInPersonScheduleContext(messages, await yiyuContext(char.id));
         const {recentMusicContext}=await import('../features/yiyu/musicCompletion');
@@ -634,7 +635,7 @@ const DateApp: React.FC = () => {
             : undefined;
 
         // 3. Save AI Response
-        if(parsed.canonical.trim())await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } }).then(id=>healthRecord(char.id,health.action,id));
+        if(parsed.canonical.trim())await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } }).then(id=>healthRecord(char.id,health.actions,id));
         if (sarModulePlan.character) {
             updateCharacter(char.id, previous => ({
                 vrState: { ...(previous.vrState || { enabled: false, intervalMinutes: 120 }), sarModule: advanceSARModuleAfterReply(previous.vrState?.sarModule, sarModulePlan.character) },
@@ -708,8 +709,9 @@ const DateApp: React.FC = () => {
         // 历史裁到被重掷的那一轮为止：见面回复之后用户又在普通聊天里发过消息时，
         // validMsgs（全来源）的尾巴不是这条 date user，直接传进去会把那条聊天消息当成
         // 「待重发的最后一条」砍掉，同时 date user 又被追加一次（丢一条、重一条）。
+        const healthChar={...char}, healthScene=await healthPrompt(char.id,healthChar,lastMsg.id,true,true);
         const { messages } = await DatePrompts.buildSessionPayload({
-            char,
+            char: healthChar,
             userProfile,
             allMsgs: trimHistoryThrough(preparedValidMsgs, lastUserMsg.id),
             emojis,
@@ -719,7 +721,7 @@ const DateApp: React.FC = () => {
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });
         insertInPersonScheduleContext(messages, await datePendingSceneWishPrompt({scopeId:char.id,source:'date',dateEncounterId:currentEncounterId},[char],lastMsg.id));
-        insertInPersonScheduleContext(messages,await healthPrompt(char.id,undefined,lastMsg.id));
+        insertInPersonScheduleContext(messages,healthScene);
         // Reroll 略调高温度求多样性，但绝不低于用户配置的基线。
         const rawContent = await acceptMeetingReply(generation,()=>requestDateReply(apiConfig,messages,Math.max(resolveDialogueApi(apiConfig, char).temperature ?? 0.85, 0.9),char,generation.signal));
         const sarPlan = getSARModuleRuntimePlan(char, userProfile);
@@ -744,11 +746,11 @@ const DateApp: React.FC = () => {
         // 生成成功后才删旧回复：以前先删后调 API，请求一失败上一条剧情就永久消失
         if(omitted){
             await replaceStoryTheaterReply(lastMsg,parsed.canonical,{ dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) },dateMessages);
-            await healthRecord(char.id,health.action,lastMsg.id);
+            await healthRecord(char.id,health.actions,lastMsg.id);
         }else{
         await DB.deleteMessage(lastMsg.id);
         const healthId=await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
-        await healthRecord(char.id,health.action,healthId);
+        await healthRecord(char.id,health.actions,healthId);
         }
         markDateTurnDirty(char);
         trackEvent('重掷见面回复', { 目标: '回复' });

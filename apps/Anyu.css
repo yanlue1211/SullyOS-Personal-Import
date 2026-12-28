@@ -136,7 +136,7 @@
   position: relative;
   display: flex;
   padding: 14px 2px;
-  margin: -26px 12px 19px;
+  margin: -24px 0 18px;
   background: white;
   border-radius: 19px;
   box-shadow: 0 10px 24px #36447e12;
@@ -220,7 +220,7 @@
 }
 .anyu .ay-profile {
   position: relative;
-  margin: -24px 7px 17px;
+  margin: -24px 0 18px;
   padding: 20px;
 }
 .anyu dl div {

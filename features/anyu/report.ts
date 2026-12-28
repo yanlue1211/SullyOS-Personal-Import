@@ -76,9 +76,12 @@ export async function generate(
           "\n本次记录：" +
           e.label +
           e.detail +
+          (e.companion ? " 陪同：" + e.companion : "") +
           "\n连续病历：" +
           history(b, e, picks)
         : examTask(b) +
+          "\n核对角色原始设定中的身体信息（仅作资料，旧病现状以档案为准）：" +
+          char.systemPrompt +
           "\n角色名：" +
           char.name +
           "\n既有体检基本资料（有更新则以近期设定为准）：" +

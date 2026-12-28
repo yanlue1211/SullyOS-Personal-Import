@@ -7,6 +7,8 @@ export const kinds = [
   "长期管理",
   "永久影响",
   "临时状态",
+  "长期体质",
+  "身体特征",
 ];
 export const examples = [
   "呼吸道 · 普通感冒、流感、急性咽炎、喉炎、扁桃体炎",
@@ -23,7 +25,10 @@ export const rules = [
   "关注稳定性和长期趋势。",
   "保留既定限制，说明可以改善的具体能力。",
   "短暂疲劳不推断为疾病。",
+  "区分易感性和实际发作。",
+  "按原设描述，不推断疾病。",
 ];
+export const trait = (c: Case) => ["长期体质", "身体特征"].includes(c.kind);
 export type Case = {
   id: string;
   name: string;
@@ -54,6 +59,10 @@ export type Entry = {
   label: string;
   detail: string;
   delta: number;
+  examId?: string;
+  milestones?: { goal: string; label: string }[];
+  companion?: string;
+  appointment?: string;
   source?: number;
   report?: string;
   notes: Note[];
@@ -129,7 +138,7 @@ export function status(b: Book, c: Case, now = Date.now()) {
     0,
     Math.min(c.cap, Math.floor(c.base + time + change)),
   );
-  const done = progress >= 100;
+  const done = !trait(c) && progress >= 100;
   const rest = done
     ? 0
     : c.days && c.cap === 100
@@ -164,17 +173,19 @@ export function status(b: Book, c: Case, now = Date.now()) {
             ),
         ),
       );
-  const phase = done
-    ? "已康复"
-    : c.paused
-      ? "已暂停"
-      : progress >= 80
-        ? "恢复后期"
-        : progress >= 50
-          ? "逐步恢复"
-          : progress >= 20
-            ? "恢复中"
-            : "观察中";
+  const phase = trait(c)
+    ? "长期关注"
+    : done
+      ? "已康复"
+      : c.paused
+        ? "已暂停"
+        : progress >= 80
+          ? "恢复后期"
+          : progress >= 50
+            ? "逐步恢复"
+            : progress >= 20
+              ? "恢复中"
+              : "观察中";
   return {
     progress,
     done,
@@ -185,8 +196,24 @@ export function status(b: Book, c: Case, now = Date.now()) {
     elapsed: Math.floor(elapsed),
   };
 }
+export function goalsFor(b: Book, c: Case, goal: string) {
+  const matches = b.events
+    .filter((e) => e.cid === c.id && e.at >= c.start && e.at <= Date.now())
+    .flatMap((e) => [
+      ...(e.goal === goal ? [e.label] : []),
+      ...(e.milestones || [])
+        .filter((m) => m.goal === goal)
+        .map((m) => m.label),
+    ]);
+  return matches.includes("实际达成")
+    ? "实际达成"
+    : matches.includes("能力解锁")
+      ? "能力解锁"
+      : undefined;
+}
 export function summary(b: Book, c: Case) {
   const s = status(b, c);
+  if (trait(c)) return c.name + "（长期关注，非持续发作）" + c.limit;
   return (
     c.name +
     " · " +
@@ -195,15 +222,7 @@ export function summary(b: Book, c: Case) {
       ? "，原有活动限制已解除" +
         (c.goals.length
           ? "；约定是否完成以实际经历为准：" +
-            c.goals
-              .filter(
-                (g) =>
-                  !b.events.some(
-                    (e) =>
-                      e.cid === c.id && e.goal === g && e.label === "实际达成",
-                  ),
-              )
-              .join("、")
+            c.goals.filter((g) => goalsFor(b, c, g) !== "实际达成").join("、")
           : "")
       : "，疼痛" +
         s.pain +
@@ -216,10 +235,8 @@ export function summary(b: Book, c: Case) {
           .filter(Boolean)
           .slice(0, 6)
           .map((g) => {
-            const hit = b.events
-              .filter((e) => e.cid === c.id && e.goal === g)
-              .at(-1);
-            return "；" + g + "（" + (hit?.label || "待评估") + "）";
+            const hit = goalsFor(b, c, g);
+            return "；" + g + "（" + (hit || "待评估") + "）";
           })
           .join("") +
         (s.rest != null ? "，预计余" + s.rest + "小时" : "") +
@@ -231,7 +248,11 @@ export function summary(b: Book, c: Case) {
 export function context(b: Book, actions = true) {
   if (!b.enabled) return "";
   const list = b.cases.filter(
-    (c) => !status(b, c).done || c.original || !c.days,
+    (c) =>
+      !status(b, c).done ||
+      c.goals.some((g) => goalsFor(b, c, g) !== "实际达成") ||
+      c.original ||
+      !c.days,
   );
   if (!list.length) return "";
   return (
@@ -240,25 +261,71 @@ export function context(b: Book, actions = true) {
       .sort((a, z) => Number(status(b, a).done) - Number(status(b, z).done))
       .map((c) => summary(b, c))
       .join("；")
-      .slice(0, 620) +
+      .slice(0, 760) +
+    b.cases
+      .map((c) => {
+        const last = b.events
+          .filter(
+            (e) =>
+              e.cid === c.id &&
+              [
+                "预约",
+                "取消预约",
+                "就诊",
+                "复查",
+                "陪同复查",
+                "自主就诊",
+              ].includes(e.label),
+          )
+          .sort((a, z) => z.at - a.at)[0];
+        if (!last?.appointment) return "";
+        const date = new Date(),
+          today = [
+            date.getFullYear(),
+            String(date.getMonth() + 1).padStart(2, "0"),
+            String(date.getDate()).padStart(2, "0"),
+          ].join("-");
+        return (
+          "；" +
+          c.name +
+          "约定" +
+          last.appointment +
+          " " +
+          last.detail.slice(0, 90) +
+          (last.appointment === today
+            ? "（今天，合适时自然提醒）"
+            : "（未确认完成）")
+        );
+      })
+      .join("") +
     "。保持原有性格，无关时不提，不主动编造不适或复发，普通疲劳不算生病。" +
-    (actions && b.auto && list.some((c) => !status(b, c).done)
+    (actions &&
+    b.auto &&
+    list.some(
+      (c) =>
+        !status(b, c).done ||
+        c.goals.some((g) => goalsFor(b, c, g) !== "实际达成"),
+    )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        '。仅当本轮确实完成就诊/复查/康复/护理/休息或明确过劳时，正文后最多附一条<安愈>{"病项":"已有名称","事件":"康复","详情":"本次事实"}</安愈>。计划、回忆、重复转述不记。'
+        '。本轮新发生或首次明确告知已经完成的就诊/复查/康复（含疗养）/护理（含热敷）/休息或明确过劳时，线上线下、本人独自或有人陪同均自动记录，正文后每个实际事件各附一条，最多三条，同一病项同一行为只记一次<安愈>{"病项":"已有名称","事件":"康复","详情":"本次事实"}</安愈>。候诊、假设、回忆、重复转述不结算。新约好就诊另用事件“预约”附“日期”填约定的YYYY-MM-DD，取消用“取消预约”，不算就诊。仅复查或就诊明确许可某个目标时附加字段“获准动作”数组，亲自完成时附“实际完成”数组，照抄目标原名。实际完成目标也可单用事件“动作达成”。就诊附“陪同人”（独自或实际陪同者，未知留空）。'
       : "") +
     "\n"
   );
 }
 export function parse(raw: string) {
-  const match = raw.match(/<安愈>([\s\S]*?)<\/安愈>/);
-  let action: Record<string, string> | undefined;
-  try {
-    if (match) action = JSON.parse(match[1]);
-  } catch {}
+  const matches = raw.matchAll(/<安愈>([\s\S]*?)<\/安愈>/g);
+  const actions: Record<string, string>[] = [];
+  for (const match of matches)
+    try {
+      const a = JSON.parse(match[1]);
+      if (a && typeof a === "object" && !Array.isArray(a)) actions.push(a);
+      if (actions.length === 3) break;
+    } catch {}
   return {
     text: raw.replace(/<安愈>[\s\S]*?(?:<\/安愈>|$)/g, "").trim(),
-    action,
+    action: actions[0],
+    actions,
   };
 }
 export function fromAction(
@@ -277,22 +344,61 @@ export function fromAction(
   const c = b.cases.find((c) => c.name === a.病项);
   if (
     !c ||
-    status(b, c).done ||
+    (status(b, c).done && a.事件 !== "动作达成") ||
     c.paused ||
-    !["就诊", "复查", "康复", "护理", "休息", "过劳"].includes(a.事件)
+    ![
+      "就诊",
+      "复查",
+      "康复",
+      "护理",
+      "休息",
+      "过劳",
+      "动作达成",
+      "预约",
+      "取消预约",
+    ].includes(a.事件)
+  )
+    return;
+  const appointment = a.事件 === "预约" ? a.日期 : undefined;
+  if (
+    a.事件 === "预约" &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(appointment || "") ||
+      !Number.isFinite(Date.parse(appointment!)) ||
+      new Date(appointment!).toISOString().slice(0, 10) !== appointment)
   )
     return;
   if (
     b.events.some(
       (e) =>
-        e.source === source ||
+        (e.source === source &&
+          e.cid === c.id &&
+          (e.label === a.事件 ||
+            (["就诊", "复查"].includes(e.label) &&
+              ["就诊", "复查"].includes(a.事件)))) ||
         (e.cid === c.id &&
           e.label === a.事件 &&
+          !["预约", "取消预约", "动作达成"].includes(e.label) &&
           Date.now() - e.at < 6 * 3600000),
     )
   )
     return;
+  const milestones = c.goals.flatMap((goal) =>
+    Array.isArray(a.实际完成) &&
+    a.实际完成.includes(goal) &&
+    goalsFor(b, c, goal) !== "实际达成"
+      ? [{ goal, label: "实际达成" }]
+      : ["就诊", "复查"].includes(a.事件) &&
+          Array.isArray(a.获准动作) &&
+          a.获准动作.includes(goal) &&
+          !goalsFor(b, c, goal)
+        ? [{ goal, label: "能力解锁" }]
+        : [],
+  );
+  if (a.事件 === "动作达成" && !milestones.length) return;
   return {
+    appointment,
+    milestones,
+    companion: typeof a.陪同人 === "string" ? a.陪同人.slice(0, 60) : undefined,
     ...entry(
       c.id,
       a.事件,

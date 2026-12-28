@@ -8,7 +8,7 @@ import {
   type Book,
   type Entry,
 } from "./model";
-import { key } from "./rollback";
+import { undo, key } from "./rollback";
 export async function read(id: string): Promise<Book> {
   const raw = await DB.getAsset(key(id));
   if (!raw) return blank(id);
@@ -23,6 +23,8 @@ export function card(b: Book, e: Entry) {
     "【安愈 · " + e.label + "】" + new Date(e.at).toLocaleDateString("zh-CN"),
     e.snapshot || (c ? summary(b, c) : ""),
     e.detail,
+    e.companion && "陪同 · " + e.companion,
+    ...(e.milestones || []).map((m) => m.label + " · " + m.goal),
     e.report,
     ...e.notes
       .filter((n) => n.visibility !== "私人")
@@ -34,7 +36,12 @@ export function card(b: Book, e: Entry) {
     .filter(Boolean)
     .join("\n");
 }
-export async function write(b: Book, updates: Entry[] = [], removed?: Entry) {
+export async function write(
+  b: Book,
+  updates: Entry[] = [],
+  removed?: Entry | Entry[],
+  quiet = false,
+) {
   const db = await openDB(),
     id = b.charId;
   const out = structuredClone(b),
@@ -61,12 +68,17 @@ export async function write(b: Book, updates: Entry[] = [], removed?: Entry) {
         return;
       }
       out.revision++;
-      for (const n of removed?.cards || []) {
-        const r = m.get(n);
-        r.onsuccess = () => {
-          if (r.result?.metadata?.anyuId === removed?.id) m.delete(n);
-        };
-      }
+      for (const row of Array.isArray(removed)
+        ? removed
+        : removed
+          ? [removed]
+          : [])
+        for (const n of row.cards || []) {
+          const r = m.get(n);
+          r.onsuccess = () => {
+            if (r.result?.metadata?.anyuId === row.id) m.delete(n);
+          };
+        }
       let pending = updates.length;
       const save = () => a.put({ id: key(id), data: JSON.stringify(out) });
       if (!pending) save();
@@ -112,7 +124,13 @@ export async function write(b: Book, updates: Entry[] = [], removed?: Entry) {
   if (typeof window === "undefined") return out;
   window.dispatchEvent(
     new CustomEvent("anyu-change", {
-      detail: { id, text: texts.join("\n\n") },
+      detail: {
+        id,
+        text: quiet ? "" : texts.join("\n\n"),
+        visit: updates.find(
+          (e) => e.source && !e.report && ["复查", "就诊"].includes(e.label),
+        )?.id,
+      },
     }),
   );
   if (texts.length || removed)
@@ -136,18 +154,54 @@ export async function prompt(
   char?: { systemPrompt?: string },
   omit?: number,
   actions = true,
+  offline = false,
 ) {
   try {
     const b = await current(id);
     if (!b.enabled) return "";
-    if (omit) b.events = b.events.filter((e) => e.source !== omit);
+    if (omit)
+      for (const e of b.events.filter((e) => e.source === omit).reverse())
+        undo(b, e.id);
     if (char)
       for (const c of b.cases)
         if (c.original && char.systemPrompt?.includes(c.original))
           char.systemPrompt = char.systemPrompt.replace(c.original, () =>
             summary(b, c),
           );
-    return context(b, actions);
+    const main = context(b, actions);
+    if (!main) return main;
+    const recent = b.events
+      .filter((e) => e.source)
+      .slice(-3)
+      .map((e) => e.label + " · " + e.detail.slice(0, 80))
+      .join("；");
+    const carry = main + (recent ? "\n已记过，不重复结算：" + recent : "");
+    if (!offline) return carry;
+    const history = b.events
+      .filter((e) => ["复查", "就诊", "陪同复查", "自主就诊"].includes(e.label))
+      .sort((a, z) => z.at - a.at)
+      .slice(0, 3)
+      .map((e, i) =>
+        [
+          new Date(e.at).toLocaleDateString(),
+          b.cases.find((c) => c.id === e.cid)?.name,
+          e.detail,
+          e.companion,
+          e.report?.slice(0, i ? 450 : 4500),
+          ...e.notes
+            .filter((n) => ["重要", "公开"].includes(n.visibility))
+            .map((n) => n.text.slice(0, 300)),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      );
+    return (
+      carry +
+      "仅在检查完成时记录，候诊或计划不结算，不提前编造检查结果。结合实际陪同情况区分知情人，不泄露内心或未公开的病历。" +
+      (history.length
+        ? "近期就诊资料（只作史实，不重复执行）" + history.join("\n")
+        : "")
+    );
   } catch (err) {
     console.warn("安愈读取失败", err);
     return "";
@@ -155,24 +209,35 @@ export async function prompt(
 }
 export async function record(
   id: string,
-  action: Parameters<typeof fromAction>[1],
+  action: Parameters<typeof fromAction>[1] | Record<string, string>[],
   source: number,
 ) {
-  if (!action) return;
+  if (!action || (Array.isArray(action) && !action.length)) return;
   const b = await read(id),
-    e = fromAction(b, action, source);
-  if (!e) return;
-  const c = b.cases.find((c) => c.id === e.cid)!;
-  if (
-    c.next &&
-    c.next <= Date.now() &&
-    ["康复", "复查", "护理"].includes(e.label)
-  ) {
-    e.formerly = c.next;
-    e.accompanied = c.accompany;
-    c.next = Date.now() + c.interval * 86400000;
-    c.accompany = false;
+    updates: Entry[] = [];
+  if (b.events.some((e) => e.source === source)) return;
+  for (const a of Array.isArray(action) ? action : [action]) {
+    const e = fromAction(b, a, source);
+    if (!e) continue;
+    const c = b.cases.find((c) => c.id === e.cid)!;
+    if (
+      c.next &&
+      c.next <= Date.now() &&
+      ["康复", "复查", "护理"].includes(e.label)
+    ) {
+      e.formerly = c.next;
+      e.accompanied = c.accompany;
+      c.next = Date.now() + c.interval * 86400000;
+      c.accompany = false;
+    }
+    b.events.push(e);
+    updates.push(e);
   }
-  b.events.push(e);
-  await write(b, [e]);
+  if (updates.length)
+    await write(
+      b,
+      updates,
+      undefined,
+      !updates.some((e) => ["就诊", "复查"].includes(e.label)),
+    );
 }
