@@ -4434,7 +4434,7 @@ create table if not exists memory_vectors (
                             <div
                                 onClick={e => e.stopPropagation()}
                                 style={{
-                                    width: '100%', maxWidth: 420, height: 'min(82dvh, 720px)', maxHeight: 'calc(100dvh - 24px)',
+                                    width: '100%', maxWidth: 420, height: 'min(calc(var(--visual-viewport-height, 100dvh) * .82), 720px)', maxHeight: '100%',
                                     minHeight: 0,
                                     display: 'flex', flexDirection: 'column',
                                     borderRadius: 24, overflow: 'hidden',
@@ -4635,7 +4635,7 @@ create table if not exists memory_vectors (
                         <div
                             onClick={e => e.stopPropagation()}
                             style={{
-                                width: '100%', maxWidth: 380, maxHeight: '82vh',
+                                width: '100%', maxWidth: 380, maxHeight: 'calc(var(--visual-viewport-height, 100dvh) * .82)',
                                 display: 'flex', flexDirection: 'column', overflow: 'hidden',
                                 background: 'linear-gradient(160deg, #ffffff 0%, #f8fafc 100%)',
                                 borderRadius: 28, border: '1px solid rgba(148,163,184,0.18)',

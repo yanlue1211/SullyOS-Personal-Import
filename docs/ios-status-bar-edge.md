@@ -21,7 +21,7 @@
 - 只启用可识别的 iPhone/iPad/iPod、主屏幕模式、Safari/OS 27 及以上，排除 Capacitor。主屏幕判断复用 `isStandaloneDisplayMode`，兼容 `navigator.standalone=true` 但 CSS 媒体查询仍报告 browser 的实机情况。
 - Safari UA 的 CPU OS 可能仍是 18_7，优先用 `Version/` 判断。无 Version 时使用 CPU OS；旧版或无法识别的系统不启用。iPad 桌面 UA 暂不启用。
 - 在原有高度/安全区测量之前安装。CSS display-mode 为 standalone 时，将 viewport-fit 改为 contain 并标记 `data-ios-status-bar-contained`；仅 navigator.standalone 为 true 的旧 web-clip 环境保留 R1/C 裁色处理。
-- 空元素直接挂 body，固定在顶部，高 11px，不占布局，不拦截触摸，不进入无障碍树。contain 模式同时用顶边代表色替换 PhoneShell 的备用渐变底色，避免系统栏延伸出粉色备用背景；壁纸和应用背景继续正常绘制。不修改状态栏 meta 或版本号。
+- 空元素直接挂 html，避免键盘弹出时跟随 body 位移，固定在顶部，高 11px，不占布局，不拦截触摸，不进入无障碍树。contain 模式同时用顶边代表色替换 PhoneShell 的备用渐变底色，避免系统栏延伸出粉色备用背景；壁纸和应用背景继续正常绘制。不修改状态栏 meta 或版本号。
 - contain 中顶部 env=0 是正常的，不能回退到 44px 再留一遍状态栏空间。viewport-fit 的异步生效可能使可视高度由 874px 降至 812px，小于键盘阈值的缩小会重建高度基线，避免底部被旧高度挤出屏幕。键盘弹出/收起仍走同一套高度和键盘态判断。
 - `--app-visible-height` 与外壳的 `--app-height` 同源，但无键盘时不含 body 为 home 安全区多画的底边。主屏幕模式根页面使用前者并隐藏外层溢出、关闭回弹，避免安全区变成可拖动的页面滚动范围；键盘动画期的异常小高度仍沿用原有保护。聊天列表高度变化时的阅读位置由 `useChatViewportAnchor` 单独维护。
 - 读取页面顶边中点的实际背景层：纯色沿用计算样式，半透明背景和下层合成。聊天自定义 CSS、角色切换、应用切换、锁屏/开屏都通过实际 DOM 反映。

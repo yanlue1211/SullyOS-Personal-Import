@@ -207,12 +207,15 @@ describe('iOS 全屏 PWA 键盘态', () => {
         const originalMatchMedia = window.matchMedia;
         window.matchMedia = query => ({ ...originalMatchMedia(query), matches: false });
         await install();
+        Object.assign(visualViewport, { pageTop: 38 });
         visualViewport.offsetTop = KEYBOARD_H;
         emitViewportResize(SCREEN_H - KEYBOARD_H);
         expect(inKeyboardMode()).toBe(true);
         expect(appHeight()).toBe(`${SCREEN_H - KEYBOARD_H}px`);
+        expect(document.documentElement.style.getPropertyValue('--visible-page-top')).toBe('38px');
         visualViewport.offsetTop = 0;
         emitViewportResize(SCREEN_H);
+        expect(document.documentElement.style.getPropertyValue('--visible-page-top')).toBe('0px');
         expect(inKeyboardMode()).toBe(false);
         expect(appHeight()).toBe(`${SCREEN_H}px`);
     });
