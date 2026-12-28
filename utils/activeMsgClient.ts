@@ -1,4 +1,4 @@
-import {readRest,restedSchedule,sleepWindow,contactRule} from './characterRest';
+import {readRest,restedSchedule,cloudQuiet,contactRule} from './characterRest';
 import { recordWorkerContact } from './memoryPalace/workerHealth';
 import { canReusePalaceRecall, renderSmartContextGuidance } from './memoryPalace/smartContext';
 import { readRecallRuntimeSnapshot, type RecallTrace } from './memoryPalace/trace';
@@ -1744,12 +1744,12 @@ export const owesInstantChatReply = (charId: string): boolean =>
  */
 const buildLimitsEntry = async (char: CharacterProfile, updatedAt: number,last?:number|null) => {
   const now=Date.now();
-  const rest=char.awayMessage?.enabled?await readRest(char,now,last==null?undefined:Math.max(last,getAmsgLastSceneEndedAt(char.id)||0)):null;
+  const quiet=await cloudQuiet(char,now,last==null?undefined:Math.max(last,getAmsgLastSceneEndedAt(char.id)||0));
   return ({
   namespace: amsgStateNamespace(char.id),
   owner: { type: 'character', id: char.id, label: char.name },
   key: AMSG_LIMITS_KEY,
-  value: JSON.stringify({ ...buildAmsgLimitsRecord(char.activeMsg2Config, isAmsg2EnabledForChar(char), sleepWindow(char.awayMessage?.quietHours,rest,now), char.awayMessage,
+  value: JSON.stringify({ ...buildAmsgLimitsRecord(char.activeMsg2Config, isAmsg2EnabledForChar(char), quiet, char.awayMessage,
     isAmsgActiveCall(char.id) ? 'call' : isAmsgActiveDate(char.id) ? 'date' : null,
     getAmsgActiveDateEncounterId(char.id), getAmsgLastSceneEndedAt(char.id)),
     dateLeaveEnabled: char.dateLeaveReminder?.enabled === true }),

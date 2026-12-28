@@ -132,7 +132,8 @@ function Journal({ id }: { id: string }) {
   const b = book,
     exam =
       view === "pending" ? b.pendingExam : b.exams?.find((x) => x.id === view),
-    c = b.cases.find((x) => x.id === cid) || b.cases[0],
+    selectable = tab === 1 || tab === 2 ? b.cases.filter((x) => !routine(x)) : b.cases,
+    c = selectable.find((x) => x.id === cid) || selectable[0],
     s = c && status(b, c);
   const events = b.events
     .filter((e) => e.cid === c?.id)
@@ -616,17 +617,18 @@ function Journal({ id }: { id: string }) {
                   {["", "照护记录", "恢复轨迹", "我的档案"][tab]}
                 </h2>
               )}
-              {tab !== 0 && b.cases.length > 0 && (
+              {tab !== 0 && selectable.length > 0 && (
                 <select
                   value={c.id}
                   onChange={(e) => {
                     select(e.target.value);
+                    adjust(null);
                     pick([]);
                     describe("");
                     when("");
                   }}
                 >
-                  {b.cases.map((v) => (
+                  {selectable.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name} · {status(b, v).phase}
                     </option>
@@ -658,7 +660,7 @@ function Journal({ id }: { id: string }) {
                 </>
               )}
               {(tab === 1 || tab === 2) && !c && (
-                <section>从今日页添加第一份健康档案。</section>
+                <section>{b.cases.length ? "日常特征无需护理或跟踪。" : "从今日页添加第一份健康档案。"}</section>
               )}
               {tab === 1 && c && (
                 <section>
@@ -804,6 +806,9 @@ function Journal({ id }: { id: string }) {
                               ? {
                                   ...c,
                                   paused: c.paused ? undefined : Date.now(),
+                                  breaks: c.paused
+                                    ? [...(c.breaks || []), [c.paused, Date.now()] as [number, number]]
+                                    : c.breaks,
                                   idle:
                                     (c.idle || 0) +
                                     (c.paused ? Date.now() - c.paused : 0),
@@ -833,6 +838,7 @@ function Journal({ id }: { id: string }) {
                             ...c,
                             start: Date.now(),
                             idle: 0,
+                            breaks: [],
                             base: 0,
                             paused: undefined,
                             next: 0,

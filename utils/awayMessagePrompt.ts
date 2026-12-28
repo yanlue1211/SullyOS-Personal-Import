@@ -1,4 +1,4 @@
-import {contactRule} from './characterRest';
+import {contactRule} from './contactRule';
 import type { CharacterProfile, Message } from '../types';
 import { AMSG_SILENT_MARK } from './amsgFirePack';
 import { getLatestAwayInPersonActivity } from './awayPresenceAnchor';

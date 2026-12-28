@@ -14,7 +14,7 @@ import {
 import { getLastRealCharMessageAt } from "./amsg2ExpireGuard";
 import { fatigueAt } from "../features/anyu/rhythm";
 import { key } from "../features/anyu/rollback";
-const minute = 60000;
+
 const clock = (m: number) =>
   [Math.floor(m / 60), m % 60].map((n) => String(n).padStart(2, "0")).join(":");
 const time = (s: ScheduleSlot) => parseQuietClockMinutes(s.startTime) ?? 1440;
@@ -27,8 +27,7 @@ const flexible = (s: ScheduleSlot) =>
   /起床|醒|晨|早餐|早饭|洗漱|赖床|补觉|休息|健身|自由|散步|自主|游戏|闲逛|看电影|早午餐|睡眠|睡觉|睡懒觉/.test(
     s.activity,
   );
-export const contactRule =
-  "仅对离开后普通联系：允许联系不等于必须发消息。还在睡、赖床、正忙或没什么想说时只返回 [[SILENT]]；睡醒不补发，不必问早。明确预约、叫醒或直接回复按原任务。";
+export { contactRule } from "./contactRule";
 export function habit(c: CharacterProfile) {
   const bio = c.systemPrompt || "";
   if (/作息规律|早睡早起|习惯早起|规律早起/.test(bio)) return 510;
@@ -67,7 +66,7 @@ export function planRest(
   );
   const jitter = seed % 46;
   const hard = slots.find(
-    (s) => time(s) >= 300 && time(s) < 900 && !flexible(s),
+    (s) => time(s) >= (fixed(s) ? 180 : 300) && time(s) < 900 && !flexible(s),
   );
   const limit = hard ? Math.max(0, time(hard) - 60) : 840;
   const awake = lastMin >= 360 && lastMin < 900;
@@ -87,7 +86,16 @@ export function planRest(
     wallClockToTimestamp(key + "T" + clock(v) + ":00", tz);
   const wakeAt = stamp(wake),
     readyAt = stamp(ready);
-  return { wake, wakeAt, readyAt, awake, late, hard, day: key };
+  return {
+    wake,
+    wakeAt,
+    readyAt,
+    awake,
+    late,
+    hard,
+    day: key,
+    midnight: stamp(0),
+  };
 }
 // Only merge overlapping quiet periods on the user's clock. Never shorten an
 // existing window, bridge a daytime gap or mutate the saved user preference.
@@ -106,7 +114,7 @@ export function sleepWindow(
     return q;
   const end = new Date(p.readyAt),
     endMin = end.getHours() * 60 + end.getMinutes();
-  const start = new Date(p.wakeAt - p.wake * minute),
+  const start = new Date(p.midnight),
     begin = start.getHours() * 60 + start.getMinutes();
   if (!q?.enabled)
     return { enabled: true, startTime: clock(begin), endTime: clock(endMin) };
@@ -208,4 +216,29 @@ export async function forDisplay(
     schedule,
     await readRest(char, Date.now(), undefined, schedule),
   );
+}
+
+// The deployed Worker already enforces one repeating quiet interval per owner.
+// Send a fresh projection with each fire pack; the saved preference is untouched.
+export async function cloudQuiet(
+  c: CharacterProfile,
+  now: number,
+  last: number | undefined,
+) {
+  const q = c.awayMessage?.quietHours;
+  if (!c.awayMessage?.enabled) return q;
+  let p = await readRest(c, now, last);
+  if (!p || p.awake || now >= p.readyAt) {
+    if (!habit(c)) return q;
+    const tz = resolveCharTimeZone(c);
+    const tomorrow = nowInTimeZone(tz, new Date(now));
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const midnight = wallClockToTimestamp(
+      getLocalDateKey(tomorrow) + "T00:00:00",
+      tz,
+    );
+    p = await readRest(c, midnight, 0);
+    return sleepWindow(q, p, midnight);
+  }
+  return sleepWindow(q, p, now);
 }

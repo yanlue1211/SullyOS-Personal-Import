@@ -169,6 +169,11 @@ export function impact(
                 ? [0, -35, -0.5]
                 : [0, -6, -0.2];
   }
+  if (!load && related && ["护理", "康复", "治疗"].includes(label)) {
+    const factor = level === "低" ? 0.65 : level === "高" ? 1.15 : 1;
+    delta *= factor;
+    ache *= factor;
+  }
   if (!load && (!related || level === "无效")) {
     delta = 0;
     ache = 0;
@@ -202,7 +207,11 @@ export function recovery(b: Book, c: Case, now: number, logs: Entry[]) {
   const start = Math.max(c.start, b.rhythmFrom ?? c.start);
   if (end < start) return undefined;
   const old = logs.filter((e) => e.at < start);
-  const before = Math.max(0, start - c.start - (c.idle || 0));
+  const breaks = c.breaks || [];
+  const pastIdle = (c.idle || 0) - breaks.reduce(
+    (sum, [a, z]) => sum + Math.max(0, z - Math.max(start, a)), 0,
+  );
+  const before = Math.max(0, start - c.start - Math.max(0, pastIdle));
   let p = clamp(
     c.base +
       old.reduce((n, e) => n + e.delta, 0) +
@@ -211,12 +220,17 @@ export function recovery(b: Book, c: Case, now: number, logs: Entry[]) {
   );
   let t = start,
     f = fatigueAt(b, start - 1);
-  let paused = Math.max(0, (c.idle || 0) - (start - c.start));
   function advance(to: number) {
-    const skip = Math.min(paused, to - t);
-    paused -= skip;
-    t += skip;
-    f = decayed(f, skip);
+    for (const [a, z] of breaks) {
+      if (z <= t || a >= to) continue;
+      if (a > t) accrue(a);
+      const stop = Math.min(z, to);
+      f = decayed(f, stop - t);
+      t = stop;
+    }
+    accrue(to);
+  }
+  function accrue(to: number) {
     // Integrate at most six hours at a time. Long idle gaps saturate at the cap.
     while (t < to && p < c.cap) {
       const span = Math.min(6 * hour, to - t);
