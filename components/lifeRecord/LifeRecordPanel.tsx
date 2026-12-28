@@ -1,3 +1,4 @@
+import { getLocalDateKey } from '../../utils/localDate';
 import {useConfirmDialog} from '../../hooks/useConfirmDialog';
 import LifeRecordEditor from './LifeRecordEditor';
 
@@ -459,9 +460,9 @@ const LifeRecordPanel: React.FC = () => {
         () => buildMedSchedule(plans, records, recordDate, today), [plans, records, recordDate, today],
     );
     const duePlans = medEntries.filter(entry => entry.due);
-    const updateMedPlan = async (plan: MedPlan) => {
+    const writeMedPlan = async (write: () => Promise<void>) => {
         try {
-            await DB.saveMedPlan(plan);
+            await write();
             await reload();
             return true;
         } catch {
@@ -472,19 +473,66 @@ const LifeRecordPanel: React.FC = () => {
     const longtermPlans = useMemo(() => plans.filter(p => (p.planKind || 'longterm') === 'longterm'), [plans]);
     const coursePlans = useMemo(() => plans.filter(p => p.planKind === 'course'), [plans]);
 
-    const handleAddPlan = async () => {
-        if (!planName.trim()) { addToast('先填药名哦', 'error'); return; }
-        if (planKind === 'course' && planEnd < planStart) { addToast('疗程结束日期要晚于开始哦', 'error'); return; }
-        const saved = await updateMedPlan({
-            id: newId('med'), name: planName.trim(), time: planTime,
-            dosage: planDosage.trim() || undefined, enabled: true, createdAt: Date.now(),
-            planKind, intervalDays: planInterval,
-            carryForward: planCarryForward, startDate: planKind === 'course' ? planStart : today,
-            ...(planKind === 'course' ? { endDate: planEnd } : {}),
+    const [editingPlan, setEditingPlan] = useState<MedPlan>();
+    const planForm = useRef<HTMLDivElement>(null);
+    const loadPlan = (plan?: MedPlan) => {
+        setEditingPlan(plan && {
+            ...plan, planKind: plan.planKind || 'longterm', intervalDays: plan.intervalDays || 1,
+            carryForward: !!plan.carryForward, startDate: plan.startDate || getLocalDateKey(new Date(plan.createdAt)),
         });
-        if (!saved) return;
-        setPlanName(''); setPlanDosage(''); setPlanCarryForward(false);
-        addToast('已加入药盒', 'success');
+        setPlanName(plan?.name || '');
+        setPlanTime(plan?.time || '08:00');
+        setPlanDosage(plan?.dosage || '');
+        setPlanKind(plan?.planKind || 'longterm');
+        setPlanInterval(plan?.intervalDays || 1);
+        setPlanStart(plan?.startDate || (plan ? getLocalDateKey(new Date(plan.createdAt)) : today));
+        setPlanEnd(plan?.endDate || today);
+        setPlanCarryForward(!!plan?.carryForward);
+        if (plan) planForm.current?.scrollIntoView?.({ block: 'center' });
+    };
+
+    // 顺延在列表和编辑表单里各有一个勾选框，在列表里改了，正在编辑的这一项跟着变
+    const changeCarryForward = (id: string, carryForward: boolean) => {
+        if (editingPlan?.id === id) {
+            setPlanCarryForward(carryForward);
+            setEditingPlan({ ...editingPlan, carryForward });
+        }
+        return writeMedPlan(() => DB.updateMedPlan(id, { carryForward }));
+    };
+
+    const [savingPlan, setSavingPlan] = useState(false);
+    const handleAddPlan = async () => {
+        if (!planTime || !planStart || (planKind === 'course' && !planEnd)) { addToast('请补全计划日期和时间', 'error'); return; }
+        if (!planName.trim()) { addToast('请先填写药名或保健品名', 'error'); return; }
+        if (planKind === 'course' && planEnd < planStart) { addToast('疗程结束日期需不早于起始日期', 'error'); return; }
+        const fields = {
+            name: planName.trim(),
+            time: planTime,
+            dosage: planDosage.trim() || undefined,
+            planKind,
+            intervalDays: planInterval,
+            carryForward: planCarryForward,
+            startDate: planKind === 'course' || editingPlan ? planStart : today,
+            endDate: planKind === 'course' ? planEnd : undefined,
+        };
+
+        if (savingPlan) return;
+        setSavingPlan(true);
+        try {
+            const saved = await writeMedPlan(() => {
+                if (!editingPlan) return DB.saveMedPlan({ ...fields, id: newId('med'), enabled: true, createdAt: Date.now() });
+                // 不把表单打开时的旧字段写回，尤其是列表也能修改的顺延。
+                const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
+                    editingPlan[key as keyof MedPlan] !== value));
+                return DB.updateMedPlan(editingPlan.id, patch);
+            });
+            if (!saved) return;
+            if (editingPlan) loadPlan();
+            else { setPlanName(''); setPlanDosage(''); setPlanCarryForward(false); }
+            addToast(editingPlan ? '计划已保存' : '已加入药盒', 'success');
+        } finally {
+            setSavingPlan(false);
+        }
     };
 
     const handleTogglePlanTaken = async (p: MedPlan, taken?: LifeRecord) => {
@@ -509,10 +557,10 @@ const LifeRecordPanel: React.FC = () => {
             </span>
             <label className="flex items-center gap-1 shrink-0 text-[10px]" style={{color:THEMES.med.deep}}>
                 <input type="checkbox" aria-label={p.name+' '+p.time+' 未打卡顺延'} checked={p.carryForward===true}
-                    onChange={e => void updateMedPlan({...p,carryForward:e.target.checked})} />顺延
+                    onChange={e => void changeCarryForward(p.id, e.target.checked)} />顺延
             </label>
             <button
-                onClick={() => void updateMedPlan({ ...p, enabled: !p.enabled })}
+                onClick={() => void writeMedPlan(() => DB.updateMedPlan(p.id, { enabled: !p.enabled }))}
                 className="text-[9px] px-2 py-0.5 rounded-full shrink-0"
                 style={p.enabled
                     ? { color: THEMES.med.accent, border: `1px solid ${THEMES.med.accent}55` }
@@ -520,7 +568,12 @@ const LifeRecordPanel: React.FC = () => {
             >
                 {p.enabled ? '启用' : '停用'}
             </button>
-            <button onClick={async () => { await DB.deleteMedPlan(p.id); await reload(); }} className="px-1 text-slate-300 hover:text-rose-400 shrink-0">✕</button>
+            <button disabled={savingPlan} aria-label={`编辑${p.name}计划`} className="shrink-0 py-1"
+                style={{ color: THEMES.med.deep }} onClick={() => loadPlan(p)}>编辑</button>
+            <button disabled={savingPlan} aria-label={`移除${p.name}计划`} onClick={async () => {
+                if (!await requestConfirm({ title: '移除药盒计划？', message: '已有打卡会保留。', confirmText: '移除' })) return;
+                if (await writeMedPlan(() => DB.deleteMedPlan(p.id)) && editingPlan?.id === p.id) loadPlan();
+            }} className="px-1 text-slate-300 hover:text-rose-400 shrink-0">✕</button>
         </div>
     );
 
@@ -878,7 +931,11 @@ const LifeRecordPanel: React.FC = () => {
                         )}
 
                         {/* 添加：类型 + 频率 + 时间 + 名称/剂量 +（疗程）日期段 */}
-                        <div className="space-y-2.5 pt-1">
+                        <div ref={planForm} className="space-y-2.5 pt-1">
+                            {editingPlan && <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="truncate">编辑计划 · {editingPlan.name} {editingPlan.time}</span>
+                                <button className="shrink-0 py-1" disabled={savingPlan} onClick={() => loadPlan()}>取消编辑</button>
+                            </div>}
                             <div className="flex gap-2">
                                 {([['longterm', '长期'], ['course', '短期疗程']] as const).map(([k, label]) => (
                                     <button key={k} onClick={() => setPlanKind(k)}
@@ -922,10 +979,10 @@ const LifeRecordPanel: React.FC = () => {
                                 </div>
                             )}
                             <div className="flex justify-end">
-                                <button onClick={handleAddPlan}
+                                <button disabled={savingPlan} onClick={handleAddPlan}
                                     className="px-5 py-1.5 rounded-full text-[11px] font-bold active:scale-95 transition-transform"
                                     style={accentBtn(THEMES.med)}>
-                                    放进药盒
+                                    {editingPlan ? '保存计划' : '放进药盒'}
                                 </button>
                             </div>
                         </div>
