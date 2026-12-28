@@ -87,7 +87,7 @@
 }
 [data-chat-skin='blue'] .sully-chat-inputbar {
   --field-art: url('../../assets/chat/blue-field.svg');
-  --field-base: #63c5de;
+  --field-base: #e1f5fa;
   --skin-ink: #154859;
   --skin-accent: #17647a;
 }
@@ -199,7 +199,7 @@
   backdrop-filter: none;
 }
 .sully-chat-root[data-chat-skin='blue'] :is(.sully-chat-header, .sully-chat-inputbar) {
-  background: linear-gradient(120deg, #63c5deba, #e1f9ffcc 50%, #63c5deaa) !important;
+  background: linear-gradient(120deg, #e1f5faba, #f7fdffcc 50%, #e1f5faaa) !important;
   backdrop-filter: blur(20px) saturate(1.2);
 }
 [data-chat-skin='blue'] .sully-chat-header-row {
