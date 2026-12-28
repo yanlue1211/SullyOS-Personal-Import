@@ -179,6 +179,66 @@ const STORY_THEME_CSS = `
 body.ios-keyboard-open .story-theme .story-safe-footer { padding-bottom: 12px !important; }
 body.ios-keyboard-open .story-theme .story-safe-sheet { padding-bottom: 18px !important; }
 body.ios-keyboard-open .story-theme .story-quick-preset { bottom: 112px !important; }
+/* 横屏时限制上下栏高度。备注和展开的剧情信息各自滚动，保留正文与输入区。 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .story-theme .story-session-layout {
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+  .story-session-layout > .story-safe-header {
+    padding-top: var(--chrome-top, 0px);
+    max-height: 36%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .story-session-layout > header > div:first-child { height: 44px; padding-right: 4rem; gap: 8px; }
+  .story-session-layout > header > div:first-child h1 { line-height: 1.25; }
+  .story-session-layout > header > details > summary { padding-bottom: 4px; }
+  .story-session-layout > header:has(> nav):not(:has(details[open])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 36%);
+    align-items: center;
+  }
+  .story-session-layout > header > div { grid-column: 1 / -1; }
+  .story-session-layout > header > :is(details, nav) { min-width: 0; }
+  .story-session-layout > header > nav { padding-inline: 8px; border-top: 0; }
+  .story-session-layout > header > nav button { min-height: 40px; }
+  .story-theme .story-session-layout > .story-quick-preset,
+  body.ios-keyboard-open .story-theme .story-session-layout > .story-quick-preset {
+    top: var(--chrome-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+    left: auto;
+    bottom: auto !important;
+    padding: 0;
+  }
+  .story-session-layout > .story-session-reading { min-height: 0; padding-block: 8px; }
+  .story-session-layout > .story-safe-footer {
+    max-height: 48%;
+    padding: 4px 12px max(4px, var(--safe-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .story-session-layout .story-affinity { display: flex; margin-bottom: 4px; }
+  .story-session-layout .story-affinity > button { min-width: 0; padding-block: 4px; }
+  .story-session-layout .story-affinity > button[aria-expanded=true] { width: 32%; }
+  .story-session-layout .story-affinity strong + span {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .story-session-layout .story-affinity-fields {
+    min-width: 0;
+    flex: 1;
+    max-height: min(5.5rem, 22dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-width: 0 0 0 1px;
+  }
+  .story-session-layout .story-affinity-fields > div { padding-top: 4px; margin-top: 0; }
+  .story-session-layout .story-compose-row { padding: 2px 6px; }
+  .story-session-layout .story-compose-row textarea { min-height: 44px; height: 44px; }
+  .story-session-layout .story-key-hint { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .story-theme *, .story-theme *::before, .story-theme *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
