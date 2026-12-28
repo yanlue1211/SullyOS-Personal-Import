@@ -1,3 +1,4 @@
+import {readRest,restedSchedule,sleepWindow,contactRule} from './characterRest';
 import { recordWorkerContact } from './memoryPalace/workerHealth';
 import { canReusePalaceRecall, renderSmartContextGuidance } from './memoryPalace/smartContext';
 import { readRecallRuntimeSnapshot, type RecallTrace } from './memoryPalace/trace';
@@ -848,7 +849,7 @@ export const buildFirePack = async (
   const markersOk = !templateStub && typeof deployed === 'string' && (compareBundleVersions(deployed, '2026-11-30') ?? -1) >= 0;
   const sceneBooks = filterWorldbooksForProactive(char.mountedWorldbooks);
   char = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '', mountedWorldbooks: markersOk ? deferWorldbookRolls(sceneBooks) : sceneBooks };
-  const [{ lastUserMessageAt, lastCharMessageAt, recentMessages: activityMessages }, recentMessages, library, schedule] = await Promise.all([
+  const [{ lastUserMessageAt, lastCharMessageAt, recentMessages: activityMessages }, recentMessages, library, rawSchedule] = await Promise.all([
     buildTimeGapHint(char.id),
     templateStub ? Promise.resolve([]) : loadCharacterContextMessages(char).then(projectPrivateHistory).then(orderPetCloudBackfill),
     // 表情库只喂系统提示词/近史渲染：占位模板路径整库都不用读（表情记录带图片数据，
@@ -864,6 +865,8 @@ export const buildFirePack = async (
         })
       : Promise.resolve(null),
   ]);
+  const rest=rawSchedule&&char.timeAwarenessEnabled!==false?await readRest(char,Date.now(),Math.max(lastCharMessageAt||0,getAmsgLastSceneEndedAt(char.id)||0),rawSchedule):null;
+  const schedule=rawSchedule?restedSchedule(rawSchedule,rest):null;
   let recalledHistory = '';
   let recallTrace: RecallTrace | undefined;
   const smartFlags = readRecallRuntimeSnapshot().featureFlagsSnapshot;
@@ -1040,6 +1043,7 @@ export const buildFirePack = async (
     '',
     // 到点说不说由角色自己判（见 amsgFirePack 的 BEFORE_SPEAK_LINES）。
     ...BEFORE_SPEAK_LINES,
+    ...(char.awayMessage?.enabled?['【离开后消息例外，优先于上面的默认开口】'+contactRule+(rest&&timeAware?' 若当前仍在'+rest.day+'的预计睡眠时段，尊重睡眠，日程为预估。':'')]:[]),
     '',
     // Preserve the author's short final character-voice anchor.
     `（开口前回到你自己：这条得是 ${char.name} 会发的那一条——语气、用词、节奏都只属于你。哪怕只是随口一句，也要是你。）`,
@@ -1738,16 +1742,19 @@ export const owesInstantChatReply = (charId: string): boolean =>
  * 保存设置时单独立刻传一次（putCharLimits），每次传 fire_pack 也顺手带一份——两条路
  * 都走这里，worker 读到的永远是同一个构造出来的形状。
  */
-const buildLimitsEntry = (char: CharacterProfile, updatedAt: number) => ({
+const buildLimitsEntry = async (char: CharacterProfile, updatedAt: number,last?:number|null) => {
+  const now=Date.now();
+  const rest=char.awayMessage?.enabled?await readRest(char,now,last==null?undefined:Math.max(last,getAmsgLastSceneEndedAt(char.id)||0)):null;
+  return ({
   namespace: amsgStateNamespace(char.id),
   owner: { type: 'character', id: char.id, label: char.name },
   key: AMSG_LIMITS_KEY,
-  value: JSON.stringify({ ...buildAmsgLimitsRecord(char.activeMsg2Config, isAmsg2EnabledForChar(char), char.awayMessage?.quietHours, char.awayMessage,
+  value: JSON.stringify({ ...buildAmsgLimitsRecord(char.activeMsg2Config, isAmsg2EnabledForChar(char), sleepWindow(char.awayMessage?.quietHours,rest,now), char.awayMessage,
     isAmsgActiveCall(char.id) ? 'call' : isAmsgActiveDate(char.id) ? 'date' : null,
     getAmsgActiveDateEncounterId(char.id), getAmsgLastSceneEndedAt(char.id)),
     dateLeaveEnabled: char.dateLeaveReminder?.enabled === true }),
   updatedAt,
-});
+});};
 
 const buildCharStateEntries = async (
   char: CharacterProfile,
@@ -1757,7 +1764,7 @@ const buildCharStateEntries = async (
   if(isAmsg2EnabledForChar(char))await (await import('../features/starwish/cloudClient')).prepareCloudWish(char.id);
   return [
   ...(await stoppedReplyStateEntries(char.id)).map(entry => ({ ...entry, namespace: amsgStateNamespace(char.id), updatedAt })),
-  buildLimitsEntry(char, updatedAt),
+  await buildLimitsEntry(char, updatedAt,firePack.lastCharMessageAt),
   {
     namespace: amsgStateNamespace(char.id),
     key: AMSG_FIRE_PACK_KEY,
@@ -4534,7 +4541,7 @@ export const ActiveMsgClient = {
   async putCharLimits(char: CharacterProfile): Promise<void> {
     const config = await ensureWorkerReady();
     const client = await initializeClient(config);
-    await putClientStateOrThrow(client, [buildLimitsEntry(char, stampStateUpdatedAt())], '同步主动频率设置');
+    await putClientStateOrThrow(client, [await buildLimitsEntry(char, stampStateUpdatedAt())], '同步主动频率设置');
   },
 
   /**

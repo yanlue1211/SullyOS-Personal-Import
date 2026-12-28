@@ -1,3 +1,4 @@
+import {forDisplay} from './characterRest';
 import { emotionContextReference } from './emotionContextReference';
 import { loadRelationshipContext } from '../features/interweave/request';
 import { PERSONAL_CHAT_SUPPLEMENT } from './chatPromptPreferences';
@@ -87,7 +88,7 @@ export const ContextBuilder = {
         options?: { skipTimeAwareness?: boolean },
     ): Promise<string> => {
         if (options?.skipTimeAwareness || !isScheduleFeatureOn(char)) return '';
-        const schedule = await (snapshot ?? getDailyScheduleForChar(char));
+        const schedule = await forDisplay(char,await (snapshot ?? getDailyScheduleForChar(char)));
         if (!schedule) return '';
         const scheduleText = buildScheduleInjectionText(schedule, undefined, nowInTimeZone(resolveCharTimeZone(char)), {
             includeFullDay: true, includeClock: char.timeAwarenessEnabled !== false,

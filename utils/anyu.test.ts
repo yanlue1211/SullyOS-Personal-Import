@@ -95,11 +95,11 @@ it.each(["删除", "重写"])("实际数据库关联撤销 %s", async (mode) => 
   const char = { systemPrompt: "以前无法跳舞" };
   await prompt(charId, char);
   expect(char.systemPrompt).not.toContain("无法跳舞");
-  expect(status(next, c).progress).toBe(2);
+  expect(status(next, c).progress).toBeCloseTo(0.55, 2);
   e.report = "完整报告";
   await write(next, [e]);
   const withReport = await read(charId);
-  expect(status(withReport, c).progress).toBe(2);
+  expect(status(withReport, c).progress).toBeCloseTo(0.55, 2);
   expect(withReport.events[0].cards).toHaveLength(2);
   await expect(write(saved)).rejects.toThrow();
   if (mode === "删除") await DB.deleteMessage(id);

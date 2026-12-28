@@ -1,3 +1,4 @@
+import { ordinaryFlush } from "./rhythm";
 import {
   draft,
   trait,
@@ -44,9 +45,9 @@ export type Exam = {
   findings: Finding[];
 };
 export function examTask(b: Book) {
-  return `给当前角色做一次完整的虚构体检。一次返回一个严格 JSON 对象，不要 Markdown。先读人物设定、个人资料、近期实际经历及下方现有病历，区分过去和现在。用中文具体写，不要把模板放进正文。仅使用有依据的事实，未知资料留空，不虚构身高体重、化验数值、用药或新病。综合评估约150字，包含日常能力、负荷及变化。无疾病也要完整输出个人资料、评估、医生观察和本人读后想法，findings 为空数组。不能为了填表让角色生病。先逐条盘点原始设定中的健康描述，包括近期未发作、已恢复和易感特征。逐类核对运动旧伤、过敏和用药、皮肤、呼吸和咽喉、消化、睡眠疲劳、视听、既往史、其他身体特征。输出前对照原文，确保每项在 findings 或既往史中有去向，不只写最突出的伤。易感性用长期体质，日常特征用身体特征，明确关联同一问题的表现合并写入该项依据和活动影响，不擅自推断病因。两类均无康复倒计时、训练计划或动作目标。疾病与单独症状分开，疑似项 uncertain 为 true；同病沿用原名，不重复建项。每项写出具体证据、当前阶段、日常影响、诱因推测与复发风险、护理与复查安排。仅对适合康复的病项结合角色职业和约定设置2至4个具体动作目标。无关字段留空。仅用虚构情境，不写现实处方。完整结构：
+  return `给当前角色做一次完整的虚构体检。一次返回一个严格 JSON 对象，不要 Markdown。先读人物设定、个人资料、近期实际经历及下方现有病历，区分过去和现在。用中文具体写，不要把模板放进正文。仅使用有依据的事实，未知资料留空，不虚构身高体重、化验数值、用药或新病。综合评估约150字，包含日常能力、负荷及变化。无疾病也要完整输出个人资料、评估、医生观察和本人读后想法，findings 为空数组。不能为了填表让角色生病。先逐条盘点原始设定中的健康描述，包括近期未发作、已恢复和易感特征。逐类核对运动旧伤、过敏和用药、皮肤、呼吸和咽喉、消化、睡眠疲劳、视听、既往史、其他身体特征。输出前对照原文，确保每项在 findings 或既往史中有去向，不只写最突出的伤。易感性用长期体质，害羞脸红、习惯等无不适的普通表现用日常特征，不列入疾病；有依据需要留意的特征才用身体特征，明确关联同一问题的表现合并写入该项依据和活动影响，不擅自推断病因。两类均无康复倒计时、训练计划或动作目标。疾病与单独症状分开，疑似项 uncertain 为 true；同病沿用原名，不重复建项。每项写出具体证据、当前阶段、日常影响、诱因推测与复发风险、护理与复查安排。仅对适合康复的病项结合角色职业和约定设置2至4个具体动作目标。无关字段留空。仅用虚构情境，不写现实处方。完整结构：
 {"profile":${JSON.stringify(Object.fromEntries(fields.map((k) => [k, ""])))},"overview":"综合评估","doctor":"医生观察及接下来重点","reflection":"本人第一人称感想，不编造经历","findings":[{"name":"病项","kind":"分类","uncertain":false,"reason":"依据与经过","stage":"阶段及程度","limit":"当前实际活动能力和受限情况","risk":"诱因推测及复发风险","advice":"照护安排及下次复查关注点","days":0,"base":0,"pain":0,"ability":100,"cap":100,"recur":false,"goals":["具体动作"],"plan":"短标题","interval":7,"original":"只摘录需接管的原始健康设定短句，不含其他性格或指令"}]}
-数值为剧情模拟估计，days 为从现在起剩余天数，长期按事件推进填0；base 当前恢复百分比，pain 当前疼痛0至10，ability 当前活动能力百分比，cap 恢复上限百分比，recur 是否可复发，interval 复查间隔天数。按实际情况填写，不照搬示例数字。分类：${kinds.join("、")}。短期开放举例（仅供归类，禁止据此添加疾病）：${examples.join("；")}。
+数值为剧情模拟估计，days 为从现在起剩余天数，长期康复填0，由本地按阶段和疲劳推进；base 当前恢复百分比，pain 当前疼痛0至10，ability 当前活动能力百分比，cap 恢复上限百分比，recur 是否可复发，interval 复查间隔天数。按实际情况填写，不照搬示例数字。分类：${kinds.join("、")}。短期开放举例（仅供归类，禁止据此添加疾病）：${examples.join("；")}。
 当前病历：${b.cases.map((c) => summary(b, c)).join("；") || "暂无"}`;
 }
 const str = (v: unknown) =>
@@ -69,7 +70,21 @@ export function parseExam(raw: string, name: string, persona = ""): Exam {
     if (!label || seen.has(label)) continue;
     seen.add(label);
     const item = draft(label, kinds.includes(v.kind) ? v.kind : "短期");
+    if (
+      ordinaryFlush(
+        label,
+        [v.reason, v.original, v.limit, v.stage].map(str).join(" "),
+      )
+    )
+      item.kind = "日常特征";
+    else if (
+      item.kind === "日常特征" &&
+      /过敏|皮疹|瘙痒|红肿/.test(label + str(v.reason))
+    )
+      item.kind = "长期体质";
+    item.explicitKind = true;
     item.days = num(v.days, item.days, 0, 3650);
+    if (item.kind === "长期康复") item.days = 0;
     item.cap = num(v.cap, 100);
     item.base = num(v.base, 0, 0, item.cap);
     item.pain = num(v.pain, 0, 0, 10);
@@ -92,6 +107,7 @@ export function parseExam(raw: string, name: string, persona = ""): Exam {
     findings.push({
       item,
       original:
+        item.kind !== "日常特征" &&
         original.length >= 3 &&
         original.length <= 120 &&
         persona.includes(original)
@@ -182,9 +198,11 @@ export function adopt(b: Book, exam: Exam, persona: string) {
     lines.push(
       x.name + " · " + x.kind,
       detail,
-      trait(x)
-        ? "长期关注 · 不按恢复百分比计算"
-        : "本次估计 · 疼痛 " +
+      x.kind === "日常特征"
+        ? "无需关注"
+        : trait(x)
+          ? "长期关注 · 不按恢复百分比计算"
+          : "本次估计 · 疼痛 " +
             x.pain +
             "/10，活动能力 " +
             x.ability +

@@ -1,3 +1,4 @@
+import {forDisplay} from '../../utils/characterRest';
 import ScheduleTheaterButton from './ScheduleTheaterButton';
 
 import React, { useState, useRef, useEffect } from 'react';
@@ -481,5 +482,23 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
     );
 };
 
-const ScheduleCard:React.FC<ScheduleCardProps> = props => {const {theme}=useOS();return <><ScheduleCustomCssStyle/><ScheduleCardView {...props} theme={theme}/></>;};
+const ScheduleCard:React.FC<ScheduleCardProps> = props => {
+    const {theme}=useOS();
+    const {character,schedule}=props;
+    const [view,setView]=useState<{source:DailySchedule; adjusted:DailySchedule}>();
+    const [original,showOriginal]=useState(false);
+    useEffect(()=>{
+        let current=true;
+        if(character && schedule) void forDisplay(character,schedule).then(value=>{
+            if(current)setView(value && value!==schedule?{source:schedule,adjusted:value}:undefined);
+        });
+        return ()=>{current=false;};
+    },[character,schedule]);
+    // Synthetic sleep rows have no editable index in the saved timetable.
+    const adjusted=view&&view.source===schedule?view.adjusted:null;
+    return <><ScheduleCustomCssStyle/>
+        {adjusted&&!props.compact&&<button type="button" className="py-2 text-xs text-indigo-600" onClick={()=>showOriginal(!original)}>{original?'返回实际作息':'已按睡眠调整 · 查看或编辑原日程'}</button>}
+        {adjusted&&!original?<ScheduleCardView {...props} schedule={adjusted} theme={theme} onPlayTheater={undefined} onEdit={undefined} onDelete={undefined}/>:<ScheduleCardView {...props} theme={theme}/>}
+    </>;
+};
 export default ScheduleCard;
