@@ -2109,12 +2109,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         } finally { release(); }
     };
 
-    const handleImageSelect = async (file: File, original = false) => {
+    const handleImageSelect = async (file: File, original = false, shortcut = false) => {
         const finishImage = autoReply.beginSend(char?.id || null);
         try {
             const token = await prepareChatPhoto(file, original);
             if (!inputPreferences.autoReply) setShowPanel('none');
-            if (!await handleSendText(token, 'image')) return;
+            const sendPhoto = shortcut ? sendText : handleSendText;
+            if (!await sendPhoto(token, 'image')) return;
             if (await claimLargeImageRoundNotice([...messages, {role:'user', type:'image', content:token}])) {
                 addToast(String(LARGE_IMAGE_ROUND_NOTICE.message), 'info');
             }
@@ -4859,7 +4860,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onReplyMessage={handleReplyMessage} onEditMessageStart={() => { if (selectedMessage?.type === 'audio') { setModalType('none'); addToast('长按语音卡片可修改原文和语气', 'info'); return; } if (selectedMessage) { setEditContent(selectedMessage.content); setModalType('edit-message'); } }}
                 onConfirmEditMessage={confirmEditMessage} onDeleteMessage={handleDeleteMessage} onRecallMessage={selectedMessage?.role === 'user' && !selectedMessage.metadata?.chatRecall && isPrivateDialogue(selectedMessage) ? handleRecallMessage : undefined} onCopyMessage={handleCopyMessage}
                 messageFavorited={!!(selectedMessage && contentFavoriteIds.has(contentFavoriteIdForMessage(selectedMessage)))}
-                onToggleMessageFavorite={selectedMessage ? () => handleToggleContentFavorite(selectedMessage) : undefined}
+                onToggleMessageFavorite={selectedMessage && !(selectedMessage.role === 'assistant' && parseVoiceOutput(selectedMessage.content || '').hasVoiceTag) ? () => handleToggleContentFavorite(selectedMessage) : undefined}
                 onDeleteEmoji={handleDeleteEmoji} onDeleteCategory={handleDeleteCategory} onRenameCategory={handleRenameCategory} onDownloadCategory={handleDownloadCategory}
                 allCharacters={characters} onSaveCategoryVisibility={handleSaveCategoryVisibility}
                 translationEnabled={translationEnabled}

@@ -42,6 +42,14 @@ const PAGE_SIZE = 10;
 type FavoriteTab = 'chat' | 'voice' | 'image';
 type SearchTab = 'all' | 'chat' | 'voice';
 type VoiceSourceFilter = 'all' | VoiceFavoriteSource;
+import { parseVoiceOutput } from '../../utils/minimaxTts';
+
+function savedSpeech(item: ChatContentFavorite) {
+    if (item.conversation?.length || item.snapshot?.role !== 'assistant' || !/[语語]音/.test(item.snapshot.content)) return '';
+    const voice = parseVoiceOutput(item.snapshot.content);
+    return voice.hasVoiceTag ? voice.speech.replace(/<#.*?#>/g, '').trim() : '';
+}
+
 type Favorite = ContentFavorite | VoiceFavorite;
 
 // 群聊快照的 charId 是发言人，不能把整段群聊当成该角色的私聊。
@@ -172,22 +180,23 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
             const searchableText = normalizeChatSearchText([
                 item.charName,
                 messageTypeLabel(message?.type),
-                searchableChatMessageText(message),
+                savedSpeech(item) || searchableChatMessageText(message),
             ].join('\n'));
             return searchableText.includes(normalizedSearchQuery);
         });
     }, [chatItems, normalizedSearchQuery, resolvedItems]);
-    const searchedVoices = useMemo(() => voiceItems.filter(item => {
+    const searchedVoices = useMemo<Favorite[]>(() => [...voiceItems.filter(item => {
         if (owner && ownerKey(item) !== owner) return false;
         return !normalizedSearchQuery || [item.charName, item.originalText, item.spokenText, item.translation, voiceFavoriteSourceLabel(item.source)]
             .some(text => text && normalizeChatSearchText(text).includes(normalizedSearchQuery));
-    }), [voiceItems, owner, normalizedSearchQuery]);
+    }), ...searchedChatItems.filter(item => savedSpeech(item))], [voiceItems, owner, normalizedSearchQuery, searchedChatItems]);
+    const textItems = useMemo(() => searchedChatItems.filter(item => !savedSpeech(item)), [searchedChatItems]);
     const activeItems = useMemo<Favorite[]>(() => {
-        if (activeTab === 'chat') return searchedChatItems;
+        if (activeTab === 'chat') return textItems;
         if (activeTab === 'image') return imageItems;
-        if (activeTab === 'voice') return voiceFilter === 'all' ? searchedVoices : searchedVoices.filter(item => item.source === voiceFilter);
-        return [...searchedChatItems, ...searchedVoices].sort((a, b) => b.sourceTimestamp - a.sourceTimestamp || b.favoritedAt - a.favoritedAt);
-    }, [activeTab, searchedChatItems, imageItems, searchedVoices, voiceFilter]);
+        if (activeTab === 'voice') return voiceFilter === 'all' ? searchedVoices : searchedVoices.filter(item => ('kind' in item ? 'chat' : item.source) === voiceFilter);
+        return [...textItems, ...searchedVoices].sort((a, b) => b.sourceTimestamp - a.sourceTimestamp || b.favoritedAt - a.favoritedAt);
+    }, [activeTab, textItems, imageItems, searchedVoices, voiceFilter]);
     const pageCount = Math.max(1, Math.ceil(activeItems.length / PAGE_SIZE));
     const visibleItems = activeItems.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
 
@@ -312,10 +321,10 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
     };
 
     const tabs: Array<{ value: FavoriteTab | SearchTab; label: string; count: number; icon: React.ReactNode }> = [
-        { value: 'chat', label: '聊天', count: searchedChatItems.length, icon: <ChatCircleDots size={16} weight="fill" /> },
+        { value: 'chat', label: '聊天', count: textItems.length, icon: <ChatCircleDots size={16} weight="fill" /> },
         { value: 'voice', label: '语音', count: searchedVoices.length, icon: <Waveform size={16} weight="bold" /> },
     ];
-    if (searchActive) tabs.unshift({ value: 'all', label: '全部', count: searchedChatItems.length + searchedVoices.length, icon: <MagnifyingGlass size={16} /> });
+    if (searchActive) tabs.unshift({ value: 'all', label: '全部', count: textItems.length + searchedVoices.length, icon: <MagnifyingGlass size={16} /> });
     else tabs.push({ value: 'image', label: '图片', count: imageItems.length, icon: <Image size={16} weight="fill" /> });
 
     const jumpToSource = (source: { charId: string; messageId: number; groupId?: string }) => {
@@ -328,6 +337,7 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
         const message = resolvedMessage || item.snapshot || null;
         const sourceAvailable = !!(resolved && 'sourceAvailable' in resolved && resolved.sourceAvailable);
         const missing = !!resolved && !message;
+        const speech = savedSpeech(item);
         if (item.conversation?.length) return (
             <article key={item.id} className="favorite-row py-4 border-b border-slate-900/10">
                 <div className="flex items-start gap-2">
@@ -363,12 +373,12 @@ const FavoritesPortal: React.FC<FavoritesPortalProps> = ({ onClose, onJumpToMess
                 >
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500">
                         <span className="max-w-[60%] truncate font-bold text-slate-700">{item.charName}</span>
-                        <span className="whitespace-nowrap px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">{messageTypeLabel(message?.type)}</span>
+                        <span className="whitespace-nowrap px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">{speech ? '语音 · 仅原文' : messageTypeLabel(message?.type)}</span>
                         <time>{formatTime(item.sourceTimestamp)}</time>
                     </div>
                     {message ? (
                         <p className="mt-2 text-[14px] leading-6 text-slate-800 whitespace-pre-wrap break-words line-clamp-4">
-                            {message.content || '（无文字内容）'}
+                            {speech || message.content || '（无文字内容）'}
                         </p>
                     ) : missing ? (
                         <p className="mt-2 text-[12px] text-rose-500">旧版收藏没有可恢复的内容</p>

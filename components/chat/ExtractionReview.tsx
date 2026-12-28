@@ -36,7 +36,7 @@ export default function ExtractionReview({ name, count, nodes, unpins, correctio
             <p className="text-[17px] font-bold mt-1" style={{ color: '#0f172a' }}>记忆整理确认</p>
             <p className="text-[11px] text-slate-400 mt-1 truncate">{name} · {count} 条聊天 · 待核对 {nodes.length} 条</p>
         </div>
-        <div className="min-h-0 overflow-y-auto px-5 pb-4 space-y-2 no-scrollbar" style={{overscrollBehavior:'contain'}}>
+        <div className="min-h-0 overflow-y-auto px-5 pb-4 space-y-2 no-scrollbar" style={{overscrollBehavior:'contain', outline:'none'}}>
             {nodes.map((memory,i) => <MemoryResultCard key={i} memory={memory} userName={userName} />)}
             {!nodes.length && <p className="text-center text-xs text-slate-400 py-4">本次未提取到新记忆</p>}
             {unpins > 0 && <p className="text-xs text-slate-600">将摘下 {unpins} 张便利贴</p>}
