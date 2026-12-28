@@ -9,6 +9,7 @@ export const chatPreviewText = (message: Pick<Message, 'type' | 'content'> & { r
     if (message.type === 'image') return '[图片]';
     if (message.type === 'emoji') return '[表情]';
     if (message.type === 'friend_feed_share_card') return '[分享好友圈帖子]';
+    if (message.type === 'social_profile_card') return '[分享 Spark 主页]';
     if (message.type === 'social_card') return '[分享帖子]';
     if (/^(blobref:|data:image\/|blob:)/i.test(message.content)) return '[图片]';
     // 双语消息只预览原文，分隔标记和译文留给私聊页解析。

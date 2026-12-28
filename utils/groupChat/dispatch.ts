@@ -332,7 +332,7 @@ async function executePacketCommand(
     await refresh();
 }
 import { ChatParser } from '../chatParser';
-import { normalizeTranslationTags, normalizeVoiceTags } from '../sanitize';
+import { bilingualBubbleContent, normalizeTranslationTags, normalizeVoiceTags } from '../sanitize';
 const TRANSLATION_BLOCK = /<翻译>\s*<原文>([\s\S]*?)<\/原文>\s*<译文>([\s\S]*?)<\/译文>\s*<\/翻译>/g;
 const VOICE_MARKUP = /<[语語]音[^>]*>/;
 
@@ -349,7 +349,7 @@ export function splitGroupTextChunks(text: string): string[] {
     const addPlain = (segment: string) => {
         for (const chunk of ChatParser.chunkText(segment)) {
             const content = VOICE_MARKUP.test(chunk) ? ChatParser.sanitize(chunk) : chunk;
-            if (content) chunks.push(content);
+            if (content && ChatParser.hasDisplayContent(content)) chunks.push(content);
         }
     };
     let last = 0;
@@ -357,7 +357,8 @@ export function splitGroupTextChunks(text: string): string[] {
         addPlain(normalized.slice(last, match.index));
         const original = ChatParser.sanitize(match[1].trim());
         const translated = ChatParser.sanitize(match[2].trim());
-        if (original || translated) chunks.push(original && translated ? `${original}\n%%BILINGUAL%%\n${translated}` : (original || translated));
+        const pair = bilingualBubbleContent(original, translated);
+        if (pair) chunks.push(pair);
         last = match.index! + match[0].length;
     }
     addPlain(normalized.slice(last));

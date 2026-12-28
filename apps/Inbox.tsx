@@ -7,8 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
-import { isChatPreviewMessage } from '../utils/chatMessageVisibility';
-import { inboxTime, preview, inboxOrder, groupPreview } from '../utils/inbox';
+import { inboxTime, preview, inboxOrder, inboxCursor } from '../utils/inbox';
 import { cachedPreview, readPreview, watchInbox } from '../utils/inboxCache';
 import TokenImg from '../components/os/TokenImg';
 import './Inbox.css';
@@ -81,10 +80,11 @@ export default function Inbox() {
     const refresh = () => {
       frame = 0;
       const pending = rows.map(r => readPreview(r.key, async () => {
+        const cursor = inboxCursor(r.group);
         const [m] = (r.group
-          ? await DB.getRecentGroupMessagesWithCount(r.id, 1, groupPreview)
-          : await DB.getRecentMessagesWithCount(r.id, 1, isChatPreviewMessage)).messages;
-        return { time: m?.timestamp || 0, body: preview(m),
+          ? await DB.getRecentGroupMessagesWithCount(r.id, 1, cursor.accept)
+          : await DB.getRecentMessagesWithCount(r.id, 1, cursor.accept)).messages;
+        return { time: cursor.time ?? m?.timestamp ?? 0, body: preview(m),
           sender: r.group && m ? (m.role === 'user' ? '我' : m.charId) : undefined };
       })).filter(Boolean);
       if (pending.length) void Promise.allSettled(pending).then(results => {

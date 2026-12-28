@@ -1,3 +1,5 @@
+import type { TtsProvider } from '../types';
+import { stripEmotionTags } from './minimaxTts';
 import { stripCallNarration } from '../features/personal/chatMedia/callFormat';
 import { extractInnerVoice, type InnerVoice } from '../features/personal/innerVoice/protocol';
 import { extractAvatarPerformanceTimeline, type AvatarPerformanceCue, type AvatarPerformanceDirection } from './avatarPerformance';
@@ -82,3 +84,11 @@ export function callVoiceTagDisplay(normalized: string, display: string, cleanVo
   if (hasCallDisplayDialogue(display)) return display;
   return normalized.replace(/<[语語]音[^>]*>([\s\S]*?)<\/\s*[语語]音\s*>/g, (_tag, body: string) => cleanVoice(body));
 }
+
+/**
+ * [happy] / [sad] 这类情绪标签：MiniMax 会念出来，删掉；鱼声和 ElevenLabs 靠它演，留给各自的合成清洗，
+ * 只把全角【】换成它们认的半角。
+ */
+export const prepareCallEmotionTags = (raw: string, provider: TtsProvider): string => provider === 'minimax'
+  ? stripEmotionTags(raw)
+  : raw.replace(/【\s*([a-z]+)\s*】/gi, '[$1]');

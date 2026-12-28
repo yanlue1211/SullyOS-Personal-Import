@@ -2,7 +2,7 @@ import { withReplyCancellation, type ReplyRun } from './chatReplyCancellation';
 
 import { DB } from './db';
 import { CharacterProfile, CharPlaylistSong } from '../types';
-import { sanitizeForBubble } from './sanitize';
+import { hasVisibleBubbleText, sanitizeForBubble } from './sanitize';
 import { extractTransferCommands } from './transferFormat';
 import { executeLifeDirectives } from './lifeRecords';
 import { CollaborationStore } from '../features/collaboration/store';
@@ -570,7 +570,7 @@ export const ChatParser = {
             .replace(/^#{1,6}\s+/gm, '')
             .replace(/^\s*[-*+]\s*$/gm, '')
             .trim();
-        return stripped.length > 0;
+        return hasVisibleBubbleText(stripped);
     },
 
     // Split text into bubbles (text and emojis)

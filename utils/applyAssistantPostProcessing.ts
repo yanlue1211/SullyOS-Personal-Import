@@ -69,7 +69,7 @@ import { readAssistantThinking, splitInlineThinking } from './assistantThinking'
 import { announceScheduleChanges, applyAssistantScheduleChanges } from './scheduleChange';
 import { isBlobRef } from './blobRef';
 import { consumeSARChatSurfaceChunk, type SARModuleSurfaceMeta } from './vrWorld/sarModuleRuntime';
-import { stripLeakedSourceTags } from './sanitize';
+import { bilingualBubbleContent, isBlankReply, stripLeakedSourceTags } from './sanitize';
 import {consumeFriendFeedMainReply} from './friendFeedMain';
 import {consumeHomeVisitReply} from './homeVisitReply';
 
@@ -89,6 +89,8 @@ export function buildReplySnapshotContent(msg: { type?: string; content: string 
     const trimmed = content.trim();
     // 值形态判断跟 chatPrompts 的 isMediaValue 同义：data: / http(s) / blobref 令牌都是"一张图"
     const looksLikeMedia = /^(data:|https?:\/\/)/i.test(trimmed) || isBlobRef(trimmed);
+    if (msg.type === 'social_card') return '[分享帖子]';
+    if (msg.type === 'social_profile_card') return '[分享 Spark 主页]';
     if (msg.type === 'emoji') return '[表情包]';
     if (msg.type === 'image' || looksLikeMedia) return '[图片]';
     return content.length > 10 ? content.slice(0, 10) + '...' : content;
@@ -159,11 +161,8 @@ export const splitSARChatSurfaceBubbles = (raw: string): string[] => {
         const stripEmoji = (value: string) => value.replace(/\[\[SEND_EMOJI:\s*.*?\]\]/g, '').trim();
         const original = ChatParser.sanitize(stripEmoji(match[1]));
         const translated = ChatParser.sanitize(stripEmoji(match[2]));
-        if (original || translated) {
-            chunks.push(original && translated
-                ? `${original}\n%%BILINGUAL%%\n${translated}`
-                : (original || translated));
-        }
+        const pair = bilingualBubbleContent(original, translated);
+        if (pair) chunks.push(pair);
         lastIndex = match.index + match[0].length;
     }
 
@@ -1131,10 +1130,8 @@ export async function applyAssistantPostProcessing(
                     s.replace(/\[\[SEND_EMOJI:\s*(.*?)\]\]/g, (_m, n) => { inlineEmojis.push(String(n).trim()); return ''; });
                 const originalText = ChatParser.sanitize(stripInlineEmoji(tagMatch[1]).trim());
                 const translatedText = ChatParser.sanitize(stripInlineEmoji(tagMatch[2]).trim());
-                if (originalText || translatedText) {
-                    const biContent = originalText && translatedText
-                        ? `${originalText}\n%%BILINGUAL%%\n${translatedText}`
-                        : (originalText || translatedText);
+                const biContent = bilingualBubbleContent(originalText, translatedText);
+                if (biContent) {
                     const replyData = globalMsgIndex === 0 ? aiReplyTarget : undefined;
                     await replyStep(async () => typingPause(Math.min(Math.max(biContent.length * 30, 400), 2000)));
                     await replyStep(async () => persistMessage({ charId: char.id, role: 'assistant', type: 'text', content: biContent, replyTo: replyData, metadata: takeMeta(mcdInheritMeta, biContent) } as any));
@@ -2561,7 +2558,8 @@ export async function applyAssistantPostProcessing(
         const sanitizedBody = ChatParser.sanitize(aiContent, { keepCitations: true })
             .replace(/\[\[INNER_STATE:\s*[\s\S]*?\]\]/g, '')
             .trim();
-        if (sanitizedBody) {
+        const blank = isBlankReply(sanitizedBody) && !aiContent.includes('[[撤回');
+        if (sanitizedBody && !blank) {
             const commands = /^\[\[撤回:上一条\]\][ \t]*$|^\[\[撤回原文:"([^\n]+)"\]\][ \t]*$/gm;
             let start = 0;
             let first = true;
@@ -2587,7 +2585,7 @@ export async function applyAssistantPostProcessing(
             if (aiContent.slice(start).trim()) {
                 await replyStep(() => renderAndPersist(aiContent.slice(start), first ? pendingThinkingChain : null));
             }
-        } else if (!leadInRendered && (data !== initialData || recallMatch || searchMatch || readDiaryMatch || fsReadDiaryMatch)) {
+        } else if (!leadInRendered && ((blank && !skipSecondPassLLM && lastAssistantMessageId == null) || data !== initialData || recallMatch || searchMatch || readDiaryMatch || fsReadDiaryMatch)) {
             // 跑过二轮却吐空, 且本轮还没展示过任何内容 → 至少补一句, 避免整轮静默。
             await replyStep(async () => renderAndPersist('嗯...', pendingThinkingChain));
         } else {
