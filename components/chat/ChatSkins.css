@@ -73,25 +73,35 @@
   --field-art: url('../../assets/chat/green-field.png');
   --field-base: #eafce4;
 }
-[data-chat-skin='purple'] .sully-chat-composer {
-  --field-art: url('../../assets/chat/purple-field.png');
-  --field-base: #f2ebff;
+[data-chat-skin='purple'] .sully-chat-inputbar {
+  --field-art: url('../../assets/chat/purple-field.svg');
+  --field-base: #f0e8ff;
+  --skin-ink: #75619e;
+  --skin-accent: #8152a5;
 }
-[data-chat-skin='silver'] .sully-chat-composer {
-  --field-art: url('../../assets/chat/silver-field.png');
-  --field-base: #edf1f6;
+[data-chat-skin='silver'] .sully-chat-inputbar {
+  --field-art: url('../../assets/chat/silver-field.svg');
+  --field-base: #e4e9f1;
+  --skin-ink: #494958;
+  --skin-accent: #484858;
 }
-[data-chat-skin='blue'] .sully-chat-composer {
-  --field-art: url('../../assets/chat/blue-field.png');
-  --field-base: #e2f4fc;
+[data-chat-skin='blue'] .sully-chat-inputbar {
+  --field-art: url('../../assets/chat/blue-field.svg');
+  --field-base: #d8edff;
+  --skin-ink: #356985;
+  --skin-accent: #578cad;
 }
-[data-chat-skin='red'] .sully-chat-composer {
-  --field-art: url('../../assets/chat/red-field.png');
-  --field-base: #ffdfdc;
+[data-chat-skin='red'] .sully-chat-inputbar {
+  --field-art: url('../../assets/chat/red-field.svg');
+  --field-base: #ffdee3;
+  --skin-ink: #952041;
+  --skin-accent: #a61d48;
 }
-[data-chat-skin='pink'] .sully-chat-composer {
-  --field-art: url('../../assets/chat/pink-field.png');
-  --field-base: #ffe6ee;
+[data-chat-skin='pink'] .sully-chat-inputbar {
+  --field-art: url('../../assets/chat/pink-field.svg');
+  --field-base: #ffe2f1;
+  --skin-ink: #a94471;
+  --skin-accent: #c4467c;
 }
 [data-chat-skin] .sully-chat-inputbar {
   padding-bottom: var(--safe-bottom, 0px);
@@ -106,7 +116,7 @@
   isolation: isolate;
   background-color: var(--field-base);
 }
-/* The first 132 source pixels contain only the frame. Stretch the middle, never the ears. */
+/* Gold and green: the first 132 source pixels contain only the frame. Stretch the middle, never the ears. */
 [data-chat-skin] .sully-chat-composer::after {
   content: '';
   grid-area: 1 / 1 / 2 / -1;
@@ -196,8 +206,7 @@
   padding-right: 54px;
 }
 [data-chat-skin='blue'] .sully-chat-header::before,
-[data-chat-skin='blue'] .sully-chat-header::after,
-[data-chat-skin='blue'] .sully-chat-composer::before {
+[data-chat-skin='blue'] .sully-chat-header::after {
   content: '';
   position: absolute;
   pointer-events: none;
@@ -223,23 +232,9 @@
   opacity: 0.88;
   animation: sgya-hf 4s ease-in-out infinite;
 }
-[data-chat-skin='blue'] .sully-chat-composer::before {
-  left: 2px;
-  top: -44px;
-  width: 48px;
-  height: 48px;
-  background: url('../../assets/chat/ocean-composer.png') center/contain no-repeat;
-  opacity: 0.85;
-  animation: sgya-if 3.5s ease-in-out infinite;
-}
 @keyframes sgya-hf {
   50% {
     transform: translateY(calc(-50% - 3px));
-  }
-}
-@keyframes sgya-if {
-  50% {
-    transform: translateY(-3px);
   }
 }
 @keyframes sgya-wave {
@@ -249,8 +244,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-chat-skin='blue'] .sully-chat-header::after,
-  [data-chat-skin='blue'] .sully-chat-header::before,
-  [data-chat-skin='blue'] .sully-chat-composer::before {
+  [data-chat-skin='blue'] .sully-chat-header::before {
     animation: none;
   }
 }
@@ -286,3 +280,17 @@
 [data-chat-skin='gold'] .sully-chat-send-button { color: #d1a53e !important; }
 [data-chat-skin='green'] .sully-chat-header .sully-chat-name,
 [data-chat-skin='purple'] .sully-chat-header .sully-chat-name { color: #c6995b; }
+
+/* 360 × 48 SVG frames. Keep ears and ornaments at their native size.
+   Only the straight sides and blank centre stretch when text wraps. */
+.sully-chat-root:is([data-chat-skin='blue'], [data-chat-skin='red'], [data-chat-skin='silver'], [data-chat-skin='pink'], [data-chat-skin='purple']) .sully-chat-inputbar {
+  background: var(--field-base) !important;
+  padding-bottom: max(16px, var(--safe-bottom, 0px));
+}
+.sully-chat-root:is([data-chat-skin='blue'], [data-chat-skin='red'], [data-chat-skin='silver'], [data-chat-skin='pink'], [data-chat-skin='purple']) .sully-chat-composer {
+  padding-top: 9px;
+}
+.sully-chat-root:is([data-chat-skin='blue'], [data-chat-skin='red'], [data-chat-skin='silver'], [data-chat-skin='pink'], [data-chat-skin='purple']) .sully-chat-composer::after {
+  margin: -8px 0 -4px;
+  border-image: var(--field-art) 29 64 16 fill / 29px 64px 16px;
+}
