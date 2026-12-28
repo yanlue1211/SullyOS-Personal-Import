@@ -1,3 +1,4 @@
+import {unlink as unlinkAnyu} from '../features/anyu/rollback';
 import { deleteMessageVoice } from './messageVoiceStorage';
 import { calibratedDeliveryKey } from './chatDeliveryReceipts';
 import type { Message } from '../types';
@@ -32,7 +33,7 @@ function readTail(store: IDBObjectStore, charId: string, done: (rows: Message[])
         const cursor = request.result;
         if (!cursor) { done(rows.reverse()); return; }
         const row: Message = cursor.value;
-        if (row.groupId || row.type === 'secret_note') { cursor.continue(); return; }
+        if ((row.type==='anyu_card' && row.metadata?.anyuSource) || row.groupId || row.type === 'secret_note') { cursor.continue(); return; }
         const sameTurnCard = !!(row.metadata?.chatTurnId || row.metadata?.activeMsg2)
             && isVisibleChatMessage(row) && row.role !== 'user';
         if ((!editable(row) && !sameTurnCard) || (key !== undefined && key !== turnKey(row))) {
@@ -110,6 +111,7 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                         abort('本轮包含上下文断点，请先在聊天设置里调整断点。');
                         return;
                     }
+                    if(preview.mode==='reroll') unlinkAnyu(tx,current.filter(row=>!preview.targetIds||preview.targetIds.includes(row.id)));
                     for (const id of receipts) assets.put({ id: calibratedDeliveryKey(charId, id), data: true });
                     for (const [index, row] of current.entries()) {
                         if (preview.targetIds && !preview.targetIds.includes(row.id)) continue;
@@ -126,6 +128,8 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                         const slot = current[index];
                         if (preview.targetIds && (!slot || !preview.targetIds.includes(slot.id))) continue;
                         const meta = { ...bubble.metadata };
+                        if(preview.mode==='reroll') delete meta.anyuOwner;
+                        else if(slot?.metadata?.anyuOwner) meta.anyuOwner=slot.metadata.anyuOwner;
                         // Read the current switch in the same transaction: it may have changed since preview.
                         if (preview.mode === 'reroll' && !profile.result?.showThinkingChain) {
                             delete meta.thinkingChain;

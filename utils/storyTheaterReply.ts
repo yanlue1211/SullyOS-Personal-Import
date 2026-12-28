@@ -1,3 +1,4 @@
+import {unlink as unlinkAnyu} from '../features/anyu/rollback';
 import {prepareRefold,sceneDelivery} from '../features/starwish/sceneReroll';
 import type { CharacterProfile, Message } from '../types';
 import { openDB } from './db';
@@ -21,7 +22,7 @@ export async function replaceStoryTheaterReply(original: Message, content: strin
     const ids = [...new Set([original.id, ...mirrorIds])];
     const db = await openDB();
     return new Promise((resolve, reject) => {
-        const transaction = db.transaction(fold?['messages','assets']:['messages'], 'readwrite');
+        const transaction = db.transaction(fold||original.metadata?.anyuOwner?['messages','assets']:['messages'], 'readwrite');
         const store = transaction.objectStore('messages');
         let failure: Error | undefined;
         transaction.oncomplete = () => {
@@ -40,6 +41,7 @@ export async function replaceStoryTheaterReply(original: Message, content: strin
                     transaction.abort();
                     return;
                 }
+                if(id===original.id&&original.metadata?.anyuOwner)unlinkAnyu(transaction,[current]);
                 store.put({ ...current, content, metadata: { ...current.metadata, ...(id === original.id ? metadata : {}), sceneWishAction:undefined,sceneWishHandled:undefined } });
             };
         }

@@ -682,6 +682,8 @@ export async function applyAssistantPostProcessing(
         }
         if(!rawAiContent.trim())return;
     }
+    const health = rawAiContent.includes('<安愈>') ? (await import('../features/anyu/model')).parse(rawAiContent) : null;
+    if(health) rawAiContent=health.text;
     if(rawAiContent.includes('<星愿瓶')){
         const {resolveWishTurn,FOLLOWUP}=await import('../features/starwish/bridge');
         const wish=await replyStep(()=>resolveWishTurn(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,
@@ -2593,6 +2595,7 @@ export async function applyAssistantPostProcessing(
         }
     }
     // Attach one heart to the final assistant message of this response, not its first bubble.
+    if(health?.action && lastAssistantMessageId!=null) await import('../features/anyu/store').then(m=>m.record(char.id,health.action,lastAssistantMessageId!)).catch(()=>addToast('安愈记录未保存','error'));
     if (pendingInnerVoice && lastAssistantMessageId != null) {
         await replyStep(async () => DB.updateMessageMetadata(lastAssistantMessageId!, previous => ({ ...(previous || {}), innerVoice: pendingInnerVoice })));
         setMessages(await replyStep(readRefreshTail));

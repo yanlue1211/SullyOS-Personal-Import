@@ -1529,6 +1529,10 @@ const MessageItem = React.memo(({
         <YueqiCard message={m} disabled={selectionMode}/>
     </div>;
 
+    if (m.type === 'anyu_card') return <div className="mx-4 my-2 rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-950 text-sm whitespace-pre-wrap break-words" {...interactionProps}>
+        {selectionMode && <button onClick={()=>onToggleSelect(m.id)}>{isSelected?'☑':'□'}</button>}
+        <details><summary className="font-semibold cursor-pointer">{m.content.split('\n')[0]}</summary>{m.content.split('\n').slice(1).join('\n')}</details>
+    </div>;
     if (m.type === 'starwish_card') return <div className={`w-full px-4 py-2 flex justify-center relative ${selectionMode ? 'pl-12' : ''}`} {...interactionProps}>
         {selectionMode && <button type="button" aria-label="选择星愿瓶卡片" aria-pressed={isSelected} onClick={e=>{e.stopPropagation();onToggleSelect(m.id);}}>{isSelected?'☑':'□'}</button>}
         <div className={selectionMode?'pointer-events-none':''}><ChatCardSurface message={m}><StarwishCard message={m} characterName={charName}/></ChatCardSurface></div>

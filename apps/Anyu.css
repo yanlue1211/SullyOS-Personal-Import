@@ -1,0 +1,128 @@
+.anyu {
+  --ink: #154c49;
+  --wash: #e4efeb;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #f5f6f1;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.65;
+  padding-top: calc(var(--safe-top, 0px) + 34px);
+  color-scheme: light;
+}
+.anyu :is(header, nav) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+}
+.anyu header strong {
+  font-size: 20px;
+  letter-spacing: 0.15em;
+}
+.anyu header select {
+  margin-left: auto;
+  width: 48%;
+}
+.anyu :is(button, input, select, textarea, summary) {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 15px;
+  color: inherit;
+}
+.anyu :is(input, textarea, select) {
+  font-size: 16px;
+  background: #f2f6f4;
+  width: 100%;
+  margin: 4px 0;
+  min-width: 0;
+}
+.anyu input[type="checkbox"] {
+  width: 20px;
+  vertical-align: middle;
+  margin-right: 8px;
+  accent-color: var(--ink);
+}
+.anyu textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.anyu main {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 16px 40px;
+}
+.anyu fieldset {
+  min-width: 0;
+  margin: auto;
+  max-width: 560px;
+}
+.anyu :is(section, article) {
+  background: white;
+  border-radius: 24px;
+  padding: 19px;
+  margin: 12px 0;
+  box-shadow: 0 5px 16px #234b4208;
+  overflow-wrap: anywhere;
+}
+.anyu article {
+  background:
+    radial-gradient(ellipse at 105% -30%, #fbe2ab66, transparent 53%),
+    linear-gradient(130deg, #124143, #277166);
+  color: white;
+  padding: 25px 21px;
+}
+.anyu :is(h2, h3) {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 5px 0;
+}
+.anyu h2 {
+  font-size: 22px;
+}
+.anyu p {
+  white-space: pre-wrap;
+  margin: 12px 0;
+}
+.anyu small {
+  font-size: 12px;
+  opacity: 0.83;
+}
+.anyu button {
+  min-width: 44px;
+  margin: 3px;
+  background: var(--wash);
+  font-weight: 600;
+}
+.anyu button:disabled {
+  opacity: 0.5;
+}
+.anyu button:active {
+  transform: scale(0.97);
+}
+.anyu .primary,
+.anyu [aria-current="true"],
+.anyu .notice {
+  background: var(--ink);
+  color: white;
+}
+.anyu label {
+  display: block;
+  padding: 6px 0;
+}
+.anyu nav {
+  background: white;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.anyu nav button {
+  flex: 1;
+  background: transparent;
+}
+.anyu progress {
+  width: 100%;
+  accent-color: #377769;
+}

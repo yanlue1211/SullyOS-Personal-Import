@@ -1,3 +1,5 @@
+import {prompt as healthPrompt,record as healthRecord} from '../../../features/anyu/store';
+import {parse as healthParse} from '../../../features/anyu/model';
 import {storyArchiveTimeContext,storyArchiveFloorTimes} from '../../../utils/storyChronology';
 import {runStoryAutoArchive,resolveTheaterEntryCharMeta} from '../../../utils/storyTheaterArchive';
 import {storeStoryVectorArchive,resolveMemoryPalaceLlm,hasRunnableMemoryPalaceLlm} from '../../../utils/memoryPalace/pipeline';
@@ -836,7 +838,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const oracleBlock=await oracleContext(threadId);
             const wishCatalog=promptEntry.writesToCharacterMemory&&!isReroll?await sceneWishPrompt(actors):'';
             const wishReceipt=promptEntry.writesToCharacterMemory?pendingSceneWishPrompt(history,{scopeId:threadId,source:'story_theater',theaterId:entry.id},actors):'';
-            const wishPrompt=[wishCatalog,wishReceipt].filter(Boolean).join('\n\n');
+            const healthActor=promptEntry.writesToCharacterMemory&&actors.length===1?actors[0]:null;
+            const wishPrompt=[wishCatalog,wishReceipt,healthActor?await healthPrompt(healthActor.id,undefined,rerollTarget?.id):''].filter(Boolean).join('\n\n');
             const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
             const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
@@ -942,7 +945,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if('result' in yiyu&&yiyu.result&&'charId' in yiyu&&yiyu.charId&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)){
                 try{const {continueActivity}=await import('../../../features/yiyu/runtime');await continueActivity({charId:yiyu.charId,requestId:`story:${entry.id}:${userMessageId||'opening'}`,result:yiyu.result,turn:{user:history.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis:[],categories:[]}});}catch(error){if(!(error instanceof Error&&error.name==="AbortError"))reportActivityFailure(actors.find(actor=>actor.id===yiyu.charId)?.name||"当前角色","后续活动",error);}
             }
-            const wish=takeSceneWishAction(yiyu.text,actors,promptEntry.writesToCharacterMemory&&!isReroll);
+            const health=healthParse(yiyu.text);
+            const wish=takeSceneWishAction(health.text,actors,promptEntry.writesToCharacterMemory&&!isReroll);
             if(wish.error)addToast(wish.error,'error');
             const content = affinityEnabled
                 ? reconcileStoryAffinityScores(
@@ -961,8 +965,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (isReroll && rerollTarget) {
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
                 await replaceStoryTheaterReply(rerollTarget, content, replyMetadata,before);
+                if(healthActor)await healthRecord(healthActor.id,health.action,rerollTarget.id);
             } else {
-                if(content.trim())await saveCentralAndMirrors('assistant', content, replyMetadata);
+                if(content.trim()){const id=await saveCentralAndMirrors('assistant', content, replyMetadata);if(healthActor)await healthRecord(healthActor.id,health.action,id);}
             }
             if (!isContinueTurn) setInput('');
             setAffinityDrafts({});

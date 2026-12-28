@@ -1,3 +1,5 @@
+import {prompt as healthPrompt,record as healthRecord} from '../features/anyu/store';
+import {parse as healthParse} from '../features/anyu/model';
 import {acceptMeetingReply, MeetingGeneration, MeetingStoppedError, openPreview, consumePreview, discardPreview} from '../utils/meetingGeneration';
 import {reportActivityFailure} from '../features/yiyu/activityErrors';
 import {context as yiyuContext,consume as consumeYiyu} from '../features/yiyu/bridge';
@@ -596,6 +598,7 @@ const DateApp: React.FC = () => {
         // 线下会话也可让角色自行预约未来的 2.0 主动联系，和离开后自动消息分开。
         const scheduling = await prepareInPersonScheduling([char], true, true, new Map([[char.id, currentEncounterId]]));
         insertInPersonScheduleContext(messages, scheduling.prompt);
+        insertInPersonScheduleContext(messages, await healthPrompt(char.id));
         insertInPersonScheduleContext(messages, await sceneWishPrompt([char]));
         insertInPersonScheduleContext(messages, await yiyuContext(char.id));
         const {recentMusicContext}=await import('../features/yiyu/musicCompletion');
@@ -610,7 +613,8 @@ const DateApp: React.FC = () => {
         if(yiyu.result&&!(yiyu.result as any).replayed&&['browse','read','music','musicCatalog','draw','revise','book'].includes((yiyu.result as any).action)){
             try{const {continueActivity}=await import('../features/yiyu/runtime');await continueActivity({charId:char.id,requestId:`date:${userMessageId||Date.now()}`,result:yiyu.result,turn:{user:messages.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis,categories:[]}});}catch(error){if(!(error instanceof Error&&error.name==="AbortError"))reportActivityFailure(char.name,"后续活动",error);}
         }
-        const wish = takeSceneWishAction(yiyu.text,[char]);
+        const health=healthParse(yiyu.text);
+        const wish = takeSceneWishAction(health.text,[char]);
         if(wish.error)addToast(wish.error,'error');
         const actionResult = extractDateActionChoices(wish.text);
         const parsed = parseSARModuleReply(actionResult.body, sarModulePlan);
@@ -630,7 +634,7 @@ const DateApp: React.FC = () => {
             : undefined;
 
         // 3. Save AI Response
-        if(parsed.canonical.trim())await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        if(parsed.canonical.trim())await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { ...(wish.action?{sceneWishAction:wish.action}:{}), dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } }).then(id=>healthRecord(char.id,health.action,id));
         if (sarModulePlan.character) {
             updateCharacter(char.id, previous => ({
                 vrState: { ...(previous.vrState || { enabled: false, intervalMinutes: 120 }), sarModule: advanceSARModuleAfterReply(previous.vrState?.sarModule, sarModulePlan.character) },
@@ -715,10 +719,12 @@ const DateApp: React.FC = () => {
             useVisionDescriptions: apiConfig.visionApi?.enabled === true,
         });
         insertInPersonScheduleContext(messages, await datePendingSceneWishPrompt({scopeId:char.id,source:'date',dateEncounterId:currentEncounterId},[char],lastMsg.id));
+        insertInPersonScheduleContext(messages,await healthPrompt(char.id,undefined,lastMsg.id));
         // Reroll 略调高温度求多样性，但绝不低于用户配置的基线。
         const rawContent = await acceptMeetingReply(generation,()=>requestDateReply(apiConfig,messages,Math.max(resolveDialogueApi(apiConfig, char).temperature ?? 0.85, 0.9),char,generation.signal));
         const sarPlan = getSARModuleRuntimePlan(char, userProfile);
-        const actionResult = extractDateActionChoices(rawContent);
+        const health=healthParse(rawContent);
+        const actionResult = extractDateActionChoices(health.text);
         const parsed = parseSARModuleReply(actionResult.body, sarPlan);
         const sarModuleEvents = createSARModuleEventMeta(sarPlan);
         const userSurface = sarPlan.user?.phase === 'active' && parsed.userSurface
@@ -738,9 +744,11 @@ const DateApp: React.FC = () => {
         // 生成成功后才删旧回复：以前先删后调 API，请求一失败上一条剧情就永久消失
         if(omitted){
             await replaceStoryTheaterReply(lastMsg,parsed.canonical,{ dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) },dateMessages);
+            await healthRecord(char.id,health.action,lastMsg.id);
         }else{
         await DB.deleteMessage(lastMsg.id);
-        await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        const healthId=await DB.saveMessage({ charId: char.id, role: 'assistant', type: 'text', content: parsed.canonical, metadata: { dateActionChoices: actionResult.choices, dateActionChoicesSource: parsed.canonical, source: 'date', dateEncounterId: currentEncounterId, ...(assistantSurface ? { sarModuleSurface: assistantSurface } : {}) } });
+        await healthRecord(char.id,health.action,healthId);
         }
         markDateTurnDirty(char);
         trackEvent('重掷见面回复', { 目标: '回复' });

@@ -68,6 +68,7 @@ export const WORLDBOOK_SCENE_CATEGORIES = [
             { id: 'apps.spark', label: 'Spark' },
             { id: 'apps.friendFeed', label: '哔哔' },
             { id: 'apps.moments', label: '朋友圈' },
+            { id: 'apps.anyu', label: '安愈' },
             { id: 'apps.starwish', label: '星愿瓶' },
             { id: 'apps.yiyu', label: '一隅' },
             { id: 'apps.workroom', label: '造物间' },

@@ -13,6 +13,7 @@ export enum AppID {
   SongArchive = 'song_archive',
   Workroom = 'workroom',
   Yiyu = 'yiyu',
+  Anyu = 'anyu',
   Starwish = 'starwish',
   Interweave = 'interweave',
   Yueqi = 'yueqi',
@@ -4474,7 +4475,7 @@ export interface GameSession {
     lastPlayedAt: number;
 }
 
-export type MessageType = 'starwish_card' | 'moments_card' | 'workroom_card' | 'audio' | 'friend_feed_share_card' | 'friend_feed_card' | 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card';
+export type MessageType = 'anyu_card' | 'starwish_card' | 'moments_card' | 'workroom_card' | 'audio' | 'friend_feed_share_card' | 'friend_feed_card' | 'secret_note' | 'text' | 'image' | 'emoji' | 'voice' | 'collaboration_file' | 'interaction' | 'transfer' | 'system' | 'social_card' | 'social_profile_card' | 'chat_forward' | 'xhs_card' | 'score_card' | 'music_card' | 'mcd_card' | 'luckin_card' | 'html_card' | 'news_card' | 'vr_card' | 'trpg_card' | 'novel_card' | 'world_card' | 'sim_card' | 'phone_card' | 'webpage_card' | 'theater_card' | 'room_card' | 'life_card' | 'group_topic_card';
 
 export interface Message {
     id: number;
