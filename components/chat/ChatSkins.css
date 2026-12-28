@@ -206,7 +206,8 @@
   padding-right: 54px;
 }
 [data-chat-skin='blue'] .sully-chat-header::before,
-[data-chat-skin='blue'] .sully-chat-header::after {
+[data-chat-skin='blue'] .sully-chat-header::after,
+[data-chat-skin='blue'] .sully-chat-composer::before {
   content: '';
   position: absolute;
   pointer-events: none;
@@ -232,9 +233,23 @@
   opacity: 0.88;
   animation: sgya-hf 4s ease-in-out infinite;
 }
+[data-chat-skin='blue'] .sully-chat-composer::before {
+  left: 2px;
+  top: -44px;
+  width: 48px;
+  height: 48px;
+  background: url('../../assets/chat/ocean-composer.png') center/contain no-repeat;
+  opacity: 0.85;
+  animation: sgya-if 3.5s ease-in-out infinite;
+}
 @keyframes sgya-hf {
   50% {
     transform: translateY(calc(-50% - 3px));
+  }
+}
+@keyframes sgya-if {
+  50% {
+    transform: translateY(-3px);
   }
 }
 @keyframes sgya-wave {
@@ -244,7 +259,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-chat-skin='blue'] .sully-chat-header::after,
-  [data-chat-skin='blue'] .sully-chat-header::before {
+  [data-chat-skin='blue'] .sully-chat-header::before,
+  [data-chat-skin='blue'] .sully-chat-composer::before {
     animation: none;
   }
 }
