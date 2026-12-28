@@ -1,0 +1,141 @@
+import { it, expect, vi } from "vitest";
+import { DB } from "./db";
+import {
+  blank,
+  context,
+  draft,
+  tick,
+  status,
+  DAY,
+  entry,
+  parse,
+  fromAction,
+} from "../features/anyu/model";
+import { read, write, record, prompt } from "../features/anyu/store";
+import { history } from "../features/anyu/report";
+import { isPersonalTextAsset } from "./activityBackup";
+import { replaceStoryTheaterReply } from "./storyTheaterReply";
+function setup() {
+  const b = blank(crypto.randomUUID());
+  b.enabled = true;
+  const c = draft("腰伤", "长期康复");
+  c.original = "无法跳舞";
+  b.cases.push(c);
+  return { b, c };
+}
+it("默认十年不抽，未建档不加提示，完整病名不入日常", () => {
+  const b = blank("a");
+  b.enabled = true;
+  const rng = vi.fn(() => 0);
+  for (let i = 1; i < 3651; i++) tick(b, Date.now() + DAY * i, rng);
+  expect(rng).not.toHaveBeenCalled();
+  expect(context(b)).toBe("");
+  b.rate = 1;
+  tick(b, Date.now() + DAY * 4000, rng);
+  expect(b.cases).toHaveLength(1);
+  expect(context(b)).not.toMatch(/流感|肠胃炎|咽炎/);
+  tick(b, Date.now() + DAY * 4005, rng);
+  expect(b.cases).toHaveLength(1);
+});
+it("病程按真实时间结束，自动计划不挤占陪同", () => {
+  const { b, c } = setup();
+  const d = draft("急性肠胃炎");
+  b.cases.push(d);
+  expect(status(b, d, d.start + 5 * DAY).done).toBe(true);
+  Object.assign(c, {
+    next: Date.now(),
+    mode: "自动",
+    plan: "训练",
+    accompany: true,
+  });
+  tick(b);
+  expect(b.events).toHaveLength(0);
+  c.accompany = false;
+  tick(b);
+  tick(b);
+  expect(b.events).toHaveLength(1);
+});
+it("拒绝不存在的疾病、猜测和重复", () => {
+  const { b, c } = setup();
+  const { text, action } = parse(
+    '正文<安愈>{"病项":"腰伤","事件":"康复","详情":"已完成"}</安愈>',
+  );
+  expect(text).toBe("正文");
+  expect(fromAction(b, { ...action, 事件: "计划" }, 1)).toBeUndefined();
+  expect(fromAction(b, { ...action, 病项: "流感" }, 1)).toBeUndefined();
+  b.events.push(fromAction(b, action, 1)!);
+  expect(fromAction(b, action, 2)).toBeUndefined();
+});
+it("历史批注仅取公开，同角色同病项", () => {
+  const { b, c } = setup(),
+    e = entry(c.id, "复查", "已到");
+  e.notes = [
+    { visibility: "私人", text: "秘密" },
+    { visibility: "重要", text: "跳舞" },
+  ];
+  b.events.push(e, entry("other", "不相干", "其他"));
+  expect(history(b, e, [])).toContain("跳舞");
+  expect(history(b, e, [])).not.toMatch(/秘密|其他/);
+  expect(isPersonalTextAsset("anyu:v1:abc")).toBe(true);
+});
+it.each(["删除", "重写"])("实际数据库关联撤销 %s", async (mode) => {
+  const { b, c } = setup(),
+    charId = b.charId;
+  await DB.saveCharacter({ id: charId, name: "测试" } as any);
+  const saved = await write(b);
+  const id = await DB.saveMessage({
+    charId,
+    role: "assistant",
+    type: "text",
+    content: "康复完成",
+  });
+  await record(charId, { 病项: "腰伤", 事件: "康复", 详情: "完成" }, id);
+  const next = await read(charId),
+    e = next.events[0];
+  const char = { systemPrompt: "以前无法跳舞" };
+  await prompt(charId, char);
+  expect(char.systemPrompt).not.toContain("无法跳舞");
+  expect(status(next, c).progress).toBe(2);
+  e.report = "完整报告";
+  await write(next, [e]);
+  const withReport = await read(charId);
+  expect(status(withReport, c).progress).toBe(2);
+  expect(withReport.events[0].cards).toHaveLength(2);
+  await expect(write(saved)).rejects.toThrow();
+  if (mode === "删除") await DB.deleteMessage(id);
+  else
+    await replaceStoryTheaterReply(
+      (await DB.getMessageById(id))!,
+      "另一条",
+      {},
+    );
+  expect((await read(charId)).events).toHaveLength(0);
+  for (const card of withReport.events[0].cards!)
+    expect(await DB.getMessageById(card)).toBeFalsy();
+});
+it("聊天末尾附卡仍可整轮重写，保留不相关治疗", async () => {
+  const { acceptRevision, loadRevisionTurn } =
+    await import("./chatTurnRevision");
+  const { b, c } = setup(),
+    charId = b.charId;
+  await DB.saveCharacter({ id: charId, name: "测试" } as any);
+  b.events.push(entry(c.id, "就诊", "先前独立记录", 3));
+  await write(b);
+  const id = await DB.saveMessage({
+    charId,
+    role: "assistant",
+    type: "text",
+    content: "做完了",
+  });
+  await record(charId, { 病项: c.name, 事件: "康复", 详情: "完成" }, id);
+  const originals = await loadRevisionTurn(charId);
+  expect(originals.map((v) => v.id)).toEqual([id]);
+  await acceptRevision({
+    originals,
+    bubbles: [{ type: "text", content: "刚醒" }],
+    mode: "reroll",
+  });
+  const after = await read(charId);
+  expect(after.events).toHaveLength(1);
+  expect(status(after, c).progress).toBe(3);
+});

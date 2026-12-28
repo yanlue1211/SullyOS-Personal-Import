@@ -1084,7 +1084,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         }
     }, [isTyping, instantChatPending, messages]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const canReroll = !isTyping && !pendingText.some(item => item.message.charId === activeCharacterId) && messages.length > 0 && messages[messages.length - 1].role === 'assistant';
+    const canReroll = !isTyping && !pendingText.some(item => item.message.charId === activeCharacterId) && messages.length > 0 && (messages[messages.length - 1].role === 'assistant' || (messages.at(-1)?.type==='anyu_card' && !!messages.at(-1)?.metadata?.anyuSource));
 
     // --- Translation: pure frontend toggle (no API calls, bilingual data is already in message content) ---
     const handleTranslateToggle = useCallback((msgId: number) => {

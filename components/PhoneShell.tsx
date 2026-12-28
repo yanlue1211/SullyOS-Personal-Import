@@ -77,6 +77,8 @@ const DesktopPetOverlay = React.lazy(() => import('./desktopPet/DesktopPetOverla
 const TapNestApp = lazyApp(() => import('../apps/TapNestApp'));
 const YueqiApp = lazyApp(() => import('../apps/YueqiApp'));
 const InterweaveApp = lazyApp(() => import('../apps/InterweaveApp'));
+import { AnyuPopup } from '../features/anyu/Popup';
+const AnyuApp = lazyApp(() => import('../apps/AnyuApp'));
 const StarwishApp = lazyApp(() => import('../apps/StarwishApp'));
 const YiyuApp = lazyApp(() => import('../apps/YiyuApp'));
 const WorkroomApp = lazyApp(() => import('../apps/WorkroomApp'));
@@ -125,7 +127,7 @@ const APP_BY_ID: Partial<Record<AppID, PreloadableLazy>> = {
   [AppID.FAQ]: FAQApp, [AppID.Game]: GameApp, [AppID.Worldbook]: WorldbookApp,
   [AppID.Novel]: NovelApp, [AppID.Bank]: BankApp, [AppID.XhsStock]: XhsStockApp,
   [AppID.XhsFreeRoam]: XhsFreeRoamApp, [AppID.Browser]: BrowserApp, [AppID.Songwriting]: SongwritingApp,
-  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Yiyu]: YiyuApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.DesktopPet]: DesktopPetApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
+  [AppID.Music]: MusicApp, [AppID.SongArchive]: SongArchiveApp, [AppID.Workroom]: WorkroomApp, [AppID.Yiyu]: YiyuApp, [AppID.Anyu]: AnyuApp, [AppID.Starwish]: StarwishApp, [AppID.Interweave]: InterweaveApp, [AppID.Yueqi]: YueqiApp, [AppID.DesktopPet]: DesktopPetApp, [AppID.TapNest]: TapNestApp, [AppID.Call]: CallApp, [AppID.VoiceDesigner]: VoiceDesignerApp,
   [AppID.Guidebook]: GuidebookApp, [AppID.LifeSim]: LifeSimApp, [AppID.MemoryPalace]: MemoryPalaceApp,
   [AppID.Handbook]: HandbookApp, [AppID.QQBridge]: QQBridge, [AppID.HotNews]: HotNewsApp,
   [AppID.VRWorld]: VRWorldApp, [AppID.CharCreatorDev]: CharCreatorDevApp, [AppID.SpecialMoments]: SpecialMomentsApp,
@@ -1132,6 +1134,7 @@ const PhoneShell: React.FC = () => {
       case AppID.TapNest: return <TapNestApp />;
       case AppID.Yueqi: return <YueqiApp />;
       case AppID.Interweave: return <InterweaveApp />;
+      case AppID.Anyu: return <AnyuApp />;
       case AppID.Starwish: return <StarwishApp />;
       case AppID.Yiyu: return <YiyuApp />;
       case AppID.Workroom: return <WorkroomApp />;
@@ -1176,6 +1179,7 @@ const PhoneShell: React.FC = () => {
 
   return (
     <div className="sully-phone-shell relative w-full h-full overflow-hidden bg-gradient-to-br from-pink-200 via-purple-200 to-indigo-200 text-slate-900 font-sans select-none overscroll-none">
+       {!isLocked && <AnyuPopup />}
        {/* Optimized Background Layer */}
        {/* 壁纸底层：进 App 时只柔和虚化/压暗作背景，不再做缩放「过场」——
           进 App 的过渡感统一交给 App 容器的淡入（见下方 animate-fade-in 包裹层）。

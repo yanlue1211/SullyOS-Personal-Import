@@ -17140,6 +17140,7 @@ var WORLDBOOK_SCENE_CATEGORIES = [
       { id: "apps.spark", label: "Spark" },
       { id: "apps.friendFeed", label: "\u54D4\u54D4" },
       { id: "apps.moments", label: "\u670B\u53CB\u5708" },
+      { id: "apps.anyu", label: "\u5B89\u6108" },
       { id: "apps.starwish", label: "\u661F\u613F\u74F6" },
       { id: "apps.yiyu", label: "\u4E00\u9685" },
       { id: "apps.workroom", label: "\u9020\u7269\u95F4" },

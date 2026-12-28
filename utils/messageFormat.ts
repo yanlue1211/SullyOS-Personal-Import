@@ -135,6 +135,7 @@ export function normalizeMessageContent(
     if (place) return `[分享位置] ${place}`;
     const type = msg.type as string;
     if (type === 'vr_card') return libraryCardPrompt(typeof msg.content === 'string' ? msg.content : '', msg.metadata as VRCardMeta | undefined);
+    if (type === 'anyu_card') return msg.content;
     if (type === 'starwish_card') return wishMessageText(msg);
     if (type === 'workroom_card') return workroomMessageText(msg);
     if (type === 'secret_note') return secretNoteContext(msg.content);

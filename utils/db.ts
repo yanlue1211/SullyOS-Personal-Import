@@ -1,3 +1,4 @@
+import {unlink as unlinkAnyu} from '../features/anyu/rollback';
 import { LocalMediaRestore, isImagePatchStore, preserveLocalMedia, restrictSupplement, fillImages, pickImages } from './backupLocalMedia';
 import { withoutLuckinLocation } from './luckinLocation';
 import { changedConversation } from './inboxCache';
@@ -1740,6 +1741,7 @@ export const DB = {
                   deleteMessageVoice(assetStore, id);
                   store.delete(id);
                   if (--remaining === 0 && deletedMessages.length > 0) {
+                      unlinkAnyu(transaction,deletedMessages);
                       effects = applyLibraryCardDeletionsInTx(annStore, charStore, deletedMessages, { rewindBookmarks: true });
                   }
               };
