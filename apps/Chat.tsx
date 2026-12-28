@@ -1,3 +1,5 @@
+import ChatHistorySearch from '../components/chat/ChatHistorySearch';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import { setLuckinSessionLocation } from '../utils/luckinLocation';
 import { dialectSpeech, dialectText, adaptDialectCues, routedDialect } from '../utils/dialectVoice';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
@@ -148,7 +150,7 @@ import { resolveTtsProvider } from '../utils/ttsProvider';
 import { unlockWhiteboxAudio } from '../utils/whiteboxSound';
 import { useChatNotificationSound } from '../hooks/useChatNotificationSound';
 import { normalizeTranslationLangLabel, isTranslationLangPreset } from '../utils/translationLang';
-import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } from '../components/character/CharacterGroupFilter';
+import ForwardTargetModal from '../components/chat/ForwardTargetModal';
 import { trackEvent, noteMessageSent, presetOrCustom } from '../utils/analytics';
 import { markAmsgStateDirty, markAmsgStateDirtyForAll } from '../utils/amsgStateSync';
 import { endAmsgDateFromOnlineUserMessage, getAmsgActiveDateEncounterId } from '../utils/amsgInteractionGuard';
@@ -252,6 +254,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [instantChatPending, setInstantChatPending] = useState(false);
     const [totalMsgCount, setTotalMsgCount] = useState(0);
     const [visibleCount, setVisibleCount] = useState(30);
+    const [searchPage,setSearchPage]=useState<'closed'|'open'|'away'>('closed');
+    useLocalBackHandler(()=>{setSearchPage('open');return true;},30,searchPage==='away');
+    useEffect(()=>{setSearchPage('closed');},[activeCharacterId]);
     const [windowedFocusMsgId, setWindowedFocusMsgId] = useState<number | null>(null);
     const [historyWindowRange, setHistoryWindowRange] = useState<ChatHistoryWindowRange | null>(null);
     const [flashMsgId, setFlashMsgId] = useState<number | null>(null);
@@ -1688,6 +1693,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
         // 发消息隐含"回到当前聊天"——退出 windowed 旧消息浏览模式
         if (windowedFocusMsgId !== null) {
+            setSearchPage("closed");
             setWindowedFocusMsgId(null);
             setHistoryWindowRange(null);
             historyWindowRangeRef.current = null;
@@ -3109,8 +3115,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         setModalType('none');
         const requestCharId = activeCharacterId;
         const LARGE = 999999;
-        visibleCountRef.current = LARGE;
-        setVisibleCount(LARGE);
         const allMsgs = await DB.getMessagesByCharId(requestCharId, true);
         if (activeCharIdRef.current !== requestCharId) return;
         const browseableMessages = orderChatMessagesAroundKanata(
@@ -3125,6 +3129,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             return;
         }
 
+        visibleCountRef.current = LARGE;
+        setVisibleCount(LARGE);
         const nextRange = createChatHistoryWindow(
             browseableMessages.length,
             targetIndex,
@@ -3150,6 +3156,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             }, 450);
         }));
         window.setTimeout(() => setFlashMsgId(null), 2200);
+        return true;
     };
 
     const refreshContentFavoriteIds = useCallback(async () => {
@@ -3225,6 +3232,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, [activeCharacterId]);
 
     const handleBackToCurrent = async () => {
+        setSearchPage('closed');
         setWindowedFocusMsgId(null);
         setHistoryWindowRange(null);
         historyWindowRangeRef.current = null;
@@ -3652,7 +3660,6 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     // --- Forward Chat Records ---
     const [showForwardModal, setShowForwardModal] = useState(false);
-    const [forwardGroupId, setForwardGroupId] = useState(GROUP_FILTER_ALL); // 转发弹窗的角色分组筛选
 
     const savingConversationFavorite = useRef(false);
     const handleFavoriteSelected = async () => {
@@ -4329,6 +4336,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 <ChatSubtitleLayer settings={subtitleSettings} enabled={translationEnabled && translationExpanded && translationStyle === 'subtitle'}>
                 {windowedFocusMsgId !== null && (
                     <div className="sticky top-0 z-20 flex justify-center pb-2 pointer-events-none">
+                        {searchPage==='away' && <button type="button" onClick={()=>setSearchPage('open')} className="pointer-events-auto mr-2 rounded-full bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-lg">返回搜索结果</button>}
                         <button onClick={handleBackToCurrent} className="pointer-events-auto px-4 py-2 bg-primary text-white rounded-full text-xs font-bold shadow-lg active:scale-95 transition-transform flex items-center gap-1.5">
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" className="w-3.5 h-3.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 13.5 12 21m0 0-7.5-7.5M12 21V3" /></svg>
                             回到当前聊天
@@ -4842,7 +4850,12 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 message="检测到分享链接，要关闭自动转卡片吗？关闭后，本条及之后的链接会按原文发送，方便角色用你配置的 MCP 读取。保留卡片也会带上原链接。两类解析可在加号 → 设置中分别调整。"
                 confirmText="关闭，发送原文" cancelText="保留卡片"
                 onConfirm={() => answerLinkCard(false)} onCancel={() => answerLinkCard(true)} />
-            {recordManagerOpen && char && <ChatRecordManager key={char.id} owner={{ id: char.id }} name={char.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void reloadMessages(visibleCountRef.current); }} />}
+            {searchPage!=='closed' && char && <ChatHistorySearch key={'search:'+char.id} scene="私聊" charId={char.id} userName={userProfile.name}
+                nameOf={()=>chatCharacterDisplayName(char)}
+                accept={m=>!m.groupId && isVisibleChatMessage(m,!!char.hideSystemLogs)}
+                hidden={searchPage==='away'} onClose={()=>setSearchPage('closed')}
+                onJump={async id=>{const ok=await handleJumpToMessageInChat(id); if(ok) setSearchPage('away');return !!ok;}} />}
+            {recordManagerOpen && char && <ChatRecordManager key={char.id} owner={{ id: char.id }} name={char.name} onFind={() => {setRecordManagerOpen(false);setSearchPage("open");}} onClose={() => setRecordManagerOpen(false)} onImported={() => { void reloadMessages(visibleCountRef.current); }} />}
             <ChatModals
                 compactHome={!!homePhone}
                 modalType={modalType} setModalType={setModalType}
@@ -5422,35 +5435,9 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 const closing = new Set(months);
                 updateCharacter(char.id, current => ({ activeMemoryMonths: (current.activeMemoryMonths || []).filter(month => !closing.has(month)) }));
             }} />}
-            <Modal isOpen={showForwardModal} title="转发聊天记录" onClose={() => setShowForwardModal(false)}>
-                {(() => {
-                    const forwardCandidates = characters.filter(c => c.id !== activeCharacterId);
-                    const forwardChars = filterCharactersByGroup(forwardCandidates, characterGroups, forwardGroupId);
-                    return (
-                        <div className="space-y-2 max-h-64 overflow-y-auto">
-                            <p className="text-xs text-slate-400 mb-3">选择要转发给的角色 (已选 {selectedMsgIds.size} 条消息)</p>
-                            <CharacterGroupFilterBar characters={forwardCandidates} groups={characterGroups} value={forwardGroupId} onChange={setForwardGroupId} className="mb-2 -mx-1 px-1" />
-                            {forwardChars.map(c => (
-                                <button
-                                    key={c.id}
-                                    onClick={() => handleForwardToCharacter(c.id)}
-                                    className="w-full flex items-center gap-3 p-3 rounded-2xl bg-slate-50 hover:bg-slate-100 active:scale-[0.98] transition-all border border-slate-100"
-                                >
-                                    <TokenImg value={c.avatar} className="w-10 h-10 rounded-xl object-cover" />
-                                    <div className="flex-1 text-left">
-                                        <div className="font-bold text-sm text-slate-700">{c.name}</div>
-                                        <div className="text-[10px] text-slate-400 truncate">{c.description}</div>
-                                    </div>
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 text-slate-300"><path strokeLinecap="round" strokeLinejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" /></svg>
-                                </button>
-                            ))}
-                            {forwardChars.length === 0 && (
-                                <div className="text-center text-xs text-slate-400 py-8">{forwardCandidates.length === 0 ? '没有其他角色可以转发' : '该分组下没有角色'}</div>
-                            )}
-                        </div>
-                    );
-                })()}
-            </Modal>
+            <ForwardTargetModal isOpen={showForwardModal} onClose={()=>setShowForwardModal(false)}
+                candidates={characters.filter(c=>c.id!==activeCharacterId)} characterGroups={characterGroups}
+                selectedCount={selectedMsgIds.size} onPick={handleForwardToCharacter} />
         </div>
     );
 };

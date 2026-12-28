@@ -6,7 +6,7 @@ import { exportChatRecordText, chatRecordPreviewText, countChatRecords, importCh
 import { shareOrDownloadFile } from '../../utils/shareExport';
 import type { Message } from '../../types';
 
-export default function ChatRecordManager({ owner, name, onClose, onImported }: { owner: RecordOwner; name: string; onClose: () => void; onImported: () => void }) {
+export default function ChatRecordManager({ owner, name, onClose, onImported, onFind }: { owner: RecordOwner; name: string; onClose: () => void; onImported: () => void; onFind?: () => void }) {
     const [view, setView] = useState(false), [rows, setRows] = useState<Message[]>([]);
     const [bounds, setBounds] = useState<Array<number | undefined>>([undefined]);
     const [page, setPage] = useState(0), [more, setMore] = useState(false), [total, setTotal] = useState<number | null>(null);
@@ -30,6 +30,7 @@ export default function ChatRecordManager({ owner, name, onClose, onImported }: 
             {status && <p role="status" className="text-sm text-violet-700">{status}</p>}
             {!view ? <div className="flex flex-col gap-3">
                 <button disabled={busy} onClick={() => fileInput.current?.click()} className="p-3 rounded-xl bg-slate-100">导入聊天记录</button>
+                {onFind && <button type="button" disabled={busy} className="p-3 rounded-xl bg-emerald-50 text-emerald-800 font-medium" onClick={onFind}>查找聊天记录</button>}
                 <p className="text-xs text-slate-500">支持本应用导出的 TXT，追加到当前会话，不覆盖原记录、不自动生成回复。重复导入会产生重复记录；图片、表情和语音附件只能还原文字占位。时间按本机时区解释。</p>
                 <button disabled={busy} className="p-3 rounded-xl bg-slate-100" onClick={async () => {
                     if (operation.current) return; operation.current = true;
