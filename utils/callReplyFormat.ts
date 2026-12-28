@@ -1,3 +1,4 @@
+import { hasLabelledThinking } from './assistantThinking';
 import type { TtsProvider } from '../types';
 import { stripEmotionTags } from './minimaxTts';
 import { stripCallNarration } from '../features/personal/chatMedia/callFormat';
@@ -48,8 +49,9 @@ export const parseCallAssistantMessage = (message: any, keepThinking = false): P
   const directContent = readContent(message?.content).trim();
   // 少数中转把完整最终回复错误地塞进 reasoning_content。content 为空时仍要让电话有台词，
   // 但不能把同一段既当思维链又当台词重复展示。
-  const raw = directContent || nativeReasoning;
-  const nativeChain = directContent ? nativeReasoning : '';
+  const hasContent = !!directContent || hasLabelledThinking(message);
+  const raw = hasContent ? directContent : nativeReasoning;
+  const nativeChain = hasContent ? nativeReasoning : '';
   const inlineChains: string[] = [];
   const closedThinkRe = /<(think|thinking|thought)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
   let cleaned = raw.replace(closedThinkRe, (_whole: string, _tag: string, body: string) => {

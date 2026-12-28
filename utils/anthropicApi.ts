@@ -1,3 +1,4 @@
+import { isAdaptiveThinkingClaude, withThinkingSummary, sendWithThinkingFallback } from './thinkingCompat';
 import { isAnthropicEndpoint, isGeminiEndpoint, nativeRequestUrl } from './llmEndpoint';
 import { fetchGemini, geminiContinuation } from './geminiApi';
 import { modelRejectsSamplingParams } from './samplingParamCompat';
@@ -125,10 +126,11 @@ export function toAnthropicRequest(body: any): any {
         messages, stream: body.stream === true,
         ...(system.length ? {system} : {}), ...(tools.length ? {tools} : {}),
     };
-    const adaptiveModel = /(?:opus|sonnet)[-.](?:4[-.][6-9]|[5-9])\b|(?:fable|mythos)[-.]5\b|haiku[-.]5[-.]5\b/i.test(String(body.model));
-    if (thinking && thinking.type !== 'disabled') {
-        request.thinking = thinking.type === 'enabled' && adaptiveModel ? {type:'adaptive'} : thinking;
-        if (request.thinking.type === 'adaptive' && ['low','medium','high'].includes(body.reasoning_effort)) {
+    const adaptiveModel = isAdaptiveThinkingClaude(body.model);
+    const nativeThinking = withThinkingSummary(thinking?.type === 'enabled' && adaptiveModel ? {type:'adaptive'} : thinking, body.model);
+    if (nativeThinking && nativeThinking.type !== 'disabled') {
+        request.thinking = nativeThinking;
+        if (request.thinking.type === 'adaptive' && ['low','medium','high','xhigh','max'].includes(body.reasoning_effort)) {
             request.output_config = {effort:body.reasoning_effort};
         }
     }
@@ -258,6 +260,13 @@ export async function fetchLlm(resource: RequestInfo | URL, init?: RequestInit, 
                 let parsed: any;
                 try { parsed = JSON.parse(raw); } catch { /* Forward non-JSON unchanged. */ }
                 const prepared = prepareGeminiCompatibleContext(parsed);
+                if (prepared?.reasoning_effort || prepared?.thinking) {
+                    const headers = new Headers(init?.headers || request?.headers);
+                    headers.delete('content-length');
+                    const outbound = prepared === parsed ? raw : JSON.stringify(prepared);
+                    return sendWithThinkingFallback(inputUrl, outbound, replacement =>
+                        transport(resource, {...init, headers, body:replacement ?? outbound}));
+                }
                 if (prepared !== parsed) {
                     const headers = new Headers(init?.headers || request?.headers);
                     headers.delete('content-length');
@@ -286,7 +295,8 @@ export async function fetchLlm(resource: RequestInfo | URL, init?: RequestInit, 
         if(typeof body!=='string')throw Error('Anthropic 请求必须为 JSON');
         options.body=JSON.stringify(toAnthropicRequest(parsed));headers.set('content-type','application/json');headers.delete('content-length');
     }
-    const response=await transport(url,options);
+    const response=await sendWithThinkingFallback(url, options.body, replacement =>
+        transport(url, replacement ? {...options, body:replacement} : options));
     if(!response.ok || method!=='POST')return response;
     if(response.headers.get('content-type')?.includes('text/event-stream')) {
         if(!response.body)throw Error('Anthropic 返回了空流');

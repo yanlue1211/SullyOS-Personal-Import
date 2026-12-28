@@ -73,8 +73,7 @@ import {scheduleContinuation} from '../utils/scheduleContinuation';
 import { RETAINED_REPLY_NOTICE, hasRetainedReply, AMSG2_EMPTY_REPLY_PROMPT, buildAmsg2WrapUpPrompt, formatToolRoundHistoryContent, createAmsg2StallTracker, extractToolRoundLeadIn, mergeToolRoundLeadIns, shouldFinishAmsg2ScheduleInOneCall } from '../utils/amsg2ToolLoop';
 import { buildReplyScopeRule } from '../utils/replyScope';
 import { buildLimitsBrief, resolveAmsgLimits } from '../utils/amsgLimits';
-import { shouldSendThinkingParams } from '../utils/thinkingGate';
-import { isAnthropicEndpoint } from '../utils/llmEndpoint';
+import { resolveDialogueLlmParams } from '../utils/dialogueLlmParams';
 
 import { buildClaudeProxyCompatibilityBody, shouldRetryClaudeProxyCompatibility } from '../utils/claudeProxyCompat';
 import { routeMiniAppToolCall } from '../utils/miniAppToolRoute';
@@ -990,27 +989,15 @@ export const useChatAI = ({
             // 拼进 tools，但参数取舍必须现在就定）。角色级开关关掉的不注入——否则被用户显式
             // 关掉的功能会被角色一次工具调用重新打开。
             const amsg2ToolsInjected = isAmsg2EnabledForChar(char) && await replyStep(async () => isAmsg2GlobalReady());
-            if (baseReqBody.max_tokens > 1024 && shouldSendThinkingParams({
+            const params = resolveDialogueLlmParams({
+                api:{model:baseReqBody.model,baseUrl,maxTokens:baseReqBody.max_tokens,temperature:userTemp,
+                    reasoningEffort:effectiveApi.apiType === 'gemini' ? undefined : effectiveApi.reasoningEffort},
                 thinkingActive: !!payload.flags.thinkingActive,
-                legacyToolModeActive: !!toolModeActive,
-                amsg2ToolsInjected,
-                model: baseReqBody.model || '',
-            })) {
-                const m: string = baseReqBody.model || '';
-                if (!isAnthropicEndpoint(baseUrl) && /^claude-/i.test(m) && !/-thinking$/i.test(m)) {
-                    baseReqBody.model = `${m}-thinking`;
-                }
-                const thinkingBudget = Math.min(4000, baseReqBody.max_tokens - 1);
-                baseReqBody.thinking = { type: 'enabled', budget_tokens: thinkingBudget };
-                baseReqBody.reasoning_effort = 'medium';
-                baseReqBody.extra_body = { ...(baseReqBody.extra_body || {}), thinking: { type: 'enabled', budget_tokens: thinkingBudget } };
-                // 开思考时不要带采样参数: Claude 系（含各种中转 claude-*）在 thinking 启用时
-                // 只接受 temperature=1，传 0.85 会被 400 ("temperature may only be set to 1 when
-                // thinking is enabled")。删掉让服务端用默认即可——对其它模型(非 Claude)也安全:
-                // 它们开思考时同样不需要我们指定温度，回退默认不影响行为。
-                delete baseReqBody.temperature;
-                delete baseReqBody.top_p;
-            }
+                legacyToolModeActive: !!toolModeActive, amsg2ToolsInjected,
+            });
+            baseReqBody.model = params.model;
+            Object.assign(baseReqBody, params.extraBody);
+            if (params.temperature === undefined) delete baseReqBody.temperature;
             // 流式时显式要求 usage 统计随末尾 chunk 一起返回，否则 token 徽标拿不到数据
             if (userStream) {
                 baseReqBody.stream_options = { include_usage: true };

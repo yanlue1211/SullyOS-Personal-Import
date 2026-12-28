@@ -180,12 +180,13 @@ describe('purgeCharCloudState', () => {
       .resolves.toEqual({ status: 'cleared', keys: [] });
   });
 
-  it('默认走全量清单：四行凭据全删、在飞的门牌整理也撤', async () => {
+  it('默认走全量清单：八行凭据全删、在飞的门牌整理也撤', async () => {
     inFlight.current = { jobId: 'job-1', at: Date.now(), snapshotAt: Date.now(), uuid: 'u-plate' };
     await purgeCharCloudState(charWith({ enabled: true }));
 
     expect(ActiveMsgClient.deleteLlmCredentials).toHaveBeenCalledWith({
-      credIds: ['char:char-1/chat', 'char:char-1/instant', 'char:char-1/emotion', 'char:char-1/memory'],
+      credIds: ['char:char-1/chat', 'char:char-1/instant', 'char:char-1/emotion', 'char:char-1/memory',
+        'char:char-1/gen:schedule', 'char:char-1/gen:persona-sim', 'char:char-1/gen:dream', 'char:char-1/yiyu'],
     });
     expect(ActiveMsgClient.cancelTask).toHaveBeenCalledWith('u-plate');
   });

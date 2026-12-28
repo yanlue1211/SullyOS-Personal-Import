@@ -41,7 +41,7 @@ export default function CharacterApiPanel({ character, onChange }: {
   };
   const open = () => {
     const source = character.dialogueApi || apiConfig;
-    setDraft(pickDialogueApi(source));
+    setDraft(pickDialogueApi({...source, reasoningEffort: character.dialogueApi?.reasoningEffort}));
     setModels(source.baseUrl === apiConfig.baseUrl && source.apiKey === apiConfig.apiKey ? availableModels : []);
     setStatus('');
   };

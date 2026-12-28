@@ -1848,6 +1848,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + format;
 
             const data = await completeGroupChatWithMcp({
+                reasoningEffort: apiConfig.reasoningEffort,
                 url: `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey || 'sk-none'}` },
                 body: {
@@ -2025,6 +2026,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         contexts.set(member.id, messages);
                     }
                     const data = await completeGroupChatWithMcp({
+                        reasoningEffort: dialogueApi.reasoningEffort,
                         url: `${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`,
                         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${dialogueApi.apiKey || 'sk-none'}` },
                         body: {

@@ -1,3 +1,4 @@
+import { hasLabelledThinking } from './assistantThinking';
 import { DB } from './db';
 import {parseHomeEmotion} from './homeEmotion';
 import type { CharacterProfile, CharacterBuff } from '../types';
@@ -367,6 +368,7 @@ export function extractAssistantText(message: any): string {
             .join('\n');
         if (joined.trim()) return joined;
     }
+    if (hasLabelledThinking(message)) return '';
     const r = message.reasoning_content;
     if (typeof r === 'string' && r.trim()) return r;
     return '';

@@ -1,3 +1,4 @@
+import { withReasoningEffort } from '../utils/reasoningEffort';
 import { LAUNCH, takeRedial, showResult, summary, historyChanged, type Result, type Target } from '../features/personal/calls/results';
 import {answerDecision,answerPrompt,CALL_RHYTHM} from '../features/personal/calls/outgoing';
 import {isChatPreviewMessage} from '../utils/chatMessageVisibility';
@@ -2304,7 +2305,7 @@ ${sentencePlan}`;
         method: 'POST',
         signal: textAbort.signal,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dialogueApi.apiKey || 'sk-none'}` },
-        body: JSON.stringify({
+        body: JSON.stringify(withReasoningEffort({
           model: dialogueApi.model,
           messages: [{ role: 'system', content: nextSystemPrompt }, ...nextMessages],
           temperature: dialogueApi.temperature ?? 0.85,
@@ -2312,7 +2313,7 @@ ${sentencePlan}`;
           // 上游打回，包成 502 / bad_response_status_code。与私聊 (useChatAI.ts) 对齐。
           max_tokens: 8000,
           stream: liveSpeech ? true : dialogueApi.stream ?? false,
-        }),
+        }, dialogueApi)),
       }, maxRetries, 0, { appName: '电话', charId: selectedChar?.id, charName: selectedChar?.name, purpose }, sentenceStream ? {
         onDelta: (_delta, fullText) => {
           receivedTextDelta = true;

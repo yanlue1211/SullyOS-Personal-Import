@@ -1,3 +1,4 @@
+import { normalizeReasoningEffort } from './reasoningEffort';
 import type { APIConfig, ActiveMsg2CharacterConfig, CharacterProfile, DialogueApiConfig } from '../types';
 import { normalizeLlmBaseUrl, llmApiType } from './llmEndpoint';
 import { normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from './apiConfigNormalize';
@@ -19,7 +20,7 @@ export function resolveDialogueApi(
   const source = appApi ?? character?.dialogueApi;
   if (!source) return globalApi;
   // Credentials are atomic; never fill a missing key/model from a different provider.
-  return { ...globalApi, ...pickDialogueApi(source), currentTurnCompat:source.currentTurnCompat===true, apiType: llmApiType(source) };
+  return { ...globalApi, ...pickDialogueApi(source), reasoningEffort:normalizeReasoningEffort(source.reasoningEffort), currentTurnCompat:source.currentTurnCompat===true, apiType: llmApiType(source) };
 }
 
 export function pickDialogueApi(api: DialogueApiConfig): DialogueApiConfig {
@@ -28,6 +29,7 @@ export function pickDialogueApi(api: DialogueApiConfig): DialogueApiConfig {
     ...(api.apiType ? {apiType: api.apiType} : {}),
     apiKey: normalizeApiCredential(api.apiKey),
     model: normalizeApiModel(api.model),
+    ...(normalizeReasoningEffort(api.reasoningEffort) ? {reasoningEffort: api.reasoningEffort} : {}),
     ...(api.currentTurnCompat===true ? {currentTurnCompat:true} : {}),
     ...(typeof api.stream === 'boolean' ? { stream: api.stream } : {}),
     ...(typeof api.temperature === 'number' ? { temperature: api.temperature } : {}),

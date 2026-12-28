@@ -1,3 +1,4 @@
+import { withReasoningEffort } from './reasoningEffort';
 import type { APIConfig, CharacterProfile } from '../types';
 import { resolveBlobRefsInRequestBody } from './apiBlobRefs';
 import { resolveDialogueApi } from './characterApi';
@@ -12,13 +13,13 @@ export async function requestDateReply(
     signal?: AbortSignal,
 ): Promise<string> {
     const dialogueApi = resolveDialogueApi(apiConfig, speaker);
-    const body = await resolveBlobRefsInRequestBody(JSON.stringify({
+    const body = await resolveBlobRefsInRequestBody(JSON.stringify(withReasoningEffort({
         model: dialogueApi.model,
         messages,
         temperature,
         max_tokens: 8000,
         stream: dialogueApi.stream ?? false,
-    }));
+    }, dialogueApi)));
     const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${dialogueApi.apiKey}` },

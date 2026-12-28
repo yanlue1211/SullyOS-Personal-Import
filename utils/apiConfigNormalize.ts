@@ -1,3 +1,4 @@
+import { normalizeReasoningEffort } from './reasoningEffort';
 import type { APIConfig, ApiPreset, AudioApiSongQuality } from '../types';
 import { normalizeLlmBaseUrl } from './llmEndpoint';
 
@@ -26,6 +27,7 @@ export function normalizeApiConfig(config: APIConfig): APIConfig {
   const audioApi = config.audioApi;
   return {
     ...config,
+    reasoningEffort: normalizeReasoningEffort(config.reasoningEffort),
     ...(audioApi ? { audioApi: { enabled: audioApi.enabled === true, baseUrl: normalizeApiBaseUrl(audioApi.baseUrl), apiKey: normalizeApiCredential(audioApi.apiKey), model: normalizeApiModel(audioApi.model), songQuality: normalizeAudioSongQuality(audioApi.songQuality) } } : {}),
     baseUrl: normalizeLlmBaseUrl(normalizeApiBaseUrl(config.baseUrl), config.apiType),
     apiKey: normalizeApiCredential(config.apiKey),

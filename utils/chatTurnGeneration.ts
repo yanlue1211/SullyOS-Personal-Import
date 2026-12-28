@@ -1,3 +1,4 @@
+import { withReasoningEffort } from './reasoningEffort';
 import { extractInnerVoice } from '../features/personal/innerVoice/protocol';
 import { appendRevisionInstruction } from './chatRevisionRequest';
 import { buildChatRerollPrompt, describeRevisionBubble } from './chatRerollPrompt';
@@ -102,8 +103,8 @@ ${prompt}
     signal.throwIfAborted();
     const response = await safeFetchJson(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey || 'sk-none'}` },
-        body: JSON.stringify({ model: api.model, messages, stream: api.stream ?? false, max_tokens: dialogueMaxTokens(api),
-            temperature: mode === 'format' ? 0.1 : api.temperature }),
+        body: JSON.stringify(withReasoningEffort({ model: api.model, messages, stream: api.stream ?? false, max_tokens: dialogueMaxTokens(api),
+            temperature: mode === 'format' ? 0.1 : api.temperature }, mode === 'format' ? {baseUrl: api.baseUrl} : api)),
     }, 0, 0, { appId: 'chat', charId: char.id, charName: char.name, purpose: mode === 'format' ? '本轮格式修复' : '本轮重新生成' });
     signal.throwIfAborted();
     if (response.choices?.[0]?.finish_reason === 'length') throw new Error('候选回复被截断，请提高输出上限后重试。');

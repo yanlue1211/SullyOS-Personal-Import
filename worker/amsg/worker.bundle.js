@@ -12268,11 +12268,11 @@ function createClientStateHandler(ctx) {
     }
     const maxValueBytes = Number.isInteger(ctx.maxStateValueBytes) && ctx.maxStateValueBytes > 0 ? ctx.maxStateValueBytes : DEFAULT_MAX_STATE_VALUE_BYTES;
     const accepted = [];
-    const rejected = [];
+    const rejected2 = [];
     for (let i = 0; i < entries.length; i++) {
       const rejection = validateEntry(entries[i], i, maxValueBytes);
       if (rejection) {
-        rejected.push(rejection);
+        rejected2.push(rejection);
       } else {
         const entry = entries[i];
         const guard = entry.version ?? entry.builtAt;
@@ -12287,7 +12287,7 @@ function createClientStateHandler(ctx) {
     if (unknown > 0) data.unknown = unknown;
     if (deleted > 0) data.deleted = deleted;
     if (skippedEntries.length > 0) data.skippedEntries = skippedEntries;
-    if (rejected.length > 0) data.rejected = rejected;
+    if (rejected2.length > 0) data.rejected = rejected2;
     return { status: 200, body: { success: true, data } };
   }
   async function GET(url, headers2) {
@@ -18772,6 +18772,69 @@ function resolveAmsgDateExitEncounter(lock, encounter, taskEncounter) {
   return encounter;
 }
 
+// utils/thinkingCompat.ts
+var isAdaptiveThinkingClaude = (model) => /(?:opus|sonnet)[-.](?:4[-.][6-9]|[5-9])\b|(?:fable|mythos)[-.]5\b|haiku[-.]5[-.]5\b/i.test(String(model));
+var thinksByDefault = (model) => /(?:opus|sonnet)[-.][5-9]\b|(?:fable|mythos)[-.](?:5|preview)\b|haiku[-.]5[-.]5\b/i.test(String(model));
+var omitsThinkingText = (model) => thinksByDefault(model) || /opus[-.]4[-.][7-9]\b/i.test(String(model));
+var withThinkingSummary = (thinking, model) => {
+  if (!omitsThinkingText(model)) return thinking;
+  if (thinking) return thinking.type === "disabled" || thinking.display ? thinking : { ...thinking, display: "summarized" };
+  return thinksByDefault(model) ? { type: "adaptive", display: "summarized" } : void 0;
+};
+var CARRIES_THINKING = /"(?:reasoning_effort|thinking)"\s*:/;
+var REJECTED_STATUSES = /* @__PURE__ */ new Set([400, 422]);
+var MENTIONS_THINKING = /reasoning_effort|\bthinking\b|\beffort\b|budget_tokens|\bdisplay\b/i;
+var rejected = /* @__PURE__ */ new Set();
+var stripThinkingParams = (body) => {
+  const { reasoning_effort: _effort, thinking: _thinking, ...next } = body;
+  for (const [key2, field] of [["extra_body", "thinking"], ["output_config", "effort"]]) {
+    if (next[key2]?.[field] === void 0) continue;
+    const { [field]: _removed, ...rest } = next[key2];
+    if (Object.keys(rest).length) next[key2] = rest;
+    else delete next[key2];
+  }
+  return next;
+};
+var parseThinkingBody = (url, body) => {
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (typeof parsed?.model !== "string" || !Array.isArray(parsed.messages) || !(parsed.reasoning_effort || parsed.thinking)) return null;
+  return { parsed, key: JSON.stringify([
+    url.split("?")[0],
+    parsed.model,
+    parsed.reasoning_effort ?? parsed.output_config?.effort,
+    parsed.thinking?.type,
+    !!parsed.tools?.length
+  ]) };
+};
+async function sendWithThinkingFallback(url, body, send) {
+  if (typeof body !== "string" || !CARRIES_THINKING.test(body)) return send();
+  if (rejected.size) {
+    const known2 = parseThinkingBody(url, body);
+    if (known2 && rejected.has(known2.key)) return send(JSON.stringify(stripThinkingParams(known2.parsed)));
+  }
+  const response = await send();
+  if (!REJECTED_STATUSES.has(response.status)) return response;
+  const reason = await response.clone().text().catch(() => "");
+  const request = MENTIONS_THINKING.test(reason) && !/context length|too many tokens|insufficient quota|rate limit|overloaded/i.test(reason) ? parseThinkingBody(url, body) : null;
+  if (!request) return response;
+  const { parsed, key: key2 } = request;
+  console.warn("[\u601D\u8003\u53C2\u6570] \u63A5\u53E3\u4E0D\u63A5\u53D7\uFF0C\u53BB\u6389\u540E\u91CD\u53D1", {
+    status: response.status,
+    model: parsed.model,
+    effort: parsed.reasoning_effort ?? parsed.output_config?.effort,
+    thinking: parsed.thinking?.type,
+    withTools: !!parsed.tools?.length
+  });
+  const retried = await send(JSON.stringify(stripThinkingParams(parsed)));
+  if (retried.ok && typeof window !== "undefined") rejected.add(key2);
+  return retried;
+}
+
 // utils/llmEndpoint.ts
 function isGeminiEndpoint(value) {
   try {
@@ -19061,6 +19124,7 @@ async function fetchGemini(resource, init, transport) {
 function modelRejectsSamplingParams(model) {
   if (typeof model !== "string" || !model) return false;
   const m = model.toLowerCase();
+  if (/haiku[-.\s]?(?:[5-9]|\d\d)\b/.test(m)) return true;
   if (/opus[-.\s]?4[-.\s]?(7|8|9)\b/.test(m)) return true;
   if (/opus[-.\s]?(?:[5-9]|\d\d)\b/.test(m)) return true;
   if (/sonnet[-.\s]?(?:[5-9]|\d\d)\b/.test(m)) return true;
@@ -19207,10 +19271,11 @@ function toAnthropicRequest(body) {
     ...system.length ? { system } : {},
     ...tools.length ? { tools } : {}
   };
-  const adaptiveModel = /(?:opus|sonnet)[-.](?:4[-.][6-9]|[5-9])\b|(?:fable|mythos)[-.]5\b|haiku[-.]5[-.]5\b/i.test(String(body.model));
-  if (thinking && thinking.type !== "disabled") {
-    request.thinking = thinking.type === "enabled" && adaptiveModel ? { type: "adaptive" } : thinking;
-    if (request.thinking.type === "adaptive" && ["low", "medium", "high"].includes(body.reasoning_effort)) {
+  const adaptiveModel = isAdaptiveThinkingClaude(body.model);
+  const nativeThinking = withThinkingSummary(thinking?.type === "enabled" && adaptiveModel ? { type: "adaptive" } : thinking, body.model);
+  if (nativeThinking && nativeThinking.type !== "disabled") {
+    request.thinking = nativeThinking;
+    if (request.thinking.type === "adaptive" && ["low", "medium", "high", "xhigh", "max"].includes(body.reasoning_effort)) {
       request.output_config = { effort: body.reasoning_effort };
     }
   } else if (!modelRejectsSamplingParams(body.model) && typeof body.temperature === "number") request.temperature = Math.max(0, Math.min(1, body.temperature));
@@ -19380,6 +19445,12 @@ async function fetchLlm(resource, init, transport = globalThis.fetch, browser = 
         } catch {
         }
         const prepared = prepareGeminiCompatibleContext(parsed2);
+        if (prepared?.reasoning_effort || prepared?.thinking) {
+          const headers3 = new Headers(init?.headers || request2?.headers);
+          headers3.delete("content-length");
+          const outbound = prepared === parsed2 ? raw : JSON.stringify(prepared);
+          return sendWithThinkingFallback(inputUrl, outbound, (replacement) => transport(resource, { ...init, headers: headers3, body: replacement ?? outbound }));
+        }
         if (prepared !== parsed2) {
           const headers3 = new Headers(init?.headers || request2?.headers);
           headers3.delete("content-length");
@@ -19415,7 +19486,7 @@ async function fetchLlm(resource, init, transport = globalThis.fetch, browser = 
     headers2.set("content-type", "application/json");
     headers2.delete("content-length");
   }
-  const response = await transport(url, options);
+  const response = await sendWithThinkingFallback(url, options.body, (replacement) => transport(url, replacement ? { ...options, body: replacement } : options));
   if (!response.ok || method !== "POST") return response;
   if (response.headers.get("content-type")?.includes("text/event-stream")) {
     if (!response.body) throw Error("Anthropic \u8FD4\u56DE\u4E86\u7A7A\u6D41");
@@ -19530,6 +19601,9 @@ var parseToolConfig = (value) => {
     return null;
   }
 };
+
+// utils/reasoningEffort.ts
+var BUDGET_SHARE = { min: 0, low: 1 / 8, medium: 1 / 4, high: 1 / 2, max: 1 / 2 };
 
 // utils/scheduleFeature.ts
 init_scheduleInjection();
@@ -21477,7 +21551,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-28.2";
+var AMSG_BUNDLE_VERSION = "2026-12-28.3";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -23232,20 +23306,20 @@ async function locateScript(env, token, scriptName) {
   if (configured) {
     const settings = await cf(token, settingsPath(configured));
     if (!settings.ok) {
-      const rejected = findCfTokenRejection(settings.detail);
+      const rejected2 = findCfTokenRejection(settings.detail);
       return {
         ok: false,
-        message: rejected ? cfTokenRejectedMessage(rejected, true) : `\u5728 CF_ACCOUNT_ID \u6307\u5B9A\u7684\u8D26\u53F7\u91CC\u8BFB\u4E0D\u5230\u8FD9\u4E2A Worker \u7684\u914D\u7F6E\uFF08${settings.detail}\uFF09\u3002`
+        message: rejected2 ? cfTokenRejectedMessage(rejected2, true) : `\u5728 CF_ACCOUNT_ID \u6307\u5B9A\u7684\u8D26\u53F7\u91CC\u8BFB\u4E0D\u5230\u8FD9\u4E2A Worker \u7684\u914D\u7F6E\uFF08${settings.detail}\uFF09\u3002`
       };
     }
     return { ok: true, accountId: configured, settings: settings.result };
   }
   const listed = await cf(token, "/accounts");
   if (!listed.ok) {
-    const rejected = findCfTokenRejection(listed.detail);
+    const rejected2 = findCfTokenRejection(listed.detail);
     return {
       ok: false,
-      message: rejected ? cfTokenRejectedMessage(rejected, false) : `\u95EE\u4E0D\u5230\u8D26\u53F7\u5217\u8868\uFF08${listed.detail}\uFF09\u3002\u7ED9 Worker \u52A0\u4E00\u6761 CF_ACCOUNT_ID \u53D8\u91CF\u5373\u53EF\u8DF3\u8FC7\u8FD9\u4E00\u6B65\u3002`
+      message: rejected2 ? cfTokenRejectedMessage(rejected2, false) : `\u95EE\u4E0D\u5230\u8D26\u53F7\u5217\u8868\uFF08${listed.detail}\uFF09\u3002\u7ED9 Worker \u52A0\u4E00\u6761 CF_ACCOUNT_ID \u53D8\u91CF\u5373\u53EF\u8DF3\u8FC7\u8FD9\u4E00\u6B65\u3002`
     };
   }
   const accounts = Array.isArray(listed.result) ? listed.result : [];
