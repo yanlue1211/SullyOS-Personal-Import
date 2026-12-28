@@ -1,6 +1,7 @@
+import { useCropPicker } from '../os/ImageCropDialog';
+import { blobToDataUrl } from '../../utils/blobRef';
 import React, { useMemo, useRef, useState } from 'react';
 import { useOS } from '../../context/OSContext';
-import { processImage } from '../../utils/file';
 import TokenImg from '../os/TokenImg';
 
 /**
@@ -34,7 +35,6 @@ const PerCharAvatarPicker: React.FC = () => {
 
     const [editingId, setEditingId] = useState<string | null>(null);
     const [urlDraft, setUrlDraft] = useState('');
-    const uploadRef = useRef<HTMLInputElement>(null);
 
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -80,20 +80,14 @@ const PerCharAvatarPicker: React.FC = () => {
         addToast('已设置该角色的聊天头像', 'success');
     };
 
-    const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        e.target.value = '';
-        if (!file || !editingId) return;
-        try {
-            const base64 = await processImage(file);
-            // 与整体头像统一：本地图片保持 data URL，图床外链仍原样保存。
-            setOverride(editingId, base64);
-            setUrlDraft('');
-            addToast('已设置该角色的聊天头像', 'success');
-        } catch (err: any) {
-            addToast(err.message, 'error');
-        }
+    const handleUpload = async (blob: Blob) => {
+        if (!editingId) return;
+        const base64 = await blobToDataUrl(blob);
+        setOverride(editingId, base64);
+        setUrlDraft('');
+        addToast('已设置该角色的聊天头像', 'success');
     };
+    const cropPicker = useCropPicker('专属头像', handleUpload, { target: editingId, round: true });
 
     if (characters.length === 0) return null;
 
@@ -229,7 +223,7 @@ const PerCharAvatarPicker: React.FC = () => {
                         </div>
 
                         <div className="flex gap-2">
-                            <button onClick={() => uploadRef.current?.click()}
+                            <button onClick={() => cropPicker.open()}
                                 className="flex-1 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11px] font-bold text-slate-600 active:scale-[0.98] transition-transform">
                                 本地上传（存进本机）
                             </button>
@@ -241,7 +235,7 @@ const PerCharAvatarPicker: React.FC = () => {
                                 </button>
                             )}
                         </div>
-                        <input type="file" ref={uploadRef} className="hidden" accept="image/*" onChange={handleUpload} />
+                        {cropPicker.element}
                     </div>
                 </div>
             )}

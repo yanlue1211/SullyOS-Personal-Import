@@ -1,3 +1,5 @@
+import { useCropPicker } from '../components/os/ImageCropDialog';
+import { blobToDataUrl } from '../utils/blobRef';
 import { resolveFishModel, supportsFishSpeed } from '../utils/fishAudioTts';
 import ChatTimeSwitch from '../components/settings/ChatTimeSwitch';
 import { DialectSettings } from '../components/DialectSettings';
@@ -14,7 +16,6 @@ import { useOS } from '../context/OSContext';
 import { AppID, CharacterProfile, CharacterExportData, UserImpression, MemoryFragment, type Worldbook } from '../types';
 import { SlidersHorizontal, SpeakerHigh, Books, BookOpen } from '@phosphor-icons/react';
 import Modal from '../components/os/Modal';
-import { processImage } from '../utils/file';
 import { DB } from '../utils/db';
 import { ContextBuilder } from '../utils/context';
 import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, formatMessageForPrompt } from '../utils/messageFormat';
@@ -176,7 +177,6 @@ const Character: React.FC = () => {
       apply();
       return characterLaunch.subscribe(apply);
   }, [characters]);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const cardImportRef = useRef<HTMLInputElement>(null);
   
   // Race Condition Guards
@@ -528,29 +528,19 @@ const Character: React.FC = () => {
       handleChange('activeMemoryMonths', next);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (file) {
-          try {
-              setIsCompressing(true);
-              const processedBase64 = await processImage(file);
-              // 角色头像保持可直接渲染的 data URL，避免每次重新进入角色页时
-              // 等异步 Blob 解析出现空白或裂图；不动其他媒体的令牌存储。
-              handleChange('avatar', processedBase64);
-              // 清空 URL draft, 否则用户之后再触发 URL input 的 onBlur 会用脏旧 URL
-              // 把刚上传的 data URL 头像盖掉. 不走 effect 监听 avatar 的方案 —— 那会
-              // 在用户正在打 URL 时吃掉 draft.
-              setAvatarUrlDraft('');
-              addToast('头像上传成功', 'success');
-          } catch (error: any) { 
-              addToast(error.message || '图片处理失败', 'error'); 
-          } finally {
-              setIsCompressing(false);
-              if (fileInputRef.current) fileInputRef.current.value = '';
-          }
-      }
+  const handleFileChange = async (blob: Blob) => {
+      const id = formData?.id;
+      setIsCompressing(true);
+      try {
+          const processedBase64 = await blobToDataUrl(blob);
+          if (!id || editingIdRef.current !== id) throw new Error('当前角色已切换，请重新选择头像');
+          handleChange('avatar', processedBase64);
+          setAvatarUrlDraft('');
+          addToast('头像上传成功', 'success');
+      } finally { setIsCompressing(false); }
   };
-  
+  const cropPicker = useCropPicker('角色头像', handleFileChange, { target: formData?.id });
+
   const handleRefineMonth = async (year: string, month: string, rawText: string, formattedPrompt?: string) => {
       if (!apiConfig.apiKey) { addToast('请先配置 API Key', 'error'); return; }
       if (!formData) return;
@@ -1413,9 +1403,9 @@ ${isInitialGeneration ? `
                    {detailTab === 'identity' && (
                        <div className="space-y-6 animate-fade-in">
                            <div className="flex items-center gap-5">
-                               <div className="relative group cursor-pointer w-24 h-24 shrink-0" onClick={() => fileInputRef.current?.click()}>
+                               <div className="relative group cursor-pointer w-24 h-24 shrink-0" onClick={() => cropPicker.open()}>
                                    <div className="w-full h-full rounded-[2rem] shadow-md bg-white border-4 border-white overflow-hidden relative"><TokenImg value={formData.avatar} className={`w-full h-full object-cover ${isCompressing ? 'opacity-50 blur-sm' : ''}`} alt="A" /></div>
-                                   <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
+                                   {cropPicker.element}
                                </div>
                                <div className="min-w-0 flex-1 space-y-3">
                                    <input value={formData.name} onChange={(e) => handleChange('name', e.target.value)} className="w-full bg-transparent py-1 text-xl font-medium text-slate-800 border-b border-slate-200" placeholder="名称" />

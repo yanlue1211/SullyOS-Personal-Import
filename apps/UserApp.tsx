@@ -1,7 +1,8 @@
+import { useCropPicker } from '../components/os/ImageCropDialog';
+import { blobToDataUrl } from '../utils/blobRef';
 
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { useOS } from '../context/OSContext';
-import { processImage } from '../utils/file';
 import LifeRecordPanel from '../components/lifeRecord/LifeRecordPanel';
 import PerCharAvatarPicker from '../components/user/PerCharAvatarPicker';
 import TokenImg from '../components/os/TokenImg';
@@ -10,23 +11,15 @@ import { trackEvent } from '../utils/analytics';
 
 const UserApp: React.FC = () => {
     const { closeApp, userProfile, updateUserProfile, addToast } = useOS();
-    const fileInputRef = useRef<HTMLInputElement>(null);
     const [tab, setTab] = useState<'profile' | 'life'>('profile');
     const [showFigures, setShowFigures] = useState(false);
 
-    const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            try {
-                const base64 = await processImage(file);
-                // 与角色头像统一：保存可直接显示的 data URL，不再等待头像 Blob 解析。
-                updateUserProfile({ avatar: base64 });
-                addToast('头像已更新', 'success');
-            } catch (err: any) {
-                addToast(err.message, 'error');
-            }
-        }
+    const handleAvatarChange = async (blob: Blob) => {
+        const base64 = await blobToDataUrl(blob);
+        await updateUserProfile({ avatar: base64 });
+        addToast('头像已更新', 'success');
     };
+    const cropPicker = useCropPicker('我的头像', handleAvatarChange, { round: true });
 
     if (showFigures) return <HomeFigureStudio onClose={() => setShowFigures(false)} />;
     return (
@@ -74,7 +67,7 @@ const UserApp: React.FC = () => {
                     {/* Avatar overlapping the banner */}
                     <div className="px-6 pb-6 -mt-12">
                         <div
-                            onClick={() => fileInputRef.current?.click()}
+                            onClick={() => cropPicker.open()}
                             className="relative w-24 h-24 rounded-full cursor-pointer group mx-auto"
                         >
                             <div className="w-full h-full rounded-full ring-4 ring-white bg-slate-100 overflow-hidden shadow-md">
@@ -88,7 +81,7 @@ const UserApp: React.FC = () => {
                                 </svg>
                             </div>
                         </div>
-                        <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleAvatarChange} />
+                        {cropPicker.element}
                         <p className="mt-2 text-center text-[10px] text-slate-400">整体头像：所有聊天的默认。想在某个角色那儿换一副面孔？下面「分角色聊天头像」里设。</p>
 
                         {/* Name field */}

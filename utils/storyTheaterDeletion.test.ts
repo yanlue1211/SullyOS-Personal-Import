@@ -64,6 +64,18 @@ describe('删除整个剧情', () => {
         ]);
     });
 
+    it.each([true, false])('同名主线和分支只删除选中的一条，删除主线 %s', async removeMain => {
+        const main = entry(ENTRY_A);
+        const branch = { ...entry(ENTRY_B), title:main.title,
+            branch: { rootId:main.id, parentId:main.id, name:'另一条路', forkFloor:1 } };
+        await DB.saveStoryTheater(main);
+        await DB.saveStoryTheater(branch);
+        await deleteStoryTheaterData(removeMain ? main : branch);
+        const ids = (await DB.getStoryTheaters()).map(item => item.id);
+        expect(ids).toContain(removeMain ? branch.id : main.id);
+        expect(ids).not.toContain(removeMain ? main.id : branch.id);
+    });
+
     it('只清理选中剧情的条目、楼层、角色镜像与向量分区', async () => {
         const entryA = entry(ENTRY_A);
         const entryB = entry(ENTRY_B);

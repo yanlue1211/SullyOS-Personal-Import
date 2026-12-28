@@ -1,3 +1,5 @@
+import { useCropPicker } from '../components/os/ImageCropDialog';
+import { blobToDataUrl } from '../utils/blobRef';
 import SettingsSelect from '../components/settings/SettingsSelect';
 import { CafePetDesigner } from '../components/bank/CafePetDesigner';
 import React, { useEffect, useRef, useState } from 'react';
@@ -23,7 +25,6 @@ import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import { dialogueMaxTokens, resolveDialogueApi } from '../utils/characterApi';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { safeFetchJson, extractContent } from '../utils/safeApi';
-import { processImage } from '../utils/file';
 import { isBlobRef } from '../utils/blobRef';
 import Modal from '../components/os/Modal';
 import TokenImg from '../components/os/TokenImg';
@@ -167,7 +168,6 @@ export default function BankApp() {
 
     // Staff Edit Form
     const [editingStaff, setEditingStaff] = useState<ShopStaff | null>(null);
-    const staffImageInputRef = useRef<HTMLInputElement>(null);
 
     const owners = new Set(characters.map((char) => char.id));
     const pendingCards = (state.shop.patisserieStudio?.dailyZines || [])
@@ -321,16 +321,13 @@ export default function BankApp() {
         }));
         setShowStaffEdit(false);
     };
-    const handleStaffImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file && editingStaff && !editingStaff.inHouseCat && !editingStaff.recruitRarity)
-            try {
-                const avatar = await processImage(file);
-                setEditingStaff({ ...editingStaff, avatar, showMochi: false });
-            } catch {
-                addToast('图片读取失败', 'error');
-            }
+    const handleStaffImageUpload = async (blob: Blob) => {
+        if (!editingStaff || editingStaff.inHouseCat || editingStaff.recruitRarity) return;
+        const avatar = await blobToDataUrl(blob);
+        setEditingStaff(current => current && current.id === editingStaff.id ? { ...current, avatar, showMochi: false } : current);
     };
+    const cropPicker = useCropPicker('店员头像', handleStaffImageUpload, { target: editingStaff?.id, round: true });
+
     const studio = state.shop.patisserieStudio;
     const layout = studio?.layoutMode || 'editorial';
     const toggleLayout = async () => {
@@ -1023,7 +1020,7 @@ export default function BankApp() {
                                 onClick={() =>
                                     !editingStaff.inHouseCat &&
                                     !editingStaff.recruitRarity &&
-                                    staffImageInputRef.current?.click()
+                                    cropPicker.open()
                                 }
                             >
                                 {/* 店员头像可能是图床直链 / base64 / blobref 令牌，三种都算图；其余当团子立绘显示。 */}
@@ -1047,13 +1044,7 @@ export default function BankApp() {
                                                 上传图
                                             </span>
                                         </div>
-                                        <input
-                                            type="file"
-                                            ref={staffImageInputRef}
-                                            className="hidden"
-                                            accept="image/*"
-                                            onChange={handleStaffImageUpload}
-                                        />
+                                        {cropPicker.element}
                                     </>
                                 )}
                             </div>

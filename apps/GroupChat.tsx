@@ -1,3 +1,5 @@
+import { useCropPicker } from '../components/os/ImageCropDialog';
+import { blobToDataUrl } from '../utils/blobRef';
 import { groupSearchWindow } from '../utils/groupSearchWindow';
 import { useChatHistoryWindow } from '../hooks/useChatHistoryWindow';
 import ChatHistorySearch from '../components/chat/ChatHistorySearch';
@@ -55,7 +57,6 @@ import type { DialogueLine } from '../utils/elevenLabsStream';
 import { ContextBuilder } from '../utils/context';
 import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { deleteGroupMemoriesByGroupId } from '../utils/memoryPalace/groupPipeline';
-import { processImage } from '../utils/file';
 import { stickerNameFromUrl } from '../utils/messageFormat';
 import { PRESET_THEMES } from '../components/chat/ChatConstants';
 import { resolveChatTheme, resolveGroupAvatarMode, scopeBubbleThemeCss } from '../utils/groupChat/theme';
@@ -812,7 +813,6 @@ const GroupChat: React.FC = () => {
     useLayoutEffect(()=>{jumpRequest.current++;historyWindow.close();setHistoryRows([]);setSearchPage('closed');},[groupId,view,historyWindow.close]);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const groupAvatarInputRef = useRef<HTMLInputElement>(null);
     const textSends = useRef(new Set<string>());
     const topicArchiveLockRef = useRef(false);
     // 白框提示音回合计时（对齐私聊 Chat.tsx 的 soundSyncRef 方案）
@@ -1152,22 +1152,16 @@ const GroupChat: React.FC = () => {
         addToast('群信息已更新', 'success');
     };
 
-    const handleGroupAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file || !activeGroup) return;
-        try {
-            const base64 = await processImage(file);
-            // 群资料头像也保持可直接渲染的 data URL；普通聊天图片仍走 Blob。
-            const avatar = base64;
-            // 走 context 的 updateGroup：同步内存 groups + DB，
-            // 否则只改了本地 activeGroup，退出回列表/再次进群会读回旧头像（恢复默认）
-            await updateGroup(activeGroup.id, { avatar });
-            setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, avatar } : current);
-            addToast('群头像已修改', 'success');
-        } catch (err: any) {
-            addToast('图片处理失败', 'error');
-        }
+    const handleGroupAvatarUpload = async (blob: Blob) => {
+        if (!activeGroup) return;
+        const base64 = await blobToDataUrl(blob);
+        if (pageRef.current.id !== activeGroup.id) throw new Error('当前群聊已切换，请重新选择头像');
+        const avatar = base64;
+        await updateGroup(activeGroup.id, { avatar });
+        setActiveGroup(current => current && current.id === activeGroup.id ? { ...current, avatar } : current);
+        addToast('群头像已修改', 'success');
     };
+    const cropPicker = useCropPicker('群头像', handleGroupAvatarUpload, { target: activeGroup?.id });
 
     const toggleMemberSelection = (id: string) => {
         const next = new Set(selectedMembers);
@@ -2631,11 +2625,11 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 <div className="space-y-6">
                     {/* Header Info */}
                     <div className="flex justify-center">
-                        <div onClick={() => groupAvatarInputRef.current?.click()} className="w-24 h-24 rounded-3xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden relative group hover:border-violet-400">
+                        <div onClick={() => cropPicker.open()} className="w-24 h-24 rounded-3xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden relative group hover:border-violet-400">
                             {activeGroup?.avatar ? <TokenImg value={activeGroup.avatar} className="w-full h-full object-cover opacity-90 group-hover:opacity-100" /> : <span className="text-xs text-slate-400 font-bold">更换头像</span>}
                             <div className="absolute inset-0 bg-black/20 hidden group-hover:flex items-center justify-center text-white"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z" /><path strokeLinecap="round" strokeLinejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z" /></svg></div>
                         </div>
-                        <input type="file" ref={groupAvatarInputRef} className="hidden" accept="image/*" onChange={handleGroupAvatarUpload} />
+                        {cropPicker.element}
                     </div>
                     <div>
                         <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">群名称</label>
