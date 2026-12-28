@@ -67,7 +67,7 @@ import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCss';
 import TokenImg from '../components/os/TokenImg';
 import { generateDailyScheduleForChar, isScheduleFeatureOn } from '../utils/scheduleGenerator';
-import { editDailyScheduleSlot, getDailyScheduleForChar } from '../utils/dailySchedule';
+import { changeShownSlot, editDailyScheduleSlot, getDailyScheduleForChar, sameSchedule, scheduleSlotKey, updateShownSchedule } from '../utils/dailySchedule';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { resolveCharTimeZone } from '../utils/timezone';
 import { generateSlotTheater } from '../utils/theaterGenerator';
@@ -328,7 +328,13 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const [scheduleChangeNotice, setScheduleChangeNotice] = useState<ScheduleChangeEventDetail | null>(null);
     const dismissScheduleChangeNotice = useCallback(() => setScheduleChangeNotice(null), []);
     // 小剧场（窥视演出）：正在播放的时段索引（null = 未打开），以及生成中标志
-    const [theaterSlotIdx, setTheaterSlotIdx] = useState<number | null>(null);
+    const [theaterTarget, setTheaterTarget] = useState<{ id: string; generatedAt: number; key: string } | null>(null);
+    const theaterIndex = scheduleData && scheduleData.charId === activeCharacterId && theaterTarget?.id === scheduleData.id
+        && theaterTarget.generatedAt === scheduleData.generatedAt
+        ? scheduleData.slots.findIndex(slot => scheduleSlotKey(slot) === theaterTarget.key) : -1;
+    const theaterSlotIdx = theaterIndex < 0 ? null : theaterIndex;
+    const theaterRequest = useRef(0);
+    useEffect(() => { setTheaterTarget(null); }, [activeCharacterId]);
     const [isTheaterGenerating, setIsTheaterGenerating] = useState(false);
     const [isScheduleGenerating, setIsScheduleGenerating] = useState(false);
     const [allHistoryMessages, setAllHistoryMessages] = useState<Message[]>([]);
@@ -2529,59 +2535,53 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     // 日程表随 fire_pack 一起上云（角色到点按它说自己在干嘛），改完要让云端那份跟上：
     // 用户把「健身」改成「在家养病」，角色晚上还说「刚从健身房回来」就穿帮了。
-    const handleScheduleEdit = async (index: number, slot: ScheduleSlot) => {
+    const changeScheduleSlot = async (index: number, change: (latest: DailySchedule, at: number) => DailySchedule) => {
+        const target = scheduleData?.slots[index];
+        if (!scheduleData || !target || scheduleData.charId !== char?.id) return;
+        try {
+            const updated = await changeShownSlot(scheduleData, target, change);
+            if (!updated) {
+                addToast('时段已变更，请重新选择', 'info');
+                return;
+            }
+            setScheduleData(prev => sameSchedule(prev, updated) ? updated : prev);
+            markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+        } catch {
+            addToast('日程保存失败，请重试', 'error');
+        }
+    };
+    const handleScheduleEdit = (index: number, slot: ScheduleSlot) =>
+        changeScheduleSlot(index, (latest, at) => editDailyScheduleSlot(latest, at, slot));
+    const handleScheduleDelete = (index: number) =>
+        changeScheduleSlot(index, (latest, at) => ({ ...latest, slots: latest.slots.filter((_, i) => i !== at) }));
+
+    const handleScheduleCoverChange = async (coverImage: string) => {
         if (!scheduleData) return;
-        const updated = editDailyScheduleSlot(scheduleData, index, slot);
-        setScheduleData(updated);
-        await DB.saveDailySchedule(updated);
-        markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
+        // ScheduleCard 在进入写事务之前已将图片转为 blobref。
+        const updated = await updateShownSchedule(scheduleData, latest => ({ ...latest, coverImage }));
+        if (!updated) throw new Error('日程已更新');
+        setScheduleData(prev => sameSchedule(prev, updated) ? updated : prev);
     };
 
-    const handleScheduleDelete = async (index: number) => {
-        if (!scheduleData) return;
-        const newSlots = scheduleData.slots.filter((_, i) => i !== index);
-        const updated = { ...scheduleData, slots: newSlots };
-        setScheduleData(updated);
-        await DB.saveDailySchedule(updated);
-        markAmsgStateDirty({ char, userProfile, groups, realtimeConfig });
-    };
-
-    const handleScheduleCoverChange = async (dataUrl: string) => {
-        if (!scheduleData) return;
-        const updated = { ...scheduleData, coverImage: dataUrl };
-        setScheduleData(updated);
-        await DB.saveDailySchedule(updated);
-        const saved=await DB.getDailySchedule(updated.charId,updated.date);
-        if(saved)setScheduleData(current=>current===updated?saved:current);
-    };
-
-    // 小剧场：点某个时段的播放按钮。有缓存直接放；没有则先生成再放（forceRegenerate=重演）。
     const runTheater = async (index: number, forceRegenerate: boolean) => {
-        if (!char || !scheduleData) return;
+        if (!char || !scheduleData || scheduleData.charId !== char.id) return;
         const slot = scheduleData.slots[index];
         if (!slot) return;
         trackEvent('打开日程小剧场', { mode: forceRegenerate ? 'replay' : 'play' });
-        // 命中缓存且非重演：直接打开，不烧 token
-        if (!forceRegenerate && slot.theater && slot.theater.lines.length > 0) {
-            setTheaterSlotIdx(index);
-            return;
-        }
-        setTheaterSlotIdx(index);
+        const request = ++theaterRequest.current;
+        setTheaterTarget({ id: scheduleData.id, generatedAt: scheduleData.generatedAt, key: scheduleSlotKey(slot) });
         setIsTheaterGenerating(true);
         try {
             const updated = await generateSlotTheater(char, userProfile, scheduleData, index, apiConfig, forceRegenerate);
-            if (updated) {
-                setScheduleData(updated);
-            } else {
-                addToast('小剧场生成失败，稍后再试', 'error');
-                setTheaterSlotIdx(null);
-            }
+            if (!updated) throw new Error('日程已变更或未生成演出');
+            setScheduleData(prev => sameSchedule(prev, updated) ? updated : prev);
         } catch (e) {
+            if (request !== theaterRequest.current || activeCharIdRef.current !== char.id) return;
             console.error('[Theater] play failed:', e);
-            addToast('小剧场生成失败，稍后再试', 'error');
-            setTheaterSlotIdx(null);
+            addToast('小剧场未生成，请重新选择时段', 'error');
+            setTheaterTarget(null);
         } finally {
-            setIsTheaterGenerating(false);
+            if (request === theaterRequest.current) setIsTheaterGenerating(false);
         }
     };
 
@@ -2611,7 +2611,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             },
         });
         // 关掉播放器 + 日程 modal，回到聊天看到卡片（但不强行触发回复）
-        setTheaterSlotIdx(null);
+        setTheaterTarget(null);
         setModalType('none');
         await reloadMessages(visibleCountRef.current);
         addToast(exposed ? '已让 TA 发现你在看 👀' : '已悄悄记下 · TA 不知道你看了 🙈', 'info');
@@ -4971,7 +4971,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     isGenerating={isTheaterGenerating}
                     onReplay={() => runTheater(theaterSlotIdx, true)}
                     onSendCard={(exposed) => handleSendTheaterCard(theaterSlotIdx, exposed)}
-                    onClose={() => setTheaterSlotIdx(null)}
+                    onClose={() => setTheaterTarget(null)}
                 />,
                 document.body,
              )}

@@ -16,3 +16,30 @@ it('only shows replay for actual lines and isolates pointer/click from the paren
  render([]);expect(host.querySelector('button')!.title).toBe('窥视这一刻');render([{text:'旧台词'}]);expect(host.querySelector('button')!.title).toBe('重看小剧场');expect(host.querySelector('button')!.textContent).toBe('↻');
  act(()=>host.querySelector('button')!.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true})));expect(press).toHaveBeenCalledOnce();expect(parent).not.toHaveBeenCalled();act(()=>host.querySelector('button')!.click());expect(play).toHaveBeenCalledOnce();
 });
+
+vi.mock('../context/OSContext', () => ({ useOS: () => ({ theme: { hue: 210 } }) }));
+vi.mock('../components/schedule/ScheduleAppearanceButton', () => ({ default: () => null, ScheduleCustomCssStyle: () => null }));
+it('长按菜单跟随原活动，移除前一个时段后删除仍指向原活动，重排整天后关闭菜单', async () => {
+    const { ScheduleCardView } = await import('../components/schedule/ScheduleCard');
+    const slots = [{ startTime: '08:00', activity: '散步' }, { startTime: '09:00', activity: '看书' }];
+    const onDelete = vi.fn();
+    const render = (start: number, generatedAt = 1) => act(() => root.render(<ScheduleCardView
+        theme={{ hue: 210 } as any} character={null} onEdit={vi.fn()} onDelete={onDelete}
+        schedule={{ id: 'c_day', date: '2026-12-29', charId: 'c', generatedAt, slots: slots.slice(start) }}
+    />));
+    const open = () => act(() => {
+        host.querySelectorAll('.sully-schedule-item')[1].dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+        vi.advanceTimersByTime(600);
+    });
+    const remove = () => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === '删除');
+    render(0);
+    open();
+    render(1);
+    act(() => remove()!.click());
+    expect(onDelete).toHaveBeenCalledWith(0);
+    render(0);
+    open();
+    expect(remove()).toBeTruthy();
+    render(0, 2);
+    expect(remove()).toBeUndefined();
+});

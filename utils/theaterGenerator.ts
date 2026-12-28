@@ -21,6 +21,7 @@ import { isEmotionFeatureOn } from './scheduleFeature';
 import { CharacterProfile, UserProfile, DailySchedule, ScheduleSlot, SlotTheater, TheaterLine } from '../types';
 import { ContextBuilder } from './context';
 import { DB } from './db';
+import { changeShownSlot, sameSchedule, scheduleSlotKey } from './dailySchedule';
 import { safeResponseJson, extractContent } from './safeApi';
 import { isScheduleFeatureOn } from './scheduleGenerator';
 import { getFlowNarrativeKey } from './scheduleInjection';
@@ -162,6 +163,8 @@ export function parseTheaterLines(raw: string): TheaterLine[] {
     return lines;
 }
 
+const pending = new Map<string, Promise<DailySchedule | null>>();
+
 /**
  * 为某个时段生成（或返回已缓存的）小剧场，并写回 DB。
  * @param forceRegenerate 为 true 时无视缓存重新生成（重演）。
@@ -180,6 +183,25 @@ export async function generateSlotTheater(
     const slot = schedule.slots[slotIndex];
     if (!slot) return null;
 
+    if (char.id !== schedule.charId) return null;
+    const key = JSON.stringify([schedule.id, schedule.generatedAt, scheduleSlotKey(slot)]);
+    const running = pending.get(key);
+    if (running) return running;
+    // 私聊和桌面共享进行中的请求。关掉播放器后再次点开也不会重复请求。
+    const task = (async () => {
+        const latest = await DB.getDailySchedule(schedule.charId, schedule.date);
+        if (!latest || !sameSchedule(latest, schedule)) return null;
+        const index = latest.slots.findIndex(item => scheduleSlotKey(item) === scheduleSlotKey(slot));
+        if (index < 0) return null;
+        return renderSlot(char, userProfile, latest, latest.slots[index], apiConfig, forceRegenerate);
+    })();
+    pending.set(key, task);
+    try { return await task; }
+    finally { pending.delete(key); }
+}
+
+async function renderSlot(char: CharacterProfile, userProfile: UserProfile, schedule: DailySchedule,
+    slot: ScheduleSlot, apiConfig: ApiConfig, forceRegenerate: boolean): Promise<DailySchedule | null> {
     // 命中缓存直接返回（重看不烧 token）
     if (!forceRegenerate && slot.theater && slot.theater.lines.length > 0) {
         return schedule;
@@ -220,11 +242,10 @@ export async function generateSlotTheater(
 
         const theater: SlotTheater = { lines, generatedAt: Date.now() };
 
-        // 写回对应 slot（不可变更新，保持其余 slot 引用稳定）
-        const newSlots = schedule.slots.map((s, i) => (i === slotIndex ? { ...s, theater } : s));
-        const updated: DailySchedule = { ...schedule, slots: newSlots };
-        await DB.saveDailySchedule(updated);
-        return updated;
+        return await changeShownSlot(schedule, slot, (latest, index) => ({
+            ...latest,
+            slots: latest.slots.map((item, at) => at === index ? { ...item, theater } : item),
+        }));
     } catch (e) {
         console.error('[Theater] Generation failed:', e);
         return null;

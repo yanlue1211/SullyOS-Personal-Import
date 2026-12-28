@@ -1,3 +1,4 @@
+import { scheduleSlotKey } from '../../utils/dailySchedule';
 import {forDisplay} from '../../utils/characterRest';
 import ScheduleTheaterButton from './ScheduleTheaterButton';
 
@@ -62,7 +63,14 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
     onPlayTheater,
     isGenerating = false,
 }) => {
-    const [editingIdx, setEditingIdx] = useState<number | null>(null);
+    // 长按菜单和编辑框等待操作期间，别的时段可能被移除，不能再按旧下标写。
+    const targetKey = (slot: ScheduleSlot) => JSON.stringify([schedule?.id, schedule?.generatedAt, scheduleSlotKey(slot)]);
+    const locate = (key: string | null) => {
+        const index = key && schedule ? schedule.slots.findIndex(slot => targetKey(slot) === key) : -1;
+        return index < 0 ? null : index;
+    };
+    const [editKey, setEditKey] = useState<string | null>(null);
+    const editingIdx = locate(editKey);
     const [editTime, setEditTime] = useState('');
     const [editActivity, setEditActivity] = useState('');
     const [editDesc, setEditDesc] = useState('');
@@ -72,7 +80,8 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
     const [coverUploadError, setCoverUploadError] = useState('');
 
     // 长按菜单状态：记录哪一条日程被长按触发 action sheet（修改 / 删除）
-    const [actionIdx, setActionIdx] = useState<number | null>(null);
+    const [actionKey, setActionKey] = useState<string | null>(null);
+    const actionIdx = locate(actionKey);
     const longPressTimerRef = useRef<number | null>(null);
     const longPressTriggeredRef = useRef(false);
     const LONG_PRESS_MS = 500;
@@ -82,7 +91,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
         if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
         longPressTimerRef.current = window.setTimeout(() => {
             longPressTriggeredRef.current = true;
-            setActionIdx(idx);
+            if (schedule?.slots[idx]) setActionKey(targetKey(schedule.slots[idx]));
         }, LONG_PRESS_MS);
     };
 
@@ -106,8 +115,8 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
     const charName = character?.name || '角色';
     const coverImage = schedule?.coverImage;
 
-    const startEdit = (idx: number, slot: ScheduleSlot) => {
-        setEditingIdx(idx);
+    const startEdit = (slot: ScheduleSlot) => {
+        setEditKey(targetKey(slot));
         setEditTime(slot.startTime);
         setEditActivity(slot.activity);
         setEditDesc(slot.description || '');
@@ -128,7 +137,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                 }),
             });
         }
-        setEditingIdx(null);
+        setEditKey(null);
     };
 
     const handleCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -318,7 +327,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                                         {!!character?.home3D?.rooms.length && <select aria-label="日程所在房间" value={editHomePosition ?? (slot.homePosition?.kind === 'away' ? '__away' : slot.homePosition?.roomId || '')} onChange={event => setEditHomePosition(event.target.value)} style={{ background: cardBg, color: palette.text, borderColor: palette.line, colorScheme: isDarkScheduleSurface ? 'dark' : 'light' }} className={`w-full rounded-lg border px-2 py-2 text-xs mt-2 focus:outline-none ${isDarkScheduleSurface ? '[&_option]:bg-[#161428] [&_option]:text-white' : '[&_option]:bg-white [&_option]:text-slate-800'}`}><option value="">位置待补全</option><option value="__away">外出</option>{character.home3D.rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select>}
                                         <div className="flex gap-2 mt-2">
                                             <button onClick={saveEdit} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border hover:opacity-90 transition-opacity">保存</button>
-                                            <button onClick={() => setEditingIdx(null)} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border opacity-75 hover:opacity-100 transition-opacity">取消</button>
+                                            <button onClick={() => setEditKey(null)} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border opacity-75 hover:opacity-100 transition-opacity">取消</button>
                                         </div>
                                     </div>
                                 );
@@ -340,7 +349,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                                         longPressTriggeredRef.current = false;
                                         return;
                                     }
-                                    startEdit(idx, slot);
+                                    startEdit(slot);
                                 },
                                 // 屏蔽原生长按右键菜单，避免与自定义长按冲突
                                 onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -427,7 +436,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
             {actionIdx !== null && schedule && schedule.slots[actionIdx] && (
                 <div
                     className="absolute inset-0 z-30 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm"
-                    onClick={() => setActionIdx(null)}
+                    onClick={() => setActionKey(null)}
                 >
                     <div
                         className="w-full sm:w-64 bg-white text-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
@@ -443,8 +452,8 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                             className="w-full py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors"
                             onClick={() => {
                                 const i = actionIdx;
-                                setActionIdx(null);
-                                if (i !== null && schedule) startEdit(i, schedule.slots[i]);
+                                setActionKey(null);
+                                if (i !== null && schedule) startEdit(schedule.slots[i]);
                             }}
                         >
                             修改
@@ -453,7 +462,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                             className="w-full py-3 text-sm font-bold text-red-500 border-t border-slate-100 hover:bg-red-50 transition-colors"
                             onClick={() => {
                                 const i = actionIdx;
-                                setActionIdx(null);
+                                setActionKey(null);
                                 if (i !== null && onDelete) onDelete(i);
                             }}
                         >
@@ -461,7 +470,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                         </button>
                         <button
                             className="w-full py-3 text-sm text-slate-400 border-t border-slate-100 hover:bg-slate-50 transition-colors"
-                            onClick={() => setActionIdx(null)}
+                            onClick={() => setActionKey(null)}
                         >
                             取消
                         </button>

@@ -85,3 +85,28 @@ export function editDailyScheduleSlot(schedule: DailySchedule, index: number, ed
     slots[index] = slot;
     return sortedSchedule({ ...schedule, slots });
 }
+
+// 用安排本身定位，不能用等待生成前的数组下标。改过地点或家园房间也算不同安排。
+export function scheduleSlotKey(slot: ScheduleSlot) {
+    const home = slot.homePosition;
+    return JSON.stringify([slot.startTime, slot.activity, slot.description, slot.location,
+        home?.kind, home?.kind === 'home' ? home.roomId : null]);
+}
+
+export function sameSchedule(a: DailySchedule | null, b: DailySchedule) {
+    return a?.id === b.id && a.generatedAt === b.generatedAt;
+}
+
+export function updateShownSchedule(shown: DailySchedule, change: (latest: DailySchedule) => DailySchedule | null) {
+    return DB.updateDailySchedule(shown.charId, shown.date, current =>
+        sameSchedule(current, shown) ? change(sortedSchedule(current)) : null);
+}
+
+export function changeShownSlot(shown: DailySchedule, target: ScheduleSlot,
+    change: (latest: DailySchedule, index: number) => DailySchedule) {
+    const key = scheduleSlotKey(target);
+    return updateShownSchedule(shown, latest => {
+        const index = latest.slots.findIndex(slot => scheduleSlotKey(slot) === key);
+        return index < 0 ? null : change(latest, index);
+    });
+}
