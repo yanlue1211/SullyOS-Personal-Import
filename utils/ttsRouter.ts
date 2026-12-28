@@ -6,7 +6,7 @@
  */
 import { CharacterProfile, APIConfig } from '../types';
 import {
-  synthesizeSpeechDetailed as minimaxSynthesizeDetailed,
+  stripEmotionTags, synthesizeSpeechDetailed as minimaxSynthesizeDetailed,
   type TtsResult,
   type TtsSynthesisOptions,
 } from './minimaxTts';
@@ -21,7 +21,7 @@ import {
   synthesizeSpeechElevenLabsDetailed,
 } from './elevenLabsTts';
 import { cleanTextForTts, cleanVoiceMarkupForDisplay } from './minimaxTts';
-import { cleanTextForTtsFish, resolveFishAudioApiKey, stripFishMarkupForDisplay } from './fishAudioTts';
+import { fishS3DirectionsActive, cleanTextForTtsFish, resolveFishAudioApiKey, stripFishMarkupForDisplay } from './fishAudioTts';
 import { resolveMiniMaxApiKey } from './minimaxApiKey';
 import { supportsElevenLabsAudioTags } from './elevenLabsModels';
 
@@ -96,9 +96,9 @@ export const canSynthesizeSpeech = (char: CharacterProfile, apiConfig: APIConfig
 };
 
 /** 按服务商清洗待朗读文本，调用方不应再自己猜哪种标签该保留。 */
-export const cleanTextForTtsProvider = (text: string, apiConfig: APIConfig): string => {
+export const cleanTextForTtsProvider = (text: string, apiConfig: APIConfig, char?: CharacterProfile | null): string => {
   const provider = resolveTtsProvider(apiConfig);
-  if (provider === 'fishaudio') return cleanTextForTtsFish(text);
+  if (provider === 'fishaudio') return cleanTextForTtsFish(text, fishS3DirectionsActive(apiConfig, char));
   if (provider === 'elevenlabs') return cleanTextForTtsElevenLabs(text, resolveElevenLabsModel(apiConfig));
   return cleanTextForTts(text);
 };
@@ -106,10 +106,9 @@ export const cleanTextForTtsProvider = (text: string, apiConfig: APIConfig): str
 export const stripTtsMarkupForDisplay = (text: string, apiConfig: APIConfig): string => {
   const provider = resolveTtsProvider(apiConfig);
   if (provider === 'fishaudio') return stripFishMarkupForDisplay(text);
-  if (provider === 'elevenlabs') return stripElevenLabsMarkupForDisplay(text, resolveElevenLabsModel(apiConfig));
+  if (provider === 'elevenlabs') return stripElevenLabsMarkupForDisplay(stripEmotionTags(text), resolveElevenLabsModel(apiConfig));
   return cleanVoiceMarkupForDisplay(text);
 };
-
 /** Fish / ElevenLabs 的清洗器需要看到原始 inline cue；MiniMax 使用已消毒的 speech。 */
 export const providerUsesRawVoiceMarkup = (apiConfig: APIConfig): boolean =>
   resolveTtsProvider(apiConfig) !== 'minimax';

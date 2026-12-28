@@ -36,7 +36,7 @@ import { extractContent, safeFetchJson } from '../utils/safeApi';
 import { minimaxFetch } from '../utils/minimaxEndpoint';
 import { resolveMiniMaxApiKey } from '../utils/minimaxApiKey';
 import { getCachedTts, saveCachedTts } from '../utils/ttsCache';
-import { buildMiniMaxTtsCacheKey, buildMiniMaxTtsPayload, cleanTextForTts, convertHexAudioToBlob, fetchRemoteAudioBlob, getMiniMaxParamVersion, prepareMiniMaxSpeechText, VALID_EMOTIONS, stripEmotionTags, VOICE_ACTING_GUIDE } from '../utils/minimaxTts';
+import { buildMiniMaxTtsCacheKey, buildMiniMaxTtsPayload, cleanTextForTts, convertHexAudioToBlob, fetchRemoteAudioBlob, getMiniMaxParamVersion, prepareMiniMaxSpeechText, VALID_EMOTIONS, VOICE_ACTING_GUIDE } from '../utils/minimaxTts';
 import { collectCallSpeech } from '../utils/collectCallSpeech';
 import { normalizeVoiceTags } from '../utils/sanitize';
 import { FISH_VOICE_ACTING_GUIDE, stripFishMarkupForDisplay } from '../utils/fishAudioTts';
@@ -77,7 +77,7 @@ import { deleteAvatarModel, inspectAvatarFile, saveAvatarModel } from '../utils/
 import { getLive2DAIActions, prewarmLive2DModelSource, saveLive2DModelFromFiles, saveLive2DModelFromZip, upgradeLive2DAutoPermissions, type Live2DAvatarConfig } from '../utils/live2dModelStore';
 import { preloadLive2DRuntime } from '../utils/live2dCore';
 import { applyThinkingChainPrompt, buildThinkingChainPrompt, resolveThinkingChainSettings } from '../utils/thinkingChainPrompt';
-import { hasCallDisplayDialogue, callVoiceTagDisplay, parseCallAssistantMessage, stripCallTextFormatting, stripCallSourceLabels, type ParsedCallReply } from '../utils/callReplyFormat';
+import { prepareCallEmotionTags, hasCallDisplayDialogue, callVoiceTagDisplay, parseCallAssistantMessage, stripCallTextFormatting, stripCallSourceLabels, type ParsedCallReply } from '../utils/callReplyFormat';
 import { runCallMemoryPalacePostFlow } from '../utils/memoryPalace/callPostFlow';
 import {
   buildAvatarPerformancePrompt,
@@ -273,8 +273,8 @@ const extractLeadingEmotion = (raw: string): string | undefined => {
 };
 const sanitizeAssistantOutput = (raw: string) => {
   if (!raw) return '';
-  // Strip ALL [emotion]/【emotion】 tags (any position) so they're never shown or read.
-  return stripCallTextFormatting(stripEmotionTags(raw)
+  // 按服务商保留合成需要的表演标签，展示时另行清洗。
+  return stripCallTextFormatting(prepareCallEmotionTags(raw, getTtsProvider())
     .replace(/^\s*(?:\[\s*通话\s*\]\s*)+/gim, '')
     .replace(/^\s*(?:\[\s*(?:聊天|约会)\s*\]\s*)+/gim, '')
     .replace(/^\s*\[?\d{1,2}:\d{2}(?::\d{2})?\]?\s*/gm, '')

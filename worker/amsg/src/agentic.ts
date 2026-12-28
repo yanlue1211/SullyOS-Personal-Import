@@ -27,7 +27,7 @@ import {
   type McpFireServer,
   type McpResolvedToolCore,
 } from '../../../utils/mcpFireCore';
-import { sanitizeIntoSegments } from '../../../utils/sanitize';
+import { BLANK_REPLY_FALLBACK, isBlankReply, sanitizeIntoSegments } from '../../../utils/sanitize';
 import { extractInnerVoice } from '../../../features/personal/innerVoice/protocol';
 import { parseArrivalAppointmentRequest } from '../../../utils/arrivalAppointment';
 import { CLOUD_ARRIVAL_CREATE, CLOUD_ARRIVAL_MOVE } from './cloudArrivalSchedule';
@@ -505,6 +505,11 @@ export function processLLMRound(
   // final spoken segment, so the client has a real message to attach it to.
   const heart = extractInnerVoice(cleanedText);
   const segments = declined ? [] : sanitizeIntoSegments(heart.text);
+  // 整轮画不出一个字（`*(sighs)*`）：和本地生成一样补一句，不算空生成。
+  if (!declined && segments.length === 0 && isBlankReply(heart.text)) {
+    segments.push({ raw: BLANK_REPLY_FALLBACK, sanitized: BLANK_REPLY_FALLBACK });
+  }
+
 
   if (segments.length === 0) {
     // 没有正文就整条不发，这轮有没有副作用都一样。

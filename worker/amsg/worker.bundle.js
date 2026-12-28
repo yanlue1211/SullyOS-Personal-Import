@@ -14189,6 +14189,221 @@ function createSingleUserCloudflareWorker(buildConfig, options = {}) {
   return { fetch: fetch2, scheduled, runTask: runTask2, getSchemaVersion: getSchemaVersion2, ensureSchema: ensureSchema2 };
 }
 
+// utils/voiceCues.ts
+var VALID_INTERJECTION_TAGS = /* @__PURE__ */ new Set([
+  "chuckle",
+  "laughs",
+  "sighs",
+  "coughs",
+  "clear-throat",
+  "groans",
+  "breath",
+  "pant",
+  "inhale",
+  "exhale",
+  "gasps",
+  "sniffs",
+  "snorts",
+  "lip-smacking",
+  "humming",
+  "hissing",
+  "emm"
+]);
+var FISH_SCOPED_TAG_RE = /<\/?(?:whisper|emphasis|soft|fast|slow|stress|forceful)>/gi;
+var FISH_SUPPORTED_CUES = /* @__PURE__ */ new Set([
+  // 情感语调
+  "angry",
+  "sad",
+  "embarrassed",
+  "emphasis",
+  "whispering",
+  "soft",
+  "breathy",
+  "excited",
+  // 音效
+  "laughing",
+  "chuckling",
+  "moaning",
+  "clear throat",
+  "sobbing",
+  "crying loudly",
+  "sighing",
+  "panting",
+  "groaning",
+  "crowd laughing",
+  "background laughter",
+  "audience laughing",
+  // 停顿
+  "pause",
+  "long pause"
+]);
+var FISH_CUE_SYNONYMS = {
+  // 停顿（含 MiniMax/旧版写法）
+  "break": "pause",
+  "short pause": "pause",
+  "long-break": "long pause",
+  "longbreak": "long pause",
+  "long break": "long pause",
+  // 正面情绪 → 官方正面只有 excited
+  happy: "excited",
+  joyful: "excited",
+  delighted: "excited",
+  cheerful: "excited",
+  glad: "excited",
+  smug: "excited",
+  proud: "excited",
+  gleeful: "excited",
+  playful: "excited",
+  teasing: "excited",
+  confident: "excited",
+  surprised: "excited",
+  amazed: "excited",
+  curious: "excited",
+  hopeful: "excited",
+  enthusiastic: "excited",
+  eager: "excited",
+  // 生气/烦躁
+  annoyed: "angry",
+  irritated: "angry",
+  frustrated: "angry",
+  mad: "angry",
+  furious: "angry",
+  grumpy: "angry",
+  // 难过/失落/撒娇示弱
+  unhappy: "sad",
+  disappointed: "sad",
+  hurt: "sad",
+  depressed: "sad",
+  pleading: "sad",
+  sulking: "sad",
+  lonely: "sad",
+  regretful: "sad",
+  // 害羞/尴尬
+  shy: "embarrassed",
+  bashful: "embarrassed",
+  awkward: "embarrassed",
+  flustered: "embarrassed",
+  // 轻柔/温柔/疲惫/平静 → soft
+  "soft tone": "soft",
+  gentle: "soft",
+  tender: "soft",
+  warm: "soft",
+  calm: "soft",
+  soothing: "soft",
+  tired: "soft",
+  sleepy: "soft",
+  relaxed: "soft",
+  sincere: "soft",
+  // 气声/紧张/害怕 → breathy
+  nervous: "breathy",
+  anxious: "breathy",
+  scared: "breathy",
+  fearful: "breathy",
+  worried: "breathy",
+  timid: "breathy",
+  // 悄悄话
+  whisper: "whispering",
+  hushed: "whispering",
+  murmuring: "whispering",
+  // 强调
+  emphatic: "emphasis",
+  stressing: "emphasis",
+  // 音效
+  laugh: "laughing",
+  laughs: "laughing",
+  giggle: "chuckling",
+  giggling: "chuckling",
+  giggles: "chuckling",
+  chuckle: "chuckling",
+  chuckles: "chuckling",
+  sigh: "sighing",
+  sighs: "sighing",
+  sob: "sobbing",
+  sobs: "sobbing",
+  crying: "crying loudly",
+  cry: "crying loudly",
+  groan: "groaning",
+  groans: "groaning",
+  pant: "panting",
+  pants: "panting",
+  gasp: "panting",
+  gasps: "panting",
+  gasping: "panting",
+  "out of breath": "panting",
+  moan: "moaning",
+  moans: "moaning",
+  "clears throat": "clear throat",
+  ahem: "clear throat",
+  cough: "clear throat",
+  coughs: "clear throat"
+};
+var SOUND_CUES = /* @__PURE__ */ new Set([
+  "whispering",
+  "laughing",
+  "chuckling",
+  "moaning",
+  "clear throat",
+  "sobbing",
+  "crying loudly",
+  "sighing",
+  "panting",
+  "groaning",
+  "crowd laughing",
+  "background laughter",
+  "audience laughing",
+  "pause",
+  "long pause"
+]);
+var CUE_MODIFIERS = /* @__PURE__ */ new Set([
+  "a",
+  "and",
+  "then",
+  "very",
+  "so",
+  "little",
+  "bit",
+  "slightly",
+  "small",
+  "light",
+  "lightly",
+  "faint",
+  "faintly",
+  "quiet",
+  "quietly",
+  "gently",
+  "deep",
+  "deeply",
+  "heavy",
+  "heavily",
+  "long"
+]);
+var SPEECH_WORDS = /* @__PURE__ */ new Set(["i", "im", "you", "we", "it", "me", "my", "your", "our", "the", "to", "not", "no", "dont", "for", "just", "is", "was"]);
+var isActionWord = (word) => /^(?:sigh|laugh|chuckl|giggl|gasp|groan|moan|sob|cough|exhal|inhal|sniff|snort|whisper|paus)(?:e|s|es|ed|ing)?$/.test(word);
+var lookupCue = (key2) => FISH_SUPPORTED_CUES.has(key2) ? key2 : Object.hasOwn(FISH_CUE_SYNONYMS, key2) ? FISH_CUE_SYNONYMS[key2] : "";
+var lookupCueWord = (word) => {
+  const direct = lookupCue(word);
+  if (direct) return direct;
+  for (const suffix of ["s", "d", "es", "ed", "ly", "ing"]) {
+    if (!word.endsWith(suffix)) continue;
+    const canon = lookupCue(word.slice(0, -suffix.length));
+    if (canon) return canon;
+  }
+  return "";
+};
+var isVoiceCuePhrase = (inner, soundsOnly = false) => {
+  const key2 = inner.trim().toLowerCase().replace(/\s+/g, " ");
+  const counts = (canon) => !!canon && (!soundsOnly || SOUND_CUES.has(canon));
+  if (counts(lookupCue(key2))) return true;
+  const words = key2.split(/[\s,-]+/).filter(Boolean);
+  const canons = words.map(lookupCueWord);
+  if (words.every((word, i) => !!canons[i] || CUE_MODIFIERS.has(word)) && canons.some(counts)) return true;
+  return /^[a-z][a-z0-9 ,-]*$/.test(inner.trim()) && words.length <= 5 && !words.some((word) => SPEECH_WORDS.has(word)) && [words[0], words[1], words[words.length - 1]].some((word) => !!word && isActionWord(word));
+};
+var stripFishCuesForDisplay = (text3, opts) => {
+  if (!text3) return "";
+  return text3.replace(FISH_SCOPED_TAG_RE, "").replace(/\[([^\[\]]{1,80})\]/g, (m, inner) => isVoiceCuePhrase(inner) || opts?.englishDirections && /^[a-z][a-zA-Z ,.'’-]*$/.test(inner.trim()) ? "" : m).replace(/\(([^)]{1,40})\)/g, (m, inner) => isVoiceCuePhrase(inner, !opts?.englishDirections) ? "" : m).replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([，。！？、；：,.!?…])/g, "$1").replace(/[ \t]*\n[ \t]*/g, "\n").trim();
+};
+
 // utils/visualCardReply.ts
 function rootEnd(body) {
   if (!/^<(div|svg|html|section|article)\b/i.test(body)) return -1;
@@ -14705,6 +14920,11 @@ ${ATOM_MARKER}B${idx}${ATOM_MARKER}
     const soloMatch = rawChunk.trim().match(SOLO_RE);
     if (soloMatch) {
       const blk = atomBlocks[Number(soloMatch[1])];
+      if (blk && /^\s*<翻译>/.test(blk.raw) && !hasVisibleBubbleText(blk.sanitized)) {
+        const translated = (blk.raw.match(/<译文>([\s\S]*?)<\/译文>/)?.[1] ?? "").trim();
+        if (hasVisibleBubbleText(translated)) segments.push({ raw: blk.raw, sanitized: translated });
+        continue;
+      }
       if (blk) segments.push({ raw: blk.raw, sanitized: blk.sanitized });
       continue;
     }
@@ -14729,7 +14949,7 @@ ${ATOM_MARKER}B${idx}${ATOM_MARKER}
 `;
         continue;
       }
-      if (!stripAllDoubleBracketTags(sanitized).trim()) continue;
+      if (!stripAllDoubleBracketTags(sanitized).trim() || !hasVisibleBubbleText(stripAllDoubleBracketTags(rawText))) continue;
       segments.push({
         raw: pendingQuoteRaw ? `${pendingQuoteRaw}${rawText}` : rawText,
         sanitized
@@ -14775,6 +14995,27 @@ function splitOnSendEmoji(chunk) {
   if (parts.length === 0 && chunk) parts.push({ kind: "text", text: chunk });
   return parts;
 }
+function cleanBubbleText(text3, options) {
+  let result = stripLeakedSourceTags(text3).replace(/%%TRANS%%[\s\S]*/gi, "").replace(/%%BILINGUAL%%/gi, "\n").replace(/[<＜]\s*[/／]?\s*(?:翻[译譯]|原文|[译譯]文)\s*[>＞]?/g, "");
+  result = stripQuotes(result).replace(/\[\[(?:ACTION|RECALL|SEARCH|DIARY|READ_DIARY|FS_DIARY|FS_READ_DIARY|SEND_EMOJI|DIARY_START|DIARY_END|FS_DIARY_START|FS_DIARY_END)[:\s][\s\S]*?\]\]/g, "").replace(/\[schedule_message[^\]]*\]/g, "").replace(/<[语語]音[^>]*>[\s\S]*?<\/\s*[语語]音\s*>/g, "").replace(/<[语語]音[^>]*>[\s\S]*$/g, "").replace(/<\/\s*[语語]音\s*>/g, "").replace(/<字幕>([\s\S]*?)<\/字幕>/g, "$1").replace(/<\/?字幕>/g, "").replace(/^\s*---\s*$/gm, "").replace(/``+/g, "").replace(/(^|\s)`(\s|$)/gm, "$1$2").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  if (!options?.keepVoiceCues) {
+    result = result.replace(/<#\s*[\d.]+\s*#>/g, "").replace(/\(([^)]{1,40})\)/g, (m, inner) => VALID_INTERJECTION_TAGS.has(inner.trim().toLowerCase()) ? "" : m);
+  }
+  result = result.replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([，。！？、；：,.!?…])/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+  return options?.keepVoiceCues ? result : stripFishCuesForDisplay(result);
+}
+var hasVisibleCharacter = (text3) => /[^\s\p{Cf}\p{Cc}\uFE0F\u3164\u2800]/u.test(text3);
+function hasVisibleBubbleText(text3, options) {
+  if (/<[语語]音[^>]*>/.test(text3)) return true;
+  const visible2 = cleanBubbleText(text3, options).replace(/^\s*>/gm, "").replace(/^\s*#{1,6}(?:\s+|$)/gm, "").replace(/``+/g, "").replace(/`([^`]+)`/g, (_m, code) => code.trim() ? "x" : "").replace(/\*/g, "");
+  return hasVisibleCharacter(visible2);
+}
+var isBlankReply = (text3) => {
+  if (text3.includes("[[SEND_EMOJI")) return false;
+  const body = stripAllDoubleBracketTags(stripRoleNamePrefix(stripChineseDate(sanitizeForBubble(text3)))).trim();
+  return !!body && !hasVisibleBubbleText(body);
+};
+var BLANK_REPLY_FALLBACK = "\u55EF...";
 
 // features/starwish/model.ts
 var SHAPES = { classic: "\u8F6F\u6728\u585E\u74F6", shell: "\u6D77\u87BA\u74F6", lollipop: "\u68D2\u68D2\u7CD6\u74F6", star: "\u4E94\u89D2\u661F\u74F6", bear: "\u5C0F\u718A\u5934\u74F6", moon: "\u6708\u4EAE\u74F6", heart: "\u7231\u5FC3\u74F6" };
@@ -21173,6 +21414,9 @@ function processLLMRound(state, llmOutputText, build, mcp, schedule, iteration, 
   const declined = fullText.includes(AMSG_SILENT_MARK);
   const heart = extractInnerVoice(cleanedText);
   const segments = declined ? [] : sanitizeIntoSegments(heart.text);
+  if (!declined && segments.length === 0 && isBlankReply(heart.text)) {
+    segments.push({ raw: BLANK_REPLY_FALLBACK, sanitized: BLANK_REPLY_FALLBACK });
+  }
   if (segments.length === 0) {
     const scheduleChanges = directives.filter((d) => d.type === "change_schedule").map((d) => ({ startTime: d.time, activity: d.activity }));
     return {
@@ -21233,7 +21477,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-28";
+var AMSG_BUNDLE_VERSION = "2026-12-28.2";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {

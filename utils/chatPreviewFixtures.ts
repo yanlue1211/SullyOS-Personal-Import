@@ -18,6 +18,7 @@ export const CHAT_TYPE_SAMPLES = {
  interaction:msg(6,'interaction','戳了戳'),
  transfer:msg(7,'transfer','给你买一杯热饮',{amount:25,note:'给你买一杯热饮',status:'pending'}),
  system:msg(8,'system','以下是装扮预览的虚构消息',undefined,'system'),
+ social_profile_card:msg(108,'social_profile_card','[分享 Spark 主页]',{sparkProfile:{name:'晚风',bio:'收集傍晚的云',avatar:'',sparkId:'10240816',followingCount:'86',followerCount:'-',likeCount:'-'}}),
  social_card:msg(9,'social_card','今天的小确幸',{post:{title:'今天的小确幸',content:'在转角遇见了一家花店。',images:['🌼'],authorName:'示例作者'}}),
  chat_forward:msg(10,'chat_forward',JSON.stringify({fromUserName:'我',fromCharName:'示例角色',count:2,preview:['我：周末去看海吧。','示例角色：好，一起。'],messages:[]})),
  xhs_card:msg(11,'xhs_card','周末散步路线',{xhsNote:{title:'周末散步路线',desc:'沿着河边慢慢走。',authorName:'示例作者',likes:128}}),
