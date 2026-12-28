@@ -101,6 +101,22 @@ const isTextEntryElement = (target: EventTarget | null): target is HTMLElement =
     return ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
 };
 
+const movesWithShell = (field: Element) => isAndroidDevice() && field.matches('.sully-chat-inputbar .sully-chat-textarea');
+
+const followVisibleTop = () => {
+    const top = document.body.classList.contains('ios-keyboard-open')
+        ? Math.max(0, Math.round(window.visualViewport?.pageTop || 0)) : 0;
+    const style = document.documentElement.style;
+    if (style.getPropertyValue('--visible-page-top') !== top + 'px') style.setProperty('--visible-page-top', top + 'px');
+};
+
+const focusedField = () => {
+    let field = document.activeElement;
+    while (field?.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+    return field;
+};
+
+let revealFrame = 0;
 const setViewportVars = () => {
     if (typeof document === 'undefined') return;
     // Android may report a collapsed surface during task switching. Keep the
@@ -183,6 +199,19 @@ const setViewportVars = () => {
         document.body.classList.toggle('ios-keyboard-open', keyboardOpen);
     }
 
+    if (keyboardFixesEnabled) {
+        followVisibleTop();
+        if (keyboardOpen && document.documentElement.style.getPropertyValue('--app-height') !== fullAppHeight + 'px') {
+            const field = focusedField();
+            if (isTextEntryElement(field) && !movesWithShell(field)) {
+                window.cancelAnimationFrame(revealFrame);
+                revealFrame = window.requestAnimationFrame(() => {
+                    if (document.body.classList.contains('ios-keyboard-open') && focusedField() === field)
+                        field.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                });
+            }
+        }
+    }
     document.documentElement.style.setProperty('--app-height', `${fullAppHeight}px`);
     // 根页面只占可见高度；body 的额外 home 安全区仍可供外壳绘制，但不得撑出根滚动条。
     // 使用经过脏值保护的高度，不能把动画期 visualViewport 的 80px 直接拿来裁根页面。
@@ -231,6 +260,7 @@ export const installIOSStandaloneWorkaround = () => {
         if (!isTextEntryElement(event.target)) return;
         setViewportVars();
 
+        if (movesWithShell(event.target)) return;
         const target = event.target;
         window.requestAnimationFrame(() => {
             window.requestAnimationFrame(() => {
@@ -257,6 +287,9 @@ export const installIOSStandaloneWorkaround = () => {
         const target = event.target as Element | null;
         // textarea 有自己的原生滚动与选区手势，不能按外层背景拦截。
         if (target?.closest('textarea, input, [contenteditable="true"], .overflow-y-auto')) return;
+        for (let node = target; node && node !== document.body; node = node.parentElement) {
+            if (node.scrollHeight > node.clientHeight + 1 && /^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) return;
+        }
         event.preventDefault();
     };
 
@@ -300,6 +333,7 @@ export const installIOSStandaloneWorkaround = () => {
     window.visualViewport?.addEventListener('resize', handleViewportChange);
     window.visualViewport?.addEventListener('scroll', handleViewportChange);
     if (useKeyboardFixes) {
+        window.addEventListener('scroll', followVisibleTop, { passive: true });
         document.addEventListener('focusin', handleFocusIn);
         document.addEventListener('focusout', handleFocusOut);
         document.addEventListener('touchmove', handleTouchMove, { passive: false });

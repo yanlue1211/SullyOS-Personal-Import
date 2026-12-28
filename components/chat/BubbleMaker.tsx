@@ -1458,8 +1458,8 @@ const ThemeMaker: React.FC<ThemeMakerProps> = ({embedded=false,initialTheme,onCl
                 className="fixed left-1/2 z-[135] flex w-[94%] max-w-md -translate-x-1/2 flex-col overflow-hidden rounded-[2rem] border border-white/70 bg-white/95 shadow-[0_14px_50px_rgba(15,23,42,0.24)] ring-1 ring-slate-100 backdrop-blur-xl"
                 style={{
                     bottom: 'calc(14px + var(--safe-bottom, 0px))',
-                    height: 'min(62vh, 620px)',
-                    maxHeight: 'calc(100dvh - 96px - var(--safe-top, 0px) - var(--safe-bottom, 0px))',
+                    height: 'min(calc(var(--visual-viewport-height, 100dvh) * .62), 620px)',
+                    maxHeight: 'calc(var(--visual-viewport-height, 100dvh) - 96px - var(--safe-top, 0px) - var(--safe-bottom, 0px))',
                 }}
             >
                 {/* Main Tabs (User / AI / CSS) */}
