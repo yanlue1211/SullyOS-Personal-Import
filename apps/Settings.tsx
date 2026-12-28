@@ -1,3 +1,4 @@
+import ReasoningEffortField from '../components/settings/ReasoningEffortField';
 import { useApiProbe } from '../hooks/useApiProbe';
 import { auxiliaryApiHeaders, isValidHttpApiUrl } from '../utils/auxiliaryApi';
 import {ActiveMsgSettingsEntry} from '../components/settings/ActiveMsgSettingsEntry';
@@ -608,6 +609,8 @@ const Settings: React.FC = () => {
   const [localAnthropicCacheMode, setLocalAnthropicCacheMode] = useState<'optimized' | 'full-write'>(apiConfig.anthropicCacheMode === 'full-write' ? 'full-write' : 'optimized');
   const [localModel, setLocalModel] = useState(String(apiConfig.model || ''));
   const [localStream, setLocalStream] = useState<boolean>(apiConfig.stream === true);
+  const [localEffort, setLocalEffort] = useState<APIConfig['reasoningEffort']>(apiConfig.reasoningEffort);
+  const [editEffort, setEditEffort] = useState<APIConfig['reasoningEffort']>();
   const [localMaxTokens, setLocalMaxTokens] = useState(apiConfig.maxTokens ?? 8000);
   const [localTemperature, setLocalTemperature] = useState<number>(
     typeof apiConfig.temperature === 'number' ? apiConfig.temperature : 0.85
@@ -1176,9 +1179,10 @@ const Settings: React.FC = () => {
       setLocalKey(apiConfig.apiKey);
       setLocalModel(String(apiConfig.model || ''));
       setLocalStream(apiConfig.stream === true);
+      setLocalEffort(apiConfig.reasoningEffort);
       setLocalMaxTokens(apiConfig.maxTokens ?? 8000);
       setLocalTemperature(typeof apiConfig.temperature === 'number' ? apiConfig.temperature : 0.85);
-  }, [apiConfig.baseUrl, apiConfig.apiKey, apiConfig.model, apiConfig.stream, apiConfig.temperature, apiConfig.maxTokens, apiConfig.apiType, apiConfig.anthropicCacheMode, apiConfig.currentTurnCompat]);
+  }, [apiConfig.baseUrl, apiConfig.apiKey, apiConfig.model, apiConfig.stream, apiConfig.temperature, apiConfig.reasoningEffort, apiConfig.maxTokens, apiConfig.apiType, apiConfig.anthropicCacheMode, apiConfig.currentTurnCompat]);
 
   useEffect(() => {
       setLocalVisionEnabled(apiConfig.visionApi?.enabled === true);
@@ -1262,6 +1266,7 @@ const Settings: React.FC = () => {
       setEditPresetCacheMode(isActive ? localAnthropicCacheMode : (preset.config.anthropicCacheMode === 'full-write' ? 'full-write' : 'optimized'));
       setEditPresetKey(preset.config.apiKey || '');
       setEditPresetModel(preset.config.model || '');
+      setEditEffort(isActive ? localEffort : preset.config.reasoningEffort);
       setEditPresetMaxTokens(isActive ? localMaxTokens : (preset.config.maxTokens ?? localMaxTokens));
       // 当前正在使用的预设要接住主表单里刚改的高级设置：用户点铅笔再点保存即可写回，
       // 不必猜还要额外按一次「用当前配置填入」。非当前/老预设则读取自身，缺字段才回退。
@@ -1292,7 +1297,7 @@ const Settings: React.FC = () => {
           model: normalizeApiModel(editPresetModel),
           stream: editPresetStream,
           temperature: editPresetTemperature,
-          maxTokens: editPresetMaxTokens,
+          maxTokens: editPresetMaxTokens, reasoningEffort: editEffort,
       };
       // 「正在用的就是这条」要在改之前问，改完值就对不上了
       const wasActive = activePresetId === preset.id;
@@ -1360,7 +1365,7 @@ const Settings: React.FC = () => {
         model: normalizeApiModel(localModel),
         stream: localStream,
         temperature: localTemperature,
-        maxTokens: localMaxTokens,
+        maxTokens: localMaxTokens, reasoningEffort: localEffort,
       }, newPresetGroup);
       setNewPresetName('');
       setNewPresetGroup('');
@@ -1384,7 +1389,7 @@ const Settings: React.FC = () => {
       model: normalizeApiModel(modelOverride ?? localModel),
       stream: localStream,
       temperature: localTemperature,
-      maxTokens: localMaxTokens,
+      maxTokens: localMaxTokens, reasoningEffort: localEffort,
     };
     // 「是不是来自某条预设」要在保存之前问，存完值就对不上了
     const sourcePreset = apiPresets.find(preset => preset.id === activePresetId);
@@ -2850,7 +2855,7 @@ const Settings: React.FC = () => {
 
             <div className="space-y-4">
                 <DialogueApiFields
-                    value={{ baseUrl: localUrl, apiKey: localKey, model: localModel, stream: localStream, temperature: localTemperature, maxTokens: localMaxTokens, apiType: localApiType, currentTurnCompat: localTurn, anthropicCacheMode: localAnthropicCacheMode }}
+                    value={{ baseUrl: localUrl, apiKey: localKey, model: localModel, stream: localStream, temperature: localTemperature, maxTokens: localMaxTokens, reasoningEffort: localEffort, apiType: localApiType, currentTurnCompat: localTurn, anthropicCacheMode: localAnthropicCacheMode }}
                     onChange={patch => {
                         if (patch.apiType !== undefined) setLocalApiType(patch.apiType);
                          if (patch.currentTurnCompat !== undefined) setLocalTurn(patch.currentTurnCompat);
@@ -2859,6 +2864,7 @@ const Settings: React.FC = () => {
                         if (patch.apiKey !== undefined) setLocalKey(patch.apiKey);
                         if (patch.stream !== undefined) setLocalStream(patch.stream);
                         if (patch.temperature !== undefined) setLocalTemperature(patch.temperature);
+                        if ('reasoningEffort' in patch) setLocalEffort(patch.reasoningEffort);
                         if ('maxTokens' in patch) setLocalMaxTokens(patch.maxTokens ?? 8000);
                     }}
                     fetchModels={fetchModels} isLoadingModels={isLoadingModels} openModelPicker={openModelPicker}
@@ -4428,6 +4434,7 @@ const Settings: React.FC = () => {
                       />
                   </div>
                   <label className="block text-xs text-slate-600"><input type="checkbox" className="mr-2 accent-primary" checked={editTurn} onChange={e=>setEditTurn(e.target.checked)}/>当前轮次兼容模式<span className="block mt-1 text-[10px] text-slate-400">经常重复回答上一轮时可开启。将本轮输入放到背景资料之后，剧情预填充转为说明。默认关闭。</span></label>
+                  <ReasoningEffortField value={editEffort} onChange={setEditEffort} />
                   <label className="block text-[10px] text-slate-400">私聊最大生成 Token
                       <input type="number" min={1} step={1} value={editPresetMaxTokens} aria-label="预设最大生成 Token"
                           onChange={event => { const n = Number(event.target.value); if (Number.isSafeInteger(n) && n > 0) setEditPresetMaxTokens(n); }}
@@ -4444,6 +4451,7 @@ const Settings: React.FC = () => {
                       setEditPresetModel(localModel);
                       setEditPresetStream(localStream);
                       setEditPresetTemperature(localTemperature);
+                      setEditEffort(localEffort);
                       setEditPresetMaxTokens(localMaxTokens);
                       addToast('已填入当前配置', 'info');
                   }}

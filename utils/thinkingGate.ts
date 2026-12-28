@@ -19,6 +19,9 @@
 export const modelRejectsThinkingWithTools = (model: string): boolean =>
   /gemini/i.test(model || '');
 
+export const modelRejectsEffortWithTools = (model: string): boolean =>
+  modelRejectsThinkingWithTools(model) || /\bgpt-?(?:5\.(?:[4-9]|\d\d)|[6-9])/i.test(model || '');
+
 export const shouldSendThinkingParams = (input: {
   /** 用户在角色设置里开的「思考过程展示」。 */
   thinkingActive: boolean;

@@ -103,3 +103,18 @@ describe('character API draft transaction', () => {
     expect(os.availableModels).toEqual(['global-model', 'another-model']);
   });
 });
+
+it('独立推理强度随角色保存，切到旧预设恢复自动',async()=>{
+  await click('为角色使用独立 API');
+  await click('高级（不建议修改）');
+  const selector = () => host.querySelector<HTMLSelectElement>('select[aria-label="推理强度"]')!;
+  expect(selector().value).toBe('auto');
+  const setHigh = async()=>act(async()=>{selector().value = 'high';selector().dispatchEvent(new Event('change',{bubbles:true}));});
+  await setHigh();
+  await click('日常预设');
+  expect(selector().value).toBe('auto');
+  await setHigh();
+  await click('确定');
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({model:'model-a',reasoningEffort:'high'}));
+  expect(os.apiConfig).not.toHaveProperty('reasoningEffort');
+});

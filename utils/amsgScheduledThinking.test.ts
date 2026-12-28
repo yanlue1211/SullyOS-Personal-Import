@@ -10,7 +10,7 @@ describe('scheduled thinking', () => {
   it('requests thinking without temperature and observes the existing scheduled token override', () => {
     expect(resolveScheduledSampling(char, api, { maxTokens: 2048 })).toMatchObject({
       model: 'claude-test-thinking', maxTokens: 2048, temperature: null,
-      llmExtraBody: { thinking: { type: 'enabled', budget_tokens: 2047 } },
+      llmExtraBody: { thinking: { type: 'enabled', budget_tokens: 1024 } },
     });
     expect(resolveScheduledSampling(char, { ...api, apiType: 'anthropic' }).model).toBe('claude-test');
   });

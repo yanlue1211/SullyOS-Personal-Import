@@ -30,6 +30,7 @@ export function modelRejectsSamplingParams(model: unknown): boolean {
     if (typeof model !== 'string' || !model) return false;
     const m = model.toLowerCase();
 
+    if (/haiku[-.\s]?(?:[5-9]|\d\d)\b/.test(m)) return true;
     // Claude 系：版本号里的分隔符可能是 . 或 -（claude-opus-4.8 / claude-opus-4-8 都有）
     if (/opus[-.\s]?4[-.\s]?(7|8|9)\b/.test(m)) return true;   // Opus 4.7 / 4.8 / 4.9
     if (/opus[-.\s]?(?:[5-9]|\d\d)\b/.test(m)) return true;    // Opus 5 及以上

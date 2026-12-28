@@ -1,3 +1,4 @@
+import { hasLabelledThinking } from '../../utils/assistantThinking';
 export interface ParsedCollaborationReply {
   content: string;
   thinkingChain?: string;
@@ -54,8 +55,9 @@ export const parseCollaborationReply = (data: any): ParsedCollaborationReply => 
     separated.thinking,
     readText(message.reasoning_content ?? message.reasoning ?? message.thinking ?? ''),
   ].map(item => item.trim()).filter(Boolean).join('\n\n');
-  const raw = directContent || nativeReasoning;
-  const nativeChain = directContent ? nativeReasoning : '';
+  const hasContent = !!directContent || hasLabelledThinking(message);
+  const raw = hasContent ? directContent : nativeReasoning;
+  const nativeChain = hasContent ? nativeReasoning : '';
   const inlineChains: string[] = [];
   const closedThinkRe = /<(think|thinking|thought)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
   let content = raw.replace(closedThinkRe, (_whole: string, _tag: string, body: string) => {

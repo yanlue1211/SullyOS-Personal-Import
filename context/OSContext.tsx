@@ -1,3 +1,4 @@
+import { resolveDialogueLlmParams } from '../utils/dialogueLlmParams';
 import { watchWorkerHealth } from '../utils/memoryPalace/workerHealth';
 import { textRestoreScope, restrictSupplement, fillImages, pickImages } from '../utils/backupLocalMedia';
 import { readCharacterIds } from '../utils/characterIds';
@@ -2913,21 +2914,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               const baseUrl = api.baseUrl.replace(/\/+$/, '');
               const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` };
               const reqBody: any = { model: api.model, messages: fullMessages, temperature: api.temperature ?? 0.85, stream: api.stream ?? false };
-              // 思考链开启时显式向后端请求 extended thinking — 与 useChatAI 同步,
-              // 不同代理认不同入口,全都试一遍,代理不识别的会自动忽略
-              if (payload.flags.thinkingActive) {
-                  const m: string = reqBody.model || '';
-                  if (/^claude-/i.test(m) && !/-thinking$/i.test(m)) {
-                      reqBody.model = `${m}-thinking`;
-                  }
-                  reqBody.thinking = { type: 'enabled', budget_tokens: 4000 };
-                  reqBody.reasoning_effort = 'medium';
-                  reqBody.extra_body = { ...(reqBody.extra_body || {}), thinking: { type: 'enabled', budget_tokens: 4000 } };
-                  // 开思考时不带采样参数: Claude 系在 thinking 启用时只接受 temperature=1，
-                  // 传 0.85 会被 400。删掉用服务端默认；对非 Claude 模型同样安全。
-                  delete reqBody.temperature;
-                  delete reqBody.top_p;
-              }
+              const sampling = resolveDialogueLlmParams({api, thinkingActive: !!payload.flags.thinkingActive,
+                  legacyToolModeActive: false, amsg2ToolsInjected: false});
+              Object.assign(reqBody, sampling.extraBody, { model: sampling.model, temperature: sampling.temperature, max_tokens: sampling.maxTokens });
               const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
                   method: 'POST', headers,
                   body: JSON.stringify(reqBody)

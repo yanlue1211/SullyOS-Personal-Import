@@ -1,3 +1,4 @@
+import { normalizeReasoningEffort } from './reasoningEffort';
 /**
  * API 预设的「切过去」和「现在用的是哪条」。
  *
@@ -23,7 +24,7 @@ import { normalizeLlmBaseUrl, llmApiType } from './llmEndpoint';
  * 把用户手调过的温度、流式开关顺手重置掉。
  */
 export type PresetSwitchPatch =
-  Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'maxTokens' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>>;
+  Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'reasoningEffort' | 'maxTokens' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>>;
 
 export function configFromPreset(preset: ApiPreset): PresetSwitchPatch {
   const patch: PresetSwitchPatch = {
@@ -35,6 +36,7 @@ export function configFromPreset(preset: ApiPreset): PresetSwitchPatch {
     model: normalizeApiModel(preset.config.model),
   };
   if (typeof preset.config.stream === 'boolean') patch.stream = preset.config.stream;
+  patch.reasoningEffort = normalizeReasoningEffort(preset.config.reasoningEffort);
   if (typeof preset.config.temperature === 'number') patch.temperature = preset.config.temperature;
   if (Number.isSafeInteger(preset.config.maxTokens) && preset.config.maxTokens! > 0) patch.maxTokens = preset.config.maxTokens;
   return patch;
@@ -61,9 +63,10 @@ export function presetMatchesConfig(
  */
 export function presetDiffersFromConfig(
   preset: ApiPreset,
-  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'maxTokens' | 'anthropicCacheMode' | 'currentTurnCompat'>>,
+  config: Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'> & Partial<Pick<APIConfig, 'stream' | 'temperature' | 'reasoningEffort' | 'maxTokens' | 'anthropicCacheMode' | 'currentTurnCompat'>>,
 ): boolean {
   if (!presetMatchesConfig(preset, config)) return true;
+  if (preset.config.reasoningEffort !== config.reasoningEffort) return true;
   if ((preset.config.maxTokens ?? 8000) !== (config.maxTokens ?? 8000)) return true;
   if (typeof preset.config.stream === 'boolean' && preset.config.stream !== (config.stream === true)) return true;
   if (typeof preset.config.temperature === 'number' && typeof config.temperature === 'number'

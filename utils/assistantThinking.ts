@@ -71,3 +71,7 @@ export function readAssistantThinking(message: any, override?: string): string {
     return [override?.trim() || parts.reasoning.trim(),splitInlineThinking(parts.content).reasoning]
         .filter(Boolean).join('\n\n');
 }
+
+/** 有原生思考块的输出不能把思考摘要当作正文。 */
+export const hasLabelledThinking = (message: any): boolean =>
+    !!message?.inline_thinking || !!message?.anthropic_thinking?.length;

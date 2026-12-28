@@ -386,7 +386,7 @@ export interface VisionApiConfig {
 }
 
 /** A complete dialogue endpoint, separate from TTS/vision configuration. */
-export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>;
+export type DialogueApiConfig = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model' | 'stream' | 'temperature' | 'maxTokens' | 'reasoningEffort' | 'apiType' | 'anthropicCacheMode' | 'currentTurnCompat'>;
 
 export type AudioApiSongQuality = 'standard' | 'exhigh' | 'lossless';
 export interface AudioApiConfig {
@@ -491,6 +491,7 @@ export interface APIConfig {
   // Per-API streaming toggle. Some endpoints only support stream:true.
   // Missing → false (默认非流式).
   stream?: boolean;
+  reasoningEffort?: import('./utils/reasoningEffort').ReasoningEffort;
   // Per-API temperature for chat / 约会 main calls. Missing → 0.85.
   temperature?: number;
 }

@@ -1,3 +1,4 @@
+import { withReasoningEffort } from '../reasoningEffort';
 import { safeResponseJson, safeFetchJson, type StreamHooks } from '../safeApi';
 import type { ApiCallMeta } from '../apiCallLog';
 import { callMcpTool, getMcpUseNativeTools } from '../mcpClient';
@@ -18,6 +19,7 @@ import { buildReplyScopeRule } from '../replyScope';
 
 interface GroupMcpCompletionOptions {
     url: string;
+    reasoningEffort?: unknown;
     headers: HeadersInit;
     body: Record<string, any>;
     groupId: string;
@@ -69,13 +71,14 @@ export async function completeGroupChatWithMcp(options: GroupMcpCompletionOption
     };
 
     // 没有对本群可见的服务器时完全沿用群聊原请求。
+    const ordinaryBody = tools.length ? options.body : withReasoningEffort(options.body, {baseUrl: options.url, reasoningEffort: options.reasoningEffort});
     if (!tools.length && options.previewHooks) {
         return safeFetchJson(options.url, {
             method: 'POST', headers: options.headers, signal: options.signal,
-            body: JSON.stringify({ ...options.body, stream: true, stream_options: { include_usage: true } }),
+            body: JSON.stringify({ ...ordinaryBody, stream: true, stream_options: { include_usage: true } }),
         }, 0, 0, { appId: 'groupchat', appName: '群聊', ...options.meta }, options.previewHooks);
     }
-    if (!tools.length) return request(options.body);
+    if (!tools.length) return request(ordinaryBody);
 
     const mcpBlock = buildMcpSystemBlock(options.userName, options.groupId);
     const systemBlock = mcpBlock ? `${mcpBlock}\n${buildReplyScopeRule('user')}` : '';
