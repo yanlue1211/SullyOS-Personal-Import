@@ -1,3 +1,4 @@
+import { routine } from "./rhythm";
 import { DB, openDB } from "../../utils/db";
 import {
   blank,
@@ -23,6 +24,9 @@ export function card(b: Book, e: Entry) {
     "【安愈 · " + e.label + "】" + new Date(e.at).toLocaleDateString("zh-CN"),
     e.snapshot || (c ? summary(b, c) : ""),
     e.detail,
+    e.delta && Math.abs(e.delta) <= 10
+      ? "恢复 " + (e.delta > 0 ? "+" : "") + e.delta + " 个百分点"
+      : "",
     e.companion && "陪同 · " + e.companion,
     ...(e.milestones || []).map((m) => m.label + " · " + m.goal),
     e.report,
@@ -67,6 +71,7 @@ export async function write(
         tx.abort();
         return;
       }
+      out.rhythmFrom ??= Date.now();
       out.revision++;
       for (const row of Array.isArray(removed)
         ? removed
@@ -144,8 +149,10 @@ export async function current(id: string) {
   if (!b.enabled) return b;
   const n = b.events.length,
     check = b.checked;
+  const first = !b.rhythmFrom;
+  b.rhythmFrom ??= Date.now();
   tick(b);
-  return n !== b.events.length || check !== b.checked
+  return first || n !== b.events.length || check !== b.checked
     ? write(b, b.events.slice(n), undefined, true)
     : b;
 }
@@ -165,14 +172,20 @@ export async function prompt(
         undo(b, e.id);
     if (char)
       for (const c of b.cases)
-        if (c.original && char.systemPrompt?.includes(c.original))
+        if (
+          !routine(c) &&
+          c.original &&
+          char.systemPrompt?.includes(c.original)
+        )
           char.systemPrompt = char.systemPrompt.replace(c.original, () =>
             summary(b, c),
           );
     const main = context(b, actions);
     if (!main) return main;
     const recent = b.events
-      .filter((e) => e.source)
+      .filter(
+        (e) => e.source && !b.cases.some((c) => c.id === e.cid && routine(c)),
+      )
       .slice(-3)
       .map((e) => e.label + " · " + e.detail.slice(0, 80))
       .join("；");
@@ -190,6 +203,9 @@ export async function prompt(
           new Date(e.at).toLocaleDateString(),
           b.cases.find((c) => c.id === e.cid)?.name,
           e.detail,
+          e.delta && Math.abs(e.delta) <= 10
+            ? "恢复 " + (e.delta > 0 ? "+" : "") + e.delta + " 个百分点"
+            : "",
           e.companion,
           e.report?.slice(0, i ? 450 : 4500),
           ...e.notes
@@ -224,6 +240,8 @@ export async function record(
   for (const a of Array.isArray(action) ? action : [action]) {
     const e = fromAction(b, a, source);
     if (!e) continue;
+    if (e.load && updates.some((v) => v.load && v.detail === e.detail))
+      continue;
     const c = b.cases.find((c) => c.id === e.cid)!;
     if (
       c.next &&

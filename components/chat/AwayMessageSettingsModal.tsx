@@ -100,7 +100,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
         }>
             <div className="space-y-5">
                 <p className="text-xs text-slate-400 leading-relaxed">
-                    你超过设定时间没说话后，每隔这段时间就给{char.name}一次主动联系你的机会；睡眠禁发或仍在线下见面时跳过，不累计补发。
+                    这是 {char.name} 可以主动联系你的间隔。还在睡、正忙或没什么想说时可以不发，醒来也不用补发。
                 </p>
 
                 <div className="flex items-center justify-between">
@@ -152,7 +152,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
                                 <label className="text-xs text-slate-600">开始时间<input type="time" value={quietStart} onChange={e => setQuietStart(e.target.value)} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
                                 <label className="text-xs text-slate-600">结束时间<input type="time" value={quietEnd} onChange={e => setQuietEnd(e.target.value)} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
                                 <div className="col-span-2 text-[11px] text-slate-400">
-                                  {cloud ? '按你手机的时间计算，允许跨午夜。禁发期间到点的机会延至结束时间，之后再按间隔计时；不会累计补发。' : '按你手机的时间计算，允许跨午夜。禁发的自动提醒直接跳过，醒来不会补发。'}
+                                  {cloud ? '按你手机的时间计算，可以跨午夜。结束时间只是你允许收消息的最早时间。还要等 TA 醒来、有空且想联系你。' : '按你手机的时间计算，允许跨午夜。禁发的自动提醒直接跳过，醒来不会补发。'}
                                   {quietStart === quietEnd ? ' 时间相同表示全天禁发。' : ''}
                                 </div>
                               </div>
@@ -160,7 +160,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
                         </div>
                         {cloud && workerCompatible && (
                             <div className="pt-2 border-t border-slate-100 text-xs text-violet-700 leading-relaxed">
-                                <p>下一次离开提醒：{nextAwayAt
+                                <p>下次检查联系时机：{nextAwayAt
                                     ? new Date(nextAwayAt).toLocaleString()
                                     : '暂无云端待触发任务（保存后会补建，或下次进入时自动检查）'}</p>
                                 <div className="mt-3 rounded-xl border border-violet-100 bg-violet-50/40 p-3 space-y-2">

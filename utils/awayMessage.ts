@@ -1,3 +1,4 @@
+import {readRest} from './characterRest';
 import {lifeBadgeFields} from './characterLifeStatus';
 import {isCompanionPresent} from './companion/presence';
 import { takeLifeStatus } from './characterLifeStatus';
@@ -181,8 +182,11 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
     // 再等完整间隔（例如 07:58 打开，错误排到 09:28）。已错过的白天机会不补烧。
     const waitingForQuietEnd = allowedDue != null && allowedDue > pendingDue && allowedDue > now;
     const fallbackTarget = Math.max(anchorDue, now + (options.seedOnly ? delayMs : 60_000));
-    const targetMs = waitingForQuietEnd ? allowedDue
+    const firstOpportunity = waitingForQuietEnd ? allowedDue
       : nextAwayAllowedTimeMs(char.awayMessage.quietHours, fallbackTarget, userTzId) ?? fallbackTarget;
+    const rest=await readRest(char,firstOpportunity,anchorAt);
+    if (!isCloudSyncCurrent(char.id,epoch)) return false;
+    const targetMs=nextAwayAllowedTimeMs(char.awayMessage.quietHours,Math.max(firstOpportunity,rest?.readyAt??0),userTzId)??firstOpportunity;
     const sendAt = new Date(targetMs).toISOString();
     // B 模式下 Worker 每次 fire 会创建下一节拍，客户端本地列表不一定认领过它。
     // 新用户开口时必须先和远端对账：否则老链在云端继续，我们又凭旧的本地清单
@@ -211,7 +215,7 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
     const existingAt = record ? awaySendAtMs(record as ActiveMsg2TaskRecord) : null;
     // 前台启动只是补链：不能把已经正常续排的下一节拍改成「打开页面 + 四小时」。
     // 但若用户发言后旧任务排得过早，仍须正常改期，避免在用户刚说话后就催下一条。
-    const validExisting = options.seedOnly && !waitingForQuietEnd && existingAt != null && existingAt > now
+    const validExisting = options.seedOnly && !waitingForQuietEnd && targetMs===firstOpportunity && existingAt != null && existingAt > now
       && existingAt >= anchorAt + delayMs - 60_000;
     const action = validExisting ? 'keep' : decideAwayTaskAction(existingAt, targetMs, now);
     if (action === 'keep') {
@@ -449,6 +453,8 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
   const quiet = char.awayMessage?.quietHours;
   const userTzId = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (shouldSkipAwayForQuietHours({ quietHours: quiet, dueMs: tick, nowMs: now, userTimeZone: userTzId })) return;
+  const sleep=await readRest(char,now,awayAnchor);
+  if(sleep && (now<sleep.readyAt||tick<sleep.readyAt))return;
   const userProfile = deps.getUserProfile();
   const api = resolveScheduledMessageApi(deps.getApiConfig(), char, char.activeMsg2Config);
   if (!userProfile || !api.baseUrl) return;

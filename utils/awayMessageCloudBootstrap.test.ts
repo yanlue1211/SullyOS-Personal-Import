@@ -482,3 +482,15 @@ describe('author meet/call presence with personal B-mode cloud rearm', () => {
     expect(ActiveMsgClient.scheduleCharacterTask).not.toHaveBeenCalled();
   });
 });
+
+it("晚睡后首个云端机会晚于解禁时间，避免把 08:00 当成闹钟",async()=>{
+ const now=Date.parse('2026-11-11T04:01:00Z')
+ vi.mocked(Date.now).mockReturnValue(now);
+ vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockReturnValue({timeZone:"UTC"} as any);
+ const char=makeChar()
+ Object.assign(char,{name:"丁程鑫",customTimezoneEnabled:true,customTimezone:"UTC",awayMessage:{enabled:true,delayMinutes:90,quietHours:{enabled:true,startTime:"01:00",endTime:"08:00"}}})
+ await syncCloudAwayTask({...createDeps(char),lastCharAt:now-60000})
+ const [call]=vi.mocked(ActiveMsgClient.scheduleCharacterTask).mock.calls[0]
+ expect(Date.parse(call.task.firstSendTime)).toBeGreaterThanOrEqual(Date.parse("2026-11-11T11:45:00Z"))
+ expect(char.awayMessage?.quietHours?.endTime).toBe("08:00")
+})

@@ -1,3 +1,4 @@
+import { staged, recovery, round, impact, fatigueAt, routine } from "./rhythm";
 export const DAY = 86400000;
 export const kinds = [
   "短期",
@@ -9,6 +10,7 @@ export const kinds = [
   "临时状态",
   "长期体质",
   "身体特征",
+  "日常特征",
 ];
 export const examples = [
   "呼吸道 · 普通感冒、流感、急性咽炎、喉炎、扁桃体炎",
@@ -27,9 +29,12 @@ export const rules = [
   "短暂疲劳不推断为疾病。",
   "区分易感性和实际发作。",
   "按原设描述，不推断疾病。",
+  "日常特征无需关注",
 ];
-export const trait = (c: Case) => ["长期体质", "身体特征"].includes(c.kind);
+export const trait = (c: Case) =>
+  ["长期体质", "身体特征", "日常特征"].includes(c.kind);
 export type Case = {
+  explicitKind?: boolean;
   id: string;
   name: string;
   kind: string;
@@ -44,6 +49,7 @@ export type Case = {
   cap: number;
   paused?: number;
   idle?: number;
+  breaks?: [number, number][];
   goals: string[];
   plan: string;
   interval: number;
@@ -59,6 +65,10 @@ export type Entry = {
   label: string;
   detail: string;
   delta: number;
+  fatigue?: number;
+  ache?: number;
+  load?: boolean;
+  careAction?: boolean;
   examId?: string;
   milestones?: { goal: string; label: string }[];
   companion?: string;
@@ -73,6 +83,7 @@ export type Entry = {
   accompanied?: boolean;
 };
 export type Book = {
+  rhythmFrom?: number;
   exams?: import("./exam").Exam[];
   pendingExam?: import("./exam").Exam;
   charId: string;
@@ -134,14 +145,13 @@ export function status(b: Book, c: Case, now = Date.now()) {
   );
   const change = logs.reduce((v, e) => v + e.delta, 0);
   const time = c.days > 0 ? (elapsed * (100 - c.base)) / c.days : 0;
-  const progress = Math.max(
-    0,
-    Math.min(c.cap, Math.floor(c.base + time + change)),
-  );
+  const dynamic = staged(c) ? recovery(b, c, now, logs) : undefined;
+  const progress =
+    dynamic ?? Math.max(0, Math.min(c.cap, round(c.base + time + change)));
   const done = !trait(c) && progress >= 100;
   const rest = done
     ? 0
-    : c.days && c.cap === 100
+    : !staged(c) && c.days && c.cap === 100
       ? Math.ceil(
           Math.max(
             0,
@@ -150,44 +160,61 @@ export function status(b: Book, c: Case, now = Date.now()) {
           ) * 24,
         )
       : null;
+  const fatigue = fatigueAt(b, now);
+  const relief = logs.reduce(
+    (n, e) =>
+      n +
+      (e.ache ?? (e.delta < 0 ? 1 : 0)) *
+        Math.max(0, 1 - (now - e.at) / (DAY * 0.5)),
+    0,
+  );
   const pain = done
     ? 0
-    : Math.min(
-        10,
-        Math.max(
-          0,
-          Math.round((c.pain * (100 - progress)) / Math.max(1, 100 - c.base)) +
-            (logs.some((e) => e.delta < 0 && now - e.at < DAY) ? 1 : 0),
+    : Math.max(
+        0,
+        Math.min(
+          10,
+          Math.round(
+            ((c.pain * (100 - progress)) / Math.max(1, 100 - c.base) + relief) *
+              10,
+          ) / 10,
         ),
       );
   const ability = done
     ? 100
-    : Math.min(
-        100,
-        Math.max(
-          0,
-          c.ability +
-            Math.trunc(
+    : Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            c.ability +
               ((progress - c.base) * (100 - c.ability)) /
-                Math.max(1, 100 - c.base),
-            ),
+                Math.max(1, 100 - c.base) -
+              relief * 2 -
+              Math.max(0, fatigue - 65) * 0.22,
+          ),
         ),
       );
-  const phase = trait(c)
-    ? "长期关注"
-    : done
-      ? "已康复"
-      : c.paused
-        ? "已暂停"
-        : progress >= 80
-          ? "恢复后期"
-          : progress >= 50
-            ? "逐步恢复"
-            : progress >= 20
-              ? "恢复中"
-              : "观察中";
+  const phase = routine(c)
+    ? "日常特征"
+    : trait(c)
+      ? "长期关注"
+      : done
+        ? "已康复"
+        : c.paused
+          ? "已暂停"
+          : progress >= 80
+            ? progress >= 95
+              ? "维持期"
+              : "恢复后期"
+            : progress >= 50
+              ? "逐步恢复"
+              : progress >= 20
+                ? "恢复中"
+                : "观察中";
   return {
     progress,
+    fatigue,
     done,
     pain,
     ability,
@@ -213,6 +240,7 @@ export function goalsFor(b: Book, c: Case, goal: string) {
 }
 export function summary(b: Book, c: Case) {
   const s = status(b, c);
+  if (routine(c)) return c.name + " · " + c.limit;
   if (trait(c)) return c.name + "（长期关注，非持续发作）" + c.limit;
   return (
     c.name +
@@ -247,22 +275,26 @@ export function summary(b: Book, c: Case) {
 }
 export function context(b: Book, actions = true) {
   if (!b.enabled) return "";
-  const list = b.cases.filter(
-    (c) =>
-      !status(b, c).done ||
-      c.goals.some((g) => goalsFor(b, c, g) !== "实际达成") ||
-      c.original ||
-      !c.days,
-  );
+  const list = b.cases
+    .filter((c) => !routine(c))
+    .filter(
+      (c) =>
+        !status(b, c).done ||
+        c.goals.some((g) => goalsFor(b, c, g) !== "实际达成") ||
+        c.original ||
+        !c.days,
+    );
   if (!list.length) return "";
   return (
-    "\n【安愈 · 现状优先于旧设定和回忆】" +
+    "\n【安愈 · 现状优先】疲劳" +
+    Math.round(fatigueAt(b)) +
+    "% · " +
     list
       .sort((a, z) => Number(status(b, a).done) - Number(status(b, z).done))
       .map((c) => summary(b, c))
       .join("；")
       .slice(0, 760) +
-    b.cases
+    list
       .map((c) => {
         const last = b.events
           .filter(
@@ -308,7 +340,7 @@ export function context(b: Book, actions = true) {
     )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        '。本轮新发生或首次明确告知已经完成的就诊/复查/康复（含疗养）/护理（含热敷）/休息或明确过劳时，线上线下、本人独自或有人陪同均自动记录，正文后每个实际事件各附一条，最多三条，同一病项同一行为只记一次<安愈>{"病项":"已有名称","事件":"康复","详情":"本次事实"}</安愈>。候诊、假设、回忆、重复转述不结算。新约好就诊另用事件“预约”附“日期”填约定的YYYY-MM-DD，取消用“取消预约”，不算就诊。仅复查或就诊明确许可某个目标时附加字段“获准动作”数组，亲自完成时附“实际完成”数组，照抄目标原名。实际完成目标也可单用事件“动作达成”。就诊、护理和康复附“陪同人”（独自或实际陪同者，未知留空）。'
+        '。只记本轮实际完成或首次告知的事，末尾每项附<安愈>{"病项":"已有原名","事件":"护理","详情":"热敷","强度":"常规"}</安愈>，最多3项。事件选就诊/复查/康复(理疗、疗养)/治疗/护理/休息/工作/出行/过劳。详情写具体动作，按职业习惯判断强度低/常规/高/无效；奔波久坐、拍摄、舞台集训、明确缺觉也记，晚睡但睡足不扣，同次只记主要负荷一次，普通害羞脸红不记，不影响局部时附“仅疲劳”:true。不虚构、重复或结算计划；预约另附“日期”YYYY-MM-DD，可取消预约。就诊护理附“陪同人”。复查明确许可附“获准动作”数组，完成目标用动作达成附“实际完成”数组，均照抄目标。'
       : "") +
     "\n"
   );
@@ -344,6 +376,7 @@ export function fromAction(
   const c = b.cases.find((c) => c.name === a.病项);
   if (
     !c ||
+    routine(c) ||
     (status(b, c).done && a.事件 !== "动作达成") ||
     c.paused ||
     ![
@@ -353,6 +386,10 @@ export function fromAction(
       "护理",
       "休息",
       "过劳",
+      "工作",
+      "出行",
+      "治疗",
+      "负荷",
       "动作达成",
       "预约",
       "取消预约",
@@ -378,7 +415,13 @@ export function fromAction(
         (e.cid === c.id &&
           e.label === a.事件 &&
           !["预约", "取消预约", "动作达成"].includes(e.label) &&
-          Date.now() - e.at < 6 * 3600000),
+          Date.now() - e.at <
+            (["护理", "康复", "休息", "工作", "出行", "治疗"].includes(
+              e.label,
+            ) && e.detail !== a.详情
+              ? 0.5
+              : 6) *
+              3600000),
     )
   )
     return;
@@ -401,17 +444,15 @@ export function fromAction(
     appointment,
     milestones,
     companion: typeof a.陪同人 === "string" ? a.陪同人.slice(0, 60) : undefined,
-    ...entry(
-      c.id,
+    ...entry(c.id, a.事件, a.详情.slice(0, 400)),
+    ...impact(
+      b,
+      c,
       a.事件,
       a.详情.slice(0, 400),
-      a.事件 === "过劳"
-        ? -1
-        : a.事件 === "康复"
-          ? 2
-          : ["护理", "休息"].includes(a.事件)
-            ? 1
-            : 0,
+      Date.now(),
+      a.强度,
+      String(a.仅疲劳) !== "true",
     ),
     source,
   };
@@ -423,7 +464,8 @@ export function tick(b: Book, now = Date.now(), random = Math.random) {
     b.checked = now;
     if (
       !b.cases.some(
-        (c) => !status(b, c, now).done || now - c.start < 60 * DAY,
+        (c) =>
+          !routine(c) && (!status(b, c, now).done || now - c.start < 60 * DAY),
       ) &&
       random() < Math.min(0.004, b.rate)
     ) {
@@ -444,6 +486,7 @@ export function tick(b: Book, now = Date.now(), random = Math.random) {
   }
   for (const c of b.cases) {
     if (
+      routine(c) ||
       !c.next ||
       c.next > now ||
       c.accompany ||
@@ -458,7 +501,7 @@ export function tick(b: Book, now = Date.now(), random = Math.random) {
       c.id,
       "计划康复",
       c.plan + " × " + count,
-      Math.min(100, count * 2),
+      round(Math.min(100, count * impact(b, c, "康复", c.plan, now).delta)),
       now,
     );
     e.formerly = c.next;

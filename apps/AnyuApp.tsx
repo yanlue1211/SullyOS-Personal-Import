@@ -1,3 +1,4 @@
+import { impact, routine, display, staged } from "../features/anyu/rhythm";
 import { Overview, ExamView, Glyph, Trend } from "../features/anyu/Sunrise";
 import {
   retractExam,
@@ -83,7 +84,7 @@ function Journal({ id }: { id: string }) {
   const [view, open] = useState(""),
     [detail, describe] = useState(""),
     [label, action] = useState("陪同复查"),
-    [effect, adjust] = useState(0),
+    [effect, adjust] = useState<number | null>(null),
     [time, when] = useState(""),
     [focus, show] = useState("");
   const lock = useRef(false),
@@ -131,7 +132,8 @@ function Journal({ id }: { id: string }) {
   const b = book,
     exam =
       view === "pending" ? b.pendingExam : b.exams?.find((x) => x.id === view),
-    c = b.cases.find((x) => x.id === cid) || b.cases[0],
+    selectable = tab === 1 || tab === 2 ? b.cases.filter((x) => !routine(x)) : b.cases,
+    c = selectable.find((x) => x.id === cid) || selectable[0],
     s = c && status(b, c);
   const events = b.events
     .filter((e) => e.cid === c?.id)
@@ -205,6 +207,15 @@ function Journal({ id }: { id: string }) {
       return warn("请粘贴人设中需要接管的原文");
     if (x.start > Date.now() || !Number.isFinite(x.start) || x.cap < x.base)
       return warn("请检查开始时间和恢复上限");
+    if (routine(x))
+      Object.assign(x, {
+        kind: "日常特征",
+        original: "",
+        plan: "",
+        days: 0,
+        goals: [],
+        accompany: false,
+      });
     if (x.plan && !x.next) x.next = Date.now() + x.interval * DAY;
     if (!x.plan) x.next = 0;
     x.goals = [...new Set(x.goals.map((g) => g.trim()).filter(Boolean))];
@@ -276,14 +287,42 @@ function Journal({ id }: { id: string }) {
       );
     });
   }
-  function add(title: string, text: string, delta: number, goal?: string) {
+  function add(
+    title: string,
+    text: string,
+    delta: number | null,
+    goal?: string,
+  ) {
     const at =
       time && !goal && title !== "康复完成"
         ? new Date(time).getTime()
         : Date.now();
     if (at < c.start || at > Date.now())
       return warn("记录时间应在建档起点与现在之间");
-    const e = { ...entry(c.id, title, text, delta, at), goal };
+    if (routine(c)) return warn("日常特征无需治疗");
+    const category = ["自主康复", "陪同康复"].includes(title)
+      ? "康复"
+      : title === "日常调理" || b.care.includes(title)
+        ? "护理"
+        : title === "居家休息"
+          ? "休息"
+          : title === "自定义治疗"
+            ? "治疗"
+            : title;
+    const result = impact(
+      b,
+      c,
+      category,
+      b.care.includes(title) ? "专属" + text : text,
+      at,
+    );
+    const e = {
+      ...entry(c.id, title, text, 0, at),
+      ...result,
+      delta: delta ?? result.delta,
+      goal,
+    };
+    adjust(null);
     const next = structuredClone(b),
       target = next.cases.find((v) => v.id === c.id)!;
     if (
@@ -375,10 +414,11 @@ function Journal({ id }: { id: string }) {
                 onChange={(e) => patch({ name: e.target.value })}
               />
               <select
-                value={edit.kind}
+                value={routine(edit) ? "日常特征" : edit.kind}
                 onChange={(e) =>
                   patch({
                     kind: e.target.value,
+                    explicitKind: true,
                     days: draft("", e.target.value).days,
                   })
                 }
@@ -387,7 +427,12 @@ function Journal({ id }: { id: string }) {
                   <option key={k}>{k}</option>
                 ))}
               </select>
-              <details>
+              {routine(edit) && (
+                <small>
+                  日常特征仅作存档，不参与护理、复查、长期关注或每轮状态提示。
+                </small>
+              )}
+              <details hidden={routine(edit)}>
                 <summary>短期举例 · 不限于这些</summary>
                 {examples.map((x) => (
                   <p key={x}>{x}</p>
@@ -399,91 +444,103 @@ function Journal({ id }: { id: string }) {
                 value={edit.limit}
                 onChange={(e) => patch({ limit: e.target.value })}
               />
-              <label>
-                开始时间
-                <input
-                  type="datetime-local"
-                  value={local(edit.start)}
-                  onChange={(e) =>
-                    e.target.value &&
-                    patch({ start: +new Date(e.target.value) })
-                  }
-                />
-              </label>
-              <details>
-                <summary>高级调整 · 病程、数值与人设接管</summary>
-                {number("days", "模拟周期（天，0 为仅按事件）", 3650)}
-                {number("base", "初始恢复 %")}
-                {number("cap", "恢复上限 %")}
-                {number("pain", "初始疼痛", 10)}
-                {number("ability", "初始活动能力 %")}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={edit.recur}
-                    onChange={(e) => patch({ recur: e.target.checked })}
+              {!routine(edit) && (
+                <>
+                  {" "}
+                  <label>
+                    开始时间
+                    <input
+                      type="datetime-local"
+                      value={local(edit.start)}
+                      onChange={(e) =>
+                        e.target.value &&
+                        patch({ start: +new Date(e.target.value) })
+                      }
+                    />
+                  </label>
+                  <details>
+                    <summary>高级调整 · 病程、数值与人设接管</summary>
+                    {staged(edit) ? (
+                      <small>长期康复随阶段和疲劳自动推进</small>
+                    ) : (
+                      number("days", "模拟周期（天，0 为仅按事件）", 3650)
+                    )}
+                    {number("base", "初始恢复 %")}
+                    {number("cap", "恢复上限 %")}
+                    {number("pain", "初始疼痛", 10)}
+                    {number("ability", "初始活动能力 %")}
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={edit.recur}
+                        onChange={(e) => patch({ recur: e.target.checked })}
+                      />
+                      允许手动记录复发
+                    </label>
+                    <textarea
+                      value={edit.original}
+                      placeholder="可选 · 粘贴需动态接管的一段健康人设原文，保留原卡"
+                      onChange={(e) => patch({ original: e.target.value })}
+                    />
+                  </details>
+                  <textarea
+                    value={edit.goals.join("\n")}
+                    placeholder="动作与约定，每行一个"
+                    onChange={(e) =>
+                      patch({ goals: e.target.value.split("\n") })
+                    }
                   />
-                  允许手动记录复发
-                </label>
-                <textarea
-                  value={edit.original}
-                  placeholder="可选 · 粘贴需动态接管的一段健康人设原文，保留原卡"
-                  onChange={(e) => patch({ original: e.target.value })}
-                />
-              </details>
-              <textarea
-                value={edit.goals.join("\n")}
-                placeholder="动作与约定，每行一个"
-                onChange={(e) => patch({ goals: e.target.value.split("\n") })}
-              />
-              <h3>谁来安排下一次？</h3>
-              <input
-                value={edit.plan}
-                placeholder="常规项目，留空不执行"
-                onChange={(e) => patch({ plan: e.target.value })}
-              />
-              {number("interval", "间隔天数", 365, 1)}
-              <select
-                value={edit.accompany ? "陪同" : edit.mode}
-                onChange={(e) =>
-                  patch({
-                    accompany: e.target.value === "陪同",
-                    mode: e.target.value === "陪同" ? "自主" : e.target.value,
-                  })
-                }
-              >
-                {[
-                  ["手动", "我来记录"],
-                  ["自主", "让角色自己安排"],
-                  ["自动", "按时自动记录训练"],
-                  ["陪同", "下次等我陪同"],
-                ].map(([x, t]) => (
-                  <option key={x} value={x}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-              <small>
-                {edit.accompany
-                  ? "保留预约，等你一起去，不会自动完成。"
-                  : edit.mode === "自主"
-                    ? "到期后提醒角色，由角色决定何时行动。需开启自主护理。"
-                    : edit.mode === "自动"
-                      ? "仅用于约好的训练。到期按真实时间补记，不调用 API。"
-                      : "你记录后才算完成。没有计划可以留空。"}
-              </small>
-              <label>
-                下次安排
-                <input
-                  type="datetime-local"
-                  value={edit.next ? local(edit.next) : ""}
-                  onChange={(e) =>
-                    patch({
-                      next: e.target.value ? +new Date(e.target.value) : 0,
-                    })
-                  }
-                />
-              </label>
+                  <h3>谁来安排下一次？</h3>
+                  <input
+                    value={edit.plan}
+                    placeholder="常规项目，留空不执行"
+                    onChange={(e) => patch({ plan: e.target.value })}
+                  />
+                  {number("interval", "间隔天数", 365, 1)}
+                  <select
+                    value={edit.accompany ? "陪同" : edit.mode}
+                    onChange={(e) =>
+                      patch({
+                        accompany: e.target.value === "陪同",
+                        mode:
+                          e.target.value === "陪同" ? "自主" : e.target.value,
+                      })
+                    }
+                  >
+                    {[
+                      ["手动", "我来记录"],
+                      ["自主", "让角色自己安排"],
+                      ["自动", "按时自动记录训练"],
+                      ["陪同", "下次等我陪同"],
+                    ].map(([x, t]) => (
+                      <option key={x} value={x}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                  <small>
+                    {edit.accompany
+                      ? "保留预约，等你一起去，不会自动完成。"
+                      : edit.mode === "自主"
+                        ? "到期后提醒角色，由角色决定何时行动。需开启自主护理。"
+                        : edit.mode === "自动"
+                          ? "仅用于约好的训练。到期按真实时间补记，不调用 API。"
+                          : "你记录后才算完成。没有计划可以留空。"}
+                  </small>
+                  <label>
+                    下次安排
+                    <input
+                      type="datetime-local"
+                      value={edit.next ? local(edit.next) : ""}
+                      onChange={(e) =>
+                        patch({
+                          next: e.target.value ? +new Date(e.target.value) : 0,
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
               <button className="primary" onClick={commit}>
                 {view === "pending" ? "返回审核" : "确认并保存"}
               </button>
@@ -560,17 +617,18 @@ function Journal({ id }: { id: string }) {
                   {["", "照护记录", "恢复轨迹", "我的档案"][tab]}
                 </h2>
               )}
-              {tab !== 0 && b.cases.length > 0 && (
+              {tab !== 0 && selectable.length > 0 && (
                 <select
                   value={c.id}
                   onChange={(e) => {
                     select(e.target.value);
+                    adjust(null);
                     pick([]);
                     describe("");
                     when("");
                   }}
                 >
-                  {b.cases.map((v) => (
+                  {selectable.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.name} · {status(b, v).phase}
                     </option>
@@ -602,7 +660,7 @@ function Journal({ id }: { id: string }) {
                 </>
               )}
               {(tab === 1 || tab === 2) && !c && (
-                <section>从今日页添加第一份健康档案。</section>
+                <section>{b.cases.length ? "日常特征无需护理或跟踪。" : "从今日页添加第一份健康档案。"}</section>
               )}
               {tab === 1 && c && (
                 <section>
@@ -614,13 +672,7 @@ function Journal({ id }: { id: string }) {
                     value={label}
                     onChange={(e) => {
                       action(e.target.value);
-                      adjust(
-                        ["自主康复", "陪同康复", ...b.care].includes(
-                          e.target.value,
-                        )
-                          ? 2
-                          : 0,
-                      );
+                      adjust(null);
                     }}
                   >
                     {[
@@ -631,6 +683,9 @@ function Journal({ id }: { id: string }) {
                       "日常调理",
                       "居家休息",
                       "自定义治疗",
+                      "工作",
+                      "出行",
+                      "过劳",
                       ...b.care,
                     ].map((v) => (
                       <option key={v}>{v}</option>
@@ -649,20 +704,26 @@ function Journal({ id }: { id: string }) {
                       onChange={(e) => when(e.target.value)}
                     />
                   </label>
-                  <label>
-                    本次恢复变化 {effect > 0 ? "+" : ""}
-                    {effect}%
+                  <details>
+                    <summary>
+                      恢复变化 ·{" "}
+                      {effect === null
+                        ? "按实际行为自动计算"
+                        : effect + " 个百分点"}
+                    </summary>
                     <input
                       type="range"
                       min="-10"
                       max="10"
-                      value={effect}
+                      step="0.01"
+                      value={effect ?? 0}
                       onChange={(e) => adjust(+e.target.value)}
                     />
-                  </label>
+                    <button onClick={() => adjust(null)}>恢复自动计算</button>
+                  </details>
                   <button
                     className="primary"
-                    disabled={!b.enabled || s.done || !!c.paused}
+                    disabled={routine(c) || !b.enabled || s.done || !!c.paused}
                     onClick={() => add(label, detail, effect)}
                   >
                     保存并弹卡
@@ -712,7 +773,7 @@ function Journal({ id }: { id: string }) {
                           <b>
                             {trait(c)
                               ? e.detail
-                              : status(b, c, e.at).progress + "%"}
+                              : display(status(b, c, e.at).progress) + "%"}
                           </b>
                         </div>
                       ))}
@@ -745,6 +806,9 @@ function Journal({ id }: { id: string }) {
                               ? {
                                   ...c,
                                   paused: c.paused ? undefined : Date.now(),
+                                  breaks: c.paused
+                                    ? [...(c.breaks || []), [c.paused, Date.now()] as [number, number]]
+                                    : c.breaks,
                                   idle:
                                     (c.idle || 0) +
                                     (c.paused ? Date.now() - c.paused : 0),
@@ -774,6 +838,7 @@ function Journal({ id }: { id: string }) {
                             ...c,
                             start: Date.now(),
                             idle: 0,
+                            breaks: [],
                             base: 0,
                             paused: undefined,
                             next: 0,

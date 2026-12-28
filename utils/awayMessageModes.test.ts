@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(NOW);
   char = {
     id: `away-modes-${serial++}`, name: '阿一',
+    customTimezoneEnabled: true, customTimezone: 'Asia/Shanghai',
     awayMessage: { enabled: true, delayMinutes: 90 },
     contextRangePolicyVersion: 1, contextRangeMode: 'manual', contextLimit: 10,
   } as CharacterProfile;
@@ -157,4 +158,11 @@ describe('author local away mode vs personal 2.0 B mode', () => {
     expect(payload.messages.map((m: any) => String(m.content)).join('\n')).toContain('最近一次实时通话');
     expect(applyAssistantPostProcessing).toHaveBeenCalledOnce();
   });
+});
+
+it('角色当地凌晨四点聊完，上午八点不请求主动消息', async () => {
+  char.customTimezone = 'UTC';
+  vi.mocked(Date.now).mockReturnValue(NOW - 4 * 3600_000);
+  await run();
+  expect(safeFetchJson).not.toHaveBeenCalled();
 });

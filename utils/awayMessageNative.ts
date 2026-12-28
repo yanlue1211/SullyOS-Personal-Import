@@ -1,3 +1,4 @@
+import {readRest,contactRule} from './characterRest';
 import {lifeBadgeFields} from './characterLifeStatus';
 import { shouldSkipAwayForQuietHours } from './awayMessageQuietHours';
 import { getLastRealUserMessageAt } from './amsg2ExpireGuard';
@@ -42,6 +43,7 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
     quietHours: char.awayMessage?.quietHours, dueMs: tick, nowMs: now,
     userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })) return;
+  const rest=await readRest(char,now);if(rest&&now<rest.readyAt)return;
   const userProfile = deps.getUserProfile();
   const api = resolveScheduledMessageApi(deps.getApiConfig(), char, char.activeMsg2Config);
   if (!userProfile || !api.baseUrl) return;
@@ -70,7 +72,7 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
   // 只加到 API 请求，不落库、不占历史条数，也不让范围外原文混入。保留末尾的人格提示。
   payload.fullMessages.splice(payload.volatileTailIndex >= 0 ? payload.volatileTailIndex : payload.fullMessages.length, 0, {
     role: 'user', content: buildNativeLocalAwayHint(char, userName, lastUserAt, slots, recent, now)
-      + '\n可自行决定本轮不联系，此时输出 [[SILENT]]，也可附生活状态。',
+      + contactRule+'\n可自行决定本轮不联系，此时输出 [[SILENT]]，也可附生活状态。',
   });
 
   const baseUrl = api.baseUrl.replace(/\/+$/, '');

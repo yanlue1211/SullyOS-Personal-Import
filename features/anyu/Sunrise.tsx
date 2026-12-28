@@ -1,3 +1,4 @@
+import { routine, display, efficiency, fatigueAt } from "./rhythm";
 import React from "react";
 import { fields, type Exam, type Finding } from "./exam";
 import { trait, status, type Book, type Case } from "./model";
@@ -80,7 +81,8 @@ export function Overview({
   manage: (x: Case) => void;
   enable: () => void;
 }) {
-  const live = b.cases.filter((x) => !status(b, x).done),
+  const active = b.cases.filter((x) => !routine(x)),
+    live = active.filter((x) => !status(b, x).done),
     soon = live
       .filter((x) => x.next && !x.paused)
       .sort((a, z) => a.next - z.next)[0];
@@ -98,7 +100,7 @@ export function Overview({
         {[
           ["调养中", live.filter((x) => !trait(x)).length],
           ["长期关注", live.filter(trait).length],
-          ["已恢复", b.cases.length - live.length],
+          ["已恢复", active.length - live.length],
           ["体检存档", b.exams?.length || 0],
         ].map(([k, v]) => (
           <span key={k}>
@@ -171,7 +173,17 @@ export function Overview({
         </button>
       )}
       {b.cases.length > 0 && <h3 className="ay-title">身体近况</h3>}
-      {b.cases.map((x) => {
+      {active.length > 0 && b.enabled && (
+        <section>
+          <div className="ay-line">
+            <h3>身体疲劳 {Math.round(fatigueAt(b))}%</h3>
+            <em>当前恢复效率 {Math.round(100 * efficiency(fatigueAt(b)))}%</em>
+          </div>
+          <progress max="100" value={fatigueAt(b)} />
+          <small>疲劳会随休息减轻，影响长期康复的自然恢复速度。</small>
+        </section>
+      )}
+      {active.map((x) => {
         const s = status(b, x);
         return (
           <section key={x.id}>
@@ -186,7 +198,8 @@ export function Overview({
               <>
                 <progress max="100" value={s.progress} />
                 <small>
-                  {s.elapsed} 天 · 活动能力 {s.ability}%
+                  恢复 {display(s.progress)}% · 疼痛 {s.pain}/10 · {s.elapsed}{" "}
+                  天 · 活动能力 {s.ability}%
                   {s.rest
                     ? " · 预计还需 " + Math.ceil(s.rest / 24) + " 天"
                     : ""}
@@ -202,6 +215,16 @@ export function Overview({
           </section>
         );
       })}
+      {b.cases.some(routine) && (
+        <details>
+          <summary>日常特征 · 无需关注</summary>
+          {b.cases.filter(routine).map((x) => (
+            <button key={x.id} className="ay-link" onClick={() => manage(x)}>
+              {x.name} · 查看或调整
+            </button>
+          ))}
+        </details>
+      )}
     </>
   );
 }
@@ -407,7 +430,9 @@ export function Trend({ book, item }: { book: Book; item: Case }) {
   ]
     .sort((a, b) => a - b)
     .slice(-29);
-  const values = [...samples, now].map((t) => status(book, item, t).progress);
+  const values = [...samples, now].map((t) =>
+    display(status(book, item, t).progress),
+  );
   const coords = values.map((v, i) => [
     8 + (i * 284) / Math.max(1, values.length - 1),
     110 - v,
