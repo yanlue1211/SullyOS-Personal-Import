@@ -1,7 +1,7 @@
 import type { Message } from '../types';
 import { plainChatText } from './chatPlainText';
 import { getVoiceTranscript, normalizeMessageContent } from './messageFormat';
-import { sanitizeForBubble as cleanBubbleText } from './sanitize';
+import { cleanBubbleText } from './sanitize';
 import { matchesFuzzy, normalizeSearchText, searchTerms } from './textSearch';
 
 export type SearchableChatMessage = Pick<Message, 'type' | 'content'> & Partial<Message>;
@@ -92,7 +92,7 @@ export const searchableChatMessageText = (message?: SearchableChatMessage | null
     if (MEDIA_CONTENT_PATTERN.test(shown)) return '';
     const plain = stripEmojiDirectivesFromSearchText(shown);
     const spoken = /<[语語]音/.test(plain) ? plainChatText(plain).replace(/(^|\n)\[语音\] ?/, '$1') : plain;
-    return cleanBubbleText(spoken.replace(/%%BILINGUAL%%/gi,'\n'));
+    return cleanBubbleText(spoken, { keepVoiceCues: message.role === 'user' });
 };
 
 const PLACEHOLDERS: Partial<Record<Message['type'], string>> = { image: '[图片]', emoji: '[表情]', voice: '[语音]', chat_forward: '[转发的聊天记录]' };

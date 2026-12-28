@@ -26,3 +26,12 @@ describe('chat message keyword search', () => {
         expect(chatMessageIncludesKeyword({ type: 'text', content: '周末去海边' }, '海边')).toBe(true);
     });
 });
+
+it('按气泡正文搜索，保留用户输入的动作词，隐藏角色语音提示', () => {
+    const content = '(sighs) 海辺%%BILINGUAL%%<译文>海边</译文>';
+    const reply = { type: 'text', role: 'assistant', content } as const;
+    expect(searchableChatMessageText(reply)).toBe('海辺\n海边');
+    expect(chatMessageIncludesKeyword(reply, '海辺 海边')).toBe(true);
+    expect(chatMessageIncludesKeyword(reply, 'sighs')).toBe(false);
+    expect(chatMessageIncludesKeyword({ ...reply, role: 'user' }, 'sighs')).toBe(true);
+});
