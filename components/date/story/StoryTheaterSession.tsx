@@ -1,3 +1,4 @@
+import { OFFLINE_RECOLLECTION } from '../../../utils/offlineRecollection';
 import {prompt as healthPrompt,record as healthRecord} from '../../../features/anyu/store';
 import {parse as healthParse} from '../../../features/anyu/model';
 import {storyArchiveTimeContext,storyArchiveFloorTimes} from '../../../utils/storyChronology';
@@ -880,6 +881,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                     const timeline = storyTimelinePrompt(promptEntry, current);
                     const payloadBeforeTurn = [
                     ...compiled.messages,
+                    { role: 'system' as const, content: OFFLINE_RECOLLECTION },
                     ...(timeline ? [{role: 'system' as const, content: timeline}] : []),
                     ...(promptEntry.writesToCharacterMemory ? [{ role: 'system' as const, content: REAL_COMPANION_MEMORY_GUARD }] : []),
                     ...(backstageAftermathReminder ? [{ role: 'system' as const, content: backstageAftermathReminder }] : []),
