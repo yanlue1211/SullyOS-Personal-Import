@@ -69,7 +69,7 @@ interface ChatInputAreaProps {
     /** 提供时整体替换内置 actions 双页网格——群聊传自己的功能格。不传 = 原行为 */
     actionsContent?: React.ReactNode;
     onPanelAction: (type: string, payload?: any) => void;
-    onImageSelect: (file: File, original?: boolean) => void;
+    onImageSelect: (file: File, original?: boolean, shortcut?: boolean) => void;
     photoProcessingHint?: string;
     onVideoSelect?: (file: File) => void;
     isSummarizing: boolean;
@@ -1119,9 +1119,9 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         )}
         {exportEmojis && <EmojiExportDialog emojis={exportEmojis} groups={categories} onClose={() => setExportEmojis(null)} />}
         {/* 选图 input 常驻在输入栏外：面板收起时不会随条件分支卸载而丢失点击或回传事件，也不改变 .sully-chat-inputbar 子节点序号。 */}
-        {skinActive&&<AlbumPhotoPicker key={'photos:'+activeCharacterId} inputRef={photosOnly} onImageSelect={onImageSelect}/>}
+        {skinActive&&<AlbumPhotoPicker key={'photos:'+activeCharacterId} inputRef={photosOnly} onImageSelect={file => onImageSelect(file, false, true)}/>}
         <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
-        {cameraOpen && <ChatCamera direct={cameraOpen === 'direct'} character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={onImageSelect} onGallery={() => { chatImageInputRef.current?.click(); setCameraOpen(false); }} />}
+        {cameraOpen && <ChatCamera direct={cameraOpen === 'direct'} character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={file => onImageSelect(file, false, cameraOpen === 'direct')} onGallery={() => { (cameraOpen === 'direct' ? photosOnly : chatImageInputRef).current?.click(); setCameraOpen(false); }} />}
         <DraftComposer source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
             suggest={emojiSuggestionsEnabled && !selectionMode && showPanel === 'none'}>
         {({ input, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput }) => {
@@ -1249,8 +1249,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                                 onPanelAction('voice-input');
                             }}
                             onClick={event=>{if(!event.detail && !voiceBusy) onPanelAction('voice-input');}}><Microphone/></button>
-                        <button aria-label="相册" className="sully-chat-tool-photos" onClick={()=>{setShowPanel('none');photosOnly.current?.click()}}><Image/></button>
-                        <button aria-label="相机" className="sully-chat-tool-camera" onClick={()=>{setShowPanel('none');setCameraOpen('direct')}}><Camera/></button>
+                        <button aria-label="相册" className="sully-chat-tool-photos" onClick={()=>{onCancelAutoReply?.();setShowPanel('none');photosOnly.current?.click()}}><Image/></button>
+                        <button aria-label="相机" className="sully-chat-tool-camera" onClick={()=>{onCancelAutoReply?.();setShowPanel('none');setCameraOpen('direct')}}><Camera/></button>
                         <button aria-label="表情" data-chat-panel-toggle className="sully-chat-tool-emoji" onPointerDown={e=>panelPointer(e,'emojis')} onClick={e=>{if(!e.detail)openPanel('emojis')}}><Smiley/></button>
                         <button aria-label="更多" data-chat-panel-toggle className="sully-chat-tool-more" onPointerDown={e=>panelPointer(e,'actions')} onClick={e=>{if(!e.detail)openPanel('actions')}}><Plus/></button>
                     </div>}

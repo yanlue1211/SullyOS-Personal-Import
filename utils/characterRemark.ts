@@ -6,6 +6,7 @@ export function characterRemark(value?: string): string {
 }
 
 /** UI only: never replace the character identity used by prompts or message payloads. */
-export function chatCharacterDisplayName(character: Pick<CharacterProfile, 'name'> & Partial<Pick<CharacterProfile, 'description' | 'chatShowRemark'>>): string {
-    return character.chatShowRemark ? characterRemark(character.description) || character.name : character.name;
+export function chatCharacterDisplayName(character: Pick<CharacterProfile, 'name'> & Partial<Pick<CharacterProfile, 'description' | 'chatShowRemark' | 'socialName'>>): string {
+    const remark = character.chatShowRemark && characterRemark(character.description);
+    return remark || character.socialName?.trim() || character.name;
 }
