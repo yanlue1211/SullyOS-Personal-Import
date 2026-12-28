@@ -92,3 +92,25 @@ it('missing or failed history reads do not prevent generating a plan', async()=>
  expect(await loadRecentSchedulePlans('empty','2026-11-30')).toEqual([]);
  expect(buildScheduleContinuityPrompt('empty','2026-11-30',[],false)).toContain('暂无可用历史日程');
 });
+
+it('手动模式只读缓存，未生成时不调用模型也不占自动额度，明确点击仍能生成', async () => {
+    const char = {id:'schedule-manual', name:'画师', scheduleFeatureEnabled:true, scheduleStyle:'lifestyle',
+        scheduleGenerationMode:'manual', systemPrompt:'画师', memories:[], description:''} as any;
+    const user = { name: '用户' } as any;
+    const build = vi.spyOn(ContextBuilder,'buildCharacterRequest').mockImplementation(async (_,messages) => messages as any);
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({choices:[{message:{content:JSON.stringify({
+        slots:[{startTime:'08:00',activity:'画画'},{startTime:'18:00',activity:'散步'}]
+    })}}]}),{status:200,headers:{'Content-Type':'application/json'}}));
+    vi.stubGlobal('fetch',fetcher);
+    expect(await generateDailyScheduleForChar(char,user,api)).toBeNull();
+    expect(build).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+    const saved = await generateDailyScheduleForChar(char,user,api,true);
+    expect(saved?.slots).toHaveLength(2);
+    expect(await generateDailyScheduleForChar(char,user,api)).toEqual(saved);
+    expect(fetcher).toHaveBeenCalledOnce();
+    await DB.deleteDailySchedule(char.id,getScheduleDateKey(char));
+    expect((await generateDailyScheduleForChar({...char,scheduleGenerationMode:'auto'},user,api))?.slots).toHaveLength(2);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await DB.deleteDailySchedule(char.id,getScheduleDateKey(char));
+});

@@ -3671,6 +3671,7 @@ export interface CharacterProfile {
    * - undefined：向后兼容——若 scheduleStyle 已设（老用户已隐式选风格）视为开启；否则默认关闭。
    */
   scheduleFeatureEnabled?: boolean;
+  scheduleGenerationMode?: 'auto' | 'manual'; // 旧角色默认自动，手动仍可读取已有日程
 
   /**
    * HTML 模块模式（per-character）。

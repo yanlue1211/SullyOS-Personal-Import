@@ -185,6 +185,8 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                 background: palette.background,
                 color: contentColor,
                 border: `1px solid ${palette.line}`,
+                // 裁切圆角但不建立额外的滚动容器，长按菜单跟随外层滚动区。
+                overflow: 'clip',
             }}
         >
 
@@ -439,7 +441,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                     onClick={() => setActionKey(null)}
                 >
                     <div
-                        className="w-full sm:w-64 bg-white text-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden"
+                        className="sticky top-2 bottom-4 w-full sm:w-64 max-h-[55vh] overflow-y-auto overscroll-contain bg-white text-slate-800 rounded-2xl shadow-2xl"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="px-4 py-3 border-b border-slate-100">

@@ -151,6 +151,7 @@ interface ChatModalsProps {
     onScheduleDelete?: (index: number) => void;
     onScheduleReroll?: () => void;
     onScheduleCoverChange?: (dataUrl: string) => void;
+    onScheduleModeChange?: (mode: 'auto' | 'manual') => void;
     onScheduleStyleChange?: (style: 'lifestyle' | 'mindful') => void;
     onPlayTheater?: (index: number) => void;
     // Schedule master toggle
@@ -286,7 +287,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     chatVoiceEnabled, onToggleChatVoice, chatVoiceAutoPlay, onToggleChatVoiceAutoPlay, chatVoiceLang, onSetChatVoiceLang,
     onGenerateVoice, voiceAvailable, onDownloadVoice, voiceDownloadable, voiceCollectable, onToggleVoiceFavorite, voiceFavorited,
     scheduleData, isScheduleGenerating, onScheduleEdit, onScheduleDelete, onScheduleReroll, onScheduleCoverChange,
-    onScheduleStyleChange, onPlayTheater,
+    onScheduleStyleChange, onScheduleModeChange, onPlayTheater,
     isScheduleFeatureEnabled, onToggleScheduleFeature,
     isMemoryPalaceEnabled, isVectorizing, vectorizePendingCount, vectorizeProgress,
     retainRecentForVectorize, setRetainRecentForVectorize, vectorizeResult, onForceVectorize,
@@ -1227,7 +1228,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                     <p className="text-xs font-bold text-slate-700">今日日程</p>
                                     <p className="text-[10px] text-slate-500 leading-relaxed mt-0.5">
                                         {isScheduleFeatureEnabled
-                                            ? '每天生成一次大致安排，默认进入当天上下文，可随实际情况调整。'
+                                            ? '日程会进入当天上下文，可随实际情况调整。'
                                             : '已关闭日程，不影响独立的情绪设置。'}
                                     </p>
                                 </div>
@@ -1242,6 +1243,28 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                         </div>
                     )}
 
+                    {onScheduleModeChange && (
+                        <div className="mb-4">
+                            <div className="flex items-center justify-between gap-3">
+                                <p className="text-xs font-bold text-slate-700">生成方式</p>
+                                <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label="日程生成方式">
+                                    {(['auto', 'manual'] as const).map(mode => {
+                                        const selected = (activeCharacter?.scheduleGenerationMode ?? 'auto') === mode;
+                                        return <button key={mode} type="button" aria-pressed={selected}
+                                            onClick={() => !selected && onScheduleModeChange(mode)}
+                                            className={`px-5 py-2 text-xs rounded-lg ${selected ? 'bg-white shadow-sm text-slate-800 font-bold' : 'text-slate-500'}`}>
+                                            {mode === 'manual' ? '手动' : '自动'}
+                                        </button>;
+                                    })}
+                                </div>
+                            </div>
+                            <p className="mt-1.5 text-xs text-slate-500 leading-relaxed">
+                                {activeCharacter?.scheduleGenerationMode === 'manual'
+                                    ? '开启日程后，点「生成今日日程」才生成。已有日程会保留。'
+                                    : '开启日程后，进入聊天时若当天暂无日程，会自动生成一次。'}
+                            </p>
+                        </div>
+                    )}
                     {isScheduleFeatureEnabled && (
                         <>
                             {/* Schedule Style Selector */}
@@ -1296,7 +1319,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 isGenerating={isScheduleGenerating}
                             />
                             <p className="text-[10px] text-slate-400 text-center mt-3 leading-relaxed">
-                                每天自动生成一次 · 可按最新聊天重排剩余安排 · 长按可删除
+                                可按最新聊天重排剩余安排 · 长按可删除
                             </p>
 
                         </>

@@ -2134,7 +2134,7 @@ ${!shouldGenerateTodo ? `(系统: 今日待办已存在，无需生成，请忽�
                                 compact={true}
                             />
                             {!roomSchedule && (
-                                <p className="text-center text-xs text-slate-400 py-4">日程将在首次聊天时自动生成</p>
+                                <p className="text-center text-xs text-slate-400 py-4">{char?.scheduleGenerationMode === 'manual' ? '请到聊天的日程面板手动生成' : '日程将在首次聊天时自动生成'}</p>
                             )}
                         </div>
                     )}

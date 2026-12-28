@@ -192,7 +192,7 @@ describe('CallApp runtime references', () => {
     expect(source).toContain('<CallSnapshotImage imageRef={item.cameraSnapshotRef} expired={item.cameraSnapshotExpired} />');
     expect(source).toContain('for (const snapshotRef of snapshotRefs) await deleteBlobRef(snapshotRef)');
     expect(source).toContain('data-testid="user-camera-emotion-readout"');
-    expect(source).toContain('className="absolute right-4 top-4 z-30"');
+    expect(source).toContain('className="absolute right-[calc(max(0.75rem,var(--safe-right,env(safe-area-inset-right,0px)))+3.25rem)] top-4 z-30" data-testid="user-camera-preview"');
     expect(source).toContain('data-testid="user-camera-preview-size-picker"');
     expect(source).toContain('data-testid={`user-camera-preview-size-${option.id}`}');
     expect(source).toContain("return saved === 'small' || saved === 'medium' || saved === 'large' ? saved : 'medium'");

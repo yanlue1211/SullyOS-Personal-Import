@@ -2,6 +2,7 @@ import {readCloudGenPending} from './pending';
 import {CloudGenerationPending} from './types';
 import {cloudApiCallLogId,recordCloudApiCall,settleCloudApiCall} from '../apiCallLog';
 import {CLOUD_GEN_KIND,CLOUD_GEN_NAMESPACE,CLOUD_GEN_PURPOSE_META_KEY,buildCloudGenJobInput,cloudGenJobKey} from '../amsgCloudGenJob';
+import { isWorkerReachableUrl } from '../amsgToolPack';
 import {buildCharGenCredRow} from '../amsgLlmCredentials';
 import {clampClaudeTemperature,modelRejectsSamplingParams,stripSamplingParams} from '../samplingParamCompat';
 import {getCloudGenJob,getCloudGenJobById,putCloudGenJob,markCloudGenJobDone,removeCloudGenJob,updateCloudGenJob,sweepStaleCloudGenJobs} from './registry';
@@ -26,6 +27,8 @@ export async function trySubmitCloudGeneration(input:CloudGenSubmitInput):Promis
         const credRow=buildCharGenCredRow(char.id,purpose,input.api);if(!credRow)return local('no-credentials');
         if(!await(await import('../amsg2ToolBridge')).isAmsg2GlobalReady())return local('amsg2-off');
         const switches=await getCloudGenFeatureSwitches(purpose);if(!switches.enabled)return local('feature-off');
+        // 用最终模型地址判断。保留已有任务的 busy 分支，避免本地重复执行。
+        if (!isWorkerReachableUrl(credRow.value.apiUrl)) return local('api-unreachable');
         if(!input.messages.length||!input.messages.every(m=>['system','user','assistant'].includes(m.role)&&typeof m.content==='string'))return local('unsupported-content');
         const {ActiveMsgClient,mayHaveCreatedBackgroundJob,resolveChatMessagesForUpload}=await import('../activeMsgClient');
         const support=await ActiveMsgClient.probeCloudGenSupportDetailed(purpose);if(support!=='supported')return local(support==='unknown'?'worker-unreachable':'worker-unsupported');
