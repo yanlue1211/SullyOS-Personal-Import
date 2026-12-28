@@ -14,7 +14,7 @@ const SELF_HANDLED: AppID[] = [
     AppID.XhsStock, AppID.XhsFreeRoam, AppID.Browser, AppID.Songwriting, AppID.Music,
     AppID.Call, AppID.VoiceDesigner, AppID.Guidebook, AppID.LifeSim, AppID.MemoryPalace,
     AppID.Handbook, AppID.QQBridge, AppID.HotNews, AppID.WorldHome, AppID.CharCreatorDev,
-    AppID.SpecialMoments, AppID.FriendFeed,
+    AppID.SpecialMoments, AppID.FriendFeed, AppID.DesktopPet, AppID.Moments, AppID.SongArchive,
 ];
 
 describe('shellHandlesSafeArea', () => {
@@ -34,6 +34,10 @@ describe('shellHandlesSafeArea', () => {
         const writerSource = readFileSync(path.resolve(__dirname, '../components/novel/NovelWriter.tsx'), 'utf8');
 
         expect(appSource.match(/paddingTop: 'var\(--chrome-top\)'/g)).toHaveLength(3);
-        expect(writerSource).toContain("style={{ paddingTop: 'var(--chrome-top)' }}");
+        const writerStyles = readFileSync(path.resolve(__dirname, '../components/novel/novel.css'), 'utf8');
+        expect(writerSource).toContain("import './novel.css'");
+        expect(writerSource).toContain('<header className="novel-writer-header">');
+        expect(writerStyles).toMatch(/\.novel-writer-header\s*\{[^}]*padding-top:\s*var\(--chrome-top\)/);
+        expect(writerStyles).toMatch(/\.novel-reading-top\s*\{[^}]*padding-top:\s*calc\(var\(--chrome-top,/);
     });
 });
