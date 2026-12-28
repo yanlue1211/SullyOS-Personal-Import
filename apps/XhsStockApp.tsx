@@ -1,3 +1,4 @@
+import { useImageViewer } from '../components/os/ImageViewer';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useOS } from '../context/OSContext';
@@ -17,6 +18,7 @@ const XhsStockApp: React.FC = () => {
         isOpen: boolean; title: string; message: string;
         variant: 'danger' | 'warning' | 'info'; onConfirm: () => void;
     } | null>(null);
+    const { show, viewer } = useImageViewer();
     const [filterTag, setFilterTag] = useState<string | null>(null);
 
     const loadImages = useCallback(async () => {
@@ -177,11 +179,14 @@ const XhsStockApp: React.FC = () => {
                 </div>
             ) : (
                 <div className="grid grid-cols-3 gap-1 p-1">
-                    {filteredImages.map(img => (
+                    {filteredImages.map((img, index) => (
                         <div key={img.id} className="aspect-square bg-slate-100 relative overflow-hidden rounded-sm group">
-                            <img src={img.url} className="w-full h-full object-cover" loading="lazy" alt="" />
+                            <button type="button" aria-label="查看大图" className="block w-full h-full cursor-zoom-in"
+                                onClick={() => show(filteredImages.map(item => ({ sources: [item.url], name: '小红书图库', noReferrer: true })), index)}>
+                                <img src={img.url} className="w-full h-full object-cover" loading="lazy" alt="" />
+                            </button>
                             {/* Overlay with tags + delete */}
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-1.5">
+                            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-end p-1.5">
                                 <div className="flex flex-wrap gap-0.5">
                                     {img.tags.slice(0, 3).map((tag, i) => (
                                         <span key={i} className="text-[9px] bg-white/20 text-white px-1.5 py-0.5 rounded-full">#{tag}</span>
@@ -190,12 +195,12 @@ const XhsStockApp: React.FC = () => {
                             </div>
                             {/* Used count badge */}
                             {img.usedCount > 0 && (
-                                <div className="absolute top-1 left-1 bg-red-500/80 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold">
+                                <div className="pointer-events-none absolute top-1 left-1 bg-red-500/80 text-white text-[8px] px-1.5 py-0.5 rounded-full font-bold">
                                     x{img.usedCount}
                                 </div>
                             )}
                             {/* Tags overlay (always visible on mobile) */}
-                            <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3">
+                            <div className="pointer-events-none absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/60 to-transparent px-1.5 pb-1 pt-3">
                                 <div className="flex flex-wrap gap-0.5">
                                     {img.tags.slice(0, 2).map((tag, i) => (
                                         <span key={i} className="text-[8px] text-white/80">#{tag}</span>
@@ -258,6 +263,7 @@ const XhsStockApp: React.FC = () => {
             </div>
 
             {view === 'add' ? renderAddForm() : renderList()}
+            {viewer}
         </div>
     );
 };

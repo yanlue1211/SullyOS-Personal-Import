@@ -1,3 +1,4 @@
+import ImageViewer from '../os/ImageViewer';
 /**
  * 通用 Tracker 打卡输入表单(底部弹出)
  *
@@ -33,9 +34,11 @@ const TrackerEntrySheet: React.FC<Props> = ({
     visible, tracker, date, existingEntry, onCancel, onSave, onDelete,
 }) => {
     const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
+    const [photo, setPhoto] = useState<string | null>(null);
     const [values, setValues] = useState<Record<string, any>>({});
 
     useEffect(() => {
+        setPhoto(null);
         setValues(existingEntry?.values || {});
     }, [existingEntry, visible]);
 
@@ -181,33 +184,37 @@ const TrackerEntrySheet: React.FC<Props> = ({
                 );
             case 'photo':
                 return (
-                    <label
+                    <div
                         className="flex items-center gap-3 px-3 py-2 rounded-lg cursor-pointer"
                         style={{
                             background: 'rgba(253,246,231,0.6)',
                             border: `1.5px dashed ${PAPER_TONES.spine}`,
                         }}
                     >
-                        <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async e => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                const reader = new FileReader();
-                                reader.onload = ev => setField(field.key, ev.target?.result);
-                                reader.readAsDataURL(file);
-                            }}
-                        />
-                        {v
-                            ? <img src={v} alt="" className="w-16 h-16 rounded object-cover" />
-                            : <div className="w-16 h-16 flex items-center justify-center text-2xl" style={{ color: PAPER_TONES.inkFaint }}>📷</div>
-                        }
-                        <span className="text-[12px]" style={{ ...CUTE_STACK, color: PAPER_TONES.inkSoft }}>
-                            {v ? '换一张' : '点这里拍/选'}
-                        </span>
-                    </label>
+                        {v && <button type="button" aria-label="查看大图" onClick={() => setPhoto(v)}>
+                            <img src={v} alt="" className="w-16 h-16 rounded object-cover" />
+                        </button>}
+                        <label className="flex flex-1 items-center gap-3 cursor-pointer">
+                            <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async e => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (!file) return;
+                                    const reader = new FileReader();
+                                    reader.onload = ev => setField(field.key, ev.target?.result);
+                                    reader.readAsDataURL(file);
+                                }}
+                            />
+                            {!v && <div className="w-16 h-16 flex items-center justify-center text-2xl" style={{ color: PAPER_TONES.inkFaint }}>📷</div>
+                            }
+                            <span className="text-[12px]" style={{ ...CUTE_STACK, color: PAPER_TONES.inkSoft }}>
+                                {v ? '换一张' : '点这里拍/选'}
+                            </span>
+                        </label>
+                    </div>
                 );
         }
     };
@@ -328,6 +335,7 @@ const TrackerEntrySheet: React.FC<Props> = ({
                     </button>
                 </div>
                 {confirmDialog}
+                {photo && <ImageViewer images={[{sources:[photo], name:tracker.name, originalFile:true}]} onClose={() => setPhoto(null)} />}
             </div>
         </div>
     );

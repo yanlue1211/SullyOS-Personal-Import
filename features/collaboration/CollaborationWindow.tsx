@@ -1,3 +1,4 @@
+import ImageViewer from '../../components/os/ImageViewer';
 import CollaborationBeautyLibrary from './CollaborationBeautyLibrary';
 import type {CollaborationAppearance} from './appearance';
 import {COLLABORATION_UI_THEME_CSS} from './themeCss';
@@ -837,6 +838,19 @@ const ApiSettingsPanel: React.FC<{
   );
 };
 
+const isPicture = (attachment: CollaborationAttachment): boolean => attachment.kind !== 'installable'
+  && isCollaborationImageFile({ name: '', type: attachment.mimeType });
+
+const PendingPicture: React.FC<{ blob: Blob; onOpen: () => void }> = ({ blob, onOpen }) => {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const value = URL.createObjectURL(blob);
+    setUrl(value);
+    return () => URL.revokeObjectURL(value);
+  }, [blob]);
+  return <button type="button" aria-label="查看大图" onClick={onOpen} className="h-9 w-9 shrink-0 cursor-zoom-in overflow-hidden rounded-lg bg-slate-200"><img src={url || undefined} alt="" className="h-full w-full object-cover" /></button>;
+};
+
 const AttachmentButton: React.FC<{
   attachment: CollaborationAttachment;
   onOpen: () => void;
@@ -852,7 +866,7 @@ const AttachmentButton: React.FC<{
       <span className="block truncate text-xs font-semibold">{attachment.name}</span>
       <span className="mt-0.5 block text-[10px] text-slate-400">{attachment.kind === 'installable' ? `${attachment.installableKind ? COLLABORATION_MAKER_MAP[attachment.installableKind].label : '可安装作品'} · 点击预览` : `${isImage ? '参考图 · ' : ''}${readableSize(attachment.size)}${attachment.pageCount ? ` · ${attachment.pageCount} 页` : ''}`}</span>
     </span>
-    {attachment.kind === 'installable' ? <Eye size={17} className="shrink-0 text-slate-400" /> : <DownloadSimple size={17} className="shrink-0 text-slate-400" />}
+    {attachment.kind === 'installable' || isPicture(attachment) ? <Eye size={17} className="shrink-0 text-slate-400" /> : <DownloadSimple size={17} className="shrink-0 text-slate-400" />}
   </button>
   );
 };
@@ -1303,7 +1317,7 @@ const CollaborationLibraryRow: React.FC<{
         <span className="block truncate text-[13px] font-semibold text-slate-700">{file.name}</span>
         <span className="mt-1 block truncate text-[10px] text-slate-400">{file.kind === 'installable' && file.installableKind ? COLLABORATION_MAKER_MAP[file.installableKind]?.label || '可安装作品' : file.sessionTitle} · {collaborationFileSize(file.size)} · {new Date(file.createdAt).toLocaleDateString()}</span>
       </span>
-      {file.kind === 'installable' ? <Eye size={18} className="shrink-0 text-slate-300" /> : <DownloadSimple size={18} className="shrink-0 text-slate-300" />}
+      {file.kind === 'installable' || isPicture(file) ? <Eye size={18} className="shrink-0 text-slate-300" /> : <DownloadSimple size={18} className="shrink-0 text-slate-300" />}
     </button>
   );
 };
@@ -1531,6 +1545,9 @@ const CollaborationWindow: React.FC<CollaborationWindowProps> = ({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [previewTheme, setPreviewTheme] = useState<CollaborationUiTheme | null>(null);
   const [makerOpen, setMakerOpen] = useState(false);
+  const [viewingPicture, setViewingPicture] = useState<{ url: string; name: string } | null>(null);
+  useEffect(() => () => { if (viewingPicture) URL.revokeObjectURL(viewingPicture.url); }, [viewingPicture]);
+  const viewPicture = (blob: Blob, name: string) => setViewingPicture({ url: URL.createObjectURL(blob), name });
   const [previewArtifact, setPreviewArtifact] = useState<CollaborationInstallableArtifact | null>(null);
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>('active');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -1594,6 +1611,7 @@ const CollaborationWindow: React.FC<CollaborationWindowProps> = ({
     setSettingsOpen(false);
     setMakerOpen(false);
     setPreviewArtifact(null);
+    setViewingPicture(null);
     setEditingMessage(null);
     setEditDraft('');
     setShowEntryChooser(sessions.length > 0);
@@ -2039,6 +2057,10 @@ const CollaborationWindow: React.FC<CollaborationWindowProps> = ({
       } catch (error: any) {
         notify(`作品无法预览：${error?.message || '数据损坏'}`, 'error');
       }
+      return;
+    }
+    if (isPicture(attachment)) {
+      viewPicture(blob, attachment.name);
       return;
     }
     try {
@@ -2676,7 +2698,7 @@ const CollaborationWindow: React.FC<CollaborationWindowProps> = ({
               <div className="mb-2 flex gap-2 overflow-x-auto no-scrollbar">
                 {pendingAttachments.map(item => (
                   <div key={item.attachment.id} className="flex max-w-[220px] shrink-0 items-center gap-2 rounded-xl bg-slate-100 px-3 py-2">
-                    {/^image\//i.test(item.attachment.mimeType) ? <ImageSquare size={16} className="shrink-0 text-sky-500" /> : <FileText size={16} className="shrink-0 text-indigo-500" />}
+                    {isPicture(item.attachment) ? <PendingPicture blob={item.blob} onOpen={() => viewPicture(item.blob, item.attachment.name)} /> : <FileText size={16} className="shrink-0 text-indigo-500" />}
                     <span className="truncate text-[10px] text-slate-600">{item.attachment.name}</span>
                     <button type="button" onClick={() => setPendingAttachments(previous => previous.filter(pending => pending.attachment.id !== item.attachment.id))} className="text-slate-400"><X size={13} /></button>
                   </div>
@@ -2808,6 +2830,7 @@ const CollaborationWindow: React.FC<CollaborationWindowProps> = ({
         onSave={() => void saveMessageEdit()}
       />
 
+      {viewingPicture && <ImageViewer images={[{sources:[viewingPicture.url], name:viewingPicture.name, originalFile:true}]} onClose={() => setViewingPicture(null)} />}
       <CollaborationActionDialog dialog={actionDialog} onResolve={resolveActionDialog} />
     </div>
   );
