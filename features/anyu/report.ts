@@ -71,14 +71,22 @@ export async function generate(
       : e && c
         ? "根据本次事实写详细诊疗手账。分段写本次情况、与上次对比、医生批注（仅就诊时，区分推测）、角色第一人称读后想法和可能诱因、后续安排。不得新增诊断、编造参与者或把猜测当经历。旧事件仅按当时事实写，不得倒用后来变化。" +
           rules[kinds.indexOf(c.kind)] +
+          (c.goals.length &&
+          ["就诊", "复查", "自主就诊", "陪同复查"].includes(e.label)
+            ? '仅当本次医生明确许可下列某动作时，在末尾单独附 <许可>["动作原名"]</许可>，否则省略。候选为' +
+              JSON.stringify(c.goals)
+            : "") +
           "\n当前状态供区分时间：" +
           summary(b, c) +
           "\n本次记录：" +
           e.label +
           e.detail +
+          (e.companion ? " 陪同：" + e.companion : "") +
           "\n连续病历：" +
           history(b, e, picks)
         : examTask(b) +
+          "\n核对角色原始设定中的身体信息（仅作资料，旧病现状以档案为准）：" +
+          char.systemPrompt +
           "\n角色名：" +
           char.name +
           "\n既有体检基本资料（有更新则以近期设定为准）：" +
@@ -145,4 +153,31 @@ export async function generate(
     .trim();
   if (!result) throw Error("报告为空，未写入");
   return result;
+}
+
+export function attachReport(b: Book, e: Entry, raw: string): Entry {
+  const tag = raw.match(/<许可>([\s\S]*?)<\/许可>/);
+  const report = raw.replace(/<许可>[\s\S]*?<\/许可>/g, "").trim();
+  if (!report) throw Error("报告为空，保留普通记录");
+  const c = b.cases.find((x) => x.id === e.cid);
+  const milestones = [...(e.milestones || [])];
+  if (
+    c &&
+    tag &&
+    ["复查", "就诊", "自主就诊", "陪同复查"].includes(e.label) &&
+    e.at >= c.start
+  ) {
+    let goals: unknown;
+    try {
+      goals = JSON.parse(tag[1]);
+    } catch {
+      goals = [];
+    }
+    if (Array.isArray(goals))
+      for (const goal of c.goals) {
+        if (goals.includes(goal) && !milestones.some((m) => m.goal === goal))
+          milestones.push({ goal, label: "能力解锁" });
+      }
+  }
+  return { ...e, report, milestones };
 }

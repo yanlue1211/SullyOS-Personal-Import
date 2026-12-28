@@ -595,10 +595,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         return centralId;
     }, [entry, memoryActors, threadId]);
 
-    const buildActorContexts = useCallback(async (query: string, sceneRecallMessages: Message[], omitted?:string): Promise<{stable: string; live: string}> => {
+    const buildActorContexts = useCallback(async (query: string, sceneRecallMessages: Message[], omitted?:string,omitHealth?:number): Promise<{stable: string; live: string}> => {
         const allBookIds = new Set(actors.flatMap(actor => (actor.mountedWorldbooks || []).map(book => book.id)));
         const blocks: string[] = [], liveBlocks: string[] = [];
-        for (const actor of actors) {
+        for (const originalActor of actors) {
+            const actor={...originalActor};
+            if(entry.writesToCharacterMemory)await healthPrompt(actor.id,actor,omitHealth,false);
             if (!entry.carryCharacterMemory) {
                 blocks.push(buildBareTheaterActorContext(actor));
                 continue;
@@ -821,7 +823,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
 
             const sceneRecallMessages = [...visibleHistory, ...current.filter(message => message.id === userMessageId)];
             const [actorContext, maskMemoryContext, vectorRecall] = await Promise.all([
-                buildActorContexts(modelText, sceneRecallMessages, omitted),
+                buildActorContexts(modelText, sceneRecallMessages, omitted,rerollTarget?.id),
                 buildMaskMemoryContext(modelText, sceneRecallMessages, omitted),
                 independentRecall(modelText, visibleHistory.slice(-8), promptEntry),
             ]);
@@ -838,8 +840,12 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             const oracleBlock=await oracleContext(threadId);
             const wishCatalog=promptEntry.writesToCharacterMemory&&!isReroll?await sceneWishPrompt(actors):'';
             const wishReceipt=promptEntry.writesToCharacterMemory?pendingSceneWishPrompt(history,{scopeId:threadId,source:'story_theater',theaterId:entry.id},actors):'';
-            const healthActor=promptEntry.writesToCharacterMemory&&actors.length===1?actors[0]:null;
-            const wishPrompt=[wishCatalog,wishReceipt,healthActor?await healthPrompt(healthActor.id,undefined,rerollTarget?.id):''].filter(Boolean).join('\n\n');
+            const healthActors=promptEntry.writesToCharacterMemory?actors:[];
+            const healthParts=await Promise.all(healthActors.map(async actor=>{
+                const info=await healthPrompt(actor.id,undefined,rerollTarget?.id,true,true,modelText);
+                return info?'患者 '+actor.name+'：'+info:'';
+            }));
+            const wishPrompt=[wishCatalog,wishReceipt,...healthParts,healthActors.length>1&&healthParts.some(Boolean)?'多人时本轮仅记录一位患者，每条安愈动作必须加“患者”字段填其全名，其他人只记作陪同。':''].filter(Boolean).join('\n\n');
             const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
             const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
@@ -946,6 +952,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 try{const {continueActivity}=await import('../../../features/yiyu/runtime');await continueActivity({charId:yiyu.charId,requestId:`story:${entry.id}:${userMessageId||'opening'}`,result:yiyu.result,turn:{user:history.filter(m=>m.role==="user").at(-1)?.content,reply:yiyu.text},api:apiConfig,user:userProfile,context:{realtimeConfig,groups,emojis:[],categories:[]}});}catch(error){if(!(error instanceof Error&&error.name==="AbortError"))reportActivityFailure(actors.find(actor=>actor.id===yiyu.charId)?.name||"当前角色","后续活动",error);}
             }
             const health=healthParse(yiyu.text);
+            const patients=healthActors.filter(a=>healthActors.length===1||a.name===health.action?.患者);
+            const healthActor=patients.length===1?patients[0]:null;
+            const patientActions=health.actions.filter(a=>a.患者?healthActor?.name===a.患者:healthActors.length===1);
             const wish=takeSceneWishAction(health.text,actors,promptEntry.writesToCharacterMemory&&!isReroll);
             if(wish.error)addToast(wish.error,'error');
             const content = affinityEnabled
@@ -965,9 +974,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             if (isReroll && rerollTarget) {
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
                 await replaceStoryTheaterReply(rerollTarget, content, replyMetadata,before);
-                if(healthActor)await healthRecord(healthActor.id,health.action,rerollTarget.id);
+                if(healthActor)await healthRecord(healthActor.id,patientActions,rerollTarget.id);
             } else {
-                if(content.trim()){const id=await saveCentralAndMirrors('assistant', content, replyMetadata);if(healthActor)await healthRecord(healthActor.id,health.action,id);}
+                if(content.trim()){const id=await saveCentralAndMirrors('assistant', content, replyMetadata);if(healthActor)await healthRecord(healthActor.id,patientActions,id);}
             }
             if (!isContinueTurn) setInput('');
             setAffinityDrafts({});
@@ -1028,6 +1037,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 </summary>
                 <div className='mx-5 mb-3 pt-3 border-t border-slate-200 grid grid-cols-2 gap-x-6 gap-y-3 text-[10px]'>
                     <div><span className='block text-[8px] font-bold text-slate-400'>你</span><span className='block mt-1 truncate text-slate-600'>{mask.selection.type === 'user' ? '本人' : mask.name}</span></div>
+                    {entry.writesToCharacterMemory&&actors.map(a=><button key={a.id} className="rounded-xl bg-indigo-50 text-indigo-800 p-2" onClick={()=>window.dispatchEvent(new CustomEvent("anyu-open",{detail:a.id}))}>安愈 · {a.name}</button>)}
                     <div><span className='block text-[8px] font-bold text-slate-400'>记忆方式</span><span className='block mt-1 truncate text-slate-600'>{entry.writesToCharacterMemory ? '写入角色记忆' : entry.archiveMode === 'manual' ? '手动事件盒' : entry.archiveStrategy === 'summary' ? '独立事件盒' : '独立向量分区'}</span></div>
                     <div><span className='block text-[8px] font-bold text-slate-400'>结尾模块</span><span className='block mt-1 truncate text-slate-600'>{activeMiniTheater?.name || '未启用小剧场'}</span></div>
                     <div><span className='block text-[8px] font-bold text-slate-400'>完整上下文</span><span className='block mt-1 truncate text-slate-600'>{displayedTokenInfo.count > 0 ? `${sending ? '本轮' : '上轮'}${displayedTokenInfo.exact ? '使用' : '估算'} ${displayedTokenInfo.count.toLocaleString()} tokens` : '推进时统计全部内容'}</span></div>

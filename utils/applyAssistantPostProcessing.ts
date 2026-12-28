@@ -2595,7 +2595,7 @@ export async function applyAssistantPostProcessing(
         }
     }
     // Attach one heart to the final assistant message of this response, not its first bubble.
-    if(health?.action && lastAssistantMessageId!=null) await import('../features/anyu/store').then(m=>m.record(char.id,health.action,lastAssistantMessageId!)).catch(()=>addToast('安愈记录未保存','error'));
+    if(health?.action && lastAssistantMessageId!=null) await import('../features/anyu/store').then(m=>m.record(char.id,health.actions,lastAssistantMessageId!)).catch(()=>addToast('安愈记录未保存','error'));
     if (pendingInnerVoice && lastAssistantMessageId != null) {
         await replyStep(async () => DB.updateMessageMetadata(lastAssistantMessageId!, previous => ({ ...(previous || {}), innerVoice: pendingInnerVoice })));
         setMessages(await replyStep(readRefreshTail));
