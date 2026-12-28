@@ -1,3 +1,14 @@
+const imageOutputType = (file: File, forceJpeg?: boolean) =>
+    !forceJpeg && (file.type === 'image/png' || file.type === 'image/webp') ? file.type : 'image/jpeg';
+
+function drawForEncoding(ctx: CanvasRenderingContext2D, image: HTMLImageElement, canvas: HTMLCanvasElement, mime: string) {
+    // 透明像素直接写成 JPEG 会变黑。PNG 和 WebP 保持透明。
+    if (mime === 'image/jpeg') {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+}
 
 export const processImage = (file: File, options?: { maxWidth?: number, quality?: number, forceJpeg?: boolean, skipCompression?: boolean }): Promise<string> => {
     return new Promise((resolve, reject) => {
@@ -64,26 +75,16 @@ export const processImage = (file: File, options?: { maxWidth?: number, quality?
                     return;
                 }
                 
-                // 清空画布 (保证透明)
-                ctx.clearRect(0, 0, width, height);
-                ctx.drawImage(img, 0, 0, width, height);
-                
-                // 智能格式选择: 
-                // 1. 如果 forceJpeg 为 true (如聊天发送图)，强制转 JPEG 以节省体积
-                // 2. 否则如果原图是 PNG/WebP，保持格式以保留透明通道 (如立绘、贴纸)
-                // 3. 默认 JPEG
-                let mimeType = 'image/jpeg';
-                if (!options?.forceJpeg && (file.type === 'image/png' || file.type === 'image/webp')) {
-                    mimeType = file.type;
-                }
-                
+                const mimeType = imageOutputType(file, options?.forceJpeg);
+                drawForEncoding(ctx, img, canvas, mimeType);
+
                 // 质量控制: 默认 0.85，传入值优先
                 const quality = options?.quality || 0.85;
                 
                 const dataUrl = canvas.toDataURL(mimeType, quality);
                 resolve(dataUrl);
             };
-            img.onerror = (err) => reject(new Error('图片加载失败'));
+            img.onerror = (err) => reject(new Error('图片加载失败，请更换为 JPG 或 PNG 图片'));
         };
         reader.onerror = (err) => reject(new Error('文件读取失败'));
     });
@@ -105,7 +106,7 @@ export const processImageToBlob = async (file: File, options?: { maxWidth?: numb
     try {
         const img = new Image();
         await new Promise<void>((resolve, reject) => {
-            img.onload = () => resolve(); img.onerror = () => reject(new Error('图片加载失败')); img.src = url;
+            img.onload = () => resolve(); img.onerror = () => reject(new Error('图片加载失败，请更换为 JPG 或 PNG 图片')); img.src = url;
         });
         const scale = Math.min(1, (options?.maxWidth || 1200) / Math.max(img.width, img.height));
         const canvas = document.createElement('canvas');
@@ -113,8 +114,8 @@ export const processImageToBlob = async (file: File, options?: { maxWidth?: numb
         canvas.height = Math.max(1, Math.round(img.height * scale));
         const ctx = canvas.getContext('2d');
         if (!ctx) throw new Error('Canvas context error');
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const mimeType = !options?.forceJpeg && (file.type === 'image/png' || file.type === 'image/webp') ? file.type : 'image/jpeg';
+        const mimeType = imageOutputType(file, options?.forceJpeg);
+        drawForEncoding(ctx, img, canvas, mimeType);
         return await new Promise<Blob>((resolve, reject) => canvas.toBlob(
             blob => blob ? resolve(blob) : reject(new Error('图片压缩失败')), mimeType, options?.quality ?? 0.85,
         ));
@@ -142,9 +143,7 @@ export async function processChatImage(file: File): Promise<Blob> {
         for (const scale of [1, 0.9, 0.8, 0.7]) {
             canvas.width = Math.max(1, Math.round(image.width * scale));
             canvas.height = Math.max(1, Math.round(image.height * scale));
-            context.fillStyle = '#fff';
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            drawForEncoding(context, image, canvas, 'image/jpeg');
             for (const quality of [0.95, 0.9, 0.85]) {
                 const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
                 if (!blob) throw new Error('图片压缩失败，请手动压缩后发送');
