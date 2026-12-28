@@ -605,7 +605,7 @@ const HangingSign = React.memo<{ text: string; onTap: () => void }>(({ text, onT
 
 // ─── 当日全程卷轴（点挂牌垂下来）；每个时段可「偷看」调 API 演一段小剧场 ────
 // 跟随界面风格：细线半透强卡 + 内描边 + 星芒标题
-const DayScroll = React.memo<{ slots: { time: string; text: string; passed: boolean; current: boolean }[]; onPeek: (i: number) => void; onClose: () => void }>(({ slots, onPeek, onClose }) => (
+const DayScroll = React.memo<{ manual?: boolean; slots: { time: string; text: string; passed: boolean; current: boolean }[]; onPeek: (i: number) => void; onClose: () => void }>(({ slots, manual, onPeek, onClose }) => (
     <>
         <div className="absolute inset-0 z-[85]" onClick={onClose} />
         <div className="absolute left-4 right-[22%] z-[86] rounded-2xl px-4 pt-3 pb-4 animate-pop-in"
@@ -636,7 +636,7 @@ const DayScroll = React.memo<{ slots: { time: string; text: string; passed: bool
                     ))}
                 </div>
             ) : (
-                <p className="text-[10px] leading-relaxed" style={{ fontFamily: FONT_CN, color: PAL.fade }}>今天的日程还没生成——去聊两句，ta 的一天就会长出来。</p>
+                <p className="text-[10px] leading-relaxed" style={{ fontFamily: FONT_CN, color: PAL.fade }}>{manual ? '请到聊天的日程面板手动生成' : '今天的日程还没生成——去聊两句，ta 的一天就会长出来。'}</p>
             )}
         </div>
     </>
@@ -1174,7 +1174,7 @@ const TamagotchiHome: React.FC = () => {
                     <input type="color" ref={boardColorRef} className="hidden" value={boardFg} onChange={onBoardColor} />
                     <CeilingCharms />
                     <HangingSign text={signText} onTap={() => setScrollOpen(true)} />
-                    {scrollOpen && <DayScroll slots={scrollSlots} onPeek={runTheater} onClose={() => setScrollOpen(false)} />}
+                    {scrollOpen && <DayScroll manual={char?.scheduleGenerationMode === 'manual'} slots={scrollSlots} onPeek={runTheater} onClose={() => setScrollOpen(false)} />}
 
                     {/* 右侧世界之门：家园 / 像素家园 / 梦境 */}
                     <WorldPortals onHome={openHomeland} onKanata={openKanata} onDream={openDream} />

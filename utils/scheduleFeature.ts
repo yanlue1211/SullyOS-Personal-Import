@@ -27,3 +27,6 @@ export function isEmotionFeatureOn(char: Pick<CharacterProfile, 'emotionConfig' 
     if (!char?.emotionConfig?.enabled) return false;
     return char.emotionIndependent === true || isScheduleFeatureOn(char);
 }
+
+export const isScheduleManual = (char: Pick<CharacterProfile, 'scheduleGenerationMode'> | null | undefined): boolean =>
+    char?.scheduleGenerationMode === 'manual';

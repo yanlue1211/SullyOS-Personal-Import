@@ -43,3 +43,24 @@ it('长按菜单跟随原活动，移除前一个时段后删除仍指向原活�
     render(0, 2);
     expect(remove()).toBeUndefined();
 });
+
+it('观看结束点重演先确认，取消不生成，确认只请求一次', async () => {
+    const { default: Player } = await import('../components/schedule/TheaterPlayer');
+    const replay = vi.fn();
+    const oldScroll = Element.prototype.scrollTo;
+    Element.prototype.scrollTo = vi.fn();
+    try {
+        act(() => root.render(<Player character={{ id: 'c', name: '小明' } as any}
+            slot={{ startTime: '08:00', activity: '看书' }} lines={[{ text: '翻过一页。' }]}
+            isGenerating={false} onReplay={replay} onClose={vi.fn()} />));
+        const click = (label: string) => act(() => [...host.querySelectorAll('button')].find(b => b.textContent?.includes(label))!.click());
+        click('跳过本拍');
+        click('跳到结尾');
+        click('换一段重演');
+        click('取消');
+        expect(replay).not.toHaveBeenCalled();
+        click('换一段重演');
+        click('确认重演');
+        expect(replay).toHaveBeenCalledOnce();
+    } finally { Element.prototype.scrollTo = oldScroll; }
+});

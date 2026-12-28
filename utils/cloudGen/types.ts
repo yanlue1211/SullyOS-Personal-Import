@@ -144,6 +144,7 @@ export interface CloudGenSubmitInput {
 
 /**
  * 这次没交云端的原因（固定枚举，进埋点）：
+ *   api-unreachable     模型只在本机或局域网可用
  *   no-credentials      这套 API 没配齐
  *   amsg2-off           没开主动消息 2.0（或没填 Worker）
  *   feature-off         这个功能的「云端生成」关着
@@ -154,7 +155,7 @@ export interface CloudGenSubmitInput {
  *   kick-failed         任务建了但没能立刻开跑，已撤回
  */
 export type CloudGenLocalReason =
-  | 'no-credentials' | 'amsg2-off' | 'feature-off' | 'worker-unsupported' | 'worker-unreachable'
+  | 'api-unreachable' | 'no-credentials' | 'amsg2-off' | 'feature-off' | 'worker-unsupported' | 'worker-unreachable'
   | 'unsupported-content' | 'submit-failed' | 'kick-failed';
 
 export type CloudGenSubmitOutcome =

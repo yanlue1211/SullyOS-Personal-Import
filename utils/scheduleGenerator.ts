@@ -18,7 +18,7 @@ import { mergeRegeneratedSchedule } from './scheduleReroll';
 import { loadCharacterContextRange } from './chatContextRange';
 import { ChatPrompts } from './chatPrompts';
 import { cleanApiMessages, flattenImageContentParts } from './promptMessageCleanup';
-import { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
+import { getFlowNarrativeKey, isScheduleFeatureOn, isScheduleManual } from './scheduleFeature';
 import {buildHomeSchedulePrompt, hasHomeSchedulePositions, parseHomePosition} from './homeSchedule';
 
 export { getFlowNarrativeKey, isScheduleFeatureOn } from './scheduleFeature';
@@ -250,6 +250,8 @@ async function generateDailyScheduleOnce(
     // 每天仅允许一次自动请求；手动重排不占自动额度，也不先删除旧计划。
     const existing = await getDailyScheduleForChar(char, baseNow);
     if (existing && !forceRegenerate) return existing;
+    // 手动模式只读当天缓存，不申请自动额度，也不走本地或云端模型。
+    if (!forceRegenerate && isScheduleManual(char)) return null;
 
     if (!apiConfig.baseUrl?.trim() || !apiConfig.apiKey?.trim() || !apiConfig.model?.trim()) return null;
     if (!forceRegenerate && !(await claimDailySchedule(char.id, today))) return null;

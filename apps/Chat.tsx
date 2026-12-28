@@ -36,7 +36,7 @@ import ExperienceTools from '../features/experience/Tools';
 import {isOracleControl,saveOracleControl} from '../features/experience/oracle';
 import { consumeWorkroomCollection } from '../features/workroom/launch';
 import { isAudioApiReady, audioBlobToPayload, recognizeUserRecording, registerRecordingRecognition, recordingMetadata, materializeAudioDescriptions } from '../utils/audioApi';
-import { isEmotionFeatureOn } from '../utils/scheduleFeature';
+import { isEmotionFeatureOn, isScheduleManual } from '../utils/scheduleFeature';
 import { recordingToWav } from '../features/personal/chatMedia/recording';
 import PersonalMediaComposer from '../features/personal/chatMedia/Composer';
 import {avatarFrameLayer} from '../utils/avatarFrameTarget';
@@ -1419,15 +1419,14 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             setScheduleData(null);
             return;
         }
+        let current = true;
         getDailyScheduleForChar(char).then(existing => {
-            if (!existing) {
-                // Generate in background, don't block chat
-                generateDailySchedule(char, false);
-            } else {
-                setScheduleData(existing);
-            }
+            if (!current) return;
+            setScheduleData(existing);
+            if (!existing && !isScheduleManual(char)) generateDailySchedule(char, false);
         }).catch(() => {});
-    }, [activeCharacterId, char?.scheduleFeatureEnabled, char?.customTimezoneEnabled, char?.customTimezone, charDateKey]);
+        return () => { current = false; };
+    }, [activeCharacterId, char?.scheduleFeatureEnabled, char?.scheduleGenerationMode, char?.customTimezoneEnabled, char?.customTimezone, charDateKey]);
 
     // 每次真正打开聊天设置时从角色持久化值重新初始化；避免用户在记忆宫殿页
     // 切换全自动模式后，隐藏着的 Chat 组件仍带着旧拉杆状态。
@@ -2626,7 +2625,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 setScheduleData(result);
                 // 跨天后台重新生成也要刷云端：不刷的话角色到点照着昨天的作息表说话
                 markAmsgStateDirty({ char: targetChar, userProfile, groups, realtimeConfig });
-                if (forceRegenerate) addToast('已按最新聊天重排今日剩余日程', 'success');
+                if (forceRegenerate) addToast(scheduleData?.slots.length ? '已按最新聊天重排今日剩余日程' : '今日日程已生成', 'success');
             } else if (forceRegenerate) {
                 addToast('重新生成未成功，原日程已保留', 'error');
             }
@@ -2643,7 +2642,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         if (!char) return;
         updateCharacter(char.id, { scheduleStyle: style, emotionIndependent: true, emotionConfig: { ...char.emotionConfig, enabled: isEmotionFeatureOn(char) } });
         const updatedChar = { ...char, scheduleStyle: style };
-        if (!isScheduleFeatureOn(updatedChar)) return;
+        if (!isScheduleFeatureOn(updatedChar) || isScheduleManual(updatedChar)) return;
         setIsScheduleGenerating(true);
         try {
             // 切换日程风格不额外烧一次模型；已有当日日程保留，次日按新风格生成。
@@ -2680,7 +2679,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             if (existing) {
                 setScheduleData(existing);
             } else {
-                generateDailySchedule(updatedChar, false);
+                if (!isScheduleManual(updatedChar)) generateDailySchedule(updatedChar, false);
             }
         }
     };
@@ -4938,6 +4937,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onScheduleDelete={handleScheduleDelete}
                 onScheduleReroll={() => generateDailySchedule(char, true)}
                 onScheduleCoverChange={handleScheduleCoverChange}
+                onScheduleModeChange={mode => updateCharacter(char.id, { scheduleGenerationMode: mode })}
                 onScheduleStyleChange={handleScheduleStyleChange}
                 onPlayTheater={handlePlayTheater}
                 isScheduleFeatureEnabled={isScheduleFeatureOn(char)}
