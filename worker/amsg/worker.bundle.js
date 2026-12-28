@@ -3480,7 +3480,7 @@ var CLOUD_GEN_TTL_DAYS = 3;
 var cloudGenJobKey = (jobId) => `gen:${jobId}`;
 var CLOUD_GEN_PURPOSE_META_KEY = "amsgCloudGenPurpose";
 var CLOUD_GEN_TOTAL_TIMEOUT_MS = 6e5;
-var CLOUD_GEN_PURPOSES = ["schedule", "persona-sim", "dream"];
+var CLOUD_GEN_PURPOSES = ["schedule", "persona-sim", "dream", "memory-extract", "memory-compress", "memory-digest"];
 var isCloudGenPurpose = (value) => typeof value === "string" && CLOUD_GEN_PURPOSES.includes(value);
 var isRole = (value) => value === "system" || value === "user" || value === "assistant";
 function parseCloudGenJobInput(raw) {
@@ -21233,7 +21233,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-24.2";
+var AMSG_BUNDLE_VERSION = "2026-12-28";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -28492,6 +28492,7 @@ var src_default = {
           // 旧代码执行，版本号对上了不代表新逻辑真的在跑。
           backgroundJobs: true,
           cloudGeneration: true,
+          cloudGenPurposes: CLOUD_GEN_PURPOSES,
           arrivalAppointments: true,
           arrivalAppointmentRetention: true,
           arrivalAppointmentCloudSchedule: true,

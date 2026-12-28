@@ -39,6 +39,7 @@ const isRecord = (value: unknown): value is CloudGenJobRecord => {
 
 /** running 的也一样：一份跑了一整天的代跑不可能还在跑，留着只会一直挡住这个功能。 */
 const isExpired = (record: CloudGenJobRecord, now: number): boolean =>
+  !(record.status==='running' && record.purpose.startsWith('memory-')) &&
   now - (record.settledAt ?? record.submittedAt) > CLOUD_GEN_RECORD_MAX_AGE_MS;
 
 const readAll = (): CloudGenJobRecord[] => {

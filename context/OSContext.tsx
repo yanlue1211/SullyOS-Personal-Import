@@ -1,3 +1,4 @@
+import { watchWorkerHealth } from '../utils/memoryPalace/workerHealth';
 import { textRestoreScope, restrictSupplement, fillImages, pickImages } from '../utils/backupLocalMedia';
 import { readCharacterIds } from '../utils/characterIds';
 function replyBubbleCount(event: Event): number {
@@ -4314,6 +4315,29 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       else await DB.deleteAsset(`icon_${appId}`);
   };
   const addToast = (message: string, type: Toast['type'] = 'info') => { const id = Date.now().toString(); setToasts(prev => [...prev, { id, message, type }]); setTimeout(() => { setToasts(prev => prev.filter(t => t.id !== id)); }, 3000); };
+  useEffect(() => {
+      if (!isDataLoaded) return;
+      const stop=watchWorkerHealth(()=>addToast('已连续三天联系不上 Worker，请到记忆宫殿设置检查连接。','info'));
+      let closed=false;
+      const announced=new Set<string>();
+      const announce=async()=>{
+          if(document.visibilityState==='hidden') return;
+          const {memoryPurposes,pendingMemory}=await import('../utils/memoryPalace/cloudMemory');
+          if(closed) return;
+          const names=charactersRef.current.filter(c=>memoryPurposes.some(p=>{
+              const item=pendingMemory(p,c.id);
+              if(!item || announced.has(item.jobId)) return false;
+              announced.add(item.jobId);return true;
+          })).map(c=>c.name);
+          if(names.length) addToast(names.slice(0,3).join('、')+' 有云端结果待处理，可在角色记忆设置中查看。','info');
+      };
+      const notify=()=>{ void announce().catch(()=>{}); };
+      notify();
+      document.addEventListener('visibilitychange',notify);
+      window.addEventListener('sully-memory-pending',notify);
+      return ()=>{closed=true;stop();document.removeEventListener('visibilitychange',notify);window.removeEventListener('sully-memory-pending',notify);};
+  }, [isDataLoaded]);
+
   useEffect(() => {
       let warned=false;
       const receive=()=>{if(!warned){warned=true;addToast('角色安全副本暂时未能保存，请检查本机存储；正常聊天仍可继续。','info');}};

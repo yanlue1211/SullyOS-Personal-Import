@@ -1,6 +1,6 @@
 import {lifeBadgeFields} from '../../../utils/characterLifeStatus';
 import { diagnoseAwayFailure } from '../../../utils/amsgAwayFailure';
-import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_TTL_DAYS, CLOUD_GEN_PURPOSE_META_KEY } from '../../../utils/amsgCloudGenJob';
+import { CLOUD_GEN_PURPOSES, CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE, CLOUD_GEN_TTL_DAYS, CLOUD_GEN_PURPOSE_META_KEY } from '../../../utils/amsgCloudGenJob';
 import { settleCloudGenFire } from './cloudGenFire';
 import {wishAuthority,withWishStorage,handleWishAuthority} from './starwishAuthority';
 import {withYiyuQuota,handleYiyuQuota,type YiyuQuotaArgs} from './yiyuQuota';
@@ -4420,7 +4420,7 @@ export default {
           // 正常，而门牌永远不更新。报的是**这份代码有没有**，不是版本号：自更新永远由
           // 旧代码执行，版本号对上了不代表新逻辑真的在跑。
           backgroundJobs: true,
-          cloudGeneration:true,
+          cloudGeneration:true, cloudGenPurposes:CLOUD_GEN_PURPOSES,
           arrivalAppointments: true,
           arrivalAppointmentRetention: true,
           arrivalAppointmentCloudSchedule: true,

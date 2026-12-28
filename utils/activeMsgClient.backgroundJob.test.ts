@@ -121,6 +121,15 @@ describe('后台任务能力探测的缓存', () => {
     text: async () => JSON.stringify(body),
     headers: new Headers({ 'content-type': 'application/json' }),
   })));
+  it('旧版只支持通用代跑时不提交记忆，同一 Worker 升级后按用途检测',async()=>{
+    configCheck({success:true,data:{backgroundJobs:true,cloudGeneration:true}});
+    expect(await ActiveMsgClient.probeCloudGenSupportDetailed('memory-extract')).toBe('unsupported');
+    expect(await ActiveMsgClient.probeCloudGenSupportDetailed('dream')).toBe('supported');
+    forgetBackgroundJobProbe();
+    configCheck({success:true,data:{backgroundJobs:true,cloudGeneration:true,cloudGenPurposes:['memory-extract']}});
+    expect(await ActiveMsgClient.probeCloudGenSupportDetailed('memory-extract')).toBe('supported');
+    expect(await ActiveMsgClient.probeCloudGenSupportDetailed('memory-digest')).toBe('unsupported');
+  });
   const fetchCalls = () => (globalThis.fetch as any).mock.calls.length;
 
   it('拿到明确答复才记缓存（支持 → 第二次不再发请求）', async () => {

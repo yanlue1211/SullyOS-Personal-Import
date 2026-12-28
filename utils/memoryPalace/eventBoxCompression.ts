@@ -1,3 +1,4 @@
+import { memoryFetch, pendingMemory, forgetMemoryResult } from './cloudMemory';
 import { withMemoryActivity } from './overwriteGate';
 /**
  * Memory Palace — EventBox 压缩
@@ -158,6 +159,7 @@ async function callCompressionLLM(
     llmConfig: LightLLMConfig,
     charName: string,
     userName: string | undefined,
+    automatic = false,
 ): Promise<CompressionLLMResult | null> {
     const userLabel = userName || '用户';
 
@@ -219,7 +221,9 @@ ${sarMemoryBoundary ? `\n${sarMemoryBoundary}` : ''}
     const userMsg = `${oldSummaryBlock}\n${livesText}`;
 
     try {
-        const data = await safeFetchJson(
+        const send=automatic ? memoryFetch(safeFetchJson,'memory-compress',box.charId,charName,llmConfig,
+            [box.id,box.summaryNodeId,liveNodes.map(n=>n.id)],{boxId:box.id}) : safeFetchJson;
+        const data = await send(
             `${llmConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
             {
                 method: 'POST',
@@ -370,7 +374,8 @@ async function compressEventBox(
     console.log(`🗜️ [Compression] 开始压缩 ${box.id} "${box.name}"（${liveNodes.length} 条活节点，第 ${box.compressionCount + 1} 次压缩）`);
 
     // 3. LLM 整合
-    const result = await callCompressionLLM(box, oldSummaryContent, liveNodes, llmConfig, charName, userName);
+    const result = await callCompressionLLM(box, oldSummaryContent, liveNodes, llmConfig, charName, userName, true);
+    const held=pendingMemory('memory-compress',box.charId);
     if (!result) {
         console.error(`🗜️ [Compression] ${box.id} "${box.name}" LLM 失败，跳过本次压缩 — 活节点 ${liveNodes.length} 条仍未归档，summary 未生成/未向量化`);
         return false;
@@ -446,6 +451,7 @@ async function compressEventBox(
         },
     });
     if (vectorized.stored !== 1 || !committed) throw new Error('摘要向量化未完成，事件盒仍保留原始记忆');
+    if(held?.boxId===box.id) forgetMemoryResult('memory-compress',box.charId,held.jobId);
     const savedBox = committed.box;
     // 远程批量加速（与提交时 per-node sync 重复但幂等）
     if (remoteCfg) {

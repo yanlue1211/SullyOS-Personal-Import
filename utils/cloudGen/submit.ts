@@ -28,7 +28,7 @@ export async function trySubmitCloudGeneration(input:CloudGenSubmitInput):Promis
         const switches=await getCloudGenFeatureSwitches(purpose);if(!switches.enabled)return local('feature-off');
         if(!input.messages.length||!input.messages.every(m=>['system','user','assistant'].includes(m.role)&&typeof m.content==='string'))return local('unsupported-content');
         const {ActiveMsgClient,mayHaveCreatedBackgroundJob,resolveChatMessagesForUpload}=await import('../activeMsgClient');
-        const support=await ActiveMsgClient.probeCloudGenSupportDetailed();if(support!=='supported')return local(support==='unknown'?'worker-unreachable':'worker-unsupported');
+        const support=await ActiveMsgClient.probeCloudGenSupportDetailed(purpose);if(support!=='supported')return local(support==='unknown'?'worker-unreachable':'worker-unsupported');
         // Keep SDK3's durable background queue; do not change its task enum or database schema.
         // A paused/unknown cron cannot promise completion, so no cloud job is submitted then.
         const cron=await ActiveMsgClient.getCronTriggerState({timeoutMs:5000});if(!cron?.supported||cron.enabled!==true)return local('feature-off');

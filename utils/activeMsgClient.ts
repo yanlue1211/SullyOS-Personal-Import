@@ -1,3 +1,4 @@
+import { recordWorkerContact } from './memoryPalace/workerHealth';
 import { canReusePalaceRecall, renderSmartContextGuidance } from './memoryPalace/smartContext';
 import { readRecallRuntimeSnapshot, type RecallTrace } from './memoryPalace/trace';
 import { CLOUD_GEN_KIND, CLOUD_GEN_NAMESPACE } from './amsgCloudGenJob';
@@ -546,7 +547,7 @@ const ensureWorkerReady = async (options?: { allowWhenDisabled?: boolean }) => {
  * 只在内存里存，换 workerUrl 自然作废——用户中途换后端时不该拿旧结论当数。
  */
 let arrivalAppointmentProbe: { workerUrl: string; supported: boolean; expiresAt: number } | undefined;
-let backgroundJobProbe: { workerUrl: string; supported: boolean; cloudGen?: boolean; at: number } | null = null;
+let backgroundJobProbe: { workerUrl: string; supported: boolean; cloudGen?: boolean; purposes?:string[]; at: number } | null = null;
 
 /**
  * 存量答案是「不支持」时，最多隔这么久就再问一遍。
@@ -2012,8 +2013,12 @@ const fetchWithAuthRaw = async (
       body,
     });
 
-    return { status: response.status, body: await safeResponseJson(response) };
+    const payload = await safeResponseJson(response);
+    if (response.ok && payload?.success === true) recordWorkerContact(config,true);
+    else if (response.status >= 500 || response.status === 401 || response.status === 403) recordWorkerContact(config,false);
+    return { status: response.status, body: payload };
   } catch (error) {
+    if (!init.signal?.aborted || init.signal.reason?.name === 'TimeoutError') recordWorkerContact(config,false);
     throw normalizeActiveMsgApiError(error, phase, config.workerUrl);
   }
 };
@@ -2119,6 +2124,13 @@ const OUTBOX_MAX_PAGES = 20;
 const OUTBOX_ACK_BATCH_SIZE = 200;
 
 export const ActiveMsgClient = {
+  async checkMemoryWorker() {
+    const config = await ensureWorkerReady();
+    const {status,body}=await fetchWithAuthRaw('config-check',config,{method:'GET',cache:'no-store',signal:AbortSignal.timeout(10000)},'记忆整理连接检查');
+    if (status!==200 || body?.success!==true) throw new Error('检查未通过，请核对 Worker 地址、凭据和版本。');
+    forgetBackgroundJobProbe();
+    return {background:body.data?.backgroundJobs===true,purposes:body.data?.cloudGeneration===true && Array.isArray(body.data?.cloudGenPurposes)?body.data.cloudGenPurposes as string[]:[]};
+  },
   /** A frozen, owner-fenced session shared by space/quota/one-shot job APIs.
    * It never enables cloud activities or falls back to a local budget on error. */
   async yiyuCloudSession(charId:string) {
@@ -3248,7 +3260,7 @@ export const ActiveMsgClient = {
         return 'unknown';
       }
       const supported = body?.data?.backgroundJobs === true;
-      backgroundJobProbe = { workerUrl: config.workerUrl, supported, cloudGen:body?.data?.cloudGeneration===true, at: Date.now() };
+      backgroundJobProbe = { workerUrl: config.workerUrl, supported, cloudGen:body?.data?.cloudGeneration===true, purposes:Array.isArray(body?.data?.cloudGenPurposes)?body.data.cloudGenPurposes:[], at: Date.now() };
       return supported ? 'supported' : 'unsupported';
     } catch (error) {
       console.warn(`${ACTIVE_MSG_RUNTIME_HEADER} 后台任务能力探测没发出去，不记缓存`, error);
@@ -3257,10 +3269,12 @@ export const ActiveMsgClient = {
   },
 
   /** 只问「能不能交」的那一版：问不到当不能交。要区分「问不到」用上面那个。 */
-  async probeCloudGenSupportDetailed(): Promise<BackgroundJobProbeOutcome> {
+  async probeCloudGenSupportDetailed(purpose?:string): Promise<BackgroundJobProbeOutcome> {
+    const required=purpose?.startsWith('memory-')?purpose:undefined;
+    if(required && backgroundJobProbe && !backgroundJobProbe.purposes?.includes(required) && Date.now()-backgroundJobProbe.at>=BACKGROUND_JOB_UNSUPPORTED_RECHECK_MS) forgetBackgroundJobProbe();
     if(backgroundJobProbe&&!backgroundJobProbe.cloudGen&&Date.now()-backgroundJobProbe.at>=BACKGROUND_JOB_UNSUPPORTED_RECHECK_MS)forgetBackgroundJobProbe();
     const outcome=await this.probeBackgroundJobSupportDetailed();
-    return outcome==='supported'?(backgroundJobProbe?.cloudGen?'supported':'unsupported'):outcome;
+    return outcome==='supported'?(backgroundJobProbe?.cloudGen && (!required || backgroundJobProbe.purposes?.includes(required))?'supported':'unsupported'):outcome;
   },
 
   async probeBackgroundJobSupport(): Promise<boolean> {

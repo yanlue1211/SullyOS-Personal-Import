@@ -34,7 +34,10 @@ export const isCloudGenStorageKey = (key: string): boolean =>
  * 每个功能的名字和「完成时通知」的默认值。用户主动发起的默认通知，自动触发的（日程）默认不通知。
  * 「云端生成」开关三个都默认开。
  */
-export const CLOUD_GEN_PURPOSE_META: Record<CloudGenPurpose, { label: '日程' | '人格模拟' | '梦境'; defaultNotify: boolean }> = {
+export const CLOUD_GEN_PURPOSE_META: Record<CloudGenPurpose, { label: '日程' | '人格模拟' | '梦境' | '记忆提取' | '事件盒整合' | '认知消化'; defaultNotify: boolean }> = {
+  'memory-extract': {label:'记忆提取',defaultNotify:false},
+  'memory-compress': {label:'事件盒整合',defaultNotify:false},
+  'memory-digest': {label:'认知消化',defaultNotify:false},
   schedule: { label: '日程', defaultNotify: false },
   'persona-sim': { label: '人格模拟', defaultNotify: true },
   dream: { label: '梦境', defaultNotify: true },

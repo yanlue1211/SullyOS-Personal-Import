@@ -1,3 +1,4 @@
+import { pendingMemory, forgetMemoryResult, hasMemoryJob } from './cloudMemory';
 import { withMemoryActivity } from './overwriteGate';
 import { bm25Index } from './bm25Index';
 import { notifyMemoryNodesChanged } from './nodeChanges';
@@ -1959,6 +1960,9 @@ async function extractAndStoreMemories(
 
         console.log(`🏰 [Pipeline] 开始提取记忆：${toProcess.length} 条消息，分 ${chunks.length} 批（每批 ~${CHUNK_SIZE} 条）`);
 
+        if (reviewedCommit && chunks.length>1 && pendingMemory('memory-extract',charId)) {
+            throw new Error('本批聊天范围已变化，请先核对云端结果');
+        }
         const allMemories: import('./types').MemoryNode[] = [];
         const allCrossTimeLinks: { newMemoryId: string; existingMemoryId: string }[] = [];
         const allEventBoxHints: import('./extraction').EventBoxHint[] = [];
@@ -1974,7 +1978,7 @@ async function extractAndStoreMemories(
             try {
                 const extractionResult = await extractMemoriesFromBuffer(
                     chunk, charId, charName, llmConfig, charContext, userName, relatedMemoryRefs, pinnedRefs,
-                    approvedCorrections.filter(node => chunk.some(message => message.id === node.confirmedCorrection?.evidenceMessageId)), fictionalDates,
+                    approvedCorrections.filter(node => chunk.some(message => message.id === node.confirmedCorrection?.evidenceMessageId)), fictionalDates, !!reviewedCommit && chunks.length===1,
                 );
                 allMemories.push(...extractionResult.memories);
                 allCrossTimeLinks.push(...extractionResult.crossTimeLinks);
@@ -2006,6 +2010,7 @@ async function extractAndStoreMemories(
             if (!batchResults.length || batchResults.some(batch => !batch.ok)) throw new Error('提取不完整');
             const decision = await reviewExtraction(charName, toProcess.length, allMemories, allUnpinIds.size, allCorrections.map(c => c.note));
             if (decision === 'retry') {
+                forgetMemoryResult('memory-extract',charId,pendingMemory('memory-extract',charId)?.jobId);
                 return extractAndStoreMemories(toProcess, charId, charName, embeddingConfig, llmConfig,
                     userName, onProgress, skipDedup, requireAllBatches, fictionalDates, storyCommit, reviewedCommit);
             }
@@ -2310,7 +2315,17 @@ async function processNewMessagesUnlocked(
             buffer = textMessages.filter(m => m.id > lastProcessedId && m.id < hotZoneStartId);
         }
 
-        const minThreshold = drainBuffer ? 1 : (force ? 10 : bufferThreshold);
+        if(hasMemoryJob(charId,'memory-extract')) return makeSkipResult('lock');
+        const held = pendingMemory('memory-extract',charId);
+        if (held?.lastId) {
+            if (held.lastId<=lastProcessedId) {
+                forgetMemoryResult('memory-extract',charId,held.jobId);
+                return makeSkipResult('threshold');
+            }
+            buffer=buffer.filter(m=>m.id<=held.lastId!);
+            if (buffer.at(-1)?.id!==held.lastId) throw new Error('待审核的聊天范围发生了变化');
+        }
+        const minThreshold = held ? 1 : drainBuffer ? 1 : (force ? 10 : bufferThreshold);
         if (buffer.length < minThreshold) {
             console.log(`🏰 [Pipeline] 跳过：缓冲区 ${buffer.length} 条 < 阈值 ${minThreshold}（hwm=${lastProcessedId}）`);
             return makeSkipResult('threshold');
@@ -2341,7 +2356,7 @@ async function processNewMessagesUnlocked(
         //       skipDedup=true：聊天总结里"上周担心工作 / 这周担心工作"cosine 完全可能 > 0.9
         //       但是两件不同时间的事，cosine 去重会精准误杀；而 high-water-mark 已保证
         //       消息不会被重复处理，去重在这条路径上收益小、误伤大。
-        const newHighWaterMark = drainBuffer ? targetHighWaterMark : toProcess[toProcess.length - 1].id;
+        const newHighWaterMark = held?.lastId ?? (drainBuffer ? targetHighWaterMark : toProcess[toProcess.length - 1].id);
         const review = {
             previous: lastProcessedId,
             messages: privateMessages.filter(m => m.id > lastProcessedId && m.id <= newHighWaterMark),
@@ -2353,6 +2368,7 @@ async function processNewMessagesUnlocked(
                     tx.objectStore('memory_vectors').add({ ...vector, vector: vecForStorage(vector.vector) });
                 }
             });
+            forgetMemoryResult('memory-extract',charId,pendingMemory('memory-extract',charId)?.jobId);
             deferExtraction(charId, false);
             if (entries.length) {
                 bm25Index.onNodesSaved(entries.map(entry => entry.node));

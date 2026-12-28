@@ -1,3 +1,4 @@
+import { setCloudPlates } from './workerHealth';
 // utils/memoryPalace/roomPlateCloud.test.ts
 //
 // 回归守卫（交云端整理时带了什么）。本地端到端跑出来的坑：worker 那边发给模型的请求体
@@ -101,6 +102,7 @@ const submit = (over: Record<string, unknown> = {}) => submitPlateConsolidation(
 } as any);
 
 beforeEach(() => {
+  setCloudPlates(true);
   scheduleBackgroundJob.mockClear().mockResolvedValue({ uuid: 'remote-uuid' });
   probeBackgroundJobSupportDetailed.mockClear().mockResolvedValue('supported');
   getCronTriggerState.mockClear().mockResolvedValue(null);
@@ -179,6 +181,16 @@ describe('交云端整理', () => {
 // 还白烧一次 API。
 describe('同一角色同时只许一份整理在飞', () => {
   const gate = () => plateCloudGate({ charId: 'c1', lightLLM: LIGHT_LLM });
+
+  it('主动消息开启也不自动交云端，旧任务仍等待结果', async () => {
+    setCloudPlates(false);
+    expect(await gate()).toBe('local');
+    expect(probeBackgroundJobSupportDetailed).not.toHaveBeenCalled();
+    setCloudPlates(true);
+    await submit();
+    setCloudPlates(false);
+    expect(await gate()).toBe('skip');
+  });
 
   it('交出去之后这个角色的门就关上，而且不是「退回本地跑」', async () => {
     expect(await gate()).toBe('submit');

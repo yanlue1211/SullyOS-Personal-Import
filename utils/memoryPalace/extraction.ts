@@ -1,3 +1,4 @@
+import { memoryFetch, pendingMemory } from './cloudMemory';
 /**
  * Memory Palace — 记忆提取 (Memory Extraction)
  *
@@ -441,7 +442,7 @@ export async function extractMemoriesFromBuffer(
     userName?: string,
     relatedMemories?: RelatedMemoryRef[],
     pinnedMemories?: PinnedMemoryRef[],
-    alreadyConfirmed: readonly MemoryNode[] = [],storyTimes?:ReadonlyMap<number,string>,
+    alreadyConfirmed: readonly MemoryNode[] = [],storyTimes?:ReadonlyMap<number,string>, cloudEligible=false,
 ): Promise<BufferExtractionResult> {
     if (messages.length === 0) return { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
 
@@ -450,6 +451,7 @@ export async function extractMemoriesFromBuffer(
 
     const batches = splitExtractionMessages(messages, charName, userName || '用户');
     if (batches.length > 1) {
+        if(cloudEligible && pendingMemory('memory-extract',charId)) throw new Error('待审核的聊天分批已变化，未重新请求');
         const result: BufferExtractionResult = { memories: [], crossTimeLinks: [], eventBoxHints: [], unpinIds: [], corrections: [] };
         for (const batch of batches) {
             const next = await extractMemoriesFromBuffer(batch, charId, charName, llmConfig, charContext, userName, relatedMemories, pinnedMemories, alreadyConfirmed, storyTimes);
@@ -528,7 +530,10 @@ pinDays 仅在需要置顶时才写，大多数记忆不需要。
 如果对话过于琐碎无值得记忆的内容，返回空数组 []。`;
 
     try {
-        const data = await safeFetchJson(
+        const send = cloudEligible ? memoryFetch(safeFetchJson,'memory-extract',charId,charName,llmConfig,
+            [messages.map(m=>[m.id,m.timestamp]),relatedMemories?.map(m=>m.id),pinnedMemories?.map(m=>m.id)],
+            {lastId:messages[messages.length-1].id}) : safeFetchJson;
+        const data = await send(
             `${llmConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
             {
                 method: 'POST',__sullyTimeoutIncludesBody:true,

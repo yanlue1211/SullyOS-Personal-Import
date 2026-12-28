@@ -1,3 +1,4 @@
+import { cloudPlatesEnabled } from './workerHealth';
 import { withMemoryActivity } from './overwriteGate';
 /**
  * 门牌整理走云端那条路（提交 → 等结果 → 合并落库）
@@ -227,6 +228,7 @@ export const plateCloudGate = async (args: {
   // 上一份躺太久的先收掉，再往下判——收尾要有个明确的时机，别搭在下面那句「还在飞吗」
   // 的便车上（见 readPlateJobInFlight / sweepExpiredPlateJob）。
   sweepExpiredPlateJob(args.charId);
+  if (!cloudPlatesEnabled()) return readPlateJobInFlight(args.charId) ? 'skip' : 'local';
 
   if (!buildPlateCredRow(args.charId, args.lightLLM)) return 'local';
 
