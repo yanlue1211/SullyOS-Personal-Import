@@ -64,6 +64,8 @@ export type Entry = {
   accompanied?: boolean;
 };
 export type Book = {
+  exams?: import("./exam").Exam[];
+  pendingExam?: import("./exam").Exam;
   charId: string;
   enabled: boolean;
   cases: Case[];

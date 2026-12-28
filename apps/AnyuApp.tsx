@@ -1,3 +1,5 @@
+import { Overview, ExamView, Glyph, Trend } from "../features/anyu/Sunrise";
+import { adopt, parseExam, type Finding } from "../features/anyu/exam";
 import React, { useEffect, useRef, useState } from "react";
 import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
@@ -32,7 +34,7 @@ export default function AnyuApp() {
     <div className="anyu">
       <header>
         <button onClick={() => os.closeApp()} aria-label="退出">
-          ‹
+          <Glyph n={7} />
         </button>
         <strong>安愈</strong>
         <select value={id} onChange={(e) => choose(e.target.value)}>
@@ -60,7 +62,7 @@ function Journal({ id }: { id: string }) {
     [picks, pick] = useState<string[]>([]),
     [api, config] = useState({ baseUrl: "", model: "", apiKey: "" }),
     [custom, toggle] = useState(false);
-  const [suggestions, suggest] = useState<Case[]>([]),
+  const [view, open] = useState(""),
     [detail, describe] = useState(""),
     [label, action] = useState("陪同复查"),
     [effect, adjust] = useState(0),
@@ -94,6 +96,10 @@ function Journal({ id }: { id: string }) {
         form(undefined);
         return true;
       }
+      if (view) {
+        open("");
+        return true;
+      }
       if (tab) {
         go(0);
         return true;
@@ -105,6 +111,8 @@ function Journal({ id }: { id: string }) {
   );
   if (!book || !char) return <p>{error || "正在翻开手账…"}</p>;
   const b = book,
+    exam =
+      view === "pending" ? b.pendingExam : b.exams?.find((x) => x.id === view),
     c = b.cases.find((x) => x.id === cid) || b.cases[0],
     s = c && status(b, c);
   const events = b.events
@@ -131,6 +139,31 @@ function Journal({ id }: { id: string }) {
       form(undefined);
     });
   }
+  function change(f: Finding) {
+    if (!b.pendingExam) return;
+    save({
+      ...b,
+      pendingExam: {
+        ...b.pendingExam,
+        findings: b.pendingExam.findings.map((v) =>
+          v.item.id === f.item.id ? f : v,
+        ),
+      },
+    });
+  }
+  function apply() {
+    if (!b.pendingExam) return;
+    run(async () => {
+      const { next, receipt } = adopt(
+        b,
+        b.pendingExam!,
+        char?.systemPrompt || "",
+      );
+      set(await write(next, [receipt]));
+      open("");
+      go(0);
+    });
+  }
   function patch(ch: Partial<Case>) {
     form({ ...edit!, ...ch });
   }
@@ -141,6 +174,13 @@ function Journal({ id }: { id: string }) {
       name: edit.name.trim(),
       original: edit.original.trim(),
     };
+    if (
+      view === "pending" &&
+      b.pendingExam?.findings.some(
+        (f) => f.item.id !== x.id && f.item.name === x.name,
+      )
+    )
+      return warn("草稿已有同名病项");
     if (!x.name || b.cases.some((v) => v.id !== x.id && v.name === x.name))
       return warn("请填写不重复的名称");
     if (x.original && !char?.systemPrompt?.includes(x.original))
@@ -160,6 +200,10 @@ function Journal({ id }: { id: string }) {
       )
     )
       return warn("接管片段与另一项重叠，请分开选择");
+    const finding =
+      view === "pending" &&
+      b.pendingExam?.findings.find((f) => f.item.id === x.id);
+    if (finding) return change({ ...finding, item: x, selected: true });
     const exists = b.cases.some((v) => v.id === x.id);
     const next = {
       ...b,
@@ -169,7 +213,7 @@ function Journal({ id }: { id: string }) {
         : [...b.cases, x],
     };
     select(x.id);
-    suggest(suggestions.filter((v) => v.id !== x.id));
+
     if (exists) return save(next);
     const e = entry(x.id, "建档", x.limit, 0, x.start);
     save({ ...next, events: [...b.events, e] }, [e]);
@@ -197,20 +241,9 @@ function Journal({ id }: { id: string }) {
         reply,
       );
       if (!e) {
-        const list = JSON.parse(raw.replace(/^```(?:json)?|```$/gi, "").trim());
-        if (!Array.isArray(list)) throw Error("体检格式异常，未建档");
-        const candidates = list
-          .filter((v) => typeof v?.name === "string" && v.name.trim())
-          .map((v) => ({
-            ...draft(v.name, kinds.includes(v.kind) ? v.kind : "短期"),
-            limit: String(v.reason || ""),
-          }));
-        suggest(candidates);
-        warn(
-          candidates.length
-            ? "请逐项核对，确认后才会记入档案"
-            : "未发现需要新增的健康问题",
-        );
+        const pendingExam = parseExam(raw, char!.name, char!.systemPrompt);
+        set(await write({ ...b, pendingExam }));
+        open("pending");
         go(0);
         return;
       }
@@ -309,11 +342,11 @@ function Journal({ id }: { id: string }) {
   );
   return (
     <>
-      <main key={edit ? "edit" : tab}>
+      <main key={edit ? "edit" : view || tab}>
         <fieldset disabled={busy}>
           {edit ? (
             <section>
-              <h2>健康设定</h2>
+              <h2>{view === "pending" ? "调整体检草稿" : "健康设定"}</h2>
               <input
                 placeholder="病名或单独症状，也可自由填写"
                 value={edit.name}
@@ -409,13 +442,34 @@ function Journal({ id }: { id: string }) {
                 />
               </label>
               <button className="primary" onClick={commit}>
-                确认并保存
+                {view === "pending" ? "返回审核" : "确认并保存"}
               </button>
               <button onClick={() => form(undefined)}>取消</button>
             </section>
+          ) : exam ? (
+            <ExamView
+              exam={exam}
+              b={b}
+              back={() => open("")}
+              edit={form}
+              change={view === "pending" ? change : undefined}
+              apply={apply}
+              discard={() => {
+                if (confirm("放弃未保存的体检结果？"))
+                  run(async () => {
+                    set(await write({ ...b, pendingExam: undefined }));
+                    open("");
+                  });
+              }}
+            />
           ) : (
             <>
-              {b.cases.length > 0 && (
+              {tab !== 0 && (
+                <h2 className="ay-heading">
+                  {["", "照护记录", "恢复轨迹", "我的档案"][tab]}
+                </h2>
+              )}
+              {tab !== 0 && b.cases.length > 0 && (
                 <select
                   value={c.id}
                   onChange={(e) => {
@@ -434,75 +488,29 @@ function Journal({ id }: { id: string }) {
               )}
               {tab === 0 && (
                 <>
-                  <article>
-                    <small>
-                      安愈　/　{new Date().toLocaleDateString("zh-CN")}
-                    </small>
-                    <h2>{char.name}的健康手账</h2>
-                    <p>
-                      {!b.enabled
-                        ? "尚未启用 · 原始人设保持不变"
-                        : c
-                          ? summary(b, c)
-                          : "今天没有待处理的身体状况"}
-                    </p>
-                    {c && (
-                      <small>
-                        已过 {s.elapsed} 天　
-                        {c.plan && !s.done ? "下次 · " + date(c.next) : ""}
-                      </small>
-                    )}
-                  </article>
-                  <section>
-                    {!b.enabled && (
-                      <button
-                        className="primary"
-                        onClick={() =>
-                          save({ ...b, enabled: true, checked: Date.now() })
-                        }
-                      >
-                        开启安愈
-                      </button>
-                    )}
-                    <button onClick={() => form(draft())}>＋ 手动建档</button>
-                    <button onClick={() => report()}>
-                      全面体检 · 1 次 API
-                    </button>
-                    {panel}
-                    {suggestions.map((x) => (
-                      <div key={x.id}>
-                        <p>
-                          {x.name} · {x.limit}
-                        </p>
-                        <button onClick={() => form(x)}>审核</button>
-                        <button
-                          onClick={() =>
-                            suggest(suggestions.filter((v) => v !== x))
-                          }
-                        >
-                          排除
-                        </button>
-                      </div>
-                    ))}
-                  </section>
-                  {b.cases.map((x) => (
-                    <section key={x.id}>
-                      <h3>{x.name}</h3>
-                      <p>{summary(b, x)}</p>
-                      <button
-                        onClick={() => {
-                          select(x.id);
-                          go(1);
-                        }}
-                      >
-                        记录诊疗
-                      </button>
-                      <button onClick={() => form(x)}>调整设定</button>
-                    </section>
-                  ))}
+                  <Overview
+                    b={b}
+                    name={char.name}
+                    report={() => (b.pendingExam ? open("pending") : report())}
+                    manual={() => form(draft())}
+                    enable={() =>
+                      save({ ...b, enabled: true, checked: Date.now() })
+                    }
+                    manage={form}
+                    open={(v) => {
+                      if (v.startsWith("case:")) {
+                        select(v.slice(5));
+                        go(1);
+                        pick([]);
+                        describe("");
+                        when("");
+                      } else open(v);
+                    }}
+                  />
+                  {panel}
                 </>
               )}
-              {tab !== 0 && !c && (
+              {(tab === 1 || tab === 2) && !c && (
                 <section>从今日页添加第一份健康档案。</section>
               )}
               {tab === 1 && c && (
@@ -596,18 +604,18 @@ function Journal({ id }: { id: string }) {
                   <section>
                     <h2>恢复历程</h2>
                     <p>{summary(b, c)}</p>
+                    <Trend book={b} item={c} />
                     {events
+                      .filter((e) => e.at >= c.start)
                       .slice(0, 30)
-                      .reverse()
                       .map((e) => (
-                        <div key={e.id}>
-                          <small>
-                            {date(e.at)} · {e.label}
-                          </small>
-                          <progress
-                            max={100}
-                            value={status(b, c, e.at).progress}
-                          />
+                        <div className="ay-log" key={e.id}>
+                          <span>
+                            {e.label}
+                            <br />
+                            <small>{date(e.at)}</small>
+                          </span>
+                          <b>{status(b, c, e.at).progress}%</b>
                         </div>
                       ))}
                     <button onClick={() => form(c)}>设置动作目标</button>
@@ -683,6 +691,16 @@ function Journal({ id }: { id: string }) {
               )}
               {tab === 3 && (
                 <>
+                  {b.exams?.map((x) => (
+                    <button
+                      key={x.id}
+                      className="ay-link"
+                      onClick={() => open(x.id)}
+                    >
+                      全面体检 · {date(x.at)}
+                      <Glyph n={5} />
+                    </button>
+                  ))}
                   {panel}
                   <section>
                     <h3>偏好与权限</h3>
@@ -808,10 +826,11 @@ function Journal({ id }: { id: string }) {
           {busy ? "正在处理…" : error + " ×"}
         </button>
       )}
-      {!edit && (
+      {!edit && !exam && (
         <nav>
           {tabs.map((v, i) => (
             <button key={v} aria-current={tab === i} onClick={() => go(i)}>
+              <Glyph n={i} />
               {v}
             </button>
           ))}

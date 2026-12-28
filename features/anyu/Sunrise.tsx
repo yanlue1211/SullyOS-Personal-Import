@@ -1,0 +1,399 @@
+import React from "react";
+import { fields, type Exam, type Finding } from "./exam";
+import { status, type Book, type Case } from "./model";
+const icons = [
+  "M3 16a9 9 0 0118 0M2 19h20M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5M8 16a4 4 0 018 0",
+  "M4 7h16a1 1 0 011 1v12H3V8a1 1 0 011-1ZM9 7V4h6v3M9 13h6M12 10v6",
+  "M3 4v16h18M6 15l4-5 4 2 6-7M16 5h4v4",
+  "M3 5h7l2 2h9v13H3ZM8 11h8M8 15h6",
+  "M5 4h14v17H5ZM9 2v4M15 2v4M8 13h2l2-3 2 6 1-3h2",
+  "M5 12h14M13 6l6 6-6 6",
+  "M12 4v16M4 12h16",
+  "M15 5l-7 7 7 7",
+];
+export function Glyph({ n }: { n: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    >
+      <path d={icons[n]} />
+    </svg>
+  );
+}
+export function Dawn({ name, caption }: { name: string; caption: string }) {
+  return (
+    <article className="ay-dawn">
+      <svg
+        viewBox="0 0 360 170"
+        preserveAspectRatio="xMaxYMax slice"
+        aria-hidden="true"
+      >
+        <circle cx="292" cy="79" r="60" fill="#ffd6ae" opacity=".19" />
+        <circle cx="292" cy="79" r="44" fill="#ffcca1" opacity=".43" />
+        <circle cx="292" cy="79" r="31" fill="#fff3cc" />
+        <path d="M0 143Q60 119 147 120T272 94T360 73V170H0" fill="#c08082" />
+        <path
+          d="M0 151Q48 125 120 139C205 149 259 78 360 98V170H0"
+          fill="#776993"
+        />
+        <path
+          d="M0 124C60 121 130 162 213 135S286 112 360 111V170H0"
+          fill="#444e80"
+        />
+        <path d="M0 160C80 119 166 192 264 141T360 133V170H0" fill="#2d3965" />
+        <path
+          d="M228 41q6-3 11 2 3-7 10-7M258 27q4-1 8 2 2-5 7-5"
+          stroke="#393861"
+          strokeWidth="1.6"
+          fill="none"
+        />
+      </svg>
+      <div>
+        <small>{caption}</small>
+        <h2>{name}</h2>
+      </div>
+    </article>
+  );
+}
+export function Overview({
+  b,
+  name,
+  report,
+  manual,
+  open,
+  manage,
+  enable,
+}: {
+  b: Book;
+  name: string;
+  report: () => void;
+  manual: () => void;
+  open: (id: string) => void;
+  manage: (x: Case) => void;
+  enable: () => void;
+}) {
+  const live = b.cases.filter((x) => !status(b, x).done),
+    soon = live
+      .filter((x) => x.next && !x.paused)
+      .sort((a, z) => a.next - z.next)[0];
+  return (
+    <>
+      <Dawn
+        name={name}
+        caption={new Date().toLocaleDateString("zh-CN", {
+          month: "long",
+          day: "numeric",
+          weekday: "long",
+        })}
+      />
+      <div className="ay-stats">
+        {[
+          ["调养中", live.length],
+          ["已恢复", b.cases.length - live.length],
+          ["体检存档", b.exams?.length || 0],
+        ].map(([k, v]) => (
+          <span key={k}>
+            <b>{v}</b>
+            {k}
+          </span>
+        ))}
+      </div>
+      {soon && (
+        <div className="ay-next">
+          <b>{soon.accompany ? "约好陪同" : "下次安排"}</b> {soon.plan} ·{" "}
+          {new Date(soon.next).toLocaleDateString("zh-CN")}
+        </div>
+      )}
+      <button className="ay-launch" onClick={report}>
+        <i>
+          <Glyph n={4} />
+        </i>
+        <span>
+          {b.pendingExam ? "继续审核体检" : "全面体检"}
+          <small>
+            {b.pendingExam
+              ? "已保存草稿 · 无需再次调用"
+              : "个人资料与全部病项 · 1 次 API"}
+          </small>
+        </span>
+        <Glyph n={5} />
+      </button>
+      <div className="ay-row">
+        <button onClick={manual}>
+          <Glyph n={6} />
+          手动建档
+        </button>
+        {!b.enabled && <button onClick={enable}>开启安愈</button>}
+      </div>
+      {b.exams?.[0] && (
+        <button className="ay-link" onClick={() => open(b.exams![0].id)}>
+          最近一次体检 · {new Date(b.exams[0].at).toLocaleDateString("zh-CN")}
+          <Glyph n={5} />
+        </button>
+      )}
+      {b.cases.length > 0 && <h3 className="ay-title">身体近况</h3>}
+      {b.cases.map((x) => {
+        const s = status(b, x);
+        return (
+          <section key={x.id}>
+            <div className="ay-line">
+              <h3>{x.name}</h3>
+              <em>{s.phase}</em>
+            </div>
+            <p>{s.done ? "已恢复日常活动" : x.limit || x.kind}</p>
+            <progress max="100" value={s.progress} />
+            <small>
+              {s.elapsed} 天 · 活动能力 {s.ability}%
+              {s.rest ? " · 预计还需 " + Math.ceil(s.rest / 24) + " 天" : ""}
+            </small>
+            <div className="ay-row">
+              <button className="primary" onClick={() => open("case:" + x.id)}>
+                记录诊疗
+              </button>
+              <button onClick={() => manage(x)}>调整设定</button>
+            </div>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+export function ExamView({
+  exam,
+  b,
+  back,
+  change,
+  edit,
+  apply,
+  discard,
+}: {
+  exam: Exam;
+  b: Book;
+  back: () => void;
+  change?: (f: Finding) => void;
+  edit: (x: Case) => void;
+  apply: () => void;
+  discard: () => void;
+}) {
+  const keys = fields.filter((k) => exam.profile[k]);
+  return (
+    <>
+      <button onClick={back} className="ay-link">
+        <Glyph n={7} />
+        {change ? "稍后审核" : "返回"}
+        <small>{new Date(exam.at).toLocaleDateString("zh-CN")}</small>
+      </button>
+      <Dawn
+        name={exam.name}
+        caption={change ? "体检草稿 · 待确认" : "体检报告 · 已归档"}
+      />
+      <section className="ay-profile">
+        <h3>个人概况</h3>
+        <dl>
+          {keys.map((k) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{exam.profile[k]}</dd>
+            </div>
+          ))}
+        </dl>
+        {keys.length < fields.length && (
+          <small>
+            未记录 · {fields.filter((k) => !exam.profile[k]).join("、")}
+          </small>
+        )}
+      </section>
+      <section>
+        <h3>整体评估</h3>
+        <p>{exam.overview}</p>
+      </section>
+      <h3 className="ay-title">逐项观察　{exam.findings.length}</h3>
+      {change && (
+        <small>
+          勾选要收录的项目。推测项请先核对，不会自动确诊。数值用于剧情模拟。
+        </small>
+      )}
+      {!exam.findings.length && <section>本次没有单独收录的病项。</section>}
+      {exam.findings.map((f) => {
+        const x = f.item,
+          exists = b.cases.some((c) => c.name === x.name);
+        return (
+          <section key={x.id} className="ay-finding">
+            <div className="ay-line">
+              <h3>{x.name}</h3>
+              <em>{f.uncertain ? "待核实" : x.kind}</em>
+            </div>
+            {change && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={f.selected}
+                  onChange={() => change({ ...f, selected: !f.selected })}
+                />
+                {exists ? "更新复核记录，保留原病程" : "收录此项"}
+              </label>
+            )}
+            {[
+              f.stage,
+              f.reason,
+              x.limit === f.reason ? "" : x.limit,
+              f.risk,
+              f.advice,
+            ].map(
+              (v, i) =>
+                v && (
+                  <div key={i}>
+                    <b>
+                      {
+                        [
+                          "当前阶段",
+                          "经历与依据",
+                          "活动影响",
+                          "可能诱因与风险",
+                          "照护与复查",
+                        ][i]
+                      }
+                    </b>
+                    <p>{v}</p>
+                  </div>
+                ),
+            )}
+            <div className="ay-meters">
+              <span>恢复 {x.base}%</span>
+              <span>疼痛 {x.pain}/10</span>
+              <span>活动 {x.ability}%</span>
+            </div>
+            <p>
+              {x.days ? "预计 " + x.days + " 天" : "随实际经历推进"} · 上限{" "}
+              {x.cap}% · {x.recur ? "可复发" : "未开启复发"}
+            </p>
+            {x.goals.map((g) => (
+              <em key={g}>{g}</em>
+            ))}
+            {x.plan && (
+              <p>
+                {x.plan} · 每 {x.interval} 天
+              </p>
+            )}
+            {change && !exists && (
+              <>
+                {f.original && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!x.original}
+                      onChange={(e) =>
+                        change({
+                          ...f,
+                          item: {
+                            ...x,
+                            original: e.target.checked ? f.original : "",
+                          },
+                        })
+                      }
+                    />
+                    动态接管这段人设「{f.original}」
+                  </label>
+                )}
+                <button onClick={() => edit(x)}>调整预填内容</button>
+              </>
+            )}
+          </section>
+        );
+      })}
+      {exam.doctor && (
+        <section>
+          <h3>医生观察</h3>
+          <p>{exam.doctor}</p>
+        </section>
+      )}
+      {exam.reflection && (
+        <blockquote>
+          <b>{exam.name}的读后感</b>
+          <p>{exam.reflection}</p>
+        </blockquote>
+      )}
+      {change && (
+        <div className="ay-actions">
+          <button onClick={discard}>放弃草稿</button>
+          <button className="primary" onClick={apply}>
+            确认并保存 · {exam.findings.filter((f) => f.selected).length} 项
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function Trend({ book, item }: { book: Book; item: Case }) {
+  const now = Date.now();
+  const samples = [
+    ...new Set(
+      book.events
+        .filter((e) => e.cid === item.id && e.at >= item.start && e.at <= now)
+        .map((e) => e.at),
+    ),
+  ]
+    .sort((a, b) => a - b)
+    .slice(-29);
+  const values = [...samples, now].map((t) => status(book, item, t).progress);
+  const coords = values.map((v, i) => [
+    8 + (i * 284) / Math.max(1, values.length - 1),
+    110 - v,
+  ]);
+  const path = coords.map(([x, y]) => x + "," + y).join(" ");
+  return (
+    <div className="ay-plot">
+      <div className="ay-line">
+        <small>当前恢复程度</small>
+        <b>{values.at(-1)}%</b>
+      </div>
+      {values.length > 1 && (
+        <>
+          <svg
+            aria-label="按记录顺序展示的估算恢复进度"
+            role="img"
+            viewBox="0 0 300 120"
+          >
+            {[10, 60, 110].map((y) => (
+              <path
+                key={y}
+                d={"M8 " + y + "H292"}
+                stroke="#d9def5"
+                strokeDasharray="4 5"
+              />
+            ))}
+            <polygon points={"8,110 " + path + " 292,110"} fill="#c5cff680" />
+            <polyline
+              fill="none"
+              stroke="#4960af"
+              strokeWidth="3"
+              strokeLinejoin="round"
+              points={path}
+            />
+            {coords.map(([x, y], i) => (
+              <circle
+                key={i}
+                cx={x}
+                cy={y}
+                r={i === coords.length - 1 ? 5 : 3}
+                fill={i === coords.length - 1 ? "#f28b60" : "white"}
+                stroke="#4359ab"
+                strokeWidth="1.6"
+              />
+            ))}
+          </svg>
+          <small>按记录顺序 · 最近 {samples.length} 个时间点至今</small>
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import { examTask } from "./exam";
 import { DB } from "../../utils/db";
 import { loadCharacterContextRange } from "../../utils/chatContextRange";
 import { buildChatRequestPayload } from "../../utils/chatRequestPayload";
@@ -7,14 +8,7 @@ import {
 } from "../../utils/characterApi";
 import { safeFetchJson, extractContent } from "../../utils/safeApi";
 import type { useOS } from "../../context/OSContext";
-import {
-  examples,
-  kinds,
-  rules,
-  summary,
-  type Book,
-  type Entry,
-} from "./model";
+import { kinds, rules, summary, type Book, type Entry } from "./model";
 export function history(b: Book, e: Entry, picks: string[]) {
   const rows = b.events
     .filter((x) => x.cid === e.cid && x.at <= e.at)
@@ -84,10 +78,11 @@ export async function generate(
           e.detail +
           "\n连续病历：" +
           history(b, e, picks)
-        : '仅提取已明确或有具体证据的健康设定，标注依据与是否疑似。健康角色必须返回 []。不要根据职业或例子补疾病。仅返回JSON数组 [{"name":"名称","kind":"分类","reason":"依据及当前影响"}]，分类限' +
-          kinds.join("、") +
-          "。短期示例仅供归类，可以超出，不要照抄：" +
-          examples.join("；");
+        : examTask(b) +
+          "\n角色名：" +
+          char.name +
+          "\n既有体检基本资料（有更新则以近期设定为准）：" +
+          JSON.stringify(b.exams?.[0]?.profile || {});
   const range = await loadCharacterContextRange(char);
   const messages = short
     ? [
