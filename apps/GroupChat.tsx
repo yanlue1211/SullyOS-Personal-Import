@@ -87,7 +87,7 @@ import { loadChatInputPreferences, saveChatInputPreferences } from '../utils/cha
 import ChatInputSettings from '../components/chat/ChatInputSettings';
 import { useChatAutoReply } from '../hooks/useChatAutoReply';
 import TokenImg from '../components/os/TokenImg';
-import { ImageViewer } from '../components/chat/ChatImage';
+import ImageViewer, { type ViewerImage } from '../components/os/ImageViewer';
 import EmojiImage from '../components/chat/EmojiImage';
 import { ChatTokenImg, MessageImage, useChatMediaUrl } from '../components/chat/chatMedia';
 import { migrateDataUrlToRef } from '../utils/blobRef';
@@ -211,7 +211,7 @@ const GroupMessageItem = React.memo(({
     isUser: boolean,
     char?: Pick<CharacterProfile,'name'|'avatar'>,
     userAvatar: string,
-    onImageClick: (url: string) => void,
+    onImageClick: (message: Message) => void,
     selectionMode: boolean,
     isSelected: boolean,
     onToggleSelect: (id: number) => void,
@@ -442,7 +442,7 @@ const GroupMessageItem = React.memo(({
                 return (
                     <div className="relative group cursor-pointer" onClick={(e) => {
                         if (selectionMode) handleClick(e);
-                        else { e.stopPropagation(); onImageClick(msg.content); }
+                        else { e.stopPropagation(); onImageClick(msg); }
                     }}>
                         <MessageImage value={msg.content} eager={isLatestMessage} decoding="async" className="max-w-[200px] max-h-[200px] rounded-xl shadow-sm border border-black/5" loading={isLatestMessage ? 'eager' : 'lazy'} />
                     </div>
@@ -1375,8 +1375,14 @@ const GroupChat: React.FC = () => {
     }, []);
 
     // 应用内预览，避免移动浏览器打开 blob 新页时白屏或被拦截。
-    const [previewImage, setPreviewImage] = useState<string | null>(null);
-    const handleGroupImageClick = useCallback((url: string) => setPreviewImage(url), []);
+    const [previewImage, setPreviewImage] = useState<{images: ViewerImage[]; initial:number} | null>(null);
+
+    const handleGroupImageClick = useCallback((message: Message) => {
+        const photos = renderedMessages.filter(m => m.type === 'image' && m.content && !readRealMedia(m.metadata?.realMedia));
+        const initial = photos.findIndex(m => m.id === message.id);
+        const images = (initial < 0 ? [message] : photos).map(m => ({ sources: [m.content], originalFile: true, name: '群聊图片' }));
+        setPreviewImage({ images, initial: Math.max(initial, 0) });
+    }, [renderedMessages]);
     const handleGroupReply = useCallback((target: Message) => { setReplyTarget(target); trackEvent('引用回复一条群消息'); }, []);
 
     // 用户抢/收/退：updater 内重跑状态机（以库内最新 claims 判重，防与 AI 派发并发双写）
@@ -2616,7 +2622,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             {/* .sully-chat-root 仅包裹群聊舞台；对话框与底部面板挂载在舞台外，避免白框顶层规则继承进系统界面。 */}
 
             {voiceDialogueLines && <DialogueVoicePanel lines={voiceDialogueLines} apiConfig={apiConfig} onClose={() => setVoiceDialogueLines(null)} />}
-            {previewImage && <ImageViewer value={previewImage} fallback={previewImage} onClose={() => setPreviewImage(null)} />}
+            {previewImage && <ImageViewer {...previewImage} onClose={() => setPreviewImage(null)} />}
 
             {/* --- Modals --- */}
 

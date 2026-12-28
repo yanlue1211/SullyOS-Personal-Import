@@ -5,7 +5,7 @@ import { resolveBuiltinRoomAssetUrl } from '../../utils/roomTemplateAssets';
 
 // A group header and its normal avatar can both be mounted for custom CSS.
 // Share one read and one browser image resource until the last consumer leaves.
-type Resource = { listeners: Set<() => void>; url?: string; objectUrl?: string; blob?: Blob; ready?: Promise<void>; texture?: Promise<string | undefined> };
+type Resource = { listeners: Set<() => void>; url?: string; missing?: boolean; objectUrl?: string; blob?: Blob; ready?: Promise<void>; texture?: Promise<string | undefined> };
 const resources = new Map<string, Resource>();
 
 async function resolveResource(key: string, entry: Resource) {
@@ -20,6 +20,7 @@ async function resolveResource(key: string, entry: Resource) {
         }
     } catch { /* The image element can still display a remote original without CORS. */ }
     if (remote && !entry.url) entry.url = key;
+    entry.missing = !entry.url;
     entry.listeners.forEach(notify => notify());
 }
 
@@ -173,4 +174,13 @@ export function MessageImage({ value, eager, stickerPlaceholder, onLoad, loading
             }
             onLoad?.(event);
         } : undefined} />;
+}
+
+export function useChatMediaMissing(value?: string | null) {
+    const key = isBlobRef(value) ? value : undefined;
+    return useSyncExternalStore(
+        useCallback(notify => key ? subscribe(key, notify) : noop, [key]),
+        () => !!key && !!resources.get(key)?.missing,
+        () => false,
+    );
 }

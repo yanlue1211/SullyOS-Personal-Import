@@ -103,9 +103,15 @@ const isTextEntryElement = (target: EventTarget | null): target is HTMLElement =
 
 const setViewportVars = () => {
     if (typeof document === 'undefined') return;
+    // Android may report a collapsed surface during task switching. Keep the
+    // last usable geometry until the visible window has settled.
+    const android = isAndroidDevice();
+    if (android && (document.hidden || window.innerHeight <= 150)) return;
     const shouldStabilizeHeight = isIOSStandaloneWebApp();
     const innerHeight = Math.round(window.innerHeight);
-    const viewportHeight = Math.round(window.visualViewport?.height || innerHeight);
+    const measured = Math.round(window.visualViewport?.height || innerHeight);
+    if (android && measured <= 150) return;
+    const viewportHeight = measured;
     const viewportOffsetTop = Math.round(window.visualViewport?.offsetTop || 0);
     const containedStatusBar = document.documentElement.hasAttribute('data-ios-status-bar-contained');
     // iOS can settle viewport-fit with only a visualViewport resize, not window.resize.
@@ -254,6 +260,41 @@ export const installIOSStandaloneWorkaround = () => {
         event.preventDefault();
     };
 
+    if (isAndroidDevice()) {
+        let frame = 0, settle = 0;
+        let surface: HTMLElement | null = null;
+        const restore = () => {
+            if (surface?.style.transform === 'translate(0px)') surface.style.transform = 'translateZ(0)';
+            surface = null;
+        };
+        const stop = () => {
+            window.cancelAnimationFrame(frame);
+            window.clearTimeout(settle);
+            restore();
+        };
+        const recover = () => {
+            stop();
+            if (document.hidden) return;
+            handleSafeAreaChange();
+            // Keep the fixed-position containing block while invalidating the
+            // stale composited layer. No remount, focus change or inner scroll.
+            const layer = document.querySelector<HTMLElement>('[data-sully-surface]');
+            if (layer && /^translateZ\(0(px)?\)$/.test(layer.style.transform)) {
+                surface = layer;
+                surface.style.transform = 'translate(0px)';
+            }
+            frame = window.requestAnimationFrame(() => {
+                setViewportVars();
+                frame = window.requestAnimationFrame(restore);
+            });
+            // Some WebViews resume timers before animation frames and omit resize.
+            settle = window.setTimeout(() => { restore(); setViewportVars(); }, 350);
+        };
+        document.addEventListener('visibilitychange', recover);
+        document.addEventListener('resume', recover);
+        window.addEventListener('pageshow', event => { if (event.persisted) recover(); });
+        window.addEventListener('pagehide', stop);
+    }
     window.addEventListener('resize', handleSafeAreaChange);
     window.addEventListener('orientationchange', handleSafeAreaChange);
     window.visualViewport?.addEventListener('resize', handleViewportChange);
