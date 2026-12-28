@@ -1,3 +1,7 @@
+import { groupSearchWindow } from '../utils/groupSearchWindow';
+import { useChatHistoryWindow } from '../hooks/useChatHistoryWindow';
+import ChatHistorySearch from '../components/chat/ChatHistorySearch';
+import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import { useGroupVoice } from '../hooks/useGroupVoice';
 import { groupTranslationConfig, isGroupVoiceActive } from '../utils/groupChat/memberOutput';
 import { buildDirectorOutputFormatPrompt } from '../utils/groupChat/prompts';
@@ -516,6 +520,7 @@ const GroupMessageItem = React.memo(({
                 </div>
             )}
             <div
+                data-group-message-id={msg.id}
                 className={`${themeScopeClass} sully-chat-message ${isUser ? 'sully-chat-message-user justify-end' : 'sully-chat-message-ai justify-start'} ${isFirstInGroup ? 'sully-chat-message-group-first' : ''} ${isLastInGroup ? 'sully-chat-message-group-last' : ''} flex items-end ${spacingClass} px-3 w-full group relative transition-[padding] duration-300 ${selectionMode ? 'pl-12' : ''}`}
                 style={{
                 '--sully-chat-message-avatar-size': `${avatarSizePx}px`,
@@ -776,6 +781,36 @@ const GroupChat: React.FC = () => {
     
     // Refs
     const scrollRef = useRef<HTMLDivElement>(null);
+    const [searchPage,setSearchPage]=useState<'closed'|'open'|'away'>('closed');
+    useLocalBackHandler(()=>{setSearchPage('open');return true;},30,searchPage==='away');
+    const historyWindow=useChatHistoryWindow(scrollRef);
+    const [historyRows,setHistoryRows]=useState<Message[]>([]);
+    const [edges,setEdges]=useState({older:false,newer:false});
+    const jumpRequest=useRef(0);
+    const focusGroupResult=async(id:number)=>{
+        const page=pageRef.current;
+        if(!page.id) return false;
+        const ticket=++jumpRequest.current;
+        try {
+            const {rows,older,newer}=await groupSearchWindow(page.id,id);
+            if(page!==pageRef.current || ticket!==jumpRequest.current) return false;
+            const index=rows.findIndex(m=>m.id===id);
+            if(index<0){addToast('这条群消息已不存在','info');return false;}
+            setEdges({older,newer});setHistoryRows(rows);
+            historyWindow.open(id,index,rows.length,()=>{
+                const target=scrollRef.current?.querySelector<HTMLElement>('[data-group-message-id="'+id+'"]');
+                target?.animate?.([{backgroundColor:'#ffe08c99'},{backgroundColor:'transparent'}],{duration:2200});
+                return target;
+            });
+            return true;
+        } catch {addToast('暂时无法定位这条群消息','error');return false;}
+    };
+    const backToCurrent=useCallback(()=>{
+        jumpRequest.current++;historyWindow.close();setHistoryRows([]);setSearchPage('closed');
+        requestAnimationFrame(()=>{const list=scrollRef.current;if(list)list.scrollTop=list.scrollHeight;});
+    },[historyWindow.close]);
+    useLayoutEffect(()=>{jumpRequest.current++;historyWindow.close();setHistoryRows([]);setSearchPage('closed');},[groupId,view,historyWindow.close]);
+
     const fileInputRef = useRef<HTMLInputElement>(null);
     const groupAvatarInputRef = useRef<HTMLInputElement>(null);
     const textSends = useRef(new Set<string>());
@@ -838,7 +873,9 @@ const GroupChat: React.FC = () => {
         sync.maxId = sync.maxId == null ? lastId : Math.max(sync.maxId, lastId);
     }, [messages, activeGroup?.id, activeGroup?.chromeCustomCss, activeGroup?.chatSound, osTheme.chatChromeCustomCss, osTheme.chatSound]);
 
-    const displayMessages = useMemo(() => messages.slice(-visibleCount), [messages, visibleCount]);
+    const displayMessages = useMemo(() => historyWindow.range
+        ? historyRows.slice(historyWindow.range.start,historyWindow.range.end)
+        : messages.slice(-visibleCount), [messages,visibleCount,historyRows,historyWindow.range]);
     const handover = preview?.handoverAfterId;
     const renderedMessages = useMemo(() => handover == null ? displayMessages
         : displayMessages.filter(m => m.role !== 'assistant' || m.id <= handover), [displayMessages, handover]);
@@ -1226,6 +1263,7 @@ const GroupChat: React.FC = () => {
     // --- Logic: Messaging ---
 
     const handleSendMessage = async (content: string, type: MessageType = 'text', metadata?: any) => {
+        if(historyWindow.isOpen()) backToCurrent();
         if (!activeGroup) return;
         if (type === 'text' && !content.trim()) return;
         // Video descriptions also travel as text, but don't own the composer.
@@ -1435,20 +1473,20 @@ const GroupChat: React.FC = () => {
         const last = messages.at(-1);
         const previous = tail.current;
         tail.current = { group: activeGroup?.id, id: last?.id };
-        if (selectionMode || !last) return;
+        if (selectionMode || !last || historyWindow.isOpen()) return;
         if (!previous || previous.group !== activeGroup?.id || previous.id !== last.id) {
             list.scrollTop = list.scrollHeight;
         }
     }, [messages, activeGroup?.id, selectionMode, view]);
     useLayoutEffect(() => {
         const list = scrollRef.current;
-        if (isTyping && list && !selectionMode && list.scrollHeight - list.clientHeight - list.scrollTop <= 96) {
+        if (!historyWindow.isOpen() && isTyping && list && !selectionMode && list.scrollHeight - list.clientHeight - list.scrollTop <= 96) {
             list.scrollTop = list.scrollHeight;
         }
     }, [isTyping, selectionMode]);
     useLayoutEffect(() => {
         const list = scrollRef.current;
-        if (list && preview && followPreview.current && !selectionMode) list.scrollTop = list.scrollHeight;
+        if (!historyWindow.isOpen() && list && preview && followPreview.current && !selectionMode) list.scrollTop = list.scrollHeight;
     }, [preview, selectionMode]);
     useChatViewportAnchor(scrollRef, activeGroup?.id, view === 'chat' && !selectionMode);
 
@@ -2347,9 +2385,14 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     setVoiceDialogueLines(lines);
                 }}>{selectionMode ? `为所选角色消息配音` : '选择消息配音'}</button>
             </div>}
-            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onScroll={historyWindow.handleScroll} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
                 <ChatSubtitleLayer enabled={Object.keys(subtitleScopes).length>0} scopedSettings={subtitleScopes}>
-                {collapsedCount > 0 && activeGroup && (
+                {!!historyWindow.range && <div className="sticky top-0 z-20 flex justify-center gap-2 pb-2 text-xs font-bold text-slate-700">
+                    {searchPage==='away' && <button className="rounded-full bg-white px-3 py-2 shadow" onClick={()=>setSearchPage('open')}>返回搜索结果</button>}
+                    <button className="rounded-full bg-white px-3 py-2 shadow" onClick={backToCurrent}>回到当前聊天</button>
+                </div>}
+                {historyWindow.range && edges.older && <button type="button" className="mx-auto block rounded-full bg-white px-3 py-2 text-xs text-slate-700" onClick={()=>void focusGroupResult(historyRows[0].id)}>查看更早的消息</button>}
+                {!historyWindow.range && collapsedCount > 0 && activeGroup && (
                     <div className="flex justify-center mb-6">
                         <button onClick={async () => {
                             const page = pageRef.current;
@@ -2413,6 +2456,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         />
                     );
                 })}
+                {historyWindow.range && edges.newer && <button type="button" className="mx-auto block rounded-full bg-white px-3 py-2 text-xs text-slate-700" onClick={()=>void focusGroupResult(historyRows[historyRows.length-1].id)}>查看之后的消息</button>}
                 {!selectionMode && preview?.bubbles.map((bubble, i, all) => (
                     <div key={`director-preview-${i}`} data-stream-preview={i} style={{ pointerEvents: 'none' }}>
                         <GroupMessageItem
@@ -3147,7 +3191,15 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             {activeGroup && cleanupGroup === activeGroup.id && <ChatHistoryCleanupModal key={cleanupGroup}
                 character={{ id: activeGroup.id, name: activeGroup.name }} group={{ nameOf }}
                 onClose={() => setCleanupGroup(null)} onDeleted={handleHistoryCleanupDone} />}
-            {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
+            {searchPage!=='closed' && activeGroup && <ChatHistorySearch key={'search:'+activeGroup.id} scene="群聊" charId="" groupId={activeGroup.id}
+                userName={userProfile.name} nameOf={m=>nameOf(m.charId)} accept={m=>m.type!=='secret_note'}
+                hidden={searchPage==='away'} onClose={()=>{jumpRequest.current++;setSearchPage('closed');}}
+                onJump={async id=>{
+                    const ok=await focusGroupResult(id);
+                    if(ok) setSearchPage('away');
+                    return ok;
+                }} />}
+            {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onFind={() => {setRecordManagerOpen(false);setSearchPage("open");}} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>
     );

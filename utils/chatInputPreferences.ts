@@ -1,5 +1,6 @@
 /** 当前设备上的私聊与群聊共用的输入习惯。 */
 export interface ChatInputPreferences {
+    fuzzyHistorySearch?: boolean;
     sendButtonGenerates: boolean;
     enterToSend: boolean;
     autoReply: boolean;
@@ -27,6 +28,7 @@ export const DEFAULT_CHAT_INPUT_PREFERENCES: ChatInputPreferences = {
 export const normalizeChatInputPreferences = (value: unknown): ChatInputPreferences => {
     const saved = value && typeof value === 'object' ? value as Partial<ChatInputPreferences> : {};
     return {
+        ...(saved.fuzzyHistorySearch===true ? {fuzzyHistorySearch:true} : {}),
         sendButtonGenerates: saved.sendButtonGenerates === true,
         enterToSend: saved.enterToSend !== false,
         autoReply: saved.autoReply === true,
