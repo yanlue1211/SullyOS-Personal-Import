@@ -3357,12 +3357,28 @@ export const DB = {
       const db = await openDB();
       const tx = db.transaction(STORE_MED_PLANS, 'readwrite');
       tx.objectStore(STORE_MED_PLANS).put(plan);
+      await transactionDone(tx, 'saveMedPlan');
+  },
+
+  // 从同一个读写事务里的最新值合并，删除后的旧表单不能重建计划。
+  updateMedPlan: async (id: string, patch: Partial<Omit<MedPlan, 'id' | 'createdAt'>>): Promise<void> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_MED_PLANS, 'readwrite');
+      const store = tx.objectStore(STORE_MED_PLANS);
+      const request = store.get(id);
+      request.onsuccess = () => {
+          const plan = request.result as MedPlan | undefined;
+          if (plan) store.put({ ...plan, ...patch, id, createdAt: plan.createdAt });
+      };
+      await transactionDone(tx, 'updateMedPlan');
+      if (!request.result) throw new Error('药盒计划已删除');
   },
 
   deleteMedPlan: async (id: string): Promise<void> => {
       const db = await openDB();
       const tx = db.transaction(STORE_MED_PLANS, 'readwrite');
       tx.objectStore(STORE_MED_PLANS).delete(id);
+      await transactionDone(tx, 'deleteMedPlan');
   },
 
   getLifeRecordSettings: async (): Promise<LifeRecordSettings | null> => {
