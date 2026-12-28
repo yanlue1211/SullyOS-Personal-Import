@@ -23,13 +23,14 @@ export function AnyuPopup() {
       <section
         role="dialog"
         aria-label="安愈记录"
-        className="w-full max-w-md max-h-[75%] flex flex-col bg-white rounded-3xl p-5 text-teal-950"
+        className="w-full max-w-md max-h-[75%] flex flex-col bg-white rounded-3xl p-5 text-indigo-950 border-t-4 border-orange-200"
       >
+        <strong className="mb-3 text-lg">安愈 · 新记录</strong>
         <div className="whitespace-pre-wrap break-words overflow-y-auto text-sm leading-7 select-text">
           {items[0]}
         </div>
         <button
-          className="mt-4 bg-teal-800 text-white rounded-full min-h-12"
+          className="mt-4 bg-indigo-800 text-white rounded-full min-h-12"
           onClick={close}
         >
           收好记录

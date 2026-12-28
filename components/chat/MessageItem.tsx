@@ -1529,7 +1529,7 @@ const MessageItem = React.memo(({
         <YueqiCard message={m} disabled={selectionMode}/>
     </div>;
 
-    if (m.type === 'anyu_card') return <div className="mx-4 my-2 rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-950 text-sm whitespace-pre-wrap break-words" {...interactionProps}>
+    if (m.type === 'anyu_card') return <div className="mx-4 my-2 rounded-2xl border border-indigo-100 bg-indigo-50 p-4 text-indigo-950 text-sm whitespace-pre-wrap break-words" {...interactionProps}>
         {selectionMode && <button onClick={()=>onToggleSelect(m.id)}>{isSelected?'☑':'□'}</button>}
         <details><summary className="font-semibold cursor-pointer">{m.content.split('\n')[0]}</summary>{m.content.split('\n').slice(1).join('\n')}</details>
     </div>;

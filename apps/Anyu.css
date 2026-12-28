@@ -1,128 +1,430 @@
 .anyu {
-  --ink: #154c49;
-  --wash: #e4efeb;
+  --ink: #242c50;
+  --blue: #4359ab;
+  --muted: #606983;
+  --mist: #eef1fb;
+  --line: #e7e9f1;
   display: flex;
   flex-direction: column;
   height: 100%;
-  background: #f5f6f1;
   color: var(--ink);
-  font-size: 14px;
-  line-height: 1.65;
-  padding-top: calc(var(--safe-top, 0px) + 34px);
+  background: linear-gradient(165deg, #fffbf5, #f4f5fc 54%, #f6f6fa);
+  padding-top: calc(var(--safe-top, 0px) + 33px);
+  font:
+    14px/1.65 system-ui,
+    sans-serif;
   color-scheme: light;
 }
-.anyu :is(header, nav) {
+.anyu * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.anyu :is(header, nav, .ay-line, .ay-row, .ay-actions, .ay-link, .ay-launch) {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 16px;
-}
-.anyu header strong {
-  font-size: 20px;
-  letter-spacing: 0.15em;
-}
-.anyu header select {
-  margin-left: auto;
-  width: 48%;
+  gap: 9px;
 }
 .anyu :is(button, input, select, textarea, summary) {
   min-height: 44px;
   max-width: 100%;
-  padding: 10px;
-  border-radius: 15px;
+  padding: 10px 13px;
+  border-radius: 14px;
   color: inherit;
+  line-height: 1.45;
+}
+.anyu button {
+  font: 600 14px/1.5 system-ui;
+  background: var(--mist);
+  color: var(--blue);
+  margin: 3px 2px;
+  min-width: 44px;
+  transition: transform 0.18s;
+}
+.anyu button:active {
+  transform: scale(0.97);
+}
+.anyu button:disabled {
+  opacity: 0.55;
 }
 .anyu :is(input, textarea, select) {
   font-size: 16px;
-  background: #f2f6f4;
+  background: #f5f6fb;
+  border: 1px solid var(--line);
   width: 100%;
   margin: 4px 0;
-  min-width: 0;
+  accent-color: var(--blue);
+}
+.anyu :focus-visible {
+  outline: 2px solid var(--blue);
 }
 .anyu input[type="checkbox"] {
-  width: 20px;
+  width: 19px;
   vertical-align: middle;
-  margin-right: 8px;
-  accent-color: var(--ink);
+  margin-right: 9px;
 }
 .anyu textarea {
-  min-height: 90px;
+  min-height: 96px;
   resize: vertical;
+}
+.anyu header {
+  padding: 2px 16px 7px;
+}
+.anyu header button {
+  background: #ffffffcd;
+  padding: 11px;
+  box-shadow: 0 2px 10px #3037720c;
+}
+.anyu header strong {
+  font-size: 20px;
+  letter-spacing: 0.13em;
+}
+.anyu header select {
+  margin-left: auto;
+  max-width: 48%;
+  border: none;
+  background: #f0edf4;
+  border-radius: 24px;
+  text-overflow: ellipsis;
 }
 .anyu main {
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 4px 16px 40px;
+  padding: 0 16px 24px;
 }
 .anyu fieldset {
-  min-width: 0;
+  min-inline-size: 0;
+  max-width: 540px;
   margin: auto;
-  max-width: 560px;
-}
-.anyu :is(section, article) {
-  background: white;
-  border-radius: 24px;
-  padding: 19px;
-  margin: 12px 0;
-  box-shadow: 0 5px 16px #234b4208;
+  padding: 0;
+  border: 0;
   overflow-wrap: anywhere;
 }
-.anyu article {
-  background:
-    radial-gradient(ellipse at 105% -30%, #fbe2ab66, transparent 53%),
-    linear-gradient(130deg, #124143, #277166);
+.anyu .ay-dawn {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  min-height: 164px;
+  border-radius: 26px;
+  background: linear-gradient(154deg, #fdecd0 12%, #ffb793 66%, #ff9975);
+  padding: 24px 20px 62px;
+  margin: 4px 0 0;
+}
+.anyu .ay-dawn svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.anyu .ay-dawn div {
+  max-width: 66%;
+}
+.anyu .ay-dawn small {
+  color: #644553;
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+.anyu .ay-dawn h2 {
+  font-size: clamp(23px, 6.4vw, 32px);
+  letter-spacing: 0.01em;
+  margin: 4px 0;
+  line-height: 1.25;
+}
+.anyu .ay-stats {
+  position: relative;
+  display: flex;
+  padding: 14px 2px;
+  margin: -26px 12px 19px;
+  background: white;
+  border-radius: 19px;
+  box-shadow: 0 10px 24px #36447e12;
+}
+.anyu .ay-stats span {
+  flex: 1;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.anyu .ay-stats span + span {
+  border-left: 1px solid var(--line);
+}
+.anyu .ay-stats b {
+  display: block;
+  font-size: 21px;
+  line-height: 1.2;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.anyu .ay-launch,
+.anyu .primary,
+.anyu .notice {
+  background: var(--blue);
   color: white;
-  padding: 25px 21px;
+}
+.anyu .ay-launch {
+  width: 100%;
+  margin: 8px 0;
+  padding: 17px 14px;
+  gap: 12px;
+  text-align: left;
+  border-radius: 20px;
+  font-size: 17px;
+  background: linear-gradient(110deg, #344582, #5268bd);
+  box-shadow: 0 8px 18px #32458a21;
+}
+.anyu .ay-launch i {
+  padding: 11px;
+  background: #ffffff20;
+  border-radius: 15px;
+}
+.anyu .ay-launch small {
+  display: block;
+  color: #e7ecff;
+  font-weight: 400;
+  margin-top: 2px;
+}
+.anyu .ay-launch > svg,
+.anyu .ay-link > :last-child {
+  margin-left: auto;
+  flex: none;
+}
+.anyu .ay-row button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 4px 0;
+}
+.anyu .ay-link {
+  width: 100%;
+  text-align: left;
+  background: white;
+  border-radius: 14px;
+  margin: 10px 0;
+}
+.anyu .ay-next {
+  padding: 6px 5px 10px;
+  color: #844937;
+}
+.anyu section,
+.anyu blockquote,
+.anyu fieldset > details {
+  padding: 18px;
+  background: white;
+  box-shadow: 0 6px 22px #27346909;
+  border-radius: 22px;
+  margin: 13px 0;
+}
+.anyu .ay-profile {
+  position: relative;
+  margin: -24px 7px 17px;
+  padding: 20px;
+}
+.anyu dl div {
+  display: flex;
+  align-items: baseline;
+  gap: 15px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.anyu dt {
+  flex: 0 0 5.3em;
+  color: var(--muted);
+  font-size: 13px;
+}
+.anyu dd {
+  margin: 0;
+  font-weight: 550;
+}
+.anyu .ay-line {
+  justify-content: space-between;
 }
 .anyu :is(h2, h3) {
   font-size: 18px;
-  font-weight: 650;
-  margin: 5px 0;
+  font-weight: 700;
+  margin: 4px 0 10px;
 }
 .anyu h2 {
   font-size: 22px;
 }
+.anyu .ay-title {
+  margin: 23px 0 6px;
+}
+.anyu .ay-heading {
+  margin: 10px 3px 15px;
+}
 .anyu p {
   white-space: pre-wrap;
-  margin: 12px 0;
+  line-height: 1.85;
+  color: #404a67;
+  margin: 8px 0 14px;
+  user-select: text;
 }
 .anyu small {
   font-size: 12px;
-  opacity: 0.83;
-}
-.anyu button {
-  min-width: 44px;
-  margin: 3px;
-  background: var(--wash);
-  font-weight: 600;
-}
-.anyu button:disabled {
-  opacity: 0.5;
-}
-.anyu button:active {
-  transform: scale(0.97);
-}
-.anyu .primary,
-.anyu [aria-current="true"],
-.anyu .notice {
-  background: var(--ink);
-  color: white;
+  color: var(--muted);
 }
 .anyu label {
   display: block;
-  padding: 6px 0;
+  margin: 7px 0;
+}
+.anyu em {
+  display: inline-block;
+  border-radius: 9px;
+  background: var(--mist);
+  color: var(--blue);
+  font: 600 12px/1.5 system-ui;
+  padding: 5px 9px;
+  margin: 3px;
+  flex: none;
+}
+.anyu .ay-finding b {
+  font-size: 13px;
+  color: var(--blue);
+}
+.anyu .ay-meters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 11px 9px;
+  background: #fff4e8;
+  color: #874528;
+  font-weight: 650;
+  font-size: 13px;
+  border-radius: 14px;
+}
+.anyu blockquote {
+  background: #e8ebfa;
+  padding: 22px;
+  color: #31458b;
+}
+.anyu .ay-actions {
+  position: sticky;
+  bottom: 0;
+  padding: 9px 5px calc(9px + env(safe-area-inset-bottom));
+  border-radius: 20px;
+  background: #fffffff5;
+  box-shadow: 0 -4px 20px #27346910;
+}
+.anyu .ay-actions button:last-child {
+  flex: 1;
+}
+.anyu fieldset > details {
+  padding: 6px;
+}
+.anyu summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--blue);
 }
 .anyu nav {
-  background: white;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  margin: 4px 12px max(10px, env(safe-area-inset-bottom));
+  padding: 5px;
+  gap: 2px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 4px 22px #25387213;
 }
 .anyu nav button {
-  flex: 1;
   background: transparent;
+  flex: 1;
+  color: var(--muted);
+  padding: 6px;
+  font-size: 12px;
+}
+.anyu nav svg {
+  margin: 0 auto 2px;
+}
+.anyu nav [aria-current="true"] {
+  background: var(--mist);
+  color: var(--blue);
 }
 .anyu progress {
   width: 100%;
-  accent-color: #377769;
+  height: 10px;
+  accent-color: var(--blue);
+  display: block;
+  margin: 10px 0;
+}
+.anyu .notice {
+  margin: 5px 14px;
+}
+@media (max-width: 355px) {
+  .anyu main {
+    padding-inline: 10px;
+  }
+  .anyu section {
+    padding: 14px;
+  }
+  .anyu .ay-launch {
+    gap: 7px;
+    padding: 13px 10px;
+  }
+  .anyu .ay-meters {
+    font-size: 12px;
+  }
+}
+.anyu {
+  box-sizing: border-box;
+}
+.anyu .ay-plot {
+  background: #f4f5fc;
+  border-radius: 16px;
+  padding: 14px;
+  margin: 12px 0;
+}
+.anyu .ay-plot b {
+  margin-left: auto;
+  font-size: 22px;
+  color: var(--blue);
+}
+.anyu .ay-plot svg {
+  width: 100%;
+  display: block;
+}
+.anyu .ay-log {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.anyu .ay-log:before {
+  content: "";
+  height: 8px;
+  width: 8px;
+  border-radius: 100%;
+  background: #f7a271;
+  flex: none;
+}
+.anyu .ay-log b {
+  margin-left: auto;
+}
+.anyu progress {
+  appearance: none;
+  border: none;
+  border-radius: 10px;
+  overflow: hidden;
+  height: 7px;
+  background: #edf0f8;
+}
+.anyu progress::-webkit-progress-bar {
+  background: #edf0f8;
+}
+.anyu progress::-webkit-progress-value {
+  background: #5268bd;
+  border-radius: 10px;
+}
+.anyu progress::-moz-progress-bar {
+  background: #5268bd;
+}
+.anyu fieldset > section > button.primary {
+  width: 100%;
+  margin: 10px 0 8px;
+}
+.anyu nav {
+  flex-shrink: 0;
 }
