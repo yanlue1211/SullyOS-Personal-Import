@@ -1,3 +1,4 @@
+import ImageCropDialog from '../os/ImageCropDialog';
 import React, { useEffect, useRef, useState } from 'react';
 import { ImageSquare } from '@phosphor-icons/react';
 import { blobToDataUrl } from '@rei-standard/blob-store';
@@ -20,6 +21,8 @@ export default function NavigationBallAppearanceSettings() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const colorInput = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<File>();
+  const cropped = useRef<Blob | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
   const { requestConfirm, confirmDialog } = useConfirmDialog({ portal: true });
 
@@ -57,7 +60,7 @@ export default function NavigationBallAppearanceSettings() {
     };
   }, []);
 
-  async function changeImage(action: '传图' | '移除图片' | '恢复默认', file?: File) {
+  async function changeImage(action: '传图' | '移除图片' | '恢复默认', file?: Blob) {
     setBusy(true);
     setError('');
     try {
@@ -116,10 +119,18 @@ export default function NavigationBallAppearanceSettings() {
       onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = '';
-        if (file) void changeImage('传图', file);
+        if (file) setPicked(file);
       }} />
-    <p className="mt-2 text-[11px] leading-relaxed text-slate-500">图片会居中裁成方形。样式仅保存在这台设备的当前用户下。</p>
+    <p className="mt-2 text-[11px] leading-relaxed text-slate-500">图片可拖动缩放，动图会保存为静态缩略图。样式仅保存在这台设备的当前用户下。</p>
     {error && <p role="alert" className="mt-1 text-xs text-rose-600">{error}</p>}
+    {picked && <ImageCropDialog place="悬浮球" file={picked} round allowOriginal={false} maxSize={288}
+      onDone={blob => { cropped.current = blob; }}
+      onClose={() => {
+        const blob = cropped.current;
+        cropped.current = undefined;
+        setPicked(undefined);
+        if (blob) void changeImage('传图', blob);
+      }} />}
     {confirmDialog}
   </div>;
 }

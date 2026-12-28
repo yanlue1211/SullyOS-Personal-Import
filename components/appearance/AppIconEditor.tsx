@@ -1,8 +1,9 @@
+import { useCropPicker } from '../os/ImageCropDialog';
 // PWA 应用图标编辑器：上传图片 / 填图床链接，动态注入 apple-touch-icon + manifest。
 //
 // 见 docs/superpowers/specs/2026-08-09-pwa-custom-icon-design.md
 
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import NativeAppIconEditor from './NativeAppIconEditor';
 import { isAndroidAppIcon } from '../../utils/nativeAppIcon';
 import { useOS } from '../../context/OSContext';
@@ -21,7 +22,6 @@ const PwaAppIconEditor: React.FC = () => {
   const [urlInput, setUrlInput] = useState('');
   const [processing, setProcessing] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const isStandalone = isStandaloneDisplayMode();
   const customPreviewUrl = useBlobRefUrl(currentValue === PWA_CLASSIC_ICON_VALUE ? undefined : currentValue);
@@ -41,22 +41,12 @@ const PwaAppIconEditor: React.FC = () => {
 
   // ── 上传 ───────────────────────────────────────────────────
 
-  const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileChange = async (blob: Blob) => {
     setProcessing(true);
-    try {
-      const blob = await processImageToBlob(file, { maxWidth: 512, quality: 0.92 });
-      const ref = await putImageBlob(blob);
-      await saveIcon(ref);
-    } catch (err: any) {
-      addToast(err.message || '图片处理失败', 'error');
-    } finally {
-      setProcessing(false);
-      // 清掉 input 以便再次选同一文件时仍触发 onChange
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    }
-  }, [saveIcon, addToast]);
+    try { await saveIcon(await putImageBlob(blob)); }
+    finally { setProcessing(false); }
+  };
+  const cropPicker = useCropPicker('主屏幕图标', handleFileChange, { skipTransparent: true, maxSize: 512 });
 
   // ── URL 输入 ───────────────────────────────────────────────
 
@@ -193,15 +183,9 @@ const PwaAppIconEditor: React.FC = () => {
       {/* 上传模式 */}
       {mode === 'upload' && (
         <div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handleFileChange}
-          />
+          {cropPicker.element}
           <button
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => cropPicker.open()}
             disabled={processing}
             className="w-full py-3 px-4 border-2 border-dashed border-slate-200 rounded-xl text-sm text-slate-400 hover:border-primary hover:text-primary transition-colors disabled:opacity-50"
           >

@@ -1,3 +1,4 @@
+import { useCropPicker } from '../components/os/ImageCropDialog';
 import { sparkCandidates, deleteReviewedSparkPosts } from '../utils/sparkManual';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
 import { ContextBuilder } from '../utils/context';
@@ -204,7 +205,6 @@ const SocialApp: React.FC = () => {
     const [isEditingId, setIsEditingId] = useState(false);
     
     const userBgInputRef = useRef<HTMLInputElement>(null);
-    const socialAvatarInputRef = useRef<HTMLInputElement>(null);
 
     // Refs
     const commentsEndRef = useRef<HTMLDivElement>(null);
@@ -386,21 +386,12 @@ const SocialApp: React.FC = () => {
         }
     };
 
-    const handleSocialAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            try {
-                // 头像同样只存令牌；这里改的是 socialProfile 内存态，
-                // 落库在 saveUserProfileChanges（点「保存资料」时整个 JSON 写回）。
-                const blob = await processImageToBlob(file);
-                const ref = await putImageBlob(blob);
-                setSocialProfile(prev => ({ ...prev, avatar: ref }));
-                trackEvent('更换 Spark 头像');
-            } catch (err: any) {
-                addToast(err.message, 'error');
-            }
-        }
+    const handleSocialAvatarUpload = async (blob: Blob) => {
+        const ref = await putImageBlob(blob);
+        setSocialProfile(prev => ({ ...prev, avatar: ref }));
+        trackEvent('更换 Spark 头像');
     };
+    const cropPicker = useCropPicker('Spark 头像', handleSocialAvatarUpload, { round: true });
 
     const saveUserProfileChanges = async () => {
         localStorage.setItem('spark_user_id', userSparkId);
@@ -1244,12 +1235,12 @@ ${buildSparkCommentHistory(post)}
                                 
                                 <div className="px-6 relative -mt-12 flex justify-between items-end">
                                     {/* Social Avatar - Clickable to change */}
-                                    <div className="w-24 h-24 rounded-full p-1 bg-white/90 backdrop-blur-md shadow-lg relative group cursor-pointer" onClick={() => socialAvatarInputRef.current?.click()}>
+                                    <div className="w-24 h-24 rounded-full p-1 bg-white/90 backdrop-blur-md shadow-lg relative group cursor-pointer" onClick={() => cropPicker.open()}>
                                         <TokenImg value={socialProfile.avatar} className="w-full h-full rounded-full object-cover" />
                                         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/20 rounded-full">
                                             <span className="text-white text-[10px] font-bold">更换</span>
                                         </div>
-                                        <input type="file" ref={socialAvatarInputRef} className="hidden" accept="image/*" onChange={handleSocialAvatarUpload} />
+                                        {cropPicker.element}
                                     </div>
 
                                     <div className="flex gap-2 mb-2">

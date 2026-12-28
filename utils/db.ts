@@ -3441,6 +3441,29 @@ export const DB = {
       });
   },
 
+  // 在同一事务中定位原记录并截断。旧位置可能已被重掷替换，不能按数组下标覆盖整局。
+  rollbackGameLog: async (gameId: string, logId: string, stillCurrent: () => boolean, onTruncate?: () => void): Promise<GameSession | null> => {
+      if (!logId) return null;
+      const db = await openDB();
+      return new Promise((resolve, reject) => {
+          const tx = db.transaction(STORE_GAMES, 'readwrite');
+          const store = tx.objectStore(STORE_GAMES);
+          const request = store.get(gameId);
+          let updated: GameSession | null = null;
+          tx.onabort = () => reject(tx.error || new Error('回退未写入'));
+          tx.oncomplete = () => resolve(updated);
+          request.onsuccess = () => {
+              const game: GameSession | undefined = request.result;
+              if (!game || !stillCurrent()) return;
+              const at = game.logs.findIndex(log => log.id === logId);
+              if (at < 0 || game.logs.some((log, i) => i > at && log.id === logId)) return;
+              onTruncate?.();
+              updated = { ...game, logs: game.logs.slice(0, at + 1) };
+              store.put(updated);
+          };
+      });
+  },
+
   saveGame: async (game: GameSession): Promise<void> => {
       const db = await openDB();
       const transaction = db.transaction(STORE_GAMES, 'readwrite');

@@ -1,3 +1,4 @@
+import { useCropPicker } from '../components/os/ImageCropDialog';
 import FontLibraryPanel from '../components/appearance/FontLibraryPanel';
 import { resolveTimeContractTheme, TIME_CONTRACT_THEMES } from '../utils/timeContract';
 
@@ -503,7 +504,6 @@ const Appearance: React.FC = () => {
   const [lockWallpaperUrl, setLockWallpaperUrl] = useState('');
   const widgetInputRef = useRef<HTMLInputElement>(null);
   const [activeWidgetSlot, setActiveWidgetSlot] = useState<string | null>(null);
-  const iconInputRef = useRef<HTMLInputElement>(null);
   const [fontRefresh, setFontRefresh] = useState(0);
   const fontInputRef = useRef<HTMLInputElement>(null);
   const companionPortraitInputRef = useRef<HTMLInputElement>(null);
@@ -861,17 +861,13 @@ const Appearance: React.FC = () => {
       trackEvent('切换桌面整机风格', { skin: skin.id });
   };
 
-  const handleIconUpload = async (file: File) => {
+  const handleIconUpload = async (blob: Blob) => {
       if (!selectedAppId) return;
-      try {
-          const blob = await processImageToBlob(file, { maxWidth: 512, quality: 0.92 });
-          const ref = await putImageBlob(blob);
-          await setCustomIcon(selectedAppId, ref);
-          addToast('应用图标已更新', 'success');
-      } catch (e: any) {
-          addToast(e.message, 'error');
-      }
+      const ref = await putImageBlob(blob);
+      await setCustomIcon(selectedAppId, ref);
+      addToast('应用图标已更新', 'success');
   };
+  const cropPicker = useCropPicker('应用图标', handleIconUpload, { target: selectedAppId, skipTransparent: true, maxSize: 512 });
 
   return (
     <div className="h-full w-full bg-slate-50 flex flex-col font-light">
@@ -1790,7 +1786,7 @@ const Appearance: React.FC = () => {
                         <div key={app.id} className="flex flex-col items-center gap-2">
                               <div
                                 className={`w-16 h-16 relative group cursor-pointer ${preserveOutline ? '' : 'rounded-2xl shadow-sm bg-slate-200 overflow-hidden'}`}
-                                onClick={() => { setSelectedAppId(app.id); iconInputRef.current?.click(); }}
+                                onClick={() => { setSelectedAppId(app.id); cropPicker.open(app.id); }}
                               >
                                   {customUrl ? (
                                      <CustomIconImage value={customUrl} alt={`${app.name} 自定义图标`} preserveOutline={preserveOutline} />
@@ -1810,7 +1806,7 @@ const Appearance: React.FC = () => {
                         </div>
                     );
                 })}
-                <input type="file" ref={iconInputRef} className="hidden" accept="image/*" onChange={(e) => e.target.files?.[0] && handleIconUpload(e.target.files[0])} />
+                {cropPicker.element}
               </div>
             </div>
         ) : activeTab === 'presets' ? (

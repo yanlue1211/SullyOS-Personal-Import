@@ -1032,11 +1032,13 @@ ${logText}
             confirmText: '确认回退',
             variant: 'danger',
         }) || !stillPlaying()) return;
-        
-        const newLogs = activeGame.logs.slice(0, index + 1);
-        const updated = { ...activeGame, logs: newLogs };
-        bumpGameRevision(activeGame.id);
-        await DB.saveGame(updated);
+
+        const target = activeGame.logs[index];
+        if (!target?.id) { addToast('找不到原记录，未回退', 'info'); return; }
+        const updated = await DB.rollbackGameLog(activeGame.id, target.id, stillPlaying, () => bumpGameRevision(activeGame.id))
+            .catch(() => { addToast('回退保存失败，请重试', 'error'); return undefined; });
+        if (!stillPlaying() || updated === undefined) return;
+        if (!updated) { addToast('记录已变动，未回退，请重新选择', 'info'); return; }
         setActiveGame(updated);
         addToast('时间回溯成功', 'success');
         trackEvent('回退剧情到某条记录');
@@ -1575,6 +1577,11 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
     const theme = GAME_THEMES[activeGame.theme];
     const activePlayers = characters.filter(c => activeGame.playerCharIds.includes(c.id));
 
+    // 每条剧情下面都有一颗，触屏上常驻，平时用次要文字色，免得打断阅读；鼠标悬停才变红
+    const rollbackButton = (index: number, className: string, label = '回退') => (
+        <button onClick={() => handleRollbackLog(index)} className={`relative before:absolute before:-top-1 before:content-[''] text-xs text-slate-400 ${activeGame.theme === 'modern' ? '[@media(hover:hover)]:hover:text-red-600' : '[@media(hover:hover)]:hover:text-red-400'} [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition-opacity hover:underline ${className}`}>{label}</button>
+    );
+
     // [FIX] Changed from absolute inset-0 to h-full relative to fix overscroll and height layout issues
     return (
         <div className={`h-full w-full relative flex flex-col ${theme.bg} ${theme.text} ${theme.font} transition-colors duration-500 overflow-hidden`}>
@@ -1749,7 +1756,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                         inner = (
                             <div className="flex flex-col items-center my-4 animate-fade-in gap-1 group">
                                 <span className="text-[10px] opacity-50 border-b border-dashed border-current pb-0.5 font-mono">{log.content}</span>
-                                <button onClick={() => handleRollbackLog(i)} className="text-[9px] text-red-400 opacity-0 group-hover:opacity-100 transition-opacity hover:underline">回退到此处</button>
+                                {rollbackButton(i, 'before:-bottom-5 before:-inset-x-2', '回退到此处')}
                             </div>
                         );
                     } else if (isGM) {
@@ -1759,7 +1766,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                                     <div className="absolute -top-3 left-4 bg-inherit px-2 text-[10px] font-bold uppercase tracking-widest opacity-80 border border-inherit rounded">Game Master</div>
                                     <GameMarkdown content={log.content} theme={theme} customStyle={uiSettings} />
                                 </div>
-                                <button onClick={() => handleRollbackLog(i)} className={`absolute top-2 right-2 text-[9px] px-2 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity ${activeGame.theme === 'modern' ? 'bg-red-100 text-red-700 hover:bg-red-200' : 'bg-red-900/50 text-red-200 hover:bg-red-800'}`}>Rollback</button>
+                                {rollbackButton(i, 'ml-auto mt-1 block py-0.5 before:-bottom-4 before:-inset-x-3')}
                             </div>
                         );
                     } else if (isCharacter && charInfo) {
@@ -1771,7 +1778,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                                     <div className={`px-4 py-2 rounded-2xl rounded-tl-none text-sm ${theme.cardBg} border ${theme.border} shadow-sm relative`}>
                                         <GameMarkdown content={log.content} theme={theme} customStyle={uiSettings} />
                                     </div>
-                                    <button onClick={() => handleRollbackLog(i)} className="self-start mt-1 text-[9px] text-red-400 opacity-0 group-hover:opacity-100 transition-opacity hover:underline">回退</button>
+                                    {rollbackButton(i, 'self-start mt-1 before:-bottom-5 before:-inset-x-2')}
                                 </div>
                             </div>
                         );
@@ -1790,7 +1797,7 @@ Output: A concise summary in Chinese (e.g. "探索了地牢并击败了史莱姆
                                 <div className={`px-4 py-2 rounded-2xl rounded-tr-none text-sm bg-orange-600 text-white shadow-md max-w-[85%]`}>
                                     {log.content}
                                 </div>
-                                <button onClick={() => handleRollbackLog(i)} className="mt-1 text-[9px] text-red-400 opacity-0 group-hover:opacity-100 transition-opacity hover:underline">回退</button>
+                                {rollbackButton(i, 'mt-1 before:-bottom-5 before:-inset-x-2')}
                             </div>
                         );
                     }
