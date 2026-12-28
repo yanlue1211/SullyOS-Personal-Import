@@ -1,3 +1,4 @@
+import MemoryWorkerSettings from './MemoryWorkerSettings';
 import React, { useState } from 'react';
 import type { CharacterProfile } from '../../types';
 import type { MemoryPalaceGlobalConfig } from '../../context/OSContext';
@@ -53,7 +54,7 @@ export default function MemoryMaintenancePanel({ config, update, char, userName 
         } catch (error: any) { setMessage(error?.message || '本步失败，请稍后重试。'); }
         finally { running.delete(char.id); setBusy(false); }
     };
-    return <details style={{ marginTop: 24, fontSize: 12, color: '#64748b' }}>
+    return <><MemoryWorkerSettings char={char} config={config} userName={userName} /><details style={{ marginTop: 24, fontSize: 12, color: '#64748b' }}>
         <summary style={{ cursor: 'pointer' }}>低频维护 · API 有频率限制时使用</summary>
         <div style={{ padding: 12, background: '#f8fafc', borderRadius: 12, marginTop: 8 }}>
             <label><input type="checkbox" checked={config.manualMaintenance === true} disabled={busy}
@@ -76,5 +77,5 @@ export default function MemoryMaintenancePanel({ config, update, char, userName 
                 </div>
             </div>
         </div>}
-    </details>;
+    </details></>;
 }

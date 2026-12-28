@@ -47,7 +47,7 @@ export default function AmsgCloudGenSettings({ prefix, instantOn, instantDisable
       <h4>私聊</h4>
       <Switch id={cloudGenSwitchId(prefix, 'instant')} label="私聊云端生成" checked={instantOn} disabled={instantDisabled} onClick={onToggleInstant} />
     </div>
-    {CLOUD_GEN_PURPOSES.map((purpose) => {
+    {CLOUD_GEN_PURPOSES.filter(p=>!p.startsWith('memory-')).map((purpose) => {
       const { label } = CLOUD_GEN_PURPOSE_META[purpose];
       const switches = resolveCloudGenFeatureSwitches({ cloudGen }, purpose);
       return <div key={purpose} className="amsg-cloud-gen-feature">

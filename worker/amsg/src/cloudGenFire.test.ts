@@ -72,6 +72,10 @@ const RESPONSE = {
 };
 
 describe('代跑任务 beforeFire', () => {
+  it.each(['memory-extract','memory-compress','memory-digest'])('记忆任务按用途接收 %s',async purpose=>{
+    const {ctx}=await makeFireCtx({purpose,value:await jobValue({purpose,notify:null})});
+    expect(await amsgHooks.onBeforeFire(ctx)).toMatchObject({messages:MESSAGES});
+  });
   it('消息原样交给模型，总超时与即时对话同一档', async () => {
     const { ctx } = await makeFireCtx();
     const plan = await amsgHooks.onBeforeFire(ctx) as { messages: unknown; totalTimeoutMs: number };

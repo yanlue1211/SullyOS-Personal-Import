@@ -1,3 +1,4 @@
+import { memoryFetch, forgetMemoryResult, pendingMemory } from './cloudMemory';
 import { isMemoryAddedAfter } from './memoryDate';
 import { withMemoryActivity } from './overwriteGate';
 /**
@@ -249,6 +250,7 @@ async function gatherDigestMaterial(charId: string): Promise<{
 // ─── LLM 统一消化调用 ────────────────────────────────
 
 async function callDigestLLM(
+    charId:string,
     charName: string,
     charPersona: string,
     material: {
@@ -361,7 +363,8 @@ ${material.recentEpisodes.length > 0 ? `
 没有变化的可以不写。只写有变化的。`;
 
     try {
-        const data = await safeFetchJson(
+        const data = await memoryFetch(safeFetchJson,'memory-digest',charId,charName,llmConfig,
+            Object.values(material).map(rows=>rows.map((row:{id:string})=>row.id)))(
             `${llmConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
             {
                 method: 'POST',
@@ -385,6 +388,7 @@ ${material.recentEpisodes.length > 0 ? `
 
         const reply = data.choices?.[0]?.message?.content || '';
         const parsed = safeParseJsonArray(reply);
+        if(!parsed.length && !/^\[\s*\]$/.test(reply.replace(/```(?:json)?/gi,'').trim())) throw new Error('认知消化未返回有效结果，进度不变');
 
         const validActions = ['resolve', 'deepen', 'fade', 'fulfill', 'disappoint', 'internalize', 'synthesize_user', 'self_insight', 'self_confuse', 'worry', 'aspire', 'distill', 'keep'];
 
@@ -432,7 +436,7 @@ ${material.recentEpisodes.length > 0 ? `
 
     } catch (err: any) {
         console.warn('⚡ [Digest] LLM call failed:', err.message);
-        return [];
+        throw err;
     }
 }
 
@@ -961,10 +965,12 @@ async function runCognitiveDigestionUnlocked(
 
     // LLM 统一消化
     onProgress?.('正在审视记忆…');
-    const actions = await callDigestLLM(charName, charPersona, material, llmConfig, userName);
+    const actions = await callDigestLLM(charId,charName, charPersona, material, llmConfig, userName);
 
     // 执行动作：状态机改现有节点；概括类产出汇集为门牌蒸馏候选
+    const held = pendingMemory('memory-digest',charId);
     const { result, plateSubmissions } = await executeActions(actions, charId, material);
+    forgetMemoryResult('memory-digest',charId,held?.jobId);
 
     // 向量化本次新建的节点 + 任何历史遗留的孤儿节点
     if (embeddingConfig) await vectorizeOrphanedNodes(charId, embeddingConfig);

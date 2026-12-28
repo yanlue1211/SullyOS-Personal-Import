@@ -18,6 +18,11 @@ export const resolveCloudGenFeatureSwitches = (
   config: Pick<ActiveMsg2GlobalConfig, 'cloudGen'> | null | undefined,
   purpose: CloudGenPurpose,
 ): CloudGenFeatureSwitches => {
+  if (purpose.startsWith('memory-')) {
+    let enabled=false;
+    try { enabled=localStorage.getItem('local_opt_in_'+purpose)==='1'; } catch {}
+    return {enabled,notify:false};
+  }
   const saved = config?.cloudGen?.[purpose];
   return {
     enabled: saved?.enabled ?? true,

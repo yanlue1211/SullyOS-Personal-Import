@@ -1,0 +1,55 @@
+import {beforeEach,expect,it,vi} from 'vitest';
+import {lander,pendingMemory,memoryFetch,forgetMemoryResult,memoryPurposes,optedIn,hasMemoryJob} from './cloudMemory';
+import {putCloudGenJob,updateCloudGenJob} from '../cloudGen/registry';
+import {trySubmitCloudGeneration} from '../cloudGen/submit';
+import {extractionDeferred} from './extractionReview';
+vi.mock('../cloudGen/submit',()=>({trySubmitCloudGeneration:vi.fn()}));
+const submit=vi.mocked(trySubmitCloudGeneration);
+const local=vi.fn(async()=>({local:true}));
+const api={baseUrl:'https://test.invalid',apiKey:'secret',model:'test'};
+const req={body:JSON.stringify({messages:[{role:'user',content:'原文'}],temperature:0.4})};
+const send=(id=8)=>memoryFetch(local,'memory-extract','c','小满',api,[id],{lastId:id})('test',req);
+const response=(content:string)=>({choices:[{message:{role:'assistant' as const,content,reasoning_content:'不要存储的推理'},finish_reason:'stop'}]});
+const job=(context:unknown)=>({charId:'c',charName:'小满',purpose:'memory-extract' as const,uuid:'uuid',jobId:'task',context,submittedAt:Date.now(),snapshotAt:Date.now(),notify:false,status:'running' as const});
+beforeEach(()=>{localStorage.clear();vi.clearAllMocks();});
+it('三种记忆任务默认本机，不提交；旧 Worker 回退一次',async()=>{
+    expect(memoryPurposes.some(optedIn)).toBe(false);
+    expect(await send()).toEqual({local:true});
+    expect(submit).not.toHaveBeenCalled();
+    localStorage.setItem('local_opt_in_memory-extract','1');
+    submit.mockResolvedValueOnce({route:'local',reason:'worker-unsupported'});
+    expect(await send()).toEqual({local:true});
+    expect(local).toHaveBeenCalledTimes(2);
+});
+it('云端空结果重新打开仍可审核，原文改变不重付，只有对应任务可以清除',async()=>{
+    localStorage.setItem('local_opt_in_memory-extract','1');
+    submit.mockImplementationOnce(async({context})=>{
+        const record=job(context);
+        putCloudGenJob(record);
+        expect(hasMemoryJob('c','memory-extract')).toBe(true);
+        expect(await lander.land(response('[]'),record,record)).toBe('landed');
+        updateCloudGenJob(record.jobId,{status:'landed'});
+        return {route:'cloud',jobId:record.jobId};
+    });
+    expect((await send()).choices[0].message.content).toBe('[]');
+    expect(JSON.stringify(pendingMemory('memory-extract','c'))).not.toMatch(/不要存储|secret|原文/);
+    localStorage.removeItem('local_opt_in_memory-extract');
+    expect((await send()).choices[0].message.content).toBe('[]');
+    await expect(send(9)).rejects.toThrow('不同');
+    expect(local).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledTimes(1);
+    forgetMemoryResult('memory-extract','c','old');
+    expect(pendingMemory('memory-extract','c')?.lastId).toBe(8);
+    forgetMemoryResult('memory-extract','c','task');
+    expect(pendingMemory('memory-extract','c')).toBeNull();
+});
+it('正在执行时不重复生成，异常回执不当作空记忆',async()=>{
+    const record=job({fingerprint:'x'});
+    putCloudGenJob(record);
+    await expect(send()).rejects.toThrow('等待回执');
+    for(const value of ['', 'not JSON','[']) expect(await lander.land(response(value),record,record)).toHaveProperty('failed');
+    expect(pendingMemory('memory-extract','c')).toBeNull();
+    await lander.onFailed!(record,{code:'test',message:'失败'});
+    expect(extractionDeferred('c')).toBe(true);
+    expect(local).not.toHaveBeenCalled();
+});
