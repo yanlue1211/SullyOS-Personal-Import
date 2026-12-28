@@ -1,3 +1,4 @@
+import { textRestoreScope, restrictSupplement, fillImages, pickImages } from '../utils/backupLocalMedia';
 import { readCharacterIds } from '../utils/characterIds';
 function replyBubbleCount(event: Event): number {
   const count = (event as CustomEvent).detail?.bubbleCount;
@@ -386,6 +387,7 @@ export interface ImportSystemOptions {
    * 可信的身份标记，换新设备时用户 id 本来就跟备份里对不上——而那恰恰是最正当的自己人。
    * 能判断的只有拿着文件的人，所以这里只负责把话问出去，不猜。
    */
+  confirmTextScope?: (scope:string) => boolean | Promise<boolean>;
   confirmConnections?: () => boolean | Promise<boolean>;
   confirmAuthor?: () => boolean | Promise<boolean>;
   confirmBackendRestore?: (workerUrl: string) => boolean | Promise<boolean>;
@@ -5583,7 +5585,25 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // importFullData 会释放字段，先冻结旧补媒体包与主历史替换的区别。
           // 旧包缺 mode 时，用 mediaAssets/characters 形状识别；补图不重置 SAR。
           const mediaOnly = isMediaOnlyBackup(data);
+          if (mediaOnly) restrictSupplement(data);
           const hasIncomingCharacters = !mediaOnly && Array.isArray(data.characters);
+          const textOnly = data.collaborationBackupMode === 'text_only';
+          if (textOnly) {
+              const incoming = await readBackupField(data.characters);
+              if (incoming) data.characters = incoming;
+              const sourceDB = await openDB();
+              const currentCount = await new Promise<number>((resolve,reject) => {
+                  const request = sourceDB.transaction('messages').objectStore('messages').count();
+                  request.onsuccess = () => resolve(request.result);
+                  request.onerror = () => reject(request.error);
+              });
+              const scope = textRestoreScope(await DB.getAllCharacters(),incoming,currentCount,data.messages?.length);
+              if (!await importOptions.confirmTextScope?.(scope)) {
+                  importMarker.clear();
+                  setSysOperation({status:'idle',message:'',progress:0});
+                  return;
+              }
+          }
           await chooseBackupConnections(data, mediaOnly, importOptions.confirmConnections, importOptions.confirmAuthor);
           const replacesPrimaryHistory = !mediaOnly
               && (Object.prototype.hasOwnProperty.call(data, 'characters')
@@ -5639,25 +5659,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // Hold the backend update until the new generation is durably visible.
           delete (data as any).amsg2GlobalConfig;
           const blobEntries = zip ? await readBlobsIndex(zip, { allowMissingImages: true }) : [];
-          if (mediaOnly && zip) {
-              const missing = blobEntries.find(entry => !zip!.file(`blobs/${entry.id}`));
-              if (missing) throw new Error(`媒体补包中的图片缺失：blobs/${missing.id}。为避免覆盖已有图片，本次补包已中止。`);
-          }
           if(zip)await assertBackupStillReadable(zip);
           const expanded=zip?Object.values(zip.files).reduce((sum,file)=>sum+(file.uncompressedSize||0),0):sourceSize;
           showImportProgress('database','正在检查空间并准备临时存档…',30,{current:'保留原存档'});
           enteredRestore=true; restoringCount.current++; restoreGeneration.current++;
           const collaboration=hasCollaborationBackup?await (await import('../features/collaboration/store')).openCollaborationDatabase():undefined;
           stage=await stageRestore(await openDB(),collaboration,Math.max(expanded,sourceSize),replacedGraphStores(data,mediaOnly));
-          // Individual picture failures are safe to skip only in ordinary restore.
-          // A media supplement can overwrite many nested fields, so absent images
-          // never erase a usable existing image; the whole supplement rolls back.
-          const protectMediaPatch = (id: string) => {
-              if (mediaOnly) throw new Error(`媒体补包中的图片无法恢复：${id}。为避免覆盖现有可用图片，本次补包已中止。`);
-          };
           if (zip && blobEntries.length > 0) {
               await restoreBlobsFromZip(
-                  zip, blobEntries, restoreBlobRef,
+                  zip, blobEntries, async (token,blob) => {
+                      if ((textOnly || mediaOnly) && await getBlobForRef(token)) return;
+                      await restoreBlobRef(token,blob);
+                  },
                   {
                       onYield: () => new Promise<void>(r => setTimeout(r, 0)),
                       onProgress: (done, total, id) => {
@@ -5667,7 +5680,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       },
                       onUnavailableImage: async (entry, reason) => {
                           const id = `blobs/${entry.id}`;
-                          protectMediaPatch(id);
                           // The temporary database already has the source's blob
                           // store. Never overwrite a known existing ID with bad bytes.
                           const retained = !!await getBlobForRef(BLOBREF_PREFIX + entry.id);
@@ -5701,7 +5713,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   },
                   onUnavailableImage: (filename, reason) => {
                       const id = `assets/${filename}`;
-                      protectMediaPatch(id);
                       noteUnavailableImage(id, reason, label);
                   },
                   onYield: () => new Promise<void>(resolve => setTimeout(resolve, 0)),
@@ -5714,6 +5725,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           importMarker.beginWrite();
           await DB.importFullData(data, {
               allowBackendConnection,
+              onUnmatchedMedia: (table,id) => noteUnavailableImage(table+'/'+id,'missing','本机没有对应记录或归属不符'),
               beforeWrite: restoreAssetsInPlace,
               onProgress: progress => {
                   const sectionRatio = progress.sectionTotal > 0
@@ -5762,6 +5774,24 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               restoreSARLocalBackup(data.sarLocalState, { replaceMissing: replacesPrimaryHistory });
           }
           if (data.chatInputPreferences !== undefined) saveChatInputPreferences(data.chatInputPreferences);
+          if (textOnly || mediaOnly) {
+              // Keep local appearance, fonts and wallpapers. Supplements fill only empty positions.
+              if (mediaOnly && data.theme) {
+                  await restoreAssetsInPlace(data.theme,'系统主题');
+                  const patched = fillImages(theme,pickImages(data.theme));
+                  if (patched !== theme) await updateTheme(patched);
+              }
+              delete data.theme;
+              delete data.appearancePresets;
+              delete data.customIcons;
+              delete data.desktopSkinLocal;
+              delete data.beautyPreferences;
+              delete data.roomCustomAssets;
+              if (data.socialAppData) {
+                  delete data.socialAppData.userProfile;
+                  delete data.socialAppData.userBg;
+              }
+          }
           if (data.theme) {
               await restoreAssetsInPlace(data.theme, '系统主题');
               await updateTheme(data.theme);
@@ -5993,7 +6023,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 导入换掉了整套角色，worker 那边却还停在导入前：旧档角色的远端任务变成无主任务
           // 到点照样推送，新档角色的 fire_pack 和工具凭据则停格在导入前那一刻。
           // 整段 best-effort：这是恢复流程的收尾，云端够不着不该让已经写好的本地数据回滚。
-          if (!backendReady) {
+          if (mediaOnly) { /* No role replacement or cloud reconciliation. */ } else if (!backendReady) {
               console.warn('[amsg2] 主动消息设置将在重启后重试，跳过本次云端对账');
           } else try {
               const amsgGlobal = await ActiveMsgStore.getGlobalConfig();
@@ -6046,7 +6076,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           await snapshotLocalStorageMirror().catch(() => {});
           setSysOperation({ status: 'idle', message: '', progress: 100 });
           importMarker.clear();
-          addToast(unavailableImages.size ? `恢复完成，跳过 ${unavailableImages.size} 份无法恢复的图片，重启后查看清单。` : '恢复成功，系统即将重启...', 'success');
+          addToast(unavailableImages.size ? `恢复完成，跳过 ${unavailableImages.size} 份损坏或无法匹配的素材，重启后查看清单。` : '恢复成功，系统即将重启...', 'success');
           setTimeout(() => window.location.reload(), 1500);
 
       } catch (e: any) {

@@ -83,7 +83,7 @@ const invoke=async(bytes, fault)=>{
    }
    file=new SourceFile([raw],'synthetic-backup.zip',{type:'application/zip'});
   }
-  try{await backupQA.os.importSystem(file);return {ok:true};}
+  try{await backupQA.os.importSystem(file,{confirmTextScope:scope=>scope.includes("将替换角色")});return {ok:true};}
   catch(e){return {ok:false,message:e.message};}
   finally{if(fault==='quota')Object.defineProperty(navigator.storage,'estimate',{configurable:true,value:orig});}
  },fault);
@@ -130,8 +130,13 @@ try{
  assert.match(await notice.innerText(),/b_retained.*已保留本机同编号文件/s);
  await notice.getByRole('button',{name:'知道了'}).click();
  // Media-only corrupted supplement, quota, invalid archive and source I/O must not change old generation.
+ const original=await snapshot();
+ const media=await invoke(await make('media_only'));assert.equal(media.ok,true);
  const before=await snapshot();
- const media=await invoke(await make('media_only'));assert.equal(media.ok,false);assert.match(media.message,/原存档保留/);assert.deepEqual(await snapshot(),before);
+ assert.deepEqual({...before,name:original.name},original);
+ await notice.waitFor();await notice.getByText('查看跳过的素材').click();
+ assert.match(await notice.innerText(),/asset_1700000000000_3.png.*文件缺失/s);
+ await notice.getByRole('button',{name:'知道了'}).click();
  const quota=await invoke(full,'quota');assert.equal(quota.ok,false);assert.match(quota.message,/空间/);assert.deepEqual(await snapshot(),before);
  const malformed=await invoke(Buffer.from('PK-INVALID-ZIP'));assert.equal(malformed.ok,false);assert.deepEqual(await snapshot(),before);
  const noIndex=await JSZip.loadAsync(await make('full',{bad:true,v3:true}));noIndex.remove('blobs/index.json');

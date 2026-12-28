@@ -437,6 +437,7 @@ async function openV2Backup(
         throw new Error('损坏的备份包：metadata.json 解析失败，已中止导入（数据未改动）。');
     }
 
+    if (manifest.mode === 'text_only') data.collaborationBackupMode = 'text_only';
     if (manifest.mode === 'media_only') data.collaborationBackupMode = 'media_only';
     const stores = manifest.stores || {};
     const fields = Object.keys(stores);

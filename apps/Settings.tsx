@@ -1734,6 +1734,11 @@ const Settings: React.FC = () => {
 
   // 本地导入和云端恢复共用。备份里带着 Worker 后端连接时问一句：程序分不清这份文件是自己的
   // 还是别人的（换新设备时用户 id 本来就对不上），只有拿着文件的人知道，所以把话问出去。
+  const confirmTextScope = (scope:string) => requestConfirm({
+      title: '确认恢复纯文字备份',
+      message: <div className="max-h-[42dvh] overflow-auto whitespace-pre-line break-words">{scope}{'\n\n'}请核对范围。将保留可匹配的本机媒体和角色模型。</div>,
+      confirmText: '确认恢复', cancelText: '取消', variant: 'warning',
+  });
   const confirmConnections = () => requestConfirm({
       title: '是否迁移备份中的连接和账号？',
       message: '仅导入数据会保留本机 API、云备份、远端记忆库及登录设置。只在确认备份来自你自己的设备时迁移连接，主动消息 Worker 会另外询问。',
@@ -1757,7 +1762,7 @@ const Settings: React.FC = () => {
       if (!file) return;
 
       // Pass the File object directly to importSystem
-      importSystem(file, { confirmBackendRestore, confirmConnections, confirmAuthor }).catch(err => {
+      importSystem(file, { confirmBackendRestore, confirmConnections, confirmAuthor, confirmTextScope }).catch(err => {
           console.error(err);
           // 只上报归类后的固定枚举：报错原文（可能含文件路径/内容片段）只留在 console
           const rawMessage = String(err?.message || '');
@@ -1981,7 +1986,7 @@ const Settings: React.FC = () => {
       }
       setShowCloudRestoreModal(false);
       try {
-          await cloudRestoreFromWebDAV(file, { confirmBackendRestore, confirmConnections, confirmAuthor });
+          await cloudRestoreFromWebDAV(file, { confirmBackendRestore, confirmConnections, confirmAuthor, confirmTextScope });
       } catch (err: any) {
           // 只区分「下载阶段」还是「导入阶段」，报错原文只进 showError / console
           trackEvent('从云端恢复失败', {
@@ -2510,10 +2515,10 @@ const Settings: React.FC = () => {
 
             <p className="text-[10px] text-slate-400 px-1 mb-4 leading-relaxed">
                 • <b>整合导出</b>: 一次性导出文字与图片媒体；VRM / Live2D 模型请使用下方独立备份。<br/>
-                • <b>纯文字备份</b>: 包含所有聊天记录、角色设定、剧情数据。所有图片会被移除（减小体积）。<br/>
+                • <b>纯文字备份</b>: 包含所有聊天记录、角色设定、剧情数据。包内不附图片。恢复前可核对角色和聊天范围，保留可匹配的本机媒体及模型。<br/>
                 • <b>媒体与美化素材</b>: 导出相册、表情包、聊天图片、头像、主题气泡、壁纸、图标等图片资源和外观配置。<br/>
                 • <b>活动与哔哔</b>: 万圣节收集、装扮选择、恐龙箱庭、哔哔正文与设置、家园串门和秘密记录随纯文字/整合备份保存；哔哔上传配图随媒体/整合备份保存，补导媒体不覆盖正文或活动进度。<br/>
-                • <b>装扮与搭配</b>: 整合/媒体备份包含桌面主题、聊天装扮、搭配收藏、旧气泡及实际素材，并保留来源权限、角色搭配和投稿更新绑定。纯文字备份不能完整恢复美化。<br/>
+                • <b>装扮与搭配</b>: 整合/媒体备份包含桌面主题、聊天装扮、搭配收藏、旧气泡及实际素材，并保留来源权限、角色搭配和投稿更新绑定。媒体包仅补缺，不切换现有装扮。完整迁移美化请用整合备份。<br/>
                 • <b>作者搬家</b>: 整合备份还包含 Repo 状态、美化偏好和引导记录；已在作者页开启“记住作者身份”时，也携带作者码与密码。导入后恢复这些数据，不会自动登录或投稿。<br/>
                 • <b>语音范围</b>: 整合/媒体备份仅包含已收藏语音，以及 Live2D 开机、触摸预设实际引用的语音；未收藏的聊天、通话等临时语音不会导出。<br/>
                 • 兼容旧版 JSON 备份文件的导入。

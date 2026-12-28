@@ -17,6 +17,6 @@ it('restores media-only decoration and defaults without replacing character text
  expect(restored.chatAppearance).toEqual(source.chatAppearance);expect(restored.chromeCustomCss).toBe(source.chromeCustomCss);
  expect(restored.chatWhiteboxBackground).toEqual(source.chatWhiteboxBackground);
  expect(restored.chatSound).toEqual({src:'none'});expect(restored.bubbleStyle).toBe('old-bubble');
- expect(restored.chatBackground).toBe('');expect(restored.thinkingChainCustomColors).toBeUndefined();
+ expect(restored.chatBackground).toBe('old-bg');expect(restored.thinkingChainCustomColors).toEqual({bg:'old'});
  expect(restoreDecorationMedia(undefined)).toEqual({});
 });

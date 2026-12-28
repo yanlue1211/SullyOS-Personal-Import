@@ -331,7 +331,11 @@ export const CollaborationStore = {
     if (snapshot.assets !== undefined) {
       const store = transaction.objectStore(STORE_ASSETS);
       if (options.replaceAssets) store.clear();
-      snapshot.assets.forEach(asset => store.put(asset));
+      snapshot.assets.forEach(asset => {
+        if (options.replaceAssets) { store.put(asset); return; }
+        const check = store.getKey(asset.id);
+        check.onsuccess = () => { if (check.result === undefined) store.put(asset); };
+      });
     }
     await commitTransaction(transaction);
   },

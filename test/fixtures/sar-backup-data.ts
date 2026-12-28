@@ -11,7 +11,7 @@ import { SAR_UPDATE_KEY } from '../../utils/sarUpdate';
 import { SAR_MODULE_CATALOG } from '../../utils/vrWorld/sarModuleShop';
 import { installSARModuleOnCharacter } from '../../utils/vrWorld/sarModuleRuntime';
 
-const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWWQAAAAASUVORK5CYII=';
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
 export async function seedSARBackup(os: any) {
     const at = 1790000000000;
     const photo = await putImageBlob(dataUrlToBlob(png));

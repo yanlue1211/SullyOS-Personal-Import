@@ -24,7 +24,7 @@ function patchMessageMedia(current: Message | undefined, saved: Message): Messag
 }
 
 /** Read and patch within one transaction; missing/foreign messages stay absent. */
-export function restoreMessageMedia(db: IDBDatabase, rows: readonly Message[]): Promise<void> {
+export function restoreMessageMedia(db: IDBDatabase, rows: readonly Message[], onUnmatched?: (id:number)=>void): Promise<void> {
     return new Promise((resolve, reject) => {
         const tx = db.transaction('messages', 'readwrite'), store = tx.objectStore('messages');
         let index = 0, failure: unknown;
@@ -37,7 +37,9 @@ export function restoreMessageMedia(db: IDBDatabase, rows: readonly Message[]): 
                 const request = store.get(saved.id!);
                 request.onsuccess = () => {
                     try {
-                        const patch = patchMessageMedia(request.result, saved);
+                        const current = request.result;
+                        if (!current || ['role','charId','groupId','type','timestamp'].some(k=>current[k] !== (saved as any)[k])) onUnmatched?.(saved.id);
+                        const patch = patchMessageMedia(current, saved);
                         if (patch) store.put(patch);
                         next();
                     } catch (error) { failure = error; tx.abort(); }

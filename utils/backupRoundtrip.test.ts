@@ -355,7 +355,7 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         const c1 = (await DB.getRawStoreData('characters')).find((c: any) => c.id === 'c1');
         expect(c1.name).toBe('Alice');        // 文字字段存活
         expect(c1.bio).toBe('text-bio');      // 文字字段存活
-        expect(c1.avatar).toBe('new-avatar'); // 媒体被 patch
+        expect(c1.avatar).toBe('old-avatar'); // 已有头像不回退，缺少的陪伴形象仍补入
         expect(c1.companionAvatar).toEqual({ version: 1, source: 'upload', imageRef: 'blobref:static-companion' });
         expect(c1.companionTouchSettings.activeTouchPresetId).toBe('touch-preset-1');
         expect(c1.companionTouchSettings.touchPresets[0].reactions.head[0].voiceAssetId)

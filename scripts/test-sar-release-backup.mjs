@@ -25,7 +25,8 @@ try{
         writeFileSync(`${out}/${mode}.zip`,Buffer.from(bytes));
         const target=await open();
         // A fresh installation; separate IndexedDB and no shared browser profile.
-        await target.page.evaluate(async bytes=>{await window.releaseQA.importSystem(new File([new Uint8Array(bytes)],'qa-backup.zip',{type:'application/zip'}));},bytes);
+        const localWallpaper=await target.page.evaluate(()=>window.releaseQA.theme.wallpaper);
+        await target.page.evaluate(async bytes=>{await window.releaseQA.importSystem(new File([new Uint8Array(bytes)],'qa-backup.zip',{type:'application/zip'}),{confirmTextScope:scope=>scope.includes('将替换角色')});},bytes);
         const actual=await snapshot(target.page);
         if(mode==='full'){
             // Legacy data URLs can be migrated into tokens; compare decoded pixels independently.
@@ -53,7 +54,7 @@ try{
         if(mode!=='media_only'){
             assert.deepEqual(actual.input,expected.input);assert.deepEqual(actual.flags,expected.flags);
             assert.deepEqual(actual.sar.preferences,expected.sar.preferences);
-            assert.equal(await target.page.evaluate(()=>window.releaseQA.theme.wallpaper),'./anniversary/cake-stripes.jpg');
+            assert.equal(await target.page.evaluate(()=>window.releaseQA.theme.wallpaper),mode==='text_only'?localWallpaper:'./anniversary/cake-stripes.jpg');
         }
         results.push({mode,bytes:bytes.length,restored:true});await target.context.close();
     }

@@ -65,3 +65,11 @@ it('leaves literal filenames in text when a legacy picture is missing',async()=>
  await restoreAssetFilesInPlace({file:()=>null},row,{skipDamaged:read=>read(),onUnavailableImage:()=>{}});
  expect(row).toEqual({name:value,visionDescription:value,avatar:''});
 });
+
+it('取消文字包范围预览时不写库',async()=>{
+ const before=await DB.getRawStoreData('messages');
+ const confirmTextScope=vi.fn(()=>false);
+ await settingsImport()(JSON.stringify({collaborationBackupMode:'text_only',characters:[],messages:[]}),{confirmTextScope});
+ expect(confirmTextScope).toHaveBeenCalledWith(expect.stringContaining('替换为备份中的 0 条'));
+ expect(await DB.getRawStoreData('messages')).toEqual(before);
+});
