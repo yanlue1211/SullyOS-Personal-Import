@@ -3079,6 +3079,20 @@ export const DB = {
       });
   },
 
+  updateDailySchedule: async (charId: string, date: string, update: (current: DailySchedule) => DailySchedule | null): Promise<DailySchedule | null> => {
+      const db = await openDB();
+      const tx = db.transaction(STORE_DAILY_SCHEDULE, 'readwrite');
+      const store = tx.objectStore(STORE_DAILY_SCHEDULE);
+      const request = store.get(`${charId}_${date}`);
+      let updated: DailySchedule | null = null;
+      request.onsuccess = () => {
+          updated = request.result ? update(request.result) : null;
+          if (updated) store.put(updated);
+      };
+      await transactionDone(tx, 'updateDailySchedule');
+      return updated;
+  },
+
   deleteDailySchedule: async (charId: string, date: string): Promise<void> => {
       const db = await openDB();
       if (!db.objectStoreNames.contains(STORE_DAILY_SCHEDULE)) return;

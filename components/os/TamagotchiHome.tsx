@@ -17,7 +17,7 @@ import { hueFromImage, hueFromGradient } from '../../utils/dominantHue';
 import { FURNITURE_ICONS } from '../../utils/furnitureIcons';
 import { isDevDebugAvailable, subscribeDevDebugAvailability } from '../../utils/devDebug';
 import { SCHEMES, hsl, schemePreview, type TgStyle } from './gotchiScheme';
-import { getDailyScheduleForChar } from '../../utils/dailySchedule';
+import { getDailyScheduleForChar, sameSchedule, scheduleSlotKey } from '../../utils/dailySchedule';
 import { useLocalDateKey } from '../../hooks/useLocalDateKey';
 import { resolveCharTimeZone } from '../../utils/timezone';
 import { getCurrentScheduleSlotIndex, getScheduleWallClock } from '../../utils/scheduleTime';
@@ -831,6 +831,8 @@ const TamagotchiHome: React.FC = () => {
     }, [char?.id]);
     // 日程详细演绎（小剧场）：点纸卷里「偷看此刻」时生成并播放
     const [theater, setTheater] = useState<{ schedule: DailySchedule; slotIndex: number } | null>(null);
+    const theaterRequest = useRef(0);
+    useEffect(() => { setTheater(null); }, [char?.id]);
     const [theaterGenerating, setTheaterGenerating] = useState(false);
     const [devDebugVisible, setDevDebugVisible] = useState(() => isDevDebugAvailable());
     useEffect(() => subscribeDevDebugAvailability(setDevDebugVisible), []);
@@ -997,17 +999,25 @@ const TamagotchiHome: React.FC = () => {
 
     // 日程详细演绎（小剧场）：偷看某个时段，调 API 生成一段角色行为演出。
     const runTheater = useCallback(async (slotIndex: number, force = false) => {
-        if (!char || !schedule) return;
-        setTheater({ schedule, slotIndex });
+        if (!char || !schedule || !schedule.slots[slotIndex] || schedule.charId !== char.id) return;
+        const request = ++theaterRequest.current;
+        const target = { schedule, slotIndex };
+        setTheater(target);
         setScrollOpen(false);
         setTheaterGenerating(true);
         try {
             const updated = await generateSlotTheater(char, userProfile, schedule, slotIndex, apiConfig, force);
-            if (updated) { setSchedule(updated); setTheater({ schedule: updated, slotIndex }); }
+            if (updated) {
+                const key = scheduleSlotKey(schedule.slots[slotIndex]);
+                const index = updated.slots.findIndex(slot => scheduleSlotKey(slot) === key);
+                setSchedule(prev => sameSchedule(prev, updated) ? updated : prev);
+                setTheater(prev => prev !== target ? prev : index < 0 ? null : { schedule: updated, slotIndex: index });
+            } else setTheater(prev => prev === target ? null : prev);
         } catch (e) {
+            setTheater(prev => prev === target ? null : prev);
             console.warn('[Gotchi] theater gen failed:', e);
         } finally {
-            setTheaterGenerating(false);
+            if (request === theaterRequest.current) setTheaterGenerating(false);
         }
     }, [char, schedule, userProfile, apiConfig]);
 
@@ -1228,7 +1238,7 @@ const TamagotchiHome: React.FC = () => {
             )}
 
             {/* ===== 日程详细演绎（小剧场）：偷看某个时段，调 API 演一段角色行为 ===== */}
-            {theater && char && createPortal(
+            {theater && char && theater.schedule.charId === char.id && createPortal(
                 <TheaterPlayer
                     character={char}
                     slot={theater.schedule.slots[theater.slotIndex] || null}

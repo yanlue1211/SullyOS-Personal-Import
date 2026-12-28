@@ -181,14 +181,19 @@ describe('其余打脏入口接线', () => {
   it('Chat：日程编辑 / 删除 / 跨天重新生成 + 生活记录否决都打脏', () => {
     const src = read('../apps/Chat.tsx');
     for (const [start, end, expected] of [
-      ['const handleScheduleEdit', 'const handleScheduleDelete', 'markAmsgStateDirty('],
-      ['const handleScheduleDelete', 'const handleScheduleCoverChange', 'markAmsgStateDirty('],
+      ['const handleScheduleEdit', 'const handleScheduleDelete', 'changeScheduleSlot(index,'],
+      ['const handleScheduleDelete', 'const handleScheduleCoverChange', 'changeScheduleSlot(index,'],
+      ['const changeScheduleSlot', 'const handleScheduleEdit', 'markAmsgStateDirty('],
       ['const generateDailySchedule', 'const handleScheduleStyleChange', 'markAmsgStateDirty('],
       // 生活记录注入所有开了开关的角色 → ForAll
       ['const handleResolveLifeRecord', 'const handleManualTrigger', 'markAmsgStateDirtyForAll('],
     ] as const) {
       expect(sliceBetween(src, start, end), `${start} 里少了打脏调用`).toContain(expected);
     }
+    // 两个入口共用一次事务，目标失效时退出，提交成功后再通知云端。
+    const commit = sliceBetween(src, 'const changeScheduleSlot', 'const handleScheduleEdit');
+    expect(commit).toMatch(/await changeShownSlot\([\s\S]*if \(!updated\)[\s\S]*return;[\s\S]*markAmsgStateDirty\(/);
+    expect(sliceBetween(src, 'const runTheater', 'const handlePlayTheater')).not.toContain('markAmsgStateDirty');
     // 封面图不进包、小剧场缓存不进 scene —— 这两处不该顺手加
     expect(sliceBetween(src, 'const handleScheduleCoverChange', 'const runTheater'))
       .not.toContain('markAmsgStateDirty');
