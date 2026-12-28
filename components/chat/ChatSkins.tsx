@@ -6,7 +6,7 @@ export const skins = {
   gold: ['奶油黄', '#fff6d8', '#ffe9b3', '#704322', '#a06a08'],
   purple: ['浅紫色', '#f2ebff', '#f2ebff', '#6c59a4', '#7655ac'],
   green: ['浅草绿', '#f0f9ee', '#e2f5de', '#2c5e4d', '#35634d'],
-  blue: ['海洋蓝', '#bee0ee6b', '#ffffff7a', '#376c89', '#4d8fae'],
+  blue: ['海洋蓝', '#d5f6fc', '#63c5de', '#154859', '#17647a'],
   silver: ['银白', '#ffffff', '#e8ecf1', '#455467', '#59718a'],
   red: ['莓果红', '#fff3ed', '#ffdcd9', '#872f41', '#b23345'],
   pink: ['樱花粉', '#fff6f9', '#ffe1ee', '#914e6d', '#b35985'],
