@@ -47,6 +47,11 @@ it('自己的桌宠直接进个人分组，改名后和同批都去重，备份�
     const archive=async(mode:'text_only'|'media_only'|'full')=>
         JSZip.loadAsync(await (await petFixture(mode)).arrayBuffer());
     const text=await archive('text_only'),media=await archive('media_only'),full=await archive('full');
+    // Same-device text restore protects existing media. Also exercise a fresh target.
+    const projectBefore=(await DB.getEmojis())[0].chibiSource?.projectRef;
+    await restorePetFixture(text);
+    expect((await DB.getEmojis())[0].chibiSource?.projectRef).toBe(projectBefore);
+    await resetPetTables({emojis:[]});
     await restorePetFixture(text);
     expect((await DB.getEmojis())[0].chibiSource?.projectRef).toBe('');
     await restorePetFixture(media);
@@ -183,6 +188,9 @@ it('待收卡经文字＋媒体或全量备份还原仍可签收，补图不覆�
     const archive = async (mode: 'full' | 'media_only' | 'text_only') =>
         JSZip.loadAsync(await (await petFixture(mode)).arrayBuffer());
     const full = await archive('full'), text = await archive('text_only'), media = await archive('media_only');
+    await restorePetFixture(text);
+    expect(stickerCard((await messages())[0])!.items[0].url).toBe(card.items[0].url);
+    await resetPetTables({messages:[]});
     await restorePetFixture(text);
     const empty = (await messages())[0];
     expect(stickerCard(empty)!.items[0].url).toBe('');

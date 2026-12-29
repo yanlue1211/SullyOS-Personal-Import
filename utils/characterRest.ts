@@ -12,7 +12,7 @@ import {
   type AwayMessageQuietHours,
 } from "./awayMessageQuietHours";
 import { getLastRealCharMessageAt } from "./amsg2ExpireGuard";
-import { fatigueAt } from "../features/anyu/rhythm";
+import { fatigueAt, normalizeSleepDuration } from "../features/anyu/rhythm";
 import { key } from "../features/anyu/rollback";
 
 const clock = (m: number) =>
@@ -264,6 +264,21 @@ export async function cloudQuiet(
   return sleepWindow(q, p, now);
 }
 
+// A future intention can pause activity but never credits recovery.
+export function plannedSleepMinutes(text: string, hour: number) {
+  const line = text.trim().replace(/[。！!~～…]+$/u, "");
+  if (/才怪|骗你的|开玩笑|睡不着|没睡|不睡|不去睡|睡不成|睡不了|如果|要是|[?？]/.test(line)) return 0;
+  const intent = line.match(/我(?:先|再)?(?:去)?(?:睡觉|午睡|补觉|睡|眯)|睡个回笼觉/);
+  if (!intent || /昨天|昨晚|刚才|之前/.test(line.slice(0,intent.index))) return 0;
+  const tail = line.slice(intent.index! + intent[0].length).trim();
+  if (/^(?:一会儿?|一下|个觉)?[了啦咯啊哦哈吧]*(?:[，, ]*晚安)?$/.test(tail))
+    return hour >= 20 || hour < 4 ? 450 : 90;
+  const duration = normalizeSleepDuration(tail).match(/^(\d+(?:\.\d+)?)个?(小时|分钟)(?:(\d+)分(?:钟)?)?(?:后|再|就|吧|哈|哦|$|[，,])/);
+  if (!duration) return 0;
+  const minutes = Number(duration[1]) * (duration[2] === "小时" ? 60 : 1) + Number(duration[3] || 0);
+  return minutes <= 840 ? minutes : 0;
+}
+
 // 自主活动与主动消息共用同一个起床窗口。这里只读，不写病程或日程。
 export async function restingForActivity(c: CharacterProfile, at: number) {
   if (c.timeAwarenessEnabled === false) return false;
@@ -282,10 +297,11 @@ export async function restingForActivity(c: CharacterProfile, at: number) {
   const reply = rows.find(m => m.timestamp === last && getLastRealCharMessageAt([m]));
   const age = last ? (at - last) / 60000 : Infinity;
   // 角色自己明确去睡时才兜底，用户的“晚安”和系统卡片都不算。
-  if (reply && age >= 0 && !/睡不着|没睡|不睡|刚醒|睡醒|起床/.test(reply.content)
-    && /我睡了|我去睡|我先睡|我去补觉|我再睡|我眯一会|睡个回笼觉|我去午睡/.test(reply.content)) {
+  if (reply && age >= 0) {
     const hour = nowInTimeZone(resolveCharTimeZone(c), new Date(reply.timestamp)).getHours();
-    if (age < (hour >= 20 || hour < 4 ? 450 : 90) && !(slot && !flexible(slot) && minute - time(slot) < age)) return true;
+    const planned = plannedSleepMinutes(reply.content, hour);
+    const changed = slot && minute - time(slot) < age && (!flexible(slot) || /起床|醒来|睡醒/.test(slot.activity));
+    if (age < planned && !changed) return true;
   }
   if (sleeping && minute - time(slot) < age &&
       (minute < 360 || time(slot) >= 1200 || minute - time(slot) < 120)) return true;
