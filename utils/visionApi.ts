@@ -60,7 +60,7 @@ const cleanDescription = (value: string): string => value
 export async function describeImageWithVisionApi(
   imageUrl: string,
   config: VisionApiConfig,
-  options?: { appId?: 'settings'; appName?: string; purpose?: string; noRetry?: boolean; signal?: AbortSignal; charId?: string; beforeRequest?: () => Promise<void>; onUsage?: (usage: ReturnType<typeof extractApiTokenUsage>) => void },
+  options?: { appId?: 'settings'|'groupchat'; appName?: string; purpose?: string; noRetry?: boolean; signal?: AbortSignal; charId?: string; beforeRequest?: () => Promise<void>; onUsage?: (usage: ReturnType<typeof extractApiTokenUsage>) => void },
 ): Promise<string> {
   if (!isVisionApiReady(config)) {
     throw new Error('识图 API 已开启，但 URL、Key 或 Model 尚未填写完整');
@@ -96,7 +96,7 @@ export async function describeImageWithVisionApi(
         max_tokens: 1200,
         stream: false,
       }),
-    }, options?.noRetry ? 0 : 1, 60_000, options?.appId === 'settings' ? {appId:'settings',appName:options.appName || '设置',purpose:options.purpose || '测试连接'} : options ? {appId:'yiyu',appName:'一隅',charId:options.charId,purpose:'照片描述'} : { appName: '消息', purpose: '识图' });
+    }, options?.noRetry ? 0 : 1, 60_000, options?.appId==='groupchat'?{appId:'groupchat',appName:'群聊',purpose:'群聊识图'}:options?.appId === 'settings' ? {appId:'settings',appName:options.appName || '设置',purpose:options.purpose || '测试连接'} : options ? {appId:'yiyu',appName:'一隅',charId:options.charId,purpose:'照片描述'} : { appName: '消息', purpose: '识图' });
 
     options?.onUsage?.(extractApiTokenUsage(data));
     const description = cleanDescription(extractContent(data));
@@ -121,7 +121,7 @@ export async function describeImageWithVisionApi(
 export async function materializeVisionDescriptions(
   messages: Message[],
   config?: VisionApiConfig | null,
-  options?: {includeEmojis?: boolean},
+  options?: {includeEmojis?: boolean; appId?:'groupchat';appName?:string;purpose?:string},
 ): Promise<Message[]> {
   if (config?.enabled !== true) return messages;
   if (!isVisionApiReady(config)) {
@@ -134,7 +134,7 @@ export async function materializeVisionDescriptions(
   for (const message of messages) {
     if(readRealMedia(message.metadata?.realMedia)){
       if(readVisionDescription(message)){prepared.push(message);continue;}
-      const media=readRealMedia(message.metadata!.realMedia)!;const descriptions:string[]=[];for(const f of media.frames){const description=descriptionByImage.get(f.image)||await describeImageWithVisionApi(f.image,config);descriptionByImage.set(f.image,description);descriptions.push(`${f.timeSeconds.toFixed(1)}秒：${description}`);}
+      const media=readRealMedia(message.metadata!.realMedia)!;const descriptions:string[]=[];for(const f of media.frames){const description=descriptionByImage.get(f.image)||await describeImageWithVisionApi(f.image,config,options?.appId?options:undefined);descriptionByImage.set(f.image,description);descriptions.push(`${f.timeSeconds.toFixed(1)}秒：${description}`);}
       const metadata={...message.metadata,visionDescription:descriptions.join('\n'),visionRecognizedAt:Date.now(),visionModel:config.model.trim()};await DB.updateMessageMetadata(message.id,prev=>({...prev,...metadata}));prepared.push({...message,metadata});continue;
     }
     if(message.type==='friend_feed_share_card') {
@@ -143,7 +143,7 @@ export async function materializeVisionDescriptions(
       const refs=share.imageRefs.filter((r:unknown)=>typeof r==='string'&&(isBlobRef(r)||r.startsWith('data:image/'))).slice(0,18);
       const descriptions:string[]=[];
       for(const [index,ref] of refs.entries()){
-        const description=descriptionByImage.get(ref)||await describeImageWithVisionApi(ref,config);
+        const description=descriptionByImage.get(ref)||await describeImageWithVisionApi(ref,config,options?.appId?options:undefined);
         descriptionByImage.set(ref,description);descriptions.push(`配图 ${index+1}：${description}`);
       }
       if(!descriptions.length){prepared.push(message);continue;}
@@ -195,7 +195,7 @@ export async function materializeVisionDescriptions(
       prepared.push(message);
       continue;
     }
-    const description = cachedImage || await describeImageWithVisionApi(requestUrl, config);
+    const description = cachedImage || await describeImageWithVisionApi(requestUrl,config,options?.appId?options:undefined);
     descriptionByImage.set(imageUrl, description);
 
     const metadata = {

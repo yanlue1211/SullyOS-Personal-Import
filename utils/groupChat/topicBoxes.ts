@@ -4,7 +4,7 @@ import { messageLogText } from './format';
 import { getLocalDateKey } from '../localDate';
 
 export const GROUP_TOPIC_HOT_ZONE = 200;
-export const GROUP_TOPIC_BUFFER_THRESHOLD = 100;
+export const GROUP_TOPIC_BUFFER_THRESHOLD = 200;
 export const GROUP_TOPIC_MIN_THRESHOLD = 20;
 export const GROUP_TOPIC_MAX_THRESHOLD = 500;
 
@@ -88,7 +88,7 @@ ${memberProfiles}
 要求：
 1. 使用客观第三人称，准确区分每个发言者，不站在任何单一角色视角。
 2. 保留关键话题、约定、冲突、共同经历、群内梗和情绪变化；不要逐句复述。
-3. 标题 6–18 字；总结 100–500 字。琐碎内容可以简短，但不能编造。
+3. 标题 6–18 字；总结通常 400–800 字，按实际内容浮动。保留成员间独立互动、重要梗、约定与最终结果，明确已完成和待办，不遗漏用户未参加的事件。琐碎内容可以简短，但不能编造。
 4. 这张盒子会同时进入本群长期上下文，并作为卡片送到每位成员私聊。
 5. 严格只输出 JSON：{"title":"...","summary":"..."}
 群聊原文：

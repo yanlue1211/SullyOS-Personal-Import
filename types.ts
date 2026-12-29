@@ -3794,9 +3794,11 @@ export interface GroupProfile {
     topicArchiveThreshold?: number;
     /**
      * 私聊里"近期群活动"上下文从这个群最多取最后多少条消息。
-     * 不设默认 80。设大点能让活跃群更完整，设小点节省 token、避免某个活跃群把其他群挤掉。
+     * 不设默认 100。设大点能让活跃群更完整，设小点节省 token、避免某个活跃群把其他群挤掉。
      */
     privateContextCap?: number;
+    groupWallpaper?: string;
+    social?: import('./utils/groupChat/social').SocialSettings;
     /**
      * 群提示词里每个成员"私聊+群聊合并时间线"的条数上限（合并排序后取末 N 条）。
      * 不设默认 40。这条时间线是角色群聊表现与私聊感情衔接的关键上下文。

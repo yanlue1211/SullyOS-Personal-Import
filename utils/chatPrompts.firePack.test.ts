@@ -203,13 +203,13 @@ describe('群聊背景的时间标注', () => {
         return parts.volatileState;
     };
 
-    it('前台聊天带「约 X 分钟前」；打包时只留绝对时间戳', async () => {
+    it('前台与打包均保留固定时间', async () => {
         await DB.saveMessage({
             charId: 'user', groupId: 'g-fp', role: 'user', type: 'text',
             content: '今晚吃火锅吗', timestamp: Date.now() - 3 * 60_000,
         } as any);
 
-        expect(await groupBlock(false)).toMatch(/· 约?\s*\d+\s*分钟前|· 刚刚/);
+        expect(await groupBlock(false)).not.toMatch(/· 约?\s*\d+\s*分钟前|· 刚刚/);
         // 打包时的「刚才」到点渲染时早就不是那个刚才了：角色会把昨天的群聊说成
         // 「刚才群里说晚上一起吃饭」。
         expect(await groupBlock(true)).not.toContain('分钟前');

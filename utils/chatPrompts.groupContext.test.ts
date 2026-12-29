@@ -53,7 +53,7 @@ describe('群聊背景注入 · 每个群只读用得上的尾部', () => {
             for (let i = 0; i < total; i++) {
                 ids.push(await DB.saveMessage({
                     charId: i % 2 ? 'char-a' : 'user', groupId, role: i % 2 ? 'assistant' : 'user',
-                    type: 'text', content: `${groupId}#${i}`, timestamp: timestampOf(i),
+                    type: 'text', content: `${groupId}#${i}`, timestamp: Date.now()-60000+timestampOf(i),
                 } as any));
             }
             return ids;
@@ -62,7 +62,7 @@ describe('群聊背景注入 · 每个群只读用得上的尾部', () => {
         const archivedIds = await seedGroup('g-archived', 30, i => 10_000 + i * 10);
         // 时间戳与写入顺序相反：尾部按 id 取，取完才按时间排。
         await seedGroup('g-reversed', 12, i => 20_000 - i * 10);
-        // 不设条数时默认 80 条。
+        // 不设条数时默认 100 条。
         await seedGroup('g-default', 85, i => 30_000 + i * 7);
         const tailGroups = [
             { id: 'g-archived', name: '归档群', members: ['char-a'], privateContextCap: 5, archivedThroughMessageId: archivedIds[26] },
@@ -74,10 +74,10 @@ describe('群聊背景注入 · 每个群只读用得上的尾部', () => {
         const expected: { content: string; timestamp: number }[] = [];
         for (const g of tailGroups.filter((g: any) => g.members.includes('char-a'))) {
             const all = await DB.getGroupMessages(g.id);
-            expected.push(...all.filter(m => m.id > (g.archivedThroughMessageId || 0)).slice(-(g.privateContextCap ?? 80)));
+            expected.push(...all.filter(m => m.id > (g.archivedThroughMessageId || 0)).slice(-(g.privateContextCap ?? 100)));
         }
         expected.sort((a, b) => a.timestamp - b.timestamp);
-        expect(expected).toHaveLength(3 + 8 + 80);
+        expect(expected).toHaveLength(3 + 8 + 85);
 
         const fullRead = vi.spyOn(DB, 'getGroupMessages');
         const parts = await ChatPrompts.buildSystemPromptParts(charA, userProfile, tailGroups, [], [], []);

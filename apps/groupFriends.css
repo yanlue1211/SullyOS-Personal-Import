@@ -1,0 +1,26 @@
+.sully-chat-root.group-qq .sully-chat-header,.sully-chat-root.group-qq .sully-chat-inputbar{background:#fff!important;color:#222!important;border:0!important;box-shadow:0 1px 0 #0000000a!important}
+.group-qq .sully-chat-header-row{gap:9px!important}
+.group-qq .sully-chat-header .sully-chat-avatar{display:block!important;border-radius:13px!important;width:37px!important;height:37px!important;box-shadow:0 0 0 1.5px #ffd43b!important;flex-shrink:0}
+.group-qq .sully-chat-header :is(.sully-chat-name,.sully-chat-back,.sully-chat-trigger,.sully-chat-extra-action){color:#232321!important;background:none!important}
+.group-qq .sully-chat-name{font-size:16px!important;font-weight:700!important}
+.group-qq .sully-chat-status{flex-wrap:nowrap!important;gap:5px!important;white-space:nowrap;min-height:18px;overflow:hidden}
+.group-qq .sully-chat-token:after{content:attr(data-token-total)}
+.group-qq .sully-chat-token-details{display:none!important}
+.group-qq .sully-chat-token{background:#fff3bf!important;color:#70551d!important;border:none!important}
+.group-qq .sully-chat-message-sender{font-size:11px;color:#737373;margin-bottom:3px}
+.group-qq .sully-chat-message-group-first{margin-top:9px}
+.group-qq .sully-chat-inputbar :is(.sully-chat-tool-emoji,.sully-chat-tool-voice,.sully-chat-tool-more,.sully-chat-actions-button){color:#232321!important;background:transparent!important;box-shadow:none!important}
+.group-qq .sully-chat-inputbar .sully-chat-input-wrap{background:#f4f4f4!important;border-radius:18px!important;border:0!important;box-shadow:none!important}
+.group-qq .sully-chat-inputbar .sully-chat-textarea{color:#181818!important}
+.group-qq .sully-chat-inputbar .sully-chat-send-button{background:#ffd43b!important;border-radius:15px!important;color:#171715!important;box-shadow:none!important}
+.group-qq .sully-bubble-user .border-l-2,.group-qq .sully-bubble-ai .border-l-2{border-color:#e7b815;opacity:.85}
+.sully-chat-root.group-qq .sully-chat-message{align-items:flex-start!important;margin-top:0!important;margin-bottom:16px!important}
+.sully-chat-root.group-qq .sully-chat-message-avatar-slot{top:0!important;bottom:auto!important;display:block!important;-webkit-touch-callout:none;user-select:none;touch-action:pan-y}
+.sully-chat-root.group-qq .sully-chat-turn-avatar-slot{display:none!important}
+.sully-chat-root.group-qq .sully-chat-message-avatar-img{border-radius:6px!important;box-shadow:none!important;-webkit-user-drag:none}
+.sully-chat-root.group-qq .sully-chat-message-sender{display:block!important;font-weight:400;line-height:15px;margin:0 0 4px!important;font-size:12px;color:#726f67;max-width:100%;overflow-wrap:anywhere}
+.sully-chat-root.group-qq .group-base-bubble :is(.sully-bubble-ai,.sully-bubble-user){background:#fff0ad!important;color:#22211c!important;border:none!important;box-shadow:0 1px 1px #5c490509!important;line-height:1.52;padding:9px 13px;font-size:16px;border-radius:5px 17px 17px 17px!important}
+.sully-chat-root.group-qq .group-base-bubble .sully-bubble-user{border-radius:17px 5px 17px 17px!important}
+.sully-chat-root.group-qq .group-base-bubble :is(.sully-bubble-ai,.sully-bubble-user)>div{color:inherit!important}
+.sully-chat-root.group-qq .sully-chat-composer{padding:9px 12px;gap:9px}
+.sully-chat-root.group-qq.group-photo .sully-chat-message-sender,.group-qq.group-photo .sully-chat-time-divider span{background:#ffffffde;color:#393731;padding:2px 6px;border-radius:6px}

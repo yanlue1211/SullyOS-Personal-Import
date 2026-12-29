@@ -25,24 +25,24 @@ const messages = (count: number): Message[] => Array.from({ length: count }, (_,
 const group: GroupProfile = { id: 'g1', name: '测试群', members: ['a', 'b'], createdAt: 1 };
 
 describe('群公共话题盒批处理', () => {
-    it('始终保留最近 200 条，热区以前满 100 条后处理前 85%', () => {
-        const all = messages(300);
+    it('始终保留最近 200 条，热区以前满 200 条后处理前 85%', () => {
+        const all = messages(400);
         const plan = planGroupTopicBatch(all, 0, false);
         expect(GROUP_TOPIC_HOT_ZONE).toBe(200);
-        expect(plan?.pendingCount).toBe(100);
-        expect(plan?.messages).toHaveLength(85);
+        expect(plan?.pendingCount).toBe(200);
+        expect(plan?.messages).toHaveLength(170);
         expect(plan?.messages[0].id).toBe(1);
-        expect(plan?.messages.at(-1)?.id).toBe(85);
+        expect(plan?.messages.at(-1)?.id).toBe(170);
     });
 
-    it('各群可设自己的累计条数，旧群仍默认 100，手动始终能提前整理', () => {
+    it('各群可设自己的累计条数，旧群仍默认 200，手动始终能提前整理', () => {
         const all = messages(255);
         expect(planGroupTopicBatch(all, 0, false)).toBeNull();
         expect(planGroupTopicBatch(all, 0, false, 60)).toBeNull();
         expect(planGroupTopicBatch(all, 0, false, 50)?.messages).toHaveLength(47);
         expect(planGroupTopicBatch(all, 0, true, 500)?.messages).toHaveLength(55);
-        expect(normalizeGroupTopicThreshold(undefined)).toBe(100);
-        expect(normalizeGroupTopicThreshold('')).toBe(100);
+        expect(normalizeGroupTopicThreshold(undefined)).toBe(200);
+        expect(normalizeGroupTopicThreshold('')).toBe(200);
         expect(normalizeGroupTopicThreshold('45')).toBe(45);
         expect(normalizeGroupTopicThreshold(1)).toBe(20);
         expect(normalizeGroupTopicThreshold(999)).toBe(500);
