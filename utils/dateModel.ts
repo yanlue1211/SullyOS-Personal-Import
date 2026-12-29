@@ -1,7 +1,7 @@
 import { withReasoningEffort } from './reasoningEffort';
 import type { APIConfig, CharacterProfile } from '../types';
 import { resolveBlobRefsInRequestBody } from './apiBlobRefs';
-import { resolveDialogueApi } from './characterApi';
+import { dialogueMaxTokens, resolveDialogueApi } from './characterApi';
 import { extractContent, safeResponseJson } from './safeApi';
 import type { ApiMessage } from './datePrompts';
 
@@ -17,7 +17,7 @@ export async function requestDateReply(
         model: dialogueApi.model,
         messages,
         temperature,
-        max_tokens: 8000,
+        max_tokens: dialogueMaxTokens(dialogueApi),
         stream: dialogueApi.stream ?? false,
     }, dialogueApi)));
     const response = await fetch(`${dialogueApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
