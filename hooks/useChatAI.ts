@@ -950,7 +950,10 @@ export const useChatAI = ({
                     .sort((a, b) => Date.parse(a.nextSendAt!) - Date.parse(b.nextSendAt!))
                     .slice(0, 12)).catch(() => []))
                 : [];
+            const aside=!instantChatRoute && allowCharacterArrival && groups.some(g=>g.social?.enabled&&g.social.chat) ? await import('../utils/groupChat/aside') : undefined;
+            const groupTurn=await aside?.prepareAside(char,'chat',groups);
             const localActionGuides = [
+                groupTurn?.prompt || '',
                 allowCharacterArrival ? '### 自主到访提示词\n' + CHARACTER_ARRIVAL_GUIDE : '',
                 workerReadyForArrival ? [
                     '### 主动见面预约',
@@ -1249,7 +1252,7 @@ export const useChatAI = ({
                 const fullText = pendingStreamText;
                 pendingStreamText = null;
                 if (fullText !== null && streamPreviewEligible) {
-                    const bubbles = computeStreamPreviewBubbles(fullText);
+                    const bubbles = computeStreamPreviewBubbles(groupTurn?fullText.split('<群聊发言')[0]:fullText);
                     latestStreamPreviewBubbles = bubbles;
                     if (bubbles.length > 0) streamPreviewShown = true;
                     setStreamingBubbles(prev =>
@@ -2020,9 +2023,11 @@ export const useChatAI = ({
                 setMessages(msgs);
             };
             // 工具轮里说过的话拼在最前面（没有工具轮时 amsg2LeadIns 是空的，原样取最后一轮）。
-            const rawAiContent = amsg2LeadIns.length
+            const withAside = amsg2LeadIns.length
                 ? mergeToolRoundLeadIns(amsg2LeadIns, data.choices?.[0]?.message?.content || '')
                 : data.choices?.[0]?.message?.content || '';
+            const asideResult=groupTurn&&typeof withAside==='string'?aside?.takeAside(withAside):undefined;
+            const rawAiContent=asideResult?.text??withAside;
             const learnedAt = Date.now();
             const proposedCorrection = parseCorrection(stripFireScheduleTextCalls(rawAiContent));
             const correctionSearch = parseCorrectionSearch(proposedCorrection.text);
@@ -2216,6 +2221,7 @@ export const useChatAI = ({
             if (amsg2ExpiredIds.length) {
                 void ActiveMsgStore.markExpiredNoticesNotified(char.id, amsg2ExpiredIds);
             }
+            await aside?.commitAside(groupTurn,asideResult?.reply);
             if(friendFeedMainTask)await acknowledgeFriendFeedNotices(char.id,friendFeedMainTask.id).catch(()=>{});
 
         } catch (e: any) {

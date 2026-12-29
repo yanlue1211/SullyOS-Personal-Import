@@ -1,3 +1,4 @@
+import {OFFLINE_RECOLLECTION} from '../offlineRecollection';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DB } from '../db';
 import { buildChatRequestPayload } from '../chatRequestPayload';
@@ -78,7 +79,9 @@ it.each(['manual', 'adaptive'] as const)('matches ChatApp shared prompt bytes an
 
   expect(recall.mock.calls[0][1]).toEqual(recall.mock.calls[1][1]);
   expect(companion.cleanedApiMessages).toEqual([...chat.cleanedApiMessages, { role: 'assistant', content: '本轮短回复标记' }]);
-  expect(companion.fullMessages[0].content.split('### 聊天补充')[0])
+  const offlinePrefix=companion.fullMessages[0].content.split('### 聊天补充')[0];
+  expect(offlinePrefix).toContain(OFFLINE_RECOLLECTION);
+  expect(offlinePrefix.replace('\n\n'+OFFLINE_RECOLLECTION,''))
     .toBe(chat.fullMessages[0].content.split('### 聊天补充')[0]);
   const companionTail = String(companion.fullMessages.at(-1)!.content);
   expect(atmosphere).toHaveBeenCalledTimes(2);

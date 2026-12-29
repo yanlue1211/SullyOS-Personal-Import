@@ -3800,8 +3800,8 @@ export interface GroupProfile {
     groupWallpaper?: string;
     social?: import('./utils/groupChat/social').SocialSettings;
     /**
-     * 群提示词里每个成员"私聊+群聊合并时间线"的条数上限（合并排序后取末 N 条）。
-     * 不设默认 40。这条时间线是角色群聊表现与私聊感情衔接的关键上下文。
+     * 群提示词中每个成员私聊条数的上限。共享群聊只读取一次。
+     * 未指定时导演 70、独立发言 100，另计最多 5 张活动卡。
      */
     memberTimelineCap?: number;
     /**

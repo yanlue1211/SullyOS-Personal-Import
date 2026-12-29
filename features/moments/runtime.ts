@@ -321,6 +321,7 @@ export function activityMaterial(p: Post): Post {
 import { readSharedMomentsKanataApi } from "../../utils/momentsKanataApi";
 import { prepareSocialPrivateReply, commitSocialPrivateReply } from "../../utils/chatSocialReply";
 
+import {prepareAside,commitAside} from "../../utils/groupChat/aside";
 async function send(
   input: RuntimeInput,
   char: CharacterProfile,
@@ -335,10 +336,12 @@ async function send(
   const range = await loadCharacterContextRange(char);
   const social = beforeSend ? prepareSocialPrivateReply(char.id, range.messages, Date.now()) : undefined;
   if (social?.allowed) prompt += social.prompt + '\n要回时，在原 JSON 里另加 privateReply，格式为 {"bubbles":["聊天气泡"]}，或者 {"status":{"type":"response_status","kind":"read","reason":"当下内情","footer":"简短状态"}}。这些内容只发到私聊。';
+  const groupTurn=beforeSend?await prepareAside(char,'moments'):undefined;
+  if(groupTurn)prompt+='\n'+groupTurn.prompt;
   const payload = await buildChatRequestPayload({scene: 'apps.moments',
     char,
     userProfile: input.user,
-    groups: [],
+    groups: groupTurn?[groupTurn.g]:[],
     emojis: [],
     categories: [],
     historyMsgs: range.messages,
@@ -387,7 +390,7 @@ async function send(
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
   const result = JSON.parse(text);
-  return social ? { ...result, privateTurn: social } : result;
+  return { ...result, privateTurn:social,groupTurn };
 }
 export async function markCallSent(id: string) {
   return transaction(async (s) => {
@@ -672,6 +675,7 @@ export async function runActivity(
     );
     input.signal?.throwIfAborted();
     await applyActivity(task, data, char);
+    await commitAside(data.groupTurn,data.groupReply);
     if (data.privateTurn) await commitSocialPrivateReply(data.privateTurn, data.privateReply);
     return true;
   } catch (e) {

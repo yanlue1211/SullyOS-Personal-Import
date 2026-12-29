@@ -530,9 +530,9 @@ const GroupMessageItem = React.memo(({
         <>
             {startsDay && timestampPosition !== 'top_center' && showTimestamp !== 'never' && <ChatDayDivider timestamp={msg.timestamp} visibleByDefault hover={showTimestamp === 'hover'} />}
             {showTopTimeDivider && (
-                <div className={`sully-chat-time-divider flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
+                <div className={`sully-chat-time-divider ${startsDay?"sully-chat-day-divider":""} flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
                     <span className={`sully-chat-timestamp text-[11px] leading-tight font-normal whitespace-nowrap ${isWechatTopCapsule ? 'bg-black/[0.05] text-[#7f7f7f] px-2.5 py-[3px] rounded-[4px]' : 'text-slate-400 px-2 py-0.5 rounded-md'}`}>
-                        {startsDay ? `${getLocalDateKey(new Date(msg.timestamp))} ${timeStr}` : formatChatTimeDivider(msg.timestamp)}
+                        {startsDay ? <time dateTime={getLocalDateKey(new Date(msg.timestamp))}>{getLocalDateKey(new Date(msg.timestamp))} {timeStr}</time> : formatChatTimeDivider(msg.timestamp)}
                     </span>
                 </div>
             )}
@@ -723,6 +723,27 @@ const GroupChat: React.FC = () => {
         });
     };
 
+    const [digest,setDigest]=useState<{group:string;text:string}>();
+    const [digestBusy,setDigestBusy]=useState(false);
+    const readToday=async()=>{
+        if(!activeGroup||digestBusy)return;
+        const llm=route('summary'),g=activeGroup;
+        if(!isRunnableAuxiliaryApi(llm))return addToast('请检查群聊总结预设','error');
+        setDigestBusy(true);
+        try{
+            const midnight=new Date().setHours(0,0,0,0);
+            const rows=(await DB.getRecentGroupMessagesWithCount(g.id,300)).messages.filter(m=>m.timestamp>=midnight);
+            if(!rows.length){setDigest({group:g.id,text:'今天群里还没有消息。'});return;}
+            const history=buildGroupTopicPrompt(g,rows,charactersRef.current,userProfile.name);
+            const prompt=(await loadGroupRelationshipContext(g.members,{sharedOnly:true}))+'\n'+history+'\n本次仅做今日速览，覆盖上面的归档输出格式。直接输出简短纯文本，按话题说明谁在聊什么、有什么约定或未解决的问题。只依据群里公开的发言。';
+            const response=await fetch(llm.baseUrl.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(llm.apiKey||'sk-none')},body:JSON.stringify({model:llm.model,messages:[{role:'user',content:prompt}],temperature:0.3,max_tokens:MIN_FIXED_OUTPUT_TOKENS}),__sullyMeta:{appId:'groupchat',appName:'群聊',purpose:'今日速览'}} as RequestInit);
+            if(!response.ok)throw Error();
+            const data=await safeResponseJson(response);
+            const text=data.choices?.[0]?.message?.content;
+            if(typeof text!=='string'||!text.trim()||isOutputLimitReason(readFinishReason(data)))throw Error();
+            setDigest({group:g.id,text});
+        }catch{addToast('速览失败，未更改聊天记录','error');}finally{setDigestBusy(false);}
+    };
     /** 群公共话题盒整理状态——非空时显示顶部胶囊状态条 */
     const [groupPalaceStatus, setGroupPalaceStatus] = useState<string>('');
 
@@ -861,20 +882,24 @@ const GroupChat: React.FC = () => {
     } | null>(null);
     const preview = directorPreview?.groupId === activeGroup?.id ? directorPreview : null;
     const followPreview = useRef(false);
+    const unreadEntry=useRef(0);
+    const pinned=useRef(true);
     const pageRef = useRef({ id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 });
     useLayoutEffect(() => {
-        pageRef.current = { id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 };
+        unreadEntry.current=Math.max(0,unreadHere||0);
+        pinned.current=true;
+        pageRef.current = { id: activeGroup?.id, limit: Math.max(MESSAGE_PAGE_SIZE,Math.min(500,unreadEntry.current+4)), request: 0 };
         setDirectorPreview(null);
         setMessages([]);
         setCleanupGroup(null);
         setTotalMsgCount(0);
-        setVisibleCount(MESSAGE_PAGE_SIZE);
+        setVisibleCount(pageRef.current.limit);
         setReplyTarget(null);
         setShowPanel('none');
         setIsInputFocused(false);
         setSelectionMode(false);
         setSelectedMsgIds(new Set());
-    }, [activeGroup?.id]);
+    }, [activeGroup?.id,view]);
 
     useEffect(() => {
         if (!activeGroup || view !== 'chat') return;
@@ -1515,7 +1540,13 @@ const GroupChat: React.FC = () => {
         tail.current = { group: activeGroup?.id, id: last?.id };
         if (selectionMode || !last || historyWindow.isOpen()) return;
         if (!previous || previous.group !== activeGroup?.id || previous.id !== last.id) {
-            list.scrollTop = list.scrollHeight;
+            if(unreadEntry.current){
+                const first=messages.slice(-unreadEntry.current)[0];
+                unreadEntry.current=0;
+                const el=list.querySelector<HTMLElement>('[data-group-message-id="'+first?.id+'"]');
+                if(el){list.scrollTop+=el.getBoundingClientRect().top-list.getBoundingClientRect().top-32;return;}
+            }
+            if(!previous?.id||pinned.current||last.role==='user')list.scrollTop=list.scrollHeight;
         }
     }, [messages, activeGroup?.id, selectionMode, view]);
     useLayoutEffect(() => {
@@ -2025,7 +2056,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     });
 
             };
-            const priority = (m?:Message) => groupMembers.filter(c=>m?.metadata?.groupMentionIds?.includes(c.id)||mentions(m?.content||'',groupMembers).some(t=>t.id===c.id));
+            const priority = (m?:Message) => m?.metadata?.groupMentionIds?.length ? groupMembers.filter(c=>m.metadata?.groupMentionIds?.includes(c.id)) : mentions(m?.content||'',groupMembers);
             const first=priority(currentMsgs.at(-1));
             const candidates=groupMembers.filter(c=>!first.includes(c));
             if(!activeGroup.orchestrated)for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
@@ -2456,7 +2487,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     setVoiceDialogueLines(lines);
                 }}>{selectionMode ? `为所选角色消息配音` : '选择消息配音'}</button>
             </div>}
-            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onScroll={historyWindow.handleScroll} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onScroll={e=>{const list=e.currentTarget;pinned.current=list.scrollHeight-list.scrollTop-list.clientHeight<96;historyWindow.handleScroll();}} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
                 <ChatSubtitleLayer enabled={Object.keys(subtitleScopes).length>0} scopedSettings={subtitleScopes}>
                 {!!historyWindow.range && <div className="sticky top-0 z-20 flex justify-center gap-2 pb-2 text-xs font-bold text-slate-700">
                     {searchPage==='away' && <button className="rounded-full bg-white px-3 py-2 shadow" onClick={()=>setSearchPage('open')}>返回搜索结果</button>}
@@ -2539,7 +2570,7 @@ ${memberTimeline || '(暂无互动记录)'}
                             onImageClick={() => {}} onPacketClick={() => {}} onLongPress={() => {}}
                             onReply={() => {}} onToggleSelect={() => {}} selectionMode={false} isSelected={false}
                             styleConfig={memberBubbleThemes.get(bubble.charId)?.ai || PRESET_THEME_GROUP.ai}
-                            themeScopeClass={memberThemeScopeClasses.get(bubble.charId) || 'sully-group-default-theme'}
+                            themeScopeClass={memberThemeScopeClasses.get(bubble.charId) || 'sully-group-default-theme group-base-bubble'}
                             isFirstInGroup={qq||all[i - 1]?.charId !== bubble.charId}
                             isLastInGroup={all[i + 1]?.charId !== bubble.charId}
                             isLatestMessage={i === all.length - 1}
@@ -2575,7 +2606,7 @@ ${memberTimeline || '(暂无互动记录)'}
 
             {/* 输入区 — 复用私聊 ChatInputArea（输入/表情面板/多选删除随 OS 外观设置），
                 actions 面板整体替换为群聊自己的 4 格 */}
-            <AlbumPhotoPicker key={activeGroup?.id} inputRef={fileInputRef} onImageSelect={handleImageFile} />
+            <AlbumPhotoPicker key={"album:"+activeGroup?.id} inputRef={fileInputRef} onImageSelect={handleImageFile} />
             <input type="file" ref={videoInputRef} className="hidden" accept="video/*" onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void handleVideoSelect(file);}}/>
             {videoProgress&&<div role="status" className="px-4 py-2 text-xs text-slate-500">视频处理中 {videoProgress.done}/{videoProgress.total}<button onClick={()=>{videoRunRef.current?.abort();setVideoProgress(null);}} className="ml-4">取消</button></div>}
             {!selectionMode&&activeGroup&&<GroupMentionPicker draft={draft} members={characters.filter(c=>activeGroup.members.includes(c.id))} insert={m=>insertMention(m,true)}/>}
@@ -2709,6 +2740,10 @@ ${memberTimeline || '(暂无互动记录)'}
             {/* Group Settings Modal */}
             <Modal isOpen={modalType === 'settings'} title="群组设置" onClose={() => setModalType('none')} footer={<button onClick={handleUpdateGroupInfo} className="w-full py-3 bg-yellow-300 text-black font-bold rounded-2xl shadow-sm">保存修改</button>}>
                 <div className="space-y-6">
+                    <div className="rounded-2xl bg-yellow-50 p-4 text-sm text-stone-800">
+                    <button type="button" className="font-bold" disabled={digestBusy} onClick={()=>void readToday()}>{digestBusy?'整理中…':'生成今日速览 ↗'}</button>
+                    <p className="text-xs mt-1">今天最近 300 条 · 使用已保存的总结 API 一次 · 不写入记忆</p>
+                    {digest&&digest.group===activeGroup?.id&&<div className="whitespace-pre-wrap mt-3">{digest.text}</div>}</div>
                     {activeGroup&&<GroupSocialSettings group={activeGroup.id} members={characters.filter(c=>activeGroup.members.includes(c.id))} value={social} set={setSocial} presets={apiPresets} monitor={()=>setMonitor(true)}/>}
                     <div className="p-4 rounded-2xl bg-stone-100 text-sm"><b>本群聊天背景</b>
                      {wallpaper&&<img alt="背景预览" src={wallpaper} className="rounded-xl h-24 object-cover w-full mt-3"/>}
@@ -3291,7 +3326,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     if(ok) setSearchPage('away');
                     return ok;
                 }} />}
-            {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onFind={() => {setRecordManagerOpen(false);setSearchPage("open");}} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
+            {recordManagerOpen && activeGroup && <ChatRecordManager key={"records:"+activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onFind={() => {setRecordManagerOpen(false);setSearchPage("open");}} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>
     );
