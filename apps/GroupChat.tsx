@@ -2632,6 +2632,7 @@ ${memberTimeline || '(暂无互动记录)'}
             {!selectionMode&&activeGroup&&<GroupMentionPicker draft={draft} members={characters.filter(c=>activeGroup.members.includes(c.id))} insert={m=>insertMention(m,true)}/>}
             <ChatInputArea
                 personalMediaEnabled voicePanelOpen={media==='voice'} voiceBusy={busyVoice}
+                skinActive={qq}
                 key={activeGroup?.id}
                 input={draft}
                 setInput={setInput}
@@ -2921,7 +2922,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 <section><h3>群聊读取私聊</h3>
                     {/* Member Timeline Cap */}
                     <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">默认每人读取 ({tempMemberTimelineCap||"自动"})</label>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">默认每人读取（含活动卡） ({tempMemberTimelineCap||"自动"})</label>
                         <input type="range" min="0" max="200" step="10" value={tempMemberTimelineCap} onChange={e => setTempMemberTimelineCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
                         <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>自动</span><span>200 (上限)</span></div>
                     </div>

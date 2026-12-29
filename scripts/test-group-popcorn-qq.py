@@ -1,11 +1,12 @@
 """Actual GroupChat fixture; no live API, no personal data. Run Vite port 5177 first."""
 from pathlib import Path
 import os
+import base64
 from playwright.sync_api import sync_playwright
 out=Path("output/group-popcorn-qq")
 out.mkdir(parents=True,exist_ok=True)
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE", "/usr/bin/chromium"),args=["--no-sandbox"],headless=True)
+    browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_EXECUTABLE", "/usr/bin/chromium"),args=["--no-sandbox","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"],headless=True)
     page=browser.new_page(viewport={"width":390,"height":844},reduced_motion="reduce")
     errors=[]
     calls=[]
@@ -24,17 +25,23 @@ with sync_playwright() as p:
     assert root.count()==1
     assert page.locator(".sully-chat-header .sully-chat-avatar").is_visible()
     assert page.get_by_role("button",name="群设置",exact=True).is_visible()
+    tool=page.locator(".sully-chat-tools")
+    assert tool.count()==1
     for w in [390,320]:
         page.set_viewport_size({"width":w,"height":844 if w==390 else 740})
         page.wait_for_timeout(250)
         input=page.locator(".sully-chat-textarea")
         send=page.locator(".sully-chat-send-button")
-        emoji=page.get_by_role("button",name="表情包",exact=True)
-        more=page.get_by_role("button",name="聊天功能",exact=True)
-        boxes=[x.bounding_box() for x in [input,send,emoji,more]]
+        emoji=tool.get_by_role("button",name="表情",exact=True)
+        more=tool.get_by_role("button",name="更多",exact=True)
+        mic=tool.get_by_role("button",name="语音",exact=True)
+        photos=tool.get_by_role("button",name="相册",exact=True)
+        camera=tool.get_by_role("button",name="相机",exact=True)
+        boxes=[x.bounding_box() for x in [input,send,mic,photos,camera,emoji,more]]
         assert all(b and b["x"]>=0 and b["x"]+b["width"]<=w+1 for b in boxes),boxes
-        assert boxes[2]["y"]>=boxes[0]["y"]+boxes[0]["height"]-1,boxes
-        assert boxes[3]["y"]>=boxes[0]["y"]+boxes[0]["height"]-1,boxes
+        assert all(x["y"]>=boxes[0]["y"]+boxes[0]["height"]-1 for x in boxes[2:]),boxes
+        assert all(x["width"]>=44 for x in boxes[2:]),boxes
+        assert not page.get_by_role("button",name="聊天功能",exact=True).is_visible()
         assert not page.evaluate("document.documentElement.scrollWidth>innerWidth")
         page.screenshot(path=str(out/f"normal-{w}.png"))
         input.fill("这个位置很舒服")
@@ -51,6 +58,36 @@ with sync_playwright() as p:
         page.wait_for_timeout(250)
         assert page.locator(".sully-chat-panel").evaluate("(e)=>e.getBoundingClientRect().height>0")
         emoji.click()
+        mic.click()
+        page.get_by_role("tab",name="真实语音").wait_for()
+        page.get_by_role("button",name="按住录音").wait_for()
+        page.screenshot(path=str(out/f"voice-{w}.png"))
+        page.get_by_role("button",name="关闭语音面板").click()
+        camera.click()
+        page.get_by_role("dialog",name="拍照").wait_for()
+        page.get_by_role("button",name="关闭相机").click()
+    # Shared shortcuts use actual group data paths. Chromium fake microphone,
+    # generated test photo; no personal audio or external paid model.
+    page.set_viewport_size({"width":390,"height":844})
+    photos=tool.get_by_role("button",name="相册",exact=True)
+    data=page.evaluate("""()=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');x.fillStyle='#ffe9a4';x.fillRect(0,0,32,32);return c.toDataURL('image/png').split(',')[1]}""")
+    with page.expect_file_chooser() as chooser:
+        photos.click()
+    chooser.value.set_files({"name":"qa-popcorn.png","mimeType":"image/png","buffer":base64.b64decode(data)})
+    page.wait_for_function("""async()=>{const {DB}=await import('/utils/db.ts');return (await DB.getGroupMessages('qa-popcorn')).some(x=>x.type==='image'&&x.role==='user')}""",timeout=20000)
+    tool.get_by_role("button",name="语音",exact=True).click()
+    rec=page.get_by_role("button",name="按住录音")
+    rec.wait_for()
+    box=rec.bounding_box()
+    page.mouse.move(box["x"]+box["width"]/2,box["y"]+box["height"]/2)
+    page.mouse.down()
+    page.get_by_text("松开结束",exact=False).wait_for(timeout=10000)
+    page.wait_for_timeout(1100)
+    page.mouse.up()
+    page.get_by_role("button",name="重新录制").wait_for(timeout=15000)
+    page.screenshot(path=str(out/"recorded-390.png"))
+    page.locator(".sully-media-composer").get_by_role("button",name="发送",exact=True).click()
+    page.wait_for_function("""async()=>{const {DB}=await import('/utils/db.ts');return (await DB.getGroupMessages('qa-popcorn')).some(x=>x.type==='audio'&&x.role==='user')}""",timeout=30000)
     page.get_by_role("button",name="群设置",exact=True).click()
     page.get_by_role("button",name="外观",exact=False).filter(has_text="白框").click()
     page.get_by_role("button",name="跟随装扮",exact=True).click()
@@ -58,8 +95,10 @@ with sync_playwright() as p:
     page.locator(".sully-chat-root:not(.group-qq)").wait_for()
     assert page.locator(".sully-chat-header").evaluate("(e)=>getComputedStyle(e).backgroundColor")== "rgb(215, 234, 218)"
     assert page.locator(".sully-chat-composer").evaluate("(e)=>getComputedStyle(e).display")!="grid"
+    assert page.locator(".sully-chat-tools").count()==0
+    assert page.get_by_role("button",name="聊天功能",exact=True).is_visible()
     page.screenshot(path=str(out/"custom-320.png"))
     assert not calls,calls
     assert not errors,errors
-    print("PASS actual group chat 320/390, avatar/settings, two-row inputs, typing, plus/emoji, custom CSS, zero API calls.")
+    print("PASS actual group chat 320/390, avatar/settings, QQ five toolbar actions, typed input, mock microphone recording and photo send, camera dialog, custom CSS, zero API calls.")
     browser.close()

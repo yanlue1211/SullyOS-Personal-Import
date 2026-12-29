@@ -154,7 +154,7 @@
 }
 
 /* 黑黄爆米花 QQ 白框：独立于私聊、旧白框和成员气泡。
-   使用共享输入区的实际按钮，第一排输入/发送，第二排表情/功能。 */
+   复用私聊内置 QQ 的真实双层工具栏及交互，白色输入框替代猫图。 */
 .sully-chat-root.group-qq {
   --popcorn-ink: #29251b;
   --popcorn-gold: #f2cb45;
@@ -215,83 +215,107 @@
 }
 .sully-chat-root.group-qq .sully-chat-composer {
   display: grid !important;
-  grid-template-columns: minmax(0, 1fr) 40px 40px 60px;
-  grid-template-rows: minmax(42px, auto) 40px;
-  grid-template-areas: "field field field send" "decoration emoji more .";
+  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-rows: minmax(36px, auto) 3rem;
   align-items: center;
-  gap: 3px 6px;
-  padding: 8px 12px 4px !important;
+  gap: 0;
+  padding: 8px 4.7% 0 !important;
+  isolation: isolate;
   background: linear-gradient(180deg, #fff8e6, #ffedb7);
 }
+/* One continuous white field, without external art. */
+.sully-chat-root.group-qq .sully-chat-composer::after {
+  content: "";
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: stretch;
+  background: #fffefd;
+  border: 1px solid var(--popcorn-line);
+  border-radius: 12px;
+  pointer-events: none;
+  z-index: -1;
+}
+.sully-chat-root.group-qq .sully-chat-composer:focus-within::after {
+  border-color: #b49239;
+  box-shadow: 0 0 0 1px #b4923940;
+}
+.sully-chat-root.group-qq .sully-chat-composer :is(.sully-chat-actions-button, button[aria-label="表情包"]) {
+  display: none !important;
+}
 .sully-chat-root.group-qq .sully-chat-composer .sully-chat-input-wrap {
-  display: contents !important;
+  grid-area: 1 / 1;
+  background: transparent !important;
+  border: none !important;
+  padding: 7px 0 5px 4px !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 .sully-chat-root.group-qq .sully-chat-composer .sully-chat-textarea {
-  grid-area: field;
-  align-self: stretch;
-  width: 100% !important;
-  min-height: 42px;
-  padding: 9px 12px !important;
-  background: #fffdf6 !important;
-  border: 1px solid var(--popcorn-line) !important;
-  border-radius: 12px !important;
+  align-self: center;
+  width: 100%;
+  min-height: 1.2rem;
+  max-height: 4.15rem;
+  padding: 0 .42rem !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
   color: var(--popcorn-ink) !important;
   caret-color: #94721a;
-  font-family: inherit !important;
+  font-family: var(--app-font, sans-serif) !important;
   font-size: 16px !important;
-  line-height: 22px !important;
-  box-shadow: inset 0 1px 2px #4d380b06;
+  line-height: 1.375rem !important;
+  text-align: left;
+  outline: none !important;
+  box-shadow: none !important;
 }
-.sully-chat-root.group-qq .sully-chat-composer .sully-chat-textarea:focus {
-  outline: 2px solid #ae8628 !important;
-  outline-offset: 1px;
-}
-.sully-chat-root.group-qq .sully-chat-textarea::placeholder { color: #988a64 !important; }
+.sully-chat-root.group-qq .sully-chat-textarea::placeholder { color: transparent !important; }
 .sully-chat-root.group-qq .sully-chat-composer .sully-chat-send-button {
-  grid-area: send;
-  width: 100%;
+  grid-area: 1 / 2;
+  align-self: end;
+  width: 44px;
   min-width: 0;
-  height: 40px;
-  border-radius: 12px !important;
-  background: #29251b !important;
-  color: #ffe27a !important;
-  border: 0 !important;
-  padding: 0 8px;
-  box-shadow: 0 2px 4px #30250e18 !important;
-}
-.sully-chat-root.group-qq .sully-chat-composer .sully-chat-actions-button,
-.sully-chat-root.group-qq .sully-chat-composer [aria-label="表情包"] {
-  width: 40px;
-  height: 40px;
+  height: 36px;
   display: grid;
   place-items: center;
-  padding: 0 !important;
-  border-radius: 10px;
-  color: var(--popcorn-ink) !important;
-  background: transparent;
+  background: transparent !important;
+  color: #8c661b !important;
   border: 0 !important;
+  padding: 5px 0 0;
+  box-shadow: none !important;
 }
-.sully-chat-root.group-qq .sully-chat-composer .sully-chat-actions-button { grid-area: more; }
-.sully-chat-root.group-qq .sully-chat-composer [aria-label="表情包"] { grid-area: emoji; }
-.sully-chat-root.group-qq .sully-chat-composer [aria-expanded="true"] { background: #f3d878 !important; }
-.sully-chat-root.group-qq .sully-chat-composer::before {
-  grid-area: decoration;
-  content: "🍿";
-  font-size: 20px;
-  justify-self: start;
-  margin-left: 5px;
-  opacity: .86;
-  pointer-events: none;
+.sully-chat-root.group-qq .sully-chat-send-button svg {
+  width: 1.3rem;
+  height: 1.3rem;
 }
-.sully-chat-root.group-qq .sully-chat-composer::after {
-  grid-area: decoration;
-  content: "";
-  width: 42px;
-  height: 6px;
-  margin-left: 34px;
-  border-radius: 999px;
-  background: repeating-linear-gradient(90deg, #ddbd57 0 5px, transparent 5px 9px);
-  pointer-events: none;
+.sully-chat-root.group-qq .sully-chat-tools {
+  grid-area: 2 / 1 / 3 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sully-chat-root.group-qq .sully-chat-tools button {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  font-size: 24px;
+  color: var(--popcorn-ink) !important;
+  border: 0;
+  border-radius: 10px;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.sully-chat-root.group-qq .sully-chat-tools button:active { opacity: .6; }
+.sully-chat-root.group-qq .sully-chat-tools button[aria-expanded="true"] { background: #f3d878 !important; }
+.sully-chat-root.group-qq .sully-chat-tools .sully-chat-tool-more svg {
+  border: 1.65px solid;
+  border-radius: 50%;
+  padding: 2px;
+}
+.sully-chat-root.group-qq .sully-media-composer {
+  background: #fff9e5 !important;
+  color: var(--popcorn-ink) !important;
+  border: 1px solid var(--popcorn-line);
 }
 .sully-chat-root.group-qq .sully-chat-emoji-suggestions,
 .sully-chat-root.group-qq .sully-chat-auto-reply {

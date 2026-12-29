@@ -130,9 +130,10 @@ export function privateForGroup(
   if (cap <= 0) return [];
   const limits = single ? [80, 30, 15, 5] : [50, 20, 10, 5],
     out: Message[] = [];
-  let cards = 0,
-    normal = 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
+  // Input already follows each role's readable context window. All eligible
+  // private messages (including activity cards) share the same member cap
+  // and age bucket; never refill from outside that window.
+  for (let i = messages.length - 1; i >= 0 && out.length < cap; i--) {
     const m = messages[i],
       age = (now - m.timestamp) / 3600000;
     if (
@@ -142,16 +143,10 @@ export function privateForGroup(
       m.type === 'secret_note'
     )
       continue;
-    if (m.type === 'moments_card' || m.type === 'vr_card') {
-      if (cards++ < 5) out.push(m);
-    } else if (
-      normal < cap &&
-      limits[age < 6 ? 0 : age < 24 ? 1 : age < 72 ? 2 : 3]-- > 0
-    ) {
-      out.push(m);
-      normal++;
-    }
-    if (normal >= cap && cards >= 5) break;
+    const bucket = age < 6 ? 0 : age < 24 ? 1 : age < 72 ? 2 : 3;
+    if (limits[bucket] <= 0) continue;
+    limits[bucket]--;
+    out.push(m);
   }
   return out.reverse();
 }

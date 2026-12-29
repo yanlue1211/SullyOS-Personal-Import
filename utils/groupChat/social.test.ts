@@ -9,6 +9,7 @@ import {
   mentions,
 } from './social';
 import { fresh, pickVisit, reserve } from './visits';
+import { computeContextRangeSnapshot } from '../chatContextRange';
 import {
   controlMonitor,
   readMonitor,
@@ -26,7 +27,7 @@ const rows = (n: number, age: number, type = 'text') =>
       ({ timestamp: now - age * hour, id, type, content: '短句' }) as any,
   );
 describe('群聊社交范围', () => {
-  it('七天原文退出、活动另计、话题盒不循环', () => {
+  it('七天原文退出、活动共用额度、话题盒不循环', () => {
     const list = [
       ...rows(5, 168),
       ...rows(30, 96),
@@ -36,8 +37,8 @@ describe('群聊社交范围', () => {
       ...rows(9, 1, 'moments_card'),
       ...rows(7, 1, 'group_topic_card'),
     ];
-    expect(privateForGroup(list, {} as any, 'a', false, now)).toHaveLength(75);
-    expect(privateForGroup(list, {} as any, 'a', true, now)).toHaveLength(105);
+    expect(privateForGroup(list, {} as any, 'a', false, now)).toHaveLength(70);
+    expect(privateForGroup(list, {} as any, 'a', true, now)).toHaveLength(100);
     expect(
       privateForGroup(
         list,
@@ -49,6 +50,42 @@ describe('群聊社交范围', () => {
     ).toEqual([]);
     expect(recentForPrivate(list.slice(0, 90), 100, now)).toHaveLength(40);
     expect(groupBudget(['过长'.repeat(1000), '刚才'], 10)).toBe('刚才');
+  });
+  it('不常私聊成员的 12 张活动卡和 3 条私聊同占上限，无单独五张限制', () => {
+    const list = [...rows(6, 2, 'moments_card'), ...rows(6, 2, 'vr_card'), ...rows(3, 1)];
+    const group = {memberTimelineCap: 40, social:{privateLimits:{a:20,b:0}}} as any;
+    expect(privateForGroup(list, group, 'a', false, now)).toEqual(list);
+    expect(privateForGroup(list, group, 'a', true, now)).toEqual(list);
+    expect(privateForGroup(list, group, 'b', false, now)).toEqual([]);
+    const busy = [...rows(30, 5), ...rows(12, 4, 'vr_card'), ...rows(8, 2)];
+    expect(privateForGroup(busy, group, 'a', false, now)).toEqual(busy.slice(-20));
+    expect(privateForGroup(busy, group, 'c', false, now)).toEqual(busy.slice(-40));
+  });
+  it('混合记录遵守分段和七天边界，排除秘密便签和群消息', () => {
+    const list = [
+      ...rows(3, 168, 'vr_card'), ...rows(9, 167, 'moments_card'),
+      ...rows(12, 72, 'vr_card'), ...rows(20, 24, 'moments_card'),
+      ...rows(40, 6, 'vr_card'), ...rows(90, 5, 'moments_card'),
+      ...rows(1, 1, 'secret_note'), ...rows(1, 1, 'group_topic_card'),
+      {...rows(1, 0, 'vr_card')[0],groupId:'another-group'},
+    ];
+    const group = {memberTimelineCap: 200} as any;
+    for (const [single, limits] of [[false,[50,20,10,5]],[true,[80,30,15,5]]] as const) {
+      const result = privateForGroup(list, group, 'a', single, now);
+      const ages = result.map(m => (now - m.timestamp)/hour);
+      expect([ages.filter(a=>a<6).length,ages.filter(a=>a>=6&&a<24).length,ages.filter(a=>a>=24&&a<72).length,ages.filter(a=>a>=72&&a<168).length]).toEqual(limits);
+      expect(result.every(m=>!m.groupId&&m.type!=='secret_note'&&m.type!=='group_topic_card')).toBe(true);
+      expect(ages.every(a=>a<168)).toBe(true);
+    }
+  });
+  it('先遵守自适应水位线与手动断点，再按统一额度取卡和文本', () => {
+    const raw = Array.from({length: 22}, (_, i) => ({...rows(1,1,i % 2 ? 'vr_card' : 'text')[0], id:i+1}));
+    const char = {contextRangeMode:'adaptive',autoArchiveEnabled:true} as any;
+    const group = {memberTimelineCap:20} as any;
+    const adaptive = computeContextRangeSnapshot(raw,char,16).messages;
+    expect(privateForGroup(adaptive,group,'a',false,now).map(m=>m.id)).toEqual([17,18,19,20,21,22]);
+    const manual = computeContextRangeSnapshot(raw,{contextRangeMode:'manual',contextLimit:10,contextUserStartMessageId:19} as any,16).messages;
+    expect(privateForGroup(manual,group,'a',true,now).map(m=>m.id)).toEqual([19,20,21,22]);
   });
   it('备注仅用于显示，网名用于点名', () => {
     const a = {

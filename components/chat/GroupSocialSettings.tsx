@@ -279,7 +279,7 @@ export default function GroupSocialSettings({
           {' '}
           <details open>
             <summary className="font-bold cursor-pointer">成员单独设置</summary>
-            <p>留空跟随 · 0 关闭</p>
+            <p>含活动卡 · 留空跟随 · 0 关闭</p>
             {members.map((c) => (
               <label
                 key={c.id}
