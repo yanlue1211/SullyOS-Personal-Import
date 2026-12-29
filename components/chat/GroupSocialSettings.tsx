@@ -13,6 +13,7 @@ export default function GroupSocialSettings({
   members,
   presets,
   monitor,
+  page, fallback,
 }: {
   value: SocialSettings;
   set: (s: SocialSettings) => void;
@@ -20,6 +21,8 @@ export default function GroupSocialSettings({
   members: CharacterProfile[];
   presets: ApiPreset[];
   monitor: () => void;
+  page: string;
+  fallback: number;
 }) {
   const patch = (fields: Partial<SocialSettings>) => set({ ...s, ...fields });
   const plus = members.reduce((n, c) => n + quota(s.extra?.[c.id]), 0);
@@ -85,7 +88,7 @@ export default function GroupSocialSettings({
         accentColor: '#c49100',
       }}
     >
-      <button
+{page==='接口'&&<>      <button
         type="button"
         className="text-left w-full rounded-2xl p-4"
         style={{ background: '#242420', color: '#fff' }}
@@ -116,10 +119,11 @@ export default function GroupSocialSettings({
           单人成员改用本人私聊 API
         </label>
         <p className="text-xs mt-2">
-          指定预设失效时停止。预设将收到对应成员的人设、交织及可读聊天背景。语音与识图仍用原设置。
+          预设失效时暂停
         </p>
       </details>
-      <label className="flex justify-between items-center font-bold">
+</>}
+{page==='自主'&&<>      <label className="flex justify-between items-center font-bold">
         离开群聊后自主聊天
         <input
           type="checkbox"
@@ -127,25 +131,33 @@ export default function GroupSocialSettings({
           onChange={(e) => patch({ enabled: e.target.checked })}
         />
       </label>
-      <p className="text-xs leading-relaxed">
-        网页前台运行，00:30–08:30
-        休息。看群可保持沉默，每次请求仍可能收费。机会无需用完，不补发。
-      </p>
+
+      
+      <div className="rounded-2xl p-3 bg-amber-50">
+        <label className="flex justify-between font-bold">关网页后继续群聊
+        <input type="checkbox" disabled={!s.enabled} checked={!!s.enabled&&!!s.cloud}
+         onChange={e=>patch({cloud:e.target.checked})}/></label>
+        {s.enabled&&s.cloud&&<p>使用本群额度 · 同步上下文和 API 到个人 Worker</p>}
+        {s.enabled&&s.cloud&&<>
+        <label className="block mt-3"><input type="checkbox" checked={!!s.cloudAside} onChange={e=>patch({cloudAside:e.target.checked})}/> 主动消息和即时对话顺手看群</label>
+        
+        </>}
+      </div>
       <label className="block">
         <input
           type="checkbox"
           checked={!!s.concern}
           onChange={(e) => patch({ concern: e.target.checked })}
         />{' '}
-        主动消息 2.0 发出一小时未回时，可优先抽到本人
+        主动消息 1 小时未回，优先抽本人
       </label>
       <p className="text-xs">
-        仅本机已收到的消息。每天最多优先一次，占用随机机会，可保持沉默。
+        每天 1 次 · 占随机额度
       </p>
       <details>
         <summary className="font-bold">顺手看群 · 复用当前请求</summary>
         <p className="text-xs my-2">
-          跟随自主聊天开关。会把群背景发给相应接口，可能增加输入用量。仅本地任务，私聊有新群消息时才看。
+          复用原请求
         </p>
         {(['chat', 'moments', 'world'] as const).map((k, i) => (
           <label key={k} className="block py-2">
@@ -158,19 +170,6 @@ export default function GroupSocialSettings({
           </label>
         ))}
       </details>
-      <label className="flex justify-between">
-        群内提示音
-        <select
-          value={s.mute || 'none'}
-          onChange={(e) =>
-            patch({ mute: e.target.value as SocialSettings['mute'] })
-          }
-        >
-          <option value="none">全部消息</option>
-          <option value="mentions">仅 @ 我</option>
-          <option value="all">静音</option>
-        </select>
-      </label>
       <div className="flex justify-between items-center">
         每日导演
         {counter('导演', quota(s.director, 5), (director) =>
@@ -223,15 +222,31 @@ export default function GroupSocialSettings({
         />{' '}
         提问或点名可提前下一次导演机会
       </label>
-      <details>
-        <summary className="font-bold cursor-pointer">每人私聊读取上限</summary>
+</>}
+{page==='外观'&&<>      <label className="flex justify-between">
+        群内提示音
+        <select
+          value={s.mute || 'none'}
+          onChange={(e) =>
+            patch({ mute: e.target.value as SocialSettings['mute'] })
+          }
+        >
+          <option value="none">全部消息</option>
+          <option value="mentions">仅 @ 我</option>
+          <option value="all">静音</option>
+        </select>
+      </label>
+</>}
+{page==='上下文'&&<>      <details open>
+        <summary className="font-bold cursor-pointer">成员单独设置</summary>
+        <p>留空跟随 · 0 关闭</p>
         {members.map((c) => (
           <label key={c.id} className="flex justify-between items-center my-2">
             <span className="truncate">{groupLabel(c)}</span>
             <input
               className="w-28 p-2 rounded-lg"
               type="number"
-              placeholder="自动"
+              placeholder={fallback?'跟随 '+fallback:'跟随默认'}
               min={0}
               max={200}
               value={s.privateLimits?.[c.id] ?? ''}
@@ -249,14 +264,7 @@ export default function GroupSocialSettings({
           </label>
         ))}
       </details>
-      <label className="block">
-        <input
-          type="checkbox"
-          checked={s.qq !== false}
-          onChange={(e) => patch({ qq: e.target.checked })}
-        />{' '}
-        黑黄 QQ 白框 · 群专属自定义优先
-      </label>
+</>}
     </section>
   );
 }

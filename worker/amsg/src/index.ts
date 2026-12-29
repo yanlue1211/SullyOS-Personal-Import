@@ -71,6 +71,8 @@ import {
 import { stripReasoningTags } from '@rei-standard/amsg-shared';
 import { settleReproduction, traceDiagnosticTransport, writeDiagnosticStage } from './reproduction';
 import { DIAGNOSTIC_NAMESPACE, DIAGNOSTIC_RETENTION_DAYS, diagnosticRunId } from '../../../utils/amsgReproduction';
+import { groupAside,finishAside,trackGroupPush } from './groupFire';
+import { extractGroup } from '../../../utils/groupChat/cloudProtocol';
 import { splitCare, validAction } from '../../../features/anyu/protocol';
 import { AMSG_BUNDLE_VERSION } from '../../../utils/amsgBundleVersion';
 // 「上一次推送被判订阅失效」的形状，跟前端体检共用一个类型定义（那份是零依赖纯叶子；
@@ -471,6 +473,8 @@ function readSeenScheduledNotices(value?: string): string[] {
 }
 
 interface FireStash {
+  groupLink?: string;
+  groupTurn?: Awaited<ReturnType<typeof groupAside>>;
   wishRead?:Outcome;
   wishPrivate?:boolean;
   wishActionCount?:number;
@@ -1258,6 +1262,9 @@ export const amsgFireSettled = async (
   if (cancelled) stash.selfLogTexts = null;
   const committed = !cancelled && (info.outboxed === true || stash.actionResultCommitted === true);
   const delivered = committed || (info.sentCount ?? 0) > 0;
+  if(!cancelled&&delivered&&stash.selfLogTexts?.length&&stash.groupLink&&info.readState){
+    await trackGroupPush(info.readState,info.writeState,stash.groupLink,stash.charId,stash.instant?0:stash.firedAt).catch(()=>{});
+  }
 
   // 这一轮往云端回写的条目攒在一起，收尾一次写完。
   const stateWrites: Array<{ key: string; value: string | null }> = [];
@@ -2782,7 +2789,10 @@ export const amsgHooks = {
         && t.taskUuid !== ctx.task.uuid);
     // 显式标注而不是 satisfies：下面即时对话那一支要往 emotionEvalPromise 上写 promise，
     // 用 satisfies 的话这个字段会被推成字面量 null 类型，写不进去。
+    const groupTurn = !dateLeave && ctx.task.uuid
+      ? await groupAside(ctx.readState,charRows,charId,instant,ctx.now.getTime(),ctx.task.uuid+'-'+occurrenceMs).catch(()=>undefined) : undefined;
     const stash: FireStash = {
+      groupTurn,groupLink:charRows.find(r=>r.key==='group-link-v1')?.value,
       selfScheduleAllowed,
       thinkingChainEnabled: pack.thinkingChainEnabled === true,
       firePack: pack,
@@ -3038,6 +3048,7 @@ export const amsgHooks = {
           })();
       }
 
+      if(groupTurn) instantMessages.push({role:'system' as const,content:groupTurn.prompt});
       return {
         messages: instantMessages,
         ...common,
@@ -3104,7 +3115,7 @@ export const amsgHooks = {
       })().catch(() => ({ raw: null, error: null }));
     }
     return {
-      messages: [{ role: 'user' as const, content: scheduledPrompt }],
+      messages: [{ role: 'user' as const, content: scheduledPrompt+(groupTurn?.prompt||'') }],
       ...common,
     };
   },
@@ -3124,7 +3135,8 @@ export const amsgHooks = {
     }
 
     const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ''));
-    const care=splitCare(lifeStatus.body);
+    const aside=extractGroup(lifeStatus.body);
+    const care=splitCare(aside.text);
     let content = care.text;
 
     // 任务身份直接从 ctx 上读（sessionId 是给日志和去重用的不透明串，不拿它切）。
@@ -3352,6 +3364,10 @@ export const amsgHooks = {
     // After overlap checks, before the silent path. No notification, no extra LLM round.
     const careActions=decision.decision==="tool-request" || response?.choices?.[0]?.finish_reason==="length"
       ? [] : care.actions.filter(validAction);
+    if(stash.groupTurn && decision.decision!=='tool-request' && response?.choices?.[0]?.finish_reason!=='length'){
+      ctx.throwIfCancelled?.();
+      await finishAside(ctx,stash.groupTurn,aside.value).catch(()=>console.warn('[group] optional reply not saved'));
+    }
     if(!stash.instant && stash.firePack?.anyuGuide && careActions.length &&
        ctx.metadata?.[AMSG_DATE_LEAVE_META]!==true){
       if(!ctx.emitResult)throw Error("AMSG2_RESULT_UNSUPPORTED");

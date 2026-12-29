@@ -280,7 +280,7 @@ export function plannedSleepMinutes(text: string, hour: number) {
 }
 
 // 自主活动与主动消息共用同一个起床窗口。这里只读，不写病程或日程。
-export async function restingForActivity(c: CharacterProfile, at: number) {
+export async function restingForActivity(c: CharacterProfile, at: number, customWindow = false) {
   if (c.timeAwarenessEnabled === false) return false;
   const { DB } = await import("./db");
   const local = nowInTimeZone(resolveCharTimeZone(c), new Date(at));
@@ -305,7 +305,7 @@ export async function restingForActivity(c: CharacterProfile, at: number) {
   }
   if (sleeping && minute - time(slot) < age &&
       (minute < 360 || time(slot) >= 1200 || minute - time(slot) < 120)) return true;
-  if (minute >= 900) return false;
+  if (customWindow || minute >= 900) return false;
   const plan = await readRest(c, at, last ?? undefined, schedule);
   return !!plan && !plan.awake && at < plan.readyAt;
 }

@@ -1479,6 +1479,8 @@ export const DB = {
       tx.oncomplete = () => {
         if (inserted) {
           changedConversation(msg);
+          if(msg.groupId && msg.role==='assistant' && typeof window!=='undefined')
+            window.dispatchEvent(new CustomEvent('inbox-group-message',{detail:msg}));
           recordProactiveUserActivity(msg, msg.timestamp ?? Date.now());
           try {
             for (const key of [`mp_lastMsgId_${msg.charId}`, ...(msg.groupId ? [`mp_lastMsgId_group_${msg.groupId}`] : [])]) {

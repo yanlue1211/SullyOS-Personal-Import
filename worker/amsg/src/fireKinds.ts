@@ -1,3 +1,5 @@
+import { groupHandler } from './groupFire';
+import { GROUP_JOB } from '../../../utils/groupChat/cloudProtocol';
 import { yiyuHandler } from './yiyuFire';
 import { YIYU_JOB_KIND } from '../../../features/yiyu/jobProtocol';
 import { CLOUD_GEN_KIND } from '../../../utils/amsgCloudGenJob';
@@ -40,6 +42,7 @@ export type KindWriteState = (
  * 反过来再 import 类型就成了循环。字段是 FireCtx 的子集，结构上天然兼容。
  */
 export interface KindFireCtx {
+  scheduleTask?: (options:{uuid:string;firstSendTime:string;recurrenceType:string;messageType:string;messageSubtype:string;metadata:Record<string,unknown>})=>Promise<{created:boolean}>;
   task: {
     id?: string | number | null;
     uuid?: string | null;
@@ -121,7 +124,7 @@ export interface FireKindHandler {
  */
 export const FIRE_KIND_HANDLERS: Record<string, FireKindHandler> = Object.assign(
   Object.create(null) as Record<string, FireKindHandler>,
-  { [YIYU_JOB_KIND]: yiyuHandler, [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
+  { [GROUP_JOB]: groupHandler, [YIYU_JOB_KIND]: yiyuHandler, [CLOUD_GEN_KIND]: cloudGenHandler, [ARRIVAL_APPOINTMENT_KIND]: arrivalAppointmentHandler, [PLATE_CONSOLIDATE_KIND]: plateConsolidateHandler, diagnostic: reproductionHandler, [PET_CLOUD_KIND]: tapnestHandler },
 );
 
 /** 挂在 scratch 上跨 hook 传递的键。 */

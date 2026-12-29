@@ -10,6 +10,13 @@ import { resolveDialogueApi } from '../characterApi';
 import { isRunnableAuxiliaryApi } from '../auxiliaryApi';
 
 export interface SocialSettings {
+  quiet?: import('./quiet').Quiet;
+  memberQuiet?: Record<string,import('./quiet').Quiet>;
+  cloud?: boolean;
+  cloudAside?: boolean;
+  cloudRevision?: string;
+  cloudUntil?: number;
+  whitebox?: 'qq'|'custom';
   enabled?: boolean;
   director?: number;
   random?: number;

@@ -1,3 +1,5 @@
+import {groupRest} from './quiet';
+import {resolveCharTimeZone} from '../timezone';
 import type { useOS } from '../../context/OSContext';
 import type { GroupProfile, CharacterProfile, Message } from '../../types';
 import { DB } from '../db';
@@ -60,11 +62,8 @@ const active = (os: Session, g: GroupProfile) =>
   os.groups.some((x) => x.id === g.id && key(x) === key(g));
 export async function automaticGroupTick(current: () => Session) {
   const os = current(),
-    now = Date.now(),
-    clock = new Date(now),
-    minute = clock.getHours() * 60 + clock.getMinutes();
+    now = Date.now();
   if (
-    (minute >= 30 && minute < 510) ||
     document.visibilityState !== 'visible' ||
     !os.isDataLoaded ||
     os.sysOperation.status !== 'idle'
@@ -72,13 +71,13 @@ export async function automaticGroupTick(current: () => Session) {
     return;
   for (const g of os.groups) {
     const s = g.social;
-    if (!s?.enabled || isGroupReplyActive(g.id)) continue;
+    if (!s?.enabled || s.cloud || isGroupReplyActive(g.id)) continue;
     const run = async (abort: AbortController) => {
       const v = readLedger(g.id, now);
       const all = os.characters.filter((c) => g.members.includes(c.id)),
         awake: CharacterProfile[] = [];
       for (const c of all)
-        if (!(await restingForActivity(c, now))) awake.push(c);
+        if (!groupRest(s,c.id,now,resolveCharTimeZone(c)) && !(await restingForActivity(c, now, !!s.memberQuiet?.[c.id]))) awake.push(c);
       const history = (await DB.getRecentGroupMessagesWithCount(g.id, 150))
         .messages;
       const last = history.at(-1);
