@@ -18,7 +18,7 @@ import { loadCharacterContextMessages } from '../chatContextRange';
 
 import type {
     CharacterProfile, UserProfile, GroupProfile, RealtimeConfig, APIConfig,
-    WorldProfile, WorldEpisode, WorldCharBeat, WorldCardMeta,
+    WorldProfile, WorldEpisode, WorldCharBeat, WorldCardMeta, WorldRelationship,
 } from '../../types';
 import { DB } from '../db';
 import { recoverWorldProgress } from './episodeOrder';
@@ -98,6 +98,17 @@ export function applyRelationshipDeltas(world: WorldProfile, beats: WorldCharBea
             if (rd.newLabel) rel.label = rd.newLabel;
         }
     }
+}
+
+/** 只提交从打开设置起主动改动的字段，不复活期间移除的关系。 */
+export function mergeRelationshipEdits(before: WorldRelationship[], edited: WorldRelationship[], latest: WorldRelationship[]): WorldRelationship[] {
+    const find = (list: WorldRelationship[], r: WorldRelationship) => list.find(x => x.fromId === r.fromId && x.toId === r.toId);
+    const kept = latest.filter(r => find(edited, r) || !find(before, r)).map(r => {
+        const was = find(before, r), now = find(edited, r);
+        if (!now) return r;
+        return { ...r, ...(now.value !== was?.value ? { value: now.value } : {}), ...(now.label !== was?.label ? { label: now.label } : {}) };
+    });
+    return [...kept, ...edited.filter(r => !find(latest, r) && !find(before, r))];
 }
 
 /**

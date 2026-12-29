@@ -24,7 +24,7 @@ import { DB } from '../utils/db';
 import { getChibi } from '../utils/vrWorld/chibi';
 import TokenImg from '../components/os/TokenImg';
 import { WorldScheduler, toTickEntries } from '../utils/worldHome/scheduler';
-import { isWorldRunning, injectWorldCard } from '../utils/worldHome/engine';
+import { isWorldRunning, injectWorldCard, mergeRelationshipEdits } from '../utils/worldHome/engine';
 import { worldTimeLabel, worldTzLabel, isNightWorld, houseOf, NARRATIVE_STYLES, buildNpcRollPrompt, parseRolledNpcs, realObserveTarget, clampRealClockToNow, migrateWorldDaySegs, SEGMENTS_PER_DAY } from '../utils/worldHome/prompts';
 import { COMMON_TIMEZONES } from '../utils/timezone';
 import { SIM_CHAPTER_DAYS, SIM_CHAPTER_CLOCKS } from '../utils/worldHome/chapters';
@@ -1300,8 +1300,8 @@ const WorldView: React.FC<{
     const nameOf = (id: string) => members.find(m => m.id === id)?.name || world.npcs.find(n => n.id === id)?.name || '?';
 
     /** 修改世界并刷新（决策/伏笔引爆都走这里）。 */
-    const mutateWorld = async (updates: Partial<WorldProfile>) => {
-        await DB.updateWorld(world.id, { ...updates, updatedAt: Date.now() });
+    const mutateWorld = async (change: (latest: WorldProfile) => Partial<WorldProfile>) => {
+        await DB.updateWorld(world.id, latest => ({ ...change(latest), updatedAt: Date.now() }));
         onWorldUpdated();
     };
 
@@ -1358,33 +1358,33 @@ const WorldView: React.FC<{
             await loadEpisodes();
             if (reactionUpdate) onWorldUpdated();
         } else {
-            const threads = (world.threads || []).map(tr => {
-                if (tr.id !== target.threadId) return tr;
-                const messages = newText === null
-                    ? tr.messages.filter(m => m.id !== target.msgId)
-                    : tr.messages.map(m => m.id === target.msgId ? { ...m, text: newText } : m);
-                return { ...tr, messages };
-            });
-            await mutateWorld({ threads });
+            await mutateWorld(latest => ({
+                threads: (latest.threads || []).map(tr => tr.id !== target.threadId ? tr : {
+                    ...tr,
+                    messages: newText === null
+                        ? tr.messages.filter(m => m.id !== target.msgId)
+                        : tr.messages.map(m => m.id === target.msgId ? { ...m, text: newText } : m),
+                }),
+            }));
         }
         addToast(newText === null ? '已删除' : '已更新', 'success');
     };
 
     const sendDirective = (charId: string, impulseText: string, text: string) => {
         const d = { id: `wd_${Date.now().toString(36)}`, charId, impulseText, text, createdRound: world.storyClock };
-        void mutateWorld({ directives: [...(world.directives || []), d] });
+        void mutateWorld(latest => ({ directives: [...(latest.directives || []), d] }));
         trackEvent('给角色传一句心声');
         addToast('心声已传达，下一轮生效', 'success');
     };
 
     const armSeed = (seedId: string) => {
-        void mutateWorld({ seeds: (world.seeds || []).map(s => s.id === seedId ? { ...s, status: 'armed' as const } : s) });
+        void mutateWorld(latest => ({ seeds: (latest.seeds || []).map(s => s.id === seedId ? { ...s, status: 'armed' as const } : s) }));
         trackEvent('点燃一条伏笔');
         addToast('伏笔已点燃——下一轮观测时爆发', 'success');
     };
 
     const deleteSeed = (seedId: string) => {
-        void mutateWorld({ seeds: (world.seeds || []).filter(s => s.id !== seedId) });
+        void mutateWorld(latest => ({ seeds: (latest.seeds || []).filter(s => s.id !== seedId) }));
         addToast('伏笔已删除', 'success');
     };
     // 长按删除：按住 ~550ms 弹确认框；手指移动超过 10px（在滚动）就取消，避免误删
@@ -1917,6 +1917,15 @@ const WorldHomeApp: React.FC<{ embedded?: boolean; launchWorldId?: string; onLau
     }, []);
     useEffect(() => { reload(); }, [reload]);
     useEffect(() => {
+        const refresh = (event: Event) => {
+            // 正在查看的世界由详情页刷新，其余世界也要跟上这轮进度。
+            if (view === 'world' && (event as CustomEvent).detail?.worldId === activeId) return;
+            void reload();
+        };
+        window.addEventListener('world-episode-done', refresh);
+        return () => window.removeEventListener('world-episode-done', refresh);
+    }, [reload, view, activeId]);
+    useEffect(() => {
         if (!worldsLoaded || !launchWorldId || appliedLaunch.current) return;
         appliedLaunch.current = true;
         if (worlds.some(world => world.id === launchWorldId)) { setActiveId(launchWorldId); setView('world'); }
@@ -1944,7 +1953,9 @@ const WorldHomeApp: React.FC<{ embedded?: boolean; launchWorldId?: string; onLau
         if (existing && draft) {
             const patch = Object.fromEntries(Object.entries(w).filter(([key, value]) =>
                 JSON.stringify(value) !== JSON.stringify((draft as any)[key]))) as Partial<WorldProfile>;
-            await DB.updateWorld(w.id, patch);
+            await DB.updateWorld(w.id, latest => patch.relationships
+                ? { ...patch, relationships: mergeRelationshipEdits(draft.relationships, w.relationships, latest.relationships) }
+                : patch);
         } else await DB.saveWorld(w);
         // 调度表对账：所有世界的离线 tick 设置一起重建
         const all = await DB.getWorlds();
