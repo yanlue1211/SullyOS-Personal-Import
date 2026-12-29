@@ -47,7 +47,7 @@ export function AnyuPopup() {
       ]);
       const b = await read(item.id),
         e = b.events.find((x) => x.id === item.visit);
-      if (!e || !e.source) throw Error("这次就诊已撤销");
+      if (!e || (!e.source && !e.remoteId)) throw Error("这次就诊已撤销");
       if (e.report) {
         set((old) => [
           { ...item, text: e.report!, visit: undefined },

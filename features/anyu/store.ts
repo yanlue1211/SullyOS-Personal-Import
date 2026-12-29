@@ -1,5 +1,6 @@
-import {card, applyActions} from "./actions";
-import {estimatedRest,type sleepGap} from "./sleep";
+import {card, applyActions, silent, visit, milestone} from "./actions";
+import {validAction} from "./protocol";
+import {type sleepGap} from "./sleep";
 import { routine } from "./rhythm";
 import { DB, openDB } from "../../utils/db";
 import {
@@ -73,7 +74,9 @@ export async function write(
         const item = out.cases.find((c) => c.id === e.cid);
         if (item && !e.snapshot) e.snapshot = summary(out, item);
         const content = card(out, e);
-        texts.push(content);
+        const automatic=!!(e.source || e.remoteId) && !e.report && !e.notes.length;
+        const hidden=automatic && silent(e);
+        if(!automatic || visit(e) || milestone(e))texts.push(content);
         if (e.source && !e.cards?.length) {
           const src = m.get(e.source);
           src.onsuccess = () => {
@@ -88,6 +91,10 @@ export async function write(
             }
             m.put({ ...row, metadata: { ...row.metadata, anyuOwner: id } });
           };
+        }
+        if(hidden){
+          if(!--pending)save();
+          continue;
         }
         const add = m.add({
           charId: id,
@@ -114,7 +121,7 @@ export async function write(
         id,
         text: quiet ? "" : texts.join("\n\n"),
         visit: updates.find(
-          (e) => e.source && !e.report && ["复查", "就诊"].includes(e.label),
+          (e) => (e.source || e.remoteId) && !e.report && ["复查", "就诊"].includes(e.label),
         )?.id,
       },
     }),
@@ -165,7 +172,7 @@ export async function prompt(
     if (!main) return main;
     const recent = b.events
       .filter(
-        (e) => e.source && !b.cases.some((c) => c.id === e.cid && routine(c)),
+        (e) => (e.source || e.remoteId) && !b.cases.some((c) => c.id === e.cid && routine(c)),
       )
       .slice(-3)
       .map((e) => e.label + " · " + e.detail.slice(0, 80))
@@ -218,16 +225,36 @@ export async function record(
   const actions=Array.isArray(action)?action.slice():action?[action]:[];
   if(!gap && !actions.length)return;
   const b=await read(id);
-  if(gap && !actions.some(a=>a.事件==="休息" || /没睡|通宵|缺觉|失眠/.test(a.详情))){
-    const rest=estimatedRest(b,gap);
-    if(rest)actions.unshift(rest);
-  }
-  const updates=applyActions(b,actions,source);
-  if (updates.length)
-    await write(
-      b,
-      updates,
-      undefined,
-      !updates.some((e) => ["就诊", "复查"].includes(e.label)),
-    );
+  const updates=applyActions(b,actions,source,Date.now(),gap);
+  if(updates.length)await write(b,updates);
+}
+
+// Only a compact status goes in the scheduled snapshot, never reports or notes.
+export async function scheduledCare(id:string,tz:string) {
+  const b=await read(id);
+  if(!b.enabled || !b.auto)return;
+  const text=context(b);
+  if(!text)return;
+  const due=b.cases.filter(c=>!routine(c) && !c.paused && c.next && (c.mode==="自主" || c.accompany))
+    .map(c=>c.name+" "+c.plan+" "+new Date(c.next).toLocaleString("zh-CN",{timeZone:tz})+
+      (c.accompany?" 等用户陪同，不可自行完成":" 到期后自行决定")).join("；");
+  const recent=b.events.slice(-5).map(e=>e.label+" "+(e.category||e.detail.slice(0,46))).join("；");
+  return text+"\n快照中的时间以角色当地为准，按执行时钟核对，不提前结算。"+due+
+    "。已记过："+recent+"。是否联系用户和是否行动分开。即使不发消息也可只返回安愈标签，不要为了记账发言。无人陪同，禁止代替用户出席。";
+}
+
+export async function receiveCare(payload:unknown) {
+  const x=payload as {charId:string;id:string;at:number;actions:Record<string,string>[];v:number};
+  if(x.v!==1 || typeof x.charId!=="string" || typeof x.id!=="string" || !x.id || x.id.length>400 ||
+     !Number.isSafeInteger(x.at) || x.at>Date.now()+300000 || !Array.isArray(x.actions))return true;
+  const b=await read(x.charId);
+  if(!b.enabled || !b.auto || b.receivedCare?.includes(x.id) || b.events.some(e=>e.remoteId===x.id) ||
+     !await DB.getCharacter(x.charId))return true;
+  const actions=x.actions.slice(0,3).filter(a=>a && validAction(a) && !a.用户在场 &&
+    !b.cases.some(c=>c.name===a.病项 && c.accompany && ["就诊","复查","康复","治疗","取消预约","预约"].includes(a.事件)));
+  const updates=applyActions(b,actions,0,x.at);
+  for(const e of updates){delete e.source;e.remoteId=x.id;}
+  b.receivedCare=[...(b.receivedCare||[]).slice(-511),x.id];
+  await write(b,updates);
+  return true;
 }

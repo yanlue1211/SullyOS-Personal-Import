@@ -21,17 +21,17 @@ export function card(b: Book, e: Entry) {
     .filter(Boolean)
     .join("\n");
 }
-export function applyActions(b:Book,action:Record<string,string>[],source:number) {
+export function applyActions(b:Book,action:Record<string,string>[],source:number,now=Date.now(),gap?:{start:number;at:number;minutes:number}) {
   const updates:Entry[]=[];
-  if (b.events.some((e) => e.source === source)) return updates;
+  if (source && b.events.some((e) => e.source === source)) return updates;
   for (const a of action) {
-    const e = fromAction(b, a, source);
+    const e = fromAction(b, a, source,now,gap);
     if (!e) continue;
 
     const c = b.cases.find((c) => c.id === e.cid)!;
     if (
       c.next &&
-      c.next <= Date.now() &&
+      c.next <= now &&
       (/复查|就诊|医院/.test(c.plan)
         ? ["复查", "就诊"]
         : ["康复", "护理"]
@@ -40,11 +40,20 @@ export function applyActions(b:Book,action:Record<string,string>[],source:number
     ) {
       e.formerly = c.next;
       e.accompanied = c.accompany;
-      c.next = Date.now() + c.interval * 86400000;
+      c.next = now + c.interval * 86400000;
       c.accompany = false;
     }
     b.events.push(e);
     updates.push(e);
   }
   return updates;
+}
+
+export const visit = (e:Entry) => ["就诊","复查"].includes(e.label);
+export const milestone = (e:Entry) => !!e.milestones?.length || e.label==="动作达成";
+export function silent(e:Entry){
+  if(milestone(e) || e.report)return false;
+  if(e.label==="睡眠起点")return true;
+  if(e.label==="休息")return !["半天休养","全天休养","集中休养"].includes(e.category||"");
+  return !!e.load && Math.abs(e.delta)<0.2 && (e.fatigue||0)<20;
 }

@@ -1,4 +1,4 @@
-import {applyActions,card} from "./actions";
+import {applyActions,card,silent} from "./actions";
 import {summary} from "./model";
 import type { Book } from "./model";
 export const key = (id: string) => "anyu:v1:" + id;
@@ -50,7 +50,7 @@ export function unlink(
       }
       b.revision++;
       const save=()=>assets.put({ id: key(id), data: JSON.stringify(b) });
-      const updates=replacement?.id===id ? applyActions(b,replacement.actions,replacement.source) : [];
+      const updates=replacement?.id===id ? applyActions(b,replacement.actions,replacement.source).filter(e=>!silent(e)) : [];
       if(!updates.length){save();return;}
       let remaining=updates.length;
       for(const e of updates){

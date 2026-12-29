@@ -305,10 +305,11 @@ it('跨六点连续夜聊仍补觉，夜间空档只在有回复后估算，午�
  const {sleepGap}=await import('../features/anyu/sleep');
  expect(planRest(char,wall('08:00'),wall('06:00'),null)?.awake).toBe(false);
  expect(planRest(char,wall('08:00'),wall('07:00'),null,0,true)?.awake).toBe(false);
- const gap=(a:string,z:string,content:string,reply:string)=>sleepGap(char,[{role:'assistant',content,timestamp:wall(a)} as any],reply,wall(z));
- expect(gap('03:00','10:00','嗯','早')?.minutes).toBe(390);
- expect(gap('03:00','10:00','晚安','一夜没睡')).toBeUndefined();
- expect(gap('08:00','09:00','补个回笼觉','刚醒')?.minutes).toBe(60);
- expect(gap('13:00','13:35','午睡一下','醒啦')?.minutes).toBe(35);
- expect(gap('13:00','15:00','开会','结束啦')).toBeUndefined();
+ const wake={主体:"角色本人",状态:"已完成",事件:"休息",分类:"夜睡",自然夜睡:"true"};
+ const gap=(a:string,z:string,content:string,actions:Record<string,string>[])=>sleepGap(char,[{role:'assistant',content,timestamp:wall(a)} as any],actions,wall(z));
+ expect(gap('03:00','10:00','嗯',[wake])?.minutes).toBe(390);
+ expect(gap('03:00','10:00','晚安',[])).toBeUndefined();
+ expect(gap('08:00','09:00','补个回笼觉',[])).toBeUndefined();
+ expect(gap('13:00','13:35','午睡一下',[{...wake,主体:'用户'}])).toBeUndefined();
+ expect(gap('13:00','15:00','开会',[wake])).toBeUndefined();
 });
