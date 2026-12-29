@@ -738,6 +738,10 @@ const processInboxMessageWithPostProcessing = async (
       }));
     }
   }
+  const care=(message.metadata as any)?.amsgAnyu;
+  if(isLastChunk(message) && Array.isArray(care) && !isProactiveStatusDelivery(message)){
+    bodyWithInnerVoice+=care.slice(0,3).map(a=>"<安愈>"+JSON.stringify(a).replace(/</g,"\\u003c")+"</安愈>").join("");
+  }
   await replyStep(async () => applyAssistantPostProcessing(bodyWithInnerVoice, {
     onAssistantSaved,
     isProactive: isProactiveStatusDelivery(message),

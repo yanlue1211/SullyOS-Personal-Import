@@ -281,7 +281,9 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     );
     // 正文、召回、世界书扫描和识图共用可见范围；UI 近窗可能仍缓存着范围外旧消息。
     const contextHighWaterMark = input.contextHighWaterMark ?? getMemoryPalaceHighWaterMarkForContext(char.id);
-    const health = typeof indexedDB === 'undefined'||input.timelyByWorker||(input.appPrompt&&input.scene!=='apps.anyu')?'':await import('../features/anyu/store').then(m=>m.prompt(char.id,char,input.anyuOmit,!input.appPrompt));
+    const careReady = !input.timelyByWorker || (typeof indexedDB!=="undefined" &&
+        await import("../features/anyu/store").then(m=>m.canUseCloudCare()).catch(()=>false));
+    const health = typeof indexedDB === 'undefined'||!careReady||(input.appPrompt&&input.scene!=='apps.anyu')?'':await import('../features/anyu/store').then(m=>m.prompt(char.id,char,input.anyuOmit,!input.appPrompt));
     const selectedHistory = orderPetCloudBackfill(projectPrivateHistory(selectCharacterContextMessages(historyMsgs, char, contextHighWaterMark)));
     const visibleHistory = new Map(selectedHistory.map(message => [message.id, message]));
     const rawRecentMsgsHint = input.recentMsgsHint && !isChatConversationEntry(input.recallEntryPoint)

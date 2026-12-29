@@ -229,6 +229,13 @@ export async function record(
   if(updates.length)await write(b,updates);
 }
 
+export async function canUseCloudCare(){
+  const {ActiveMsgStore}=await import("../../utils/activeMsgStore");
+  const {compareBundleVersions}=await import("../../utils/amsgBundleVersion");
+  const version=(await ActiveMsgStore.getGlobalConfig()).workerBundleVersion;
+  return typeof version==="string" && (compareBundleVersions(version,"2026-12-29")??-1)>=0;
+}
+
 // Only a compact status goes in the scheduled snapshot, never reports or notes.
 export async function scheduledCare(id:string,tz:string) {
   const b=await read(id);
@@ -250,7 +257,7 @@ export async function receiveCare(payload:unknown) {
   const b=await read(x.charId);
   if(!b.enabled || !b.auto || b.receivedCare?.includes(x.id) || b.events.some(e=>e.remoteId===x.id) ||
      !await DB.getCharacter(x.charId))return true;
-  const actions=x.actions.slice(0,3).filter(a=>a && validAction(a) && !a.用户在场 &&
+  const actions=x.actions.slice(0,3).filter(a=>a && validAction(a) && String(a.用户在场)!=="true" &&
     !b.cases.some(c=>c.name===a.病项 && c.accompany && ["就诊","复查","康复","治疗","取消预约","预约"].includes(a.事件)));
   const updates=applyActions(b,actions,0,x.at);
   for(const e of updates){delete e.source;e.remoteId=x.id;}

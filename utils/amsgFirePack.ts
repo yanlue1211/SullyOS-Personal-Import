@@ -474,6 +474,7 @@ export interface AmsgFirePack {
   /** 模板是否含用户指定的内心独白协议；旧包缺省不回传原始推理。 */
   thinkingChainEnabled?: boolean;
   scheduledEmotionPrompt?: string;
+  anyuGuide?: string;
   scheduledNotices?: { id: string; text: string; expiresAt: number }[];
   recentAwayScene?: { source: 'date' | 'call' | 'call-end-popup'; timestamp: number };
   v: typeof FIRE_PACK_VERSION;
