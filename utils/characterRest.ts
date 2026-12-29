@@ -49,6 +49,12 @@ export function planRest(
   const tz = resolveCharTimeZone(c),
     local = nowInTimeZone(tz, new Date(at)),
     key = getLocalDateKey(local);
+  const status=c.lifeStatus;
+  const known=status && status.occurredAt<=at && status.occurredAt>=last && at-status.occurredAt<12*3600000 ? status : undefined;
+  if(known && /刚醒|起床了|已醒|睡醒|还醒|失眠|睡不着|没睡|熬夜|通宵|游戏中|工作中/.test(known.text)){
+    last=known.occurredAt;
+    if(/刚醒|起床了|已醒|睡醒/.test(known.text))confirmedAwake=true;
+  }
   const prev = nowInTimeZone(tz, new Date(last)),
     same = last > 0 && last <= at && getLocalDateKey(prev) === key;
   const lastMin = same ? prev.getHours() * 60 + prev.getMinutes() : -1;
@@ -78,7 +84,7 @@ export function planRest(
     (s) => time(s) >= (fixed(s) ? 180 : 300) && time(s) < 900 && !flexible(s),
   );
   const limit = hard ? Math.max(0, time(hard) - 60) : pref?Math.min(1439,Math.max(840,minutes(pref.riseTo)+90)):840;
-  const awake = !!stillUp || !late && (confirmedAwake || lastMin >= 360) && lastMin < 900;
+  const awake = !!stillUp || confirmedAwake || (!late && lastMin >= 360 && lastMin < 900);
   const normal = Math.max(
     base || pref ? (base + jitter)%1440 : 0,
     planned ? time(planned) : 0,
@@ -244,11 +250,23 @@ export async function forDisplay(
   );
 }
 
+function sleepingUntil(c:CharacterProfile,now:number,last=0){
+  const status=c.lifeStatus;
+  if(!status || status.occurredAt<last || status.occurredAt>now ||
+      !/^(睡觉中|睡眠中|已入睡|熟睡中?|睡着了?|午睡中?|补觉中?|回笼觉中?)$/.test(status.text))return 0;
+  const minutes=/午睡|补觉|回笼觉/.test(status.text)?90:(profile(c.restProfile)?.hours??7.5)*60;
+  return status.occurredAt+minutes*60000;
+}
+
 // A single dated estimate expires by itself. Never turn a late night into a
 // repeating quiet-hours preference or move a pending task on browser resume.
 export async function cloudRest(c:CharacterProfile,now:number,last?:number){
   if(c.timeAwarenessEnabled===false)return;
+  const latest=await latestActivity(c.id,now).catch(()=>undefined);
+  last=Math.max(last||0,latest?.timestamp||0);
+  const until=sleepingUntil(c,now,last);
   const p=await readRest(c,now,last);
+  if(until>now)return {from:now,until:p?.hard?Math.min(until,p.wakeAt):until};
   if(p && p.readyAt>now && (!p.awake || p.sleepFrom>now)){
     return {from:p.sleepFrom,until:p.readyAt};
   }
@@ -293,6 +311,7 @@ export async function restingForActivity(c: CharacterProfile, at: number, custom
     && /睡觉|入睡|睡眠|午睡|午觉|回笼觉|补觉|小睡|就寝|睡懒觉/.test(slot.activity);
   const activity=await latestActivity(c.id,at);
   const last=activity?.timestamp;
+  if(sleepingUntil(c,at,last)>at && !(slot && fixed(slot) && minute-time(slot)<(at-c.lifeStatus!.occurredAt)/60000))return true;
   const reply=activity && getLastRealCharMessageAt([activity])?activity:undefined;
   const age = last ? (at - last) / 60000 : Infinity;
   // 角色自己明确去睡时才兜底，用户的“晚安”和系统卡片都不算。

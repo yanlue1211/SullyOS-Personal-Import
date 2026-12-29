@@ -27904,9 +27904,9 @@ var amsgHooks = {
         });
         return { defer: { afterMs: Math.min(waitMs, AWAY_MAX_DEFER_MS) } };
       }
-      const rest = limitsRecord?.awayRest;
-      if (rest && ctx.now.getTime() >= rest.from && ctx.now.getTime() < rest.until && rest.until - rest.from <= 864e5) {
-        return { defer: { afterMs: Math.min(rest.until - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
+      const rest2 = limitsRecord?.awayRest;
+      if (rest2 && ctx.now.getTime() >= rest2.from && ctx.now.getTime() < rest2.until && rest2.until - rest2.from <= 864e5) {
+        return { defer: { afterMs: Math.min(rest2.until - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
       }
       const allowedAt = nextAwayAllowedTimeMs(limitsRecord?.awayQuietHours, occurrenceMs, pack.userTzId);
       if (allowedAt == null) {
