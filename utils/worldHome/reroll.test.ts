@@ -6,7 +6,7 @@ import type { WorldProfile, WorldEpisode, WorldCharBeat } from '../../types';
 
 vi.mock('../chatContextRange', () => ({ loadCharacterContextMessages: vi.fn(async () => []) }));
 vi.mock('../chatRequestPayload', () => ({ buildChatRequestPayload: vi.fn(async () => ({ systemPrompt: '', cleanedApiMessages: [] })) }));
-vi.mock('../safeApi', () => ({ safeFetchJson: vi.fn() }));
+vi.mock('../safeApi', async importOriginal => ({ ...await importOriginal<typeof import('../safeApi')>(), safeFetchJson: vi.fn() }));
 import { safeFetchJson } from '../safeApi';
 
 const members = [{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }];
@@ -108,4 +108,17 @@ describe('家园重演', () => {
         expect(saved.relationships[0]).toMatchObject({ value: 95, label: '新标签' });
         expect(saved.seeds!.some(s => s.text === '新伏笔')).toBe(true);
     });
+});
+
+it('家园重演没有正文时保留旧剧情与待补演名单', async () => {
+    const w = world('reroll-empty'), ep = episode(w.id);
+    ep.failedCharIds = ['b'];
+    await DB.saveWorld(w); await DB.saveWorldEpisode(ep);
+    const before = (await DB.getWorldEpisodes(w.id,1))[0];
+    vi.mocked(safeFetchJson).mockResolvedValue({choices:[{message:{content:'   '}}]});
+    for (const charId of ['a','b']) {
+        const result = await rerollWorldCharBeat({world:w,characters:members as any,apiConfig:{baseUrl:'https://test.invalid',model:'test'} as any,userProfile:{name:'我'} as any,groups:[],trigger:'observe',episodeId:ep.id,charId});
+        expect(result.ok).toBe(false);
+        expect((await DB.getWorldEpisodes(w.id,1))[0]).toEqual(before);
+    }
 });

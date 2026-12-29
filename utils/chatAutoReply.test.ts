@@ -193,3 +193,21 @@ it('keeps the private-chat parent idle through Chinese input, then resumes a pen
     advance(1999); expect(options.onGenerate).not.toHaveBeenCalled();
     advance(1); expect(options.onGenerate).toHaveBeenCalledTimes(1);
 });
+
+it('photo return drops the old countdown, tolerates a late save and waits for follow-up text',()=>{
+  send();advance(1900);
+  let late!: (ok:boolean)=>void, photo!:()=>void;
+  act(()=>{late=controls.beginSend('a');photo=controls.beginPhoto('a');});
+  render({blocked:true});act(()=>{late(true);photo();});
+  advance(5000);render({blocked:false});advance(5000);
+  expect(options.onGenerate).not.toHaveBeenCalled();
+  expect(controls.seconds).toBeNull();
+  send();advance(2000);expect(options.onGenerate).toHaveBeenCalledTimes(1);
+});
+it('typing while the photo saves holds a new reply until the image is ready',()=>{
+  let photo!:()=>void;
+  act(()=>{photo=controls.beginPhoto('a');});
+  send();advance(5000);expect(options.onGenerate).not.toHaveBeenCalled();
+  act(()=>photo());advance(1999);expect(options.onGenerate).not.toHaveBeenCalled();
+  advance(1);expect(options.onGenerate).toHaveBeenCalledTimes(1);
+});

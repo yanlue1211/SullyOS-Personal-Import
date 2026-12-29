@@ -2000,7 +2000,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         const finish = autoReply.beginSend(char?.id || null);
         try {
             const sent = await sendText(customContent, customType, metadata);
-            finish(sent === true && (!customType || ['text', 'image', 'emoji', 'audio'].includes(customType)));
+            finish(sent === true && (!customType || ['text', 'emoji', 'audio'].includes(customType)));
             return sent === true;
         } catch (error) {
             finish(false);
@@ -2116,21 +2116,20 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         } finally { release(); }
     };
 
-    const handleImageSelect = async (file: File, original = false, shortcut = false) => {
-        const finishImage = autoReply.beginSend(char?.id || null);
+    const handleImageSelect = async (file: File, original = false) => {
+        // 选图不是结束输入。取消先前的等待，照片落库本身不预约回复。
+        const finishImage = autoReply.beginPhoto(char?.id || null);
         try {
             const token = await prepareChatPhoto(file, original);
             if (!inputPreferences.autoReply) setShowPanel('none');
-            const sendPhoto = shortcut ? sendText : handleSendText;
-            if (!await sendPhoto(token, 'image')) return;
+            if (!await sendText(token, 'image')) return;
             if (await claimLargeImageRoundNotice([...messages, {role:'user', type:'image', content:token}])) {
                 addToast(String(LARGE_IMAGE_ROUND_NOTICE.message), 'info');
             }
         } catch (err: any) {
             addToast(err.message || '图片处理失败', 'error');
         } finally {
-            // 是否真正发出由 handleSendText 标记；这里仅解除图片处理期间的暂停。
-            finishImage(false);
+            finishImage();
         }
     };
 
