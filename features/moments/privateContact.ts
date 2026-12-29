@@ -28,26 +28,29 @@ function latestContact(store: IDBObjectStore, id: string): Promise<Message | und
 /** Indexed reverse scan, no full history load. The same ID ordering as normal private history. */
 async function state(store: IDBObjectStore, id: string, now: number) {
     const lastContact = await latestContact(store, id);
-    return new Promise<{ lastId?: number; blocked: boolean; unansweredPostId?: string }>((resolve, reject) => {
+    return new Promise<{ lastId?: number; blocked: boolean; unanswered?: Set<string> }>((resolve, reject) => {
         let lastId: number | undefined, seenUser = false, boundary = false;
+        const unanswered = new Set<string>();
         const req = store.index('charId').openCursor(IDBKeyRange.only(id), 'prev');
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
             const cursor = req.result;
-            if (!cursor) return resolve({ lastId, blocked: false, unansweredPostId: !seenUser ? lastContact?.metadata?.momentsContact?.postId : undefined });
+            if (!cursor) return resolve({ lastId, blocked: false, unanswered });
             const m: Message = cursor.value;
+            const post = m.metadata?.momentsContact?.postId;
+            if (!seenUser && post && m.metadata?.source === SOURCE) unanswered.add(post);
             if (isPrivateDialogue(m) && m.role !== 'system') {
                 lastId ??= m.id;
                 if (m.role === 'user' && !m.metadata?.chatRecall) {
-                    if (!lastContact || m.id > lastContact.id) seenUser = true;
+                    seenUser = true;
                     if (!boundary && privatePendingMessages([m]).length) return resolve({ lastId, blocked: true });
                 }
                 if (m.role === 'assistant' && !m.metadata?.chatRecall &&
                     (m.metadata?.privateReply ?? (!m.metadata?.activeMsg2 && !m.metadata?.source && !m.metadata?.awayMessage))) boundary = true;
             }
             if (lastContact && now - lastContact.timestamp < COOLDOWN) return resolve({ lastId, blocked: true });
-            if (boundary && (!lastContact || seenUser || m.id <= lastContact.id))
-                return resolve({ lastId, blocked: false, unansweredPostId: !seenUser ? lastContact?.metadata?.momentsContact?.postId : undefined });
+            if (boundary && (!lastContact || seenUser))
+                return resolve({ lastId, blocked: false, unanswered });
             cursor.continue();
         };
     });
@@ -73,7 +76,7 @@ export async function prepareContact(task: ActivityTask, char: CharacterProfile)
     const db = await openDB();
     const snapshot = await state(db.transaction('messages').objectStore('messages'), char.id, Date.now());
     if (snapshot.blocked) return;
-    const eligible = postIds.filter(id => id !== snapshot.unansweredPostId);
+    const eligible = postIds.filter(id => !snapshot.unanswered?.has(id));
     if (!eligible.length) return;
     return { charId: char.id, requestId: task.call.id, lastId: snapshot.lastId, postIds: eligible, until: task.call.until };
 }
@@ -101,7 +104,7 @@ export async function saveContact(
     if (turn.until < now || busy(turn.charId) ||
         inQuietHours(participant.habits, nowInTimeZone(resolveCharTimeZone(contact.char), new Date(now)).getHours())) return false;
     const snapshot = await state(store, turn.charId, now);
-    if (snapshot.blocked || snapshot.lastId !== turn.lastId || snapshot.unansweredPostId === contact.postId || busy(turn.charId)) return false;
+    if (snapshot.blocked || snapshot.lastId !== turn.lastId || snapshot.unanswered?.has(contact.postId) || busy(turn.charId)) return false;
     for (const [i, content] of contact.bubbles.entries()) {
         store.add({ charId: turn.charId, role: 'assistant', type: 'text', content: content.trim(), timestamp: now,
             metadata: { source: SOURCE, privateReply: false, momentsContact: { requestId: turn.requestId, postId: contact.postId },

@@ -835,6 +835,16 @@ it('does not repeat an unanswered opener for the same post even after the cooldo
   await runActivity('a',contactInput);
   expect(await contactRows()).toHaveLength(1);
 });
+it('tracks unanswered A even after B and cooldown',async()=>{
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'旧开场',timestamp:Date.now()-2*3600000,metadata:{source:'moments_contact',privateReply:false,momentsContact:{postId:post.id}}});
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'B',timestamp:Date.now()-90*60000,metadata:{source:'moments_contact',privateReply:false,momentsContact:{postId:'B'}}});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    expect(promptRequest(o).text).not.toContain('朋友圈有感想找 user');
+    return contactResult(o);
+  });
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(2);
+});
 it('respects the contact cooldown after the user and character have resumed ordinary conversation',async()=>{
   await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'旧开场',timestamp:Date.now()-120_000,metadata:{source:'moments_contact',privateReply:false}});
   await DB.saveMessage({charId:'a',role:'user',type:'text',content:'用户接话',timestamp:Date.now()-60_000});

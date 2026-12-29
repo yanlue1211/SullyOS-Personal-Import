@@ -1,4 +1,5 @@
 import { failureLabels } from '../../utils/amsgAwayFailure';
+import {suggestedQuiet} from '../../utils/restProfile';
 import React, { useEffect, useState } from 'react';
 import Modal from '../os/Modal';
 import { CharacterProfile } from '../../types';
@@ -21,6 +22,8 @@ const formatDelay = (minutes: number) => minutes < 60 ? `${minutes} 分钟` : `$
 const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isOpen, onClose, char, onSave }) => {
     const [enabled, setEnabled] = useState(!!char.awayMessage?.enabled);
     const [delay, setDelay] = useState(resolveAwayDelayMinutes(char));
+    const suggested=suggestedQuiet(char);
+    const [follow,setFollow]=useState(!!char.awayMessage?.followRest);
     const [quietEnabled, setQuietEnabled] = useState(!!char.awayMessage?.quietHours?.enabled);
     const [quietStart, setQuietStart] = useState(char.awayMessage?.quietHours?.startTime || '23:00');
     const [quietEnd, setQuietEnd] = useState(char.awayMessage?.quietHours?.endTime || '08:00');
@@ -38,6 +41,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
         if (!isOpen) return;
         setEnabled(!!char.awayMessage?.enabled);
         setDelay(resolveAwayDelayMinutes(char));
+        setFollow(!!char.awayMessage?.followRest);
         setQuietEnabled(!!char.awayMessage?.quietHours?.enabled);
         setQuietStart(char.awayMessage?.quietHours?.startTime || '23:00');
         setQuietEnd(char.awayMessage?.quietHours?.endTime || '08:00');
@@ -83,7 +87,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
     }, [isOpen, char.id]);
 
     const handleSave = () => {
-        onSave({ enabled, delayMinutes: delay, quietHours: { enabled: quietEnabled, startTime: quietStart, endTime: quietEnd } });
+        onSave({ enabled, delayMinutes: delay, followRest:follow && !!suggested, quietHours: follow && suggested ? suggested : { enabled: quietEnabled, startTime: quietStart, endTime: quietEnd } });
         onClose();
     };
 
@@ -142,15 +146,19 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
                                         只拦“超过多久没互动而自动找你”，不会影响 TA 自己预约的消息、明早行程报备或你们正在聊天时的回复。
                                     </div>
                                 </div>
-                                <button type="button" aria-label="睡眠时段禁发" aria-pressed={quietEnabled} onClick={() => setQuietEnabled(!quietEnabled)}
+                                <button type="button" aria-label="睡眠时段禁发" aria-pressed={quietEnabled} onClick={() => {setFollow(false);setQuietEnabled(!quietEnabled)}}
                                   className={`w-12 h-7 shrink-0 rounded-full relative transition-colors ${quietEnabled ? 'bg-violet-500' : 'bg-slate-200'}`}>
                                   <span className={`absolute top-0.5 w-6 h-6 rounded-full bg-white shadow transition-transform ${quietEnabled ? 'translate-x-5' : 'translate-x-0.5'}`}/>
                                 </button>
                             </div>
+                            {suggested&&<label className="flex gap-2 text-xs items-center py-2"><input type="checkbox" checked={follow} onChange={e=>{
+                              setFollow(e.target.checked);
+                              if(e.target.checked){setQuietEnabled(true);setQuietStart(suggested.startTime);setQuietEnd(suggested.endTime);}
+                            }}/>跟随角色作息（{suggested.startTime}～{suggested.endTime}）</label>}
                             {quietEnabled && (
                               <div className="grid grid-cols-2 gap-3">
-                                <label className="text-xs text-slate-600">开始时间<input type="time" value={quietStart} onChange={e => setQuietStart(e.target.value)} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
-                                <label className="text-xs text-slate-600">结束时间<input type="time" value={quietEnd} onChange={e => setQuietEnd(e.target.value)} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
+                                <label className="text-xs text-slate-600">开始时间<input type="time" value={quietStart} onChange={e => {setFollow(false);setQuietStart(e.target.value)}} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
+                                <label className="text-xs text-slate-600">结束时间<input type="time" value={quietEnd} onChange={e => {setFollow(false);setQuietEnd(e.target.value)}} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
                                 <div className="col-span-2 text-[11px] text-slate-400">
                                   {cloud ? '按你手机的时间计算，可以跨午夜。结束时间只是你允许收消息的最早时间。还要等 TA 醒来、有空且想联系你。' : '按你手机的时间计算，允许跨午夜。禁发的自动提醒直接跳过，醒来不会补发。'}
                                   {quietStart === quietEnd ? ' 时间相同表示全天禁发。' : ''}

@@ -115,7 +115,9 @@ export function pendingEvent(b:Book,a:Record<string,string>,source:number,at:num
   if(!b.enabled || !b.auto || at<(b.resumedAt||0) || a.事件!=="突发记录" ||
      a.主体!=="角色本人" || a.状态!=="已完成" || !["当次","既往"].includes(a.时段))return;
   const name=clean(a.病项).slice(0,40), basis=clean(a.依据), detail=clean(a.详情);
-  if(!name || !detail || !basis || /可能|猜测|如果|假如|疑似|担心|差点|假装|演戏|并未|没有受伤|没骨折|并非|未发生|预防|万一/.test(name+basis+detail))return;
+  if(!name || !detail || !basis || /可能|猜测|如果|假如|疑似|担心|差点|假装|演戏|并未|没有受伤|没骨折|并非|未发生|预防|万一/.test(name) ||
+     /^(?:可能|猜测|如果|假如|疑似|担心|差点|假装|演戏|并未|没有受伤|没骨折|并非|未发生|预防|万一)/.test(basis) ||
+     ["没","没有","并未","可能","担心","疑似","假装","差点","预防"].some(word=>basis.includes(word+name)))return;
   if(b.cases.some(c=>c.name===name && !["长期体质","身体特征","易复发"].includes(c.kind)) ||
      b.events.some(e=>e.incident?.name===name && (!e.incident.resolved ||
        e.incident.basis===basis || Math.abs(e.at-at)<day)))return;

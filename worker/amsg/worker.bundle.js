@@ -21806,8 +21806,7 @@ async function load(r, id, rev2, now) {
     )
   ].join("\n").slice(-14e3);
   const awake = snap.members.filter((c) => {
-    const t = nowInTimeZone(c.tz, new Date(now)), min = t.getHours() * 60 + t.getMinutes();
-    return !groupRest(snap.limits, c.id, now, c.tz) && now >= c.restUntil && (min < 30 || min >= c.wake);
+    return !groupRest(snap.limits, c.id, now, c.tz) && now >= c.restUntil && (now < (c.restFrom ?? 0) || now >= (c.predictedUntil ?? 0));
   });
   return {
     ns,
@@ -27904,6 +27903,10 @@ var amsgHooks = {
           reason: "away-not-due"
         });
         return { defer: { afterMs: Math.min(waitMs, AWAY_MAX_DEFER_MS) } };
+      }
+      const rest2 = limitsRecord?.awayRest;
+      if (rest2 && ctx.now.getTime() >= rest2.from && ctx.now.getTime() < rest2.until && rest2.until - rest2.from <= 864e5) {
+        return { defer: { afterMs: Math.min(rest2.until - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
       }
       const allowedAt = nextAwayAllowedTimeMs(limitsRecord?.awayQuietHours, occurrenceMs, pack.userTzId);
       if (allowedAt == null) {

@@ -1,3 +1,4 @@
+import {GroupAssessment} from '../character/RestEditor';
 import React from 'react';
 import { groupLabel, type SocialSettings } from '../../utils/groupChat/social';
 import { defaultQuiet, type Quiet } from '../../utils/groupChat/quiet';
@@ -33,6 +34,7 @@ export function GroupRestSettings({
   const q = s.quiet ?? defaultQuiet;
   return (
     <>
+      <GroupAssessment members={members}/>
       <section>
         <h3>默认休息时间</h3>
         <label>

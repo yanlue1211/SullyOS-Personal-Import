@@ -12,6 +12,8 @@ export type Member = {
   alias: string;
   tz: string;
   wake: number;
+  restFrom?: number;
+  predictedUntil?: number;
   restUntil: number;
 };
 export type GroupSnapshot = {

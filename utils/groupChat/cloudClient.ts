@@ -13,7 +13,7 @@ import { DB } from '../db';
 import { ContextBuilder } from '../context';
 import { loadGroupRelationshipContext } from '../../features/interweave/request';
 import { loadCharacterContextMessages } from '../chatContextRange';
-import { habit, readRest, restingForActivity } from '../characterRest';
+import { cloudRest, restingForActivity } from '../characterRest';
 import { resolveCharTimeZone } from '../timezone';
 import { dialogueMaxTokens } from '../characterApi';
 import { buildGroupTopicContext } from './topicBoxes';
@@ -90,7 +90,7 @@ async function snapshot(
   const members: GroupSnapshot['members'] = [];
   await DB.refreshWorldbookDeletions();
   for (const c of all) {
-    const plan = await readRest(c, now);
+    const plan = await cloudRest(c, now);
     const custom = !!(s.memberQuiet?.[c.id] || s.quiet);
     const rest = await restingForActivity(c, now, custom);
     members.push({
@@ -98,10 +98,10 @@ async function snapshot(
       name: c.name,
       alias: groupAlias(c),
       tz: resolveCharTimeZone(c) || tz,
-      wake: custom || c.timeAwarenessEnabled === false ? 0 : habit(c),
-      restUntil: rest
-        ? Math.max(custom ? 0 : plan?.readyAt || 0, now + 30 * 60000)
-        : 0,
+      wake: 0,
+      restFrom: plan?.from,
+      predictedUntil: plan?.until,
+      restUntil: rest ? now+30*60000 : 0,
     });
     const { coreContext } = await ContextBuilder.buildCharacterContext({
       char: { ...c, mountedWorldbooks: [] },
