@@ -35,3 +35,24 @@ it('保存世界设置时只覆盖改过的关系，演绎写入的其他变化�
         rel('a', 'b', 14, '恋人'), rel('b', 'a', 7), rel('b', 'c', 2), rel('c', 'a', 3),
     ]);
 });
+
+it('模拟世界在第 60 轮还剩五天，第 80 轮显示单独补写入口', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const world: import('../../types').WorldProfile = { id: 'chapter-ui', name: '镇', worldview: '', mode: 'light', timeMode: 'sim', clockSegs: 4, storyClock: 60,
+        memberIds: [], npcs: [], houses: [], relationships: [], createdAt: 1, updatedAt: 1 };
+    await DB.saveWorld(world);
+    const host = document.body.appendChild(document.createElement('div')), root = createRoot(host);
+    try {
+        await act(async () => root.render(createElement(WorldHomeApp, { launchWorldId: world.id })));
+        await act(settleTurns);
+        await act(settleTurns);
+        expect(host.textContent).toContain('还有 5 天');
+        expect(host.textContent).not.toContain('补写第');
+        await act(async () => {
+            await DB.updateWorld(world.id, { storyClock: 80 });
+            window.dispatchEvent(new CustomEvent('world-episode-done', { detail: { worldId: world.id } }));
+        });
+        await act(settleTurns);
+        expect(host.textContent).toContain('补写第 1 卷总结');
+    } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

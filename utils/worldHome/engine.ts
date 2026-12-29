@@ -32,7 +32,7 @@ import {
     alignCharToWorldClock,
 } from './prompts';
 import { ensureThreads, applyBeatToThreads, applyNpcGroupLines, applyNpcDms, npcInboxes } from './threads';
-import { shouldCloseChapter, summarizeChapter, SIM_CHAPTER_CLOCKS } from './chapters';
+import { dueChapterClock, shouldCloseChapter, summarizeChapter, SIM_CHAPTER_CLOCKS } from './chapters';
 
 interface MemoryConfigLike {
     embedding?: { baseUrl?: string; apiKey?: string; model?: string; dimensions?: number };
@@ -314,6 +314,61 @@ async function buildFullDayScheduleBlock(world: WorldProfile, char: CharacterPro
     }
 }
 
+async function closeDueChapter(world: WorldProfile, members: CharacterProfile[],
+    api: { baseUrl: string; apiKey: string; model: string }): Promise<boolean> {
+    const toClock = dueChapterClock(world);
+    if (toClock === null || world.chapters?.some(c => c.toClock === toClock)) return false;
+    const fromClock = toClock - SIM_CHAPTER_CLOCKS;
+    const index = toClock / SIM_CHAPTER_CLOCKS;
+    const episodes = (await DB.getWorldEpisodes(world.id, Infinity)).filter(e => e.round > fromClock && e.round <= toClock);
+    dispatch('world-chapter-start', { worldId: world.id, index });
+    const chapter = await summarizeChapter({
+        world, members, episodes, api, fromClock, toClock, index,
+        fromLabel: worldTimeLabel(world, fromClock),
+        toLabel: worldTimeLabel(world, toClock - 1),
+        prevSynopsis: world.chapters?.at(-1)?.synopsis,
+    });
+    if (!chapter) return false;
+    let saved = false;
+    await DB.updateWorld(world.id, latest => {
+        if (latest.createdAt !== world.createdAt || dueChapterClock(latest) !== toClock ||
+            latest.chapters?.some(c => c.toClock === toClock)) return {};
+        saved = true;
+        return {
+            chapters: [...(latest.chapters || []), chapter],
+            simSummarizedClock: toClock,
+            threads: latest.threads?.map(t => ({ ...t, messages: t.messages.filter(m => m.round > toClock) })),
+            feedReactions: latest.feedReactions && Object.fromEntries(
+                Object.entries(latest.feedReactions).filter(([key]) => Number(key.split('_')[0]) > toClock)),
+            updatedAt: Date.now(),
+        };
+    });
+    if (saved) dispatch('world-chapter-done', { worldId: world.id, index, chapterId: chapter.id });
+    return saved;
+}
+
+/** 用户单独补写最早缺失的一卷。与观测、重演共用同一把锁。 */
+export async function retryWorldChapter(deps: Pick<WorldEpisodeDeps, 'world' | 'characters' | 'apiConfig'>): Promise<WorldEpisodeResult> {
+    const worldId = deps.world.id;
+    if (running.has(worldId)) return { ok: false, reason: 'busy' };
+    running.add(worldId);
+    try {
+        const world = await DB.getWorld(worldId);
+        if (!world || world.createdAt !== deps.world.createdAt || dueChapterClock(world) !== dueChapterClock(deps.world)) {
+            return { ok: false, reason: 'changed' };
+        }
+        const api = world.api?.baseUrl ? world.api : (readWorldHomeApiOverride() || deps.apiConfig);
+        if (!api.baseUrl) return { ok: false, reason: 'no-api' };
+        const members = world.memberIds.map(id => deps.characters.find(c => c.id === id)).filter(Boolean) as CharacterProfile[];
+        return { ok: await closeDueChapter(world, members, { baseUrl: api.baseUrl, apiKey: api.apiKey || '', model: api.model }) };
+    } catch {
+        return { ok: false, reason: 'error' };
+    } finally {
+        running.delete(worldId);
+        dispatch('world-episode-end', { worldId });
+    }
+}
+
 /**
  * 把某一拍作为 world_card 注入这名角色的 1v1 聊天（进上下文与记忆）。
  * 自动演绎、单拍补发都走这里——保证格式一致，也方便 UI 做「手动发送保底」。
@@ -539,38 +594,9 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
         await DB.saveWorld(updatedWorld);
 
         // ── 3.5 sim 模式：攒满 20 天结一卷（小说体总结 + 各角色单视角，归档原文） ──
-        const newClock = updatedWorld.storyClock;
-        if (shouldCloseChapter(updatedWorld, newClock)) {
+        if (shouldCloseChapter(updatedWorld, updatedWorld.storyClock)) {
             try {
-                const fromClock = newClock - SIM_CHAPTER_CLOCKS;
-                const index = newClock / SIM_CHAPTER_CLOCKS;
-                // 拉取本卷窗口内的原文（round 落在 (fromClock, newClock]）
-                const windowEpisodes = (await DB.getWorldEpisodes(world.id, SIM_CHAPTER_CLOCKS + 2))
-                    .filter(e => e.round > fromClock && e.round <= newClock);
-                dispatch('world-chapter-start', { worldId: world.id, index });
-                const chapter = await summarizeChapter({
-                    world: updatedWorld, members, episodes: windowEpisodes, api: { baseUrl, apiKey: api.apiKey || '', model: api.model },
-                    fromClock, toClock: newClock,
-                    fromLabel: worldTimeLabel(updatedWorld, fromClock),
-                    toLabel: worldTimeLabel(updatedWorld, Math.max(fromClock, newClock - 1)),
-                    index, prevSynopsis: latestChapter?.synopsis,
-                });
-                if (chapter) {
-                    updatedWorld.chapters = [...(updatedWorld.chapters || []), chapter];
-                    updatedWorld.simSummarizedClock = newClock;
-                    // 归档后清空手机里属于这 20 天的私聊/群聊 + 动态互动（已卷进编年史）
-                    if (updatedWorld.threads) {
-                        updatedWorld.threads = updatedWorld.threads.map(t => ({ ...t, messages: t.messages.filter(m => m.round > newClock) }));
-                    }
-                    if (updatedWorld.feedReactions) {
-                        updatedWorld.feedReactions = Object.fromEntries(
-                            Object.entries(updatedWorld.feedReactions).filter(([k]) => (parseInt(k.split('_')[0], 10) || 0) > newClock)
-                        );
-                    }
-                    updatedWorld.updatedAt = Date.now();
-                    await DB.saveWorld(updatedWorld);
-                    dispatch('world-chapter-done', { worldId: world.id, index, chapterId: chapter.id });
-                }
+                await closeDueChapter(updatedWorld, members, { baseUrl, apiKey: api.apiKey || '', model: api.model });
             } catch (e) {
                 console.warn('[WorldHome] close-chapter failed:', e);
             }

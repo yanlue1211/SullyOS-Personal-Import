@@ -25,10 +25,10 @@ import { getChibi } from '../utils/vrWorld/chibi';
 import TokenImg from '../components/os/TokenImg';
 import { WorldScheduler, toTickEntries } from '../utils/worldHome/scheduler';
 import { editPhoneEntry, type PhoneEntry } from '../utils/worldHome/phoneEdit';
-import { isWorldRunning, injectWorldCard, mergeRelationshipEdits } from '../utils/worldHome/engine';
+import { retryWorldChapter, isWorldRunning, injectWorldCard, mergeRelationshipEdits } from '../utils/worldHome/engine';
 import { worldTimeLabel, worldTzLabel, isNightWorld, houseOf, NARRATIVE_STYLES, buildNpcRollPrompt, parseRolledNpcs, realObserveTarget, clampRealClockToNow, migrateWorldDaySegs, SEGMENTS_PER_DAY } from '../utils/worldHome/prompts';
 import { COMMON_TIMEZONES } from '../utils/timezone';
-import { SIM_CHAPTER_DAYS, SIM_CHAPTER_CLOCKS } from '../utils/worldHome/chapters';
+import { chapterDays, dueChapterClock, SIM_CHAPTER_DAYS, SIM_CHAPTER_CLOCKS } from '../utils/worldHome/chapters';
 import { dmThreadsOf, groupThreadOf } from '../utils/worldHome/threads';
 import { safeFetchJson } from '../utils/safeApi';
 import { WORLD_API_KEY, WORLD_CUSTOM_STYLE_KEY } from '../utils/worldHome/localBackup';
@@ -1187,7 +1187,19 @@ const WorldView: React.FC<{
     onBack?: () => void;
     topSafe?: boolean;
 }> = ({ world, characters, onEdit, onWorldUpdated, onBack, topSafe }) => {
-    const { addToast } = useOS();
+    const { addToast, apiConfig } = useOS();
+    const [retrying, setRetrying] = useState(false);
+    const retryChapter = async () => {
+        if (isWorldRunning(world.id)) return;
+        setRetrying(true);
+        try {
+            const result = await retryWorldChapter({ world, characters, apiConfig });
+            if (!result.ok) {
+                addToast(result.reason === 'no-api' ? '请先配置家园或聊天 API' : '本卷未写入，请核对进度或稍后重试', 'error');
+                onWorldUpdated();
+            }
+        } finally { setRetrying(false); }
+    };
     const [episodes, setEpisodes] = useState<WorldEpisode[]>([]);
     const [progress, setProgress] = useState<{ done: number; total: number; charName?: string } | null>(
         isWorldRunning(world.id) ? { done: 0, total: world.memberIds.length } : null
@@ -1209,8 +1221,8 @@ const WorldView: React.FC<{
     // sim（模拟时间）：章节进度 + 已结的卷
     const isSim = world.timeMode === 'sim';
     const chapters = useMemo(() => (world.chapters || []).slice().sort((a, b) => b.index - a.index), [world.chapters]);
-    const daysIntoChapter = Math.floor((world.storyClock - (world.simSummarizedClock || 0)) / 3);
-    const daysToNextChapter = Math.max(0, SIM_CHAPTER_DAYS - daysIntoChapter);
+    const { passed: daysIntoChapter, left: daysToNextChapter } = chapterDays(world);
+    const due = dueChapterClock(world);
 
     const loadEpisodes = useCallback(async () => {
         setEpisodes(await DB.getWorldEpisodes(world.id, 30));
@@ -1529,12 +1541,18 @@ const WorldView: React.FC<{
                         <div className={`rounded-2xl border p-3 ${t.panel}`}>
                             <div className="flex items-center justify-between mb-1.5">
                                 <span className={`text-[11px] font-bold ${t.textMain}`}>本卷进度</span>
-                                <span className={`text-[10px] ${t.textSub}`}>{daysToNextChapter > 0 ? `还有 ${daysToNextChapter} 天结第 ${chapters.length + 1} 卷` : '即将结卷'}</span>
+                                <span className={`text-[10px] ${t.textSub}`}>{daysToNextChapter > 0 ? `还有 ${daysToNextChapter} 天结第 ${chapters.length + 1} 卷` : '已满 20 天'}</span>
                             </div>
                             <div className={`h-1.5 rounded-full overflow-hidden ${t.barTrack}`}>
                                 <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.round((daysIntoChapter / SIM_CHAPTER_DAYS) * 100)}%`, background: 'linear-gradient(90deg,#a78bfa,#7c3aed)' }} />
                             </div>
                         </div>
+                        {due !== null && !progress && (
+                            <button type="button" disabled={retrying} onClick={retryChapter}
+                                className={`mt-2 w-full rounded-xl border px-3 py-3 text-xs font-bold disabled:opacity-60 ${t.panel} ${t.textMain}`}>
+                                {retrying ? '正在补写…' : `补写第 ${due / SIM_CHAPTER_CLOCKS} 卷总结（不推进剧情）`}
+                            </button>
+                        )}
                         {chapters.length > 0 && (() => {
                             const CH_PER = 5;
                             const chTotal = Math.max(1, Math.ceil(chapters.length / CH_PER));
@@ -1885,7 +1903,11 @@ const WorldHomeApp: React.FC<{ embedded?: boolean; launchWorldId?: string; onLau
             void reload();
         };
         window.addEventListener('world-episode-done', refresh);
-        return () => window.removeEventListener('world-episode-done', refresh);
+        window.addEventListener('world-chapter-done', refresh);
+        return () => {
+            window.removeEventListener('world-episode-done', refresh);
+            window.removeEventListener('world-chapter-done', refresh);
+        };
     }, [reload, view, activeId]);
     useEffect(() => {
         if (!worldsLoaded || !launchWorldId || appliedLaunch.current) return;

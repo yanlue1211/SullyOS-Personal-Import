@@ -13,7 +13,7 @@
  */
 
 import type { APIConfig, CharacterProfile, WorldProfile, WorldEpisode, WorldChapter, WorldCharBeat } from '../../types';
-import { safeFetchJson } from '../safeApi';
+import { safeFetchJson, extractContent } from '../safeApi';
 import { extractJson, SEGMENTS_PER_DAY } from './prompts';
 
 /** 一天四段（早/中/晚/凌晨，见 prompts.SEGMENTS_PER_DAY），20 天结一卷。 */
@@ -31,6 +31,18 @@ export function shouldCloseChapter(world: WorldProfile, newClock: number): boole
     if (world.timeMode !== 'sim') return false;
     if (newClock <= (world.simSummarizedClock || 0)) return false;
     return newClock % SIM_CHAPTER_CLOCKS === 0;
+}
+
+export function dueChapterClock(world: WorldProfile): number | null {
+    if (world.timeMode !== 'sim') return null;
+    const toClock = (Math.floor((world.simSummarizedClock || 0) / SIM_CHAPTER_CLOCKS) + 1) * SIM_CHAPTER_CLOCKS;
+    return world.storyClock >= toClock ? toClock : null;
+}
+
+/** 这一卷已经过了几天、还有几天结卷（界面显示用）。 */
+export function chapterDays(world: WorldProfile): { passed: number; left: number } {
+    const passed = Math.min(SIM_CHAPTER_DAYS, Math.floor((world.storyClock - (world.simSummarizedClock || 0)) / SEGMENTS_PER_DAY));
+    return { passed, left: SIM_CHAPTER_DAYS - passed };
 }
 
 /** 一个角色一轮的浓缩文摘（喂给总结器，控制体量）。只用本人产出，公私都给（总结器是全知的）。 */
@@ -114,7 +126,7 @@ export function parseChapterSummary(raw: string, members: CharacterProfile[]): {
         }
     }
     return {
-        synopsis: (j && typeof j.synopsis === 'string' && j.synopsis.trim() ? j.synopsis.trim() : fallback).slice(0, 4000),
+        synopsis: (j && typeof j.synopsis === 'string' && j.synopsis.trim() ? j.synopsis.trim() : j ? '' : fallback).slice(0, 4000),
         relationshipEval: j && typeof j.relationshipEval === 'string' && j.relationshipEval.trim() ? j.relationshipEval.trim().slice(0, 1200) : undefined,
         atmosphere: j && typeof j.atmosphere === 'string' && j.atmosphere.trim() ? j.atmosphere.trim().slice(0, 300) : undefined,
         perspectives,
@@ -151,7 +163,8 @@ export async function summarizeChapter(args: {
                 temperature: 0.8, stream: false,
             }),
         }, 2, 0, { appName: '家园', purpose: `结卷总结 · ${world.name} 第${index}卷` });
-        const parsed = parseChapterSummary(data.choices?.[0]?.message?.content || '', members);
+        const parsed = parseChapterSummary(extractContent(data), members);
+        if (!parsed.synopsis) return null;
         // 每个角色这一卷「最后一天」的 beat：取窗口内 round 最大的那条 episode 里各自的 beat
         const lastEp = episodes.slice().sort((a, b) => b.round - a.round)[0];
         const lastDayBeats = lastEp?.beats || [];
