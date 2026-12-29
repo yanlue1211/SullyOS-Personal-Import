@@ -2,16 +2,15 @@ import type { Message } from '../types';
 
 export function mentionFor(message: Message, user: string) {
   if (message.role !== 'assistant' || message.type !== 'text' || !message.groupId) return '';
-  // Current group replies carry only text. Require a leading address and a token boundary.
-  let text = message.content.trimStart();
+  // Only explicit, delimited addresses count. Ignore email addresses and longer names.
   let tag = '';
-  while (/^[@＠]/u.test(text)) {
-    const name = [user.trim(), '全体成员'].find(n => n && text.slice(1).startsWith(n)
-      && /^(?:$|[\s，,。！!？?、:：])/u.test(text.slice(1 + n.length)));
-    if (!name) break;
-    if (name !== '全体成员') return '有人@我';
-    tag = '@全体成员';
-    text = text.slice(name.length + 1).replace(/^[\s，,、]+/u, '');
+  const name = user.trim();
+  for (const match of message.content.matchAll(/(?:^|[\s，,。！!？?、:：])[@＠]/gu)) {
+    const text = message.content.slice(match.index! + match[0].length);
+    const addressed = (target: string) => target && text.startsWith(target)
+      && /^(?:$|[\s，,。！!？?、:：])/u.test(text.slice(target.length));
+    if (addressed(name)) return '有人@我';
+    if (addressed('全体成员')) tag = '@全体成员';
   }
   return tag;
 }

@@ -924,10 +924,12 @@ const GroupChat: React.FC = () => {
         }
         if (lastId == null) return;
         const isNew = sync.maxId == null || lastId > sync.maxId;
-        if (isNew && last?.role === 'assistant') {
+        const mute = activeGroup?.social?.mute;
+        if (isNew && last?.role === 'assistant' && activeGroup && mute !== 'all'
+            && (mute !== 'mentions' || mentionFor(last, userProfile.name))) {
             const now = Date.now();
             if (sync.lastAt == null || now - sync.lastAt > SOUND_ROUND_GAP_MS) {
-                if (activeGroup&&activeGroup.social?.mute!=='all'&&(activeGroup.social?.mute!=='mentions'||mentionFor(last,userProfile.name))) playChatNotificationSound('group', activeGroup.id);
+                playChatNotificationSound('group', activeGroup.id);
             }
             sync.lastAt = now;
         }

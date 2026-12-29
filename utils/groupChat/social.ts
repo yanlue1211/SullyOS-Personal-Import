@@ -71,7 +71,7 @@ export function mentions(content: string, members: CharacterProfile[]) {
   return members.filter((m) =>
     [m.name, groupAlias(m)].some((n) =>
       content
-        .split('@')
+        .split(/[@＠]/u)
         .slice(1)
         .some(
           (t) =>

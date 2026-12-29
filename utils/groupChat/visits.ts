@@ -119,3 +119,10 @@ export function unansweredPush(
   const sent = Number(push.sentAt) || row.timestamp;
   return lastReply < sent && now - sent >= 3600000 && now - sent < 86400000;
 }
+
+export function remainingVisits(s: SocialSettings, ledger: Ledger, ids: string[]) {
+  const remaining = (cap: number, used = 0) => Math.max(0, cap - used);
+  return remaining(quota(s.director, 5), ledger.director)
+    + remaining(quota(s.random, 3), ledger.random)
+    + ids.reduce((sum, id) => sum + remaining(quota(s.extra?.[id]), ledger.extra[id]), 0);
+}

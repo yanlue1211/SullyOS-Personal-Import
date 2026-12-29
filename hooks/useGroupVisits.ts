@@ -28,7 +28,7 @@ export function useGroupVisits() {
       if (
         !msg?.groupId ||
         viewingGroup(msg.groupId) ||
-        !/[?？@]/.test(msg.content || '')
+        !/[?？@＠]/.test(msg.content || '')
       )
         return;
       const g = latest.current.groups.find((x) => x.id === msg.groupId);

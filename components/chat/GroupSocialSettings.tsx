@@ -5,7 +5,7 @@ import {
   groupAlias,
   type SocialSettings,
 } from '../../utils/groupChat/social';
-import { quota, readLedger } from '../../utils/groupChat/visits';
+import { quota, readLedger, remainingVisits } from '../../utils/groupChat/visits';
 export default function GroupSocialSettings({
   value: s,
   set,
@@ -208,7 +208,12 @@ export default function GroupSocialSettings({
       </details>
       <div className="p-3 rounded-xl text-xs" style={{ background: '#ffe997' }}>
         自主请求每日最多 <b>{base + plus}</b> 次（常规 {base} ＋ 个人 {plus}）
-        {!s.enabled ? ' · 当前关闭' : ''}
+        {!s.enabled ? ' · 当前关闭' : ledger ? (
+          <div className="mt-1">
+            按当前设置，今天最多还能看群 <b>{remainingVisits(s, ledger, members.map(c => c.id))}</b> 次
+            <div>导演已用 {ledger.director} 次 · 随机已用 {ledger.random} 次</div>
+          </div>
+        ) : ' · 今日用量读取失败'}
       </div>
       <label className="block">
         <input
