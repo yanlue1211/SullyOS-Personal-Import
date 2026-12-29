@@ -763,3 +763,120 @@ it("角色熬夜后，用户早上发消息也不会触发自动发帖或互动�
   await DB.saveMessage({charId:"a",role:"assistant",content:"刚醒",timestamp:at,type:"text"} as any);
   expect((await reserveActivity("a",true,at+1000))?.canPost).toBe(true);
 });
+
+const contactInput = { api: global, user: { name: '小雨' } as any };
+const contactRows = async () => (await DB.getMessagesByCharId('a', true)).filter(m => m.metadata?.source === 'moments_contact');
+function contactResult(options: any, extra: object = {}) {
+  return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+    requestId: promptRequest(options).id, browsed: [post.id], actions: [], important: [], post: null,
+    privateContact: { postId: post.id, bubbles: ['看到你去海边了','海风舒服吗'] }, ...extra,
+  }) } }] };
+}
+it('opens a new private chat from a genuinely browsed post without pending messages, using the same single request', async () => {
+  vi.mocked(safeFetchJson).mockImplementation(async (_,options) => {
+    expect(promptRequest(options).text).toContain('朋友圈有感想找 user');
+    return contactResult(options);
+  });
+  expect(await runActivity('a',contactInput)).toBe(true);
+  expect(safeFetchJson).toHaveBeenCalledTimes(1);
+  expect((await contactRows()).map(m=>m.content)).toEqual(['看到你去海边了','海风舒服吗']);
+  expect((await contactRows()).every(m=>m.role==='assistant' && m.metadata.privateReply===false)).toBe(true);
+  expect((await DB.getMessagesByCharId('b',true)).some(m=>m.metadata?.source==='moments_contact')).toBe(false);
+});
+it('does not initiate if the model chooses not to, or selects a post it did not browse', async () => {
+  vi.mocked(safeFetchJson).mockImplementationOnce(async (_,o)=>contactResult(o,{browsed:[],privateContact:undefined}))
+    .mockImplementationOnce(async (_,o)=>contactResult(o,{browsed:[]}));
+  await runActivity('a',contactInput);
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(0);
+});
+it('retains the old pending reply path and rejects an accompanying new opener',async()=>{
+  const id=await DB.saveMessage({charId:'a',role:'user',type:'text',content:'晚餐如何',timestamp:Date.now()-1000});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    expect(promptRequest(o).text).toContain('顺便回复私聊');
+    expect(promptRequest(o).text).not.toContain('朋友圈有感想找 user');
+    return contactResult(o,{privateReply:{bubbles:['吃过了']}});
+  });
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(0);
+  const history=await DB.getMessagesByCharId('a',true);
+  expect(history.some(m=>m.content==='吃过了'&&m.metadata?.privateReply)).toBe(true);
+  expect(history.find(m=>m.id===id)?.metadata?.privateRepliedAt).toBeTruthy();
+});
+it('skips an opener if a user message arrives during generation',async()=>{
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    await DB.saveMessage({charId:'a',role:'user',type:'text',content:'刚发的消息'});
+    return contactResult(o);
+  });
+  expect(await runActivity('a',contactInput)).toBe(true);
+  expect(await contactRows()).toHaveLength(0);
+});
+it('does not start new chats during the participant quiet hours even on manually triggered browsing',async()=>{
+  const { nowInTimeZone, resolveCharTimeZone } = await import('./timezone');
+  const hour=nowInTimeZone(resolveCharTimeZone(actor)).getHours();
+  await saveConfig(c=>{c.participants.a.habits.quietStart=hour;c.participants.a.habits.quietEnd=(hour+1)%24});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    expect(promptRequest(o).text).not.toContain('朋友圈有感想找 user');
+    return contactResult(o);
+  });
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(0);
+});
+it('does not repeat an unanswered opener for the same post even after the cooldown',async()=>{
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'旧开场',timestamp:Date.now()-2*3600000,metadata:{source:'moments_contact',privateReply:false,momentsContact:{postId:post.id}}});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    expect(promptRequest(o).text).not.toContain('朋友圈有感想找 user');
+    return contactResult(o);
+  });
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(1);
+});
+it('respects the contact cooldown after the user and character have resumed ordinary conversation',async()=>{
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'旧开场',timestamp:Date.now()-120_000,metadata:{source:'moments_contact',privateReply:false}});
+  await DB.saveMessage({charId:'a',role:'user',type:'text',content:'用户接话',timestamp:Date.now()-60_000});
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'正常回复',timestamp:Date.now()-30_000});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    expect(promptRequest(o).text).not.toContain('朋友圈有感想找 user');
+    return contactResult(o);
+  });
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(1);
+});
+it('uses the existing automatic activity path once, without revisiting an already-read post',async()=>{
+  const {tick}=await import('../features/moments/runtime');
+  await saveConfig(c=>{c.participants.b.enabled=false;c.participants.a.habits.browsesPerDay=8;c.participants.a.habits.hours=Array.from({length:24},(_,i)=>i);});
+  await transaction(async s=>{
+    const old=await getRow<Activity>('activity:a',s);
+    s.put({...old,id:'activity:a',kind:'activity',owner:'a',at:Date.now()-3600000,nextAt:0,postDue:Date.now()+3600000,lastPost:0});
+  },true);
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>contactResult(o));
+  await tick(contactInput);
+  expect(safeFetchJson).toHaveBeenCalledTimes(1);
+  expect(await contactRows()).toHaveLength(2);
+  await tick(contactInput);
+  expect(safeFetchJson).toHaveBeenCalledTimes(1);
+});
+it('rejects expired contact together with its expired activity',async()=>{
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    const { id }=promptRequest(o);
+    await transaction(async s=>{const call=await getRow<Call>(id!,s);s.put({...call,until:Date.now()-1})},true);
+    return contactResult(o);
+  });
+  await expect(runActivity('a',contactInput)).rejects.toThrow('活动已过期');
+  expect(await contactRows()).toHaveLength(0);
+});
+it('allows a fresh contact after the prior contact has been answered and cooled down',async()=>{
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'旧开场',timestamp:Date.now()-2*3600000,metadata:{source:'moments_contact',privateReply:false,momentsContact:{postId:post.id}}});
+  await DB.saveMessage({charId:'a',role:'user',type:'text',content:'用户接话',timestamp:Date.now()-110*60_000});
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'正常回复',timestamp:Date.now()-105*60_000});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>contactResult(o));
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(3);
+});
+
+it('allows a different fresh post after cooldown even without an answer to the previous opener',async()=>{
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'另一条旧开场',timestamp:Date.now()-2*3600000,metadata:{source:'moments_contact',privateReply:false,momentsContact:{postId:'other-post'}}});
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>contactResult(o));
+  await runActivity('a',contactInput);
+  expect(await contactRows()).toHaveLength(3);
+});

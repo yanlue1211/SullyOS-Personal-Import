@@ -321,6 +321,8 @@ export function activityMaterial(p: Post): Post {
 import { readSharedMomentsKanataApi } from "../../utils/momentsKanataApi";
 import { prepareSocialPrivateReply, commitSocialPrivateReply } from "../../utils/chatSocialReply";
 
+import { prepareContact, contactPrompt, lockContact, saveContact, type ContactTurn } from "./privateContact";
+import { changedConversation } from "../../utils/inboxCache";
 import {prepareAside,commitAside} from "../../utils/groupChat/aside";
 async function send(
   input: RuntimeInput,
@@ -328,6 +330,7 @@ async function send(
   prompt: string,
   purpose: string,
   beforeSend?: () => Promise<void>,
+  task?: ActivityTask,
 ): Promise<any> {
   const shared = await readSharedMomentsKanataApi();
   const configured = shared ? shared.config : input.api.momentsApi;
@@ -336,6 +339,8 @@ async function send(
   const range = await loadCharacterContextRange(char);
   const social = beforeSend ? prepareSocialPrivateReply(char.id, range.messages, Date.now()) : undefined;
   if (social?.allowed) prompt += social.prompt + '\n要回时，在原 JSON 里另加 privateReply，格式为 {"bubbles":["聊天气泡"]}，或者 {"status":{"type":"response_status","kind":"read","reason":"当下内情","footer":"简短状态"}}。这些内容只发到私聊。';
+  const contactTurn = task && social && !social.ids.length ? await prepareContact(task, char) : undefined;
+  if (contactTurn) prompt += contactPrompt(contactTurn);
   const groupTurn=beforeSend?await prepareAside(char,'moments'):undefined;
   if(groupTurn)prompt+='\n'+groupTurn.prompt;
   const payload = await buildChatRequestPayload({scene: 'apps.moments',
@@ -355,7 +360,7 @@ async function send(
     signal: input.signal,
     appPrompt: {
       rules:
-        social?.allowed ? "输出完整 JSON。活动照常按原字段填写。私聊回复只写入 privateReply。" : "本轮只处理私人朋友圈。只输出完整JSON，不回复私聊、不输出心声或聊天控制标签。",
+        social?.allowed ? "输出完整 JSON。活动照常按原字段填写。私聊回复只写入 privateReply。" : contactTurn ? "输出完整 JSON。活动照常按原字段填写。若确实想开启私聊，只写入 privateContact；不输出心声或聊天控制标签。" : "本轮只处理私人朋友圈。只输出完整JSON，不回复私聊、不输出心声或聊天控制标签。",
       scene: "",
       messages: [{ role: "user", content: prompt }],
     },
@@ -390,7 +395,7 @@ async function send(
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
   const result = JSON.parse(text);
-  return { ...result, privateTurn:social,groupTurn };
+  return { ...result, privateTurn:social,groupTurn,contactTurn };
 }
 export async function markCallSent(id: string) {
   return transaction(async (s) => {
@@ -422,6 +427,7 @@ export async function applyActivity(
   task: ActivityTask,
   response: any,
   char: CharacterProfile,
+  contactTurn?: ContactTurn,
 ) {
   if (
     !response ||
@@ -438,8 +444,9 @@ export async function applyActivity(
   )
     throw Error("朋友圈活动格式无效");
   const browsed = new Set<string>(response.browsed);
-  let card = false;
-  await transaction(async (s, tx) => {
+  let card = false, contactSent = false;
+  const contact = await lockContact(contactTurn, response.privateContact, browsed, char, task.call.id);
+  try { await transaction(async (s, tx) => {
     const c = await getConfig(s),
       call = await getRow<Call>(task.call.id, s),
       participant = c.participants[char.id];
@@ -640,6 +647,13 @@ export async function applyActivity(
     }
     if (browsed.size || published || response.actions.length)
       await refreshSnapshot(s, await getConfig(s), char.id);
+    if (contact && contactTurn) {
+      const current = await getRow<Post>(contact.postId, s);
+      const userView = current && projectPost(c, 'user', current);
+      if (userView && projectPost(c, char.id, current!) &&
+          task.posts.find(p => p.id === contact.postId)?.comments.every(x => userView.comments.some(y => y.id === x.id)))
+        contactSent = await saveContact(tx.objectStore("messages"), contactTurn, contact, participant);
+    }
     s.put({ ...call, phase: "success", until: 0 });
     s.put({ ...(await getConfig(s)), lease: undefined });
     await log(
@@ -657,8 +671,9 @@ export async function applyActivity(
         savedLikes: savedLikesByPost.get(post.id) || 0,
       })),
     );
-  }, true);
-  if (card) announceHistory(char.id);
+  }, true); } finally { contact?.release(); }
+  if (contactSent) changedConversation({ charId: char.id });
+  if (card || contactSent) announceHistory(char.id);
 }
 export async function runActivity(
   charId: string,
@@ -672,9 +687,10 @@ export async function runActivity(
     if (!char) throw Error("角色不存在");
     const data = await send(input, char, activityPrompt(task), automatic ? "自动社交活动" : "手动社交活动", () =>
       markCallSent(task.call.id),
+      task,
     );
     input.signal?.throwIfAborted();
-    await applyActivity(task, data, char);
+    await applyActivity(task, data, char, data.contactTurn);
     await commitAside(data.groupTurn,data.groupReply);
     if (data.privateTurn) await commitSocialPrivateReply(data.privateTurn, data.privateReply);
     return true;
