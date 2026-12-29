@@ -29,7 +29,10 @@ describe('用户所在地节假日', () => {
     it('离线跨入 2027 年，前台与云端均能读取国务院公布的假期和补班', async () => {
         const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
         const newYear = Date.parse('2026-12-31T16:00Z');
-        expect(getCachedUserHolidayReminder('小桃', china, newYear)).toContain('2027-01-01 为元旦公共假期');
+        // Browser follows device midnight. Worker follows the synced Shanghai time zone.
+        const deviceNewYear = new Date(2027, 0, 1).getTime();
+        expect(getCachedUserHolidayReminder('小桃', china, deviceNewYear - 1)).toBe('');
+        expect(getCachedUserHolidayReminder('小桃', china, deviceNewYear)).toContain('2027-01-01 为元旦公共假期');
         expect(await getUserHolidayReminder(china, undefined, newYear - 1)).toBe('');
         const args = { toolConfig: { ...buildToolConfig(defaultRealtimeConfig), userHolidays: china }, tzId: 'America/New_York', globalRows: [], globalNamespace: 'amsg:global', timeAwarenessEnabled: true };
         expect(await buildUserHolidayBlock({ ...args, nowMs: newYear })).toContain('2027-01-01 为元旦公共假期');

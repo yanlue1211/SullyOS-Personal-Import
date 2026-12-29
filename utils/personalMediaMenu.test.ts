@@ -19,11 +19,15 @@ it('offers two direct first-page actions and keeps occasional settings on page t
   expect(action.mock.calls.map(call => call[0])).toEqual(['voice-input', 'virtual-media']);
   await act(async () => root.unmount()); host.remove();
 });
-it('shows only the original caption while analysis stays in closed details', async () => {
+it('shows only the original caption while analysis stays collapsed inside the transcript', async () => {
   const host = document.createElement('div'); const root = createRoot(host);
   await act(async () => root.render(React.createElement(MediaMessage, { message: { id: 1, charId: 'a', role: 'user', type: 'audio', content: '', timestamp: 0, metadata: { audioCleared: true, audioTranscript: '嗯，我下班了。', audioAnalysis: '语气轻松，有脚步声。' } } })));
-  expect(host.querySelector('details')?.open).toBe(false);
-  expect(host.querySelector('details')?.textContent).toContain('语气轻松');
-  expect(host.querySelector('details')?.previousElementSibling?.textContent).toBe('嗯，我下班了。');
+  const transcript = host.querySelector('.sully-voice-bar-transcript')!;
+  const toggle = transcript.querySelector<HTMLButtonElement>('[aria-label="展开语气"]')!;
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(transcript.textContent).toBe('嗯，我下班了。');
+  expect(host.textContent).not.toContain('语气轻松');
+  await act(async () => toggle.click());
+  expect(transcript.textContent).toBe('嗯，我下班了。语气轻松，有脚步声。');
   await act(async () => root.unmount());
 });
