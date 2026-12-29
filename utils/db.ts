@@ -4389,6 +4389,38 @@ export const DB = {
       });
   },
 
+  commitWorldEpisode: async (
+      worldId: string, episodeId: string,
+      apply: (world: WorldProfile, episode: WorldEpisode | undefined) => WorldEpisode | null,
+  ): Promise<{ world: WorldProfile; episode: WorldEpisode } | null> => {
+      const db = await openDB();
+      const tx = db.transaction([STORE_WORLDS, STORE_WORLD_EPISODES], 'readwrite');
+      const worlds = tx.objectStore(STORE_WORLDS);
+      const episodes = tx.objectStore(STORE_WORLD_EPISODES);
+      let committed: { world: WorldProfile; episode: WorldEpisode } | null = null;
+      let failure: unknown;
+      const worldRequest = worlds.get(worldId);
+      const episodeRequest = episodes.get(episodeId);
+      episodeRequest.onsuccess = () => {
+          if (!worldRequest.result) return;
+          try {
+              const world = normalizeWorldRelationships(worldRequest.result);
+              if (episodeRequest.result && episodeRequest.result.worldId !== worldId) return;
+              const episode = apply(world, episodeRequest.result);
+              if (!episode || episode.id !== episodeId || episode.worldId !== worldId || world.id !== worldId) return;
+              const { observationNumber: _displayOnly, ...stored } = episode;
+              worlds.put(world);
+              episodes.put(stored);
+              committed = { world, episode };
+          } catch (error) {
+              failure = error;
+              tx.abort();
+          }
+      };
+      await transactionDone(tx, 'commitWorldEpisode').catch(error => { throw failure ?? error; });
+      return committed;
+  },
+
   /** 重演的正文与副作用同事务提交；请求期间的世界编辑不被旧快照覆盖。 */
   replaceWorldBeat: async (
       world: WorldProfile, episode: WorldEpisode, charId: string,
