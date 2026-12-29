@@ -3277,12 +3277,12 @@ ${memberTimeline || '(暂无互动记录)'}
             {/* 群聊记忆规则 */}
             <Modal isOpen={modalType === 'help'} title="群聊记忆规则" onClose={() => setModalType('none')}>
                 <div className="space-y-4 text-sm text-slate-600 leading-relaxed">
-                    <div className="rounded-2xl bg-violet-50 border border-violet-100 p-4 text-violet-800">
-                        群聊内容不是排队延迟发送。角色在私聊中“隔天提起”，通常是最近群聊、话题盒或个人群聊记忆被当作本轮话题选中了。
+                    <div className="rounded-2xl bg-yellow-50 border border-yellow-200 p-4 text-stone-800">
+                        群聊与私聊分开标注。角色偶尔提起早先的话题，可能来自近期群消息、公共话题盒或个人记忆。
                     </div>
                     <div>
                         <div className="font-bold text-slate-800 mb-1">最近群聊</div>
-                        <p>角色生成私聊回复时，会看到自己参与群聊中的最近一段消息。记录同时带具体日期和“约 N 天前”，避免把旧消息误认成刚刚发生。</p>
+                        <p>私聊默认最多读取 100 条近期群消息，合计约 3000 Token 以内。保留原消息时间。距今 1–3 天最多带 30 条，3–7 天最多带 10 条，满 7 天退出。设为 0 可关闭原文读取，群记录仍然保留。</p>
                     </div>
                     <div>
                         <div className="font-bold text-slate-800 mb-1">公共话题盒</div>
@@ -3290,7 +3290,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     </div>
                     <div>
                         <div className="font-bold text-slate-800 mb-1">个人群聊记忆</div>
-                        <p>启用群聊记忆宫殿后，较旧群聊会以第三人称分别整理进参与角色的记忆宫殿。它不会要求角色立刻回复，只提供后续回忆依据。</p>
+                        <p>话题盒与角色自己的记忆分别保留。生成今日速览只展示结果，不会把它存成新的记忆。</p>
                     </div>
                     <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-xs text-slate-500">
                         模型看到一段记录，不代表必须马上回应；是否主动提起仍会受当前话题和角色性格影响。
