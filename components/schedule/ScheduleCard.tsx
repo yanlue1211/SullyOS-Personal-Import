@@ -1,3 +1,4 @@
+import ScheduleStop from './ScheduleStop';
 import { scheduleSlotKey } from '../../utils/dailySchedule';
 import {forDisplay} from '../../utils/characterRest';
 import ScheduleTheaterButton from './ScheduleTheaterButton';
@@ -507,7 +508,7 @@ const ScheduleCard:React.FC<ScheduleCardProps> = props => {
     },[character,schedule]);
     // Synthetic sleep rows have no editable index in the saved timetable.
     const adjusted=view&&view.source===schedule?view.adjusted:null;
-    return <><ScheduleCustomCssStyle/>
+    return <><ScheduleCustomCssStyle/>{character && <ScheduleStop key={character.id} char={character}/>}
         {adjusted&&!props.compact&&<button type="button" className="py-2 text-xs text-indigo-600" onClick={()=>showOriginal(!original)}>{original?'返回实际作息':'已按睡眠调整 · 查看或编辑原日程'}</button>}
         {adjusted&&!original?<ScheduleCardView {...props} schedule={adjusted} theme={theme} onPlayTheater={undefined} onEdit={undefined} onDelete={undefined}/>:<ScheduleCardView {...props} theme={theme}/>}
     </>;

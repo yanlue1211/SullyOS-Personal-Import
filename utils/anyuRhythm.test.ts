@@ -201,7 +201,7 @@ it.each([
     }
     if (i % 7 === 4) log(18, "康复", "专业理疗");
     if (i % 5 < 2) log(20, "护理", "热敷");
-    if (i % 3 !== 1) log(7, "休息", "充分睡眠");
+    if (i % 3 !== 1) log(7, "休息", "已醒，实睡480分钟");
     if (extra === 8 ? i % 4 === 0 : extra === 12 && i % 5 < 2) {
       log(16, "康复", "训练");
       log(21, "护理", "专属");
@@ -237,8 +237,78 @@ it("全天禁发保持不变，晚归不会打开禁发段", () => {
 });
 it("旧档升级后暂停期间不补发恢复", () => {
   const { b, c } = setup();
-  const start = b.rhythmFrom = c.start + 100 * DAY;
+  const start = (b.rhythmFrom = c.start + 100 * DAY);
   c.breaks = [[start + DAY, start + 6 * DAY]];
   c.idle = 5 * DAY;
-  expect(status(b, c, start + 6 * DAY).progress).toBe(status(b, c, start + DAY).progress);
+  expect(status(b, c, start + 6 * DAY).progress).toBe(
+    status(b, c, start + DAY).progress,
+  );
+});
+it("睡前不记，醒后按实际时长一次结算", () => {
+  const { b, c } = setup();
+  b.auto = true;
+  const act = (详情: string, 事件 = "休息") =>
+    fromAction(b, { 病项: c.name, 事件, 详情 }, 1);
+  for (const text of [
+    "躺入主卧床上，扁枕头垫腰，准备连续睡眠",
+    "准备午睡2小时",
+    "睡着了",
+    "刚醒",
+    "睡足",
+    "睡了8小时还没醒",
+  ]) {
+    expect(act(text)).toBeUndefined();
+    expect(impact(b, c, "休息", text, Date.now())).toMatchObject({
+      delta: 0,
+      fatigue: 0,
+      ache: 0,
+    });
+  }
+  expect(act("睡前躺下垫腰", "护理")).toBeUndefined();
+  expect(act("已醒，实睡240分钟")?.fatigue).toBe(-26.5);
+  expect(act("午睡醒了，睡了三十分钟")?.fatigue).toBe(-3.312);
+  const e = act("已醒，实睡八小时")!;
+  expect(e.fatigue).toBe(-53);
+  b.events.push(e);
+  expect(
+    fromAction(b, { 病项: c.name, 事件: "休息", 详情: "醒了，睡了8小时" }, 2),
+  ).toBeUndefined();
+});
+
+it('无效动作、重复护理和一场演唱会的局部影响',()=>{
+ const {b,c}=setup(); b.enabled=b.auto=true;
+ const leg=draft('膝伤','长期康复');b.cases.push(leg);
+ const first=fromAction(b,{病项:c.name,事件:'工作',详情:'演唱会'},101)!;
+ b.events.push(first);
+ expect(fromAction(b,{病项:c.name,事件:'过劳',详情:'今天演唱会'},102)).toBeUndefined();
+ const next=fromAction(b,{病项:leg.name,事件:'工作',详情:'演唱会'},101)!;
+ expect(next.ache).toBeGreaterThan(0);expect(next.fatigue).toBe(0);
+ for(const label of ['工作','护理'])expect(impact(b,c,label,'演唱会',Date.now(),'无效')).toMatchObject({delta:0,fatigue:0,ache:0});
+ for(let i=0;i<3;i++)b.events.push({...entry(c.id,'护理','热敷'),careAction:true});
+ expect(impact(b,c,'护理','热敷',Date.now())).toMatchObject({delta:0,fatigue:0,ache:0});
+});
+it('暂停整本手账七天不补进度，撤销自动计划不再立即生成',async()=>{
+ const {setEnabled}=await import('../features/anyu/model');
+ const {b,c}=setup();b.enabled=true;
+ const t=Date.now();c.start=t-DAY;c.next=t+DAY;c.mode='自动';c.interval=1;
+ const before=status(b,c,t).progress;
+ const paused=setEnabled(b,false,t);
+ const after=setEnabled(paused,true,t+7*DAY);
+ expect(status(after,after.cases[0],t+7*DAY).progress).toBe(before);
+ expect(after.cases[0].next).toBe(t+8*DAY);
+ tick(after,t+8*DAY);
+ const e=after.events.at(-1)!;expect(e.label).toBe('计划康复');
+ undo(after,e.id);tick(after,t+8*DAY+1);
+ expect(after.events.some(x=>x.label==='计划康复')).toBe(false);
+});
+it('跨六点连续夜聊仍补觉，夜间空档只在有回复后估算，午睡和回笼觉不吞',async()=>{
+ const {sleepGap}=await import('../features/anyu/sleep');
+ expect(planRest(char,wall('08:00'),wall('06:00'),null)?.awake).toBe(false);
+ expect(planRest(char,wall('08:00'),wall('07:00'),null,0,true)?.awake).toBe(false);
+ const gap=(a:string,z:string,content:string,reply:string)=>sleepGap(char,[{role:'assistant',content,timestamp:wall(a)} as any],reply,wall(z));
+ expect(gap('03:00','10:00','嗯','早')?.minutes).toBe(390);
+ expect(gap('03:00','10:00','晚安','一夜没睡')).toBeUndefined();
+ expect(gap('08:00','09:00','补个回笼觉','刚醒')?.minutes).toBe(60);
+ expect(gap('13:00','13:35','午睡一下','醒啦')?.minutes).toBe(35);
+ expect(gap('13:00','15:00','开会','结束啦')).toBeUndefined();
 });

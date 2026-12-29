@@ -1,3 +1,4 @@
+import {stopDay} from '../scheduleStop';
 /**
  * 代跑的在飞登记表 + 已落地底账（localStorage，按用户空间各存一份）。
  *
@@ -243,6 +244,7 @@ export const purgeCloudGenJobsForChar = async (charId: string): Promise<void> =>
 /** Stop adopting late results immediately; report uncertain remote cancellation honestly. */
 export async function cancelCloudGenJob(jobId:string):Promise<void>{
  const record=getCloudGenJobById(jobId);if(!record)return;
+ if(record.purpose==="schedule" && typeof (record.context as any)?.date==="string")stopDay(record.charId,(record.context as any).date);
  markCloudGenJobDone(jobId);
  markCloudGenJobFailed(jobId,{code:'cancel-pending',message:'本机已停止接收，正在取消后台任务'});
  const {ActiveMsgClient}=await import('../activeMsgClient');

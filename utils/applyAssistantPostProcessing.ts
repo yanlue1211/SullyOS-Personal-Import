@@ -682,8 +682,12 @@ export async function applyAssistantPostProcessing(
         }
         if(!rawAiContent.trim())return;
     }
-    const health = rawAiContent.includes('<安愈>') ? (await import('../features/anyu/model')).parse(rawAiContent) : null;
-    if(health) rawAiContent=health.text;
+    let health: ReturnType<typeof import('../features/anyu/model').parse> | null = null;
+    const finalHealth = async (raw:string) => {
+        health=raw.includes('<安愈>')?(await import('../features/anyu/model')).parse(raw):null;
+        return health?.text ?? raw;
+    };
+    rawAiContent=await finalHealth(rawAiContent);
     if(rawAiContent.includes('<星愿瓶')){
         const {resolveWishTurn,FOLLOWUP}=await import('../features/starwish/bridge');
         const wish=await replyStep(()=>resolveWishTurn(rawAiContent,char.id,ctx.replyRun?.uuid||`reply:${char.id}:${contextMsgs.filter(m=>m.role==='user').at(-1)?.id||spokenAt}`,
@@ -700,11 +704,13 @@ export async function applyAssistantPostProcessing(
         if(wish.privateAction){hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));return;}
         if(skipSecondPassLLM&&!skipBeforeWish)hooks.setMessages(await replyStep(()=>DB.getRecentMessagesByCharId(char.id,200)));
         rawAiContent=wish.text;
+        if(skipSecondPassLLM&&!skipBeforeWish)rawAiContent=await finalHealth(rawAiContent);
     }
 
     // Local catalogue access runs only after an explicit browse request, including cloud instant replies.
     // Keep it before all side effects so intermediate shopping/heart text is never persisted.
     if (hasCommerceBrowse(rawAiContent)) {
+        health=null;
         if (!fullMessages.length) throw new Error('商城续答缺少原请求上下文，未调用模型或创建订单');
         hooks.setSearchStatus?.('正在逛商城…');
         try {
@@ -725,6 +731,7 @@ export async function applyAssistantPostProcessing(
             }));
         } finally { hooks.setSearchStatus?.(''); }
     }
+    if(rawAiContent.includes("<安愈>"))rawAiContent=await finalHealth(rawAiContent);
     const lifeStatus = takeLifeStatus(rawAiContent);
     rawAiContent = lifeStatus.body;
     if (lifeStatus.text) {
@@ -1257,7 +1264,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: recallMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '调阅记忆' }));
                 updateTokenUsage(data, historyMsgCount, 'recall');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 addToast(`已调用 ${year}-${month} 详细记忆`, 'info');
             } catch (recallErr: any) {
@@ -1298,7 +1305,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: searchMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '联网搜索' }));
                 updateTokenUsage(data, historyMsgCount, 'search');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 console.log('🔍 [Search] AI基于搜索结果生成的新回复:', aiContent.slice(0, 100) + '...');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 addToast(`🔍 搜索完成: ${searchQuery}`, 'success');
@@ -1436,7 +1443,7 @@ export async function applyAssistantPostProcessing(
                 body: JSON.stringify({ model: effectiveApi.model, messages: msgs, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
             }, 2, 0, { ...apiLogMeta, purpose: '翻阅日记' }));
             updateTokenUsage(data, historyMsgCount, 'diary-fallback');
-            aiContent = data.choices?.[0]?.message?.content || '';
+            aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
             aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
         } catch (fallbackErr) {
             ctx.replyRun?.check();
@@ -1491,7 +1498,7 @@ export async function applyAssistantPostProcessing(
                             body: JSON.stringify({ model: effectiveApi.model, messages: diaryMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                         }, 2, 0, { ...apiLogMeta, purpose: '翻阅日记' }));
                         updateTokenUsage(data, historyMsgCount, 'read-diary-notion');
-                        aiContent = data.choices?.[0]?.message?.content || '';
+                        aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                         aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                         addToast(`📖 ${char.name}翻阅了${targetDate}的日记`, 'info');
                     } else if (rdr.reason === 'empty_content') {
@@ -1524,7 +1531,7 @@ export async function applyAssistantPostProcessing(
                             body: JSON.stringify({ model: effectiveApi.model, messages: nodiaryMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                         }, 2, 0, { ...apiLogMeta, purpose: '翻阅日记' }));
                         updateTokenUsage(data, historyMsgCount, 'no-diary-notion');
-                        aiContent = data.choices?.[0]?.message?.content || '';
+                        aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                         aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                     }
                 } catch (e) {
@@ -1669,7 +1676,7 @@ export async function applyAssistantPostProcessing(
                             body: JSON.stringify({ model: effectiveApi.model, messages: diaryMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                         }, 2, 0, { ...apiLogMeta, purpose: '翻阅日记' }));
                         updateTokenUsage(data, historyMsgCount, 'read-diary-feishu');
-                        aiContent = data.choices?.[0]?.message?.content || '';
+                        aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                         aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                         addToast(`📖 ${char.name}翻阅了${targetDate}的飞书日记`, 'info');
                     } else if (fsrdr.reason === 'unreachable') {
@@ -1696,7 +1703,7 @@ export async function applyAssistantPostProcessing(
                             body: JSON.stringify({ model: effectiveApi.model, messages: nodiaryMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                         }, 2, 0, { ...apiLogMeta, purpose: '翻阅日记' }));
                         updateTokenUsage(data, historyMsgCount, 'no-diary-feishu');
-                        aiContent = data.choices?.[0]?.message?.content || '';
+                        aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                         aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                     }
                 } catch (e) {
@@ -1748,7 +1755,7 @@ export async function applyAssistantPostProcessing(
                         body: JSON.stringify({ model: effectiveApi.model, messages: noteMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                     }, 2, 0, { ...apiLogMeta, purpose: '翻阅笔记' }));
                     updateTokenUsage(data, historyMsgCount, 'read-note');
-                    aiContent = data.choices?.[0]?.message?.content || '';
+                    aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                     aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                     addToast(`📝 ${char.name}翻阅了关于"${keyword}"的笔记`, 'info');
                 } else if (rnr.reason === 'empty_content') {
@@ -1779,7 +1786,7 @@ export async function applyAssistantPostProcessing(
                         body: JSON.stringify({ model: effectiveApi.model, messages: nonoteMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                     }, 2, 0, { ...apiLogMeta, purpose: '翻阅笔记' }));
                     updateTokenUsage(data, historyMsgCount, 'read-note-empty');
-                    aiContent = data.choices?.[0]?.message?.content || '';
+                    aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                     aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 }
             } catch (e) {
@@ -1823,7 +1830,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: xhsMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '小红书搜索' }));
                 updateTokenUsage(data, historyMsgCount, 'xhs-search');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 await replyStep(async () => persistMessage({
                     charId: char.id,
@@ -1871,7 +1878,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: xhsMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '小红书浏览' }));
                 updateTokenUsage(data, historyMsgCount, 'xhs-browse');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 addToast(`📕 ${char.name}刷了会儿小红书`, 'info');
             } else {
@@ -2208,7 +2215,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: xhsMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '小红书主页' }));
                 updateTokenUsage(data, historyMsgCount, 'xhs-profile');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 addToast(`📕 ${char.name}看了看自己的小红书`, 'info');
             } else if (xmpr.reason === 'no_identity') {
@@ -2227,7 +2234,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: xhsMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '小红书主页' }));
                 updateTokenUsage(data, historyMsgCount, 'xhs-profile');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
                 addToast(`📕 ${char.name}看了看自己的小红书`, 'info');
             } else if (xmpr.reason === 'unreachable') {
@@ -2247,7 +2254,7 @@ export async function applyAssistantPostProcessing(
                     body: JSON.stringify({ model: effectiveApi.model, messages: xhsMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
                 }, 2, 0, { ...apiLogMeta, purpose: '小红书主页' }));
                 updateTokenUsage(data, historyMsgCount, 'xhs-profile-unreachable');
-                aiContent = data.choices?.[0]?.message?.content || '';
+                aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
                 aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
             }
         } catch (e) {
@@ -2300,7 +2307,7 @@ export async function applyAssistantPostProcessing(
                 body: JSON.stringify({ model: effectiveApi.model, messages: xhsMessages, temperature: 0.8, max_tokens: dialogueMaxTokens(effectiveApi), stream: false })
             }, 2, 0, { ...apiLogMeta, purpose: '小红书详情' }));
             updateTokenUsage(data, historyMsgCount, 'xhs-detail');
-            aiContent = data.choices?.[0]?.message?.content || '';
+            aiContent = await finalHealth(data.choices?.[0]?.message?.content || '');
             aiContent = normalizeAiContent(await replyStep(async () => consumeHomeVisitReply(char.id, await consumeFriendFeedMainReply(char.id, aiContent))));
             addToast(`📕 ${char.name}${detailFailed ? '尝试查看一条笔记（加载失败）' : '看了一条笔记的详情'}`, 'info');
             }  // end of else (xdr.ok)
@@ -2595,7 +2602,14 @@ export async function applyAssistantPostProcessing(
         }
     }
     // Attach one heart to the final assistant message of this response, not its first bubble.
-    if(health?.action && lastAssistantMessageId!=null) await import('../features/anyu/store').then(m=>m.record(char.id,health.actions,lastAssistantMessageId!)).catch(()=>addToast('安愈记录未保存','error'));
+    if(lastAssistantMessageId!=null && typeof indexedDB!=='undefined') {
+        const source=lastAssistantMessageId;
+        try {
+            const actions=(health as ReturnType<typeof import('../features/anyu/model').parse>|null)?.actions||[];
+            const gap=ctx.isProactive?undefined:(await import('../features/anyu/sleep')).sleepGap(char,contextMsgs,aiContent,spokenAt||Date.now());
+            if(actions.length||gap)await (await import('../features/anyu/store')).record(char.id,actions,source,gap);
+        }catch{addToast('安愈记录未保存','error');}
+    }
     if (pendingInnerVoice && lastAssistantMessageId != null) {
         await replyStep(async () => DB.updateMessageMetadata(lastAssistantMessageId!, previous => ({ ...(previous || {}), innerVoice: pendingInnerVoice })));
         setMessages(await replyStep(readRefreshTail));

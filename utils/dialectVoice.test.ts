@@ -130,3 +130,7 @@ describe('方言语音条',()=>{
         expect(out.instruction).toBe('请讲四川话。');
     });
 });
+
+it('方言保留括号中的日期和时刻，忽略表演提示',()=>{
+ expect(dialectText('票买好了（周五晚八点）[happy]（停顿一秒）')).toBe('票买好了，周五晚八点');
+});

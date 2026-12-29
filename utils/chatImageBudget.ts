@@ -60,7 +60,8 @@ const lastRoundStart = (messages: readonly RoleMessage[]): number => {
  * messages 需要已经包含刚发出的那张图。
  */
 export async function claimLargeImageRoundNotice(messages: readonly Pick<Message, 'role' | 'type' | 'content'>[]): Promise<boolean> {
-    try { if (localStorage.getItem(LARGE_IMAGE_ROUND_NOTICE_KEY) === '1') return false; } catch { return false; }
+    let seen=false;
+    try { seen=localStorage.getItem(LARGE_IMAGE_ROUND_NOTICE_KEY)==='1'; } catch { /* still check this round */ }
     let total = 0;
     for (let i = lastRoundStart(messages); i < messages.length; i += 1) {
         const message = messages[i];
@@ -69,6 +70,12 @@ export async function claimLargeImageRoundNotice(messages: readonly Pick<Message
         }
     }
     if (total <= LARGE_IMAGE_ROUND_BYTES) return false;
+    if(seen){
+        if(total<=CHAT_IMAGE_BUDGET_BYTES)return false;
+        // Warn again when crossing the full request budget. Never strip the new photos.
+        const last=messages.at(-1);
+        return !!last && last.type==='image' && total-await imageBytes(last.content)<=CHAT_IMAGE_BUDGET_BYTES;
+    }
     try { localStorage.setItem(LARGE_IMAGE_ROUND_NOTICE_KEY, '1'); } catch { /* 记不住就下次再提醒，不影响发送 */ }
     return true;
 }

@@ -15,6 +15,7 @@ export interface TurnPreview {
     mode: RevisionMode;
     targetIds?: number[];
     recalledIds?: string[];
+    anyuActions?: Record<string,string>[];
 }
 const editable = (m: Message) => isVisibleChatMessage(m) && m.role === 'assistant'
     && ['text', 'emoji', 'html_card'].includes(m.type);
@@ -111,7 +112,10 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                         abort('本轮包含上下文断点，请先在聊天设置里调整断点。');
                         return;
                     }
-                    if(preview.mode==='reroll') unlinkAnyu(tx,current.filter(row=>!preview.targetIds||preview.targetIds.includes(row.id)));
+                    const replaced=current.filter(row=>!preview.targetIds||preview.targetIds.includes(row.id));
+                    const actions=preview.mode==='reroll'?preview.anyuActions:undefined;
+                    const attachAt=wholeReroll?bubbles.length-1:current.indexOf(replaced[replaced.length-1]);
+                    if(preview.mode==='reroll' && !actions?.length)unlinkAnyu(tx,replaced);
                     for (const id of receipts) assets.put({ id: calibratedDeliveryKey(charId, id), data: true });
                     for (const [index, row] of current.entries()) {
                         if (preview.targetIds && !preview.targetIds.includes(row.id)) continue;
@@ -142,8 +146,10 @@ function commitTurn(db: IDBDatabase, preview: TurnPreview): Promise<number[]> {
                         if (last.metadata?.activeMsg2) meta.activeMsg2 = slot?.metadata?.activeMsg2 ?? last.metadata.activeMsg2;
                         const value = { charId, role: 'assistant', type: bubble.type, content: bubble.content,
                             timestamp: slot?.timestamp ?? last.timestamp, metadata: meta, replyTo: bubble.replyTo };
-                        if (slot && !wholeReroll) store.put({ ...value, id: slot.id });
-                        else store.add(value);
+                        const attach=actions?.length && index===attachAt;
+                        if(attach)meta.anyuOwner=charId;
+                        const request=slot && !wholeReroll ? store.put({...value,id:slot.id}) : store.add(value);
+                        if(attach)request.onsuccess=()=>unlinkAnyu(tx,replaced,{id:charId,source:Number(request.result),actions:actions!});
                     }
                 };
             });
