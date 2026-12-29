@@ -307,6 +307,8 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
             }
             return { ok: false, reason: 'too-soon' };
         }
+        const { restingForActivity } = await import('../characterRest');
+        if (await restingForActivity(char, Date.now())) return { ok: false, reason: 'resting' };
     }
 
     // 角色活动回复：彼方独立 API > 角色默认 API > 全局 API

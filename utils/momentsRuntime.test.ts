@@ -747,3 +747,19 @@ it('three same-batch posts all keep first-comment eligibility for each fresh vie
  }
  expect(observed[0]).toEqual(observed[1]);
 });
+
+it("角色熬夜后，用户早上发消息也不会触发自动发帖或互动，角色醒来后正常参与", async () => {
+  const at = Date.parse("2026-12-29T08:00:00+08:00");
+  await DB.saveCharacter({...actor,name:"丁程鑫",timeAwarenessEnabled:true,customTimezoneEnabled:true,customTimezone:"Asia/Shanghai"});
+  await saveConfig(c => { c.participants.a.habits.hours = [8]; });
+  await transaction(async s => {
+    s.put({id:"activity:a",kind:"activity",owner:"a",at,nextAt:0,postDue:0,lastPost:0} satisfies Activity);
+  },true);
+  for(const [role,content,timestamp] of [["assistant","收工啦",at-4*3600000],["user","起床了",at-1000]] as const)
+    await DB.saveMessage({charId:"a",role,content,timestamp,type:"text"} as any);
+  expect(await reserveActivity("a",true,at)).toBeUndefined();
+  expect(await rows<Call>("call")).toHaveLength(0);
+  expect((await getConfig()).lease).toBeFalsy();
+  await DB.saveMessage({charId:"a",role:"assistant",content:"刚醒",timestamp:at,type:"text"} as any);
+  expect((await reserveActivity("a",true,at+1000))?.canPost).toBe(true);
+});

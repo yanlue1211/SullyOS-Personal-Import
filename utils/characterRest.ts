@@ -263,3 +263,33 @@ export async function cloudQuiet(
   }
   return sleepWindow(q, p, now);
 }
+
+// 自主活动与主动消息共用同一个起床窗口。这里只读，不写病程或日程。
+export async function restingForActivity(c: CharacterProfile, at: number) {
+  if (c.timeAwarenessEnabled === false) return false;
+  const { DB } = await import("./db");
+  const local = nowInTimeZone(resolveCharTimeZone(c), new Date(at));
+  const minute = local.getHours() * 60 + local.getMinutes();
+  const schedule = isScheduleFeatureOn(c)
+    ? await DB.getDailySchedule(c.id, getLocalDateKey(local)).catch(() => null)
+    : null;
+  const slot = schedule?.slots.filter(s => time(s) <= minute)
+    .sort((a, b) => time(b) - time(a))[0];
+  const sleeping = slot && !/睡醒|醒来|起床|睡前/.test(slot.activity)
+    && /睡觉|入睡|睡眠|午睡|午觉|回笼觉|补觉|小睡|就寝|睡懒觉/.test(slot.activity);
+  const rows = await DB.getRecentMessagesByCharId(c.id, 60, true, m => !!getLastRealCharMessageAt([m])).catch(() => []);
+  const last = getLastRealCharMessageAt(rows);
+  const reply = rows.find(m => m.timestamp === last && getLastRealCharMessageAt([m]));
+  const age = last ? (at - last) / 60000 : Infinity;
+  // 角色自己明确去睡时才兜底，用户的“晚安”和系统卡片都不算。
+  if (reply && age >= 0 && !/睡不着|没睡|不睡|刚醒|睡醒|起床/.test(reply.content)
+    && /我睡了|我去睡|我先睡|我去补觉|我再睡|我眯一会|睡个回笼觉|我去午睡/.test(reply.content)) {
+    const hour = nowInTimeZone(resolveCharTimeZone(c), new Date(reply.timestamp)).getHours();
+    if (age < (hour >= 20 || hour < 4 ? 450 : 90) && !(slot && !flexible(slot) && minute - time(slot) < age)) return true;
+  }
+  if (sleeping && minute - time(slot) < age &&
+      (minute < 360 || time(slot) >= 1200 || minute - time(slot) < 120)) return true;
+  if (minute >= 900) return false;
+  const plan = await readRest(c, at, last ?? undefined, schedule);
+  return !!plan && !plan.awake && at < plan.readyAt;
+}
