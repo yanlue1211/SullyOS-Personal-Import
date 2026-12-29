@@ -918,3 +918,29 @@ it('announces one proactive delivery with the real bubble count only after the a
     expect(received).toEqual([{charId:'a',charName:'阿青',body:'看到你去海边了 海风舒服吗',count:2,momentsContact:true}]);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it.each([false,true])('见面期间仍可浏览但不能私聊，待回=%s',async pending=>{
+  const {setAmsgActiveDate}=await import('./amsgInteractionGuard');
+  if(pending) await DB.saveMessage({charId:'a',role:'user',type:'text',content:'在吗',timestamp:Date.now()-1000});
+  setAmsgActiveDate('a',true,'date-a');
+  vi.mocked(safeFetchJson).mockImplementationOnce(async (_,o)=>{
+    expect(promptRequest(o).text).not.toMatch(/顺便回复私聊|朋友圈有感想找 user/);
+    return contactResult(o,{privateReply:{bubbles:['误发']}});
+  });
+  expect(await runActivity('a',contactInput)).toBe(true);
+  expect(await contactRows()).toHaveLength(0);
+  expect((await DB.getMessagesByCharId('a',true)).some(m=>m.content==='误发'||m.metadata?.privateRepliedAt)).toBe(false);
+});
+it.each([false,true])('请求在途开始见面也拦截，待回=%s',async pending=>{
+  const {setAmsgActiveDate}=await import('./amsgInteractionGuard');
+  if(pending) await DB.saveMessage({charId:'a',role:'user',type:'text',content:'在吗',timestamp:Date.now()-1000});
+  setAmsgActiveDate('b',true,'date-b');
+  vi.mocked(safeFetchJson).mockImplementationOnce(async (_,o)=>{
+    expect(promptRequest(o).text).toContain(pending?'顺便回复私聊':'朋友圈有感想找 user');
+    setAmsgActiveDate('a',true,'date-a');
+    return contactResult(o,{privateReply:{bubbles:['误发']}});
+  });
+  expect(await runActivity('a',contactInput)).toBe(true);
+  expect(await contactRows()).toHaveLength(0);
+  expect((await DB.getMessagesByCharId('a',true)).some(m=>m.content==='误发'||m.metadata?.privateRepliedAt)).toBe(false);
+});

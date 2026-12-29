@@ -1,7 +1,7 @@
 import { routine, display, efficiency, fatigueAt } from "./rhythm";
 import React from "react";
 import { fields, type Exam, type Finding } from "./exam";
-import { trait, status, type Book, type Case } from "./model";
+import { ongoing, trait, status, type Book, type Case } from "./model";
 const icons = [
   "M3 16a9 9 0 0118 0M2 19h20M12 2v2M4 5l1.5 1.5M20 5l-1.5 1.5M8 16a4 4 0 018 0",
   "M4 7h16a1 1 0 011 1v12H3V8a1 1 0 011-1ZM9 7V4h6v3M9 13h6M12 10v6",
@@ -98,9 +98,9 @@ export function Overview({
       />
       <div className="ay-stats">
         {[
-          ["调养中", live.filter((x) => !trait(x)).length],
-          ["长期关注", live.filter(trait).length],
-          ["已恢复", active.length - live.length],
+          ["调养中", live.filter((x) => !trait(x) && !ongoing(x)).length],
+          ["长期关注", active.filter(x => trait(x) || ongoing(x)).length],
+          ["已恢复", active.filter(x => !ongoing(x) && status(b,x).done).length],
           ["体检存档", b.exams?.length || 0],
         ].map(([k, v]) => (
           <span key={k}>
@@ -191,14 +191,14 @@ export function Overview({
               <h3>{x.name}</h3>
               <em>{s.phase}</em>
             </div>
-            <p>{s.done ? "已恢复日常活动" : x.limit || x.kind}</p>
+            <p>{s.done && !ongoing(x) ? "已恢复日常活动" : x.limit || x.kind}</p>
             {trait(x) ? (
               <small>长期保留 · 只在相关情境提及</small>
             ) : (
               <>
                 <progress max="100" value={s.progress} />
                 <small>
-                  恢复 {display(s.progress)}% · 疼痛 {s.pain}/10 · {s.elapsed}{" "}
+                  {ongoing(x) ? "稳定度" : "恢复"} {display(s.progress)}% · 疼痛 {s.pain}/10 · {s.elapsed}{" "}
                   天 · 活动能力 {s.ability}%
                   {s.rest
                     ? " · 预计还需 " + Math.ceil(s.rest / 24) + " 天"
@@ -441,13 +441,13 @@ export function Trend({ book, item }: { book: Book; item: Case }) {
   return (
     <div className="ay-plot">
       <div className="ay-line">
-        <small>当前恢复程度</small>
+        <small>{ongoing(item) ? "本阶段稳定度 · 平稳不代表根治" : "当前恢复程度"}</small>
         <b>{values.at(-1)}%</b>
       </div>
       {values.length > 1 && (
         <>
           <svg
-            aria-label="按记录顺序展示的估算恢复进度"
+            aria-label={ongoing(item) ? "估算稳定度变化" : "按记录顺序展示的估算恢复进度"}
             role="img"
             viewBox="0 0 300 120"
           >

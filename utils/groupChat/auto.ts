@@ -231,6 +231,7 @@ export async function automaticGroupTick(current: () => Session) {
       const fresh = async () =>
         !abort.signal.aborted &&
         active(current(), g) &&
+        actors.every(c => !groupRest(s, c.id, Date.now(), resolveCharTimeZone(c))) &&
         (await DB.getGroups()).some(
           (x) => x.id === g.id && key(x) === key(g),
         ) &&

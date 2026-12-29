@@ -1,6 +1,6 @@
 import { guidance, sleepTypes, splitCare, validAction } from "./protocol";
 import {
-  sameLoad, overlapsSleep, sleepMinutes,
+  display as displayPercent, sameLoad, overlapsSleep, sleepMinutes,
   staged,
   recovery,
   round,
@@ -40,6 +40,7 @@ export const rules = [
   "按原设描述，不推断疾病。",
   "日常特征无需关注",
 ];
+export const ongoing = (c: Case) => c.kind === "长期管理" || c.kind === "易复发";
 export const trait = (c: Case) =>
   ["长期体质", "身体特征", "日常特征"].includes(c.kind);
 export type Case = {
@@ -168,8 +169,11 @@ export function setEnabled(b:Book,enabled:boolean,now=Date.now()):Book {
 }
 export function status(b: Book, c: Case, now = Date.now(), sharedFatigue?: number) {
   if(!b.enabled && b.disabledAt)now=Math.min(now,b.disabledAt);
-  const elapsed =
-    Math.max(0, Math.min(c.paused || now, now) - c.start - (c.idle || 0)) / DAY;
+  const end = Math.min(c.paused || now, now);
+  // Historical samples must not subtract pauses that happened after the sample.
+  const futureIdle = (c.breaks || []).reduce(
+    (sum, [a, z]) => sum + Math.max(0, z - Math.max(end, a)), 0);
+  const elapsed = Math.max(0, end - c.start - Math.max(0, (c.idle || 0) - futureIdle)) / DAY;
   const logs = b.events.filter(
     (e) => e.cid === c.id && e.at >= c.start && e.at <= now,
   );
@@ -178,8 +182,9 @@ export function status(b: Book, c: Case, now = Date.now(), sharedFatigue?: numbe
   const dynamic = staged(c) ? recovery(b, c, now, logs) : undefined;
   const progress =
     dynamic ?? Math.max(0, Math.min(c.cap, round(c.base + time + change)));
-  const done = !trait(c) && progress >= 100;
-  const rest = done
+  const stable = ongoing(c) && progress >= 100;
+  const done = !trait(c) && progress >= 100 && c.kind !== "长期管理";
+  const rest = done || stable
     ? 0
     : !staged(c) && c.days && c.cap === 100
       ? Math.ceil(
@@ -229,6 +234,10 @@ export function status(b: Book, c: Case, now = Date.now(), sharedFatigue?: numbe
     ? "日常特征"
     : trait(c)
       ? "长期关注"
+      : stable
+        ? "目前平稳"
+        : ongoing(c)
+          ? (c.paused ? "已暂停" : "调理中")
       : done
         ? "已康复"
         : c.paused
@@ -271,6 +280,11 @@ export function goalsFor(b: Book, c: Case, goal: string) {
 export function summary(b: Book, c: Case, s = status(b, c)) {
   if (routine(c)) return c.name + " · " + c.limit;
   if (trait(c)) return c.name + "（长期关注，非持续发作）" + c.limit;
+  if (ongoing(c)) return c.name + " · " + s.phase +
+    "（本阶段稳定度" + displayPercent(s.progress) + "%，平稳不代表根治，不推定正在发作）" +
+    "；既往表现与观察重点：" + c.limit +
+    (c.next && (c.mode === "自主" || c.accompany) && c.next <= Date.now()
+      ? "，待安排" + c.plan + (c.accompany ? "（约好陪同）" : "") : "");
   return (
     c.name +
     " · " +
@@ -322,7 +336,11 @@ export function context(b: Book, actions = true) {
     "% · " +
     list
       .sort((a, z) => Number(states.get(a)!.done) - Number(states.get(z)!.done))
-      .map((c) => summary(b, c, states.get(c)!))
+      .map((c) => {
+        const line = summary(b, c, states.get(c)!);
+        const budget = Math.max(40, Math.floor(760 / list.length) - 1);
+        return line.length > budget ? line.slice(0, budget - 1) + "…" : line;
+      })
       .join("；")
       .slice(0, 760) +
     list

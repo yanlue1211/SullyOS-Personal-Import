@@ -403,6 +403,30 @@
 .anyu .ay-log b {
   margin-left: auto;
 }
+.anyu .ay-log > span {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.anyu .ay-log small {
+  display: inline-block;
+  max-width: 100%;
+  word-break: normal;
+}
+.anyu .ay-log.ay-note {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: start;
+  row-gap: 4px;
+}
+.anyu .ay-note:before {
+  margin-top: .55em;
+}
+.anyu .ay-note > b {
+  grid-column: 2;
+  margin: 0;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
 .anyu progress {
   appearance: none;
   border: none;

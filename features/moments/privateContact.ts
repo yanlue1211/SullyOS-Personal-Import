@@ -1,4 +1,5 @@
 import type { CharacterProfile, Message } from '../../types';
+import { isAmsgActiveDate } from '../../utils/amsgInteractionGuard';
 import { DB, openDB } from '../../utils/db';
 import { isPrivateDialogue, privatePendingMessages } from '../../utils/chatReadState';
 import { acquireChatReply, isChatReplyActive } from '../../utils/chatReplyLock';
@@ -14,7 +15,7 @@ import type { ActivityTask } from './runtime';
 
 const SOURCE = 'moments_contact';
 const COOLDOWN = 60 * 60_000;
-const busy = (id: string) => isAmsgInboxDelivering(id) || !!getInstantChatPending(id);
+const busy = (id: string) => isAmsgActiveDate(id) || isAmsgInboxDelivering(id) || !!getInstantChatPending(id);
 
 function latestContact(store: IDBObjectStore, id: string): Promise<Message | undefined> {
     return new Promise((resolve, reject) => {
