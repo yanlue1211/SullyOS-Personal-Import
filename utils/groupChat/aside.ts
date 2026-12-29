@@ -9,6 +9,9 @@ import {
 } from './roundRegistry';
 import { viewingGroup } from './presence';
 import { groupInteraction } from './social';
+import {groupRest} from './quiet';
+import {resolveCharTimeZone} from '../timezone';
+import {restingForActivity} from '../characterRest';
 type Source = 'moments' | 'world' | 'chat';
 export async function prepareAside(
   c: CharacterProfile,
@@ -20,6 +23,7 @@ export async function prepareAside(
       (g) => g.members.includes(c.id) && g.social?.enabled && g.social[source],
     );
     if (!g || viewingGroup(g.id) || isGroupReplyActive(g.id)) return;
+    if(groupRest(g.social!,c.id,Date.now(),resolveCharTimeZone(c))||await restingForActivity(c,Date.now(),!!(g.social?.memberQuiet?.[c.id]||g.social?.quiet)))return;
     const v = readLedger(g.id);
     const last = (
       await DB.getRecentGroupMessagesWithCount(g.id, 1)

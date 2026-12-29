@@ -1,3 +1,4 @@
+import {GroupRestSettings} from '../components/chat/GroupRestSettings';
 import {useImagePicker} from '../hooks/useImagePicker';
 import {processImageToBlob} from '../utils/file';
 import {GroupMentionPicker,GroupVoiceBar,RecordingBar,useAvatarHold} from '../components/chat/GroupMessageTools';
@@ -637,6 +638,9 @@ const GroupChat: React.FC = () => {
     const initialGroup = groups.find(g=>g.id===inboxOrigin?.groupId);
     const [view, setView] = useState<'list' | 'chat'>(initialGroup?'chat':'list');
     const [activeGroup, setActiveGroup] = useState<GroupProfile | null>(initialGroup || null);
+    const [groupPage,setGroupPage]=useState('');
+    const [savingGroup,setSavingGroup]=useState(false);
+    const groupPages=[['群资料','群名、头像、群友'],['聊天','回复模式、语音、输入与发送'],['自主','云端运行、每日额度、顺手看群'],['作息','默认时段与每位成员的休息时间'],['上下文','私聊条数、群内历史、读取范围'],['外观','白框、气泡、背景、提示音'],['接口','独立 API 与调用监控'],['话题盒','总结与自动整理'],['管理','清理记录、解散群聊']];
     const [social,setSocial]=useState<SocialSettings>({});
     const [monitor,setMonitor]=useState(false);
     const route=(kind:Parameters<typeof groupApi>[3],member?:CharacterProfile)=>groupApi(apiConfig,apiPresets,activeGroup?.social,kind,member);
@@ -668,7 +672,8 @@ const GroupChat: React.FC = () => {
     const [totalMsgCount, setTotalMsgCount] = useState(0);
     const MESSAGE_PAGE_SIZE = 50;
     const [visibleCount, setVisibleCount] = useState(MESSAGE_PAGE_SIZE);
-    const qq=!activeGroup?.chromeCustomCss&&activeGroup?.social?.qq!==false;
+    const qq=activeGroup?.social?.whitebox?activeGroup.social.whitebox==='qq':
+        !stripWhiteboxSoundDirective(activeGroup?.chromeCustomCss).trim()&&activeGroup?.social?.qq!==false;
     const [wallpaper,setWallpaper]=useState<string>();
     const [media,setMedia]=useState<'voice'|'visual'>();
     const [busyVoice,setBusyVoice]=useState(false);
@@ -1207,7 +1212,16 @@ const GroupChat: React.FC = () => {
             userBubbleThemeId: tempUserBubbleThemeId || undefined,
         };
         // 走 context 的 updateGroup：同步内存 groups + DB，避免退出后读回旧值
-        await updateGroup(activeGroup.id, updates);
+        if(savingGroup)return;
+        setSavingGroup(true);
+        try {
+          if(social.cloud||activeGroup.social?.cloudRevision){
+            const {configureCloud}=await import('../utils/groupChat/cloudClient');
+            updates.social=await configureCloud(activeGroup,{...activeGroup,...updates},{characters,userProfile,apiPresets,apiConfig});
+          }
+          await updateGroup(activeGroup.id, updates);
+        }catch(e){addToast(e instanceof Error?e.message:'群设置保存失败','error');return}
+        finally{setSavingGroup(false)}
         saveChatInputPreferences(settingsInputPreferences);
         setInputPreferences(settingsInputPreferences);
         if (pageRef.current.id !== activeGroup.id) return;
@@ -1242,6 +1256,10 @@ const GroupChat: React.FC = () => {
         }
         if (!targetGroup || !await confirmGroupAction('解散群聊「' + targetGroup.name + '」？',
             '解散后无法再打开本群，群记忆和成员私聊中关联的话题盒卡片会被清除。此操作不可撤销。', '解散群聊')) return;
+        if(targetGroup.social?.cloudRevision){
+          try{await (await import('../utils/groupChat/cloudClient')).stopCloud(targetGroup);}
+          catch{addToast('云端任务未能停止，请联网后重试','error');return}
+        }
         if (isGroupReplyActive(id) || topicArchiveLockRef.current) {
             addToast('请等本轮群聊或话题整理结束后再解散', 'info');
             return;
@@ -1595,7 +1613,7 @@ const GroupChat: React.FC = () => {
         setTempAvatarMode(activeGroup?.chatAvatarMode ?? 'inherit');
         setTempUserBubbleThemeId(activeGroup?.userBubbleThemeId ?? '');
         if (activeGroup) void loadTopicBoxStats(activeGroup);
-        setModalType('settings');
+        setGroupPage('');setModalType('settings');
         setShowPanel('none');
         trackEvent('打开群设置面板');
     };
@@ -2348,7 +2366,7 @@ ${memberTimeline || '(暂无互动记录)'}
 
     // CHAT VIEW
     // 动森彩蛋模式（与私聊同一开关联动）
-    const acnh = osTheme.skin === 'animalcrossing' && osTheme.acnhChatSync !== false;
+    const acnh = !qq && osTheme.skin === 'animalcrossing' && osTheme.acnhChatSync !== false;
     const chatChromeStyle = osTheme.chatChromeStyle || 'soft';
     const chatBackgroundStyle = osTheme.chatBackgroundStyle || 'plain';
     const groupChatRootClass = chatChromeStyle === 'pixel'
@@ -2391,10 +2409,10 @@ ${memberTimeline || '(暂无互动记录)'}
             <ChatRuntimeStyle />
             <div className={`sully-chat-root ${!acnh&&qq?'group-qq':''} ${activeGroup?.groupWallpaper?'group-photo':''} ${finalGroupRootClass}`} style={finalGroupRootStyle}>
             {/* 外观 App 的全局聊天细节与私聊共用同一份生成 CSS。 */}
-            {groupFineTuneCss && <style>{groupFineTuneCss}</style>}
+            {!qq && groupFineTuneCss && <style>{groupFineTuneCss}</style>}
             {/* 白框自定义 CSS：全局默认在前、群专属在后（后者叠加覆盖）。作用于 .sully-chat-* 各零件。 */}
-            {osTheme.chatChromeCustomCss && <BlobRefStyle css={osTheme.chatChromeCustomCss}/>}
-            {activeGroup?.chromeCustomCss && <BlobRefStyle css={activeGroup.chromeCustomCss}/>}
+            {!qq && osTheme.chatChromeCustomCss && <BlobRefStyle css={osTheme.chatChromeCustomCss}/>}
+            {!qq && activeGroup?.chromeCustomCss && <BlobRefStyle css={activeGroup.chromeCustomCss}/>}
             {/* 气泡工坊 CSS 排在白框之后，与私聊优先级一致；每套成员主题都限定在自己的消息上。 */}
             {groupBubbleCustomCss && <style>{groupBubbleCustomCss}</style>}
             <style>{`
@@ -2459,22 +2477,22 @@ ${memberTimeline || '(暂无互动记录)'}
                 tokenBreakdown={tokenBreakdown}
                 statusText={`${activeGroup?.members.length ?? 0} 成员`}
                 extraAction={{
-                    label: '群聊记忆规则',
-                    icon: <Question className="w-5 h-5" weight="bold" />,
-                    onClick: () => setModalType('help'),
+                    label: '群设置',
+                    icon: <span style={{fontSize:22,lineHeight:1}}>🍿</span>,
+                    onClick: openGroupSettings,
                 }}
                 triggerIcon={isTyping ? 'stop' : 'lightning'}
                 hideTrigger={inputPreferences.sendButtonGenerates && !isTyping}
                 onClose={() => inboxOrigin?.groupId ? closeApp() : setView('list')}
                 onTriggerAI={() => triggerGroupAI(messages, true)}
-                onShowCharsPanel={openGroupSettings}
+                onShowCharsPanel={()=>setShowPanel('none')}
                 hideBuffs
-                headerStyle={osTheme.chatHeaderStyle}
+                headerStyle={qq?undefined:osTheme.chatHeaderStyle}
                 avatarShape={qq?'rounded':osTheme.chatAvatarShape}
                 headerAlign={qq?'left':osTheme.chatHeaderAlign}
                 headerDensity={osTheme.chatHeaderDensity}
                 statusStyle={osTheme.chatStatusStyle}
-                chromeStyle={osTheme.chatChromeStyle}
+                chromeStyle={qq?'flat':osTheme.chatChromeStyle}
                 acnh={acnh}
             />
 
@@ -2644,7 +2662,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 canReroll={canReroll}
                 inputStyle={osTheme.chatInputStyle}
                 sendButtonStyle={osTheme.chatSendButtonStyle}
-                chromeStyle={osTheme.chatChromeStyle}
+                chromeStyle={qq?'flat':osTheme.chatChromeStyle}
                 acnh={acnh}
                 actionsContent={
                     <div role="group" aria-label="群聊功能面板" className="p-6 grid grid-cols-4 gap-8">
@@ -2663,12 +2681,6 @@ ${memberTimeline || '(暂无互动记录)'}
                             <span className="text-xs font-bold">红包</span>
                         </button>
 
-                        <button onClick={openGroupSettings} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
-                            <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-violet-50 text-violet-500 border-violet-100">
-                                <GearSix className="w-6 h-6" weight="bold" />
-                            </div>
-                            <span className="text-xs font-bold">群设置</span>
-                        </button>
 
                         <button
                             onClick={() => { if (canReroll) { setShowPanel('none'); handleReroll(); } }}
@@ -2740,16 +2752,24 @@ ${memberTimeline || '(暂无互动记录)'}
             {/* --- Modals --- */}
 
             {/* Group Settings Modal */}
-            <Modal isOpen={modalType === 'settings'} title="群组设置" onClose={() => setModalType('none')} footer={<button onClick={handleUpdateGroupInfo} className="w-full py-3 bg-yellow-300 text-black font-bold rounded-2xl shadow-sm">保存修改</button>}>
-                <div className="space-y-6">
+
+            {modalType==='settings'&&activeGroup&&<div className="popcorn-settings" role="dialog" aria-label="群设置">
+              <header><button type="button" aria-label="返回" disabled={savingGroup} onClick={()=>groupPage?setGroupPage(''):setModalType('none')}>‹</button>
+               <b>{groupPage||'群设置'}</b>
+               <button disabled={savingGroup} className="pop-save" onClick={handleUpdateGroupInfo}>{savingGroup?'保存中…':'保存修改'}</button>
+              </header>
+              <main key={groupPage}>
+              {!groupPage&&<>
+                <div className="pop-heading"><span>🍿</span><div><strong>{tempGroupName}</strong><p>{activeGroup.members.length} 位成员 · {social.enabled?(social.cloud?'云端自主聊天':'前台自主聊天'):'自主聊天关闭'}</p></div></div>
+                <nav>{groupPages.map(([title,sub])=><button key={title} type="button" onClick={()=>setGroupPage(title)}>
+                 <span>{title}<small>{sub}</small></span><span aria-hidden="true">›</span></button>)}</nav>
                     <div className="rounded-2xl bg-yellow-50 p-4 text-sm text-stone-800">
                     <button type="button" className="font-bold" disabled={digestBusy} onClick={()=>void readToday()}>{digestBusy?'整理中…':'生成今日速览 ↗'}</button>
-                    <p className="text-xs mt-1">今天最近 300 条 · 使用已保存的总结 API 一次 · 不写入记忆</p>
+                    <p className="text-xs mt-1">今天 · 1 次调用</p>
                     {digest&&digest.group===activeGroup?.id&&<div className="whitespace-pre-wrap mt-3">{digest.text}</div>}</div>
-                    {activeGroup&&<GroupSocialSettings group={activeGroup.id} members={characters.filter(c=>activeGroup.members.includes(c.id))} value={social} set={setSocial} presets={apiPresets} monitor={()=>setMonitor(true)}/>}
-                    <div className="p-4 rounded-2xl bg-stone-100 text-sm"><b>本群聊天背景</b>
-                     {wallpaper&&<img alt="背景预览" src={wallpaper} className="rounded-xl h-24 object-cover w-full mt-3"/>}
-                     <div className="flex gap-2 mt-2">{wallpaperPicker.input}<button disabled={wallpaperPicker.reading} className="bg-yellow-300 p-3 rounded-xl flex-1" onClick={wallpaperPicker.open}>选择图片</button><button className="p-3 bg-white rounded-xl" onClick={()=>setWallpaper(undefined)}>恢复默认</button></div></div>
+
+              </>}
+              {groupPage==='群资料'&&<section>
                     {/* Header Info */}
                     <div className="flex justify-center">
                         <div onClick={() => cropPicker.open()} className="w-24 h-24 rounded-3xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden relative group hover:border-violet-400">
@@ -2763,6 +2783,25 @@ ${memberTimeline || '(暂无互动记录)'}
                         <input value={tempGroupName} onChange={e => setTempGroupName(e.target.value)} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:border-violet-300 transition-all" />
                     </div>
 
+                    <div className="space-y-2 border-t pt-3 text-xs text-slate-700">
+                        <div className="flex justify-between items-center"><b>手动群友</b>
+                        <button className="p-2 text-violet-600 disabled:opacity-40" disabled={activeGroupNpcs({npcs:tempNpcs}).length >= GROUP_NPC_MAX_ACTIVE}
+                            onClick={() => setTempNpcs([...tempNpcs,createGroupNpc()])}>＋ 添加群友</button></div>
+                        <p className="text-slate-500">仅在导演或编排轮询中发言。移除后保留历史消息。重名时自动加数字。</p>
+                        {tempNpcs.map((npc,i) => {
+                            if (npc.removedAt) return null;
+                            const patch = (change: Partial<GroupNpc>) => setTempNpcs(list => list.map((n,j) => i===j ? {...n,...change} : n));
+                            return <div key={npc.id} className="rounded-xl p-2 bg-slate-50">
+                                <div className="flex gap-2"><input className="flex-1 min-w-0 p-2 rounded" placeholder="名字（留空即移除）" maxLength={12} value={npc.name} onChange={e => patch({name:e.target.value})}/>
+                                <button className="p-2 text-red-500" onClick={() => patch({removedAt:Date.now()})}>移除</button></div>
+                                <textarea className="mt-2 w-full rounded p-2" placeholder="简单写写这个人" maxLength={80} value={npc.persona} onChange={e => patch({persona:e.target.value})}/>
+                            </div>;
+                        })}
+                    </div>
+
+
+              </section>}
+              {groupPage==='聊天'&&<section>
                     <div className="pt-2 border-t border-slate-100">
                         <h3 className="mb-2 text-xs font-bold text-slate-600">输入与发送</h3>
                         <ChatInputSettings value={settingsInputPreferences} onChange={setSettingsInputPreferences} scope="group" />
@@ -2795,24 +2834,8 @@ ${memberTimeline || '(暂无互动记录)'}
                         <span className="block mt-1 text-xs text-slate-500">沿用成员的语音和自动播放设置。播放时可能产生语音合成费用。</span></label>
                     {tempReplyMode === 'roundRobin' && <label className="block text-xs text-slate-700">
                         <input type="checkbox" checked={tempOrchestrated} onChange={e => setTempOrchestrated(e.target.checked)} /> 编排轮询
-                        <p className="text-[11px] mt-1 text-slate-500">先各自拟稿，再用群聊 API 排序一次。被点名者可优先回应，每人可能额外调用一次补答。</p>
+                        <p className="text-[11px] mt-1 text-slate-500">独立拟稿后排序，额外调用 API。</p>
                     </label>}
-                    <div className="space-y-2 border-t pt-3 text-xs text-slate-700">
-                        <div className="flex justify-between items-center"><b>手动群友</b>
-                        <button className="p-2 text-violet-600 disabled:opacity-40" disabled={activeGroupNpcs({npcs:tempNpcs}).length >= GROUP_NPC_MAX_ACTIVE}
-                            onClick={() => setTempNpcs([...tempNpcs,createGroupNpc()])}>＋ 添加群友</button></div>
-                        <p className="text-slate-500">仅在导演或编排轮询中发言。移除后保留历史消息。重名时自动加数字。</p>
-                        {tempNpcs.map((npc,i) => {
-                            if (npc.removedAt) return null;
-                            const patch = (change: Partial<GroupNpc>) => setTempNpcs(list => list.map((n,j) => i===j ? {...n,...change} : n));
-                            return <div key={npc.id} className="rounded-xl p-2 bg-slate-50">
-                                <div className="flex gap-2"><input className="flex-1 min-w-0 p-2 rounded" placeholder="名字（留空即移除）" maxLength={12} value={npc.name} onChange={e => patch({name:e.target.value})}/>
-                                <button className="p-2 text-red-500" onClick={() => patch({removedAt:Date.now()})}>移除</button></div>
-                                <textarea className="mt-2 w-full rounded p-2" placeholder="简单写写这个人" maxLength={80} value={npc.persona} onChange={e => patch({persona:e.target.value})}/>
-                            </div>;
-                        })}
-                    </div>
-
                     <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                             <div className="text-xs font-bold text-slate-700">拟人化提示词</div>
@@ -2825,7 +2848,22 @@ ${memberTimeline || '(暂无互动记录)'}
                         </button>
                     </div>
 
-                    {/* Bubble Appearance */}
+
+              </section>}
+              {groupPage==='作息'&&<GroupRestSettings members={characters.filter(c=>activeGroup.members.includes(c.id))} s={social} patch={fields=>setSocial({...social,...fields})}/>}
+              {groupPage==='外观'&&<>
+               <section><h3>群聊白框</h3>
+                <div className="pop-skins">{([['qq','黑黄 QQ'],['custom','跟随装扮']] as const).map(([id,name])=>
+                <button key={id} type="button" aria-pressed={(social.whitebox??(qq?'qq':'custom'))===id} onClick={()=>setSocial({...social,whitebox:id,qq:id==='qq'})}>{name}</button>)}</div>
+
+                <button className="pop-reset" type="button" onClick={()=>{
+                  setSocial({...social,qq:true,whitebox:'qq'});setTempUserBubbleThemeId('');setTempMemberBubbleIndependent(false);
+                  setTempAvatarMode('inherit');setWallpaper(undefined);addToast('已恢复默认外观，点保存修改生效','info');
+                }}>一键恢复默认外观</button></section>
+                    <div className="p-4 rounded-2xl bg-stone-100 text-sm"><b>本群聊天背景</b>
+                     {wallpaper&&<img alt="背景预览" src={wallpaper} className="rounded-xl h-24 object-cover w-full mt-3"/>}
+                     <div className="flex gap-2 mt-2">{wallpaperPicker.input}<button disabled={wallpaperPicker.reading} className="bg-yellow-300 p-3 rounded-xl flex-1" onClick={wallpaperPicker.open}>选择图片</button><button className="p-3 bg-white rounded-xl" onClick={()=>setWallpaper(undefined)}>恢复默认</button></div></div>
+<section>                    {/* Bubble Appearance */}
                     <div className="pt-2 border-t border-slate-100">
                         <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">气泡外观</label>
                         <div className="flex items-center justify-between mb-3">
@@ -2878,31 +2916,40 @@ ${memberTimeline || '(暂无互动记录)'}
                         </div>
                     </div>
 
-                    {/* Context Limit */}
+</section></>}
+              {groupPage==='上下文'&&<>
+                <section><h3>群聊读取私聊</h3>
+                    {/* Member Timeline Cap */}
                     <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">群像历史 ({contextLimit}) · 独立轮询最多 80 条</label>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">默认每人读取 ({tempMemberTimelineCap||"自动"})</label>
+                        <input type="range" min="0" max="200" step="10" value={tempMemberTimelineCap} onChange={e => setTempMemberTimelineCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
+                        <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>自动</span><span>200 (上限)</span></div>
+                    </div>
+
+
+
+                </section>
+                    {activeGroup&&<GroupSocialSettings page={groupPage} fallback={tempMemberTimelineCap} group={activeGroup.id} members={characters.filter(c=>activeGroup.members.includes(c.id))} value={social} set={setSocial} presets={apiPresets} monitor={()=>setMonitor(true)}/>}
+<section><h3>群聊记录</h3>                    {/* Context Limit */}
+                    <div className="pt-2 border-t border-slate-100">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">群聊读取群历史 ({contextLimit}) · 独立轮询最多 80 条</label>
                         <input type="range" min="20" max="5000" step="10" value={contextLimit} onChange={e => { const v = parseInt(e.target.value); setContextLimit(v); localStorage.setItem('groupchat_context_limit', String(v)); }} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
                         <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>20 (省流)</span><span>5000 (超长记忆)</span></div>
-                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">角色每次发言时参考多少条群聊历史。越多越连贯，但越慢、越费 token。</p>
                     </div>
 
                     {/* Private Chat Group Context Cap */}
                     <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">私聊里"近期群活动"取条数 ({tempPrivateContextCap})</label>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">私聊读取群聊 ({tempPrivateContextCap})</label>
                         <input type="range" min="0" max="500" step="10" value={tempPrivateContextCap} onChange={e => setTempPrivateContextCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
                         <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>关闭</span><span>500 (上限)</span></div>
-                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">一天后最多 30 条，三天后最多 10 条，满七天退出。私聊群背景合计约 3000 Token。</p>
+                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">近 7 天 · 0 关闭</p>
                     </div>
 
-                    {/* Member Timeline Cap */}
-                    <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">每人私聊条数 ({tempMemberTimelineCap||"自动"})</label>
-                        <input type="range" min="0" max="200" step="10" value={tempMemberTimelineCap} onChange={e => setTempMemberTimelineCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
-                        <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>自动</span><span>200 (上限)</span></div>
-                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">按近 6 小时、当天、3 天、7 天分段。自动为群像 70 条、单人 100 条，另带最多 5 张朋友圈或彼方卡片。</p>
-                    </div>
-
-                    {/* 公共话题盒：一次总结，全群共享，并在成盒时送达所有成员私聊。 */}
+</section></>}
+              {['接口','自主','外观'].includes(groupPage)&&<>
+                    {activeGroup&&<GroupSocialSettings page={groupPage} fallback={tempMemberTimelineCap} group={activeGroup.id} members={characters.filter(c=>activeGroup.members.includes(c.id))} value={social} set={setSocial} presets={apiPresets} monitor={()=>setMonitor(true)}/>}
+</>}
+              {groupPage==='话题盒'&&<section>                    {/* 公共话题盒：一次总结，全群共享，并在成盒时送达所有成员私聊。 */}
                     <div className="pt-2 border-t border-slate-100 space-y-3">
                         <div className="flex items-center justify-between">
                             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">群聊总结 · 公共话题盒</label>
@@ -3011,7 +3058,8 @@ ${memberTimeline || '(暂无互动记录)'}
                         </div>
                     </div>
 
-                    {/* Danger Zone */}
+</section>}
+              {groupPage==='管理'&&<section>                    {/* Danger Zone */}
                     <div className="pt-2 border-t border-slate-100">
                         <label className="text-[10px] font-bold text-red-400 uppercase tracking-widest mb-3 block">危险区域</label>
                         
@@ -3035,8 +3083,9 @@ ${memberTimeline || '(暂无互动记录)'}
                             setCleanupGroup(activeGroup.id);
                         }} className="mt-2 w-full rounded-2xl border border-red-100 bg-red-50 py-3 text-xs font-bold text-red-700 disabled:opacity-50">清理指定范围 / 保留最近 N 条</button>
                     </div>
-                </div>
-            </Modal>
+</section>}
+              </main>
+            </div>}
 
             {/* Message Options Modal */}
             <Modal isOpen={modalType === 'message-options'} title="消息操作" onClose={() => { setModalType('none'); setSelectedMessage(null); }}>
@@ -3206,7 +3255,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         </div>
                         <ChromeCssEditor
                             value={activeGroup.chromeCustomCss || ''}
-                            onChange={(css) => { updateGroup(activeGroup.id, { chromeCustomCss: css }); setActiveGroup({ ...activeGroup, chromeCustomCss: css }); }}
+                            onChange={(css) => { const patch={chromeCustomCss:css,social:{...activeGroup.social,whitebox:'custom' as const,qq:false}};updateGroup(activeGroup.id,patch);setActiveGroup({...activeGroup,...patch}); }}
                         />
                     </div>
                     {/* 脱离 CSS 控制的救援键：portal 到 body + id 守护，坏 CSS 也点得到（逐字复用私聊方案） */}
@@ -3215,7 +3264,7 @@ ${memberTimeline || '(暂无互动记录)'}
                             <style>{`#sully-safe-reset{position:fixed!important;top:calc(var(--safe-top) + 6px)!important;left:50%!important;transform:translateX(-50%)!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;display:flex!important;z-index:2147483647!important;}`}</style>
                             <button
                                 id="sully-safe-reset"
-                                onClick={() => { updateGroup(activeGroup.id, { chromeCustomCss: '' }); setActiveGroup({ ...activeGroup, chromeCustomCss: '' }); addToast('已还原本群白框', 'success'); }}
+                                onClick={() => {const patch={social:{...activeGroup.social,whitebox:'qq' as const,qq:true}};updateGroup(activeGroup.id,patch);setActiveGroup({...activeGroup,...patch});addToast('已还原本群白框','success');}}
                                 style={{
                                     position: 'fixed', top: 'calc(var(--safe-top) + 6px)', left: '50%', transform: 'translateX(-50%)',
                                     zIndex: 2147483647, display: 'flex', alignItems: 'center', gap: '4px',
@@ -3276,29 +3325,6 @@ ${memberTimeline || '(暂无互动记录)'}
                 );
             })()}
 
-            {/* 群聊记忆规则 */}
-            <Modal isOpen={modalType === 'help'} title="群聊记忆规则" onClose={() => setModalType('none')}>
-                <div className="space-y-4 text-sm text-slate-600 leading-relaxed">
-                    <div className="rounded-2xl bg-yellow-50 border border-yellow-200 p-4 text-stone-800">
-                        群聊与私聊分开标注。角色偶尔提起早先的话题，可能来自近期群消息、公共话题盒或个人记忆。
-                    </div>
-                    <div>
-                        <div className="font-bold text-slate-800 mb-1">最近群聊</div>
-                        <p>私聊默认最多读取 100 条近期群消息，合计约 3000 Token 以内。保留原消息时间。距今 1–3 天最多带 30 条，3–7 天最多带 10 条，满 7 天退出。设为 0 可关闭原文读取，群记录仍然保留。</p>
-                    </div>
-                    <div>
-                        <div className="font-bold text-slate-800 mb-1">公共话题盒</div>
-                        <p>群聊积累到一定数量后，较旧内容会被压缩成群成员共享的话题盒，并进入各成员的私聊背景。因此旧话题可能在之后再次被提起。</p>
-                    </div>
-                    <div>
-                        <div className="font-bold text-slate-800 mb-1">个人群聊记忆</div>
-                        <p>话题盒与角色自己的记忆分别保留。生成今日速览只展示结果，不会把它存成新的记忆。</p>
-                    </div>
-                    <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-xs text-slate-500">
-                        模型看到一段记录，不代表必须马上回应；是否主动提起仍会受当前话题和角色性格影响。
-                    </div>
-                </div>
-            </Modal>
 
             {/* HTML 模式自定义提示词 Modal（瓦片右键/长按进入） */}
             <Modal

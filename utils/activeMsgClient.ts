@@ -2178,6 +2178,12 @@ export const ActiveMsgClient = {
     if(status!==200||!body?.success)throw Error(typeof body?.error==='string'?body.error:'桌宠云端同步失败');
     return {workerUrl:normalizeWorkerBase(config.workerUrl),...body.data};
   },
+  async readGroupEvents(groupId:string):Promise<Array<{key:string;value:string}>> {
+    const client=await initializeClient(await ensureWorkerReady());
+    const response=await client.getClientState('amsg:group:'+groupId+':events');
+    if(!response?.success)throw Error('云端群聊同步失败');
+    return (response.data?.entries||[]) as Array<{key:string;value:string}>;
+  },
   async readPetCloudState(charId:string):Promise<Array<{key:string;value:string}>> {
     const client=await initializeClient(await ensureWorkerReady());
     const response=await client.getClientState(petCloudNamespace(charId));

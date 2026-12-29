@@ -42,11 +42,43 @@ export function useGroupVisits() {
         writeLedger(g.id, v);
       } catch {}
     };
+    let pending: number | undefined;
+    const sync = async () => {
+      if (
+        disposed ||
+        document.visibilityState !== 'visible' ||
+        latest.current.sysOperation.status !== 'idle'
+      )
+        return;
+      const groups = latest.current.groups.filter(
+        (g) => g.social?.enabled && g.social.cloudRevision && g.social.cloud,
+      );
+      if (!groups.length) return;
+      try {
+        const { syncCloud } = await import('../utils/groupChat/cloudClient');
+        for (const g of groups)
+          if (!disposed) await syncCloud(g, latest.current).catch(() => {});
+      } catch {
+        /* Keep cloud ownership on network failure. Never start local duplicates. */
+      }
+    };
+    const changed = () => {
+      window.clearTimeout(pending);
+      pending = window.setTimeout(sync, 500);
+    };
+    const cloudTimer = window.setInterval(sync, 60000);
+    window.addEventListener('group-presence-change', changed);
+    document.addEventListener('visibilitychange', changed);
+    void sync();
     const timer = window.setInterval(check, 60000);
     void check();
     window.addEventListener('inbox-group-message', follow);
     return () => {
       disposed = true;
+      window.clearTimeout(pending);
+      window.clearInterval(cloudTimer);
+      window.removeEventListener('group-presence-change', changed);
+      document.removeEventListener('visibilitychange', changed);
       window.clearInterval(timer);
       window.removeEventListener('inbox-group-message', follow);
     };

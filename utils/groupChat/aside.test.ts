@@ -33,11 +33,11 @@ it('同次活动仅本人发言，群被关掉或新增消息就放弃', async (
   const g = {
     id: 'g',
     members: ['a'],
-    social: { enabled: true, moments: true },
+    social: { enabled: true, moments: true,quiet:{off:true} },
   };
   mock.getGroups.mockResolvedValue([g]);
   mock.getRecentGroupMessagesWithCount.mockResolvedValue({ messages: [] });
-  const t = await prepareAside({ id: 'a' } as any, 'moments');
+  const t = await prepareAside({ id: 'a',timeAwarenessEnabled:false } as any, 'moments');
   expect(t?.g).toBe(g);
   await commitAside(t, ['嗨']);
   expect(mock.saveMessage).toHaveBeenCalledWith({

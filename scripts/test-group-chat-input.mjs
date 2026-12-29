@@ -44,8 +44,8 @@ try {
     assert.equal(await input.evaluate(el => document.activeElement === el), true);
     await region.waitFor({ state: 'hidden' });
     const settings = async () => {
-        await page.getByRole('button', { name: '聊天功能', exact: true }).click();
         await page.getByRole('button', { name: '群设置', exact: true }).click();
+        await page.getByRole('button', { name: /^聊天.*回复模式/ }).click();
     };
     await settings();
     await page.getByLabel('表情包智能匹配', { exact: true }).uncheck();

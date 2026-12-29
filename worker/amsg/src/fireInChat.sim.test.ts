@@ -191,7 +191,7 @@ const createWorld = async (startClock: string, native = false) => {
     DB: d1,
     INSTANT_TICK: {
       idFromName: (name: string) => name,
-      get: () => ({ kick: async (uuid: string) => { kicked.push(uuid); } }),
+      get: () => ({ wish: async () => ({ state: null }), kick: async (uuid: string) => { kicked.push(uuid); } }),
     },
   };
   const waitUntil: Promise<unknown>[] = [];
