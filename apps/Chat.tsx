@@ -69,14 +69,14 @@ import TokenImg from '../components/os/TokenImg';
 import { stoppedAt as scheduleStoppedAt } from '../utils/scheduleStop';
 import { getScheduleDateKey as scheduleDay } from '../utils/scheduleTime';
 import { generateDailyScheduleForChar, isScheduleFeatureOn } from '../utils/scheduleGenerator';
-import { changeShownSlot, editDailyScheduleSlot, getDailyScheduleForChar, sameSchedule, scheduleSlotKey, updateShownSchedule } from '../utils/dailySchedule';
+import { addDailyScheduleSlot, changeShownSlot, editDailyScheduleSlot, getDailyScheduleForChar, sameSchedule, scheduleSlotKey, updateShownSchedule } from '../utils/dailySchedule';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
 import { resolveCharTimeZone } from '../utils/timezone';
 import { generateSlotTheater } from '../utils/theaterGenerator';
 import TheaterPlayer from '../components/schedule/TheaterPlayer';
 import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, normalizeMessageContent } from '../utils/messageFormat';
 import MemoryResultCard from '../components/chat/MemoryResultCard';
-import { sendSharedXhsNote } from '../utils/sendSharedXhsNote';
+import { retrySharedXhsNote, sendSharedXhsNote } from '../utils/sendSharedXhsNote';
 import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, expandShortUrl, type ExtractedWebpage } from '../utils/webpageExtractor';
 import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
 import { extractVideoFrames } from '../utils/shareVideoFrames';
@@ -2515,6 +2515,21 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             addToast('日程保存失败，请重试', 'error');
         }
     };
+    const scheduleLocked=!!(isScheduleGenerating || isTyping || instantChatPending || isProactiveComposing);
+    const handleScheduleAdd = async (slot: ScheduleSlot) => {
+        if(!char || !scheduleData || scheduleData.charId!==char.id || activeCharIdRef.current!==char.id ||
+            scheduleData.date!==scheduleDay(char) || scheduleLocked || isChatReplyActive(char.id)) {
+            addToast('回复或日程更新中，请稍后重新打开日程','info');
+            return false;
+        }
+        try {
+            const updated=await updateShownSchedule(scheduleData,latest=>addDailyScheduleSlot(latest,slot));
+            if(!updated){addToast('这个时间已有安排，或日程已变更','info');return false;}
+            setScheduleData(previous=>sameSchedule(previous,updated)?updated:previous);
+            markAmsgStateDirty({char,userProfile,groups,realtimeConfig});
+            return true;
+        } catch {addToast('日程保存失败，请重试','error');return false;}
+    };
     const handleScheduleEdit = (index: number, slot: ScheduleSlot) =>
         changeScheduleSlot(index, (latest, at) => editDailyScheduleSlot(latest, at, slot));
     const handleScheduleDelete = (index: number) =>
@@ -3549,6 +3564,21 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     }, []);
 
     // Memoized callbacks for MessageItem to avoid busting React.memo
+    const xhsServer=realtimeConfig?.xhsMcpConfig?.enabled?realtimeConfig.xhsMcpConfig.serverUrl:undefined;
+    const retryXhsCard=useCallback(async (msg:Message)=>{
+        if(!xhsServer || activeCharIdRef.current!==msg.charId)return;
+        const result=await retrySharedXhsNote(msg,xhsServer,async note=>{
+            if(!/^https?:\/\//i.test(note.videoUrl||''))return note;
+            const videoFrames=await extractVideoFrames(note.videoUrl,{count:4,width:400,timeoutMs:8000});
+            return videoFrames.length?{...note,videoFrames}:note;
+        });
+        if(!result || activeCharIdRef.current!==msg.charId)return;
+        const updated=result.message;
+        if(!updated){addToast(result.error || '原卡已保留','info');return;}
+        setMessages(rows=>rows.map(row=>row.id===updated.id && row.charId===updated.charId && row.timestamp===updated.timestamp
+            ? {...row,metadata:{...row.metadata,xhsNote:updated.metadata?.xhsNote}}:row));
+        addToast('已补回笔记详情','success');
+    },[xhsServer,addToast]);
     const handleMessageLongPress = useCallback((msg: Message) => {
         setSelectedMessage(msg);
         setModalType('message-options');
@@ -4398,6 +4428,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             isLatestMessage={!nextMessage}
                             onMediaLoad={handleMessageMediaLoad}
                             moduleAlign={mergedFineTune.chatModuleAlign || 'center'}
+                            onRetryXhsCard={xhsServer?retryXhsCard:undefined}
                             onLongPress={m.id < 0 ? () => {} : handleMessageLongPress}
                             onReply={m.id < 0 ? () => {} : handleQuickReply}
                             selectionMode={selectionMode}
@@ -4901,6 +4932,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                 onToggleVoiceFavorite={selectedMessage ? () => handleToggleVoiceFavorite(selectedMessage) : undefined}
                 scheduleData={scheduleData}
                 isScheduleGenerating={isScheduleGenerating}
+                scheduleLocked={scheduleLocked}
+                onScheduleAdd={handleScheduleAdd}
                 onScheduleEdit={handleScheduleEdit}
                 onScheduleDelete={handleScheduleDelete}
                 onScheduleReroll={() => generateDailySchedule(char, true)}

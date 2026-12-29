@@ -20,6 +20,8 @@ interface ScheduleCardProps {
     character: CharacterProfile | null;
     contentColor?: string;
     compact?: boolean; // widget mode (no editing)
+    onAdd?: (slot:ScheduleSlot)=>Promise<boolean>;
+    locked?: boolean;
     onEdit?: (index: number, slot: ScheduleSlot) => void;
     onDelete?: (index: number) => void;
     onReroll?: () => void;
@@ -57,6 +59,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
     character,
     contentColor: inheritedContentColor = '#ffffff',
     compact = false,
+    onAdd, locked=false,
     onEdit,
     onDelete,
     onReroll,
@@ -71,7 +74,10 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
         return index < 0 ? null : index;
     };
     const [editKey, setEditKey] = useState<string | null>(null);
-    const editingIdx = locate(editKey);
+    const [saving,setSaving]=useState(false);
+    const blocked=locked||saving||isGenerating;
+    const newKey=JSON.stringify(['new',schedule?.charId,schedule?.date,schedule?.generatedAt]);
+    const editingIdx = editKey===newKey?'new':locate(editKey);
     const [editTime, setEditTime] = useState('');
     const [editActivity, setEditActivity] = useState('');
     const [editDesc, setEditDesc] = useState('');
@@ -125,9 +131,9 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
         setEditEmoji(slot.emoji || '');
     };
 
-    const saveEdit = () => {
-        if (editingIdx !== null && onEdit) {
-            onEdit(editingIdx, {
+    const saveEdit = async () => {
+        if(blocked || !editTime || !editActivity.trim())return;
+        const slot:ScheduleSlot = {
                 startTime: editTime,
                 activity: editActivity,
                 description: editDesc || undefined,
@@ -136,8 +142,11 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                     homePosition: editHomePosition === '__away' ? {kind: 'away'} : character?.home3D?.rooms.some(room => room.id === editHomePosition) ? {kind: 'home', roomId: editHomePosition} : undefined,
                     location: editHomePosition === '__away' ? '外出' : character?.home3D?.rooms.find(room => room.id === editHomePosition)?.name,
                 }),
-            });
-        }
+        };
+        if(editingIdx==='new'){
+            setSaving(true);
+            try{if(!await onAdd?.(slot))return;}finally{setSaving(false);}
+        }else if(editingIdx!==null)onEdit?.(editingIdx,slot);
         setEditKey(null);
     };
 
@@ -177,6 +186,46 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
         '--schedule-base': palette.base,
         '--schedule-line': palette.line,
     } as React.CSSProperties;
+
+    const renderSlotForm=(slot:Partial<ScheduleSlot>)=>(
+        <div key={editingIdx} className="sully-schedule-item p-3 rounded-xl border" style={{ background: accentBg, borderColor: palette.line }}>
+            <div className="flex gap-2 mb-2">
+                <input disabled={saving}
+                    type="time"
+                    value={editTime}
+                    onChange={e => setEditTime(e.target.value)}
+                    style={{ background: cardBg, color: palette.text, borderColor: palette.line, colorScheme: isDarkScheduleSurface ? 'dark' : 'light' }}
+                    className="rounded-lg px-2 py-1 text-xs font-mono w-24 border focus:outline-none"
+                />
+                <input disabled={saving}
+                    value={editEmoji}
+                    onChange={e => setEditEmoji(e.target.value)}
+                    placeholder="emoji"
+                    style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
+                    className="rounded-lg px-2 py-1 text-xs w-14 border focus:outline-none text-center placeholder:text-current placeholder:opacity-45"
+                />
+            </div>
+            <input disabled={saving}
+                value={editActivity}
+                onChange={e => setEditActivity(e.target.value)}
+                placeholder="活动"
+                style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
+                className="w-full rounded-lg px-2 py-1 text-sm font-bold mb-1 border focus:outline-none placeholder:text-current placeholder:opacity-45"
+            />
+            <input disabled={saving}
+                value={editDesc}
+                onChange={e => setEditDesc(e.target.value)}
+                placeholder="描述 (可选)"
+                style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
+                className="w-full rounded-lg px-2 py-1 text-xs border focus:outline-none opacity-80 placeholder:text-current placeholder:opacity-45"
+            />
+            {!!character?.home3D?.rooms.length && <select disabled={saving} aria-label="日程所在房间" value={editHomePosition ?? (slot.homePosition?.kind === 'away' ? '__away' : slot.homePosition?.roomId || '')} onChange={event => setEditHomePosition(event.target.value)} style={{ background: cardBg, color: palette.text, borderColor: palette.line, colorScheme: isDarkScheduleSurface ? 'dark' : 'light' }} className={`w-full rounded-lg border px-2 py-2 text-xs mt-2 focus:outline-none ${isDarkScheduleSurface ? '[&_option]:bg-[#161428] [&_option]:text-white' : '[&_option]:bg-white [&_option]:text-slate-800'}`}><option value="">位置待补全</option><option value="__away">外出</option>{character.home3D.rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select>}
+            <div className="flex gap-2 mt-2">
+                <button disabled={blocked||!editTime||!editActivity.trim()} onClick={saveEdit} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border hover:opacity-90 transition-opacity">保存</button>
+                <button disabled={saving} onClick={() => setEditKey(null)} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border opacity-75 hover:opacity-100 transition-opacity">取消</button>
+            </div>
+        </div>
+    );
 
     return (
         <div
@@ -227,7 +276,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                     )}
                     {!compact && onReroll && (
                         <button
-                            onClick={onReroll}
+                            disabled={blocked} onClick={onReroll}
                             disabled={isGenerating}
                             aria-label="按最新聊天和记忆重新生成今日余下日程"
                             title="按最新聊天和记忆重新安排今日剩余时段"
@@ -294,49 +343,8 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                             const isFuture = !isPast && !isCurrent; // 还没到的时段：按钮灰着，点了给提示
                             const isEditing = editingIdx === idx;
 
-                            if (isEditing && !compact) {
-                                return (
-                                    <div key={idx} className="sully-schedule-item p-3 rounded-xl border" style={{ background: accentBg, borderColor: palette.line }}>
-                                        <div className="flex gap-2 mb-2">
-                                            <input
-                                                type="time"
-                                                value={editTime}
-                                                onChange={e => setEditTime(e.target.value)}
-                                                style={{ background: cardBg, color: palette.text, borderColor: palette.line, colorScheme: isDarkScheduleSurface ? 'dark' : 'light' }}
-                                                className="rounded-lg px-2 py-1 text-xs font-mono w-24 border focus:outline-none"
-                                            />
-                                            <input
-                                                value={editEmoji}
-                                                onChange={e => setEditEmoji(e.target.value)}
-                                                placeholder="emoji"
-                                                style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
-                                                className="rounded-lg px-2 py-1 text-xs w-14 border focus:outline-none text-center placeholder:text-current placeholder:opacity-45"
-                                            />
-                                        </div>
-                                        <input
-                                            value={editActivity}
-                                            onChange={e => setEditActivity(e.target.value)}
-                                            placeholder="活动"
-                                            style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
-                                            className="w-full rounded-lg px-2 py-1 text-sm font-bold mb-1 border focus:outline-none placeholder:text-current placeholder:opacity-45"
-                                        />
-                                        <input
-                                            value={editDesc}
-                                            onChange={e => setEditDesc(e.target.value)}
-                                            placeholder="描述 (可选)"
-                                            style={{ background: cardBg, color: palette.text, borderColor: palette.line }}
-                                            className="w-full rounded-lg px-2 py-1 text-xs border focus:outline-none opacity-80 placeholder:text-current placeholder:opacity-45"
-                                        />
-                                        {!!character?.home3D?.rooms.length && <select aria-label="日程所在房间" value={editHomePosition ?? (slot.homePosition?.kind === 'away' ? '__away' : slot.homePosition?.roomId || '')} onChange={event => setEditHomePosition(event.target.value)} style={{ background: cardBg, color: palette.text, borderColor: palette.line, colorScheme: isDarkScheduleSurface ? 'dark' : 'light' }} className={`w-full rounded-lg border px-2 py-2 text-xs mt-2 focus:outline-none ${isDarkScheduleSurface ? '[&_option]:bg-[#161428] [&_option]:text-white' : '[&_option]:bg-white [&_option]:text-slate-800'}`}><option value="">位置待补全</option><option value="__away">外出</option>{character.home3D.rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select>}
-                                        <div className="flex gap-2 mt-2">
-                                            <button onClick={saveEdit} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border hover:opacity-90 transition-opacity">保存</button>
-                                            <button onClick={() => setEditKey(null)} style={{ background: cardBg, color: palette.text, borderColor: palette.line }} className="text-[10px] font-bold px-3 py-1 rounded-lg border opacity-75 hover:opacity-100 transition-opacity">取消</button>
-                                        </div>
-                                    </div>
-                                );
-                            }
-
-                            const editable = !compact && !!onEdit;
+                            if (isEditing && !compact) return renderSlotForm(slot);
+                            const editable = !compact && !!onEdit && !blocked;
                             const pressHandlers = editable ? {
                                 onPointerDown: (e: React.PointerEvent) => {
                                     // 只对主指针（鼠标左键 / 触屏首指）起反应，忽略右键
@@ -417,13 +425,23 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                         <div className="py-12 text-center">
                             <p className="text-xs opacity-30">暂无日程</p>
                             {onReroll && (
-                                <button onClick={onReroll} className="mt-2 text-xs font-bold opacity-50 hover:opacity-80 transition-opacity" style={{ color: accentHsl }}>
+                                <button disabled={blocked} onClick={onReroll} className="mt-2 text-xs font-bold opacity-50 hover:opacity-80 transition-opacity" style={{ color: accentHsl }}>
                                     生成今日日程
                                 </button>
                             )}
                         </div>
                     )}
 
+                    {!compact && onAdd && !!schedule?.generatedAt && (editingIdx==='new'?renderSlotForm({}):(
+                        <div className="text-center py-3">
+                            <button type="button" disabled={blocked || editingIdx!==null}
+                                className="px-5 min-h-[44px] rounded-full text-xs font-bold border disabled:opacity-40"
+                                style={{background:accentBg,color:palette.text,borderColor:palette.line}}
+                                onClick={()=>{setEditKey(newKey);setEditTime(formatClock(wallClock));setEditActivity('');setEditDesc('');setEditEmoji('');setEditHomePosition(null)}}>
+                                添加时段
+                            </button>
+                        </div>
+                    ))}
                     {/* OFFLINE footer */}
                     {schedule && schedule.slots.length > 0 && (
                         <div className="pt-2 pl-3">
@@ -436,7 +454,7 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
             </div>
 
             {/* 长按菜单：修改 / 删除 */}
-            {actionIdx !== null && schedule && schedule.slots[actionIdx] && (
+            {actionIdx !== null && !blocked && schedule && schedule.slots[actionIdx] && (
                 <div
                     className="absolute inset-0 z-30 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-sm"
                     onClick={() => setActionKey(null)}
@@ -510,7 +528,7 @@ const ScheduleCard:React.FC<ScheduleCardProps> = props => {
     const adjusted=view&&view.source===schedule?view.adjusted:null;
     return <><ScheduleCustomCssStyle/>{character && <ScheduleStop key={character.id} char={character}/>}
         {adjusted&&!props.compact&&<button type="button" className="py-2 text-xs text-indigo-600" onClick={()=>showOriginal(!original)}>{original?'返回实际作息':'已按睡眠调整 · 查看或编辑原日程'}</button>}
-        {adjusted&&!original?<ScheduleCardView {...props} schedule={adjusted} theme={theme} onPlayTheater={undefined} onEdit={undefined} onDelete={undefined}/>:<ScheduleCardView {...props} theme={theme}/>}
+        {adjusted&&!original?<ScheduleCardView {...props} schedule={adjusted} theme={theme} onAdd={undefined} onPlayTheater={undefined} onEdit={undefined} onDelete={undefined}/>:<ScheduleCardView {...props} theme={theme}/>}
     </>;
 };
 export default ScheduleCard;

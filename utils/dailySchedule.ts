@@ -72,6 +72,14 @@ function sortedSchedule(schedule: DailySchedule): DailySchedule {
     return { ...schedule, slots: [...schedule.slots].sort((a, b) => minutes(a) - minutes(b)) };
 }
 
+// Manual slots share the same local order as generated slots. Never shadow an existing time.
+export function addDailyScheduleSlot(schedule:DailySchedule,slot:ScheduleSlot):DailySchedule|null{
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.startTime) || !slot.activity.trim())return null;
+    const minute=(t:string)=>Number(t.split(':')[0])*60+Number(t.split(':')[1]);
+    if(schedule.slots.some(s=>minute(s.startTime)===minute(slot.startTime)))return null;
+    return sortedSchedule({...schedule,slots:[...schedule.slots,{...slot,activity:slot.activity.trim()}]});
+}
+
 export function editDailyScheduleSlot(schedule: DailySchedule, index: number, edits: ScheduleSlot): DailySchedule {
     const previous = schedule.slots[index];
     if (!previous) return schedule;

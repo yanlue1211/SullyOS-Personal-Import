@@ -37,6 +37,12 @@ jobs:
           utils/storyTheaterTimeline.test.ts
           utils/guidebookReplay.test.ts
           utils/scheduleManualComment.test.ts
+          utils/dailySchedule.test.ts
+          utils/activityRest.test.ts
+          utils/anyuRhythm.test.ts
+          utils/sendSharedXhsNote.test.ts
+          utils/xhsRetryButton.test.ts
+          utils/christmas2026/dateWriter.test.ts
           utils/collaborationRouting.test.ts
           utils/chibiImageExport.test.ts
           utils/backupMissingAssets.test.ts
