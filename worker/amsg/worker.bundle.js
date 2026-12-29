@@ -28176,7 +28176,7 @@ ${userHoliday}` });
         const previous = (await ctx.readState(ns, { key: "anyu-recent-v1" })).find((r) => r.key === "anyu-recent-v1");
         const history = JSON.parse(previous?.value || "[]");
         const row = { id, time: new Date(stash.firedAt).toISOString(), events: careActions.map((a) => [a.\u75C5\u9879, a.\u4E8B\u4EF6, a.\u5206\u7C7B].map((v) => String(v || "").slice(0, 48))) };
-        await ctx.writeState(ns, [{ key: "anyu-recent-v1", value: JSON.stringify(
+        await ctx.writeState?.(ns, [{ key: "anyu-recent-v1", value: JSON.stringify(
           [...history.filter((e) => e.id !== id).slice(-5), row]
         ) }]);
       } catch {

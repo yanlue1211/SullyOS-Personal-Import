@@ -3364,7 +3364,7 @@ export const amsgHooks = {
         const history=JSON.parse(previous?.value||"[]");
         const row={id,time:new Date(stash.firedAt).toISOString(),events:careActions.map(a=>
           [a.病项,a.事件,a.分类].map(v=>String(v||"").slice(0,48)))};
-        await ctx.writeState(ns,[{key:"anyu-recent-v1",value:JSON.stringify(
+        await ctx.writeState?.(ns,[{key:"anyu-recent-v1",value:JSON.stringify(
           [...history.filter((e:{id:string})=>e.id!==id).slice(-5),row])}]);
       } catch { console.warn("[amsg] 安愈回执已发送，近期提示未刷新"); }
     }
