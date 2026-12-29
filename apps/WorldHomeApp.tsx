@@ -1454,6 +1454,7 @@ const WorldView: React.FC<{
             {latest && (latest.failedCharIds?.length || 0) > 0 && !progress && (
                 <div className="mx-4 mt-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-3">
                     <div className="text-[11.5px] font-bold text-rose-600">本轮有角色没演出来</div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-rose-700">已完成的剧情已保存。请在下一次观测{isSim ? '或结卷' : ''}前补演，补演只生成所选角色的内容。</p>
                     <div className="flex flex-wrap gap-1.5 mt-2">
                         {latest.failedCharIds!.map(id => {
                             const c = members.find(m => m.id === id);
