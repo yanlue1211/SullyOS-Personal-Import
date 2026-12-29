@@ -73,6 +73,7 @@ import { flushAmsg2AfterReenable, setAmsg2GlobalEnabled } from '../utils/amsgGlo
 import WebCacheControl from '../components/settings/WebCacheControl';
 import VersionInfo from '../components/settings/VersionInfo';
 import { isPushVapidReady } from '../utils/pushVapid';
+import UsagePanel from './momentsApiMonitor';
 import ApiCallLogModal from '../components/settings/ApiCallLogModal';
 import SettingsDetailPage from '../components/settings/SettingsDetailPage';
 import { BackupMissingAssetsNotice } from '../components/BackupMissingAssetsNotice';
@@ -688,6 +689,7 @@ const Settings: React.FC = () => {
   /** 云端没清干净时停在这里：本地还一个字节都没动，等用户决定重试还是照样重置。 */
   const [resetCloudFailure, setResetCloudFailure] = useState<{ workerUrl: string; detail: string } | null>(null);
   const [showPresetModal, setShowPresetModal] = useState(false);
+  const [usagePanel,setUsagePanel]=useState<string>();
   const [showApiCallLog, setShowApiCallLog] = useState(false);
   const [holidaySettingsFocus] = useState(() => !floating && hasHolidaySettingsRequest());
   useEffect(() => { if (holidaySettingsFocus) consumeHolidaySettings(); }, [holidaySettingsFocus]);
@@ -3093,6 +3095,7 @@ const Settings: React.FC = () => {
 
         <BackgroundApiEditor presets={apiPresets} inheritedApi={apiConfig} title="主动消息 API" help="所有角色共用，适用于主动消息 1.0 / 2.0；未配置时跟随各角色原有 API，不影响即时聊天。" value={apiConfig.proactiveApi} onSave={value => { updateApiConfig({proactiveApi:value}); syncAmsgLlmCredentials({...apiConfig,proactiveApi:value}); }} />
 
+        <div className="flex gap-2">{['群聊','朋友圈'].map(label=><button key={label} className="flex-1 p-4 font-semibold rounded-2xl text-sm text-slate-900" style={{background:label==='群聊'?'#ffe894':'#c8f3e3'}} onClick={()=>setUsagePanel(label)}>{label}调用监控 ↗</button>)}</div>
         {/* API 调用记录入口 — 点开看最近 5 天各 App / 角色 / 用途的调用明细 */}
         <button
             type="button"
@@ -4353,6 +4356,7 @@ const Settings: React.FC = () => {
       </Modal>
 
       {/* API 调用记录页面 */}
+      {usagePanel&&<UsagePanel group={usagePanel==="群聊"} onClose={()=>setUsagePanel(undefined)}/>}
       <ApiCallLogModal isOpen={showApiCallLog} onClose={() => setShowApiCallLog(false)} />
 
       {/* Preset Name Modal */}

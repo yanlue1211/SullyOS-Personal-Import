@@ -1,3 +1,4 @@
+import {groupCall} from '../features/moments/usage';
 import {wireTurnSummary} from './currentTurn';
 /**
  * 全局 API 调用记录（给 设置 → API 调用记录 页面用）。
@@ -1106,6 +1107,10 @@ export function recordApiCall(input: {
             charName: meta.charName,
             purpose: meta.purpose,
         };
+        if(input.meta?.appId==='groupchat') {
+            groupCall(entry,typeof input.body==='string' && input.body.includes('[人物关系网分区结束]'),
+                (input.response as any)?.choices?.[0]?.finish_reason==='length');
+        }
         // 动态 import 避开 safeApi ↔ db 的潜在加载顺序问题；写库失败静默吞掉。
         import('./db')
             .then(({ DB }) => DB.appendApiCallLog(entry))
