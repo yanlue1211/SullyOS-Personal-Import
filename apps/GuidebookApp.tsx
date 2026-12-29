@@ -1,3 +1,4 @@
+import { dismissGeneration, useGuidebookGeneration, useGuidebookCompleted } from '../hooks/useGuidebookGeneration';
 import { ContextBuilder, type ContextMessage } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
@@ -40,9 +41,10 @@ async function callAPI(
     apiConfig: { baseUrl: string; apiKey: string; model: string },
     messages: ContextMessage[],
     meta: ApiCallMeta,
+    signal: AbortSignal,
 ): Promise<string> {
     const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
+        method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
         body: JSON.stringify({
             model: apiConfig.model,
@@ -53,7 +55,7 @@ async function callAPI(
         }),
         __sullyMeta: { appId: 'guidebook', appName: '攻略本', ...meta },
     } as RequestInit);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`请求失败（HTTP ${response.status}）`);
     const text = await response.text();
     let json: any;
     try { json = JSON.parse(text); } catch {
@@ -596,6 +598,17 @@ const SessionCard: React.FC<{
 };
 
 // ===== MAIN APP =====
+const OPENING_KEY = 'guidebook:opening';
+const playKey = (sessionId: string) => `guidebook:play:${sessionId}`;
+let openingRequest: { charId: string; initialAffinity: number; maxRounds: number; scenarioHint: string } | null = null;
+/** 按存档：还没提交的本回合输入。AI 起草的选项、上一回合附带的下回合选项也放这里 */
+interface RoundInput { texts: string[]; scores: number[]; scenario: string; hint: string }
+const EMPTY_INPUT: RoundInput = { texts: ['', '', ''], scores: [0, 0, 0], scenario: '', hint: '' };
+const roundInputs = new Map<string, RoundInput>();
+/** 按存档：最近一次请求是哪一种，供重试 */
+const lastActions = new Map<string, 'assist' | 'round' | 'end'>();
+
+
 const GuidebookApp: React.FC = () => {
     const { closeApp, characters, userProfile, apiConfig, addToast, updateCharacter } = useOS();
 
@@ -603,12 +616,20 @@ const GuidebookApp: React.FC = () => {
     const [view, setView] = useState<'lobby' | 'setup' | 'opening' | 'playing' | 'replay'>('lobby');
     const [session, setSession] = useState<GuidebookSession | null>(null);
     const [savedSessions, setSavedSessions] = useState<GuidebookSession[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState('');
+    const openingGen = useGuidebookGeneration(OPENING_KEY);
+    const playGen = useGuidebookGeneration(playKey(session?.id ?? ''));
+    const isLoading = view === 'setup' ? openingGen.running : playGen.running;
+    const viewRef = useRef(view);
+    viewRef.current = view;
+    const activeId = useRef<string>();
+    const navigation = useRef(0);
 
     // Setup State
     const [selectedCharId, setSelectedCharId] = useState('');
     useAppShortcut(ShortcutAppID.Guidebook, intent => {
+        navigation.current++;
+        activeId.current = undefined;
+        setSession(null);
         setSelectedCharId(intent.characterId || ''); setView(intent.characterId ? 'setup' : 'lobby');
     });
     const [initialAffinity, setInitialAffinity] = useState(50);
@@ -643,7 +664,6 @@ const GuidebookApp: React.FC = () => {
 
     // Opening segments
     const [openingSegments, setOpeningSegments] = useState<{ speaker: string; text: string }[]>([]);
-    const [openingDone, setOpeningDone] = useState(false);
 
     // End card / warnings
     const [showEndCard, setShowEndCard] = useState(false);
@@ -663,11 +683,15 @@ const GuidebookApp: React.FC = () => {
     const logsRef = useRef<HTMLDivElement>(null);
 
     // Load saved sessions
-    useEffect(() => { loadSessions(); }, []);
+    useEffect(() => {
+        void loadSessions();
+        return () => { navigation.current++; activeId.current = undefined; };
+    }, []);
 
     const loadSessions = async () => {
         const list = await DB.getAllGuidebookSessions();
         setSavedSessions(list.sort((a, b) => b.lastPlayedAt - a.lastPlayedAt));
+        return list;
     };
 
     // Auto-scroll
@@ -685,50 +709,69 @@ const GuidebookApp: React.FC = () => {
         }
     }, [session?.rounds, isLoading, view]);
 
-    // Auto-save session
-    const saveSession = useCallback(async (s: GuidebookSession) => {
-        await DB.saveGuidebookSession(s);
-        loadSessions();
-    }, []);
+    const loadInput = (id: string) => {
+        const input = roundInputs.get(id) ?? EMPTY_INPUT;
+        setOptionTexts(input.texts);
+        setOptionScores(input.scores);
+        setRoundScenario(input.scenario);
+        setNextDirectionHint(input.hint);
+    };
+    const keepInput = () => {
+        if (session?.status === 'playing') roundInputs.set(session.id, { texts: optionTexts, scores: optionScores, scenario: roundScenario, hint: nextDirectionHint });
+    };
+
+    useGuidebookCompleted(async key => {
+        const list = await loadSessions();
+        if (key === OPENING_KEY) return;
+        const latest = list.find(s => s.id === activeId.current && key === playKey(s.id));
+        if (!latest) return;
+        lastActions.delete(latest.id);
+        if (latest.status === 'ended') roundInputs.delete(latest.id);
+        setSession(prev => prev?.id === latest.id ? latest : prev);
+        loadInput(latest.id);
+        if (latest.status === 'ended') setShowEndCard(true);
+        else if (latest.rounds.length > (session?.rounds.length ?? 0) && latest.currentRound >= latest.maxRounds) setShowExceedWarning(true);
+    });
+
+    /** 把生成结果写进最新的存档。等待期间存档被删除、回合有增减或已经结算时不写入。 */
+    const applyToSession = async (base: GuidebookSession, patch: (current: GuidebookSession) => Partial<GuidebookSession>) => {
+        const updated = await DB.updateGuidebookSession(base.id, current => {
+            if (current.status !== 'playing' || current.status !== base.status ||
+                current.charId !== base.charId || current.createdAt !== base.createdAt ||
+                current.currentRound !== base.currentRound || current.currentAffinity !== base.currentAffinity ||
+                current.rounds.length !== base.rounds.length || current.rounds.at(-1)?.id !== base.rounds.at(-1)?.id) {
+                return null;
+            }
+            return { ...current, ...patch(current), lastPlayedAt: Date.now() };
+        });
+        if (!updated) throw new Error('存档内容已变更，本次结果未写入。请重新操作。');
+    };
 
     const selectedChar = characters.find(c => c.id === selectedCharId);
 
     // --- Start Game ---
     const handleStartGame = async () => {
-
         if (!selectedCharId) { addToast('请先选择角色', 'error'); return; }
-
         trackEvent('开始一局攻略');
-        setIsLoading(true);
-        setError('');
+        await startOpening({ charId: selectedCharId, initialAffinity, maxRounds, scenarioHint });
+    };
 
-        const char = characters.find(c => c.id === selectedCharId)!;
-        const recentMsgs = await fetchRecentMessages(selectedCharId);
-        setCachedRecentMsgs(recentMsgs);
+    const startOpening = async (request: NonNullable<typeof openingRequest>) => {
+        const { charId, initialAffinity, maxRounds, scenarioHint } = request;
+        const char = characters.find(c => c.id === charId);
+        if (!char) { addToast('该角色已不存在，请重新选择', 'error'); return; }
+        const origin = navigation.current;
+        openingRequest = request;
 
-        const newSession: GuidebookSession = {
-            id: genId(),
-            charId: selectedCharId,
-            initialAffinity,
-            currentAffinity: initialAffinity,
-            maxRounds,
-            currentRound: 0,
-            mode: 'manual' as const,
-            scenarioHint: scenarioHint || undefined,
-            rounds: [],
-            status: 'opening',
-            createdAt: Date.now(),
-            lastPlayedAt: Date.now(),
-        };
-        setSession(newSession);
-
-        try {
+        const created = await openingGen.run('正在生成开场', async gen => {
+            const recentMsgs = await fetchRecentMessages(charId);
             await injectMemoryPalace(char, undefined, scenarioHint || undefined);
             const prompt = buildOpeningPrompt(char, userProfile, initialAffinity, scenarioHint, 'manual', recentMsgs, char.guidebookInsights);
             const raw = await callAPI(
                 apiConfig,
                 (await ContextBuilder.buildCharacterRequest({ scene: 'apps.guidebook', char, user: userProfile }, [{ role: 'user', content: prompt }])),
                 { charId: char.id, charName: char.name, purpose: '攻略本开篇' },
+                gen.signal,
             );
             let data = extractJson(raw);
 
@@ -757,37 +800,47 @@ const GuidebookApp: React.FC = () => {
             }
 
             const segments = rawSegs?.filter((s: any) => s && (typeof s.text === 'string' || typeof s.content === 'string'));
-            if (segments && segments.length > 0) {
-                // Normalize: accept text or content field, speaker/role field
-                const cleaned = segments.map((s: any) => ({
-                    speaker: (s.speaker === 'char' || s.role === 'char') ? 'char' : 'gm',
-                    text: String(s.text || s.content || ''),
-                }));
-                setOpeningSegments(cleaned);
-                const updated = { ...newSession, openingSequence: JSON.stringify(cleaned) };
-                setSession(updated);
-                await saveSession(updated);
-                setView('opening');
-            } else {
-                throw new Error('AI 返回格式不正确，请重试');
-            }
-        } catch (e: any) {
-            setError(e.message);
-            setView('setup');
-        } finally {
-            setIsLoading(false);
-        }
+            if (!segments?.length) throw new Error('模型返回的内容格式有误。请重试，或更换模型。');
+            // Normalize: accept text or content field, speaker/role field
+            const cleaned = segments.map((s: any) => ({
+                speaker: (s.speaker === 'char' || s.role === 'char') ? 'char' : 'gm',
+                text: String(s.text || s.content || ''),
+            }));
+            const newSession: GuidebookSession = {
+                id: genId(),
+                charId,
+                initialAffinity,
+                currentAffinity: initialAffinity,
+                maxRounds,
+                currentRound: 0,
+                mode: 'manual' as const,
+                scenarioHint: scenarioHint || undefined,
+                rounds: [],
+                openingSequence: JSON.stringify(cleaned),
+                status: 'opening',
+                createdAt: Date.now(),
+                lastPlayedAt: Date.now(),
+            };
+            gen.commit();
+            await DB.saveGuidebookSession(newSession);
+            return newSession;
+        });
+        // 已离开设置页的不拉回来：存档在列表里，点开即从开场继续
+        if (created) openingRequest = null;
+        if (created && navigation.current === origin && viewRef.current === 'setup') openReplay(created);
     };
 
-    // --- Opening Done ---
-    const handleOpeningDone = () => {
-        setOpeningDone(true);
-        if (session) {
-            const updated = { ...session, status: 'playing' as const };
+    const handleOpeningDone = async () => {
+        if (!session) return;
+        try {
+            const updated = await DB.updateGuidebookSession(session.id, current =>
+                current.status === 'opening' ? { ...current, status: 'playing' } : current);
+            if (activeId.current !== session.id) return;
+            if (!updated) { backToLobby(); return; }
             setSession(updated);
-            saveSession(updated);
-        }
-        setView('playing');
+            setView(updated.status === 'ended' ? 'replay' : 'playing');
+            void loadSessions();
+        } catch { addToast('保存开场失败，请重新打开存档', 'error'); }
     };
 
     // --- AI Assist ---
@@ -795,10 +848,10 @@ const GuidebookApp: React.FC = () => {
 
         if (!session || !selectedChar) return;
         trackEvent('让 AI 帮写本回合选项');
-        setIsLoading(true);
-        setError('');
         const wc = extractWorldContext(session.openingSequence);
-        try {
+        keepInput();
+        lastActions.set(session.id, 'assist');
+        await playGen.run(`${selectedChar.name} 正在思考`, async gen => {
             await injectMemoryPalace(selectedChar, undefined, session.scenarioHint || undefined);
             const prompt = buildOptionAssistPrompt(selectedChar, userProfile, session.currentAffinity,
                 session.currentRound + 1, session.rounds, session.scenarioHint || '',
@@ -808,6 +861,7 @@ const GuidebookApp: React.FC = () => {
                 apiConfig,
                 (await ContextBuilder.buildCharacterRequest({ scene: 'apps.guidebook', char: selectedChar, user: userProfile }, [{ role: 'user', content: prompt }])),
                 { charId: selectedChar.id, charName: selectedChar.name, purpose: '攻略本灵感建议' },
+                gen.signal,
             );
             const data = extractJson(raw);
             // Flexible: try data.options, or any array field with 3+ items that have text
@@ -818,15 +872,17 @@ const GuidebookApp: React.FC = () => {
                     if (Array.isArray(val) && val.length >= 3 && (val as any[])[0]?.text) { opts = val as any[]; break; }
                 }
             }
-            if (opts && opts.length >= 3 && opts.slice(0, 3).every((o: any) => o && (o.text || o.content))) {
-                setOptionTexts(opts.slice(0, 3).map((o: any) => String(o.text || o.content || '')));
-                setOptionScores(opts.slice(0, 3).map((o: any) => Number(o.affinity || o.score || o.value) || 0));
-                if (data.scenario || data.scene) setRoundScenario(String(data.scenario || data.scene));
-            } else {
-                throw new Error('AI 生成的选项格式不正确，请重试');
+            if (!opts || opts.length < 3 || !opts.slice(0, 3).every((o: any) => o && (o.text || o.content))) {
+                throw new Error('模型返回的内容格式有误。请重试，或更换模型。');
             }
-        } catch (e: any) { setError(e.message); }
-        finally { setIsLoading(false); }
+            gen.commit();
+            roundInputs.set(session.id, {
+                texts: opts.slice(0, 3).map((o: any) => String(o.text || o.content || '')),
+                scores: opts.slice(0, 3).map((o: any) => Number(o.affinity || o.score || o.value) || 0),
+                scenario: data.scenario || data.scene ? String(data.scenario || data.scene) : roundScenario,
+                hint: nextDirectionHint,
+            });
+        });
     };
 
     // --- Submit Round (shared logic) ---
@@ -863,44 +919,34 @@ const GuidebookApp: React.FC = () => {
             timestamp: Date.now(),
         };
 
-        const updated: GuidebookSession = {
-            ...session,
+        await applyToSession(session, current => ({
             currentAffinity: newAffinity,
             currentRound: roundNum,
-            rounds: [...session.rounds, round],
-            lastPlayedAt: Date.now(),
-        };
-        setSession(updated);
-        await saveSession(updated);
+            rounds: [...current.rounds, round],
+        }));
 
         // Pre-fill next round options from AI suggestions (bundled with round result)
         const nextOpts = data.next_options?.options || data.nextOptions?.options;
-        if (Array.isArray(nextOpts) && nextOpts.length >= 3 && nextOpts.slice(0, 3).every((o: any) => o && (o.text || o.content))) {
-            setOptionTexts(nextOpts.slice(0, 3).map((o: any) => String(o.text || o.content || '')));
-            setOptionScores(nextOpts.slice(0, 3).map((o: any) => Number(o.affinity || o.score || o.value) || 0));
-            const nextScenario = data.next_options?.scenario || data.nextOptions?.scenario;
-            if (nextScenario) setRoundScenario(String(nextScenario));
-        } else {
-            setOptionTexts(['', '', '']);
-            setOptionScores([0, 0, 0]);
-            setRoundScenario('');
-        }
-        setNextDirectionHint('');
-
-        if (roundNum >= session.maxRounds) setShowExceedWarning(true);
+        const nextScenario = data.next_options?.scenario || data.nextOptions?.scenario;
+        roundInputs.set(session.id, Array.isArray(nextOpts) && nextOpts.length >= 3 && nextOpts.slice(0, 3).every((o: any) => o && (o.text || o.content)) ? {
+            texts: nextOpts.slice(0, 3).map((o: any) => String(o.text || o.content || '')),
+            scores: nextOpts.slice(0, 3).map((o: any) => Number(o.affinity || o.score || o.value) || 0),
+            scenario: nextScenario ? String(nextScenario) : roundScenario,
+            hint: '',
+        } : EMPTY_INPUT);
     };
 
     const handleSubmitRound = async () => {
 
         if (!session || !selectedChar) return;
         if (optionTexts.some(t => !t.trim())) { addToast('请填写所有选项', 'error'); return; }
-        setIsLoading(true);
-        setError('');
         const roundNum = session.currentRound + 1;
         const options: GuidebookOption[] = optionTexts.map((text, i) => ({ text: text.trim(), affinity: optionScores[i] }));
         const wc = extractWorldContext(session.openingSequence);
 
-        try {
+        keepInput();
+        lastActions.set(session.id, 'round');
+        await playGen.run(`${selectedChar.name} 正在思考`, async gen => {
             await injectMemoryPalace(selectedChar, undefined, roundScenario || session.scenarioHint || undefined);
             const prompt = buildRoundPrompt(selectedChar, userProfile, session.currentAffinity,
                 roundNum, session.maxRounds, options, session.rounds, session.scenarioHint || '',
@@ -910,80 +956,56 @@ const GuidebookApp: React.FC = () => {
                 apiConfig,
                 (await ContextBuilder.buildCharacterRequest({ scene: 'apps.guidebook', char: selectedChar, user: userProfile }, [{ role: 'user', content: prompt }])),
                 { charId: selectedChar.id, charName: selectedChar.name, purpose: '攻略本剧情推进' },
+                gen.signal,
             );
             const data = extractJson(raw);
             const choice = data?.choice;
             // Accept number, string number, or letter A/B/C
             const hasChoice = data && (typeof choice === 'number' || (typeof choice === 'string' && choice.trim().length > 0));
-            if (hasChoice) {
-                await processRoundResult(data, options, roundNum);
-            } else throw new Error('AI 返回格式不正确，请重试');
-        } catch (e: any) { setError(e.message); }
-        finally { setIsLoading(false); }
+            if (!hasChoice) throw new Error('模型返回的内容格式有误。请重试，或更换模型。');
+            gen.commit();
+            await processRoundResult(data, options, roundNum);
+        });
     };
 
 
-    // --- Regenerate from round ---
-    const handleRegenerateFrom = async (roundIdx: number) => {
-        if (!session || !selectedChar) return;
-        trackEvent('从某回合重新生成');
+    // 只对用户看到的那一版存档回退，避免与未结束的生成互相覆盖。
+    const trimFrom = async (roundIdx: number, regenerate: boolean) => {
         setContextMenuRound(null);
-
-        // Restore input fields from the round being regenerated
-        const targetRound = session.rounds[roundIdx];
-        if (targetRound) {
-            setOptionTexts(targetRound.options.map(o => o.text));
-            setOptionScores(targetRound.options.map(o => o.affinity));
-            setRoundScenario(targetRound.scenario || '');
-        }
-
-        const trimmedRounds = session.rounds.slice(0, roundIdx);
-        const prevAffinity = roundIdx > 0 ? session.rounds[roundIdx - 1].affinityAfter : session.initialAffinity;
-        const updated: GuidebookSession = {
-            ...session,
-            rounds: trimmedRounds,
-            currentRound: roundIdx,
-            currentAffinity: prevAffinity,
-            lastPlayedAt: Date.now(),
-        };
-        setSession(updated);
-        await saveSession(updated);
+        const target = session?.rounds[roundIdx];
+        if (!session || !target || (regenerate && !selectedChar)) return;
+        if (playGen.running) { addToast('请先停止当前生成或等待完成', 'info'); return; }
+        try {
+            const rounds = session.rounds.slice(0, roundIdx);
+            await applyToSession(session, () => ({
+                rounds, currentRound: roundIdx,
+                currentAffinity: rounds.at(-1)?.affinityAfter ?? session.initialAffinity,
+            }));
+            const input = { texts: target.options.map(o => o.text), scores: target.options.map(o => o.affinity), scenario: target.scenario || '', hint: '' };
+            roundInputs.set(session.id, input);
+            dismissGeneration(playKey(session.id));
+            lastActions.delete(session.id);
+            trackEvent(regenerate ? '从某回合重新生成' : '删掉某回合之后的内容');
+            const updated = (await loadSessions()).find(s => s.id === session.id);
+            if (updated && activeId.current === session.id) {
+                setSession(updated);
+                loadInput(session.id);
+            }
+        } catch { addToast('存档已变化或保存失败，请重新打开', 'error'); }
     };
-
-    // --- Delete round ---
-    const handleDeleteFrom = async (roundIdx: number) => {
-        if (!session) return;
-        trackEvent('删掉某回合之后的内容');
-        setContextMenuRound(null);
-
-        // Restore input fields from the deleted round
-        const targetRound = session.rounds[roundIdx];
-        if (targetRound) {
-            setOptionTexts(targetRound.options.map(o => o.text));
-            setOptionScores(targetRound.options.map(o => o.affinity));
-            setRoundScenario(targetRound.scenario || '');
-        }
-
-        const trimmedRounds = session.rounds.slice(0, roundIdx);
-        const prevAffinity = roundIdx > 0 ? session.rounds[roundIdx - 1].affinityAfter : session.initialAffinity;
-        const updated: GuidebookSession = {
-            ...session, rounds: trimmedRounds, currentRound: roundIdx,
-            currentAffinity: prevAffinity, lastPlayedAt: Date.now(),
-        };
-        setSession(updated);
-        await saveSession(updated);
-    };
+    const handleRegenerateFrom = (index: number) => trimFrom(index, true);
+    const handleDeleteFrom = (index: number) => trimFrom(index, false);
 
     // --- End Game ---
     const handleEndGame = async () => {
 
         if (!session || !selectedChar) return;
         trackEvent('结束本局出结算卡');
-        setIsLoading(true);
-        setError('');
         setShowExceedWarning(false);
 
-        try {
+        keepInput();
+        lastActions.set(session.id, 'end');
+        await playGen.run('正在结算本局', async gen => {
             await injectMemoryPalace(selectedChar, undefined, session.scenarioHint || undefined);
             const prompt = buildEndCardPrompt(selectedChar, userProfile,
                 session.initialAffinity, session.currentAffinity, session.rounds,
@@ -993,41 +1015,41 @@ const GuidebookApp: React.FC = () => {
                 apiConfig,
                 (await ContextBuilder.buildCharacterRequest({ scene: 'apps.guidebook', char: selectedChar, user: userProfile }, [{ role: 'user', content: prompt }])),
                 { charId: selectedChar.id, charName: selectedChar.name, purpose: '攻略本结局结算' },
+                gen.signal,
             );
             const data = extractJson(raw);
 
-            if (data) {
-                const newInsight = String(data.charNewInsight || data.char_new_insight || '') || undefined;
-                const rawHighlights = data.highlights;
-                const highlights = Array.isArray(rawHighlights) ? rawHighlights.map((h: any) => String(h)) : [];
-                const updated: GuidebookSession = {
-                    ...session,
-                    status: 'ended',
-                    endCard: {
-                        finalAffinity: session.currentAffinity,
-                        charVerdict: String(data.verdict || data.charVerdict || ''),
-                        title: String(data.title || '???'),
-                        highlights,
-                        charSummary: String(data.charSummary || data.char_summary || '') || undefined,
-                        charNewInsight: newInsight,
-                    },
-                    lastPlayedAt: Date.now(),
-                };
-                setSession(updated);
-                await saveSession(updated);
+            if (!data) throw new Error('模型返回的内容格式有误。请重试，或更换模型。');
+            gen.commit();
+            const newInsight = String(data.charNewInsight || data.char_new_insight || '') || undefined;
+            const rawHighlights = data.highlights;
+            const highlights = Array.isArray(rawHighlights) ? rawHighlights.map((h: any) => String(h)) : [];
+            await applyToSession(session, () => ({
+                status: 'ended',
+                endCard: {
+                    finalAffinity: session.currentAffinity,
+                    charVerdict: String(data.verdict || data.charVerdict || ''),
+                    title: String(data.title || '???'),
+                    highlights,
+                    charSummary: String(data.charSummary || data.char_summary || '') || undefined,
+                    charNewInsight: newInsight,
+                },
+            }));
 
-                // Persist insight to character for cross-session awareness
-                if (newInsight && selectedChar) {
-                    const prev = selectedChar.guidebookInsights || [];
-                    updateCharacter(selectedChar.id, {
-                        guidebookInsights: [...prev, newInsight].slice(-8), // keep last 8
-                    });
-                }
+            // Persist insight to character for cross-session awareness
+            if (newInsight) {
+                updateCharacter(selectedChar.id, prev => ({
+                    guidebookInsights: [...(prev.guidebookInsights || []), newInsight].slice(-8), // keep last 8
+                }));
+            }
+        });
+    };
 
-                setShowEndCard(true);
-            } else throw new Error('AI 返回格式不正确');
-        } catch (e: any) { setError(e.message); }
-        finally { setIsLoading(false); }
+    const retryLastAction = () => {
+        const action = session && lastActions.get(session.id);
+        if (action === 'assist') void handleAIAssist();
+        else if (action === 'round') void handleSubmitRound();
+        else if (action === 'end') void handleEndGame();
     };
 
     // --- Send to Chat ---
@@ -1069,44 +1091,79 @@ const GuidebookApp: React.FC = () => {
 
     // --- Delete Session ---
     const handleDeleteSession = async (id: string) => {
-        await DB.deleteGuidebookSession(id);
+        try { await DB.deleteGuidebookSession(id); }
+        catch { addToast('删除失败，请重试', 'error'); return; }
+        dismissGeneration(playKey(id));
+        roundInputs.delete(id);
+        lastActions.delete(id);
         trackEvent('删除一份攻略存档');
         setDeleteSessionId(null);
         loadSessions();
-        if (session?.id === id) {
+        if (activeId.current === id) {
+            activeId.current = undefined;
+            navigation.current++;
             setSession(null);
             setView('lobby');
         }
         addToast('已删除', 'success');
     };
 
-    // --- Open Replay ---
     const openReplay = (s: GuidebookSession) => {
+        const token = ++navigation.current;
+        activeId.current = s.id;
         setSession(s);
+        loadInput(s.id);
         setSelectedCharId(s.charId);
-        if (s.openingSequence) {
-            try { setOpeningSegments(JSON.parse(s.openingSequence)); } catch { setOpeningSegments([]); }
-        } else { setOpeningSegments([]); }
-
-        if (s.status === 'ended') {
-            setView('replay');
-        } else {
-            setCachedRecentMsgs('');
-            const resumeChar = characters.find(c => c.id === s.charId);
-            fetchRecentMessages(s.charId).then(setCachedRecentMsgs);
-            setView('playing');
+        let segments: { speaker: string; text: string }[] = [];
+        try {
+            const saved = JSON.parse(s.openingSequence || '[]');
+            if (Array.isArray(saved)) segments = saved.filter(item => typeof item?.text === 'string' && item.text.trim());
+        } catch { /* 旧档缺开场时恢复为可继续的状态 */ }
+        setOpeningSegments(segments);
+        if (s.status === 'ended') { setView('replay'); return; }
+        setCachedRecentMsgs('');
+        void fetchRecentMessages(s.charId).then(text => {
+            if (navigation.current === token) setCachedRecentMsgs(text);
+        });
+        if (s.status === 'opening' && segments.length) { setView('opening'); return; }
+        if (s.status !== 'playing') {
+            void DB.updateGuidebookSession(s.id, current =>
+                current.status === 'opening' ? { ...current, status: 'playing' } : current
+            ).then(resumed => {
+                if (navigation.current !== token) return;
+                if (!resumed) { backToLobby(); return; }
+                setSession(resumed);
+                setView(resumed.status === 'ended' ? 'replay' : 'playing');
+                void loadSessions();
+            }).catch(() => addToast('存档读取失败，请重试', 'error'));
+            return;
         }
+        setView('playing');
     };
 
-    // --- Go back to lobby ---
     const backToLobby = () => {
+        if (!playGen.running) keepInput();
+        navigation.current++;
+        activeId.current = undefined;
         setSession(null);
-        setOpeningDone(false);
+        setShowEndCard(false);
+        setShowExceedWarning(false);
         setOpeningSegments([]);
-        setError('');
         setView('lobby');
-        loadSessions();
+        void loadSessions();
     };
+
+    const openingStatus = (openingGen.running || openingGen.failure) && (
+        <div className="flex items-center gap-2 px-4 py-2 text-xs text-rose-800">
+            {openingGen.running ? <><span role="status">{openingGen.label}</span>
+                <button className="min-h-10 px-3" onClick={openingGen.stop} disabled={!openingGen.canStop}>停止</button></>
+                : <><span role="alert">{openingGen.failure}</span>
+                <button className="min-h-10 shrink-0 px-3" onClick={() => {
+                    if (view === 'setup') void handleStartGame();
+                    else if (openingRequest) void startOpening(openingRequest);
+                }}>重试</button></>}
+        </div>
+    );
 
     // ============ RENDER: LOBBY ============
     if (view === 'lobby') {
@@ -1138,6 +1195,7 @@ const GuidebookApp: React.FC = () => {
                         <div className="text-pink-700/70 text-xs">选择攻略你的角色</div>
                     </div>
 
+                    {openingStatus}
                     {/* Character Banners */}
                     <div className="px-4 pb-3 space-y-3">
                         {characters.map((c, idx) => {
@@ -1523,11 +1581,7 @@ const GuidebookApp: React.FC = () => {
                             </div>
                         </div>
 
-                        {error && (
-                            <div className="rounded-2xl p-3 text-xs" style={{ color: '#a06060', background: 'rgba(240,220,220,0.6)', border: '1px solid rgba(200,160,160,0.3)' }}>
-                                {error}
-                            </div>
-                        )}
+                        {openingStatus}
                     </div>
                 </div>
 
@@ -1557,7 +1611,7 @@ const GuidebookApp: React.FC = () => {
     }
 
     // ============ RENDER: OPENING ============
-    if (view === 'opening' && openingSegments.length > 0 && !openingDone) {
+    if (view === 'opening' && openingSegments.length > 0) {
         return (
             <GameFrame>
                 <GameHeader
@@ -1658,14 +1712,16 @@ const GuidebookApp: React.FC = () => {
                 {isLoading && (
                     <div className="flex items-center gap-2 text-xs" style={{ color: 'rgba(140,125,130,0.7)' }}>
                         <div className="w-4 h-4 rounded-full animate-spin" style={{ border: '2px solid rgba(200,185,190,0.3)', borderTopColor: '#b8909a' }} />
-                        <span>{charName} 正在思考...</span>
+                        <span role="status">{playGen.label}...</span>
+                        <button className="ml-auto min-h-10 px-3" onClick={playGen.stop} disabled={!playGen.canStop}>停止</button>
                     </div>
                 )}
 
-                {error && (
+                {playGen.failure && (
                     // Card 只用自己那套卡片样式，不转发 style，这里原来传的红框/浅红底从来没生效过，就别传了
                     <Card className="p-3">
-                        <div className="text-red-500 text-xs">{error}</div>
+                        <div role="alert" className="text-red-500 text-xs">{playGen.failure}</div>
+                        <button className="min-h-10 px-3 text-xs" onClick={retryLastAction}>重试</button>
                     </Card>
                 )}
             </div>

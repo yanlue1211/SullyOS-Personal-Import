@@ -113,6 +113,26 @@ const transactionDone = (tx: IDBTransaction, label: string) => new Promise<void>
 });
 
 
+const updateStoredRow = async <T,>(storeName: string, id: string, update: (current: T) => T | null, label: string): Promise<T | null> => {
+    const db = await openDB();
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    const request = store.get(id);
+    let updated: T | null = null;
+    let failure: unknown;
+    request.onsuccess = () => {
+        try {
+            updated = request.result ? update(request.result) : null;
+            if (updated) store.put(updated);
+        } catch (error) {
+            failure = error;
+            tx.abort();
+        }
+    };
+    await transactionDone(tx, label).catch(error => { throw failure ?? error; });
+    return updated;
+};
+
 const STORE_CHARACTERS = 'characters';
 const STORE_CHAR_GROUPS = 'character_groups'; // 角色分组定义（角色通过 groupId 指向；与群聊 groups 无关）
 const STORE_MESSAGES = 'messages';
@@ -4727,12 +4747,17 @@ export const DB = {
       const db = await openDB();
       const transaction = db.transaction(STORE_GUIDEBOOK, 'readwrite');
       transaction.objectStore(STORE_GUIDEBOOK).put(session);
+      return transactionDone(transaction, 'saveGuidebookSession');
   },
+
+  updateGuidebookSession: (id: string, update: (current: GuidebookSession) => GuidebookSession | null): Promise<GuidebookSession | null> =>
+      updateStoredRow<GuidebookSession>(STORE_GUIDEBOOK, id, update, 'updateGuidebookSession'),
 
   deleteGuidebookSession: async (id: string): Promise<void> => {
       const db = await openDB();
       const transaction = db.transaction(STORE_GUIDEBOOK, 'readwrite');
       transaction.objectStore(STORE_GUIDEBOOK).delete(id);
+      return transactionDone(transaction, 'deleteGuidebookSession');
   },
 
   // ── LifeSim (模拟人生) ────────────────────────────────────
