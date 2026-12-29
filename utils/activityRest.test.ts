@@ -30,3 +30,14 @@ it("按角色当地时间午睡，下一项日程恢复，回笼觉后自己发�
   await DB.saveMessage({charId:c.id,role:"assistant",type:"text",content:"睡醒了",timestamp:at("16:15")} as any);
   expect(await restingForActivity(c,at("16:16"))).toBe(false);
 });
+
+it("汇报睡眠和反话不触发休息，明确补觉两小时按时结束",async()=>{
+  const c={...char,id:"duration"};
+  for(const content of ["我睡了八小时","我去睡觉才怪","我睡了半小时刚醒","我睡不着","我睡醒了"]){
+    await DB.saveMessage({charId:c.id,role:"assistant",type:"text",content,timestamp:at("13:00")} as any);
+    expect(await restingForActivity(c,at("13:05")),content).toBe(false);
+  }
+  await DB.saveMessage({charId:c.id,role:"assistant",type:"text",content:"我再睡两个小时",timestamp:at("13:10")} as any);
+  expect(await restingForActivity(c,at("15:09"))).toBe(true);
+  expect(await restingForActivity(c,at("15:10"))).toBe(false);
+});

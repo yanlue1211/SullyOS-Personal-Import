@@ -91,20 +91,7 @@ export function sleepMinutes(text: string): number | null {
     )
   )
     return 0;
-  const normalized = text
-    .replace(/\s/g, "")
-    .replace(/([一二两三四五六七八九十]|\d+)个?半小时/g, "$1小时30分钟")
-    .replace(/半个小时|半小时/g, "30分钟")
-    .replace(/两/g, "二")
-    .replace(/([一二三四五六七八九]?)十([一二三四五六七八九]?)/g, (_, a, z) =>
-      String(
-        ("一二三四五六七八九".indexOf(a) + 1) * 10 +
-          (z ? "一二三四五六七八九".indexOf(z) + 1 : 0),
-      ),
-    )
-    .replace(/[一二三四五六七八九]/g, (n) =>
-      String("零一二三四五六七八九".indexOf(n)),
-    );
+  const normalized = normalizeSleepDuration(text);
   const match = normalized.match(
     /(?:实睡|实际睡眠|睡眠时长|睡足|睡满|睡够|睡了|眯了|回笼觉|补觉了|小憩了|午睡了?|睡)(?:约|共|近|整整)?(\d+(?:\.\d+)?)个?(小时|分钟)(?:(\d+)分)?/,
   );
@@ -317,4 +304,21 @@ export function overlapsSleep(book:Book,at:number,minutes:number) {
     const prior=sleepMinutes(e.detail);
     return !!prior && Math.min(e.at,at)>Math.max(e.at-prior*60000,at-minutes*60000);
   });
+}
+
+export function normalizeSleepDuration(text: string) {
+  return text
+    .replace(/\s/g, "")
+    .replace(/([一二两三四五六七八九十]|\d+)个?半小时/g, "$1小时30分钟")
+    .replace(/半个小时|半小时/g, "30分钟")
+    .replace(/两/g, "二")
+    .replace(/([一二三四五六七八九]?)十([一二三四五六七八九]?)/g, (_, a, z) =>
+      String(
+        ("一二三四五六七八九".indexOf(a) + 1) * 10 +
+          (z ? "一二三四五六七八九".indexOf(z) + 1 : 0),
+      ),
+    )
+    .replace(/[一二三四五六七八九]/g, (n) =>
+      String("零一二三四五六七八九".indexOf(n)),
+    );
 }

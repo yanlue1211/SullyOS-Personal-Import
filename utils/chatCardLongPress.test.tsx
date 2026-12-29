@@ -172,3 +172,16 @@ it("selection mode exposes a selector and disables Yueqi navigation buttons", as
   )!;
   expect(link.disabled).toBe(true);
 });
+
+it.each([
+  ["user","pet_postcard","旅行明信片"],
+  ["assistant","pet_view_card","借桌宠看了一眼"],
+  ["user","pet_sticker_pack","寄给 小丁"],
+  ["system","pet_postcard","旅行明信片"],
+  ["system","pet_sticker_pack","寄给 小丁"],
+] as const)("renders %s %s from its saved message", async (role,type,label)=>{
+  const scoreCard={type,title:"旅行",text:"记录",packId:"p",charName:"小丁",items:[{pose:"a",label:"a",hash:"h",url:""}]};
+  await render({...base,role,type:"score_card",metadata:{scoreCard}} as Message);
+  await act(async()=>{await Promise.all([import("../components/desktopPet/PetChatCard"),import("../components/desktopPet/StickerDeliveryCard")]);});
+  expect(host.textContent).toContain(label);
+});

@@ -1548,18 +1548,23 @@ const MessageItem = React.memo(({
         <ChatCardSurface message={m}><SongArchiveRecallCard message={m}/></ChatCardSurface>
     </div>;
     // --- SYSTEM MESSAGE RENDERING ---
-    if (isSystem) {
+    // Delivered packs and postcards can be user, assistant or legacy system messages.
+    const pack = m.type === 'score_card' ? stickerCard(m) : undefined;
+    let petData = m.metadata?.scoreCard;
+    if (m.type === 'score_card' && !petData && /pet_(postcard|view_card)/.test(m.content)) {
+        try { petData = JSON.parse(m.content); } catch { /* plain text */ }
+    }
+    const petCard = m.type === 'score_card' && (pack || petData?.type === 'pet_postcard' || petData?.type === 'pet_view_card');
+
+    if (isSystem && !petCard) {
         const isCallSummary = m.metadata?.source === 'call-end-popup';
 
         // Guidebook end card — rendered as pretty card, not ugly system pill
         if (m.type === 'score_card') {
             let scoreData: any = null;
             try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
-            const pack = stickerCard(m);
-            if (pack) return commonLayout(<div {...interactionProps}><React.Suspense fallback={null}><StickerDeliveryCard card={pack}/></React.Suspense></div>);
             const yearReview = parseYearReviewCard(scoreData);
             if (yearReview) return <div className="flex justify-center my-3"><YearReviewChatCardView card={yearReview} interactionProps={interactionProps} selectionMode={selectionMode} renderOverlay={renderChatOverlayPortal} /></div>;
-            if(scoreData?.type==='pet_postcard'||scoreData?.type==='pet_view_card')return commonLayout(<React.Suspense fallback="正在展开卡片…"><PetChatCard data={scoreData}/></React.Suspense>);
             if (scoreData?.type === 'lifesim_reset_card') {
                 return (
                     <div className={`flex items-center w-full ${selectionMode ? 'pl-8' : ''} animate-fade-in relative transition-[padding] duration-300`}>
@@ -3125,6 +3130,13 @@ const MessageItem = React.memo(({
     if (m.metadata?.source === 'songwriting' && m.metadata?.songwritingCard) return commonLayout(<SongwritingCard card={m.metadata.songwritingCard}/>);
 
     // --- Score Card Rendering (Songwriting & Quiz) ---
+    if (petCard) return commonLayout(
+        <div {...interactionProps}>
+            <React.Suspense fallback="正在展开卡片…">
+                {pack ? <StickerDeliveryCard card={pack}/> : <PetChatCard data={petData}/>}
+            </React.Suspense>
+        </div>
+    );
     if (m.type === 'score_card') {
         let scoreData: any = null;
         try { scoreData = m.metadata?.scoreCard || JSON.parse(m.content); } catch {}
