@@ -494,3 +494,14 @@ it("晚睡后首个云端机会晚于解禁时间，避免把 08:00 当成闹钟
  expect(Date.parse(call.task.firstSendTime)).toBeGreaterThanOrEqual(Date.parse("2026-11-11T11:45:00Z"))
  expect(char.awayMessage?.quietHours?.endTime).toBe("08:00")
 })
+
+it('22:10回前台不把22:48的任务替换为跨午夜的推测睡眠',async()=>{
+  const ts=(t:string)=>Date.parse('2026-12-29T'+t+':00+08:00');
+  vi.mocked(Date.now).mockReturnValue(ts('22:10'));
+  vi.spyOn(Intl.DateTimeFormat.prototype,'resolvedOptions').mockReturnValue({timeZone:'Asia/Shanghai'} as any);
+  const char={...makeChar(),systemPrompt:'晚睡晚起',customTimezoneEnabled:true,customTimezone:'Asia/Shanghai',awayMessage:{enabled:true,delayMinutes:120,quietHours:{enabled:true,startTime:'02:00',endTime:'11:00'}}};
+  vi.mocked(ActiveMsgClient.listRemoteTasksForChar).mockResolvedValue([{uuid:'existing',clientTaskId:'away-evening',status:'pending',nextSendAt:new Date(ts('22:48')).toISOString()}] as any);
+  await syncCloudAwayTask({...createDeps(char),lastCharAt:ts('20:48')},{seedOnly:true});
+  expect(ActiveMsgClient.updatePendingTasksRemote).not.toHaveBeenCalled();
+  expect(ActiveMsgClient.scheduleCharacterTask).not.toHaveBeenCalled();
+});

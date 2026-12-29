@@ -1046,7 +1046,7 @@ export const DB = {
     });
   },
 
-  getRecentMessagesByCharId: async (charId: string, limit: number, includeProcessed: boolean = false, firstMatch?: (message:Message)=>boolean): Promise<Message[]> => {
+  getRecentMessagesByCharId: async (charId: string, limit: number, includeProcessed: boolean = false, firstMatch?: (message:Message)=>boolean, includeGroupActivity = false): Promise<Message[]> => {
     const db = await openDB();
     await ensureStoryTimelineRepair(db);
     const hwm = includeProcessed ? 0 : (() => {
@@ -1065,7 +1065,7 @@ export const DB = {
           // scan years of history just because the unarchived tail contains fewer than limit.
           if (cursor && collected.length < limit && (includeProcessed || Number(cursor.primaryKey) > hwm)) {
               const m = cursor.value as Message;
-              if (!m.groupId && (includeProcessed || m.id > hwm)) {
+              if ((!m.groupId || (includeGroupActivity && firstMatch)) && (includeProcessed || m.id > hwm)) {
                 if(firstMatch && firstMatch(m)){ resolve([m]); return; }
                 collected.push(m);
               }

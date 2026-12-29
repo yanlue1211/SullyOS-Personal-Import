@@ -89,13 +89,7 @@ async function load(r: Reader, id: string, rev: string, now: number) {
     .join('\n')
     .slice(-14000);
   const awake = snap.members.filter((c) => {
-    const t = nowInTimeZone(c.tz, new Date(now)),
-      min = t.getHours() * 60 + t.getMinutes();
-    return (
-      !groupRest(snap.limits, c.id, now, c.tz) &&
-      now >= c.restUntil &&
-      (min < 30 || min >= c.wake)
-    );
+    return !groupRest(snap.limits, c.id, now, c.tz) && now >= c.restUntil && (now < (c.restFrom ?? 0) || now >= (c.predictedUntil ?? 0));
   });
   return {
     ns,

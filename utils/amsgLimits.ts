@@ -140,6 +140,7 @@ export interface AmsgLimitsRecord extends AmsgPacingSettings {
    */
   selfScheduleEnabled: boolean;
   /** 只用来管自动空闲提醒，角色自己排的第二天出门报备等不受影响。 */
+  awayRest?: {from:number;until:number};
   awayQuietHours?: { enabled: boolean; startTime: string; endTime: string };
   /** 自动空闲提醒开关；独立于自主排程，false 时旧的链式任务也立即停止。 */
   awayEnabled?: boolean;

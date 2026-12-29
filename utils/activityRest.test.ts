@@ -41,3 +41,27 @@ it("汇报睡眠和反话不触发休息，明确补觉两小时按时结束",as
   expect(await restingForActivity(c,at("15:09"))).toBe(true);
   expect(await restingForActivity(c,at("15:10"))).toBe(false);
 });
+
+it('跨日未睡、凌晨游戏和角色习惯不覆盖原日程',async()=>{
+ const {exampleRest,restPatch}=await import('./restProfile');
+ const {readRest,restedSchedule,cloudRest}=await import('./characterRest');
+ const pref={...exampleRest,bedFrom:'02:00',bedTo:'04:00',riseFrom:'10:30',riseTo:'12:30'};
+ const c={...char,id:'still-awake',restProfile:pref,scheduleFeatureEnabled:true};
+ const schedule={id:'sa',charId:c.id,date:'2026-12-29',slots:[{activity:'洗完澡还没睡着',startTime:'00:00'},{activity:'自然醒',startTime:'10:40'}]} as any;
+ await DB.saveDailySchedule(schedule);
+ expect(await restingForActivity(c,at('01:37'))).toBe(false);
+ expect((await cloudRest(c,at('01:37')))?.from).toBeGreaterThan(at('01:37'));
+ await DB.saveMessage({charId:c.id,role:'assistant',type:'text',content:'还在打游戏',timestamp:at('04:30')} as any);
+ expect(await restingForActivity(c,at('05:10'))).toBe(false);
+ expect(await restingForActivity(c,at('08:00'))).toBe(true);
+ expect(restedSchedule(schedule,await readRest(c,at('08:00'))).slots[0].activity).toBe('洗完澡还没睡着');
+ expect(restPatch({...c,awayMessage:{enabled:true,quietHours:{enabled:true,startTime:'02:00',endTime:'11:00'}}},pref)).not.toHaveProperty('awayMessage');
+});
+it('已确认的扭伤允许附带排除骨折或担忧，假设仍丢弃',async()=>{
+ const {pendingEvent}=await import('../features/anyu/management');
+ const run=(依据:string,详情:string)=>pendingEvent({enabled:true,auto:true,cases:[],events:[]} as any,
+ {事件:'突发记录',主体:'角色本人',状态:'已完成',时段:'当次',病项:'脚踝扭伤',依据,详情},1,Date.now());
+ expect(run('刚扭伤脚踝','检查没骨折')).toBeTruthy();
+ expect(run('刚扭伤脚踝','担心明天上不了台')).toBeTruthy();
+ expect(run('如果脚踝扭伤','担心明天上不了台')).toBeUndefined();
+});

@@ -1,3 +1,5 @@
+import {RestEditor} from '../components/character/RestEditor';
+import {restPatch} from '../utils/restProfile';
 import SearchField from '../components/os/SearchField';
 import { matchesSearch } from '../utils/textSearch';
 import { useCropPicker } from '../components/os/ImageCropDialog';
@@ -1551,6 +1553,7 @@ ${isInitialGeneration ? `
                                    </div>
                                </div>
 
+                               <RestEditor key={'rest-'+formData.id} c={formData} save={p=>setFormData(old=>old?.id===formData.id?{...old,...restPatch(old,p)}:old)}/>
                                {/* 2. 自定义时区（异国恋等） */}
                                <div className="border-t border-slate-100 pt-3">
                                    <div className="flex items-center justify-between gap-3">
