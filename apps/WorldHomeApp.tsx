@@ -24,6 +24,7 @@ import { DB } from '../utils/db';
 import { getChibi } from '../utils/vrWorld/chibi';
 import TokenImg from '../components/os/TokenImg';
 import { WorldScheduler, toTickEntries } from '../utils/worldHome/scheduler';
+import { editPhoneEntry, type PhoneEntry } from '../utils/worldHome/phoneEdit';
 import { isWorldRunning, injectWorldCard, mergeRelationshipEdits } from '../utils/worldHome/engine';
 import { worldTimeLabel, worldTzLabel, isNightWorld, houseOf, NARRATIVE_STYLES, buildNpcRollPrompt, parseRolledNpcs, realObserveTarget, clampRealClockToNow, migrateWorldDaySegs, SEGMENTS_PER_DAY } from '../utils/worldHome/prompts';
 import { COMMON_TIMEZONES } from '../utils/timezone';
@@ -41,11 +42,7 @@ import type { WorldProfile, WorldEpisode, WorldHomeMode, WorldTimeMode, WorldHou
  *  - post/memo 落在 episode.beats[charId] 上（按 round 定位 episode）
  *  - msg 落在 world.threads[threadId].messages 上（按 msgId 定位）
  */
-type WHEditTarget =
-    | { type: 'post'; round: number; charId: string; idx: number }
-    | { type: 'memo'; round: number; charId: string; idx: number }
-    | { type: 'msg'; threadId: string; msgId: string }
-    | { type: 'comment'; key: string; idx: number };
+type WHEditTarget = PhoneEntry | { type: 'msg'; threadId: string; msgId: string };
 
 /** 自定义文风的本地收藏 / 家园全局 API 的 localStorage key —— 与备份工具共用同一组，避免漂移。 */
 const CUSTOM_STYLE_KEY = WORLD_CUSTOM_STYLE_KEY;
@@ -240,7 +237,7 @@ const PhoneModal: React.FC<{
     initialTab?: 'feed' | 'dm' | 'group' | 'memo';
     onClose: () => void;
     /** 编辑/删除生成内容（动态/备忘/聊天）；newText=null 表示删除 */
-    onEditContent?: (target: WHEditTarget, newText: string | null) => void | Promise<void>;
+    onEditContent?: (target: WHEditTarget, newText: string | null) => Promise<boolean>;
 }> = ({ ownerId, world, episodes, members, initialTab, onClose, onEditContent }) => {
     const [tab, setTab] = useState<'feed' | 'dm' | 'group' | 'memo'>(initialTab || 'feed');
     const owner = members.find(m => m.id === ownerId);
@@ -259,22 +256,22 @@ const PhoneModal: React.FC<{
 
     // 动态：跨轮聚合该角色发过的 posts（新的在上；归档的不再显示）。key 用于关联点赞/评论；round+idx 用于编辑/删除。
     const feed = useMemo(() => {
-        const out: { storyTime: string; location: string; post: string; round: number; idx: number; key: string }[] = [];
+        const out: { episodeId: string; original: readonly string[]; storyTime: string; location: string; post: string; round: number; idx: number; key: string }[] = [];
         for (const ep of episodes) {
             if (ep.round <= archivedClock) continue;
             const b = ep.beats.find(x => x.charId === ownerId);
-            (b?.phone?.posts || []).forEach((p, idx) => out.push({ storyTime: ep.storyTime, location: b!.location, post: p, round: ep.round, idx, key: `${ep.round}_${ownerId}_${idx}` }));
+            (b?.phone?.posts || []).forEach((p, idx) => out.push({ episodeId: ep.id, original: b!.phone!.posts!, storyTime: ep.storyTime, location: b!.location, post: p, round: ep.round, idx, key: `${ep.round}_${ownerId}_${idx}` }));
         }
         return out;
     }, [episodes, ownerId, archivedClock]);
 
     // 备忘录：跨轮聚合（私人，只有屏幕外的玩家翻得到；归档的不再显示）。round+idx 用于编辑/删除。
     const memos = useMemo(() => {
-        const out: { storyTime: string; text: string; round: number; idx: number }[] = [];
+        const out: { episodeId: string; original: readonly string[]; storyTime: string; text: string; round: number; idx: number }[] = [];
         for (const ep of episodes) {
             if (ep.round <= archivedClock) continue;
             const b = ep.beats.find(x => x.charId === ownerId);
-            (b?.memo || []).forEach((m, idx) => out.push({ storyTime: ep.storyTime, text: m, round: ep.round, idx }));
+            (b?.memo || []).forEach((m, idx) => out.push({ episodeId: ep.id, original: b!.memo!, storyTime: ep.storyTime, text: m, round: ep.round, idx }));
         }
         return out;
     }, [episodes, ownerId, archivedClock]);
@@ -306,7 +303,7 @@ const PhoneModal: React.FC<{
     useEffect(() => { setConfirmDel(false); }, [editing]);
     const submitEdit = async (newText: string | null) => {
         if (editing && onEditContent) {
-            await onEditContent(editing.target, newText);
+            if (!await onEditContent(editing.target, newText)) return;
             trackEvent('编辑角色手机里的内容', { action: newText === null ? 'delete' : 'edit' });
         }
         setEditing(null);
@@ -386,7 +383,7 @@ const PhoneModal: React.FC<{
                                                                 <span className="flex items-center gap-0.5 text-[9px]"><Heart size={11} weight={rx?.likes ? 'fill' : 'regular'} className={rx?.likes ? 'text-rose-400' : ''} /> {rx?.likes || 0}</span>
                                                                 <span className="flex items-center gap-0.5 text-[9px]"><ChatCircleDots size={11} /> {rx?.comments.length || 0}</span>
                                                                 {onEditContent && (
-                                                                    <button onClick={() => setEditing({ target: { type: 'post', round: f.round, charId: ownerId, idx: f.idx }, text: f.post, title: '编辑动态', canDelete: true })}
+                                                                    <button onClick={() => setEditing({ target: { type: 'post', episodeId: f.episodeId, original: f.original, round: f.round, charId: ownerId, idx: f.idx }, text: f.post, title: '编辑动态', canDelete: true })}
                                                                         className="flex items-center gap-0.5 text-[9px] font-bold text-slate-400 active:scale-95">
                                                                         <NotePencil size={11} />编辑
                                                                     </button>
@@ -402,7 +399,7 @@ const PhoneModal: React.FC<{
                                                                         <div key={ci} className="group flex items-start gap-1">
                                                                             <p className="flex-1 text-[10.5px] leading-snug text-slate-600"><span className="font-bold text-slate-700">{c.from}</span>：{c.text}</p>
                                                                             {onEditContent && (
-                                                                                <button onClick={() => onEditContent({ type: 'comment', key: f.key, idx: ci }, null)}
+                                                                                <button onClick={() => onEditContent({ type: 'comment', episodeId: f.episodeId, original: f.original, round: f.round, charId: ownerId, idx: f.idx, commentIndex: ci, comments: rx.comments }, null)}
                                                                                     className="shrink-0 mt-px text-slate-300 active:text-rose-500 active:scale-90 transition" title="删除这条评论">
                                                                                     <X size={11} weight="bold" />
                                                                                 </button>
@@ -515,7 +512,7 @@ const PhoneModal: React.FC<{
                                                     <div className="flex items-center gap-1.5">
                                                         <div className="text-[8.5px] text-amber-500 font-bold">{m.storyTime}</div>
                                                         {onEditContent && (
-                                                            <button onClick={() => setEditing({ target: { type: 'memo', round: m.round, charId: ownerId, idx: m.idx }, text: m.text, title: '编辑备忘', canDelete: true })}
+                                                            <button onClick={() => setEditing({ target: { type: 'memo', episodeId: m.episodeId, original: m.original, round: m.round, charId: ownerId, idx: m.idx }, text: m.text, title: '编辑备忘', canDelete: true })}
                                                                 className="ml-auto flex items-center gap-0.5 text-[8.5px] font-bold text-amber-500 active:scale-95">
                                                                 <NotePencil size={10} />编辑
                                                             </button>
@@ -1307,67 +1304,32 @@ const WorldView: React.FC<{
 
     /** 编辑/删除手机里的生成内容（动态/备忘落 episode；私聊/群聊落 world.threads）。newText=null 表示删除。 */
     const applyContentEdit = async (target: WHEditTarget, newText: string | null) => {
-        if (target.type === 'comment') {
-            // 朋友圈评论删除：feedReactions[key].comments 按下标删一条；删空了就把整条反应去掉
-            const rx = world.feedReactions?.[target.key];
-            if (!rx) return;
-            const comments = rx.comments.filter((_, i) => i !== target.idx);
-            const fr = { ...world.feedReactions };
-            if (comments.length === 0 && !rx.likes) delete fr[target.key];
-            else fr[target.key] = { ...rx, comments };
-            await DB.updateWorld(world.id, { feedReactions: fr, updatedAt: Date.now() });
-            onWorldUpdated();
-            addToast('已删除', 'success');
-            return;
-        }
-        if (target.type === 'post' || target.type === 'memo') {
-            const ep = episodes.find(e => e.round === target.round);
-            const beat = ep?.beats.find(b => b.charId === target.charId);
-            if (!ep || !beat) return;
-            let newBeat: WorldCharBeat;
-            let reactionUpdate: WorldProfile['feedReactions'] | undefined;
-            if (target.type === 'post') {
-                const posts = [...(beat.phone?.posts || [])];
-                if (target.idx < 0 || target.idx >= posts.length) return;
-                if (newText === null) {
-                    posts.splice(target.idx, 1);
-                    // 该动态的点赞/评论按 idx 关联，删一条后把高位的往下挪一格
-                    if (world.feedReactions) {
-                        const fr = { ...world.feedReactions };
-                        delete fr[`${target.round}_${target.charId}_${target.idx}`];
-                        for (let i = target.idx + 1; i <= posts.length; i++) {
-                            const oldK = `${target.round}_${target.charId}_${i}`;
-                            if (fr[oldK]) { fr[`${target.round}_${target.charId}_${i - 1}`] = fr[oldK]; delete fr[oldK]; }
-                        }
-                        reactionUpdate = fr;
-                    }
-                } else {
-                    posts[target.idx] = newText;
+        try {
+            if (target.type !== 'msg') {
+                const committed = await DB.commitWorldEpisode(world.id, target.episodeId, (latest, stored) =>
+                    editPhoneEntry(latest, stored, target, newText));
+                await loadEpisodes();
+                onWorldUpdated();
+                if (!committed) {
+                    addToast('内容已变动，请重新打开后再操作', 'error');
+                    return false;
                 }
-                newBeat = { ...beat, phone: { ...beat.phone, posts } };
             } else {
-                const memo = [...(beat.memo || [])];
-                if (target.idx < 0 || target.idx >= memo.length) return;
-                if (newText === null) memo.splice(target.idx, 1);
-                else memo[target.idx] = newText;
-                newBeat = { ...beat, memo };
+                await mutateWorld(latest => ({
+                    threads: (latest.threads || []).map(tr => tr.id !== target.threadId ? tr : {
+                        ...tr,
+                        messages: newText === null
+                            ? tr.messages.filter(m => m.id !== target.msgId)
+                            : tr.messages.map(m => m.id === target.msgId ? { ...m, text: newText } : m),
+                    }),
+                }));
             }
-            const updatedEp: WorldEpisode = { ...ep, beats: ep.beats.map(b => b.charId === target.charId ? newBeat : b) };
-            await DB.saveWorldEpisode(updatedEp);
-            if (reactionUpdate) await DB.updateWorld(world.id, { feedReactions: reactionUpdate, updatedAt: Date.now() });
-            await loadEpisodes();
-            if (reactionUpdate) onWorldUpdated();
-        } else {
-            await mutateWorld(latest => ({
-                threads: (latest.threads || []).map(tr => tr.id !== target.threadId ? tr : {
-                    ...tr,
-                    messages: newText === null
-                        ? tr.messages.filter(m => m.id !== target.msgId)
-                        : tr.messages.map(m => m.id === target.msgId ? { ...m, text: newText } : m),
-                }),
-            }));
+            addToast(newText === null ? '已删除' : '已更新', 'success');
+            return true;
+        } catch {
+            addToast('操作未能确认，请重新打开查看', 'error');
+            return false;
         }
-        addToast(newText === null ? '已删除' : '已更新', 'success');
     };
 
     const sendDirective = (charId: string, impulseText: string, text: string) => {
