@@ -55,3 +55,17 @@ it('同次活动仅本人发言，群被关掉或新增消息就放弃', async (
   await commitAside(t, ['离开']);
   expect(mock.saveMessage).toHaveBeenCalledTimes(1);
 });
+
+it('跳过禁止读取的群，回复前重新核实休息和成员',async()=>{
+  const g={id:'next',members:['a'],social:{enabled:true,moments:true,quiet:{off:true}}};
+  mock.getRecentGroupMessagesWithCount.mockResolvedValue({messages:[]});
+  const t=await prepareAside({id:'a',timeAwarenessEnabled:false} as any,'moments',
+    [{...g,id:'first',privateContextCap:0},g] as any);
+  expect(t?.g.id).toBe('next');
+  mock.saveMessage.mockClear();
+  for(const change of [{members:['a','b']},{privateContextCap:0},{social:{...g.social,quiet:{start:'00:00',end:'00:00'}}}]){
+    mock.getGroups.mockResolvedValue([{...g,...change}]);
+    await commitAside(t,['过期']);
+  }
+  expect(mock.saveMessage).not.toHaveBeenCalled();
+});

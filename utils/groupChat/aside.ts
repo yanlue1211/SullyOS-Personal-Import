@@ -19,34 +19,34 @@ export async function prepareAside(
   groups?: GroupProfile[],
 ) {
   try {
-    const g = (groups ?? (await DB.getGroups())).find(
-      (g) => g.members.includes(c.id) && g.social?.enabled && g.social[source],
-    );
-    if (!g || viewingGroup(g.id) || isGroupReplyActive(g.id)) return;
-    if(groupRest(g.social!,c.id,Date.now(),resolveCharTimeZone(c))||await restingForActivity(c,Date.now(),!!(g.social?.memberQuiet?.[c.id]||g.social?.quiet)))return;
-    const v = readLedger(g.id);
-    const last = (
-      await DB.getRecentGroupMessagesWithCount(g.id, 1)
-    ).messages.at(-1);
-    const tip = last?.id || 0;
-    if (
-      source === 'chat' &&
-      (!tip ||
-        tip <= (v.seen[c.id] || 0) ||
-        last?.charId === c.id ||
-        Date.now() - (last?.timestamp || 0) > 86400000)
-    )
-      return;
-    const prompt =
-      groupInteraction +
-      '\n仅可选的附加动作：顺便看群「' +
-      g.name +
-      '」，通常只看。有合适的公开话题可用本人身份说一两句。绝不透露私聊、个人隐私或替其他人说话，保持原任务格式，群消息只写在' +
-      (source === 'moments'
-        ? ' JSON 额外字段 "groupReply":["短句"]'
-        : '答案最末尾另起一行 <群聊发言>["短句"]</群聊发言>') +
-      '，沉默就省略。';
-    return { g, source, at: Date.now(), tip, id: c.id, name: c.name, prompt };
+    for (const g of groups ?? (await DB.getGroups())) {
+      if (!g.members.includes(c.id) || !g.social?.enabled || !g.social[source] ||
+          !((g.privateContextCap ?? 100) >= 1) || viewingGroup(g.id) || isGroupReplyActive(g.id)) continue;
+      if(groupRest(g.social!,c.id,Date.now(),resolveCharTimeZone(c))||await restingForActivity(c,Date.now(),!!(g.social?.memberQuiet?.[c.id]||g.social?.quiet)))continue;
+      const v = readLedger(g.id);
+      const last = (
+        await DB.getRecentGroupMessagesWithCount(g.id, 1)
+      ).messages.at(-1);
+      const tip = last?.id || 0;
+      if (
+        source === 'chat' &&
+        (!tip ||
+          tip <= (v.seen[c.id] || 0) ||
+          last?.charId === c.id ||
+          Date.now() - (last?.timestamp || 0) > 86400000)
+      )
+        continue;
+      const prompt =
+        groupInteraction +
+        '\n仅可选的附加动作：顺便看群「' +
+        g.name +
+        '」，通常只看。有合适的公开话题可用本人身份说一两句。绝不透露私聊、个人隐私或替其他人说话，保持原任务格式，群消息只写在' +
+        (source === 'moments'
+          ? ' JSON 额外字段 "groupReply":["短句"]'
+          : '答案最末尾另起一行 <群聊发言>["短句"]</群聊发言>') +
+        '，沉默就省略。';
+      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), prompt };
+    }
   } catch {
     return;
   }
@@ -112,6 +112,9 @@ export async function commitAside(
           !current?.social?.enabled ||
           !current.social[source] ||
           !current.members.includes(id) ||
+          current.privateContextCap !== g.privateContextCap ||
+          groupRest(current.social, id, Date.now(), turn.zone) ||
+          current.members.join('\0') !== g.members.join('\0') ||
           current.archivedThroughMessageId !== g.archivedThroughMessageId ||
           viewingGroup(g.id)
         )

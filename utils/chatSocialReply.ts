@@ -1,4 +1,5 @@
 import type { CharacterProfile, Message } from '../types';
+import { isAmsgActiveDate } from './amsgInteractionGuard';
 import { DB } from './db';
 import { acquireChatReply, isChatReplyActive } from './chatReplyLock';
 import { isAmsgInboxDelivering } from './activeMsgRuntime';
@@ -7,7 +8,7 @@ import { privatePendingMessages } from './chatReadState';
 import { readResponseStatus } from '../features/personal/responseStatus/protocol';
 
 const blocked = (charId: string) =>
-    isChatReplyActive(charId) || isAmsgInboxDelivering(charId) || !!getInstantChatPending(charId);
+    isChatReplyActive(charId) || isAmsgActiveDate(charId) || isAmsgInboxDelivering(charId) || !!getInstantChatPending(charId);
 
 export function prepareSocialPrivateReply(charId: string, history: Message[], at: number) {
     const pending = privatePendingMessages(history).filter(message => message.timestamp <= at);
@@ -22,7 +23,7 @@ export async function commitSocialPrivateReply(
     value: unknown,
 ) {
     const { charId, ids, at, allowed } = turn;
-    if (!ids.length) return;
+    if (!ids.length || isAmsgActiveDate(charId)) return;
     await DB.markPrivateMessagesRead(charId, ids, at);
     if (!allowed || blocked(charId) || !value || typeof value !== 'object') return;
     const release = acquireChatReply(charId);
@@ -41,7 +42,7 @@ export async function commitSocialPrivateReply(
             : [{ charId, role: 'assistant', type: 'score_card', content: JSON.stringify(status), timestamp,
                 metadata: { responseStatus: status } }];
         const saved = await DB.saveSocialPrivateReply(charId, ids, rows,
-            () => isAmsgInboxDelivering(charId) || !!getInstantChatPending(charId));
+            () => isAmsgActiveDate(charId) || isAmsgInboxDelivering(charId) || !!getInstantChatPending(charId));
         if (!saved) return;
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('moments-history-updated', { detail: { charId } }));
     } finally {

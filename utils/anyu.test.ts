@@ -232,3 +232,20 @@ it("后台独立就诊按发生时间入账，重投不重记，约好陪同不�
   expect(after.events[0].cards).toHaveLength(1);
   expect(after.cases[0].next).toBe(at+7*DAY);
 });
+
+it("长期管理满值仍保留观察，易复发平稳不宣称根治",()=>{
+  const {b,c}=setup();
+  c.base=100;
+  for(const kind of ["长期管理","易复发"]){
+    c.kind=kind;
+    expect(status(b,c).phase).toBe("目前平稳");
+    expect(status(b,c).done).toBe(kind==="易复发");
+    expect(context(b)).toContain("平稳不代表根治");
+  }
+});
+it("历史趋势只扣当时已发生的暂停",()=>{
+  const {b,c}=setup();
+  c.kind="短期"; c.days=10;
+  c.breaks=[[c.start+3*DAY,c.start+5*DAY]]; c.idle=2*DAY;
+  expect([2,4,6].map(d=>status(b,c,c.start+d*DAY).progress)).toEqual([20,30,40]);
+});

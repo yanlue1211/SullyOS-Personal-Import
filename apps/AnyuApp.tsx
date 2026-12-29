@@ -12,6 +12,7 @@ import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
 import {
   draft,
+  ongoing,
   trait,
   goalsFor,
   kinds,
@@ -469,8 +470,8 @@ function Journal({ id }: { id: string }) {
                     ) : (
                       number("days", "模拟周期（天，0 为仅按事件）", 3650)
                     )}
-                    {number("base", "初始恢复 %")}
-                    {number("cap", "恢复上限 %")}
+                    {number("base", ongoing(edit) ? "初始稳定度 %" : "初始恢复 %")}
+                    {number("cap", ongoing(edit) ? "稳定度上限 %" : "恢复上限 %")}
                     {number("pain", "初始疼痛", 10)}
                     {number("ability", "初始活动能力 %")}
                     <label>
@@ -761,14 +762,14 @@ function Journal({ id }: { id: string }) {
               {tab === 2 && c && (
                 <>
                   <section>
-                    <h2>{trait(c) ? "近期记录" : "恢复历程"}</h2>
+                    <h2>{trait(c) ? "近期记录" : ongoing(c) ? "调理历程" : "恢复历程"}</h2>
                     <p>{summary(b, c)}</p>
                     {!trait(c) && <Trend book={b} item={c} />}
                     {events
                       .filter((e) => e.at >= c.start)
                       .slice(0, 30)
                       .map((e) => (
-                        <div className="ay-log" key={e.id}>
+                        <div className={trait(c) ? "ay-log ay-note" : "ay-log"} key={e.id}>
                           <span>
                             {e.label}
                             <br />
@@ -781,7 +782,7 @@ function Journal({ id }: { id: string }) {
                           </b>
                         </div>
                       ))}
-                    <button onClick={() => form(c)}>设置动作目标</button>
+                    {!trait(c) && <button onClick={() => form(c)}>设置动作目标</button>}
                     {c.goals.filter(Boolean).map((g, i) => {
                       const found = goalsFor(b, c, g);
                       return (
@@ -828,14 +829,14 @@ function Journal({ id }: { id: string }) {
                     >
                       {c.paused ? "继续" : "暂停"}
                     </button>
-                    {b.enabled && !c.paused && !trait(c) && !s.done && c.cap === 100 && (
+                    {b.enabled && !c.paused && !trait(c) && !ongoing(c) && !s.done && c.cap === 100 && (
                       <button
                         onClick={() => add("康复完成", "已恢复正常活动", 200)}
                       >
                         确认康复
                       </button>
                     )}
-                    {s.done && c.recur && (
+                    {s.done && (c.recur || c.kind === "易复发") && (
                       <button
                         onClick={() =>
                           form({
