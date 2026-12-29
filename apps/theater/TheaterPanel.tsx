@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOS } from '../../context/OSContext';
 import { X, CaretLeft, CaretRight, Plus, Trash, Sparkle, Play, FilmSlate, UploadSimple, DownloadSimple } from '@phosphor-icons/react';
+import { saveProduction, saveWrittenScript, THEATER_SAVED } from '../../utils/vrWorld/theaterResults';
 import { DB } from '../../utils/db';
 import { SCRIPT_TEMPLATE } from '../../utils/vrWorld/constants';
 import { WRITING_PRESETS, type WritingPreset } from '../../utils/vrWorld/presets';
@@ -108,13 +109,37 @@ const TheaterPanel: React.FC<{ addToast?: (m: string, t?: any) => void }> = ({ a
     const [writeOpen, setWriteOpen] = useState(false);
     const [llmOpen, setLlmOpen] = useState(false);
 
-    const reload = useCallback(async () => { setScripts(await DB.getVRScripts()); setPlays(await DB.getVRStagedPlays()); }, []);
+    const stagingId = React.useRef<string | null>(null);
+    stagingId.current = view === 'stage' ? cur?.id ?? null : null;
+    const loadVersion = React.useRef(0);
+    const reload = useCallback(async () => {
+        const version = ++loadVersion.current;
+        const [nextScripts, nextPlays] = await Promise.all([DB.getVRScripts(), DB.getVRStagedPlays()]);
+        if (loadVersion.current !== version) return;
+        setScripts(nextScripts);
+        setPlays(nextPlays);
+        return nextPlays;
+    }, []);
     useEffect(() => {
         void reload();
         void (async () => { setEmojis(await DB.getEmojis()); setCategories(await DB.getEmojiCategories()); })();
-        const onDone = () => { void reload(); };
+        const onDone = (event: Event) => {
+            const saved = event.type === THEATER_SAVED && (event as CustomEvent).detail;
+            const watching = saved && saved.scriptId === stagingId.current;
+            void reload().then(latest => {
+                // 人还在这一出戏的编排页才跳转，其他页面只刷新列表。
+                if (!watching || stagingId.current !== saved.scriptId) return;
+                const play = latest?.find(item => item.id === saved.id && item.scriptId === saved.scriptId);
+                if (play) { setCurPlay(play); setView('play'); }
+            }).catch(error => console.warn('[Theater] 重新加载失败', error));
+        };
         window.addEventListener('vr-session-done', onDone);
-        return () => window.removeEventListener('vr-session-done', onDone);
+        window.addEventListener(THEATER_SAVED, onDone);
+        return () => {
+            loadVersion.current++;
+            window.removeEventListener('vr-session-done', onDone);
+            window.removeEventListener(THEATER_SAVED, onDone);
+        };
     }, [reload]);
 
     const ctx: TheaterCtx = useMemo(() => ({ characters, userProfile: userProfile!, groups, emojis, categories }), [characters, userProfile, groups, emojis, categories]);
@@ -202,13 +227,13 @@ const TheaterPanel: React.FC<{ addToast?: (m: string, t?: any) => void }> = ({ a
                     )}
 
                     {view === 'script' && cur && <ScriptView script={cur} onBack={() => setView('list')} onStage={() => setView('stage')} onDelete={async () => { await DB.deleteVRScript(cur.id); await reload(); setView('list'); addToast?.('已删除', 'success'); }} />}
-                    {view === 'stage' && cur && <StageView script={cur} ctx={ctx} apiConfig={apiConfig} addToast={addToast} onBack={() => setView('list')} onPolished={(body) => setCur({ ...cur, body })} onStaged={async (play) => { await DB.saveVRStagedPlay(play); await reload(); setCurPlay(play); setView('play'); }} />}
+                    {view === 'stage' && cur && <StageView script={cur} ctx={ctx} apiConfig={apiConfig} addToast={addToast} onBack={() => setView('list')} onPolished={(body) => setCur({ ...cur, body })} />}
                     {view === 'play' && curPlay && <PlaybackView play={curPlay} characters={characters} onBack={() => { setView('list'); setTab('history'); }} onDelete={async () => { await DB.deleteVRStagedPlay(curPlay.id); await reload(); setView('list'); setTab('history'); addToast?.('已删除这场演出', 'success'); }} />}
                 </div>
             </div>
 
             <WriteScriptModal open={writeOpen} onClose={() => setWriteOpen(false)} onSave={async (p) => { const s: VRScript = { id: tid('scr'), ...p, authorId: 'user', authorName: userProfile?.name || '我', source: 'user', createdAt: Date.now() }; await DB.saveVRScript(s); await reload(); setWriteOpen(false); addToast?.(`已投稿《${s.title}》`, 'success'); }} />
-            <LLMScriptModal open={llmOpen} onClose={() => setLlmOpen(false)} apiConfig={apiConfig} addToast={addToast} onSaved={async () => { await reload(); setLlmOpen(false); }} />
+            <LLMScriptModal open={llmOpen} onClose={() => setLlmOpen(false)} apiConfig={apiConfig} addToast={addToast} onSaved={() => setLlmOpen(false)} />
         </>
     );
 };
@@ -229,7 +254,7 @@ const ScriptView: React.FC<{ script: VRScript; onBack: () => void; onStage: () =
 );
 
 // ============ 编排 ============
-const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; addToast?: (m: string, t?: any) => void; onBack: () => void; onPolished: (body: string) => void; onStaged: (play: VRStagedPlay) => void }> = ({ script, ctx, apiConfig, addToast, onBack, onPolished, onStaged }) => {
+const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; addToast?: (m: string, t?: any) => void; onBack: () => void; onPolished: (body: string) => void }> = ({ script, ctx, apiConfig, addToast, onBack, onPolished }) => {
     const [step, setStep] = useState<'cast' | 'notes'>('cast');
     const [assign, setAssign] = useState<Record<string, VRCastAssign>>({});
     const [mode, setMode] = useState<VRStageMode>('per-role');
@@ -287,18 +312,20 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
         finally { setBusy(''); }
     };
 
+    const directing = React.useRef(false);
     const summonDirector = async () => {
-        const api = await resolveTheaterApi(apiConfig);
-        if (!api) { addToast?.('没配 API', 'error'); return; }
+        if (directing.current) return;
+        directing.current = true;
         setBusy('导演在整合最终本…');
         try {
+            const api = await resolveTheaterApi(apiConfig);
+            if (!api) { addToast?.('没配 API', 'error'); return; }
             const d = await runDirector(script, cast, notes, ctx, api, userReq.trim() || undefined);
             const play: VRStagedPlay = { id: tid('play'), scriptId: script.id, title: script.title, logline: script.logline, cast, notes, stage: d.stage, reviews: d.reviews, rating: d.rating, createdAt: Date.now() };
-            const castNames = cast.map(c => c.actorName).join('、');
-            for (const c of cast) { if (c.isNpc) continue; const act = `参演的舞台剧《${script.title}》落幕了（演员：${castNames}）。综评 ${d.rating}`; await DB.saveMessage({ charId: c.actorId, role: 'assistant', type: 'vr_card', content: `「彼方 · 剧院」${act}`, metadata: { vrCard: true, room: 'theater', activity: act } } as any); }
-            onStaged(play);
+            const failed = await saveProduction(play);
+            if (failed) addToast?.(`演出已保存在历史舞台剧，${failed} 张落幕卡片未能写入聊天`, 'info');
         } catch (e: any) { addToast?.('导演罢工了：' + (e?.message || '检查网络/API'), 'error'); }
-        finally { setBusy(''); }
+        finally { directing.current = false; setBusy(''); }
     };
 
     if (busy) return (
@@ -672,7 +699,7 @@ const LLMScriptModal: React.FC<{ open: boolean; onClose: () => void; apiConfig: 
         const api = await resolveTheaterApi(apiConfig);
         if (!api) { addToast?.('没配 API', 'error'); return; }
         setBusy(true);
-        try { const p = await generateScript(brief.trim() || '自由发挥，写一出有意思的短剧', api, presetPrompt || undefined); const s: VRScript = { id: tid('scr'), title: p.title, logline: p.logline, roles: p.roles, body: p.body, authorId: 'llm', authorName: 'AI 编剧', source: 'llm', createdAt: Date.now() }; await DB.saveVRScript(s); addToast?.(`写好了《${s.title}》`, 'success'); setBrief(''); setPresetKey(''); setPresetPrompt(''); onSaved(); }
+        try { const p = await generateScript(brief.trim() || '自由发挥，写一出有意思的短剧', api, presetPrompt || undefined); const s: VRScript = { id: tid('scr'), title: p.title, logline: p.logline, roles: p.roles, body: p.body, authorId: 'llm', authorName: 'AI 编剧', source: 'llm', createdAt: Date.now() }; await saveWrittenScript(s); addToast?.(`写好了《${s.title}》`, 'success'); setBrief(''); setPresetKey(''); setPresetPrompt(''); onSaved(); }
         catch (e: any) { addToast?.('代写失败：' + (e?.message || ''), 'error'); }
         finally { setBusy(false); }
     };

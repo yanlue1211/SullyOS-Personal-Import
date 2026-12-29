@@ -4222,7 +4222,9 @@ export const DB = {
   },
   saveVRScript: async (script: VRScript): Promise<void> => {
       const db = await openDB();
-      db.transaction(STORE_VR_SCRIPTS, 'readwrite').objectStore(STORE_VR_SCRIPTS).put(script);
+      const tx = db.transaction(STORE_VR_SCRIPTS, 'readwrite');
+      tx.objectStore(STORE_VR_SCRIPTS).put(script);
+      return transactionDone(tx, 'saveVRScript');
   },
   deleteVRScript: async (id: string): Promise<void> => {
       const db = await openDB();
@@ -4241,7 +4243,9 @@ export const DB = {
   },
   saveVRStagedPlay: async (play: VRStagedPlay): Promise<void> => {
       const db = await openDB();
-      db.transaction(STORE_VR_PLAYS, 'readwrite').objectStore(STORE_VR_PLAYS).put(play);
+      const tx = db.transaction(STORE_VR_PLAYS, 'readwrite');
+      tx.objectStore(STORE_VR_PLAYS).put(play);
+      return transactionDone(tx, 'saveVRStagedPlay');
   },
   deleteVRStagedPlay: async (id: string): Promise<void> => {
       const db = await openDB();
