@@ -1,3 +1,5 @@
+import {PlanView} from "./Plans";
+import {atTime,program} from "./management";
 import { routine, display, efficiency, fatigueAt } from "./rhythm";
 import React from "react";
 import { fields, type Exam, type Finding } from "./exam";
@@ -69,6 +71,7 @@ export function Overview({
   name,
   report,
   manual,
+  incident,
   open,
   manage,
   enable,
@@ -77,6 +80,7 @@ export function Overview({
   name: string;
   report: () => void;
   manual: () => void;
+  incident?: () => void;
   open: (id: string) => void;
   manage: (x: Case) => void;
   enable: () => void;
@@ -150,7 +154,7 @@ export function Overview({
           <Glyph n={4} />
         </i>
         <span>
-          {b.pendingExam ? "继续审核体检" : "全面体检"}
+          {b.pendingExam ? (b.pendingExam.targeted?"继续审核伤病":"继续审核体检") : "全面体检"}
           <small>
             {b.pendingExam
               ? "已保存草稿 · 无需再次调用"
@@ -164,11 +168,12 @@ export function Overview({
           <Glyph n={6} />
           手动建档
         </button>
+        {incident && <button onClick={incident}>突发伤病</button>}
         {!b.enabled && <button onClick={enable}>开启安愈</button>}
       </div>
       {b.exams?.[0] && (
         <button className="ay-link" onClick={() => open(b.exams![0].id)}>
-          最近一次体检 · {new Date(b.exams[0].at).toLocaleDateString("zh-CN")}
+          {b.exams[0].targeted?"最近一次评估":"最近一次体检"} · {new Date(b.exams[0].at).toLocaleDateString("zh-CN")}
           <Glyph n={5} />
         </button>
       )}
@@ -191,7 +196,7 @@ export function Overview({
               <h3>{x.name}</h3>
               <em>{s.phase}</em>
             </div>
-            <p>{s.done && !ongoing(x) ? "已恢复日常活动" : x.limit || x.kind}</p>
+            <p>{s.done && !ongoing(x) ? (x.circumstances?"本次恢复期结束，专项活动看复查结果":"已恢复日常活动") : x.limit || x.kind}</p>
             {trait(x) ? (
               <small>长期保留 · 只在相关情境提及</small>
             ) : (
@@ -294,7 +299,8 @@ export function ExamView({
       {!exam.findings.length && <section>本次没有单独收录的病项。</section>}
       {exam.findings.map((f) => {
         const x = f.item,
-          exists = b.cases.some((c) => c.name === x.name);
+          prior = b.cases.find((c) => c.name === x.name),
+          exists=!!prior, proposal=atTime(x,Date.now());
         return (
           <section key={x.id} className="ay-finding">
             <div className="ay-line">
@@ -336,10 +342,19 @@ export function ExamView({
                   </div>
                 ),
             )}
+            {f.comparison && <p><b>与上次相比</b><br/>{f.comparison}</p>}
+            {x.onset && <small>发生于 {x.onset} · 从本次评估起算</small>}
+            {proposal ? <details open={exam.targeted}>
+              <summary>{change && prior?"查看本次建议":"查看管理方案"}</summary>
+              <PlanView p={proposal}/>
+            </details> : !routine(x) && <small>没有完整方案，可在身体页单独补充。</small>}
+            {change && prior && (prior.kind==="长期康复" ? <small>现有分阶段康复方案锁定，只更新观察记录。</small> :
+              program(prior,proposal) && <label><input type="checkbox" checked={!!f.fill} onChange={e=>change({...f,fill:e.target.checked})}/>
+              补齐缺失的管理方案或护理说明，保留已有设置</label>)}
             {!trait(x) && (
               <>
                 <div className="ay-meters">
-                  <span>恢复 {x.base}%</span>
+                  <span>{ongoing(x)?"稳定":"恢复"} {x.base}%</span>
                   <span>疼痛 {x.pain}/10</span>
                   <span>活动 {x.ability}%</span>
                 </div>

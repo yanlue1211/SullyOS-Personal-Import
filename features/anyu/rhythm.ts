@@ -1,3 +1,4 @@
+import { atTime, managedDelta } from "./management";
 import type { Book, Case, Entry } from "./model";
 const day = 86400000,
   hour = day / 24;
@@ -208,6 +209,12 @@ export function impact(
   if (level === "无效") {
     fatigue = delta = ache = 0;
     return {delta, fatigue, ache, load:false, careAction:false};
+  }
+  const p=atTime(c,at);
+  if(p && related){
+    const all=b.events.filter(e=>e.cid===c.id && Math.abs(at-e.at)<day);
+    delta=managedDelta(p,all,at,label,text,delta,load,level);
+    if(p.track==="体质观察") ache=0;
   }
   if (["长期体质", "身体特征", "日常特征"].includes(c.kind)) delta = 0;
   return {

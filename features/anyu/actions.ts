@@ -1,3 +1,4 @@
+import {pendingEvent} from "./management";
 import {summary,fromAction,type Book,type Entry} from "./model";
 export function card(b: Book, e: Entry) {
   const c = b.cases.find((c) => c.id === e.cid);
@@ -25,6 +26,11 @@ export function applyActions(b:Book,action:Record<string,string>[],source:number
   const updates:Entry[]=[];
   if (source && b.events.some((e) => e.source === source)) return updates;
   for (const a of action) {
+    if(a?.事件==="突发记录"){
+      const row=pendingEvent(b,a,source,now);
+      if(row){ b.events.push(row); updates.push(row); }
+      continue;
+    }
     const e = fromAction(b, a, source,now,gap);
     if (!e) continue;
 
@@ -52,6 +58,7 @@ export function applyActions(b:Book,action:Record<string,string>[],source:number
 export const visit = (e:Entry) => ["就诊","复查"].includes(e.label);
 export const milestone = (e:Entry) => !!e.milestones?.length || e.label==="动作达成";
 export function silent(e:Entry){
+  if(e.incident)return true;
   if(milestone(e) || e.report)return false;
   if(e.label==="睡眠起点")return true;
   if(e.label==="休息")return !["半天休养","全天休养","集中休养"].includes(e.category||"");

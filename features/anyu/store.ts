@@ -1,3 +1,4 @@
+import {incidentHint} from "./management";
 import {card, applyActions, silent, visit, milestone} from "./actions";
 import {validAction} from "./protocol";
 import {type sleepGap} from "./sleep";
@@ -169,10 +170,10 @@ export async function prompt(
             summary(b, c),
           );
     const main = context(b, actions);
-    if (!main) return main;
+    if (!main) return actions && b.auto ? incidentHint : main;
     const recent = b.events
       .filter(
-        (e) => (e.source || e.remoteId) && !b.cases.some((c) => c.id === e.cid && routine(c)),
+        (e) => !e.incident && (e.source || e.remoteId) && !b.cases.some((c) => c.id === e.cid && routine(c)),
       )
       .slice(-3)
       .map((e) => e.label + " · " + e.detail.slice(0, 80))
@@ -245,7 +246,7 @@ export async function scheduledCare(id:string,tz:string) {
   const due=b.cases.filter(c=>!routine(c) && !c.paused && c.next && (c.mode==="自主" || c.accompany))
     .map(c=>c.name+" "+c.plan+" "+new Date(c.next).toLocaleString("zh-CN",{timeZone:tz})+
       (c.accompany?" 等用户陪同，不可自行完成":" 到期后自行决定")).join("；");
-  const recent=b.events.slice(-5).map(e=>e.label+" "+(e.category||e.detail.slice(0,46))).join("；");
+  const recent=b.events.filter(e=>!e.incident).slice(-5).map(e=>e.label+" "+(e.category||e.detail.slice(0,46))).join("；");
   return text+"\n快照中的时间以角色当地为准，按执行时钟核对，不提前结算。"+due+
     "。已记过："+recent+"。是否联系用户和是否行动分开。即使不发消息也可只返回安愈标签，不要为了记账发言。无人陪同，禁止代替用户出席。";
 }

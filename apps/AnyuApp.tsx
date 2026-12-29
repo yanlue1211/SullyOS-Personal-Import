@@ -1,3 +1,6 @@
+import {IncidentForm, PlanEditor, PlanView} from "../features/anyu/Plans";
+import {compatible,defaultTrack,atTime,revise,parseProposal,observations,type Program} from "../features/anyu/management";
+import {assessInjury,type Injury} from "../features/anyu/exam";
 import { setEnabled } from "../features/anyu/model";
 import { overlapsSleep, sleepMinutes, impact, routine, display, staged } from "../features/anyu/rhythm";
 import { Overview, ExamView, Glyph, Trend } from "../features/anyu/Sunrise";
@@ -89,6 +92,8 @@ function Journal({ id }: { id: string }) {
     [effect, adjust] = useState<number | null>(null),
     [time, when] = useState(""),
     [focus, show] = useState("");
+  const [incident,startIncident]=useState<{origin?:Entry}>();
+  const [editor,setEditor]=useState<{item:Case;initial?:Program;revision:number}>();
   const lock = useRef(false),
     ctrl = useRef(new AbortController());
   useEffect(() => {
@@ -113,6 +118,8 @@ function Journal({ id }: { id: string }) {
   }, [id]);
   useLocalBackHandler(
     () => {
+      if(editor){setEditor(undefined);return true;}
+      if(incident){startIncident(undefined);return true;}
       if (edit) {
         form(undefined);
         return true;
@@ -175,6 +182,7 @@ function Journal({ id }: { id: string }) {
   }
   function apply() {
     if (!b.pendingExam) return;
+    if(b.pendingExam.targeted && !b.pendingExam.findings.some(f=>f.selected)) return warn("请先核对并勾选这次伤病");
     run(async () => {
       const { next, receipt } = adopt(
         b,
@@ -209,6 +217,8 @@ function Journal({ id }: { id: string }) {
       return warn("请粘贴人设中需要接管的原文");
     if (x.start > Date.now() || !Number.isFinite(x.start) || x.cap < x.base)
       return warn("请检查开始时间和恢复上限");
+    if((x.programs?.length && !compatible(x,atTime(x,Date.now())?.track||defaultTrack(x))))
+      return warn("请先在身体页核对原管理方案，分类不能与方案冲突");
     if (routine(x))
       Object.assign(x, {
         kind: "日常特征",
@@ -248,7 +258,23 @@ function Journal({ id }: { id: string }) {
     const e = entry(x.id, "建档", x.limit, 0, x.start);
     save({ ...next, events: [...b.events, e] }, [e]);
   }
-  function report(e?: Entry, reply = false) {
+  function launchIncident(origin?:Entry){
+    if(b.pendingExam)return warn("还有待审核的体检，请先处理原草稿");
+    startIncident({origin});
+  }
+  function applyPlan(item:Case,value:Program|undefined,revision:number) {
+    if(b.revision!==revision)return warn("档案已更新，请返回重新核对");
+    run(async()=>{
+      const next=revise(item,value);
+      set(await write({...b,cases:b.cases.map(x=>x.id===item.id?next:x)}));
+      setEditor(undefined);
+    });
+  }
+  function report(e?: Entry, reply = false, target?:Case, injury?:Injury) {
+    if(injury && (b.pendingExam || b.cases.some(x=>x.name===injury.name)))
+      return warn("有未审核草稿或同名病项，请先核对已有记录");
+    if(injury?.onset && (injury.onset>local(Date.now()).slice(0,10) || !Number.isFinite(Date.parse(injury.onset))))
+      return warn("请核对发生日期");
     if (custom && (!api.model || !api.baseUrl))
       return warn("请补全独立 API 配置");
     if (
@@ -269,9 +295,24 @@ function Journal({ id }: { id: string }) {
         e,
         custom ? api : undefined,
         reply,
+        target?.id,
+        injury,
       );
+      if(target){
+        setEditor({item:target,initial:parseProposal(raw,target),revision:b.revision});
+        return;
+      }
+      if(injury){
+        const pendingExam=assessInjury(raw,char!.name,injury,b);
+        set(await write({...b,pendingExam}));
+        startIncident(undefined);open("pending");go(0);return;
+      }
       if (!e) {
         const pendingExam = parseExam(raw, char!.name, char!.systemPrompt);
+        for(const f of pendingExam.findings){
+          const old=b.cases.find(x=>x.name===f.item.name);
+          if(old && !staged(old) && f.item.kind===old.kind && atTime(f.item,Date.now())) f.fill=true;
+        }
         set(await write({ ...b, pendingExam }));
         open("pending");
         go(0);
@@ -375,6 +416,18 @@ function Journal({ id }: { id: string }) {
       />
     </label>
   );
+  const incidents = b.events.filter(e=>e.incident && (tab===3 || !e.incident.resolved)).slice().reverse().map(e=>
+                    <section key={e.id}>
+                      <small>{e.incident!.past?"既往补述":"当次提及"} · {date(e.at)} 记下</small>
+                      <h3>{e.incident!.name}</h3><p>{e.detail}</p><small>提及依据 · {e.incident!.basis}</small>
+                      {e.incident!.resolved ? <small>{e.incident!.resolved==="history"?"仅存病史":"已关联档案"}</small> :
+                      <><small>对话摘记，未计入当前病程</small>
+                        <div className="ay-plan-actions">
+                        <button onClick={()=>launchIncident(e)}>评估建档</button>
+                        <button onClick={()=>save({...b,events:b.events.map(v=>v===e?{...e,incident:{...e.incident!,resolved:"history"}}:v)})}>仅留病史</button>
+                        <button onClick={()=>{if(confirm("移除这条摘记？原对话保留。"))save({...b,events:b.events.filter(v=>v!==e)},[],e)}}>移除</button>
+                        </div></>}
+                    </section>);
   const panel = (
     <details>
       <summary>报告设置 · {short ? "精简" : "完整"}上下文</summary>
@@ -408,9 +461,12 @@ function Journal({ id }: { id: string }) {
   );
   return (
     <>
-      <main key={edit ? "edit" : view || tab}>
+      <main key={editor?"program":incident?"injury":edit ? "edit" : view || tab}>
         <fieldset disabled={busy}>
-          {edit ? (
+          {editor ? <PlanEditor item={editor.item} initial={editor.initial}
+            cancel={()=>setEditor(undefined)} apply={v=>applyPlan(editor.item,v,editor.revision)}/>
+          : incident ? <IncidentForm origin={incident.origin} assess={input=>report(undefined,false,undefined,input)} cancel={()=>startIncident(undefined)}/>
+          : edit ? (
             <section>
               <h2>{view === "pending" ? "调整体检草稿" : "健康设定"}</h2>
               <input
@@ -647,6 +703,7 @@ function Journal({ id }: { id: string }) {
                     name={char.name}
                     report={() => (b.pendingExam ? open("pending") : report())}
                     manual={() => form(draft())}
+                    incident={()=>launchIncident()}
                     enable={() =>
                       save(setEnabled(b,true))
                     }
@@ -661,6 +718,7 @@ function Journal({ id }: { id: string }) {
                       } else open(v);
                     }}
                   />
+                  {incidents}
                   {panel}
                 </>
               )}
@@ -671,6 +729,23 @@ function Journal({ id }: { id: string }) {
                 <section>
                   <h2>{c.name}</h2>
                   <p>{summary(b, c)}</p>
+                  <details>
+                    <summary>管理方案与复核</summary>
+                    {c.onset && <small>发生于 {c.onset}</small>}
+                    {c.circumstances && <p>{c.circumstances}</p>}
+                    {atTime(c,Date.now()) ? <PlanView p={atTime(c,Date.now())!}/> :
+                      <p>{staged(c)?"沿用原有分阶段、疲劳和专项动作计算。只有确认替换才会调整今后事件收益。":"当前按已有病程记录，可单独拟定管理方案。"}</p>}
+                    <div className="ay-plan-actions">
+                      <button onClick={()=>report(undefined,false,c)}>{atTime(c,Date.now())||staged(c)?"重新评估":"补充方案"} · 1 次</button>
+                      <button onClick={()=>setEditor({item:c,revision:b.revision})}>手动编辑方案</button>
+                      <button onClick={()=>form(c)}>周期与复查安排</button>
+                      {!!c.programs?.length && <button onClick={()=>{
+                        if(confirm("恢复上一版规则？历史记录和进度不变。"))applyPlan(c,c.programs?.at(-2)?.value,b.revision);
+                      }}>恢复上一版</button>}
+                    </div>
+                  </details>
+                  <small>{observations(b,c,Date.now(),s.fatigue)}</small>
+                  {!!c.circumstances && <button onClick={()=>form(c)}>调整当前阶段和周期</button>}
                   <h3>补记一次照顾</h3>
                   <small>已经自动记录的事不用再填。</small>
                   <select
@@ -864,10 +939,11 @@ function Journal({ id }: { id: string }) {
                       className="ay-link"
                       onClick={() => open(x.id)}
                     >
-                      全面体检 · {date(x.at)}
+                      {x.targeted?"突发评估":"全面体检"} · {date(x.at)}
                       <Glyph n={5} />
                     </button>
                   ))}
+                  {incidents}
                   {panel}
                   <section>
                     <h3>自动记录设置</h3>
@@ -995,7 +1071,7 @@ function Journal({ id }: { id: string }) {
           {busy ? "正在处理…" : error + " ×"}
         </button>
       )}
-      {!edit && !exam && (
+      {!edit && !exam && !editor && !incident && (
         <nav>
           {tabs.map((v, i) => (
             <button key={v} aria-current={tab === i} onClick={() => go(i)}>

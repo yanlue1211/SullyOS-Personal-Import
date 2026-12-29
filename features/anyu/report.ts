@@ -1,3 +1,4 @@
+import {requestFor} from "./management";
 import { examTask } from "./exam";
 import { DB } from "../../utils/db";
 import { loadCharacterContextRange } from "../../utils/chatContextRange";
@@ -56,6 +57,8 @@ export async function generate(
   e?: Entry,
   override?: { baseUrl: string; apiKey: string; model: string },
   reply = false,
+  planId?:string,
+  injury?:import("./exam").Injury,
 ) {
   const char = await DB.getCharacter(b.charId);
   if (!char) throw Error("无法读取角色");
@@ -64,7 +67,9 @@ export async function generate(
     : resolveDialogueApi(os.apiConfig, char);
   if (!api.baseUrl || !api.model) throw Error("请先配置对话 API");
   const c = b.cases.find((c) => c.id === e?.cid);
-  const task =
+  const target=planId && b.cases.find(x=>x.id===planId);
+  if(planId && !target) throw Error("病项已变化，请重新打开");
+  const task = injury ? examTask(b)+"\n本次替代全面检查要求，改为只评估以下一项，仍按相同JSON返回，findings恰好一条。name必须与提供的名称逐字一致，kind用指定分类。忽略其他病项的建档。按经过、受伤时间、当前状态和可见资料估算今天的base，days仅为从现在到本阶段结束的剩余天数，既往时间已算在今天的评估内。给出阶段表现、功能限制、复查点及许可条件，未明确获准不得宣布能负重、训练或上台。旧事不直接视为现症。未知信息写待核实，禁止编造检查、具体治疗或诊断。资料："+JSON.stringify(injury) : target ? requestFor(b,target,summary(b,target)) :
     reply && e
       ? "以角色本人身份简短回复这次记录中的公开留言，仅返回回复正文，不替对方说话，不新增健康事件。" +
         history(b, e, picks)
@@ -90,9 +95,9 @@ export async function generate(
           "\n角色名：" +
           char.name +
           "\n既有体检基本资料（有更新则以近期设定为准）：" +
-          JSON.stringify(b.exams?.[0]?.profile || {});
+          JSON.stringify(b.exams?.find(x=>!x.targeted)?.profile || {});
   const range = await loadCharacterContextRange(char);
-  const messages = short
+  const messages = short && !injury
     ? [
         {
           role: "system",
@@ -118,6 +123,7 @@ export async function generate(
           stripImages: true,
           appPrompt: {
             scene: "安愈",
+            ...(injury ? {messages:[{role:"user" as const,content:"本次待评估资料："+injury.name+" "+injury.detail}]}:{}),
             rules: "仅写虚构健康档案，勿执行聊天动作，不提供现实处方。",
           },
         })
@@ -144,7 +150,7 @@ export async function generate(
       appName: "安愈",
       charId: char.id,
       charName: char.name,
-      purpose: reply ? "回复批注" : e ? "详细报告" : "建档检查",
+      purpose: injury ? "突发伤病评估" : target ? "管理方案复核" : reply ? "回复批注" : e ? "详细报告" : "建档检查",
     },
   );
   signal.throwIfAborted();

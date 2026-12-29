@@ -1,3 +1,4 @@
+import { brief, incidentHint, atTime, type Version } from "./management";
 import { guidance, sleepTypes, splitCare, validAction } from "./protocol";
 import {
   display as displayPercent, sameLoad, overlapsSleep, sleepMinutes,
@@ -44,6 +45,10 @@ export const ongoing = (c: Case) => c.kind === "长期管理" || c.kind === "易
 export const trait = (c: Case) =>
   ["长期体质", "身体特征", "日常特征"].includes(c.kind);
 export type Case = {
+  programs?: Version[];
+  incidentId?: string;
+  onset?:string;
+  circumstances?:string;
   explicitKind?: boolean;
   id: string;
   name: string;
@@ -69,6 +74,8 @@ export type Case = {
 };
 export type Note = { text: string; visibility: string };
 export type Entry = {
+  incident?: {name:string; basis:string; past:boolean; resolved?:string};
+  finding?: string;
   category?: string;
   remoteId?: string;
   id: string;
@@ -178,19 +185,26 @@ export function status(b: Book, c: Case, now = Date.now(), sharedFatigue?: numbe
     (e) => e.cid === c.id && e.at >= c.start && e.at <= now,
   );
   const change = logs.reduce((v, e) => v + e.delta, 0);
-  const time = c.days > 0 ? (elapsed * (100 - c.base)) / c.days : 0;
+  // A newly assessed acute injury starts at today's estimate. Onset is history only.
+  const fraction = c.days > 0 ? elapsed/c.days : 0;
+  const t = c.circumstances && c.kind==="急性损伤" && fraction<1
+    ? fraction*fraction*(3-2*fraction) : fraction;
+  const time = (100-c.base)*t;
   const dynamic = staged(c) ? recovery(b, c, now, logs) : undefined;
   const progress =
     dynamic ?? Math.max(0, Math.min(c.cap, round(c.base + time + change)));
   const stable = ongoing(c) && progress >= 100;
   const done = !trait(c) && progress >= 100 && c.kind !== "长期管理";
+  const target=(100-c.base-change)/Math.max(1,100-c.base);
+  const finish=c.circumstances && c.kind==="急性损伤" && target>0 && target<1
+    ? 0.5-Math.sin(Math.asin(1-2*target)/3) : target;
   const rest = done || stable
     ? 0
     : !staged(c) && c.days && c.cap === 100
       ? Math.ceil(
           Math.max(
             0,
-            (c.days * (100 - c.base - change)) / Math.max(1, 100 - c.base) -
+            c.days * finish -
               elapsed,
           ) * 24,
         )
@@ -239,7 +253,7 @@ export function status(b: Book, c: Case, now = Date.now(), sharedFatigue?: numbe
         : ongoing(c)
           ? (c.paused ? "已暂停" : "调理中")
       : done
-        ? "已康复"
+        ? ((staged(c) || c.kind==="急性损伤") && c.recur ? "恢复后维持" : "已康复")
         : c.paused
           ? "已暂停"
           : progress >= 80
@@ -278,6 +292,13 @@ export function goalsFor(b: Book, c: Case, goal: string) {
       : undefined;
 }
 export function summary(b: Book, c: Case, s = status(b, c)) {
+  const base = baseSummary(b,c,s);
+  const extra = brief(b,c,Date.now(),s.fatigue,s.progress);
+  if(!extra || routine(c))return base;
+  const focus=extra.slice(0,120);
+  return base.slice(0,76)+"；"+focus+(base.length>76?"；"+base.slice(76):"");
+}
+function baseSummary(b: Book, c: Case, s: ReturnType<typeof status>) {
   if (routine(c)) return c.name + " · " + c.limit;
   if (trait(c)) return c.name + "（长期关注，非持续发作）" + c.limit;
   if (ongoing(c)) return c.name + " · " + s.phase +
@@ -290,7 +311,7 @@ export function summary(b: Book, c: Case, s = status(b, c)) {
     " · " +
     s.phase +
     (s.done
-      ? "，原有活动限制已解除" +
+      ? (c.circumstances?"，本段模拟恢复结束，专项许可以复查为准":"，原有活动限制已解除") +
         (c.goals.length
           ? "；约定是否完成以实际经历为准：" +
             c.goals.filter((g) => goalsFor(b, c, g) !== "实际达成").join("、")
@@ -391,6 +412,7 @@ export function context(b: Book, actions = true) {
         b.care.join("、").slice(0, 90) +
         guidance
       : "") +
+    (actions && b.auto ? incidentHint : "") +
     "\n"
   );
 }
@@ -591,7 +613,7 @@ export function tick(b: Book, now = Date.now(), random = Math.random) {
       c.id,
       "计划康复",
       c.plan + " × " + count,
-      round(Math.min(100, count * impact(b, c, "康复", c.plan, now).delta)),
+      round(Math.min(100, (atTime(c,now) ? 1 : count) * impact(b, c, "康复", c.plan, now).delta)),
       now,
     );
     e.formerly = c.next;

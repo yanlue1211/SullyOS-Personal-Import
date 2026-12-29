@@ -249,3 +249,70 @@ it("历史趋势只扣当时已发生的暂停",()=>{
   c.breaks=[[c.start+3*DAY,c.start+5*DAY]]; c.idle=2*DAY;
   expect([2,4,6].map(d=>status(b,c,c.start+d*DAY).progress)).toEqual([20,30,40]);
 });
+
+import { atTime, program, revise, parseProposal } from "../features/anyu/management";
+import { adopt, parseExam, assessInjury, retractExam } from "../features/anyu/exam";
+import { applyActions } from "../features/anyu/actions";
+import { undo } from "../features/anyu/rollback";
+import { impact } from "../features/anyu/rhythm";
+
+const rehab = {track:"损伤康复",aim:"回归日常",observe:"握持",stages:["保护","轻用","恢复日常"],care:0.1,training:0.4,strain:0.6,daily:0.2};
+const injuryInput={name:"手部损伤",kind:"急性损伤",detail:"曾在工作时受伤，目前已恢复部分活动",onset:"2026-01-01"};
+const assessmentRow={name:injuryInput.name,kind:injuryInput.kind,management:rehab,reason:"本人确认",stage:"改善期",uncertain:false,base:60,days:20};
+it("单独评估沿用当前阶段，既往天数不重复推进，撤回不碰其他项",()=>{
+  const {b,c}=setup();
+  const raw=JSON.stringify({overview:"单项",findings:[assessmentRow]});
+  const exam=assessInjury(raw,"测试",injuryInput,b);
+  const {next}=adopt(b,exam,"");
+  const hand=next.cases[1];
+  expect(next.cases[0]).toEqual(c);
+  expect(status(next,hand,exam.at).progress).toBe(60);
+  expect(status(next,hand,exam.at+10*DAY).progress).toBe(80);
+  expect(status(next,hand,exam.at+20*DAY).done).toBe(true);
+  expect(retractExam(next,exam.id).next.cases).toEqual([c]);
+  expect(()=>assessInjury(raw,"测试",{...injuryInput,name:"其他"},b)).toThrow();
+  expect(()=>assessInjury(raw,"测试",injuryInput,next)).toThrow();
+});
+it("体检保留原康复参数，补体质护理，观察结果独立保存",()=>{
+  const {b,c}=setup();
+  const t=draft("环境敏感","长期体质"); b.cases.push(t);
+  const f=parseExam(JSON.stringify({overview:"复核",findings:[
+    {...assessmentRow,name:c.name,kind:c.kind,comparison:"已能正常步行"},
+    {...assessmentRow,name:t.name,kind:t.kind,management:{...rehab,track:"体质观察",support:"观察接触情况"}}
+  ]}),"测试");
+  for(const row of f.findings)row.fill=true;
+  const {next}=adopt(b,f,"");
+  expect(next.cases[0]).toEqual(c);
+  expect(next.cases).toHaveLength(2);
+  expect(context(next)).toContain("已能正常步行");
+  expect(atTime(next.cases[1],Date.now())?.support).toBe("观察接触情况");
+  expect(atTime(next.cases[1],Date.now())?.training).toBe(0);
+  expect(t.programs).toBeUndefined();
+});
+it("方案只影响后续，重评不得跨病项，日上限和无效照护有效",()=>{
+  const {b,c}=setup();
+  const now=Date.now();
+  const p=program(c,rehab)!;
+  const v=revise(c,p,now);
+  expect(atTime(v,now-1)).toBeUndefined();
+  expect(()=>parseProposal(JSON.stringify({name:"错项",management:rehab}),c)).toThrow();
+  expect(program(c,{...rehab,training:200})?.training).toBe(0);
+  expect(impact(b,v,"护理","随手揉",now).delta).toBe(0);
+  expect(impact(b,v,"康复","专项康复",now).delta).toBe(0.2);
+  b.events.push(entry(c.id,"康复","专项康复",0.2,now));
+  expect(impact(b,v,"康复","理疗",now+1000).delta).toBe(0);
+  expect(status(b,v,now).progress).toBe(status(b,c,now).progress);
+  expect(atTime(revise(v,undefined,now+1),now+1)).toBeUndefined();
+});
+it("只暂记明确本人事件，重述不重复，撤销来源不会留下虚构病程",()=>{
+  const {b}=setup();
+  const a={事件:"突发记录",主体:"角色本人",病项:"手伤",依据:"之前手受伤了",详情:"之前受过伤",时段:"既往",状态:"已完成"};
+  for(const change of [{主体:"用户"},{依据:"假如手受伤"},{状态:"准备"}])
+    expect(applyActions(b,[{...a,...change}],9)).toHaveLength(0);
+  const [e]=applyActions(b,[a],10);
+  expect(e.incident?.past).toBe(true);
+  expect(applyActions(b,[a],11)).toHaveLength(0);
+  expect(b.cases).toHaveLength(1);
+  undo(b,e.id);
+  expect(b.events).toHaveLength(0);
+});
