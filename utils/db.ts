@@ -3517,16 +3517,21 @@ export const DB = {
       });
   },
 
+  updateGame: (id: string, patch: (current: GameSession) => GameSession | null) =>
+      updateStoredRow<GameSession>(STORE_GAMES, id, patch, 'updateGame'),
+
   saveGame: async (game: GameSession): Promise<void> => {
       const db = await openDB();
       const transaction = db.transaction(STORE_GAMES, 'readwrite');
       transaction.objectStore(STORE_GAMES).put(game);
+      return transactionDone(transaction, 'saveGame');
   },
 
   deleteGame: async (id: string): Promise<void> => {
       const db = await openDB();
       const transaction = db.transaction(STORE_GAMES, 'readwrite');
       transaction.objectStore(STORE_GAMES).delete(id);
+      return transactionDone(transaction, 'deleteGame');
   },
 
   refreshWorldbookDeletions: async (): Promise<Set<string>> => {

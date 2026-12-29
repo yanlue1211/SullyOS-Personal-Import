@@ -1,3 +1,4 @@
+import { applyGameTurn, sameGameProgress } from '../utils/gameProgress';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -272,13 +273,24 @@ const GameApp: React.FC = () => {
     const [sanityLocked, setSanityLocked] = useState(false);
     useEffect(() => {
         if (activeGame) setSanityLocked(!!activeGame.sanityLocked);
-    }, [activeGame?.id]);
+    }, [activeGame?.id, activeGame?.sanityLocked]);
 
     // 每次回到大厅都重读存档列表：列表若停在打开 App 那一刻，再点进去会拿旧进度继续玩，下一轮整份写库就把中间的进度盖掉
     // 人在大厅时后台回合或自动总结写完库，那两处也会重读
     useEffect(() => {
         if (view === 'lobby') loadGames();
     }, [view]);
+
+    useEffect(() => {
+        const onSaved = (event: Event) => {
+            const saved = (event as CustomEvent<GameSession>).detail;
+            setActiveGame(current => current?.id === saved.id ? saved : current);
+            if (view === 'lobby') void loadGames();
+        };
+        window.addEventListener('sully-game-saved', onSaved);
+        return () => window.removeEventListener('sully-game-saved', onSaved);
+    }, [view]);
+    const publishGame = (saved: GameSession) => window.dispatchEvent(new CustomEvent('sully-game-saved', { detail: saved }));
 
     // 删除/新增存档后，把页码钳制在有效范围内
     const LOBBY_PAGE_SIZE = 5;
@@ -302,8 +314,11 @@ const GameApp: React.FC = () => {
         }
     }, [activeGame?.logs, view, isTyping]);
 
+    const listRequest = useRef(0);
     const loadGames = async () => {
+        const request = ++listRequest.current;
         const list = await DB.getAllGames();
+        if (request !== listRequest.current) return;
         setGames(list.sort((a,b) => b.lastPlayedAt - a.lastPlayedAt));
     };
 
@@ -626,11 +641,11 @@ ${playerContext}
     // --- SAN Lock Toggle ---
     const toggleSanityLock = async () => {
         const newVal = !sanityLocked;
-        setSanityLocked(newVal);
         if (activeGame) {
-            const updated = { ...activeGame, sanityLocked: newVal };
-            setActiveGame(updated);
-            await DB.saveGame(updated);
+            const updated = await DB.updateGame(activeGame.id, current => ({ ...current, sanityLocked: newVal }))
+                .catch(() => null);
+            if (!updated) return addToast('SAN 锁定设置未保存，请重新打开存档', 'error');
+            publishGame(updated);
             addToast(newVal ? 'SAN 值已锁定' : 'SAN 值已解锁', 'info');
         }
         trackEvent('切换 SAN 值锁定', { state: newVal ? '锁定' : '解锁' });
@@ -640,32 +655,35 @@ ${playerContext}
     const toggleDice = async () => {
         if (!activeGame) return;
         const newDisabled = !activeGame.diceDisabled;
-        const updated = { ...activeGame, diceDisabled: newDisabled };
-        setActiveGame(updated);
-        await DB.saveGame(updated);
+        const updated = await DB.updateGame(activeGame.id, current => ({ ...current, diceDisabled: newDisabled }))
+            .catch(() => null);
+        if (!updated) return addToast('骰子设置未保存，请重新打开存档', 'error');
+        publishGame(updated);
         addToast(newDisabled ? '已关闭骰子，行动不再骰点' : '已开启骰子', 'info');
         trackEvent('切换骰子判定', { state: newDisabled ? '关' : '开' });
     };
 
     // --- Gameplay Logic ---
     // 同一时间只推演一轮：isTyping 要等重渲染才生效，连点会在它变 true 之前发出第二个请求，
-    // 两轮各自拿请求那一刻的存档整份写库，后回来的盖掉先回来的，所以用 ref 同步上锁。
+    // 用 ref 同步上锁，避免重复调用。
     const handleAction = async (actionText: string, isReroll: boolean = false, baseGame?: GameSession) => {
         if (turnInFlightRef.current) return;
         const game = baseGame ?? activeGame;
         if (!game || !apiConfig.apiKey) return;
         turnInFlightRef.current = true;
         try {
-            await runTurn(game, actionText, isReroll);
+            await runTurn(game, actionText, isReroll, isReroll && activeGame ? activeGame : game);
+        } catch {
+            addToast('行动未保存，请重新打开存档后再试', 'error');
         } finally {
             turnInFlightRef.current = false;
         }
     };
 
-    const runTurn = async (game: GameSession, actionText: string, isReroll: boolean) => {
+    const runTurn = async (game: GameSession, actionText: string, isReroll: boolean, base: GameSession) => {
         const revision = getGameRevision(game.id);
         let contextLogs = game.logs;
-        let updatedGame = game;
+        let expected = base;
         let currentRoll: number | null = null;
 
         if (!isReroll) {
@@ -688,12 +706,15 @@ ${playerContext}
                 diceRoll: currentRoll ? { result: currentRoll, max: 20 } : undefined
             };
 
-            const updatedLogs = [...game.logs, userLog];
-            updatedGame = { ...game, logs: updatedLogs, lastPlayedAt: Date.now(), suggestedActions: [] }; // Clear options while thinking
-            setActiveGame(updatedGame);
-            await DB.saveGame(updatedGame);
+            const saved = await DB.updateGame(game.id, current => {
+                if (getGameRevision(game.id) !== revision || !sameGameProgress(current, game)) return null;
+                return { ...current, logs: [...current.logs, userLog], lastPlayedAt: Date.now(), suggestedActions: [] };
+            });
+            if (!saved) { addToast('存档已变化，行动未提交，请重新打开', 'info'); return; }
             if (getGameRevision(game.id) !== revision) return;
-            contextLogs = updatedLogs;
+            publishGame(saved);
+            expected = saved;
+            contextLogs = saved.logs;
         }
 
         if (activeGameIdRef.current === game.id) {
@@ -814,17 +835,17 @@ ${rollInstruction}
 
             const data = await fetchGameAPI(prompt, 8000, players, '跑团回合推进');
             const rawContent = extractContent(data);
-            if (!rawContent) throw new Error('AI 返回了空响应');
+            if (!rawContent?.trim()) throw new Error('AI 返回了空响应');
 
             // Robust JSON extraction
             const res = extractJson(rawContent);
 
             const newLogs: GameLog[] = [];
-            const newStatus = { ...updatedGame.status };
+
 
             if (res) {
                 // Structured response - use parsed JSON
-                if (res.gm_narrative) {
+                if (typeof res.gm_narrative === "string" && res.gm_narrative.trim()) {
                     newLogs.push({
                         id: `gm-${Date.now()}`,
                         role: 'gm',
@@ -836,7 +857,7 @@ ${rollInstruction}
                 if (Array.isArray(res.characters)) {
                     for (const charAct of res.characters) {
                         const char = players.find(p => p.id === charAct.charId || p.name === charAct.charId);
-                        if (char) {
+                        if (char && (String(charAct.action || "").trim() || String(charAct.dialogue || "").trim())) {
                             const combinedContent = `*${charAct.action || ''}* \n"${charAct.dialogue || ''}"`;
                             newLogs.push({
                                 id: `char-${Date.now()}-${Math.random()}`,
@@ -849,12 +870,6 @@ ${rollInstruction}
                     }
                 }
 
-                // Update State (Stats)
-                if (res.newLocation) newStatus.location = res.newLocation;
-                if (res.hpChange) newStatus.health = Math.max(0, Math.min(100, (newStatus.health || 100) + res.hpChange));
-                if (res.sanityChange && !sanityLocked) newStatus.sanity = Math.max(0, Math.min(100, (newStatus.sanity || 100) + res.sanityChange));
-                if (res.goldChange) newStatus.gold = Math.max(0, (newStatus.gold || 0) + res.goldChange);
-                if (res.newItem) newStatus.inventory = [...newStatus.inventory, res.newItem];
             } else {
                 // JSON parse completely failed - still show the raw text as GM narrative
                 console.warn('[GameApp] JSON extraction failed, using raw text as narrative');
@@ -866,21 +881,12 @@ ${rollInstruction}
                 });
             }
 
-            const finalGame = {
-                ...updatedGame,
-                logs: [...contextLogs, ...newLogs],
-                status: newStatus,
-                suggestedActions: res?.suggested_actions || []
-            };
-
-            // 推演期间这局被重置、回退或删除过：结果是按旧进度算的，写回会把清掉的内容复活，直接作废
+            if (!newLogs.length) throw new Error('没有生成有效剧情，原记录已保留');
+            const finalGame = await DB.updateGame(game.id, current =>
+                getGameRevision(game.id) === revision ? applyGameTurn(current, expected, contextLogs.length, newLogs, res) : null);
             if (getGameRevision(game.id) !== revision) return;
-            // 中途离开去了别的存档：只落库，不把界面切回这一局
-            if (activeGameIdRef.current === game.id) setActiveGame(finalGame);
-            await DB.saveGame(finalGame);
-            if (getGameRevision(game.id) !== revision) return;
-            // 返回键只切视图、activeGame 还留着，id 对得上也可能已在大厅：总是重读列表，免得点开旧卡片拿旧进度继续写库
-            void loadGames();
+            if (!finalGame) { addToast('存档已变化，未覆盖新进度', 'info'); return; }
+            publishGame(finalGame);
 
             // 回合结束后检查是否需要自动总结归档前文
             setIsTyping(false);
@@ -944,21 +950,20 @@ ${logText}
 
             // 折叠归档原文（标记 archived，不删除）
             const archiveIds = new Set(toArchive.map(l => l.id));
-            const archivedLogs = game.logs.map(l => archiveIds.has(l.id) ? { ...l, archived: true } : l);
-
-            const updated: GameSession = {
-                ...game,
-                logs: archivedLogs,
-                summaries: [...(game.summaries || []), newSummary],
-            };
-            if (activeGameIdRef.current === game.id) setActiveGame(updated);
-            await DB.saveGame(updated);
-            if (getGameRevision(game.id) !== revision) return;
-            void loadGames();
+            const updated = await DB.updateGame(game.id, current => {
+                if (getGameRevision(game.id) !== revision || !sameGameProgress(current, game) ||
+                    current.logs.some(l => archiveIds.has(l.id) && l.archived)) return null;
+                return { ...current,
+                    logs: current.logs.map(l => archiveIds.has(l.id) ? { ...l, archived: true } : l),
+                    summaries: [...(current.summaries || []), newSummary],
+                };
+            });
+            if (!updated || getGameRevision(game.id) !== revision) return;
+            publishGame(updated);
 
             // 归档模式决定是否把总结推送到角色 chatapp。
             // 'auto' 推送；'manual'（含旧存档无此字段者）不推送，仅手动归档时才送。
-            if (game.archiveMode === 'auto') {
+            if (updated.archiveMode === 'auto') {
                 const now = new Date();
                 const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
                 const cardLine = `和【${playerNames}】一起玩《${game.title}》TRPG，${summaryText}`;
