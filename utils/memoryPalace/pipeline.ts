@@ -423,7 +423,7 @@ async function retrieveMemoriesUnlocked(
     const recentRecall = recallOptions?.recentRecall;
     let reserveResults: ScoredMemory[] = [];
     const formatRecentFallback = async () => {
-        if (!recentRecall?.hours) return '';
+        // Empty vector results can still carry live pins with the recent window disabled.
         try {
             let injectedIds: string[] | undefined;
             const text = await expandAndFormat([], charId, [], userName, 15, {
@@ -1427,7 +1427,7 @@ export async function injectMemoryPalace(
 
     const embeddingConfig = getEmbeddingConfig(char.embeddingConfig);
     if (!embeddingConfig) {
-        if (recentRecall.hours) {
+         { // Keep existing pins independent of the optional recent window.
             try {
                 const localRecent = await expandAndFormat([], char.id, [], resolvedUserName, 15, {
                     recentRecall, omitDates: traceContext?.omitDates, readOnly: traceContext?.readOnly,

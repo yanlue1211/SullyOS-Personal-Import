@@ -66,6 +66,8 @@ import { processImageToBlob } from '../utils/file';
 import { safeResponseJson, extractContent } from '../utils/safeApi';
 import { buildChatFineTuneCss, mergeChatFineTune } from '../utils/chatFineTuneCss';
 import TokenImg from '../components/os/TokenImg';
+import { stoppedAt as scheduleStoppedAt } from '../utils/scheduleStop';
+import { getScheduleDateKey as scheduleDay } from '../utils/scheduleTime';
 import { generateDailyScheduleForChar, isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { changeShownSlot, editDailyScheduleSlot, getDailyScheduleForChar, sameSchedule, scheduleSlotKey, updateShownSchedule } from '../utils/dailySchedule';
 import { useLocalDateKey } from '../hooks/useLocalDateKey';
@@ -2618,9 +2620,11 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
     const generateDailySchedule = async (targetChar: typeof char, forceRegenerate: boolean = false) => {
         if (!targetChar || isScheduleGenerating) return;
+        const began=Date.now();
         setIsScheduleGenerating(true);
         try {
             const result = await generateDailyScheduleForChar(targetChar, userProfile, apiConfig, forceRegenerate);
+            if (!result && scheduleStoppedAt(targetChar.id,scheduleDay(targetChar))>=began)return;
             if (result) {
                 setScheduleData(result);
                 // 跨天后台重新生成也要刷云端：不刷的话角色到点照着昨天的作息表说话

@@ -46,6 +46,8 @@ export function planRest(
   last: number,
   schedule: DailySchedule | null,
   fatigue = 0,
+  continuedNight = false,
+  confirmedAwake = false,
 ) {
   const tz = resolveCharTimeZone(c),
     local = nowInTimeZone(tz, new Date(at)),
@@ -53,7 +55,7 @@ export function planRest(
   const prev = nowInTimeZone(tz, new Date(last)),
     same = last > 0 && last <= at && getLocalDateKey(prev) === key;
   const lastMin = same ? prev.getHours() * 60 + prev.getMinutes() : -1;
-  const late = lastMin >= 60 && lastMin < 360;
+  const late = !confirmedAwake && lastMin >= 60 && (lastMin <= 360 || continuedNight);
   const base = habit(c);
   const slots = schedule?.date === key ? schedule.slots : [];
   const planned = slots.find(
@@ -69,7 +71,7 @@ export function planRest(
     (s) => time(s) >= (fixed(s) ? 180 : 300) && time(s) < 900 && !flexible(s),
   );
   const limit = hard ? Math.max(0, time(hard) - 60) : 840;
-  const awake = lastMin >= 360 && lastMin < 900;
+  const awake = !late && (confirmedAwake || lastMin >= 360) && lastMin < 900;
   const normal = Math.max(
     base ? base + jitter : 0,
     planned ? time(planned) : 0,
@@ -188,11 +190,30 @@ export async function readRest(
         )
           last = Math.max(last, m.timestamp);
     }
+    if(!last){
+      const fallback=await DB.getRecentMessagesByCharId(c.id,500,true,m=>!!getLastRealCharMessageAt([m])).catch(()=>[]);
+      last=getLastRealCharMessageAt(fallback)??0;
+    }
     if (schedule === undefined && isScheduleFeatureOn(c))
       schedule = await DB.getDailySchedule(c.id, getLocalDateKey(local)).catch(
         () => null,
       );
-    if (!planRest(c, at, last, schedule ?? null)) return null;
+    let continued=false,confirmedAwake=false;
+    if(last && local.getHours()<15){
+      const prev=nowInTimeZone(tz,new Date(last));
+      if(prev.getHours()>=4 && prev.getHours()<9 && getLocalDateKey(prev)===getLocalDateKey(local)){
+        const rows=await DB.getRecentMessagesByCharId(c.id,120,true).catch(()=>[]);
+        let cursor=last;
+        for(const row of rows.slice().reverse()){
+          if(row.timestamp>cursor || !getLastRealCharMessageAt([row]))continue;
+          if(cursor-row.timestamp>90*60000)break;
+          if(/起床了|刚醒|睡醒了|早安|早上好/.test(row.content) && !/没醒|没起床|没睡|晚安|通宵/.test(row.content)){confirmedAwake=true;break;}
+          cursor=row.timestamp;
+          if(nowInTimeZone(tz,new Date(cursor)).getHours()<6)continued=true;
+        }
+      }
+    }
+    if (!planRest(c, at, last, schedule ?? null,0,continued,confirmedAwake)) return null;
     let f = 0;
     try {
       const raw = await DB.getAsset(key(c.id));
@@ -202,7 +223,7 @@ export async function readRest(
           f = fatigueAt(b, last && at - last < 12 * 3600000 ? last : at);
       }
     } catch {}
-    return planRest(c, at, last, schedule ?? null, f);
+    return planRest(c, at, last, schedule ?? null, f,continued,confirmedAwake);
   } catch {
     return planRest(c, at, last || 0, schedule ?? null);
   }
@@ -241,4 +262,34 @@ export async function cloudQuiet(
     return sleepWindow(q, p, midnight);
   }
   return sleepWindow(q, p, now);
+}
+
+// 自主活动与主动消息共用同一个起床窗口。这里只读，不写病程或日程。
+export async function restingForActivity(c: CharacterProfile, at: number) {
+  if (c.timeAwarenessEnabled === false) return false;
+  const { DB } = await import("./db");
+  const local = nowInTimeZone(resolveCharTimeZone(c), new Date(at));
+  const minute = local.getHours() * 60 + local.getMinutes();
+  const schedule = isScheduleFeatureOn(c)
+    ? await DB.getDailySchedule(c.id, getLocalDateKey(local)).catch(() => null)
+    : null;
+  const slot = schedule?.slots.filter(s => time(s) <= minute)
+    .sort((a, b) => time(b) - time(a))[0];
+  const sleeping = slot && !/睡醒|醒来|起床|睡前/.test(slot.activity)
+    && /睡觉|入睡|睡眠|午睡|午觉|回笼觉|补觉|小睡|就寝|睡懒觉/.test(slot.activity);
+  const rows = await DB.getRecentMessagesByCharId(c.id, 60, true, m => !!getLastRealCharMessageAt([m])).catch(() => []);
+  const last = getLastRealCharMessageAt(rows);
+  const reply = rows.find(m => m.timestamp === last && getLastRealCharMessageAt([m]));
+  const age = last ? (at - last) / 60000 : Infinity;
+  // 角色自己明确去睡时才兜底，用户的“晚安”和系统卡片都不算。
+  if (reply && age >= 0 && !/睡不着|没睡|不睡|刚醒|睡醒|起床/.test(reply.content)
+    && /我睡了|我去睡|我先睡|我去补觉|我再睡|我眯一会|睡个回笼觉|我去午睡/.test(reply.content)) {
+    const hour = nowInTimeZone(resolveCharTimeZone(c), new Date(reply.timestamp)).getHours();
+    if (age < (hour >= 20 || hour < 4 ? 450 : 90) && !(slot && !flexible(slot) && minute - time(slot) < age)) return true;
+  }
+  if (sleeping && minute - time(slot) < age &&
+      (minute < 360 || time(slot) >= 1200 || minute - time(slot) < 120)) return true;
+  if (minute >= 900) return false;
+  const plan = await readRest(c, at, last ?? undefined, schedule);
+  return !!plan && !plan.awake && at < plan.readyAt;
 }

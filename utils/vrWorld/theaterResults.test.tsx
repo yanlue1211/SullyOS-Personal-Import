@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import 'fake-indexeddb/auto';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import TheaterPanel from '../../apps/theater/TheaterPanel';
+import { DB } from '../db';
+import { settleTurns } from '../testSettle';
+import { saveProduction, saveWrittenScript, THEATER_SAVED } from './theaterResults';
+import type { VRScript, VRStagedPlay } from '../../types';
+
+vi.mock('../../context/OSContext', () => ({ useOS: () => ({ characters: [], userProfile: {name: '观众'}, groups: [], apiConfig: {} }) }));
+vi.mock('../../components/Like520Event', () => ({CreatorIframe: () => null}));
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+const script: VRScript = { id:'s', title:'冬夜', logline:'开场', roles:[], body:'第一幕', authorId:'llm', authorName:'编剧', source:'llm',createdAt:1 };
+const play: VRStagedPlay = { id:'p',scriptId:'s',title:'新演出',logline:'简介',cast:[],notes:[],stage:[{kind:'narration',text:'雪花落下'}],reviews:[],rating:'A',createdAt:1 };
+const actor = (actorId:string, isNpc = false) => ({roleName:actorId, actorId, actorName:actorId, isNpc});
+const host = document.createElement('div');
+let root: ReturnType<typeof createRoot>;
+beforeEach(() => { document.body.append(host); root = createRoot(host); });
+afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove(); vi.restoreAllMocks();
+    for (const p of await DB.getVRStagedPlays()) await DB.deleteVRStagedPlay(p.id);
+    for (const s of await DB.getVRScripts()) await DB.deleteVRScript(s.id);
+});
+async function mount() {
+    await act(async () => root.render(<TheaterPanel />));
+    await act(settleTurns);
+}
+async function click(text:string) {
+    const button = [...host.querySelectorAll('button')].find(b => b.textContent?.includes(text));
+    expect(button, text).toBeTruthy();
+    await act(async () => button!.click());
+    await act(settleTurns);
+}
+async function finish(p:VRStagedPlay) {
+    await act(async () => { await saveProduction(p); });
+    await act(settleTurns);
+}
+
+it('保存事务失败时不发落幕卡，不向剧院报告完成', async () => {
+    const send = vi.spyOn(DB,'saveMessage');
+    const saved = vi.fn();
+    window.addEventListener(THEATER_SAVED, saved);
+    try {
+        vi.spyOn(DB,'saveVRStagedPlay').mockRejectedValue(new Error('保存失败'));
+        await expect(saveProduction({...play,cast:[actor('甲')]})).rejects.toThrow('保存失败');
+        expect(send).not.toHaveBeenCalled();
+        expect(saved).not.toHaveBeenCalled();
+    } finally { window.removeEventListener(THEATER_SAVED, saved); }
+});
+it('先落库，个别聊天写入失败不丢演出，不阻断其他演员，跳过临演', async () => {
+    vi.spyOn(console,'warn').mockImplementation(() => {});
+    const saved = vi.spyOn(DB,'saveMessage').mockRejectedValueOnce(new Error('失败')).mockResolvedValue(2);
+    const result = await saveProduction({...play,cast:[actor('甲'),actor('临演',true),actor('乙')]});
+    expect(result).toBe(1);
+    expect(saved.mock.calls.map(([message])=>message.charId)).toEqual(['甲','乙']);
+    expect((await DB.getVRStagedPlays())[0].id).toBe('p');
+});
+it('重开剧院后收到代写稿，在历史页收到演出只更新列表', async () => {
+    await mount();
+    let release!: () => void;
+    const writing = new Promise<void>(resolve => { release = resolve; }).then(() => saveWrittenScript(script));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount();
+    await act(async () => { release(); await writing; }); await act(settleTurns);
+    expect(host.textContent).toContain('冬夜');
+    await click('历史舞台剧');
+    await finish(play);
+    expect(host.textContent).toContain('1 场演出');
+    expect(host.textContent).toContain('新演出');
+});
+it('仅当前编排的剧本可以触发回放，按演出编号精确选择', async () => {
+    await DB.saveVRScript(script);
+    await DB.saveVRStagedPlay({...play,id:'other',title:'另一场',createdAt:10});
+    await mount(); await click('冬夜'); await click('编排这出戏');
+    await finish({...play,id:'unrelated',scriptId:'other'});
+    expect(host.textContent).toContain('编排《冬夜》');
+    await finish(play);
+    expect(host.textContent).not.toContain('编排《冬夜》');
+    expect(host.textContent).toContain('新演出');
+});

@@ -3,7 +3,8 @@ import { characterDiaryInstructions, diaryCardBelongsToEntry, filterDiaryGenerat
 import { discardAmsgPendingState, markAmsgStateDirty } from '../utils/amsgStateSync';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 
-import React, { useState, useEffect, useRef } from 'react';
+import { beginJournalExchange, isJournalWriting, mergeJournalReply, subscribeJournalExchange } from '../utils/journalExchangeRun';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useOS } from '../context/OSContext';
 import { DB } from '../utils/db';
 import { CharacterProfile, DiaryEntry, StickerData, DiaryPage, MemoryFragment, type JournalAppearance } from '../types';
@@ -107,8 +108,7 @@ const JournalApp: React.FC = () => {
     };
 
     // Editor State
-    const [isThinking, setIsThinking] = useState(false);
-    const generationBusy = useRef(false);
+    const isThinking = useSyncExternalStore(subscribeJournalExchange, () => isJournalWriting(currentEntry?.id));
     const visibleEntryId = useRef<string | undefined>(undefined);
     visibleEntryId.current = currentEntry?.id;
     const visibleCharId = useRef<string | undefined>(undefined);
@@ -167,6 +167,19 @@ const JournalApp: React.FC = () => {
         if (request !== diaryListRequest.current || visibleCharId.current !== charId) return;
         setDiaries(list.sort((a, b) => b.date.localeCompare(a.date)));
     };
+
+    // 生成在旧组件里开始也要通知现在打开的日记本。列表重读沿用角色与请求序号保护。
+    useEffect(() => subscribeJournalExchange(saved => {
+        if (!saved || visibleCharId.current !== saved.charId) return;
+        if (visibleEntryId.current === saved.id) {
+            setCurrentEntry(prev => mergeJournalReply(prev, saved));
+            setActiveTab('char');
+        }
+        void loadDiaries(saved.charId).catch(error => {
+            console.warn('[Journal] 日记列表刷新失败', error);
+            addToast('回信已保存，日记列表刷新失败，请重新打开', 'info');
+        });
+    }), [addToast]);
 
     const handleCharSelect = (char: CharacterProfile) => {
         setSelectedChar(char);
@@ -473,16 +486,17 @@ const JournalApp: React.FC = () => {
             return;
         }
 
-        if (isThinking || generationBusy.current) return;
+        if (archivingId === currentEntry.id) return;
+        const finishExchange = beginJournalExchange(currentEntry.id);
+        if (!finishExchange) return;
+        let committed: DiaryEntry | undefined;
         const independent = currentEntry.kind === 'character';
         const isRewrite = Boolean(currentEntry.charPage);
-        generationBusy.current = true;
-        setIsThinking(true);
         let unlockMemory: (() => void) | null = null;
-        addToast(isRewrite ? `正在请 ${selectedChar.name} 重新写这篇日记…` : `正在请 ${selectedChar.name} 写交换日记…`, 'info');
-        trackEvent(isRewrite ? '重新生成角色日记' : '邀请角色交换日记');
-
         try {
+            addToast(isRewrite ? `正在请 ${selectedChar.name} 重新写这篇日记…` : `正在请 ${selectedChar.name} 写交换日记…`, 'info');
+            trackEvent(isRewrite ? '重新生成角色日记' : '邀请角色交换日记');
+
             // 首写保存草稿；重写不能先同步旧角色页。新结果有效后再事务替换，失败保留旧内容。
             if (!isRewrite) await saveEntry({ silent: true });
             if (isRewrite && selectedChar.memoryPalaceEnabled) {
@@ -490,7 +504,7 @@ const JournalApp: React.FC = () => {
                 if (!unlockMemory) throw new Error('正在整理记忆，请稍后重新写日记。');
             }
             const expected = (await DB.getDiariesByCharId(selectedChar.id)).find(d => d.id === currentEntry.id);
-            if (expected?.chatCardMessageId !== currentEntry.chatCardMessageId) throw new Error('日记已更新，请重新打开后再试。');
+            if (!expected || expected.chatCardMessageId !== currentEntry.chatCardMessageId) throw new Error('日记已更新，请重新打开后再试。');
             if (currentEntry.chatCardMessageId) {
                 const oldCard = await DB.getMessageById(currentEntry.chatCardMessageId);
                 if (oldCard && !diaryCardBelongsToEntry(oldCard, currentEntry)) throw new Error('日记卡片关联异常，请重新打开后再试。');
@@ -595,22 +609,17 @@ Structure:
                 charId: selectedChar.id, role: 'system', type: 'score_card',
                 content: JSON.stringify(cardData), metadata: { scoreCard: cardData, source: 'journal-exchange' },
             });
+            committed = synced;
             if (currentEntry.chatCardMessageId) discardAmsgPendingState(selectedChar.id);
             const latestChar = await DB.getCharacter(selectedChar.id).catch(() => null);
             if (latestChar) markAmsgStateDirty({ char: latestChar, userProfile, groups, realtimeConfig }, currentEntry.chatCardMessageId ? 'invalidate' : 'refresh');
-            if (visibleCharId.current === synced.charId && visibleEntryId.current === synced.id) {
-                setCurrentEntry(synced);
-                setActiveTab('char');
-            }
-            if (visibleCharId.current === synced.charId) await loadDiaries(synced.charId);
             addToast(isRewrite ? '角色日记已重新写好 · 已同步到聊天' : '对方已回复 · 已同步到聊天', 'success');
 
         } catch (e: any) {
             addToast(`${isRewrite ? '重新写日记' : '交换日记'}失败: ${e.message}`, 'error');
         } finally {
-            unlockMemory?.();
-            generationBusy.current = false;
-            setIsThinking(false);
+            try { unlockMemory?.(); }
+            finally { finishExchange(committed); }
         }
     };
 
@@ -625,7 +634,7 @@ Structure:
     // 避免被 mergePalaceFragmentsIntoMemories 误合并到当天聊天那条 palace bullets 里。
     // 召回链路不看 mood,只是元数据 / UI 徽章,所以两种 mood 都正常进 chat 上下文。
     const handleArchiveDiary = async (diary: DiaryEntry) => {
-        if (!selectedChar || diary.isArchived) return;
+        if (!selectedChar || diary.isArchived || isJournalWriting(diary.id)) return;
         if (!apiConfig.apiKey) { addToast('请先配置主 API', 'error'); return; }
         if (!diary.userPage.text.trim() && !diary.charPage?.text?.trim()) {
             addToast('日记内容为空,无法归档', 'info');
@@ -742,6 +751,7 @@ ${charPart}
             await loadDiaries(selectedChar.id);
 
             // 5. 弹窗展示归档全貌
+            if (visibleCharId.current !== diary.charId || visibleEntryId.current !== diary.id) return;
             setArchiveResult({
                 date: diary.date,
                 charName: selectedChar.name,
@@ -1175,7 +1185,7 @@ ${charPart}
                         {currentEntry && !currentEntry.autoSync && currentEntry.charPage && !currentEntry.isArchived && (
                             <button
                                 onClick={() => handleArchiveDiary(currentEntry)}
-                                disabled={archivingId === currentEntry.id}
+                                disabled={isThinking || archivingId === currentEntry.id}
                                 className={`px-3 py-1.5 rounded-full text-xs font-bold shadow-lg transition-all flex items-center gap-1.5 ${archivingId === currentEntry.id ? 'bg-amber-700/60 text-amber-200 cursor-wait' : 'bg-amber-500 text-white hover:bg-amber-400 active:scale-95'}`}
                                 title={'把这篇老日记归档进神经链接' + (selectedChar?.memoryPalaceEnabled ? ' / 记忆宫殿' : '')}
                             >
@@ -1259,7 +1269,7 @@ ${charPart}
                     </div>
                     
                     <div className="flex gap-3">
-                        {activeTab === 'char' && currentEntry?.charPage && !isThinking && (
+                        {activeTab === 'char' && currentEntry?.charPage && !isThinking && archivingId !== currentEntry.id && (
                             <button
                                 onClick={() => void handleExchange()}
                                 className="w-11 h-11 bg-white/10 text-white rounded-full flex items-center justify-center active:scale-90 transition-transform border border-white/5"

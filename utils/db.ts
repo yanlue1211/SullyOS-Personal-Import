@@ -1,4 +1,4 @@
-import {unlink as unlinkAnyu} from '../features/anyu/rollback';
+import {detachHistory,unlink as unlinkAnyu} from '../features/anyu/rollback';
 import { LocalMediaRestore, isImagePatchStore, preserveLocalMedia, restrictSupplement, fillImages, pickImages } from './backupLocalMedia';
 import { withoutLuckinLocation } from './luckinLocation';
 import { changedConversation } from './inboxCache';
@@ -1809,6 +1809,7 @@ export const DB = {
             }
             cursor.continue();
         } else if (deletedMessages.length > 0) {
+            detachHistory(transaction,charId,deletedMessages.map(m=>m.id));
             effects = applyLibraryCardDeletionsInTx(annStore, null, deletedMessages, { rewindBookmarks: false });
         }
       };
@@ -4222,7 +4223,9 @@ export const DB = {
   },
   saveVRScript: async (script: VRScript): Promise<void> => {
       const db = await openDB();
-      db.transaction(STORE_VR_SCRIPTS, 'readwrite').objectStore(STORE_VR_SCRIPTS).put(script);
+      const tx = db.transaction(STORE_VR_SCRIPTS, 'readwrite');
+      tx.objectStore(STORE_VR_SCRIPTS).put(script);
+      return transactionDone(tx, 'saveVRScript');
   },
   deleteVRScript: async (id: string): Promise<void> => {
       const db = await openDB();
@@ -4241,7 +4244,9 @@ export const DB = {
   },
   saveVRStagedPlay: async (play: VRStagedPlay): Promise<void> => {
       const db = await openDB();
-      db.transaction(STORE_VR_PLAYS, 'readwrite').objectStore(STORE_VR_PLAYS).put(play);
+      const tx = db.transaction(STORE_VR_PLAYS, 'readwrite');
+      tx.objectStore(STORE_VR_PLAYS).put(play);
+      return transactionDone(tx, 'saveVRStagedPlay');
   },
   deleteVRStagedPlay: async (id: string): Promise<void> => {
       const db = await openDB();

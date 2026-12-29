@@ -90,6 +90,11 @@ export async function reserveActivity(
   automatic: boolean,
   now = Date.now(),
 ): Promise<ActivityTask | undefined> {
+  // 在事务外读日程和聊天，休息中不占用活动锁、预算或深夜例外。
+  if (automatic) {
+    const char = await DB.getCharacter(charId);
+    if (!char || await (await import("../../utils/characterRest")).restingForActivity(char, now)) return;
+  }
   const recent = automatic ? await DB.getRecentMessagesByCharId(charId, 8) : [];
   const recentChat =
     recent.some(
@@ -731,8 +736,13 @@ export async function tick(input: RuntimeInput) {
       })),
     );
     due.sort((a, b) => (a.activity?.nextAt ?? 0) - (b.activity?.nextAt ?? 0));
-    for (const { char } of due)
+    for (const { char, activity } of due) {
+      const now = Date.now();
+      const participant = c.participants[char.id];
+      if (activity && activity.nextAt > now && activity.postDue > now &&
+          !inQuietHours(participant.habits, nowInTimeZone(resolveCharTimeZone(char), new Date(now)).getHours())) continue;
       if (await runActivity(char.id, input, true)) break;
+    }
     await transaction(async (s) => {
       const now = Date.now();
       for (const snap of await rows<any>(

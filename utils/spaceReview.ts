@@ -107,7 +107,7 @@ export async function scanSpace(report:(s:string)=>void,group?:Entry["group"],si
  }
  return rows.sort((a,b)=>Number(actionable(b))-Number(actionable(a))||b.bytes-a.bytes);
 }
-export async function releaseSelected(rows:Entry[],report:(s:string)=>void){
+export async function releaseSelected(rows:Entry[],report:(s:string)=>void,musicResult?:(cleared:number,failed:number,changed:number)=>void){
  rows=rows.filter(actionable);
  const orphans=rows.flatMap(r=>r.image?.backup?[r.image]:[]);
  const moments=rows.flatMap(r=>r.moment?[r.moment]:[]);
@@ -116,6 +116,11 @@ export async function releaseSelected(rows:Entry[],report:(s:string)=>void){
  let bytes=0;
  if(orphans.length||archives.length||moments.length)bytes+=(await clearArchivedMedia({orphans,rows:archives,moments,images:0,videos:0,characters:0,bytes:0},report)).freedBytes;
  bytes+=await clearAudioFiles(rows.flatMap(r=>r.tts?[r.tts]:[]),rows.flatMap(r=>r.pair?[r.pair]:[]));
- if(music.length)bytes+=(await clearMusic(music,report)).bytes;
+ if(music.length){
+   const result=await clearMusic(music,report);
+   bytes+=result.bytes;
+   const failed=result.retained.filter(item=>item.reason==='link').length;
+   musicResult?.(music.length-result.skipped,failed,result.skipped-failed);
+ }
  return bytes;
 }

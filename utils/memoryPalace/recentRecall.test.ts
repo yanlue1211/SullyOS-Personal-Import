@@ -276,3 +276,17 @@ it('a disabled-fixed stale vector hit on a now-pinned box member still loads its
     });
     for(const n of [...live,summary]) expect(output.split(n.content)).toHaveLength(2);
 });
+
+it('reads only unexpired live pins when both the recent window and embeddings are off',async()=>{
+ const now=Date.now();
+ vi.spyOn(MemoryNodeDB,'getByCharId').mockResolvedValue([
+    node('pin',0,{pinnedUntil:now+hour,content:'仍然置顶'}),
+    node('expired',0,{pinnedUntil:now-1,content:'已过期内容'}),
+    node('archived',0,{archived:true,pinnedUntil:now+hour,content:'已压缩原文'}),
+    node('other',0,{content:'非固定内容'})
+ ]);
+ const c={id:'c',memoryPalaceEnabled:true,memoryPalaceInjection:'',recentMemoryRecall:{...resolveRecentMemoryRecall(),hours:0 as const}};
+ await injectMemoryPalace(c,[]);
+ expect(c.memoryPalaceInjection).toContain('仍然置顶');
+ expect(c.memoryPalaceInjection).not.toMatch(/已过期内容|已压缩原文|非固定内容/);
+});

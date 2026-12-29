@@ -230,3 +230,19 @@ describe('个人心声在重回中的完整链路', () => {
         expect(disabled.bubbles.at(-1)?.metadata?.innerVoice).toBeUndefined();
     });
 });
+
+it('安愈重写预览不带旧动作也不执行新动作，确认后才替换',async()=>{
+ const {read,write,record}=await import('../features/anyu/store');
+ const {blank,draft}=await import('../features/anyu/model');
+ const b=blank(char.id);b.enabled=true;b.cases=[draft('腰伤','长期康复')];
+ await write(b);
+ const source=await save('assistant','旧版');
+ await record(char.id,{病项:'腰伤',事件:'护理',详情:'专属旧动作'},source);
+ model('已经按摩了<安愈>{"病项":"腰伤","事件":"护理","详情":"新按摩"}</安愈>');
+ const preview=await run('reroll');
+ expect(JSON.stringify(vi.mocked(safeFetchJson).mock.calls.at(-1)?.[1])).not.toContain('专属旧动作');
+ expect(preview.bubbles.map(v=>v.content).join('')).not.toContain('<安愈>');
+ expect((await read(char.id)).events.map(e=>e.detail)).toEqual(['专属旧动作']);
+ await acceptRevision(preview);
+ expect((await read(char.id)).events.map(e=>e.detail)).toEqual(['新按摩']);
+});
