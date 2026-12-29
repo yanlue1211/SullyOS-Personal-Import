@@ -1,0 +1,57 @@
+import { it, expect, vi } from 'vitest';
+import { takeAside, publicBubbles, prepareAside, commitAside } from './aside';
+const mock = vi.hoisted(() => ({
+  saveMessage: vi.fn(),
+  getGroups: vi.fn(),
+  getRecentGroupMessagesWithCount: vi.fn(),
+}));
+vi.mock('../db', () => ({ DB: mock }));
+vi.mock('./visits', () => ({
+  noteView: vi.fn(),
+  readLedger: () => ({ seen: {} }),
+}));
+vi.mock('../../features/moments/usage', () => ({ groupUsage: vi.fn() }));
+it('仅取公开回答中唯一的群发言，不把控制块写进私聊', () => {
+  const raw =
+    '<think><群聊发言>["保密"]</群聊发言></think>私聊<群聊发言>["吃饭没"]</群聊发言>';
+  expect(takeAside(raw)).toEqual({
+    text: '<think></think>私聊',
+    reply: ['吃饭没'],
+  });
+  expect(takeAside(raw + raw).reply).toBeUndefined();
+  expect(takeAside('正常<群聊发言>["半句').text).toBe('正常');
+  for (const value of [
+    ['[[转账]]'],
+    ['<script>'],
+    ['a', 'b', 'c', 'd'],
+    ['x'.repeat(81)],
+    {},
+  ])
+    expect(publicBubbles(value)).toEqual([]);
+});
+it('同次活动仅本人发言，群被关掉或新增消息就放弃', async () => {
+  const g = {
+    id: 'g',
+    members: ['a'],
+    social: { enabled: true, moments: true },
+  };
+  mock.getGroups.mockResolvedValue([g]);
+  mock.getRecentGroupMessagesWithCount.mockResolvedValue({ messages: [] });
+  const t = await prepareAside({ id: 'a' } as any, 'moments');
+  expect(t?.g).toBe(g);
+  await commitAside(t, ['嗨']);
+  expect(mock.saveMessage).toHaveBeenCalledWith({
+    charId: 'a',
+    groupId: 'g',
+    role: 'assistant',
+    type: 'text',
+    content: '嗨',
+  });
+  mock.getRecentGroupMessagesWithCount.mockResolvedValue({
+    messages: [{ id: 2 }],
+  });
+  await commitAside(t, ['晚了']);
+  mock.getGroups.mockResolvedValue([]);
+  await commitAside(t, ['离开']);
+  expect(mock.saveMessage).toHaveBeenCalledTimes(1);
+});

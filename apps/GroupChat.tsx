@@ -1,3 +1,19 @@
+import {useImagePicker} from '../hooks/useImagePicker';
+import {processImageToBlob} from '../utils/file';
+import {GroupMentionPicker,GroupVoiceBar,RecordingBar,useAvatarHold} from '../components/chat/GroupMessageTools';
+import PersonalMediaComposer from '../features/personal/chatMedia/Composer';
+import {recordingToWav} from '../features/personal/chatMedia/recording';
+import {putImageBlob} from '../utils/blobRef';
+import {audioBlobToPayload,recognizeUserRecording,recordingMetadata,isAudioApiReady} from '../utils/audioApi';
+import {parseVirtualMedia} from '../features/personal/chatMedia/format';
+import {mentionFor} from '../utils/inboxHints';
+import UsagePanel from './momentsApiMonitor';
+import GroupSocialSettings from '../components/chat/GroupSocialSettings';
+import {groupLabel,groupAlias,groupApi,groupInteraction,groupRoster,mentions,privateForGroup,type SocialSettings} from '../utils/groupChat/social';
+import {noteView} from '../utils/groupChat/visits';
+import {setVisibleGroup} from '../utils/groupChat/presence';
+import {useChatDraftText} from '../hooks/useChatDraft';
+import './groupFriends.css';
 import { useCropPicker } from '../components/os/ImageCropDialog';
 import { blobToDataUrl } from '../utils/blobRef';
 import { groupSearchWindow } from '../utils/groupSearchWindow';
@@ -177,7 +193,7 @@ const GroupPacketCard = ({ msg, nameOf, onOpen }: {
 
 // --- Sub-Component: Group Message Bubble ---
 const GroupMessageItem = React.memo(({
-    msg, translation, voiceAction, voiceState,
+    msg, translation, voiceAction, voiceState,voiceUrl,onMention,
     isUser,
     char,
     userAvatar,
@@ -207,6 +223,7 @@ const GroupMessageItem = React.memo(({
 }: {
     msg: Message,
     translation?: boolean,
+    voiceUrl?:string,onMention?:()=>void,
     voiceAction?: (id:number)=>void,
     voiceState?: string,
     isUser: boolean,
@@ -238,8 +255,9 @@ const GroupMessageItem = React.memo(({
     startsTimeSegment?: boolean,
     startsDay?: boolean,
 }) => {
+    const hold=useAvatarHold(!selectionMode?onMention:undefined);
     const avatar = isUser ? userAvatar : char?.avatar;
-    const name = isUser ? '我' : char?.name || '未知成员';
+    const name = isUser ? '我' : (char&&'description' in char?groupLabel(char as CharacterProfile):char?.name) || '未知成员';
 
     const groupBottomGap = timestampPosition === 'top_center'
         ? (messageSpacing === 'compact' ? 'mb-2.5' : messageSpacing === 'spacious' ? 'mb-6' : 'mb-3.5')
@@ -387,7 +405,7 @@ const GroupMessageItem = React.memo(({
     };
 
     const renderAvatar = (forceVisible = false) => (<>
-        <div className={`relative ${avatarSizeClass} z-0 sully-chat-message-avatar`}>
+        <div {...hold} className={`relative ${avatarSizeClass} z-0 sully-chat-message-avatar`}>
             {(forceVisible || shouldShowAvatar) && (
                 <>
                     <ChatTokenImg
@@ -416,14 +434,11 @@ const GroupMessageItem = React.memo(({
     // Special Content Renderers
     const [expanded, setExpanded] = useState(()=>readChatTranslationExpanded(msg.charId));
     const textBody = () => {
+        if(isUser){const media=parseVirtualMedia(msg.content);if(media?.kind==='语音')return <details><summary>◖ 虚拟语音</summary>{media.description}</details>;}
         if (isUser || msg.type !== 'text') return msg.content;
         if (hasVoiceMarkup(msg.content)) {
             const parsed = parseVoiceOutput(msg.content);
-            return <div className="space-y-1">
-                {voiceAction && <button type="button" className="py-1 font-bold" disabled={voiceState==='生成中'}
-                    onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();voiceAction(msg.id);}}>{voiceState}</button>}
-                <div>{parsed.speech || parsed.display}</div>{parsed.subtitle && <div className="border-t pt-1">{parsed.subtitle}</div>}
-            </div>;
+            return <GroupVoiceBar state={voiceState} url={voiceUrl} play={voiceAction?()=>voiceAction(msg.id):undefined}><div>{parsed.speech||parsed.display}</div>{parsed.subtitle&&<div>{parsed.subtitle}</div>}</GroupVoiceBar>;
         }
         const [original, translated] = msg.content.split(/\s*%%BILINGUAL%%\s*/i);
         if (!translated || !translation) return original;
@@ -439,6 +454,7 @@ const GroupMessageItem = React.memo(({
     const renderContent = () => {
         if(readRealMedia(msg.metadata?.realMedia))return <RealMediaView text={msg.content} value={msg.metadata?.realMedia}/>;
         switch (msg.type) {
+            case 'audio':return <RecordingBar message={msg}/>;
             case 'image':
                 return (
                     <div className="relative group cursor-pointer" onClick={(e) => {
@@ -514,9 +530,9 @@ const GroupMessageItem = React.memo(({
         <>
             {startsDay && timestampPosition !== 'top_center' && showTimestamp !== 'never' && <ChatDayDivider timestamp={msg.timestamp} visibleByDefault hover={showTimestamp === 'hover'} />}
             {showTopTimeDivider && (
-                <div className={`sully-chat-time-divider flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
+                <div className={`sully-chat-time-divider ${startsDay?"sully-chat-day-divider":""} flex justify-center w-full px-3 mt-1.5 mb-3 select-none ${showTimestamp === 'hover' ? 'opacity-0 hover:opacity-100 transition-opacity' : ''}`}>
                     <span className={`sully-chat-timestamp text-[11px] leading-tight font-normal whitespace-nowrap ${isWechatTopCapsule ? 'bg-black/[0.05] text-[#7f7f7f] px-2.5 py-[3px] rounded-[4px]' : 'text-slate-400 px-2 py-0.5 rounded-md'}`}>
-                        {startsDay ? `${getLocalDateKey(new Date(msg.timestamp))} ${timeStr}` : formatChatTimeDivider(msg.timestamp)}
+                        {startsDay ? <time dateTime={getLocalDateKey(new Date(msg.timestamp))}>{getLocalDateKey(new Date(msg.timestamp))} {timeStr}</time> : formatChatTimeDivider(msg.timestamp)}
                     </span>
                 </div>
             )}
@@ -615,12 +631,15 @@ const GroupChat: React.FC = () => {
     const [confirming, setConfirming] = useState(false);
     const [cleanupGroup, setCleanupGroup] = useState<string | null>(null);
     const playChatNotificationSound = useChatNotificationSound();
-    const { closeApp, groups, createGroup, updateGroup, deleteGroup, characters, apiConfig, addToast, userProfile, virtualTime, characterGroups, theme: osTheme, customThemes, realtimeConfig } = useOS();
+    const { closeApp, groups, apiPresets, createGroup, updateGroup, deleteGroup, characters, apiConfig, addToast, userProfile, virtualTime, characterGroups, theme: osTheme, customThemes, realtimeConfig } = useOS();
     const reducedBlur = useReducedBlur();
     const {inboxOrigin,clearUnread,unreadMessages} = useOS();
     const initialGroup = groups.find(g=>g.id===inboxOrigin?.groupId);
     const [view, setView] = useState<'list' | 'chat'>(initialGroup?'chat':'list');
     const [activeGroup, setActiveGroup] = useState<GroupProfile | null>(initialGroup || null);
+    const [social,setSocial]=useState<SocialSettings>({});
+    const [monitor,setMonitor]=useState(false);
+    const route=(kind:Parameters<typeof groupApi>[3],member?:CharacterProfile)=>groupApi(apiConfig,apiPresets,activeGroup?.social,kind,member);
     const groupUnreadKey = view === 'chat' && activeGroup ? 'group:' + activeGroup.id : '';
     const unreadHere = unreadMessages?.[groupUnreadKey];
     useEffect(() => {
@@ -649,8 +668,25 @@ const GroupChat: React.FC = () => {
     const [totalMsgCount, setTotalMsgCount] = useState(0);
     const MESSAGE_PAGE_SIZE = 50;
     const [visibleCount, setVisibleCount] = useState(MESSAGE_PAGE_SIZE);
+    const qq=!activeGroup?.chromeCustomCss&&activeGroup?.social?.qq!==false;
+    const [wallpaper,setWallpaper]=useState<string>();
+    const [media,setMedia]=useState<'voice'|'visual'>();
+    const [busyVoice,setBusyVoice]=useState(false);
+    const wallpaperPicker=useImagePicker('群聊背景',async file=>{
+        const owner=activeGroup?.id;
+        const image=await blobToDataUrl(await processImageToBlob(file,{maxWidth:1800,quality:0.86,forceJpeg:true,flattenGif:true}));
+        if(owner&&owner===videoOwnerRef.current)setWallpaper(image);
+    });
     const draft = groupDraft(activeGroup?.id || '');
     const setInput = draft.set;
+    const mentionedIds=useRef(new Map<string,string>());
+    const insertMention=(member?:CharacterProfile,typed=false)=>{
+        const name=member?groupAlias(member):'全体成员';
+        if(member)mentionedIds.current.set(name,member.id);
+        setInput(text=>{const before=typed?text.replace(/[@＠][^@＠\s]*$/,''):text;return before+(before&&!/\s$/.test(before)?' ':'')+'@'+name+' ';});
+        requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.sully-chat-root .sully-chat-textarea')?.focus());
+    };
+    useEffect(()=>{mentionedIds.current.clear();setMedia(undefined);},[activeGroup?.id,view]);
     const hasDraft = React.useSyncExternalStore(draft.subscribe, draft.hasText, draft.hasText);
     const [inputPreferences, setInputPreferences] = useState(loadChatInputPreferences);
     const [settingsInputPreferences, setSettingsInputPreferences] = useState(loadChatInputPreferences);
@@ -667,8 +703,8 @@ const GroupChat: React.FC = () => {
         if (groupId) setProgress(prev => ({ ...prev, [groupId]: status }));
     };
     useLayoutEffect(() => {
-        visibleGroupId = view === 'chat' ? groupId : undefined;
-        return () => { if (visibleGroupId === groupId) visibleGroupId = undefined; };
+        visibleGroupId = view === 'chat' ? groupId : undefined; setVisibleGroup(visibleGroupId);
+        return () => { if (visibleGroupId === groupId) {visibleGroupId = undefined;setVisibleGroup(undefined);} };
     }, [view, groupId]);
     const roundToast: typeof addToast = (message, type) =>
         addToast(activeGroup && visibleGroupId !== activeGroup.id ? '「' + activeGroup.name + '」' + message : message, type);
@@ -687,6 +723,27 @@ const GroupChat: React.FC = () => {
         });
     };
 
+    const [digest,setDigest]=useState<{group:string;text:string}>();
+    const [digestBusy,setDigestBusy]=useState(false);
+    const readToday=async()=>{
+        if(!activeGroup||digestBusy)return;
+        const llm=route('summary'),g=activeGroup;
+        if(!isRunnableAuxiliaryApi(llm))return addToast('请检查群聊总结预设','error');
+        setDigestBusy(true);
+        try{
+            const midnight=new Date().setHours(0,0,0,0);
+            const rows=(await DB.getRecentGroupMessagesWithCount(g.id,300)).messages.filter(m=>m.timestamp>=midnight);
+            if(!rows.length){setDigest({group:g.id,text:'今天群里还没有消息。'});return;}
+            const history=buildGroupTopicPrompt(g,rows,charactersRef.current,userProfile.name);
+            const prompt=(await loadGroupRelationshipContext(g.members,{sharedOnly:true}))+'\n'+history+'\n本次仅做今日速览，覆盖上面的归档输出格式。直接输出简短纯文本，按话题说明谁在聊什么、有什么约定或未解决的问题。只依据群里公开的发言。';
+            const response=await fetch(llm.baseUrl.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(llm.apiKey||'sk-none')},body:JSON.stringify({model:llm.model,messages:[{role:'user',content:prompt}],temperature:0.3,max_tokens:MIN_FIXED_OUTPUT_TOKENS}),__sullyMeta:{appId:'groupchat',appName:'群聊',purpose:'今日速览'}} as RequestInit);
+            if(!response.ok)throw Error();
+            const data=await safeResponseJson(response);
+            const text=data.choices?.[0]?.message?.content;
+            if(typeof text!=='string'||!text.trim()||isOutputLimitReason(readFinishReason(data)))throw Error();
+            setDigest({group:g.id,text});
+        }catch{addToast('速览失败，未更改聊天记录','error');}finally{setDigestBusy(false);}
+    };
     /** 群公共话题盒整理状态——非空时显示顶部胶囊状态条 */
     const [groupPalaceStatus, setGroupPalaceStatus] = useState<string>('');
 
@@ -739,7 +796,7 @@ const GroupChat: React.FC = () => {
     const [contextLimit, setContextLimit] = useState<number>(() => {
         // localStorage 值损坏时 parseInt 得 NaN，slice(-NaN) 会把整段历史塞进 prompt
         try {
-            const v = parseInt(localStorage.getItem('groupchat_context_limit') || '30', 10);
+            const v = parseInt(localStorage.getItem('groupchat_context_limit') || '150', 10);
             return Number.isFinite(v) && v > 0 ? v : 30;
         } catch { return 30; }
     });
@@ -825,20 +882,24 @@ const GroupChat: React.FC = () => {
     } | null>(null);
     const preview = directorPreview?.groupId === activeGroup?.id ? directorPreview : null;
     const followPreview = useRef(false);
+    const unreadEntry=useRef(0);
+    const pinned=useRef(true);
     const pageRef = useRef({ id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 });
     useLayoutEffect(() => {
-        pageRef.current = { id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 };
+        unreadEntry.current=Math.max(0,unreadHere||0);
+        pinned.current=true;
+        pageRef.current = { id: activeGroup?.id, limit: Math.max(MESSAGE_PAGE_SIZE,Math.min(500,unreadEntry.current+4)), request: 0 };
         setDirectorPreview(null);
         setMessages([]);
         setCleanupGroup(null);
         setTotalMsgCount(0);
-        setVisibleCount(MESSAGE_PAGE_SIZE);
+        setVisibleCount(pageRef.current.limit);
         setReplyTarget(null);
         setShowPanel('none');
         setIsInputFocused(false);
         setSelectionMode(false);
         setSelectedMsgIds(new Set());
-    }, [activeGroup?.id]);
+    }, [activeGroup?.id,view]);
 
     useEffect(() => {
         if (!activeGroup || view !== 'chat') return;
@@ -863,10 +924,12 @@ const GroupChat: React.FC = () => {
         }
         if (lastId == null) return;
         const isNew = sync.maxId == null || lastId > sync.maxId;
-        if (isNew && last?.role === 'assistant') {
+        const mute = activeGroup?.social?.mute;
+        if (isNew && last?.role === 'assistant' && activeGroup && mute !== 'all'
+            && (mute !== 'mentions' || mentionFor(last, userProfile.name))) {
             const now = Date.now();
             if (sync.lastAt == null || now - sync.lastAt > SOUND_ROUND_GAP_MS) {
-                if (activeGroup) playChatNotificationSound('group', activeGroup.id);
+                playChatNotificationSound('group', activeGroup.id);
             }
             sync.lastAt = now;
         }
@@ -1063,10 +1126,10 @@ const GroupChat: React.FC = () => {
         if (!activeGroup || !canReroll) return;
         const members = characters.filter(c => activeGroup.members.includes(c.id));
         const ready = activeGroup.replyMode === 'roundRobin'
-            ? members.length > 0 && members.every(member => isRunnableAuxiliaryApi(resolveDialogueApi(apiConfig, member)))
-            : isRunnableAuxiliaryApi(apiConfig);
+            ? members.length > 0 && members.every(member => isRunnableAuxiliaryApi(route('single',member)))
+            : isRunnableAuxiliaryApi(route('director'));
         if (!ready) {
-            addToast('请先在设置里填好 API，已保留原回复', 'error');
+            addToast('请检查群聊 API 预设或全局配置，已保留原回复', 'error');
             return;
         }
         
@@ -1126,8 +1189,9 @@ const GroupChat: React.FC = () => {
         if (!activeGroup) return;
         const updates = {
             name: tempGroupName || activeGroup.name,
+            social,groupWallpaper:wallpaper,
             privateContextCap: tempPrivateContextCap,
-            memberTimelineCap: tempMemberTimelineCap,
+            memberTimelineCap: tempMemberTimelineCap||undefined,
             topicArchiveThreshold: normalizeGroupTopicThreshold(tempTopicArchiveThreshold),
             replyMode: tempReplyMode,
             orchestrated: tempOrchestrated,
@@ -1248,7 +1312,7 @@ const GroupChat: React.FC = () => {
         if(!activeGroup||videoRunRef.current||isTyping)return;
         const owner=activeGroup.id,run=new AbortController();videoRunRef.current=run;
         const finish=autoReply.beginSend(owner);setShowPanel('none');setVideoProgress({done:0,total:2});
-        try{const {selectedVideoApi}=await import('../utils/videoUnderstanding');if(!selectedVideoApi(apiConfig))throw Error('请先在设置 → API 配置 → 视频理解中保存视频 API');const {prepareRealMedia}=await import('../features/experience/media');const message=await prepareRealMedia(file,false,{apiConfig,signal:run.signal,onProgress:(done,total)=>{if(!run.signal.aborted)setVideoProgress({done,total});}});
+        try{const {selectedVideoApi}=await import('../utils/videoUnderstanding');if(!selectedVideoApi(apiConfig))throw Error('请先在设置 → API 配置 → 视频理解中保存视频 API');const {prepareRealMedia}=await import('../features/experience/media');const message=await prepareRealMedia(file,false,{group:true,apiConfig,signal:run.signal,onProgress:(done,total)=>{if(!run.signal.aborted)setVideoProgress({done,total});}});
             if(!run.signal.aborted&&videoOwnerRef.current===owner)await handleSendMessage(message.content,'text',message.metadata);
         }catch(error){if(!run.signal.aborted)addToast(error instanceof Error?error.message:'视频处理失败','error');}
         finally{if(videoRunRef.current===run){videoRunRef.current=null;setVideoProgress(null);}finish(false);}
@@ -1282,6 +1346,10 @@ const GroupChat: React.FC = () => {
                 metadata
             };
 
+            if(fromDraft){
+                const targets=mentions(content,characters.filter(c=>activeGroup.members.includes(c.id))).filter(c=>!mentionedIds.current.has(groupAlias(c))||mentionedIds.current.get(groupAlias(c))===c.id);
+                if(targets.length)newMessage.metadata={groupMentionIds:targets.map(c=>c.id)};
+            }
             // 引用回复：落快照（对齐私聊 Chat.tsx 的做法），发完清空。
             // 图片 / 表情走占位符，不把 blobref 令牌原样存进快照。
             if (replyTarget) {
@@ -1296,7 +1364,7 @@ const GroupChat: React.FC = () => {
             }
 
             try {
-                await DB.saveMessage(newMessage);
+                await DB.saveMessage(newMessage);if(fromDraft)mentionedIds.current.clear();
             } catch (error) {
                 if (replyTarget && pageRef.current.id === activeGroup.id) setReplyTarget(current => current ?? replyTarget);
                 if (!fromDraft) throw error;
@@ -1474,7 +1542,13 @@ const GroupChat: React.FC = () => {
         tail.current = { group: activeGroup?.id, id: last?.id };
         if (selectionMode || !last || historyWindow.isOpen()) return;
         if (!previous || previous.group !== activeGroup?.id || previous.id !== last.id) {
-            list.scrollTop = list.scrollHeight;
+            if(unreadEntry.current){
+                const first=messages.slice(-unreadEntry.current)[0];
+                unreadEntry.current=0;
+                const el=list.querySelector<HTMLElement>('[data-group-message-id="'+first?.id+'"]');
+                if(el){list.scrollTop+=el.getBoundingClientRect().top-list.getBoundingClientRect().top-32;return;}
+            }
+            if(!previous?.id||pinned.current||last.role==='user')list.scrollTop=list.scrollHeight;
         }
     }, [messages, activeGroup?.id, selectionMode, view]);
     useLayoutEffect(() => {
@@ -1506,9 +1580,10 @@ const GroupChat: React.FC = () => {
 
     const openGroupSettings = () => {
         setSettingsInputPreferences(loadChatInputPreferences());
+        setSocial(activeGroup?.social||{});setWallpaper(activeGroup?.groupWallpaper);
         setTempGroupName(activeGroup?.name || '');
-        setTempPrivateContextCap(activeGroup?.privateContextCap ?? 80);
-        setTempMemberTimelineCap(activeGroup?.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP);
+        setTempPrivateContextCap(activeGroup?.privateContextCap ?? 100);
+        setTempMemberTimelineCap(activeGroup?.memberTimelineCap ?? 0);
         setTempTopicArchiveThreshold(String(normalizeGroupTopicThreshold(activeGroup?.topicArchiveThreshold)));
         setTempNpcs(activeGroup?.npcs || []);
         setTempOrchestrated(activeGroup?.orchestrated === true);
@@ -1530,6 +1605,9 @@ const GroupChat: React.FC = () => {
     const [recordManagerOpen, setRecordManagerOpen] = useState(false);
     const handlePanelAction = (type: string, payload?: any) => {
         switch (type) {
+            case 'voice-close':if(!busyVoice)setMedia(undefined);break;
+            case 'voice-input':if(!busyVoice){setShowPanel('none');setMedia(old=>old==='voice'?undefined:'voice');}break;
+            case 'virtual-media':setMedia('visual');setShowPanel('none');break;
             case 'export-chat': setShowPanel('none'); setRecordManagerOpen(true); break;
             case 'send-emoji':
                 handleSendMessage(payload.url, 'emoji');
@@ -1567,6 +1645,8 @@ const GroupChat: React.FC = () => {
 
         const header = `【系统：群聊模拟器配置】
 当前群名: "${activeGroup?.name}"
+${groupInteraction}
+${groupRoster(groupMembers)}
 当前系统时间: ${currentTimeStr}
 时间流逝感知: ${timeGapInfo}
 
@@ -1579,7 +1659,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         currentMsgs: Message[],
         sharedScene: ReturnType<typeof ContextBuilder.buildGroupSharedScene>,
     ): Promise<string> => {
-        const timelineCap = activeGroup?.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP;
+        if(!activeGroup)return "";
         // 记忆宫殿检索源用当前群线程（滤掉媒体消息，base64 不能进 embedding query）：
         // 角色应召回与"群里正聊的话题"相关的记忆，而不是私聊近况（旧行为，召回跑偏）
         const liveGroupMsgs = currentMsgs.filter(m => m.id > (activeGroup?.archivedThroughMessageId || 0));
@@ -1600,11 +1680,11 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
 
         // 私聊+群聊合并时间线：让角色看清两条线的先后关系，感情才能衔接。
         // 私聊侧遵守角色的原文范围，再与本群独立窗口合并。
-        const privateMsgs = await loadCharacterContextMessages(member);
+        const privateMsgs = privateForGroup(await loadCharacterContextMessages(member),activeGroup,member.id,activeGroup.replyMode==='roundRobin');
         const memberTimeline = buildMemberTimeline({
             privateMsgs,
-            groupMsgs: liveGroupMsgs,
-            cap: timelineCap,
+            groupMsgs: [],
+            cap: Math.max(privateMsgs.length,1),
             resolveSpeaker: (m) => m.charId === member.id
                 ? '我'
                 : (characters.find(c => c.id === m.charId)?.name || '未知成员'),
@@ -1617,18 +1697,10 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
 <<< 角色档案 START: ${member.name} (ID: ${member.id}) >>>
 ${coreContext}
 
-[重点：私聊状态 (Private Context)]:
-- **私聊空窗期**: ${privateGapInfo}
-- **重要指令**: 如果 [私聊空窗期] 显示 "刚刚" 或 "几小时前"，请【忽略】群聊的时间流逝感知。哪怕群里很久没说话，只要你和用户私底下刚聊过，就【严禁】说 "好久不见" 或表现出疏离感。
-- 你的近期互动时间线（按时间排序；[私聊]=你和用户单独聊的，别人看不见；[群聊]=本群公开记录。仅作为你内心状态的底色，不要变成默认反应模板）：
+[仅 ${member.name} 知情的私下背景，上次私聊：${privateGapInfo}]
 ${memberTimeline || '(暂无互动记录)'}
-- **先认清 U**：群聊里的用户，就是你一直在私聊、记忆和印象里认识的同一个人。已经建立的关系、承诺和亲密程度继续成立；公开场合可以换一种表达方式，但不能重置关系或突然把 U 当成普通陌生群友。
-${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
-  · 私聊在吵架 → **可能**有点别扭/冷淡/借题发挥，但**强度由你的性格决定**。情绪稳定的人不会因为私下闹矛盾就在群里失态；脾气大的人才会带情绪到群里。绝大多数情况是"心里有点疙瘩"而不是"摆脸色给所有人看"。
-  · 私聊在甜蜜 → **可能**想低调、不好意思声张，或者反而想隐隐显摆一下，看你性格。**不必每次都"支支吾吾"**——这是套路化反应，不真实。
-  · 关键原则：你是一个完整的人，不是"私聊状态的应激反应器"。群里此刻的状态由你本身、群聊话题和既有关系共同决定；私聊不必抢占群聊中心，但它建立的关系底色不会消失。
-` : `- 私聊状态仅作为既有关系与历史背景；根据自身设定、群聊话题和当前互动决定发言，不必让私聊成为群聊中心。
-`}<<< 角色档案 END >>>
+延续已有关系。私下近况不代替群内话题，也不要把其他成员的私人经历当成自己的见闻。
+<<< 角色档案 END >>>
 `;
     };
 
@@ -1665,7 +1737,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
     /** 群公共话题盒：每群只调用一次总结 API，不再按开启记忆宫殿的成员分别复制。 */
     const createNextGroupTopicBox = async (force: boolean = false): Promise<boolean> => {
-        if (!activeGroup || topicArchiveLockRef.current || !isRunnableAuxiliaryApi(apiConfig)) return false;
+        const llm=route('summary');
+        if(!isRunnableAuxiliaryApi(llm)){if(force)addToast('群聊总结预设不可用，请检查 API','error');return false;}
+        if (!activeGroup || topicArchiveLockRef.current) return false;
         const groupForArchive = activeGroup;
         topicArchiveLockRef.current = true;
         if (force) setIsSummarizing(true);
@@ -1679,11 +1753,11 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             }
             setGroupPalaceStatus(`正在把 ${batchPlan.messages.length} 条旧群聊整理成公共话题盒…`);
             setSummaryProgress(`正在整理 ${batchPlan.messages.length} 条旧群聊…`);
-            const prompt = buildGroupTopicPrompt(groupForArchive, batchPlan.messages, charactersRef.current, userProfile.name);
-            const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+            const prompt = (await loadGroupRelationshipContext(groupForArchive.members,{sharedOnly:true}))+'\n只总结群内真实发言，不把关系背景写成新发生的事。\n'+buildGroupTopicPrompt(groupForArchive, batchPlan.messages, charactersRef.current, userProfile.name);
+            const response = await fetch(`${llm.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey || 'sk-none'}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: MIN_FIXED_OUTPUT_TOKENS }),
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llm.apiKey || 'sk-none'}` },
+                body: JSON.stringify({ model: llm.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: MIN_FIXED_OUTPUT_TOKENS }),
                 __sullyMeta: { appId: 'groupchat', appName: '群聊', purpose: '群话题归档总结' },
             } as RequestInit);
             if (!response.ok) throw new Error(`API 返回 ${response.status}`);
@@ -1776,10 +1850,11 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
     };
 
     const triggerDirector = async (currentMsgs: Message[], abort: AbortController) => {
+        const llm=route('director');
 
         if (!activeGroup) return;
-        if (!isRunnableAuxiliaryApi(apiConfig)) {
-            roundToast('请先在设置里填好 API', 'error');
+        if (!isRunnableAuxiliaryApi(llm)) {
+            roundToast('请检查群聊 API 预设或全局配置', 'error');
             return;
         }
         const page = pageRef.current;
@@ -1847,19 +1922,19 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + format;
 
             const data = await completeGroupChatWithMcp({
-                reasoningEffort: apiConfig.reasoningEffort,
-                url: `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`,
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey || 'sk-none'}` },
+                reasoningEffort: llm.reasoningEffort,
+                url: `${llm.baseUrl.replace(/\/+$/, '')}/chat/completions`,
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llm.apiKey || 'sk-none'}` },
                 body: {
-                    model: apiConfig.model,
+                    model: llm.model,
                     messages: await buildGroupRequestMessages(groupMembers, prompt, history),
-                    temperature: apiConfig.temperature ?? 0.9,
-                    max_tokens: dialogueMaxTokens(apiConfig)
+                    temperature: llm.temperature ?? 0.9,
+                    max_tokens: dialogueMaxTokens(llm)
                 },
                 groupId: activeGroup.id,
                 userName: userProfile.name,
                 signal: abort.signal,
-                previewHooks: apiConfig.stream ? {
+                previewHooks: llm.stream ? {
                     onDelta: (_delta, text) => { fullText = text; pump.schedule(); },
                 } : undefined,
                 onStatus: setMcpStatus,
@@ -1887,7 +1962,9 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             if (isOutputLimitReason(readFinishReason(data))) {
                 if (!String(rawContent).trim()) throw new Error(outputLimitIncompleteMessage());
             }
-            const actions = parseDirectorActions(rawContent, [...groupMembers, ...npcs]);
+            noteView(activeGroup.id,groupMembers.map(m=>m.id),currentMsgs.at(-1)?.id||0);
+            if(/^\s*\[\s*\]\s*$/.test(rawContent))return;
+            const actions = parseDirectorActions(rawContent, [...groupMembers, ...npcs]).slice(0,30);
             if (actions.length && isTruncatedCompletionAtOutputLimit(data)) roundToast(outputLimitTruncatedNote(), 'info');
             if (actions.length === 0 && String(rawContent).trim()) {
                 console.error('Director Parse Error', rawContent);
@@ -1981,16 +2058,25 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     });
 
             };
-            for (const member of groupMembers) {
+            const priority = (m?:Message) => m?.metadata?.groupMentionIds?.length ? groupMembers.filter(c=>m.metadata?.groupMentionIds?.includes(c.id)) : mentions(m?.content||'',groupMembers);
+            const first=priority(currentMsgs.at(-1));
+            const candidates=groupMembers.filter(c=>!first.includes(c));
+            if(!activeGroup.orchestrated)for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
+            const queue=activeGroup.orchestrated?[...groupMembers]:[...first,...candidates.slice(0,Math.max(0,2+Math.floor(Math.random()*3)-first.length))];
+            const attempts=new Map<string,number>();
+            let turns=0;
+            while (queue.length && turns++ < (activeGroup.orchestrated?groupMembers.length:6)) {
+                const member=queue.shift()!;
+                attempts.set(member.id,(attempts.get(member.id)||0)+1);
                 if (abort.signal.aborted) break;
                 try {
-                    const dialogueApi = resolveDialogueApi(apiConfig, member);
+                    const dialogueApi = route('single',member);
                     if (!isRunnableAuxiliaryApi(dialogueApi)) throw new Error("请配置该角色或设置中的 API");
                     // 每位成员基于"此刻"的群历史构建上下文——包含本轮先发言成员的新消息
                     const { header, sharedScene } = buildGroupSystemHeader(roundMsgs, groupMembers);
                     const memberBlock = await buildMemberBlock(member, roundMsgs, sharedScene);
                     const liveRoundMsgs = roundMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
-                    const historyWindow = liveRoundMsgs.slice(-contextLimit);
+                    const historyWindow = liveRoundMsgs.slice(-Math.min(80,contextLimit));
                     const preparedHistory = await materializeVisionDescriptions(historyWindow, apiConfig.visionApi, {
                         appId: 'groupchat',
                         appName: '群聊',
@@ -2059,6 +2145,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         if (!String(data.choices?.[0]?.message?.content ?? '').trim()) throw new Error(outputLimitIncompleteMessage());
                         roundToast(outputLimitTruncatedNote(), 'info');
                     }
+                    noteView(activeGroup.id,[member.id],roundMsgs.at(-1)?.id||0);
                     const { skipped, content } = stripSkipMarker(String(data.choices?.[0]?.message?.content ?? ''), member.name);
                     if (activeGroup.orchestrated) {
                         drafts.push(parseMemberDraft({ charId:member.id, name:member.name, letter:draftLetter(drafts.length) },
@@ -2070,7 +2157,20 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     await deliver([{charId:member.id,content}], {outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data)});
 
                     // 刷新滚动历史给下一位成员
-                    roundMsgs = await DB.getGroupMessages(activeGroup.id);
+                    const previousId=roundMsgs.at(-1)?.id||0;
+                    roundMsgs = (await DB.getRecentGroupMessagesWithCount(activeGroup.id,Math.max(80,contextLimit))).messages;
+                    const fresh=roundMsgs.filter(m=>m.id>previousId&&m.charId===member.id);
+                    const targets=[...new Set(fresh.flatMap(priority))];
+                    for(const target of targets.reverse()){
+                        if(target.id===member.id||(attempts.get(target.id)||0)>=2)continue;
+                        if(queue.includes(target))queue.splice(queue.indexOf(target),1);
+                        queue.unshift(target);
+                    }
+                    if(!targets.length&&fresh.some(m=>/[？?]/.test(m.content))){
+                        const lastSpeaker=roundMsgs.slice().reverse().find(m=>m.id<=previousId&&m.charId!==member.id);
+                        const reply=groupMembers.find(c=>c.id===lastSpeaker?.charId);
+                        if(reply&&!queue.includes(reply)&&(attempts.get(reply.id)||0)===1)queue.unshift(reply);
+                    }
 
                     // 成员间随机间隔，增强真实感
                     if (!abort.signal.aborted) {
@@ -2089,7 +2189,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     history:publicHistory, signal:abort.signal, nameOf, notice:text => roundToast(text,'info'),
                     request: async (tail, id) => {
                         const member = groupMembers.find(c => c.id === id);
-                        const api = member ? resolveDialogueApi(apiConfig,member) : apiConfig;
+                        const api = member ? route('single',member) : route('arrange');
+                        if(!member)tail=[{role:'user',content:await loadGroupRelationshipContext(groupMembers.map(m=>m.id))+'\n'+groupInteraction},...tail];
                         if (!isRunnableAuxiliaryApi(api)) throw Error('请配置 API');
                         const purpose = member ? '群聊点名补答' : '群聊编排';
                         setMcpStatus(member ? member.name + ' 正在补答' : '正在安排发言顺序');
@@ -2159,7 +2260,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         enabled: inputPreferences.autoReply,
         conversationId: activeGroup?.id || null,
         active: view === 'chat' && !!activeGroup,
-        blocked: isInputFocused || hasDraft || showPanel !== 'none' || modalType !== 'none'
+        blocked: !!media || busyVoice || isInputFocused || hasDraft || showPanel !== 'none' || modalType !== 'none'
             || selectionMode || isSummarizing || !!cleanupGroup || confirming,
         generating: isTyping,
         onGenerate: () => { void triggerGroupAI(); },
@@ -2282,11 +2383,13 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
         : groupChatRootClass;
     const finalGroupRootStyle = acnh
         ? { backgroundColor: '#F6F0D8', backgroundImage: 'none' }
-        : groupChatRootStyle;
+        : activeGroup?.groupWallpaper&&/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(activeGroup.groupWallpaper)
+        ? {backgroundImage:'url("'+activeGroup.groupWallpaper+'")',backgroundSize:'cover',backgroundPosition:'center'}
+        : qq?{backgroundColor:'#f2f1ed',backgroundImage:'none'}:groupChatRootStyle;
     return (
         <div className="h-full w-full relative overflow-hidden text-slate-900">
             <ChatRuntimeStyle />
-            <div className={`sully-chat-root ${finalGroupRootClass}`} style={finalGroupRootStyle}>
+            <div className={`sully-chat-root ${!acnh&&qq?'group-qq':''} ${activeGroup?.groupWallpaper?'group-photo':''} ${finalGroupRootClass}`} style={finalGroupRootStyle}>
             {/* 外观 App 的全局聊天细节与私聊共用同一份生成 CSS。 */}
             {groupFineTuneCss && <style>{groupFineTuneCss}</style>}
             {/* 白框自定义 CSS：全局默认在前、群专属在后（后者叠加覆盖）。作用于 .sully-chat-* 各零件。 */}
@@ -2367,8 +2470,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 onShowCharsPanel={openGroupSettings}
                 hideBuffs
                 headerStyle={osTheme.chatHeaderStyle}
-                avatarShape={osTheme.chatAvatarShape}
-                headerAlign={osTheme.chatHeaderAlign}
+                avatarShape={qq?'rounded':osTheme.chatAvatarShape}
+                headerAlign={qq?'left':osTheme.chatHeaderAlign}
                 headerDensity={osTheme.chatHeaderDensity}
                 statusStyle={osTheme.chatStatusStyle}
                 chromeStyle={osTheme.chatChromeStyle}
@@ -2386,7 +2489,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     setVoiceDialogueLines(lines);
                 }}>{selectionMode ? `为所选角色消息配音` : '选择消息配音'}</button>
             </div>}
-            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onScroll={historyWindow.handleScroll} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden pt-6 pb-6 no-scrollbar" data-chat-scrollport="" ref={scrollRef} onScroll={e=>{const list=e.currentTarget;pinned.current=list.scrollHeight-list.scrollTop-list.clientHeight<96;historyWindow.handleScroll();}} onClick={() => { if (inputPreferences.autoReply) setShowPanel('none'); }}>
                 <ChatSubtitleLayer enabled={Object.keys(subtitleScopes).length>0} scopedSettings={subtitleScopes}>
                 {!!historyWindow.range && <div className="sticky top-0 z-20 flex justify-center gap-2 pb-2 text-xs font-bold text-slate-700">
                     {searchPage==='away' && <button className="rounded-full bg-white px-3 py-2 shadow" onClick={()=>setSearchPage('open')}>返回搜索结果</button>}
@@ -2429,6 +2532,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || characters.some(c=>c.id===m.charId && isGroupVoiceActive(activeGroup,c) && canSynthesizeSpeech(c,apiConfig))) ? groupVoice.onPlayVoice : undefined}
                             voiceState={groupVoice.voiceLoading.has(m.id) ? '生成中' : groupVoice.playingMsgId===m.id ? '停止播放' : groupVoice.voiceDataMap[m.id] ? '播放语音' : '合成并播放'}
                             isUser={isUser}
+                            voiceUrl={groupVoice.voiceDataMap[m.id]?.url}
+                            onMention={char&&!isUser&&activeGroup?.members.includes(m.charId)?()=>insertMention(char as CharacterProfile):undefined}
                             char={char}
                             userAvatar={userProfile.avatar}
                             onImageClick={handleGroupImageClick}
@@ -2440,18 +2545,18 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             nameOf={nameOf}
                             onPacketClick={openPacketDetail}
                             styleConfig={isUser ? userBubbleTheme.user : (memberTheme?.ai || PRESET_THEME_GROUP.ai)}
-                            themeScopeClass={isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme')}
-                            isFirstInGroup={isFirstInGroup}
+                            themeScopeClass={(isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme'))+((isUser?!activeGroup?.userBubbleThemeId:!memberTheme)?' group-base-bubble':'')}
+                            isFirstInGroup={qq||isFirstInGroup}
                             isLastInGroup={isLastInGroup}
                             isLatestMessage={!nextMessage}
-                            avatarShape={osTheme.chatAvatarShape}
-                            avatarSize={osTheme.chatAvatarSize}
-                            avatarPlacement={osTheme.chatAvatarPlacement}
-                            avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
+                            avatarShape={qq?'rounded':osTheme.chatAvatarShape}
+                            avatarSize={qq?'medium':osTheme.chatAvatarSize}
+                            avatarPlacement={qq?'beside':osTheme.chatAvatarPlacement}
+                            avatarMode={qq?'every_message':resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
                             bubbleVariant={osTheme.chatBubbleStyle}
                             messageSpacing={osTheme.chatMessageSpacing}
                             showTimestamp={osTheme.chatShowTimestamp}
-                            timestampPosition={osTheme.chatTimestampPosition}
+                            timestampPosition={qq?'top_center':osTheme.chatTimestampPosition}
                             startsDay={dayStarts[i]}
                             startsTimeSegment={timeSegmentStarts[i] || dayStarts[i]}
                         />
@@ -2467,13 +2572,13 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                             onImageClick={() => {}} onPacketClick={() => {}} onLongPress={() => {}}
                             onReply={() => {}} onToggleSelect={() => {}} selectionMode={false} isSelected={false}
                             styleConfig={memberBubbleThemes.get(bubble.charId)?.ai || PRESET_THEME_GROUP.ai}
-                            themeScopeClass={memberThemeScopeClasses.get(bubble.charId) || 'sully-group-default-theme'}
-                            isFirstInGroup={all[i - 1]?.charId !== bubble.charId}
+                            themeScopeClass={memberThemeScopeClasses.get(bubble.charId) || 'sully-group-default-theme group-base-bubble'}
+                            isFirstInGroup={qq||all[i - 1]?.charId !== bubble.charId}
                             isLastInGroup={all[i + 1]?.charId !== bubble.charId}
                             isLatestMessage={i === all.length - 1}
-                            avatarShape={osTheme.chatAvatarShape} avatarSize={osTheme.chatAvatarSize}
-                            avatarPlacement={osTheme.chatAvatarPlacement}
-                            avatarMode={resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
+                            avatarShape={qq?'rounded':osTheme.chatAvatarShape} avatarSize={qq?'medium':osTheme.chatAvatarSize}
+                            avatarPlacement={qq?'beside':osTheme.chatAvatarPlacement}
+                            avatarMode={qq?'every_message':resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
                             bubbleVariant={osTheme.chatBubbleStyle} messageSpacing={osTheme.chatMessageSpacing}
                             showTimestamp="never"
                         />
@@ -2503,10 +2608,12 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
             {/* 输入区 — 复用私聊 ChatInputArea（输入/表情面板/多选删除随 OS 外观设置），
                 actions 面板整体替换为群聊自己的 4 格 */}
-            <AlbumPhotoPicker key={activeGroup?.id} inputRef={fileInputRef} onImageSelect={handleImageFile} />
+            <AlbumPhotoPicker key={"album:"+activeGroup?.id} inputRef={fileInputRef} onImageSelect={handleImageFile} />
             <input type="file" ref={videoInputRef} className="hidden" accept="video/*" onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void handleVideoSelect(file);}}/>
             {videoProgress&&<div role="status" className="px-4 py-2 text-xs text-slate-500">视频处理中 {videoProgress.done}/{videoProgress.total}<button onClick={()=>{videoRunRef.current?.abort();setVideoProgress(null);}} className="ml-4">取消</button></div>}
+            {!selectionMode&&activeGroup&&<GroupMentionPicker draft={draft} members={characters.filter(c=>activeGroup.members.includes(c.id))} insert={m=>insertMention(m,true)}/>}
             <ChatInputArea
+                personalMediaEnabled voicePanelOpen={media==='voice'} voiceBusy={busyVoice}
                 key={activeGroup?.id}
                 input={draft}
                 setInput={setInput}
@@ -2611,17 +2718,38 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
                 }
             />
+            {media&&activeGroup&&!selectionMode&&<PersonalMediaComposer key={activeGroup.id+media} conversationId={activeGroup.id}
+              sheet={media==='visual'} visualOnly={media==='visual'} onClose={()=>setMedia(undefined)} onBusyChange={setBusyVoice}
+              onRecognize={isAudioApiReady(apiConfig.audioApi)?async blob=>recognizeUserRecording(await audioBlobToPayload(await recordingToWav(blob),'voice.wav'),apiConfig.audioApi!,undefined,true):undefined}
+              onSend={async(content,blob,duration,signal,pending,done)=>{
+                if(blob){
+                 const result=done||await pending?.catch(()=>undefined);
+                 const ref=await putImageBlob(await recordingToWav(blob));signal?.throwIfAborted();
+                 if(videoOwnerRef.current!==activeGroup.id)return;
+                 await handleSendMessage(ref,'audio',{duration,fileName:'voice.wav',...(result?recordingMetadata(result,true):{})});
+                }else await handleSendMessage(content,'text',{});
+                setMedia(undefined);
+              }}/>}
             </div>
             {/* .sully-chat-root 仅包裹群聊舞台；对话框与底部面板挂载在舞台外，避免白框顶层规则继承进系统界面。 */}
 
             {voiceDialogueLines && <DialogueVoicePanel lines={voiceDialogueLines} apiConfig={apiConfig} onClose={() => setVoiceDialogueLines(null)} />}
             {previewImage && <ImageViewer {...previewImage} onClose={() => setPreviewImage(null)} />}
 
+            {monitor&&<UsagePanel group onClose={()=>setMonitor(false)}/>}
             {/* --- Modals --- */}
 
             {/* Group Settings Modal */}
-            <Modal isOpen={modalType === 'settings'} title="群组设置" onClose={() => setModalType('none')} footer={<button onClick={handleUpdateGroupInfo} className="w-full py-3 bg-violet-500 text-white font-bold rounded-2xl shadow-lg shadow-violet-200">保存修改</button>}>
+            <Modal isOpen={modalType === 'settings'} title="群组设置" onClose={() => setModalType('none')} footer={<button onClick={handleUpdateGroupInfo} className="w-full py-3 bg-yellow-300 text-black font-bold rounded-2xl shadow-sm">保存修改</button>}>
                 <div className="space-y-6">
+                    <div className="rounded-2xl bg-yellow-50 p-4 text-sm text-stone-800">
+                    <button type="button" className="font-bold" disabled={digestBusy} onClick={()=>void readToday()}>{digestBusy?'整理中…':'生成今日速览 ↗'}</button>
+                    <p className="text-xs mt-1">今天最近 300 条 · 使用已保存的总结 API 一次 · 不写入记忆</p>
+                    {digest&&digest.group===activeGroup?.id&&<div className="whitespace-pre-wrap mt-3">{digest.text}</div>}</div>
+                    {activeGroup&&<GroupSocialSettings group={activeGroup.id} members={characters.filter(c=>activeGroup.members.includes(c.id))} value={social} set={setSocial} presets={apiPresets} monitor={()=>setMonitor(true)}/>}
+                    <div className="p-4 rounded-2xl bg-stone-100 text-sm"><b>本群聊天背景</b>
+                     {wallpaper&&<img alt="背景预览" src={wallpaper} className="rounded-xl h-24 object-cover w-full mt-3"/>}
+                     <div className="flex gap-2 mt-2">{wallpaperPicker.input}<button disabled={wallpaperPicker.reading} className="bg-yellow-300 p-3 rounded-xl flex-1" onClick={wallpaperPicker.open}>选择图片</button><button className="p-3 bg-white rounded-xl" onClick={()=>setWallpaper(undefined)}>恢复默认</button></div></div>
                     {/* Header Info */}
                     <div className="flex justify-center">
                         <div onClick={() => cropPicker.open()} className="w-24 h-24 rounded-3xl bg-slate-100 border-2 border-dashed border-slate-300 flex items-center justify-center cursor-pointer overflow-hidden relative group hover:border-violet-400">
@@ -2655,8 +2783,8 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                                 onClick={() => { setTempReplyMode('roundRobin'); trackEvent('切换群聊回复生成模式', { mode: 'roundRobin' }); }}
                                 className={`p-3 rounded-xl border cursor-pointer transition-all ${tempReplyMode === 'roundRobin' ? 'border-violet-400 bg-violet-50 ring-1 ring-violet-400' : 'border-slate-200 bg-white hover:border-slate-300'}`}
                             >
-                                <div className="text-xs font-bold text-slate-700">轮询模式</div>
-                                <p className="text-[9px] text-slate-400 mt-1 leading-tight">每位成员单独调用一次 API，默认按顺序逐个发言，可潜水。更真实、彻底防串号，但更慢，token 消耗约为导演模式 × 成员数。</p>
+                                <div className="text-xs font-bold text-slate-700">自由轮询</div>
+                                <p className="text-[9px] text-slate-400 mt-1 leading-tight">每位成员单独调用，点名优先，可接话、潜水。自由轮询最多 6 次。更真实、彻底防串号，但更慢，token 消耗约为导演模式 × 成员数。</p>
                             </div>
                         </div>
                     </div>
@@ -2667,7 +2795,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         <span className="block mt-1 text-xs text-slate-500">沿用成员的语音和自动播放设置。播放时可能产生语音合成费用。</span></label>
                     {tempReplyMode === 'roundRobin' && <label className="block text-xs text-slate-700">
                         <input type="checkbox" checked={tempOrchestrated} onChange={e => setTempOrchestrated(e.target.checked)} /> 编排轮询
-                        <p className="text-[11px] mt-1 text-slate-500">先各自拟稿，再用主 API 排序一次。被点名者可优先回应，每人可能额外调用一次补答。</p>
+                        <p className="text-[11px] mt-1 text-slate-500">先各自拟稿，再用群聊 API 排序一次。被点名者可优先回应，每人可能额外调用一次补答。</p>
                     </label>}
                     <div className="space-y-2 border-t pt-3 text-xs text-slate-700">
                         <div className="flex justify-between items-center"><b>手动群友</b>
@@ -2735,7 +2863,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                         </div>
                         <div className="text-xs font-bold text-slate-700 mb-2">我的气泡</div>
                         <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-                            {[{ id: '', name: '默认·紫', color: PRESET_THEME_GROUP.user.backgroundColor },
+                            {[{ id: '', name: social.qq!==false?'默认·浅黄':'默认·紫', color: social.qq!==false?'#fff0ad':PRESET_THEME_GROUP.user.backgroundColor },
                               ...Object.values(PRESET_THEMES).map(t => ({ id: t.id, name: t.name, color: t.user.backgroundColor })),
                               ...customThemes.map(t => ({ id: t.id, name: `${t.name} (DIY)`, color: t.user.backgroundColor }))].map(opt => (
                                 <button
@@ -2752,7 +2880,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
 
                     {/* Context Limit */}
                     <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">AI 上下文条数 ({contextLimit})</label>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">群像历史 ({contextLimit}) · 独立轮询最多 80 条</label>
                         <input type="range" min="20" max="5000" step="10" value={contextLimit} onChange={e => { const v = parseInt(e.target.value); setContextLimit(v); localStorage.setItem('groupchat_context_limit', String(v)); }} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
                         <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>20 (省流)</span><span>5000 (超长记忆)</span></div>
                         <p className="text-[9px] text-slate-400 mt-1 leading-tight">角色每次发言时参考多少条群聊历史。越多越连贯，但越慢、越费 token。</p>
@@ -2761,17 +2889,17 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     {/* Private Chat Group Context Cap */}
                     <div className="pt-2 border-t border-slate-100">
                         <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">私聊里"近期群活动"取条数 ({tempPrivateContextCap})</label>
-                        <input type="range" min="20" max="500" step="10" value={tempPrivateContextCap} onChange={e => setTempPrivateContextCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
-                        <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>20 (省流)</span><span>500 (完整)</span></div>
-                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">本群成员在自己的私聊里，最多看到本群最近多少条消息作为"近期群活动"上下文。</p>
+                        <input type="range" min="0" max="500" step="10" value={tempPrivateContextCap} onChange={e => setTempPrivateContextCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
+                        <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>关闭</span><span>500 (上限)</span></div>
+                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">一天后最多 30 条，三天后最多 10 条，满七天退出。私聊群背景合计约 3000 Token。</p>
                     </div>
 
                     {/* Member Timeline Cap */}
                     <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">成员互动时间线条数 ({tempMemberTimelineCap})</label>
-                        <input type="range" min="20" max="200" step="10" value={tempMemberTimelineCap} onChange={e => setTempMemberTimelineCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
-                        <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>20 (省流)</span><span>200 (完整)</span></div>
-                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">群里发言时，每位成员参考的"私聊+群聊合并时间线"条数。这条时间线让角色在群里的感情与私聊衔接。</p>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">每人私聊条数 ({tempMemberTimelineCap||"自动"})</label>
+                        <input type="range" min="0" max="200" step="10" value={tempMemberTimelineCap} onChange={e => setTempMemberTimelineCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
+                        <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>自动</span><span>200 (上限)</span></div>
+                        <p className="text-[9px] text-slate-400 mt-1 leading-tight">按近 6 小时、当天、3 天、7 天分段。自动为群像 70 条、单人 100 条，另带最多 5 张朋友圈或彼方卡片。</p>
                     </div>
 
                     {/* 公共话题盒：一次总结，全群共享，并在成盒时送达所有成员私聊。 */}
@@ -3151,12 +3279,12 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
             {/* 群聊记忆规则 */}
             <Modal isOpen={modalType === 'help'} title="群聊记忆规则" onClose={() => setModalType('none')}>
                 <div className="space-y-4 text-sm text-slate-600 leading-relaxed">
-                    <div className="rounded-2xl bg-violet-50 border border-violet-100 p-4 text-violet-800">
-                        群聊内容不是排队延迟发送。角色在私聊中“隔天提起”，通常是最近群聊、话题盒或个人群聊记忆被当作本轮话题选中了。
+                    <div className="rounded-2xl bg-yellow-50 border border-yellow-200 p-4 text-stone-800">
+                        群聊与私聊分开标注。角色偶尔提起早先的话题，可能来自近期群消息、公共话题盒或个人记忆。
                     </div>
                     <div>
                         <div className="font-bold text-slate-800 mb-1">最近群聊</div>
-                        <p>角色生成私聊回复时，会看到自己参与群聊中的最近一段消息。记录同时带具体日期和“约 N 天前”，避免把旧消息误认成刚刚发生。</p>
+                        <p>私聊默认最多读取 100 条近期群消息，合计约 3000 Token 以内。保留原消息时间。距今 1–3 天最多带 30 条，3–7 天最多带 10 条，满 7 天退出。设为 0 可关闭原文读取，群记录仍然保留。</p>
                     </div>
                     <div>
                         <div className="font-bold text-slate-800 mb-1">公共话题盒</div>
@@ -3164,7 +3292,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     </div>
                     <div>
                         <div className="font-bold text-slate-800 mb-1">个人群聊记忆</div>
-                        <p>启用群聊记忆宫殿后，较旧群聊会以第三人称分别整理进参与角色的记忆宫殿。它不会要求角色立刻回复，只提供后续回忆依据。</p>
+                        <p>话题盒与角色自己的记忆分别保留。生成今日速览只展示结果，不会把它存成新的记忆。</p>
                     </div>
                     <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-xs text-slate-500">
                         模型看到一段记录，不代表必须马上回应；是否主动提起仍会受当前话题和角色性格影响。
@@ -3200,7 +3328,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                     if(ok) setSearchPage('away');
                     return ok;
                 }} />}
-            {recordManagerOpen && activeGroup && <ChatRecordManager key={activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onFind={() => {setRecordManagerOpen(false);setSearchPage("open");}} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
+            {recordManagerOpen && activeGroup && <ChatRecordManager key={"records:"+activeGroup.id} owner={{ id: activeGroup.id, group: true }} name={activeGroup.name} onFind={() => {setRecordManagerOpen(false);setSearchPage("open");}} onClose={() => setRecordManagerOpen(false)} onImported={() => { void refreshMessages(activeGroup.id); }} />}
 
         </div>
     );

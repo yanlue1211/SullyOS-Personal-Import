@@ -15,12 +15,12 @@ it('records only moments calls and leaves the real arguments and response unchan
  expect(readMonitor()?.entries[0]).toMatchObject({role:'阿青',purpose:'社交活动',model:'test-model',host:'api.invalid',state:'ok',input:100000,output:10,cached:90000});
  const stored=localStorage.getItem(MONITOR_KEY)!;expect(stored).not.toMatch(/PRIVATE_KEY|PRIVATE_URL|PRIVATE_BODY|PRIVATE_REPLY/);
 });
-it('stops at two days while continuing every real model request',async()=>{
+it('keeps recording after two days while continuing every real model request',async()=>{
  vi.useFakeTimers({toFake:['Date']});
  await momentsFetchJson('https://api.invalid',options,0,0,meta);
  vi.setSystemTime(Date.now()+2*86400000+1);
  await momentsFetchJson('https://api.invalid',options,0,0,meta);
- expect(safeFetchJson).toHaveBeenCalledTimes(2);expect(readMonitor()?.entries).toHaveLength(1);
+ expect(safeFetchJson).toHaveBeenCalledTimes(2);expect(readMonitor()?.entries).toHaveLength(2);
 });
 it('clear and disable never resurrect in-flight calls',async()=>{
  let resolve!:(data:any)=>void;vi.mocked(safeFetchJson).mockImplementationOnce(()=>new Promise(r=>resolve=r));

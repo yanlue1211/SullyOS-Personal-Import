@@ -1,3 +1,5 @@
+import {groupUsage} from '../features/moments/usage';
+import {resolveTtsProvider} from '../utils/ttsProvider';
 // 群聊语音条：合成、落库、回填、播放与自动播放排队。规矩照私聊（apps/Chat.tsx 的语音那几段），
 // 差异与原因见 docs/group-chat.md「语音条」：整段合成不走流式语音，自动播放按消息顺序排队。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -57,6 +59,8 @@ export function useGroupVoice(input: {
         if (!member || !text || !canSynthesizeSpeech(member, config)) return Promise.resolve(null);
         const run = (async () => {
             setVoiceLoading(prev => new Set(prev).add(msg.id));
+            const at=Date.now();
+            let state:'ok'|'error'|'aborted'='error';
             try {
                 let source: TtsAudioSource | undefined;
                 const lang = member.chatVoiceLang || undefined;
@@ -66,6 +70,7 @@ export function useGroupVoice(input: {
                     groupId: config.minimaxGroupId || undefined,
                     emotion: text.emotion,
                 });
+                state='ok';
                 let current = true;
                 try {
                     current = await DB.saveMessageVoiceIfCurrent(msg, {
@@ -84,11 +89,12 @@ export function useGroupVoice(input: {
                 setVoiceDataMap(prev => ({ ...prev, [msg.id]: { url, originalText: text.originalText, spokenText: text.displaySpoken, lang } }));
                 return url;
             } catch (error: any) {
-                if (error?.name === 'AbortError') return null;
+                if (error?.name === 'AbortError') {state='aborted';return null;}
                 failed.current.add(msg.id);
                 latest.current.addToast(`语音生成失败: ${error?.message || '未知错误'}`, 'error');
                 return null;
             } finally {
+                groupUsage({id:'voice-'+msg.id+'-'+at,at,role:member.name,purpose:'语音合成',model:resolveTtsProvider(config),host:'',state,durationMs:Date.now()-at});
                 requests.current.delete(msg.id);
                 setVoiceLoading(prev => { const next = new Set(prev); next.delete(msg.id); return next; });
             }

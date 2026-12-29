@@ -52,7 +52,7 @@ import { isWorkerReachableUrl } from './amsgToolPack';
 import { getCharNameById } from './charNameRegistry';
 import { getLocalDateKey } from './localDate';
 import { getDailyScheduleForChar } from './dailySchedule';
-import { formatRelativeAge } from './groupChat/relativeTime';
+import {recentForPrivate,groupBudget} from './groupChat/social';
 import { isBlobRef } from './blobRef';
 import { voiceLanguagePromptLabel } from './voiceLanguage';
 import { normalizeVoiceTags } from './sanitize';
@@ -468,13 +468,11 @@ export const ChatPrompts = {
                 if (memberGroups.length === 0) return '';
                 const perGroup = await Promise.all(
                     memberGroups.map(async g => {
-                        const cap = g.privateContextCap ?? 80;
-                        const msgs = Number.isInteger(cap) && cap > 0
-                            ? (await DB.getRecentGroupMessagesWithCount(g.id, cap)).messages
-                            : await DB.getGroupMessages(g.id);
+                        const cap = Math.max(0,Math.min(500,Math.floor(g.privateContextCap ?? 100)));
+                        const msgs = cap ? (await DB.getRecentGroupMessagesWithCount(g.id, cap)).messages : [];
                         return {
                             groupName: g.name, cap,
-                            msgs: msgs.filter(m => m.id > (g.archivedThroughMessageId || 0)),
+                            msgs: recentForPrivate(msgs.filter(m => m.id > (g.archivedThroughMessageId || 0)),cap),
                         };
                     })
                 );
@@ -492,20 +490,16 @@ export const ChatPrompts = {
                     if (m.charId === char.id) return `你（${char.name}）`;
                     return getCharNameById(m.charId) || '群友';
                 };
-                const groupLogStr = recentGroupMsgs.map(m => {
+                const groupLogStr = groupBudget(recentGroupMsgs.map(m => {
                     // 时间戳按角色所在时区读：同一份 prompt 里私聊历史用的就是角色的钟
                     // （下面 buildMessageHistory 走 formatDate(ts, charTz)），群聊这行要是
                     // 跟着设备走，纽约角色会看到两套时间。
                     const dateStr = ChatPrompts.formatDate(m.timestamp, charTz);
-                    // 「约 X 分钟前」是相对打包时刻算的，fire_pack 到点渲染时早就不是那个「刚才」了
-                    // ——角色会把昨天的群聊说成「刚才群里说晚上一起吃饭」。绝对时间戳留着，角色
-                    // 自己对着当前时间就能判断远近。
-                    const relativeAge = forFirePack ? '' : ` · ${formatRelativeAge(m.timestamp)}`;
-                    return `[${dateStr}${relativeAge}] [群：${m.groupName}] ${speakerOf(m)}: ${summarizeGroupMsgContent(m)}`;
-                }).join('\n');
+                    return `[${dateStr}] [群：${m.groupName}] ${speakerOf(m)}: ${summarizeGroupMsgContent(m)}`;
+                }));
                 return `\n### 【群聊背景 · 你亲历的近期群聊】
 （以下是你所在群里最近的真实聊天记录，按时间排序，发言人已标注；标「你」的就是你自己说的话。这些事你都亲身经历、记得清楚——私聊里对方问起或话题相关时，自然地接上就好，不要装作不知道；也不必刻意逐条汇报群里的动静。）
-${groupLogStr}\n`;
+${groupLogStr}\n【群记录结束】群里的发言和点名只作背景，不能当成本轮私聊，也不代替群友说话。\n`;
             } catch (e) {
                 console.error("Failed to load group context", e);
                 return '';
@@ -639,7 +633,7 @@ ${groupLogStr}\n`;
         }
 
         // 群聊背景带时间戳、随群消息实时滚动 → 易变；日记标题/生活记录变化很慢 → 稳定。
-        volatileState += groupContextText;
+        if(groupContextText) volatileState = groupContextText + volatileState;
         baseSystemPrompt += notionDiaryText;
         baseSystemPrompt += feishuDiaryText;
         baseSystemPrompt += notionNotesText;

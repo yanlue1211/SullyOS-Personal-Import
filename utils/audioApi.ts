@@ -306,7 +306,7 @@ export async function describeMelodyWithAudioApi(payload: AudioPayload, config: 
   return result.replace(/\s+\n/g, '\n').trim().slice(0, 7000);
 }
 
-export async function recognizeUserRecording(payload: AudioPayload, config: AudioApiConfig, signal?: AbortSignal): Promise<RecordingRecognition> {
+export async function recognizeUserRecording(payload: AudioPayload, config: AudioApiConfig, signal?: AbortSignal, group=false): Promise<RecordingRecognition> {
   signal?.throwIfAborted();
   const reference = await loadEnabledVoiceReference();
   const content: any[] = [];
@@ -319,7 +319,7 @@ export async function recognizeUserRecording(payload: AudioPayload, config: Audi
   const text = await callAudioModel(config, [
     { role: 'system', content: RECORDING_TRANSCRIPT_SYSTEM },
     { role: 'user', content },
-  ], { purpose: '用户语音原文字幕' }, 3000, AUDIO_RECOGNITION_TEMPERATURE, 0, signal);
+  ], { purpose: '用户语音原文字幕', ...(group?{appId:'groupchat',appName:'群聊'}:{}) }, 3000, AUDIO_RECOGNITION_TEMPERATURE, 0, signal);
   return parseRecordingRecognition(text);
 }
 

@@ -634,7 +634,7 @@ export default function MomentsApp() {
                   ? writeSharedMomentsKanataApi({ config: value ?? null })
                   : os.updateApiConfig({ momentsApi: value })} />
             </>}
-            <section><button className="mm-setting-row" onClick={()=>setApiMonitor(true)}><span>API 调用监控<small>仅朋友圈 · 临时两天 · 可随时关闭清除</small></span><b>›</b></button></section>
+            <section><button className="mm-setting-row" onClick={()=>setApiMonitor(true)}><span>API 调用监控<small>仅朋友圈 · 长期记录 · 可随时清空</small></span><b>›</b></button></section>
             {config.enabled && (
               <>
                 <section>

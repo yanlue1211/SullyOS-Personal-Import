@@ -41,7 +41,9 @@ describe('November tail adaptation',()=>{
   const all=await DB.getGroupMessages(groupId);
   const oldRead=vi.spyOn(DB,'getGroupMessages');
   const optimized=(await ChatPrompts.buildSystemPromptParts(char,user,groups,[],[],[])).volatileState;
-  if(Number.isInteger(cap)&&cap>0)expect(oldRead).not.toHaveBeenCalled();else expect(oldRead).toHaveBeenCalled();
+  expect(oldRead).not.toHaveBeenCalled();
+  if(cap<=0)expect(optimized).not.toContain('群消息');
+  else expect(optimized.match(/群消息\d/g)).toHaveLength(Math.min(Math.floor(cap),7));
   vi.spyOn(DB,'getRecentGroupMessagesWithCount').mockResolvedValue({messages:all,totalCount:all.length});
   const full=(await ChatPrompts.buildSystemPromptParts(char,user,groups,[],[],[])).volatileState;
   expect(optimized).toBe(full);

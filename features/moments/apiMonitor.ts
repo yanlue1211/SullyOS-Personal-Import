@@ -1,29 +1,11 @@
-/** Temporary two-day observer. Removal: delete this file/panel and undo the two import aliases. */
 import {safeFetchJson} from '../../utils/safeApi';
 import {extractApiTokenUsage,buildPromptBreakdown} from '../../utils/apiCallLog';
-export const MONITOR_KEY='moments-api-monitor-v1';
-export const MONITOR_EVENT='moments-api-monitor-changed';
-const WINDOW=2*86400000,MAX_ROWS=200;
-export interface MonitorEntry {
- id:string;at:number;endedAt?:number;durationMs?:number;role:string;purpose:string;model:string;host:string;
- state:'pending'|'ok'|'error'|'aborted'|'truncated';input?:number;output?:number;total?:number;cached?:number;cacheWrite?:number;
- blocks?:{label:string;chars:number}[];
-}
-export interface MonitorState {generation:string;enabled:boolean;expires:number;entries:MonitorEntry[]}
-export function readMonitor():MonitorState|null {
- try{const state=JSON.parse(localStorage.getItem(MONITOR_KEY)||'null');
-  return state&&typeof state.generation==='string'&&typeof state.enabled==='boolean'&&Number.isFinite(state.expires)&&Array.isArray(state.entries)?state:null;
- }catch{return null;}
-}
-function save(state:MonitorState){try{localStorage.setItem(MONITOR_KEY,JSON.stringify(state));if(typeof window!=='undefined')window.dispatchEvent(new Event(MONITOR_EVENT));}catch{/* An observer must never fail a real request. */}}
-export function controlMonitor(action:'start'|'clear'|'remove'){
- const old=readMonitor();
- save({generation:crypto.randomUUID(),enabled:action==='start'?true:action==='remove'?false:old?.enabled??false,expires:action==='start'?Date.now()+WINDOW:old?.expires??0,entries:[]});
-}
+import {readMonitor,MAX_ROWS,save,type MonitorEntry} from './usage';
+export * from './usage';
 function begin(args:Parameters<typeof safeFetchJson>):{id:string;generation:string}|null {
  if(args[4]?.appName!=='朋友圈')return null;
- let state=readMonitor();if(!state){state={generation:crypto.randomUUID(),enabled:true,expires:Date.now()+WINDOW,entries:[]};}
- if(!state.enabled||Date.now()>=state.expires)return null;
+ let state=readMonitor();if(!state){state={generation:crypto.randomUUID(),enabled:true,entries:[]};}
+ if(!state.enabled)return null;
  let body:any;try{body=typeof args[1].body==='string'?JSON.parse(args[1].body):undefined;}catch{}
  let host='';try{host=new URL(args[0]).host;}catch{}
  const id=crypto.randomUUID();

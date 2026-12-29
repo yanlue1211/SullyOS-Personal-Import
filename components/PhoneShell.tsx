@@ -1,3 +1,4 @@
+import {useGroupVisits} from '../hooks/useGroupVisits';
 import { appShortcutLaunch } from '../utils/appShortcutLaunch';
 import { markYearReviewIntroSeen, shouldShowYearReviewIntro } from '../utils/yearReview/opening';
 import { FifthSlot, FifthRibbon, TRIP_HEIGHT, useFifthTrip } from './events/christmas/fifth/FifthPresence';
@@ -534,6 +535,7 @@ const AppEnterStage: React.FC<{
 };
 
 const PhoneShell: React.FC = () => {
+  useGroupVisits();
   const { theme, isLocked, unlock, activeApp, closeApp, openApp, virtualTime, isDataLoaded, toasts, unreadMessages, characters, groups, handleBack, suspendedCall, resumeCall, suspendedDate, resumeDate, activeCharacterId, errorDialog, dismissError, sysOperation } = useOS();
   // 仅控制顶部见面返回横条的呈现；挂起状态、见面锁与恢复入口完全沿用原有逻辑。
   const showSuspendedDateBanner = React.useSyncExternalStore(subscribeDateSuspendBannerVisibility, getDateSuspendBannerVisible, () => false);

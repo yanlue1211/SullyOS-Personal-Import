@@ -158,7 +158,7 @@ export function buildGroupHistoryBlock(
         }
         const rawText = typeof m.content === 'string' ? m.content : '';
         let content: string;
-        if (m.type === 'image') {
+        if (m.type === 'audio') {content='[语音] '+(m.metadata?.audioDescription||'暂无转写');} else if (m.type === 'image') {
             const visionDescription = options?.useVisionDescriptions
                 && typeof m.metadata?.visionDescription === 'string'
                 ? m.metadata.visionDescription.trim()
