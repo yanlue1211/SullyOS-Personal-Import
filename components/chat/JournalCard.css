@@ -1,0 +1,26 @@
+.journal-note,.journal-dialog {
+  --paper:#45303c;--ink:#fff3e6;--accent:#ffcfaa;
+  --sky:radial-gradient(ellipse at 80% 70%,#e49972,transparent 60%),linear-gradient(135deg,#513045,#9b5256);
+  background:var(--paper);color:var(--ink);border:1px solid #ffffff30;
+  border-radius:18px;overflow:hidden;box-shadow:0 5px 14px #30223826;
+  text-align:left;overflow-wrap:anywhere;box-sizing:border-box;
+}
+.journal-note{width:288px;margin:auto}
+.journal-evening{--paper:#292940;--ink:#f7f3ff;--accent:#cecaff;--sky:radial-gradient(ellipse at 78% 80%,#9979a6,transparent 64%),linear-gradient(135deg,#242748,#524e86)}
+.journal-note summary{cursor:pointer;list-style:none;display:block;min-height:44px}
+.journal-note summary::-webkit-details-marker{display:none}
+.journal-note summary:focus-visible{outline:2px solid var(--accent);outline-offset:-4px}
+.journal-cover{position:relative;isolation:isolate;background:var(--sky);padding:17px 14px 15px;overflow:hidden;min-height:80px;box-sizing:border-box}
+.journal-sky{position:absolute;right:0;bottom:-1px;height:auto;width:56%;max-width:180px;z-index:-1}
+.journal-kicker{font-size:11px;font-weight:600;letter-spacing:.16em;color:var(--accent);line-height:16px}
+.journal-kicker span{margin:0 5px}
+.journal-cover strong{display:block;max-width:58%;margin-top:5px;font-size:17px;line-height:24px;color:var(--ink);text-shadow:0 1px 3px #20172c44}
+.journal-strip{display:flex;align-items:center;padding:10px 13px;gap:6px;font-size:11px;line-height:18px;color:var(--accent);font-variant-numeric:tabular-nums}
+.journal-strip b{font-size:10px;font-weight:500;color:var(--ink)}
+.journal-strip svg{margin-left:auto;flex:none}
+.journal-note[open] .journal-strip svg{transform:rotate(180deg)}
+.journal-pages{padding:0 14px 14px;font-size:13px;line-height:1.8;white-space:pre-wrap;color:var(--ink)}
+.journal-pages div{border-top:1px solid #ffffff26;padding-top:10px}
+.journal-pages div+div{margin-top:12px}
+.journal-dialog .journal-cover{flex:none;padding-left:20px}
+.journal-dialog button{flex:none}

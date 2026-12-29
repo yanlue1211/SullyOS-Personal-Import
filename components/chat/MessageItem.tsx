@@ -1,3 +1,4 @@
+import JournalCard from './JournalCard';
 import SparkProfileCard from './SparkProfileCard';
 import { withoutLuckinLocation } from '../../utils/luckinLocation';
 import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT } from './ChatAvatarTimestamp';
@@ -1529,10 +1530,6 @@ const MessageItem = React.memo(({
         <YueqiCard message={m} disabled={selectionMode}/>
     </div>;
 
-    if (m.type === 'anyu_card') return <div className="mx-4 my-2 rounded-2xl border border-indigo-100 bg-indigo-50 p-4 text-indigo-950 text-sm whitespace-pre-wrap break-words" {...interactionProps}>
-        {selectionMode && <button onClick={()=>onToggleSelect(m.id)}>{isSelected?'☑':'□'}</button>}
-        <details><summary className="font-semibold cursor-pointer">{m.content.split('\n')[0]}</summary>{m.content.split('\n').slice(1).join('\n')}</details>
-    </div>;
     if (m.type === 'starwish_card') return <div className={`w-full px-4 py-2 flex justify-center relative ${selectionMode ? 'pl-12' : ''}`} {...interactionProps}>
         {selectionMode && <button type="button" aria-label="选择星愿瓶卡片" aria-pressed={isSelected} onClick={e=>{e.stopPropagation();onToggleSelect(m.id);}}>{isSelected?'☑':'□'}</button>}
         <div className={selectionMode?'pointer-events-none':''}><ChatCardSurface message={m}><StarwishCard message={m} characterName={charName}/></ChatCardSurface></div>
@@ -1542,9 +1539,9 @@ const MessageItem = React.memo(({
         <div className={selectionMode ? 'pointer-events-none' : ''}><ChatCardSurface message={m}><WorkroomCard message={m}/></ChatCardSurface></div>
     </div>;
 
-    if (m.type === 'moments_card') return <div className="w-full px-4 py-2 relative" {...interactionProps}>
-        {selectionMode && <button type="button" aria-label="选择朋友圈记录" aria-pressed={isSelected} onClick={()=>onToggleSelect(m.id)}>{isSelected?'☑':'□'}</button>}
-        <ChatCardSurface message={m}><details className="p-3 text-sm"><summary className="cursor-pointer text-slate-600">朋友圈 · 一段新见闻</summary>{m.metadata?.activityImagesCleared&&<small>已清理历史配图，保留画面描述</small>}<p className="whitespace-pre-wrap mt-3">{m.content}</p></details></ChatCardSurface>
+    if (m.type === 'moments_card' || m.type === 'anyu_card') return <div className="w-full px-4 py-2 relative" {...interactionProps}>
+        {selectionMode && <button type="button" aria-label={m.type==='anyu_card'?'选择安愈记录':'选择朋友圈记录'} aria-pressed={isSelected} onClick={e=>{e.stopPropagation();onToggleSelect(m.id);}}>{isSelected?'☑':'□'}</button>}
+        <ChatCardSurface message={m}><JournalCard message={m}/></ChatCardSurface>
     </div>;
     if (m.metadata?.source === 'song-archive-recall') return <div className="w-full px-4 py-2 relative" {...interactionProps}>
         {selectionMode && <button type="button" aria-label="选择音迹卡片" aria-pressed={isSelected} onClick={()=>onToggleSelect(m.id)}>{isSelected?'☑':'□'}</button>}
@@ -4013,7 +4010,7 @@ const MessageItem = React.memo(({
 // System-authored diary/settlement/call cards bypass the normal bubble layout.
 // They still participate in the same whitebox styling contract.
 export default function ChatMessage(props:MessageItemProps){
- return ['workroom_card','moments_card'].includes(props.msg.type) ? <MessageItem {...props}/> : props.msg.role==='system'
+ return ['workroom_card','moments_card','anyu_card'].includes(props.msg.type) ? <MessageItem {...props}/> : props.msg.role==='system'
   ? <ChatCardSurface message={props.msg}><div className="sully-chat-system"> <MessageItem {...props}/> </div></ChatCardSurface>
   : props.msg.type==='interaction' ? <div className="sully-chat-interaction"><MessageItem {...props}/></div> : <MessageItem {...props}/>;
 }

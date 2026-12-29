@@ -12,12 +12,25 @@ export async function setSongKeywordsEnabled(enabled: boolean): Promise<void> {
   await DB.saveAsset(SONG_KEYWORDS_KEY, String(enabled));
 }
 const normalize = (text: string) => text.normalize('NFKC').toLocaleLowerCase().trim();
-function mentions(text: string, keyword: string): boolean {
+function mentions(text: string, keyword: string, song = false): boolean {
   const term = normalize(keyword);
   if (!term) return false;
   // Latin names need word boundaries; Chinese matches the entire saved name, never aliases.
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`${/^[\p{L}\p{N}]/u.test(term) && /^[a-z0-9]/i.test(term) ? '(?<![\\p{L}\\p{N}])' : ''}${escaped}${/[a-z0-9]$/i.test(term) ? '(?![\\p{L}\\p{N}])' : ''}`, 'u').test(text);
+  // A Chinese character may directly precede a numeric or Latin title.
+  const word = song ? String.raw`[\p{Script=Latin}\p{N}]` : String.raw`[\p{L}\p{N}]`;
+  const left = /^[a-z0-9]/i.test(term) ? `(?<!${word})` : '';
+  const right = /[a-z0-9]$/i.test(term) ? `(?!${word})` : '';
+  const decimal = song && /^\d/.test(term) ? String.raw`(?<!\d\.)` : '';
+  return new RegExp(left + decimal + escaped + right, 'u').test(text);
+}
+function mentionsTitle(input: string, title: string) {
+  if (mentions(input, title, true)) return true;
+  const parts = normalize(title).match(/^(.+?)\s*\(([a-z][a-z\d .,'’&!?-]*)\)$/u);
+  // A translated subtitle is optional. Version labels must stay distinct.
+  if (!parts || !/\p{Script=Han}/u.test(parts[1]) ||
+      /\b(live|remix|edit|version|ver|cover|instrumental|demo|acoustic|feat|ft|remaster(?:ed)?|mix)\b/i.test(parts[2])) return false;
+  return mentions(input, parts[1], true);
 }
 export interface SongArchiveMatch { key: string; kind: "artist" | "song"; title: string; content: string }
 export const SONG_RECALL_UPDATED = "song-archive-recall-updated";
@@ -36,7 +49,7 @@ export function findSongArchiveMatches(text: string, rows: SongSoundRecord[]): S
       const names = singers.get(artist) || new Set<string>();
       names.add(row.songName); singers.set(artist, names);
     }
-    if (mentions(input, row.songName)) {
+    if (mentionsTitle(input, row.songName)) {
       blocks.push(songArchiveMatch(row));
     }
   }

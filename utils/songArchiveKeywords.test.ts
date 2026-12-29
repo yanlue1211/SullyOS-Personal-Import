@@ -55,3 +55,28 @@ it('system cards, assistant replies, and sourced application records never trigg
  expect(await DB.getMessagesByCharId(m.charId,true)).toHaveLength(0);
  await setSongKeywordsEnabled(false);
 });
+
+it('中文连写同时识别短歌名与百分号，不截取其他数字或版本',()=>{
+ const archive=['失心(Heartbreak)','99%','失心 (Live)','失心(Remix)'].map((songName,i)=>({...rows[0],songName,songId:i+10}));
+ const match=(s:string)=>matchSongArchiveKeywords(s,archive);
+ const result=match('正好失心和99%一起打');
+ expect(result).toContain('《失心(Heartbreak)》');
+ expect(result).toContain('《99%》');
+ expect(result).not.toMatch(/Live|Remix/);
+ expect(match('199% 0.99% a99%')).toBe('');
+ expect(match('我听９９％和失心（Heartbreak）').match(/低音与弦乐/g)).toHaveLength(2);
+ expect(matchSongArchiveKeywords('我听Hello了',rows)).toContain('声音细节');
+});
+it('同一条私聊给两首歌各存一张音迹卡，重试不重复',async()=>{
+ const charId='double-song-keyword';
+ const history=[{id:880,charId,role:'user',type:'text',content:'正好失心和99%一起打',timestamp:880}] as any;
+ await setSongKeywordsEnabled(true);
+ try {
+  for(const [songId,songName] of [[9091,'失心(Heartbreak)'],[9092,'99%']] as const)
+   await DB.saveAsset('personal_song_sound_v1_'+songId,JSON.stringify({...rows[0],songId,songName}));
+  await buildSongArchiveKeywordBlock(history,charId);
+  await buildSongArchiveKeywordBlock(history,charId);
+  const cards=await DB.getMessagesByCharId(charId,true);
+  expect(cards.map(m=>m.metadata?.recallTitle).sort()).toEqual(['99%','失心(Heartbreak)']);
+ } finally {await setSongKeywordsEnabled(false);}
+});
