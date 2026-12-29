@@ -4426,6 +4426,7 @@ export const DB = {
       world: WorldProfile, episode: WorldEpisode, charId: string,
       card: { content: string; metadata: Message['metadata']; insertIfMissing: boolean },
       expectedWorld: WorldProfile, expectedEpisode: WorldEpisode,
+      consumedDirectiveId?: string,
   ): Promise<void> => {
       const db = await openDB();
       return new Promise((resolve, reject) => {
@@ -4440,6 +4441,7 @@ export const DB = {
               const current = request.result as WorldProfile | undefined;
               const fields = ['storyClock', 'threads', 'seeds', 'relationships', 'feedReactions'] as const;
               if (!current || fields.some(key => JSON.stringify(current[key]) !== JSON.stringify(expectedWorld[key]))) { abort(); return; }
+              if (consumedDirectiveId) current.directives = current.directives?.filter(d => d.id !== consumedDirectiveId);
               worlds.put({ ...current, threads: world.threads, seeds: world.seeds, relationships: world.relationships, feedReactions: world.feedReactions, updatedAt: Date.now() });
           };
           const epRequest = episodes.get(episode.id);
