@@ -304,9 +304,10 @@ describe('private chat input controls', () => {
         vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
         const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
         const onVideoSelect = vi.fn();
+        const onCancelAutoReply = vi.fn();
         const StatefulHarness = () => {
             const [showPanel, setShowPanel] = React.useState<'none' | 'actions' | 'emojis' | 'chars'>('actions');
-            return React.createElement(ChatInputArea, { ...props, showPanel, setShowPanel, onVideoSelect });
+            return React.createElement(ChatInputArea, { ...props, showPanel, setShowPanel, onVideoSelect, onCancelAutoReply });
         };
         act(() => root.render(React.createElement(StatefulHarness)));
 
@@ -314,6 +315,7 @@ describe('private chat input controls', () => {
         expect(albumTile).toBeDefined();
         pointerdown(albumTile);
         act(() => albumTile.click());
+        expect(onCancelAutoReply).toHaveBeenCalledOnce();
 
         const galleryBtn = Array.from(document.body.querySelectorAll('button')).find(button => button.textContent?.includes('从相册选择'))!;
         expect(galleryBtn).toBeDefined();

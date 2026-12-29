@@ -79,6 +79,13 @@ export function useChatAutoReply(options: Options) {
         };
     }, []);
 
+    const beginPhoto = useCallback((owner: string | null) => {
+        if (owner !== current.current.conversationId) return () => {};
+        cancel();
+        const finish = beginSend(owner);
+        return () => finish(false);
+    }, [beginSend, cancel]);
+
     // Only changes between empty and nonempty drafts can affect a pending
     // countdown. While editing, blur already schedules the readiness check.
     useEffect(() => {
@@ -114,5 +121,5 @@ export function useChatAutoReply(options: Options) {
         return () => { window.clearTimeout(tick); window.clearTimeout(timer); };
     }, [revision, visible, options.enabled, options.active, options.blocked, options.mediaComposerOpen, options.draft, options.generating, options.conversationId, cancel]);
 
-    return { seconds, beginSend, cancel, inputFocused, onInputFocusChange };
+    return { seconds, beginSend, beginPhoto, cancel, inputFocused, onInputFocusChange };
 }

@@ -1315,13 +1315,13 @@ const GroupChat: React.FC = () => {
             }
         } finally {
             if (fromDraft) textSends.current.delete(activeGroup.id);
-            finishSend(sent && ['text', 'image', 'emoji'].includes(type));
+            finishSend(sent && ['text', 'emoji'].includes(type));
         }
     };
 
     const handleImageFile = async (file: File, original = false) => {
         if (!activeGroup) return;
-        const finishImage = autoReply.beginSend(activeGroup?.id || null);
+        const finishImage = autoReply.beginPhoto(activeGroup.id);
         try {
             const token = await prepareChatPhoto(file, original, true);
             await handleSendMessage(token, 'image');
@@ -1331,8 +1331,7 @@ const GroupChat: React.FC = () => {
         } catch (err) {
             addToast('图片发送失败', 'error');
         } finally {
-            // 实际发送由 handleSendMessage 标记；这里仅覆盖图片处理期间的等待。
-            finishImage(false);
+            finishImage();
         }
     };
 
@@ -2543,7 +2542,7 @@ ${humanStyle ? `- **关于私聊状态如何影响群聊表现**：
                 actionsContent={
                     <div role="group" aria-label="群聊功能面板" className="p-6 grid grid-cols-4 gap-8">
                         <button disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><VideoCamera className="w-6 h-6" weight="bold"/></div><span className="text-xs font-bold">视频</span></button>
-                        <button onClick={() => fileInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
+                        <button onClick={() => {autoReply.cancel(); fileInputRef.current?.click();}} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-400 border-pink-100">
                                 <ImageIcon className="w-6 h-6" weight="bold" />
                             </div>

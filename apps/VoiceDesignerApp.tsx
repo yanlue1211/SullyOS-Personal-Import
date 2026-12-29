@@ -58,6 +58,12 @@ const fetchRemoteAudioBlob = async (sourceUrl: string): Promise<Blob> => {
 type DesignerTab = 'mix' | 'modify';
 
 const VoiceDesignerApp: React.FC = () => {
+  const { characters, activeCharacterId } = useOS();
+  const selectedCharId = (characters.find(c => c.id === activeCharacterId) || characters[0])?.id;
+  return <VoiceDesignerEditor key={selectedCharId ?? 'none'} />;
+};
+
+const VoiceDesignerEditor: React.FC = () => {
   const { closeApp, apiConfig, addToast, characters, activeCharacterId, updateCharacter } = useOS();
   const selectedChar = useMemo(() => characters.find(c => c.id === activeCharacterId) || characters[0], [characters, activeCharacterId]);
 
@@ -656,7 +662,7 @@ const VoiceDesignerApp: React.FC = () => {
 
         {/* Summary */}
         <div className="bg-slate-50 rounded-2xl p-3 text-[10px] text-slate-400 space-y-1">
-          <div>声线数: {timberWeights.filter(tw => tw.voice_id.trim()).length}</div>
+          <div>已填声线 {timberWeights.filter(tw => tw.voice_id.trim()).length} / 共 {timberWeights.length}</div>
           {timberWeights.filter(tw => tw.voice_id.trim()).length > 1 && (
             <div>配方: {timberWeights.filter(tw => tw.voice_id.trim()).map(tw => `${tw.voice_id}×${tw.weight}`).join(' + ')}</div>
           )}
