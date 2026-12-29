@@ -17,12 +17,12 @@ import { saveProduction, saveWrittenScript, THEATER_SAVED } from '../../utils/vr
 import { DB } from '../../utils/db';
 import { SCRIPT_TEMPLATE } from '../../utils/vrWorld/constants';
 import { WRITING_PRESETS, type WritingPreset } from '../../utils/vrWorld/presets';
-import { resolveTheaterApi, generateScript, polishScript, collectActorNotes, charActorCount, runDirector, type TheaterCtx } from '../../utils/vrWorld/theater';
+import { resolveTheaterApi, generateScript, polishScript, collectActorNotes, alreadyRead, type ActorReading, charActorCount, runDirector, type TheaterCtx } from '../../utils/vrWorld/theater';
 import { rollNpcChibi, randomNpcName } from '../../utils/vrWorld/npcRoll';
 import { getChibi } from '../../utils/vrWorld/chibi';
 import TokenImg from '../../components/os/TokenImg';
 import { CreatorIframe } from '../../components/Like520Event';
-import type { VRScript, VRStagedPlay, VRCastAssign, VRActorNote, VRPlayRole, Emoji, EmojiCategory, CharacterProfile } from '../../types';
+import type { VRScript, VRStagedPlay, VRCastAssign, VRPlayRole, Emoji, EmojiCategory, CharacterProfile } from '../../types';
 import { shareOrDownloadFile } from '../../utils/shareExport';
 
 const tid = (p: string) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -297,16 +297,18 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
     };
     const applyNpcChibi = (roleName: string, img: string) => setAssign(a => a[roleName] ? { ...a, [roleName]: { ...a[roleName], npcChibi: img } } : a);
 
+    const missing = notes.filter(n => n.failed && ctx.characters.some(c => c.id === n.actorId));
     const runStaging = async () => {
-        if (!stage.begin(mode === 'two-call' ? '演员们在读剧本（固定生成2段）…' : `${charCount} 位演员在各自读剧本…`)) return;
+        if (!stage.begin(mode === 'two-call' ? '演员们在读剧本（固定生成2段）…' : `${missing.length || charCount} 位演员在各自读剧本…`)) return;
         try {
             const api = await resolveTheaterApi(apiConfig);
             if (!api) { addToast?.('没配 API，去「API」标签填一下', 'error'); return; }
-            const result = await collectActorNotes(script, cast, mode, ctx, api);
+            const result = await collectActorNotes(script, cast, mode, ctx, api, notes);
             if (!stage.current()) return;
             stage.update({ notes: result, step: 'notes' });
             for (const n of result) {
-                if (n.actorId.startsWith('npc')) continue;
+                const actor = cast.find(c => c.actorId === n.actorId && c.roleName === n.roleName);
+                if (!actor || actor.isNpc || n.failed || alreadyRead(notes, actor)) continue;
                 const act = !n.cooperative ? `对舞台剧《${script.title}》有点抵触，觉得：${n.note}` : n.lines ? `把自己在《${script.title}》里的戏份改成了自己的演法，觉得：${n.note}` : `读了舞台剧《${script.title}》，觉得：${n.note}`;
                 await DB.saveMessage({ charId: n.actorId, role: 'assistant', type: 'vr_card', content: `「彼方 · 剧院」${n.actorName}${act}`, metadata: { vrCard: true, room: 'theater', activity: act, behavior: n.lines } } as any)
                     .catch(error => console.warn('[Theater] 读本卡片写入失败', error));
@@ -320,9 +322,10 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
         try {
             const api = await resolveTheaterApi(apiConfig);
             if (!api) { addToast?.('没配 API', 'error'); return; }
-            const d = await runDirector(script, cast, notes, ctx, api, userReq.trim() || undefined);
+            const received = notes.filter(n => !n.failed);
+            const d = await runDirector(script, cast, received, ctx, api, userReq.trim() || undefined);
             if (!stage.current()) return;
-            const play: VRStagedPlay = { id: tid('play'), scriptId: script.id, title: script.title, logline: script.logline, cast, notes, stage: d.stage, reviews: d.reviews, rating: d.rating, createdAt: Date.now() };
+            const play: VRStagedPlay = { id: tid('play'), scriptId: script.id, title: script.title, logline: script.logline, cast, notes: received, stage: d.stage, reviews: d.reviews, rating: d.rating, createdAt: Date.now() };
             const failed = await saveProduction(play);
             stage.reset();
             if (failed) addToast?.(`演出已保存在历史舞台剧，${failed} 张落幕卡片未能写入聊天`, 'info');
@@ -396,6 +399,10 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
 
             {step === 'notes' && (
                 <>
+                    {missing.length > 0 && <div className="mb-3">
+                        <TButton block onClick={runStaging}>请{missing.map(n => n.actorName).join('、')}重新读本</TButton>
+                        <p className="text-xs mt-2">仅重试缺少意见的演员，也可直接让导演用已有意见编排。</p>
+                    </div>}
                     <TButton size="sm" onClick={() => stage.update({ step: 'cast', notes: [] })}>重新选角</TButton>
                     <div style={{ fontSize: 11, letterSpacing: '.12em', color: TH.goldSoft, fontFamily: SERIF, marginBottom: 8 }}>演员就位 · 各自的演法</div>
                     <div className="space-y-2 mb-3">{notes.map((n, i) => <ActorNoteCard key={i} note={n} cast={cast} characters={ctx.characters} />)}</div>
@@ -430,12 +437,12 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
     );
 };
 
-const ActorNoteCard: React.FC<{ note: VRActorNote; cast: VRCastAssign[]; characters: CharacterProfile[] }> = ({ note, cast, characters }) => {
+const ActorNoteCard: React.FC<{ note: ActorReading; cast: VRCastAssign[]; characters: CharacterProfile[] }> = ({ note, cast, characters }) => {
     const [open, setOpen] = useState(false);
     const assign = cast.find(c => c.actorId === note.actorId);
     const ch = characters.find(c => c.id === note.actorId);
     const img = assign?.npcChibi || (ch ? getChibi(ch).img : undefined);
-    const att = note.attitude || (note.cooperative ? '配合' : '抵触');
+    const att = note.failed ? '未读完' : note.attitude || (note.cooperative ? '配合' : '抵触');
     const attColor = ['抵触', '拒演'].some(k => att.includes(k)) ? TH.crimson : ['勉强', '隐忍'].some(k => att.includes(k)) ? TH.warn : '#86c98a';
     return (
         <button onClick={() => setOpen(o => !o)} className="w-full text-left" style={{ ...cardStyle, border: `1px solid ${note.cooperative ? TH.line : 'rgba(185,56,74,.6)'}` }}>

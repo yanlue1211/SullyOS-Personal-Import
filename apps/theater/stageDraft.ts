@@ -1,10 +1,11 @@
-import type { VRActorNote, VRCastAssign, VRScript, VRStageMode } from '../../types';
+import type { ActorReading } from '../../utils/vrWorld/theater';
+import type { VRCastAssign, VRScript, VRStageMode } from '../../types';
 
 interface StageDraft {
     assign: Record<string, VRCastAssign>;
     mode: VRStageMode;
     busy: string;
-    notes: VRActorNote[];
+    notes: ActorReading[];
     step: 'cast' | 'notes';
     userReq: string;
     polished?: string;
