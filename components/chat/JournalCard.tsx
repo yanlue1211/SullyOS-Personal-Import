@@ -36,6 +36,9 @@ export default function JournalCard({message}: {message: Message}) {
   const body = night ? visibleParts(message.content) : match ? lines.join('\n') : message.content;
   const delta = !night && body.match(/^恢复 [+-][\d.]+ 个百分点$/m)?.[0];
   const title = night ? (body.startsWith('本人发布') ? '发布了新动态' : body.startsWith('本人回复') ? '回复了评论' : body.startsWith('本人评论') ? '留下了评论' : '一段新见闻') : match ? match[1] : '健康记录';
+  const pages = night
+    ? body.replace(/^本人(?:发布朋友圈|回复了这条朋友圈中的评论|评论了这条朋友圈)(?:；|\n)/, '')
+    : delta ? body.replace(/^恢复 [+-][\d.]+ 个百分点$(?:\n)?/m, '').trim() : body;
   const time = message.timestamp ? new Date(message.timestamp).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : '';
   return <details className={'journal-note ' + (night ? 'journal-evening' : '')}>
     <summary>
@@ -52,7 +55,7 @@ export default function JournalCard({message}: {message: Message}) {
     </summary>
     <div className="journal-pages">
       {night && message.metadata?.activityImagesCleared && <small>已清理历史配图，保留画面描述</small>}
-      {body.split(/\n\n+/).map((part,i)=><div key={i}>{part}</div>)}
+      {pages.split(/\n\n+/).map((part,i)=><div key={i}>{part}</div>)}
     </div>
   </details>;
 }

@@ -33,6 +33,7 @@ const fs=require('node:fs');
   await header.click();
   const text=await note.innerText();
   if(!text.includes(card==='anyu_card'?'睡了一整晚':'去看海')||/动态ID|经历记录/.test(text))throw Error(card+' body');
+  if(card==='anyu_card' ? text.split('恢复 +3 个百分点').length!==2 : text.includes('本人评论了这条朋友圈'))throw Error(card+' repeated summary');
   if(await note.evaluate(el=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth+1))throw Error(card+' overflow');
   await note.screenshot({path:'output/chat-message-spacing/'+card+'-'+width+'.png'});
   await header.click();
