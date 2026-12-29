@@ -14,6 +14,16 @@ const preset = (id: string, config: Partial<APIConfig>): ApiPreset => ({
 });
 
 describe('configFromPreset', () => {
+  it('切换预设时输出上限跟随目标模型，未填写时不继承前一个模型的值', () => {
+    const select = (maxTokens?: number) => ({
+      maxTokens: 24000,
+      ...configFromPreset(preset('b', { baseUrl: 'https://b.test', model: 'b', maxTokens })),
+    });
+    expect(select().maxTokens).toBeUndefined();
+    expect(select(0).maxTokens).toBeUndefined();
+    expect(select(16001).maxTokens).toBe(16001);
+  });
+
   it('带上三件套并归一化（末尾斜杠、粘贴带进来的空格）', () => {
     const patch = configFromPreset(preset('a', {
       baseUrl: ' https://api.example.com/v1/ ',

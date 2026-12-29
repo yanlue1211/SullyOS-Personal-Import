@@ -38,7 +38,9 @@ export function configFromPreset(preset: ApiPreset): PresetSwitchPatch {
   if (typeof preset.config.stream === 'boolean') patch.stream = preset.config.stream;
   patch.reasoningEffort = normalizeReasoningEffort(preset.config.reasoningEffort);
   if (typeof preset.config.temperature === 'number') patch.temperature = preset.config.temperature;
-  if (Number.isSafeInteger(preset.config.maxTokens) && preset.config.maxTokens! > 0) patch.maxTokens = preset.config.maxTokens;
+  // 未设置上限时恢复当前任务的默认值，避免沿用上一个模型的额度。
+  patch.maxTokens = Number.isSafeInteger(preset.config.maxTokens) && preset.config.maxTokens! > 0
+    ? preset.config.maxTokens : undefined;
   return patch;
 }
 
