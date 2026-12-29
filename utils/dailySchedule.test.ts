@@ -9,7 +9,7 @@ vi.mock('./db', () => ({
 }));
 
 import { DB } from './db';
-import { editDailyScheduleSlot, getDailyScheduleForChar, getLocalDailySchedule } from './dailySchedule';
+import { addDailyScheduleSlot, editDailyScheduleSlot, getDailyScheduleForChar, getLocalDailySchedule } from './dailySchedule';
 import { resolveScheduleSlots } from './scheduleInjection';
 import type { CharacterProfile, DailySchedule } from '../types';
 
@@ -158,4 +158,13 @@ describe('local daily schedule compatibility', () => {
         await expect(getLocalDailySchedule('char-1', at)).resolves.toBeNull();
         expect(saveSchedule).not.toHaveBeenCalled();
     });
+});
+
+it('手动添加按时间插入，不覆盖同一时刻，不改旧表',()=>{
+ const old={slots:[{activity:'没睡着',startTime:'00:00'},{activity:'录音',startTime:'13:30'}]} as DailySchedule;
+ const add=(startTime:string)=>addDailyScheduleSlot(old,{activity:'午饭',startTime});
+ expect(add('12:00')?.slots.map(s=>s.activity)).toEqual(['没睡着','午饭','录音']);
+ expect(add('13:30')).toBeNull();
+ expect(add('24:01')).toBeNull();
+ expect(old.slots).toHaveLength(2);
 });

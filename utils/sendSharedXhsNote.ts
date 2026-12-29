@@ -1,7 +1,8 @@
 import type { Message } from '../types';
 import { DB } from './db';
 import { normalizeXhsLiteDetail, XhsMcpClient } from './xhsMcpClient';
-import type { extractXhsNoteLink } from './webpageExtractor';
+import { buildXhsNoteLink } from './xhsNoteLink';
+import { extractXhsNoteLink } from './webpageExtractor';
 
 type ShareLink = NonNullable<ReturnType<typeof extractXhsNoteLink>>;
 
@@ -52,7 +53,31 @@ export async function sendSharedXhsNote(share: {
         metadata: { ...share.metadata, xhsNote: note, originalShareText: share.originalShareText, originalShareUrl: share.originalShareUrl },
     });
     if (note.detailStatus === 'unavailable') {
-        addToast('未读到小红书笔记详情，已保留分享链接，可点卡片查看原帖。', 'info');
+        addToast('未读到小红书笔记详情，已保留分享链接，可重新获取或查看原帖。', 'info');
     }
     return note;
+}
+
+/** 手动补回原卡，不走发送、触发回复或刷新其他卡片的路径。 */
+export async function retrySharedXhsNote(message: Message, serverUrl: string, prepare?: (note:any)=>Promise<any>) {
+    const old = message.metadata?.xhsNote;
+    if (!serverUrl || message.type !== 'xhs_card' || message.role !== 'user' || message.groupId
+        || old?.detailStatus !== 'unavailable') return null;
+    const link = extractXhsNoteLink(buildXhsNoteLink(old) || '');
+    if (!link || link.noteId !== old.noteId) {
+        return { error: '原卡缺少有效链接，请重新复制笔记分享文案。' };
+    }
+    const note = await readSharedXhsNote(link, old.title || '', serverUrl);
+    if (note.detailStatus !== 'loaded') {
+        return { error: `未读到详情，原卡已保留。` };
+    }
+    try {
+        const prepared=prepare?await prepare(note).catch(()=>note):note;
+        const updated = await DB.fillSharedXhsNote(message, prepared);
+        return updated ? { message: updated } : { error: '原卡已更新或删除，这次没有改动。' };
+    } catch (error) {
+        const cause = error instanceof DOMException && ['QuotaExceededError', 'AbortError', 'TransactionInactiveError'].includes(error.name)
+            ? error.name : 'IndexedDB 写入失败';
+        return { error: `已读到详情，但本机保存失败（${cause}）。原卡已保留。` };
+    }
 }

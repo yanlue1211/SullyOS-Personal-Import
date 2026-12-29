@@ -113,7 +113,7 @@ const transactionDone = (tx: IDBTransaction, label: string) => new Promise<void>
 });
 
 
-const updateStoredRow = async <T,>(storeName: string, id: string, update: (current: T) => T | null, label: string): Promise<T | null> => {
+const updateStoredRow = async <T,>(storeName: string, id: string | number, update: (current: T) => T | null, label: string): Promise<T | null> => {
     const db = await openDB();
     const tx = db.transaction(storeName, 'readwrite');
     const store = tx.objectStore(storeName);
@@ -1700,6 +1700,17 @@ export const DB = {
       }
     });
   },
+
+  // 补卡只替换原记录中的笔记，保留等待期间的其他修改，绝不补建已删除的消息。
+  fillSharedXhsNote: (original: Message, detail: { noteId: string; detailStatus: 'loaded' }) =>
+    updateStoredRow<Message>(STORE_MESSAGES, original.id, current => {
+        const note = current.metadata?.xhsNote;
+        if (current.type !== 'xhs_card' || current.role !== 'user' || current.groupId
+            || current.charId !== original.charId || current.timestamp !== original.timestamp
+            || note?.noteId !== detail.noteId || note.detailStatus !== 'unavailable'
+            || note.url !== original.metadata?.xhsNote?.url) return null;
+        return { ...current, metadata: { ...current.metadata, xhsNote: detail } };
+    }, 'fillSharedXhsNote'),
 
   updateMessageMetadata: async (id: number, updater: (prev: any) => any): Promise<void> => {
     const db = await openDB();

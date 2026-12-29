@@ -1189,6 +1189,25 @@ const LifeSimResetCardView: React.FC<{ card: any }> = ({ card }) => {
     );
 };
 
+function RetryXhsButton({ onRetry }: { onRetry: () => Promise<void> }) {
+    const [pending, setPending] = React.useState(false);
+    return <button type="button" disabled={pending} aria-busy={pending}
+        className="sully-chat-card-action mt-1 flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-rose-50 text-xs font-semibold text-rose-700 disabled:opacity-60"
+        onPointerDown={e => e.stopPropagation()}
+        onClick={async e => {
+            e.stopPropagation();
+            if (pending) return;
+            setPending(true);
+            try { await onRetry(); } finally { setPending(false); }
+        }}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+            className={`w-4 h-4 ${pending ? 'animate-spin' : ''}`}>
+            <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6" />
+        </svg>
+        {pending ? '正在获取…' : '重新获取'}
+    </button>;
+}
+
 interface MessageItemProps {
     /** Static decoration fixtures only; never enables playback or message actions. */
     previewExpanded?: boolean;
@@ -1204,6 +1223,7 @@ interface MessageItemProps {
     isLatestMessage?: boolean;
     /** 图片完成解码并确定高度后，通知聊天列表重新校准贴底位置。 */
     onMediaLoad?: (messageId: number) => void;
+    onRetryXhsCard?: (m: Message)=>Promise<void>;
     onLongPress: (m: Message) => void;
     onReply: (m: Message) => void;
     selectionMode: boolean;
@@ -1274,6 +1294,7 @@ const MessageItem = React.memo(({
     userAvatar,
     isLatestMessage = false,
     onMediaLoad,
+    onRetryXhsCard,
     onLongPress,
     onReply,
     selectionMode,
@@ -2143,7 +2164,7 @@ const MessageItem = React.memo(({
         const openXhsNote = () => {
             if (noteUrl) window.open(noteUrl, '_blank', 'noopener,noreferrer');
         };
-        return commonLayout(
+        const card=(
             <div
                 onClick={openXhsNote}
                 className="w-64 bg-white rounded-xl overflow-hidden shadow-sm border border-slate-100 cursor-pointer active:opacity-90 transition-opacity">
@@ -2219,6 +2240,10 @@ const MessageItem = React.memo(({
                 </div>
             </div>
         );
+        if(!selectionMode && isUser && !m.groupId && noteUrl && note.detailStatus==='unavailable' && onRetryXhsCard){
+            return commonLayout(<div className="w-64 max-w-full">{card}<RetryXhsButton onRetry={()=>onRetryXhsCard(m)}/></div>);
+        }
+        return commonLayout(card);
     }
 
     // --- Webpage Share Card (用户分享的网页 / 视频平台链接) ---
@@ -3970,6 +3995,7 @@ const MessageItem = React.memo(({
            prev.msg.metadata?.thinkingChainTranslation?.segments === next.msg.metadata?.thinkingChainTranslation?.segments &&
            prev.msg.id === next.msg.id &&
            prev.msg.content === next.msg.content &&
+           (next.msg.type !== 'xhs_card' || (prev.msg.metadata?.xhsNote===next.msg.metadata?.xhsNote && prev.onRetryXhsCard===next.onRetryXhsCard)) &&
            (next.msg.type !== 'vr_card' || next.msg.metadata?.room !== 'library'
                 || (prev.msg.metadata === next.msg.metadata && prev.onRestoreLibraryCard === next.onRestoreLibraryCard)) &&
            // 可交互卡片的状态活在 metadata 里（生活记录卡确认/否决、转账卡收退款）。

@@ -65,3 +65,20 @@ it('已确认的扭伤允许附带排除骨折或担忧，假设仍丢弃',async
  expect(run('刚扭伤脚踝','担心明天上不了台')).toBeTruthy();
  expect(run('如果脚踝扭伤','担心明天上不了台')).toBeUndefined();
 });
+
+it('通宵仍活跃时保留清醒，断开一小时可补觉，明确睡醒优先',async()=>{
+ const {planRest}=await import('./characterRest');
+ const c={...char,name:'普通角色'};
+ expect(planRest(c,at('07:15'),at('07:00'),null,0,true)?.awake).toBe(true);
+ expect(planRest(c,at('08:00'),at('07:00'),null,0,true)?.awake).toBe(false);
+ expect(planRest(c,at('08:00'),at('07:00'),null,0,true,true)?.awake).toBe(true);
+ expect(planRest(c,at('08:15'),at('08:05'),null)?.awake).toBe(true);
+});
+
+it('晚上写了睡觉也允许临时改变主意，新的睡醒状态结束午休',async()=>{
+ const c={...char,id:'soft-night',scheduleFeatureEnabled:true};
+ await DB.saveDailySchedule({id:'soft-night_2026-12-29',charId:c.id,date:'2026-12-29',slots:[
+   {startTime:'15:00',activity:'午睡'},{startTime:'22:00',activity:'睡觉'}]} as any);
+ expect(await restingForActivity(c,at('22:20'))).toBe(false);
+ expect(await restingForActivity({...c,lifeStatus:{text:'刚醒',source:'chat',updatedAt:at('15:05'),occurredAt:at('15:05')}},at('15:10'))).toBe(false);
+});

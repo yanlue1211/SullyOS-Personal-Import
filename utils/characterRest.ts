@@ -64,7 +64,9 @@ export function planRest(
   const planned = slots.find(
     (s) => /起床|醒来|睡醒|晨起/.test(s.activity) && time(s) < 840,
   );
-  if (!pref && !base && !late && !planned) return null;
+  // No biography or planned wake-up is needed to acknowledge a real morning reply.
+  const morningReply = !late && lastMin >= 360 && lastMin < 900;
+  if (!pref && !base && !late && !planned && !morningReply && !confirmedAwake) return null;
   const seed = Array.from(c.id + key).reduce(
     (h, v) => (31 * h + v.charCodeAt(0)) >>> 0,
     17,
@@ -76,15 +78,18 @@ export function planRest(
   // An estimated bedtime is a fallback, never evidence of an earlier sleep.
   const nightSlot=slots.filter(x=>time(x)<=minute).at(-1);
   const upLate=nightSlot && /没睡|未睡|失眠|睡不着|熬夜|还醒|值班|通宵|还在玩|打游戏/.test(nightSlot.activity);
-  const active=last>0 && at>=last && at-last<90*60000;
-  const onset=Math.max(bed,late?lastMin+90:bed,upLate && minute<240?240:0);
+  // A conversation that ran through dawn may end in a catch-up sleep.
+  // Fresh activity keeps it open; an hour of silence after a continuous night does not.
+  const grace=continuedNight && lastMin>=360 ? 60 : 90;
+  const active=last>0 && at>=last && at-last<grace*60000;
+  const onset=Math.max(bed,late?lastMin+grace:bed,upLate && minute<240?240:0);
   const stillUp=minute<onset || (upLate && minute<Math.max(bed,240)) || active;
 
   const hard = slots.find(
     (s) => time(s) >= (fixed(s) ? 180 : 300) && time(s) < 900 && !flexible(s),
   );
   const limit = hard ? Math.max(0, time(hard) - 60) : pref?Math.min(1439,Math.max(840,minutes(pref.riseTo)+90)):840;
-  const awake = !!stillUp || confirmedAwake || (!late && lastMin >= 360 && lastMin < 900);
+  const awake = !!stillUp || confirmedAwake || morningReply;
   const normal = Math.max(
     base || pref ? (base + jitter)%1440 : 0,
     planned ? time(planned) : 0,
@@ -96,7 +101,7 @@ export function planRest(
         limit,
         Math.max(normal, late ? lastMin + Math.round((pref?.hours??7.5)*60) + (pref?0:jitter) : 0) + extra,
       );
-  const ready = Math.min(1439,wake + 15 + ((seed >>> 6) % 46));
+  const ready = Math.min(hard?time(hard):1439,wake + 15 + ((seed >>> 6) % 46));
   const stamp = (v: number) =>
     wallClockToTimestamp(key + "T" + clock(v) + ":00", tz);
   const wakeAt = stamp(wake),
@@ -192,6 +197,7 @@ export async function readRest(
   at: number,
   last?: number,
   schedule?: DailySchedule | null,
+  activityChecked=false,
 ) {
   const tz = resolveCharTimeZone(c),
     local = nowInTimeZone(tz, new Date(at));
@@ -199,7 +205,7 @@ export async function readRest(
   try {
     const { DB } = await import("./db");
     // Social activity is wake evidence only. Never change the private away timer.
-    const activity = await latestActivity(c.id,at);
+    const activity = activityChecked ? undefined : await latestActivity(c.id,at);
     last=Math.max(last||0,activity?.timestamp||0);
     if(!last){
       const fallback=await DB.getRecentMessagesByCharId(c.id,500,true,m=>!!getLastRealCharMessageAt([m])).catch(()=>[]);
@@ -265,7 +271,7 @@ export async function cloudRest(c:CharacterProfile,now:number,last?:number){
   const latest=await latestActivity(c.id,now).catch(()=>undefined);
   last=Math.max(last||0,latest?.timestamp||0);
   const until=sleepingUntil(c,now,last);
-  const p=await readRest(c,now,last);
+  const p=await readRest(c,now,last,undefined,true);
   if(until>now)return {from:now,until:p?.hard?Math.min(until,p.wakeAt):until};
   if(p && p.readyAt>now && (!p.awake || p.sleepFrom>now)){
     return {from:p.sleepFrom,until:p.readyAt};
@@ -275,7 +281,7 @@ export async function cloudRest(c:CharacterProfile,now:number,last?:number){
   const tomorrow=nowInTimeZone(tz,new Date(now));
   tomorrow.setDate(tomorrow.getDate()+1);
   const midnight=wallClockToTimestamp(getLocalDateKey(tomorrow)+'T00:00:00',tz);
-  const next=await readRest(c,midnight,last);
+  const next=await readRest(c,midnight,last,undefined,true);
   if(next && next.readyAt>next.sleepFrom){
     return {from:Math.max(next.sleepFrom,(last||0)+90*60000),until:next.readyAt};
   }
@@ -315,15 +321,20 @@ export async function restingForActivity(c: CharacterProfile, at: number, custom
   const reply=activity && getLastRealCharMessageAt([activity])?activity:undefined;
   const age = last ? (at - last) / 60000 : Infinity;
   // 角色自己明确去睡时才兜底，用户的“晚安”和系统卡片都不算。
-  if (reply && age >= 0) {
+  if (reply && age >= 0 && !(c.lifeStatus && c.lifeStatus.occurredAt>reply.timestamp && c.lifeStatus.occurredAt<=at && /刚醒|睡醒|起床了|失眠|睡不着|没睡|还醒/.test(c.lifeStatus.text))) {
     const hour = nowInTimeZone(resolveCharTimeZone(c), new Date(reply.timestamp)).getHours();
     const planned = plannedSleepMinutes(reply.content, hour);
     const changed = slot && minute - time(slot) < age && (!flexible(slot) || /起床|醒来|睡醒/.test(slot.activity));
     if (age < planned && !changed) return true;
   }
-  if (sleeping && (minute>=360 || /午睡|回笼觉|补觉/.test(slot.activity)) && minute - time(slot) < age &&
-      (minute < 360 || time(slot) >= 1200 || minute - time(slot) < 120)) return true;
+  // A scheduled night is an estimate. Only bounded daytime breaks have a
+  // dedicated pause, and a newer waking signal ends it immediately.
+  const slotAge=slot?minute-time(slot):Infinity;
+  const wokeAfterSlot=c.lifeStatus && /刚醒|睡醒|起床了|失眠|睡不着|没睡|还醒/.test(c.lifeStatus.text)
+    && c.lifeStatus.occurredAt<=at && at-c.lifeStatus.occurredAt<=slotAge*60000;
+  if(sleeping && !wokeAfterSlot && slotAge<age && slotAge<120 &&
+    (/午睡|午觉|回笼觉|补觉|小睡/.test(slot.activity) || (minute>=600 && minute<1080)))return true;
   if (minute >= 900 && !c.restProfile) return false;
-  const plan = await readRest(c, at, last ?? undefined, schedule);
+  const plan = await readRest(c, at, last ?? undefined, schedule,true);
   return !!plan && !plan.awake && at < plan.readyAt;
 }

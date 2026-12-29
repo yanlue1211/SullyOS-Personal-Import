@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DB } from './db';
 import { extractXhsNoteLink } from './webpageExtractor';
-import { sendSharedXhsNote } from './sendSharedXhsNote';
+import { retrySharedXhsNote, sendSharedXhsNote } from './sendSharedXhsNote';
 
 const link = extractXhsNoteLink('https://www.xiaohongshu.com/explore/aaaaaaaaaaaaaaaaaaaaaaaa?xsec_source=pc_share')!;
 const bridge = 'https://bridge.test/api';
@@ -54,5 +54,61 @@ describe('private chat shares of the same XHS note', () => {
         vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ success: false }));
         await expect(sendSharedXhsNote(share, toast)).rejects.toThrow('storage unavailable');
         expect(toast).not.toHaveBeenCalled();
+    });
+    const saveFailedCard = async () => {
+        const id = await DB.saveMessage({
+            charId: 'retry-xhs', type: 'xhs_card', role: 'user', content: '原分享',
+            metadata: { originalShareText: '看看这篇', originalShareUrl: link.url,
+                xhsNote: { ...link, title: '原分享', likesKnown: false, detailStatus: 'unavailable' } },
+        });
+        return (await DB.getMessageById(id))!;
+    };
+    const success = () => Response.json({ success: true, data: { note: {
+        title: '接口标题', desc: '补回的正文', liked_count: 0, user: { nickname: '作者' },
+    } } });
+
+    it('重新获取只补原卡，保留分享原文、顺序和并发变更', async () => {
+        const original = await saveFailedCard();
+        const before = await DB.getMessagesByCharId(original.charId);
+        const fetch = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+            await DB.updateMessageMetadata(original.id, prev => ({ ...prev, anotherChange: true }));
+            return success();
+        });
+        const result = await retrySharedXhsNote(original, bridge);
+        const current = await DB.getMessageById(original.id);
+        expect(current).toEqual(result?.message);
+        expect(current).toMatchObject({
+            ...original, metadata: { ...original.metadata, anotherChange: true,
+                xhsNote: { ...link, title: '原分享', desc: '补回的正文', likes: 0, likesKnown: true, detailStatus: 'loaded' } },
+        });
+        expect(await DB.getMessagesByCharId(original.charId)).toHaveLength(before.length);
+        expect(await retrySharedXhsNote(current!, bridge)).toBeNull();
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('失败、删除和另一窗口已经补回时均不覆盖，禁用和其他来源不发请求', async () => {
+        const original = await saveFailedCard();
+        const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ error: 'PRIVATE' }, { status: 429 }))
+            .mockResolvedValueOnce(success()).mockResolvedValueOnce(success()).mockResolvedValueOnce(success());
+        expect(await retrySharedXhsNote(original, '')).toBeNull();
+        expect(await retrySharedXhsNote({ ...original, role: 'assistant' }, bridge)).toBeNull();
+        expect(await retrySharedXhsNote({ ...original, groupId: 'group' }, bridge)).toBeNull();
+        expect(fetch).not.toHaveBeenCalled();
+        expect((await retrySharedXhsNote(original, bridge))?.error).toContain('原卡已保留');
+        expect(await DB.getMessageById(original.id)).toEqual(original);
+        await DB.deleteMessage(original.id);
+        expect((await retrySharedXhsNote(original, bridge))?.message).toBeUndefined();
+        expect(await DB.getMessageById(original.id)).toBeNull();
+        const next = await saveFailedCard();
+        const [a, b] = await Promise.all([retrySharedXhsNote(next, bridge), retrySharedXhsNote(next, bridge)]);
+        expect([a, b].filter(result => result?.message)).toHaveLength(1);
+    });
+
+    it('写入失败不显示补回成功', async () => {
+        const original = await saveFailedCard();
+        vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(success());
+        vi.spyOn(DB, 'fillSharedXhsNote').mockRejectedValueOnce(new DOMException('private', 'QuotaExceededError'));
+        expect((await retrySharedXhsNote(original, bridge))?.error).toContain('QuotaExceededError');
+        expect(await DB.getMessageById(original.id)).toEqual(original);
     });
 });

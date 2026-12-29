@@ -147,6 +147,8 @@ interface ChatModalsProps {
     // Schedule
     scheduleData?: DailySchedule | null;
     isScheduleGenerating?: boolean;
+    scheduleLocked?: boolean;
+    onScheduleAdd?: (slot:ScheduleSlot)=>Promise<boolean>;
     onScheduleEdit?: (index: number, slot: ScheduleSlot) => void;
     onScheduleDelete?: (index: number) => void;
     onScheduleReroll?: () => void;
@@ -286,7 +288,7 @@ const ChatModals: React.FC<ChatModalsProps> = ({
     stickerVisionEnabled, onToggleStickerVision, htmlModeEnabled, onToggleHtmlMode, htmlModeCustomPrompt, setHtmlModeCustomPrompt,
     chatVoiceEnabled, onToggleChatVoice, chatVoiceAutoPlay, onToggleChatVoiceAutoPlay, chatVoiceLang, onSetChatVoiceLang,
     onGenerateVoice, voiceAvailable, onDownloadVoice, voiceDownloadable, voiceCollectable, onToggleVoiceFavorite, voiceFavorited,
-    scheduleData, isScheduleGenerating, onScheduleEdit, onScheduleDelete, onScheduleReroll, onScheduleCoverChange,
+    scheduleData, isScheduleGenerating, scheduleLocked, onScheduleAdd, onScheduleEdit, onScheduleDelete, onScheduleReroll, onScheduleCoverChange,
     onScheduleStyleChange, onScheduleModeChange, onPlayTheater,
     isScheduleFeatureEnabled, onToggleScheduleFeature,
     isMemoryPalaceEnabled, isVectorizing, vectorizePendingCount, vectorizeProgress,
@@ -1311,6 +1313,8 @@ const ChatModals: React.FC<ChatModalsProps> = ({
                                 schedule={scheduleData || null}
                                 character={activeCharacter}
                                 compact={false}
+                                locked={scheduleLocked}
+                                onAdd={onScheduleAdd}
                                 onEdit={onScheduleEdit}
                                 onDelete={onScheduleDelete}
                                 onReroll={onScheduleReroll}
