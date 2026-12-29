@@ -76,7 +76,7 @@ import { generateSlotTheater } from '../utils/theaterGenerator';
 import TheaterPlayer from '../components/schedule/TheaterPlayer';
 import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, normalizeMessageContent } from '../utils/messageFormat';
 import MemoryResultCard from '../components/chat/MemoryResultCard';
-import { XhsMcpClient, extractNotesFromMcpData, normalizeXhsLiteDetail } from '../utils/xhsMcpClient';
+import { sendSharedXhsNote } from '../utils/sendSharedXhsNote';
 import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, expandShortUrl, type ExtractedWebpage } from '../utils/webpageExtractor';
 import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
 import { extractVideoFrames } from '../utils/shareVideoFrames';
@@ -1835,20 +1835,15 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             // 同时识别桌面/旧版 xhslink.com 与手机版新版 xhslink.cn。
             const xhsShortUrl = detectXhsShortUrl(text);
             if ((xhsFullNoteId || xhsShortUrl) && await decideLinkCard('xhsCards')) {
-                let noteId = xhsFullNoteId || '';
-                let xsecToken = xhsFullNote?.xsecToken;
                 let sourceLink = xhsFullNote;
                 let shortLinkError = '';
                 // 短链（xhslink.com / xhslink.cn）不含 id/token —— 先经 sfworker 展开成真实链接再提取。
-                if (!noteId && xhsShortUrl) {
+                if (!sourceLink && xhsShortUrl) {
                     try {
                         const finalUrl = await expandShortUrl(xhsShortUrl);
-                        const expandedNote = extractXhsNoteLink(finalUrl);
-                        noteId = expandedNote?.noteId || '';
-                        xsecToken = expandedNote?.xsecToken;
-                        sourceLink = expandedNote;
-                        if (!noteId) shortLinkError = '短链返回的页面中未找到笔记地址';
-                        if (isDevDebugAvailable()) console.log('[卡片调试] 小红书短链展开 →', finalUrl, '| noteId =', noteId);
+                        sourceLink = extractXhsNoteLink(finalUrl);
+                        if (!sourceLink) shortLinkError = '短链返回的页面中未找到笔记地址';
+                        if (isDevDebugAvailable()) console.log('[卡片调试] 小红书短链展开 →', finalUrl, '| noteId =', sourceLink?.noteId);
                     } catch (e) {
                         console.warn('xhslink 短链展开失败:', e);
                         shortLinkError = e instanceof Error ? e.message : '短链展开失败';
@@ -1860,58 +1855,28 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
 
                 // 拿不到 noteId（短链展开失败/被挡）就不建空卡，保留原文给用户，并明确
                 // 告诉用户如何排查。此前这里完全静默，表现就是“角色能分享、用户分享不了”。
-                if (noteId) {
-                    // 基础卡数据来自分享文案，零后端依赖。
-                    let note: any = {
-                        noteId, title: titleFromText || '', desc: '', author: '',
-                        authorId: '', likes: 0, xsecToken, url: sourceLink?.url, xsecSource: sourceLink?.xsecSource,
-                    };
-
-                    // 有小红书 MCP/Lite 才抓详情补全（正文/封面/作者/赞数）。
-                    const mcpUrl = realtimeConfig?.xhsMcpConfig?.serverUrl;
-                    if (mcpUrl && realtimeConfig?.xhsMcpConfig?.enabled) {
-                        try {
-                            const noteUrl = sourceLink?.url || `https://www.xiaohongshu.com/explore/${noteId}${xsecToken ? `?xsec_token=${encodeURIComponent(xsecToken)}&xsec_source=pc_share` : ''}`;
-                            // loadAllComments：和角色自己浏览笔记 (XHS_DETAIL) 一致地把评论区也抓回来，
-                            // 否则 user 分享的笔记只有标题/正文，角色读不到评论（char 分享给 user 的却能看到）。
-                            const result = await XhsMcpClient.getNoteDetail(mcpUrl, noteUrl, xsecToken, { loadAllComments: true });
-                            if (isDevDebugAvailable()) console.log('[卡片调试] 小红书抓取 result =', result);
-                            if (result.success && result.data) {
-                                const fetched = normalizeXhsLiteDetail(result.data);
-                                // 抓到的字段补全基础卡；id/标题/token 保底，标题优先文案标题（更完整可读）。
-                                note = { ...note, ...fetched, noteId: fetched.noteId || note.noteId, title: titleFromText || fetched.title || note.title, xsecToken: fetched.xsecToken || xsecToken,
-                                    url: sourceLink?.url || fetched.url, xsecSource: sourceLink?.xsecSource || fetched.xsecSource };
-                            } else if (!result.success) {
-                                // 基础卡仍然可以发送，只提示详情读取失败，避免误以为整次分享失败。
-                                addToast(`小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。${result.error ? `（${result.error}）` : ''}`, 'info');
+                if (sourceLink) {
+                    const config=realtimeConfig?.xhsMcpConfig;
+                    const note=await sendSharedXhsNote({
+                        link:sourceLink,title:titleFromText||'',serverUrl:config?.enabled?config.serverUrl:undefined,
+                        charId:char.id,metadata,originalShareText:text,originalShareUrl:detectFirstUrl(text)||xhsShortUrl||undefined,
+                        prepare: async (note) => {
+                            // Only use an actual video URL supplied by the configured XHS detail provider.
+                            // A playable note page or a cover image is not itself a readable video source.
+                            if (typeof note.videoUrl === 'string' && /^https?:\/\//i.test(note.videoUrl)) {
+                                const frames = await extractVideoFrames(note.videoUrl, { count: 4, width: 400, timeoutMs: 8000 });
+                                if (frames.length) {
+                                    note = { ...note, videoFrames: frames };
+                                    addToast(`小红书已提取 ${frames.length} 张视频画面用于识图`, 'info');
+                                } else {
+                                    addToast('小红书已取得视频地址，但未能读取画面（可能是跨域限制、地址失效或读取超时）；本次仅发送封面。', 'info');
+                                }
+                            } else if (/video|视频/i.test(String(note.type || ''))) {
+                                addToast('小红书详情未返回视频直链，本次只能识别封面。', 'info');
                             }
-                        } catch (e) {
-                            console.warn('XHS link fetch via MCP failed (已用文案兜底):', e);
-                            addToast('小红书正文读取失败，已发送基础卡片。请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，或检查 Lite 配置。', 'info');
-                        }
-                    }
-
-                    // Only use an actual video URL supplied by the configured XHS detail provider.
-                    // A playable note page or a cover image is not itself a readable video source.
-                    if (typeof note.videoUrl === 'string' && /^https?:\/\//i.test(note.videoUrl)) {
-                        const frames = await extractVideoFrames(note.videoUrl, { count: 4, width: 400, timeoutMs: 8000 });
-                        if (frames.length) {
-                            note = { ...note, videoFrames: frames };
-                            addToast(`小红书已提取 ${frames.length} 张视频画面用于识图`, 'info');
-                        } else {
-                            addToast('小红书已取得视频地址，但未能读取画面（可能是跨域限制、地址失效或读取超时）；本次仅发送封面。', 'info');
-                        }
-                    } else if (/video|视频/i.test(String(note.type || ''))) {
-                        addToast('小红书详情未返回视频直链，本次只能识别封面。', 'info');
-                    }
-
-                    await DB.saveMessage({
-                        charId: char.id,
-                        role: 'user',
-                        type: 'xhs_card',
-                        content: note.title || '小红书笔记',
-                        metadata: { ...metadata, xhsNote: note, originalShareText: text, originalShareUrl: detectFirstUrl(text) || xhsShortUrl }
-                    });
+                            return note;
+                        },
+                    },addToast);
                     // F12 调试（仅开发分支）：打印卡片存了啥 + 角色实际会读到的文本。
                     if (isDevDebugAvailable()) {
                         console.log('[卡片调试] 小红书卡片·metadata =', note);

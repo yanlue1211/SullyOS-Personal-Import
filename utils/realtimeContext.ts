@@ -1620,6 +1620,8 @@ export interface XhsNote {
     title: string;
     desc: string;
     likes: number;
+    likesKnown?: boolean;
+    detailStatus?: 'not_requested' | 'unavailable' | 'loaded';
     collects?: number;
     commentCount?: number;
     shareCount?: number;
