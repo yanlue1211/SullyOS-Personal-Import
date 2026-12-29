@@ -176,3 +176,59 @@ it('批量清空历史保留手账和批注，解除失效的消息、卡片引�
  expect(e.notes[0].text).toBe('保留');
  expect(e.source).toBeUndefined();expect(e.cards).toEqual([]);
 });
+
+it("关心用户睡醒、主体不明、准备睡、否定彩排不能凭原文结算",()=>{
+  const {b,c}=setup();
+  const a={主体:"角色本人",病项:c.name,事件:"休息",分类:"午睡",状态:"已完成",详情:"刚醒",实睡分钟:60};
+  const parseOne=(x:unknown)=>parse("刚醒莫发懵<安愈>"+JSON.stringify(x)+"</安愈>");
+  expect(parse("刚醒莫发懵").actions).toEqual([]);
+  for(const row of [{...a,主体:"用户"},{...a,主体:""},{...a,状态:"准备"},{...a,分类:""}]){
+    expect(parseOne(row)).toMatchObject({text:"刚醒莫发懵",actions:[]});
+  }
+  const work=parseOne({...a,事件:"工作",分类:"录歌",详情:"没去彩排，只录歌"}).actions[0];
+  expect(fromAction(b,work,1)).toMatchObject({delta:0,fatigue:8});
+});
+
+it("入睡只存起点，醒后结算一次，午睡无卡且能随来源撤销",async()=>{
+  const {b,c}=setup(),charId=b.charId;
+  const now=Date.now();
+  c.start=now-2*3600000;
+  const a={主体:"角色本人",病项:c.name,事件:"睡眠起点",状态:"已入睡",详情:"午睡"};
+  const start=fromAction(b,a,10,now-3600000)!;
+  expect(start.delta).toBe(0);
+  b.events.push(start);
+  await DB.saveCharacter({id:charId,name:"甲"} as any);
+  await write(b);
+  const id=await DB.saveMessage({charId,role:"assistant",type:"text",content:"醒啦"});
+  const wake={...a,事件:"休息",分类:"午睡",状态:"已完成",已醒:"true"};
+  await record(charId,wake,id);
+  const saved=await read(charId);
+  expect(saved.events[1]).toMatchObject({delta:0.003,source:id});
+  expect(saved.events[1].cards).toBeUndefined();
+  expect(fromAction(saved,wake,11,now+10000)).toBeUndefined();
+  await DB.deleteMessage(id);
+  expect((await read(charId)).events).toHaveLength(1);
+});
+
+it("后台独立就诊按发生时间入账，重投不重记，约好陪同不擅自行动",async()=>{
+  const {receiveCare,scheduledCare}=await import("../features/anyu/store");
+  const {b,c}=setup(),charId=b.charId;
+  const at=Date.now()-3600000;
+  Object.assign(c,{start:at-DAY,mode:"自主",plan:"复查",next:at-1000,accompany:true});
+  await DB.saveCharacter({id:charId,name:"甲"} as any);
+  await write(b);
+  const payload={v:1,charId,id:"task@1",at,actions:[{病项:c.name,主体:"角色本人",状态:"已完成",事件:"复查",详情:"独自复查"}]};
+  expect(await scheduledCare(charId,"Asia/Shanghai")).toContain("等用户陪同");
+  await receiveCare(payload);
+  const saved=await read(charId);
+  expect(saved.events).toHaveLength(0);
+  saved.cases[0].accompany=false;
+  await write(saved);
+  await receiveCare({...payload,id:"task@2"});
+  await receiveCare({...payload,id:"task@2"});
+  const after=await read(charId);
+  expect(after.events).toHaveLength(1);
+  expect(after.events[0]).toMatchObject({at,remoteId:"task@2",label:"复查"});
+  expect(after.events[0].cards).toHaveLength(1);
+  expect(after.cases[0].next).toBe(at+7*DAY);
+});

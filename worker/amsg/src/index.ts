@@ -71,6 +71,7 @@ import {
 import { stripReasoningTags } from '@rei-standard/amsg-shared';
 import { settleReproduction, traceDiagnosticTransport, writeDiagnosticStage } from './reproduction';
 import { DIAGNOSTIC_NAMESPACE, DIAGNOSTIC_RETENTION_DAYS, diagnosticRunId } from '../../../utils/amsgReproduction';
+import { splitCare, validAction } from '../../../features/anyu/protocol';
 import { AMSG_BUNDLE_VERSION } from '../../../utils/amsgBundleVersion';
 // 「上一次推送被判订阅失效」的形状，跟前端体检共用一个类型定义（那份是零依赖纯叶子；
 // 往里加任何浏览器依赖都会连累这个 bundle）。这里只产出事实，红绿灯和文案归前端。
@@ -3088,6 +3089,10 @@ export const amsgHooks = {
       + (!away && !dateLeave && policy === 'expire' ? '\n\n' + buildAmsgInPersonContext(
         (limitsRecord?.awaySceneLock !== undefined ? limitsRecord.awaySceneLock : pack.awaySceneLock) === 'date',
       ) : '');
+    const careGuide=typeof pack.anyuGuide==="string" && !dateLeave ? pack.anyuGuide : "";
+    const lastCare=careGuide && charRows.find(r=>r.key==="anyu-recent-v1")?.value;
+    const scheduledPrompt=careGuide ? prompt+"\n"+careGuide+
+      (lastCare?"\n已完成的后台事件（勿重复，时间为UTC）："+lastCare:"") : prompt;
     const evalPrompt = pack.scheduledEmotionPrompt;
     if (typeof evalPrompt === 'string' && evalPrompt && ctx.task.credRefs?.emotion) {
       const spec = { prompt: evalPrompt };
@@ -3099,7 +3104,7 @@ export const amsgHooks = {
       })().catch(() => ({ raw: null, error: null }));
     }
     return {
-      messages: [{ role: 'user' as const, content: prompt }],
+      messages: [{ role: 'user' as const, content: scheduledPrompt }],
       ...common,
     };
   },
@@ -3119,7 +3124,8 @@ export const amsgHooks = {
     }
 
     const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ''));
-    let content = lifeStatus.body.trim();
+    const care=splitCare(lifeStatus.body);
+    let content = care.text;
 
     // 任务身份直接从 ctx 上读（sessionId 是给日志和去重用的不透明串，不拿它切）。
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
@@ -3343,6 +3349,31 @@ export const amsgHooks = {
       }
     }
 
+    // After overlap checks, before the silent path. No notification, no extra LLM round.
+    const careActions=decision.decision==="tool-request" || response?.choices?.[0]?.finish_reason==="length"
+      ? [] : care.actions.filter(validAction);
+    if(!stash.instant && stash.firePack?.anyuGuide && careActions.length &&
+       ctx.metadata?.[AMSG_DATE_LEAVE_META]!==true){
+      if(!ctx.emitResult)throw Error("AMSG2_RESULT_UNSUPPORTED");
+      const id=(stash.taskUuid||stash.clientTaskId||ctx.sessionId)+"@"+stash.occurrenceMs;
+      await ctx.emitResult({resultKind:"anyu-care-v1",v:1,id,charId:stash.charId,
+        at:stash.firedAt,actions:careActions,notification:{show:false}});
+      try {
+        const ns=amsgStateNamespace(stash.charId);
+        const previous=(await ctx.readState(ns,{key:"anyu-recent-v1"})).find(r=>r.key==="anyu-recent-v1");
+        const history=JSON.parse(previous?.value||"[]");
+        const row={id,time:new Date(stash.firedAt).toISOString(),events:careActions.map(a=>
+          [a.病项,a.事件,a.分类].map(v=>String(v||"").slice(0,48)))};
+        await ctx.writeState?.(ns,[{key:"anyu-recent-v1",value:JSON.stringify(
+          [...history.filter((e:{id:string})=>e.id!==id).slice(-5),row])}]);
+      } catch { console.warn("[amsg] 安愈回执已发送，近期提示未刷新"); }
+    }
+    if (decision.decision==="skip-push" && !decision.sideEffects && !decision.scheduleChanges?.length &&
+        careActions.length && !stash.instant && stash.firePack?.anyuGuide &&
+        ctx.metadata?.[AMSG_DATE_LEAVE_META]!==true) {
+      if(stash.away)stash.awaySilenceReason="side-effects-only";
+      return {decision:"skip-push" as const};
+    }
     if (decision.decision === 'skip-push' && decision.sideEffects) {
       // 没有聊天正文仍可能有有效卡片/动作。可靠落账后再让任务消费；失败抛出走原重试链。
       if (typeof ctx.emitResult !== 'function') throw new Error('AMSG2_RESULT_UNSUPPORTED: 请更新 Worker 以接收动作结果');
@@ -3522,6 +3553,7 @@ export const amsgHooks = {
       // 两样都排在旁路存储之前，装不下时才能连它们一起挪走。
       if (stash.instant && payloads.length > 0) {
         const lastMeta: Record<string, unknown> = {};
+        if(careActions.length)lastMeta.amsgAnyu=careActions;
         const toolTrace = condenseToolTrace(session.toolCalls);
         if (toolTrace.length > 0) lastMeta.amsgToolTrace = toolTrace;
         // 最后一轮的 token 用量（amsg-server 2.6.0-next.15 起 sessionCtx 带 usage，

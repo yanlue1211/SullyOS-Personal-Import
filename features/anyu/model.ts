@@ -1,3 +1,4 @@
+import { guidance, sleepTypes, splitCare, validAction } from "./protocol";
 import {
   sameLoad, overlapsSleep, sleepMinutes,
   staged,
@@ -67,6 +68,8 @@ export type Case = {
 };
 export type Note = { text: string; visibility: string };
 export type Entry = {
+  category?: string;
+  remoteId?: string;
   id: string;
   cid: string;
   at: number;
@@ -105,6 +108,7 @@ export type Book = {
   checked: number;
   auto: boolean;
   revision: number;
+  receivedCare?: string[];
 };
 export const blank = (charId: string): Book => ({
   charId,
@@ -367,30 +371,41 @@ export function context(b: Book, actions = true) {
     )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        '。只记本轮实际完成或首次告知的事，末尾每项附<安愈>{"病项":"已有原名","事件":"护理","详情":"热敷","强度":"常规"}</安愈>，最多3项。事件选就诊/复查/康复(理疗、疗养)/治疗/护理/休息/工作/出行/过劳。详情写具体动作，按职业习惯判断强度低/常规/高/无效；奔波久坐、拍摄、舞台集训、明确缺觉也记，晚睡但睡足不扣，同次只记主要负荷一次，普通害羞脸红不记，不影响局部时附“仅疲劳”:true。躺下、垫腰准备睡、入睡不记；醒后仅凭明确实睡时长或剧情中已知的入睡和醒来时间扣除清醒段，休息详情写“已醒，实睡N分钟”（N据实换算），午睡和回笼觉分次记，不按聊天间隔或计划猜测。不虚构、重复或结算计划；预约另附“日期”YYYY-MM-DD，可取消预约。就诊护理附“陪同人”。复查明确许可附“获准动作”数组，完成目标用动作达成附“实际完成”数组，均照抄目标。'
+        guidance
       : "") +
     "\n"
   );
 }
 export function parse(raw: string) {
-  const matches = raw.matchAll(/<安愈>([\s\S]*?)<\/安愈>/g);
-  const actions: Record<string, string>[] = [];
-  for (const match of matches)
-    try {
-      const a = JSON.parse(match[1]);
-      if (a && typeof a === "object" && !Array.isArray(a)) actions.push(a);
-      if (actions.length === 3) break;
-    } catch {}
-  return {
-    text: raw.replace(/<安愈>[\s\S]*?(?:<\/安愈>|$)/g, "").trim(),
-    action: actions[0],
-    actions,
-  };
+  const receipt=splitCare(raw);
+  return {...receipt,actions:receipt.actions.filter(validAction)};
+}
+
+function completedSleep(b:Book,a:Record<string,string>,now:number,gap?:{start:number;at:number;minutes:number}) {
+  const explicit=a.实睡分钟;
+  if(explicit!=null){
+    const minutes=Number(explicit);
+    return Number.isInteger(minutes) && minutes>0 && minutes<=1440 ? "已醒，实睡"+minutes+"分钟" : "";
+  }
+  const last=b.events.filter(e=>e.at<now && (e.label==="睡眠起点" || e.load ||
+    (["休息","居家休息"].includes(e.label) && sleepMinutes(e.detail)))).sort((a,b)=>b.at-a.at)[0];
+  if(String(a.已醒)==="true" && last?.label==="睡眠起点" && last.at>=(b.resumedAt||0)){
+    const duration=Math.floor((now-last.at)/60000);
+    const night=a.分类==="夜睡";
+    const minutes=Math.min(night?540:150,duration-(last.category==="准备"?(night?30:5):0));
+    if(minutes>0 && duration<=(night?840:180))return "按入睡记录估算，已醒，实睡"+minutes+"分钟";
+  }
+  if(gap && a.分类==="夜睡" && gap.start>=(b.resumedAt||0) && (!last || last.at<=gap.start) &&
+      (String(a.已醒)==="true" || String(a.自然夜睡)==="true"))
+    return "按作息估算，已醒，实睡"+gap.minutes+"分钟";
+  return "";
 }
 export function fromAction(
   b: Book,
   a: ReturnType<typeof parse>["action"],
   source: number,
+  now=Date.now(),
+  gap?:{start:number;at:number;minutes:number},
 ) {
   if (
     !b.enabled ||
@@ -400,11 +415,13 @@ export function fromAction(
     !a.详情.trim()
   )
     return;
+  const structured = a.主体!=null || a.状态!=null || a.分类!=null;
+  if(structured && !validAction(a))return;
   const c = b.cases.find((c) => c.name === a.病项);
   if (
     !c ||
-    routine(c) ||
-    (status(b, c).done && a.事件 !== "动作达成") ||
+    routine(c) || now < c.start || now < (b.resumedAt||0) ||
+    (status(b, c, now).done && a.事件 !== "动作达成") ||
     c.paused ||
     ![
       "就诊",
@@ -412,6 +429,7 @@ export function fromAction(
       "康复",
       "护理",
       "休息",
+      "睡眠起点",
       "过劳",
       "工作",
       "出行",
@@ -423,10 +441,20 @@ export function fromAction(
     ].includes(a.事件)
   )
     return;
-  const minutes = sleepMinutes(a.详情.slice(0, 400));
+  if(c.accompany && ["就诊","复查","康复","治疗"].includes(a.事件) &&
+      (String(a.用户在场)!=="true" || !a.陪同人 || /独自|自己|无人/.test(a.陪同人)))return;
+  if(a.事件==="睡眠起点"){
+    if(!structured)return;
+    return {...entry(c.id,a.事件,a.状态,0,now),category:a.状态,source};
+  }
+  const sleeping=structured && a.事件==="休息" && sleepTypes.includes(a.分类);
+  const detail=sleeping?completedSleep(b,a,now,gap):a.详情.slice(0,400);
+  if(!detail)return;
+  const category=sleeping?detail:structured?(a.分类 || a.事件):detail;
+  const minutes = sleepMinutes(category);
   if (a.事件 === "休息" && minutes === 0) return;
   if (
-    ["护理", "康复", "治疗"].includes(a.事件) &&
+    !structured && ["护理", "康复", "治疗"].includes(a.事件) &&
     minutes === 0 &&
     /躺|上床|垫腰|睡前|入睡|准备睡/.test(a.详情) &&
     !/热敷|按摩|揉腰|理疗|用药|贴膏|拉伸/.test(a.详情)
@@ -434,10 +462,10 @@ export function fromAction(
     return;
   if(a.强度==="无效")return;
   const slept=a.事件==="休息" && !!minutes;
-  if(slept && overlapsSleep(b,Date.now(),minutes!))return;
+  if(slept && overlapsSleep(b,now,minutes!))return;
   const load=["工作","出行","负荷","过劳"].includes(a.事件);
-  const prior=load && b.events.find(e=>e.load && e.at<=Date.now() && Date.now()-e.at<6*3600000 && sameLoad(e.detail,a.详情));
-  if(load && b.events.some(e=>e.cid===c.id && e.load && e.at<=Date.now() && Date.now()-e.at<6*3600000 && sameLoad(e.detail,a.详情)))return;
+  const prior=load && b.events.find(e=>e.load && e.at<=now && now-e.at<6*3600000 && sameLoad(e.category||e.detail,category));
+  if(load && b.events.some(e=>e.cid===c.id && e.load && e.at<=now && now-e.at<6*3600000 && sameLoad(e.category||e.detail,category)))return;
   const appointment = a.事件 === "预约" ? a.日期 : undefined;
   if (
     a.事件 === "预约" &&
@@ -449,7 +477,7 @@ export function fromAction(
   if (
     b.events.some(
       (e) =>
-        (e.source === source &&
+        (source !== 0 && e.source === source &&
           e.cid === c.id &&
           (e.label === a.事件 ||
             (["就诊", "复查"].includes(e.label) &&
@@ -457,10 +485,10 @@ export function fromAction(
         (!slept && e.cid === c.id &&
           e.label === a.事件 &&
           !["预约", "取消预约", "动作达成"].includes(e.label) &&
-          Date.now() - e.at <
+          Math.abs(now - e.at) <
             (["护理", "康复", "休息", "工作", "出行", "治疗"].includes(
               e.label,
-            ) && e.detail !== a.详情
+            ) && (e.category||e.detail) !== category
               ? 0.5
               : 6) *
               3600000),
@@ -486,15 +514,16 @@ export function fromAction(
     appointment,
     milestones,
     companion: typeof a.陪同人 === "string" ? a.陪同人.slice(0, 60) : undefined,
-    ...entry(c.id, a.事件, a.详情.slice(0, 400)),
+    ...entry(c.id, a.事件, detail, 0, now),
+    category:structured?a.分类:undefined,
     ...impact(
       b,
       c,
       a.事件,
-      a.详情.slice(0, 400),
-      Date.now(),
+      category,
+      now,
       a.强度,
-      String(a.仅疲劳) !== "true",
+      a.影响!=="仅疲劳" && String(a.仅疲劳) !== "true",
     ),
     ...(prior ? {fatigue:0} : {}),
     source,

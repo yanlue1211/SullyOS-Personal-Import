@@ -12,9 +12,18 @@ export function AnyuPopup() {
     [error, warn] = useState(""),
     lock = useRef<AbortController | null>(null);
   const item = items[0];
+  const currentOS=useRef(os);
+  currentOS.current=os;
   useEffect(() => {
     const receive = (ev: Event) => {
       const d = (ev as CustomEvent<Item>).detail;
+      const {characters,userProfile,groups,realtimeConfig}=currentOS.current;
+      const char=characters?.find(c=>c.id===d.id);
+      if(char && (char.activeMsg2Config?.enabled || char.awayMessage?.enabled)){
+        void import("../../utils/amsgStateSync").then(m=>m.markAmsgStateDirty({
+          char,userProfile,groups,realtimeConfig
+        })).catch(()=>console.warn("安愈等待下一次主动消息同步"));
+      }
       if (d.text) set((old) => [...old, d]);
     };
     const show = (ev: Event) => open((ev as CustomEvent<string>).detail);
@@ -47,7 +56,7 @@ export function AnyuPopup() {
       ]);
       const b = await read(item.id),
         e = b.events.find((x) => x.id === item.visit);
-      if (!e || !e.source) throw Error("这次就诊已撤销");
+      if (!e || (!e.source && !e.remoteId)) throw Error("这次就诊已撤销");
       if (e.report) {
         set((old) => [
           { ...item, text: e.report!, visit: undefined },

@@ -2606,7 +2606,7 @@ export async function applyAssistantPostProcessing(
         const source=lastAssistantMessageId;
         try {
             const actions=(health as ReturnType<typeof import('../features/anyu/model').parse>|null)?.actions||[];
-            const gap=ctx.isProactive?undefined:(await import('../features/anyu/sleep')).sleepGap(char,contextMsgs,aiContent,spokenAt||Date.now());
+            const gap=ctx.isProactive?undefined:(await import('../features/anyu/sleep')).sleepGap(char,contextMsgs,actions,spokenAt||Date.now());
             if(actions.length||gap)await (await import('../features/anyu/store')).record(char.id,actions,source,gap);
         }catch{addToast('安愈记录未保存','error');}
     }

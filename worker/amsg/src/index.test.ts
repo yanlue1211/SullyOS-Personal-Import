@@ -5909,3 +5909,28 @@ it('云端回顾只续答一次，按真实结果珍藏并释放临时纸条',as
  expect(apply.mock.calls.map(c=>c[1].action)).toEqual(['review','collect']);
  expect(JSON.stringify(scratch)).not.toContain('云端真纸条');
 });
+
+describe('安愈主动消息独立回执',()=>{
+  it.each(["","刚从医院出来"])("正文为「%s」时安愈动作单独回传一次",async text=>{
+    const pack={...JSON.parse(firePackValue()),anyuGuide:"到期自主复查"};
+    const {ctx,scratch,writeState}=makeCtx({charRows:[
+      {key:AMSG_FIRE_PACK_KEY,value:JSON.stringify(pack)},
+      {key:AMSG_TOOL_PACK_KEY,value:toolPackValue}
+    ]});
+    const before=await amsgHooks.onBeforeFire(ctx);
+    expect(JSON.stringify(before)).toContain("到期自主复查");
+    const emitResult=vi.fn(async()=>({messageId:"receipt",pushed:false}));
+    const action={主体:"角色本人",状态:"已完成",病项:"腰伤",事件:"复查",详情:"医院复查"};
+    const decision=await amsgHooks.onLLMOutput({
+      sessionId:"care",taskId:42,metadata:ctx.task.metadata,contactName:"Nyah",
+      llmOutputText:text+"<安愈>"+JSON.stringify(action)+"</安愈>",llmResponse:{},
+      scratch,writeState,readState:ctx.readState,emitResult
+    } as any) as any;
+    expect(emitResult).toHaveBeenCalledTimes(1);
+    expect(emitResult).toHaveBeenCalledWith(expect.objectContaining({
+      charId:CHAR_ID,resultKind:"anyu-care-v1",actions:[action],notification:{show:false}
+    }));
+    expect(decision.decision).toBe(text?"finish":"skip-push");
+    expect(JSON.stringify(decision)).not.toContain("医院复查");
+  });
+});
