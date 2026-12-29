@@ -3368,6 +3368,12 @@ export const amsgHooks = {
           [...history.filter((e:{id:string})=>e.id!==id).slice(-5),row])}]);
       } catch { console.warn("[amsg] 安愈回执已发送，近期提示未刷新"); }
     }
+    if (decision.decision==="skip-push" && !decision.sideEffects && !decision.scheduleChanges?.length &&
+        careActions.length && !stash.instant && stash.firePack?.anyuGuide &&
+        ctx.metadata?.[AMSG_DATE_LEAVE_META]!==true) {
+      if(stash.away)stash.awaySilenceReason="side-effects-only";
+      return {decision:"skip-push" as const};
+    }
     if (decision.decision === 'skip-push' && decision.sideEffects) {
       // 没有聊天正文仍可能有有效卡片/动作。可靠落账后再让任务消费；失败抛出走原重试链。
       if (typeof ctx.emitResult !== 'function') throw new Error('AMSG2_RESULT_UNSUPPORTED: 请更新 Worker 以接收动作结果');

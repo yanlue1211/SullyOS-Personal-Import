@@ -9053,8 +9053,8 @@ async function deliverTasks(ctx, tasks) {
     if (!decryptedPayload || !userKey) return null;
     if (!await payloadStillFresh(task)) return null;
     try {
-      const { lastError: _cleared, ...rest } = decryptedPayload;
-      return await encryptForStorage(JSON.stringify(rest), userKey);
+      const { lastError: _cleared, ...rest2 } = decryptedPayload;
+      return await encryptForStorage(JSON.stringify(rest2), userKey);
     } catch (_encryptError) {
       return null;
     }
@@ -10650,7 +10650,7 @@ var D1Adapter = class {
     }
     return { id: row.id, userId: row.user_id, kind: row.kind, data, updatedAt: row.updated_at };
   }
-  async putCloudDataRecord(userId, kind, id, data, { idempotencyKey = null, createOnly = false, leaseToken, work } = {}) {
+  async putCloudDataRecord(userId, kind, id, data, { idempotencyKey = null, createOnly = false, leaseToken, work: work2 } = {}) {
     const slices = [];
     if (data.length > 200 * 1024) for (let offset = 0; offset < data.length; offset += 200 * 1024) slices.push(data.slice(offset, offset + 200 * 1024));
     const rootValue = slices.length ? "amsg-record" + slices.length : data;
@@ -10677,7 +10677,7 @@ var D1Adapter = class {
         SELECT ?,?,?,?,?,? WHERE ${rootGate}`
       ).bind(userId, kind, id, index2, slices[index2], writeToken, userId, kind, id, writeToken));
     }
-    const schedule = work ?? (["inventory", "plan"].includes(kind) ? { nextRunAt: null, expiresAt: now + 36e5 } : null);
+    const schedule = work2 ?? (["inventory", "plan"].includes(kind) ? { nextRunAt: null, expiresAt: now + 36e5 } : null);
     if (schedule) statements.push(this._db.prepare(
       `INSERT INTO cloud_data_work (user_id,kind,id,next_run_at,expires_at)
       SELECT ?,?,?,?,? WHERE ${rootGate}
@@ -10803,7 +10803,7 @@ var D1Adapter = class {
    */
   async indexCloudDataRecordWorkBatch(entries) {
     if (!entries.length) return;
-    const rows = entries.map(({ userId, kind, id, work, writeToken }) => [userId, kind, id, work.nextRunAt ?? null, work.expiresAt ?? null, writeToken ?? null]);
+    const rows = entries.map(({ userId, kind, id, work: work2, writeToken }) => [userId, kind, id, work2.nextRunAt ?? null, work2.expiresAt ?? null, writeToken ?? null]);
     await this._db.prepare(`INSERT INTO cloud_data_work (user_id,kind,id,next_run_at,expires_at)
       SELECT r.user_id,r.kind,r.id,json_extract(j.value,'$[3]'),json_extract(j.value,'$[4]')
       FROM json_each(?) j JOIN cloud_data_records r ON r.user_id=json_extract(j.value,'$[0]')
@@ -10812,10 +10812,10 @@ var D1Adapter = class {
       WHERE 1 ON CONFLICT (user_id,kind,id) DO NOTHING`).bind(JSON.stringify(rows)).run();
   }
   /** Move an indexed record's schedule, unless the record was rewritten since the caller read it. */
-  async rescheduleCloudDataRecordWork(userId, kind, id, work, expectedWriteToken = null) {
+  async rescheduleCloudDataRecordWork(userId, kind, id, work2, expectedWriteToken = null) {
     const result = await this._db.prepare(`UPDATE cloud_data_work SET next_run_at=?,expires_at=?
       WHERE user_id=? AND kind=? AND id=? AND EXISTS (SELECT 1 FROM cloud_data_records r
-        WHERE r.user_id=cloud_data_work.user_id AND r.kind=cloud_data_work.kind AND r.id=cloud_data_work.id AND r.write_token IS ?)`).bind(work.nextRunAt ?? null, work.expiresAt ?? null, userId, kind, id, expectedWriteToken).run();
+        WHERE r.user_id=cloud_data_work.user_id AND r.kind=cloud_data_work.kind AND r.id=cloud_data_work.id AND r.write_token IS ?)`).bind(work2.nextRunAt ?? null, work2.expiresAt ?? null, userId, kind, id, expectedWriteToken).run();
     return result.meta.changes > 0;
   }
   async readCloudMaintenanceRecord(row) {
@@ -13335,20 +13335,20 @@ async function repairLegacyWorkIndex(ctx) {
   if (batch.completed) return;
   const entries = [];
   for (const row of batch.rows) {
-    let work;
+    let work2;
     if (["inventory", "plan"].includes(row.kind)) {
-      work = { nextRunAt: null, expiresAt: row.updated_at + 36e5 };
+      work2 = { nextRunAt: null, expiresAt: row.updated_at + 36e5 };
     } else if (row.kind === "operation") {
       try {
         const record3 = await db.readCloudMaintenanceRecord(row);
         const key2 = await deriveUserEncryptionKey(row.user_id, ctx.masterKey);
-        work = operationWork(JSON.parse(await decryptFromStorage(record3.data, key2)));
+        work2 = operationWork(JSON.parse(await decryptFromStorage(record3.data, key2)));
       } catch {
         console.warn("[amsg] Legacy cleanup operation could not be read; queued for retry");
-        work = { nextRunAt: 0, expiresAt: null };
+        work2 = { nextRunAt: 0, expiresAt: null };
       }
     } else continue;
-    entries.push({ userId: row.user_id, kind: row.kind, id: row.id, work, writeToken: row.write_token });
+    entries.push({ userId: row.user_id, kind: row.kind, id: row.id, work: work2, writeToken: row.write_token });
   }
   await db.indexCloudDataRecordWorkBatch(entries);
   const cursor = batch.rows.at(-1)?.maintenance_rowid ?? batch.upperBound;
@@ -13375,13 +13375,13 @@ async function resumeCloudDataCleanups(ctx) {
     try {
       const key2 = await deriveUserEncryptionKey(row.userId, ctx.masterKey);
       const operation = JSON.parse(await decryptFromStorage(row.data, key2));
-      const work = operationWork(operation);
+      const work2 = operationWork(operation);
       if (indexed) {
-        if (work.nextRunAt === null || work.nextRunAt > Date.now()) {
-          await db.rescheduleCloudDataRecordWork(row.userId, "operation", row.id, work, row.writeToken);
+        if (work2.nextRunAt === null || work2.nextRunAt > Date.now()) {
+          await db.rescheduleCloudDataRecordWork(row.userId, "operation", row.id, work2, row.writeToken);
           continue;
         }
-      } else if (work.expiresAt !== null && work.expiresAt <= Date.now()) {
+      } else if (work2.expiresAt !== null && work2.expiresAt <= Date.now()) {
         await db.deleteCloudDataRecord(row.userId, "operation", row.id);
         continue;
       }
@@ -18790,8 +18790,8 @@ var stripThinkingParams = (body) => {
   const { reasoning_effort: _effort, thinking: _thinking, ...next } = body;
   for (const [key2, field] of [["extra_body", "thinking"], ["output_config", "effort"]]) {
     if (next[key2]?.[field] === void 0) continue;
-    const { [field]: _removed, ...rest } = next[key2];
-    if (Object.keys(rest).length) next[key2] = rest;
+    const { [field]: _removed, ...rest2 } = next[key2];
+    if (Object.keys(rest2).length) next[key2] = rest2;
     else delete next[key2];
   }
   return next;
@@ -19158,9 +19158,9 @@ function prepareGeminiCompatibleContext(body) {
   const messages = body.messages.map((m, index2) => {
     if (index2 === prefixEnd - 1) return { ...m, content: typeof m.content === "string" ? m.content + "\n" + GEMINI_CONTEXT_NOTE : [...m.content, { type: "text", text: GEMINI_CONTEXT_NOTE }] };
     if (index2 < prefixEnd || !isSystem(m)) return m;
-    const { name: _internalName, ...rest } = m;
+    const { name: _internalName, ...rest2 } = m;
     const text3 = typeof m.content === "string" ? m.content : m.content.map((p) => p.text).join("\n");
-    return { ...rest, role: "user", content: "<system-reminder>\n" + text3 + "\n</system-reminder>" };
+    return { ...rest2, role: "user", content: "<system-reminder>\n" + text3 + "\n</system-reminder>" };
   });
   return { ...body, messages };
 }
@@ -20129,15 +20129,15 @@ var parseDirectiveBody = (input) => {
   const body = input.replace(/^[\s【\[]+|[\s】\]]+$/gu, "").trim();
   const keyword = body.match(KEYWORD_RE);
   if (!keyword) return { recognized: false };
-  const rest = body.slice(keyword[0].length).replace(/^\s*[:：|=→>\-]+\s*/u, "");
-  const time = rest.match(/[（(]?\s*(\d{1,2})\s*(?:[:：点时])\s*(\d{1,2})?\s*(?:分)?\s*[）)]?/u);
+  const rest2 = body.slice(keyword[0].length).replace(/^\s*[:：|=→>\-]+\s*/u, "");
+  const time = rest2.match(/[（(]?\s*(\d{1,2})\s*(?:[:：点时])\s*(\d{1,2})?\s*(?:分)?\s*[）)]?/u);
   if (!time || time.index == null) return { recognized: true, directive: null };
   const hour = Number(time[1]);
   const minute = time[2] == null || time[2] === "" ? 0 : Number(time[2]);
   if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
     return { recognized: true, directive: null };
   }
-  const activity = rest.slice(time.index + time[0].length).replace(/^\s*(?:[:：|=→>\-]+)\s*/u, "").replace(/[】\]]+\s*$/gu, "").trim();
+  const activity = rest2.slice(time.index + time[0].length).replace(/^\s*(?:[:：|=→>\-]+)\s*/u, "").replace(/[】\]]+\s*$/gu, "").trim();
   if (!activity) return { recognized: true, directive: null };
   return {
     recognized: true,
@@ -21234,8 +21234,8 @@ var readSarSnapshot = (metadata) => {
   return raw;
 };
 var stripSarSnapshot = (metadata) => {
-  const { [AMSG_SAR_META_KEY]: _snapshot, ...rest } = metadata ?? {};
-  return rest;
+  const { [AMSG_SAR_META_KEY]: _snapshot, ...rest2 } = metadata ?? {};
+  return rest2;
 };
 var SURFACE_BLOCK_RE = /<(CHAR_SURFACE|USER_SURFACE)>[\s\S]*?(?:<\/\1>|(?=<\/?(?:SAR_MODULE_OUTPUT|CHAR_TRUE|CHAR_SURFACE|USER_SURFACE)>)|$)/gi;
 var PLACEHOLDER = String.fromCharCode(5);
@@ -21552,7 +21552,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-28.3";
+var AMSG_BUNDLE_VERSION = "2026-12-29";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -21651,6 +21651,37 @@ function traceDiagnosticTransport(transport, env) {
       throw error;
     }
   } };
+}
+
+// features/anyu/protocol.ts
+function splitCare(raw) {
+  const actions = [];
+  const text3 = raw.replace(/<安愈\s*>([\s\S]*?)(<\/安愈\s*>|$)/g, (_, body, end) => {
+    if (end && body.length <= 3e3 && actions.length < 3) {
+      try {
+        const a = JSON.parse(body);
+        if (a && typeof a === "object" && !Array.isArray(a)) actions.push(a);
+      } catch {
+      }
+    }
+    return "";
+  }).trim();
+  return { text: text3, actions, action: actions[0] };
+}
+var work = ["\u5E26\u4F24\u786C\u6491", "\u8FDE\u7EED\u6F14\u51FA", "\u5F69\u6392", "\u6F14\u5531\u4F1A", "\u665A\u4F1A", "\u821E\u53F0", "\u901A\u5BB5\u6392\u7EC3", "\u96C6\u8BAD", "\u666E\u901A\u6392\u7EC3", "\u52A8\u4F5C\u620F", "\u4F53\u529B\u7EFC\u827A", "\u7EFC\u827A", "\u901A\u5BB5", "\u7F3A\u89C9", "\u71AC\u591C", "\u8F6C\u673A", "\u957F\u9014\u98DE\u884C", "\u77ED\u9014", "\u9AD8\u94C1", "\u4E45\u5750", "\u4E45\u7AD9", "\u8D1F\u91CD", "\u5F55\u6B4C", "\u5168\u5929\u62CD\u6444", "\u62CD\u620F", "\u5546\u52A1", "\u7269\u6599", "\u6563\u6B65", "\u666E\u901A\u5DE5\u4F5C", "\u5176\u4ED6\u8FC7\u52B3", "\u91C7\u8BBF", "\u76F4\u64AD", "\u914D\u97F3", "\u822A\u73ED", "\u8D76\u884C\u7A0B"];
+var care = ["\u7EFC\u5408\u62A4\u7406", "\u968F\u624B\u63C9", "\u77ED\u6682\u62A4\u7406", "\u4E13\u5C5E\u62A4\u7406", "\u6309\u6469", "\u818F\u836F", "\u62C9\u4F38", "\u70ED\u6577", "\u666E\u901A\u62A4\u7406"];
+var rehab = ["\u7406\u7597", "\u96C6\u4E2D\u7597\u517B", "\u4E13\u9879\u5EB7\u590D", "\u5E38\u89C4\u5EB7\u590D", "\u666E\u901A\u6CBB\u7597"];
+var rest = ["\u666E\u901A\u4F11\u606F", "\u534A\u5929\u4F11\u517B", "\u5168\u5929\u4F11\u517B", "\u96C6\u4E2D\u4F11\u517B", "\u591C\u7761", "\u5348\u7761", "\u56DE\u7B3C\u89C9", "\u8865\u89C9"];
+var sleepTypes = rest.slice(4);
+var loadTypes = ["\u5DE5\u4F5C", "\u8D1F\u8377", "\u8FC7\u52B3", "\u51FA\u884C"];
+var guidance = '\u3002\u4EC5\u8BB0\u5F55\u672C\u8F6E\u5B9E\u9645\u53D1\u751F\u6216\u9996\u6B21\u544A\u77E5\u7684\u672C\u4EBA\u4E8B\u4EF6\uFF0C\u6700\u591A3\u9879\uFF0C\u56DE\u590D\u672B\u5C3E\u9690\u85CF\u9644<\u5B89\u6108>{"\u4E3B\u4F53":"\u89D2\u8272\u672C\u4EBA","\u75C5\u9879":"\u5DF2\u6709\u539F\u540D","\u4E8B\u4EF6":"\u62A4\u7406","\u72B6\u6001":"\u5DF2\u5B8C\u6210","\u5206\u7C7B":"\u70ED\u6577","\u5F3A\u5EA6":"\u5E38\u89C4","\u5F71\u54CD":"\u5C40\u90E8\u53CA\u5168\u8EAB","\u8BE6\u60C5":"\u5177\u4F53\u4E8B\u5B9E"}</\u5B89\u6108>\u3002\u7ED3\u5408\u4E0A\u4E0B\u6587\u6838\u5BF9\u8C01\u63A5\u53D7\u62A4\u7406\u3001\u8C01\u7761\u9192\u3002\u7528\u6237\u6216\u4ED6\u4EBA\u7ECF\u5386\u3001\u7167\u987E\u522B\u4EBA\u3001\u73A9\u7B11\u3001\u8F6C\u8FF0\u3001\u5426\u5B9A\u3001\u4EC5\u8BA1\u5212\u3001\u91CD\u590D\u53CA\u4E0D\u786E\u5B9A\u5747\u4E0D\u62A5\u3002\u5DE5\u4F5C/\u51FA\u884C/\u8FC7\u52B3\u53EA\u8BB0\u4E3B\u8981\u5B9E\u9645\u8D1F\u8377\u4E00\u6B21\uFF0C\u6309\u804C\u4E1A\u9009\u4F4E/\u5E38\u89C4/\u9AD8\uFF0C\u5206\u7C7B\u9009' + work.join("/") + "\u3002\u4E0D\u5F71\u54CD\u75C5\u9879\u65F6\u5F71\u54CD\u586B\u4EC5\u75B2\u52B3\u3002\u62A4\u7406\u9009" + care.join("/") + "\u3002\u5EB7\u590D/\u6CBB\u7597\u9009" + rehab.join("/") + "\u3002\u4F11\u606F\u9009" + rest.join("/") + "\uFF0C\u7761\u7720\u987B\u672C\u4EBA\u5DF2\u9192\uFF0C\u9644\u201C\u5B9E\u7761\u5206\u949F\u201D\u6570\u5B57\uFF08\u6263\u6E05\u9192\u6BB5\uFF09\uFF0C\u65E0\u65F6\u957F\u4F46\u672C\u4EBA\u786E\u5DF2\u9192\u586B\u201C\u5DF2\u9192\u201D:true\uFF0C\u7531\u7A0B\u5E8F\u6838\u5BF9\u4F5C\u606F\u3002\u672A\u63D0\u7761\u7720\u4F46\u9694\u591C\u7B26\u5408\u672C\u4EBA\u4F5C\u606F\u4E14\u65E5\u7A0B\u5141\u8BB8\u53EF\u9644\u201C\u81EA\u7136\u591C\u7761\u201D:true\uFF1B\u901A\u5BB5\u3001\u591C\u73ED\u3001\u665A\u7761\u4F46\u7761\u8DB3\u52FF\u8BEF\u5224\u3002\u4EC5\u672C\u4EBA\u51C6\u5907\u7761\u6216\u786E\u5DF2\u5165\u7761\u53EF\u5355\u72EC\u62A5\u4E8B\u4EF6\u201C\u7761\u7720\u8D77\u70B9\u201D\uFF0C\u72B6\u6001\u201C\u51C6\u5907\u201D\u6216\u201C\u5DF2\u5165\u7761\u201D\uFF0C\u4E0D\u7ED3\u7B97\u3002\u5348\u4F11\u548C\u56DE\u7B3C\u89C9\u5206\u5F00\u3002\u5176\u4ED6\u4E8B\u4EF6\u9009\u5C31\u8BCA/\u590D\u67E5/\u9884\u7EA6/\u53D6\u6D88\u9884\u7EA6/\u52A8\u4F5C\u8FBE\u6210\u3002\u6302\u53F7\u5019\u8BCA\u4E0D\u7B97\u5C31\u8BCA\u5B8C\u6210\uFF0C\u9884\u7EA6\u9644\u65E5\u671FYYYY-MM-DD\u3002\u7EA6\u597D\u7B49\u7528\u6237\u966A\u540C\u987B\u5B9E\u9645\u540C\u884C\u624D\u62A5\uFF0C\u9644\u966A\u540C\u4EBA\u548C\u201C\u7528\u6237\u5728\u573A\u201D:true\u3002\u590D\u67E5\u83B7\u51C6\u52A8\u4F5C\u3001\u5B9E\u9645\u5B8C\u6210\u5206\u522B\u7528\u540C\u540D\u6570\u7EC4\u7167\u6284\u76EE\u6807\u3002";
+function validAction(a) {
+  if (a.\u4E3B\u4F53 !== "\u89D2\u8272\u672C\u4EBA" || typeof a.\u8BE6\u60C5 !== "string" || !a.\u8BE6\u60C5.trim()) return false;
+  const type = a.\u4E8B\u4EF6;
+  if (type === "\u7761\u7720\u8D77\u70B9") return ["\u51C6\u5907", "\u5DF2\u5165\u7761"].includes(a.\u72B6\u6001);
+  if (a.\u72B6\u6001 !== "\u5DF2\u5B8C\u6210") return false;
+  const list = loadTypes.includes(type) ? work : type === "\u62A4\u7406" ? care : ["\u6CBB\u7597", "\u5EB7\u590D"].includes(type) ? rehab : type === "\u4F11\u606F" ? rest : void 0;
+  return !list || list.includes(a.\u5206\u7C7B);
 }
 
 // worker/amsg/src/index.ts
@@ -25373,8 +25404,8 @@ async function runXhsMyProfile(_args, ctx) {
           if (basicInfo) {
             profileStr = JSON.stringify(basicInfo, null, 2).slice(0, 2e3);
           } else {
-            const { notes: _n, ...rest } = d.data && typeof d.data === "object" ? d.data : d;
-            profileStr = Object.keys(rest).length > 0 ? JSON.stringify(rest, null, 2).slice(0, 2e3) : "\uFF08\u4E3B\u9875\u57FA\u672C\u4FE1\u606F\u6682\u65F6\u65E0\u6CD5\u83B7\u53D6\uFF09";
+            const { notes: _n, ...rest2 } = d.data && typeof d.data === "object" ? d.data : d;
+            profileStr = Object.keys(rest2).length > 0 ? JSON.stringify(rest2, null, 2).slice(0, 2e3) : "\uFF08\u4E3B\u9875\u57FA\u672C\u4FE1\u606F\u6682\u65F6\u65E0\u6CD5\u83B7\u53D6\uFF09";
           }
           gotProfile = true;
           const unwrapped = d.data && typeof d.data === "object" && !Array.isArray(d.data) ? d.data : d;
@@ -25867,8 +25898,8 @@ var isUsableEvalSpec = (spec) => {
   return typeof s.api.baseUrl === "string" && !!s.api.baseUrl && typeof s.api.model === "string" && !!s.api.model;
 };
 var stripEmotionEvalSpec = (metadata) => {
-  const { amsgEmotionEval: _secret, ...rest } = metadata ?? {};
-  return rest;
+  const { amsgEmotionEval: _secret, ...rest2 } = metadata ?? {};
+  return rest2;
 };
 var takeEmotionEvalSpec = (metadata) => {
   const bag = metadata;
@@ -26213,8 +26244,8 @@ async function petCapability(env, config, userId) {
 }
 async function verifyPetCapability(env, token) {
   if (typeof token !== "string" || token.length > 4e3) throw Error("\u684C\u5BA0\u51ED\u636E\u65E0\u6548");
-  const [encoded, mac, ...rest] = token.split(".");
-  if (rest.length) throw Error("\u684C\u5BA0\u51ED\u636E\u65E0\u6548");
+  const [encoded, mac, ...rest2] = token.split(".");
+  if (rest2.length) throw Error("\u684C\u5BA0\u51ED\u636E\u65E0\u6548");
   const data = atob(encoded), p = JSON.parse(data);
   if (!await constantTimeEqual2(await sign(env, data), mac || "") || !Number.isFinite(p.expiresAt) || p.expiresAt < Date.now() || !validId(p.userId) || !validId(p.charId)) throw Error("\u684C\u5BA0\u51ED\u636E\u5DF2\u5931\u6548\uFF0C\u8BF7\u56DE\u7F51\u9875\u91CD\u65B0\u540C\u6B65");
   return p;
@@ -27915,6 +27946,9 @@ ${userHoliday}` });
     }), userHoliday) + mcpBlock + scheduleBlock + replyScopeBlock + petNewContext + arrivalGuide + wishGuide + (!dateLeave ? buildLifeStatusContext(newestLifeStatus(pack.lifeStatus, cloudLifeStatus), ctx.now.getTime(), true) : "") + (!away && !dateLeave && policy === "expire" ? "\n\n" + buildAmsgInPersonContext(
       (limitsRecord?.awaySceneLock !== void 0 ? limitsRecord.awaySceneLock : pack.awaySceneLock) === "date"
     ) : "");
+    const careGuide = typeof pack.anyuGuide === "string" && !dateLeave ? pack.anyuGuide : "";
+    const lastCare = careGuide && charRows.find((r) => r.key === "anyu-recent-v1")?.value;
+    const scheduledPrompt = careGuide ? prompt + "\n" + careGuide + (lastCare ? "\n\u5DF2\u5B8C\u6210\u7684\u540E\u53F0\u4E8B\u4EF6\uFF08\u52FF\u91CD\u590D\uFF0C\u65F6\u95F4\u4E3AUTC\uFF09\uFF1A" + lastCare : "") : prompt;
     const evalPrompt = pack.scheduledEmotionPrompt;
     if (typeof evalPrompt === "string" && evalPrompt && ctx.task.credRefs?.emotion) {
       const spec = { prompt: evalPrompt };
@@ -27924,7 +27958,7 @@ ${userHoliday}` });
       })().catch(() => ({ raw: null, error: null }));
     }
     return {
-      messages: [{ role: "user", content: prompt }],
+      messages: [{ role: "user", content: scheduledPrompt }],
       ...common
     };
   },
@@ -27939,7 +27973,8 @@ ${userHoliday}` });
       return handler.llmOutput({ ctx, state: kindFire.state });
     }
     const lifeStatus = takeLifeStatus(stripReasoningTags(ctx.llmOutputText || ""));
-    let content = lifeStatus.body.trim();
+    const care2 = splitCare(lifeStatus.body);
+    let content = care2.text;
     const taskId = ctx.taskId != null ? String(ctx.taskId) : null;
     if (taskId == null) {
       console.warn("[amsg:agentic] ctx \u4E0A\u6CA1\u6709 taskId\uFF0C\u9001\u8FBE\u5F52\u5C5E\u4F1A\u5931\u6548", ctx.sessionId);
@@ -28123,6 +28158,35 @@ ${userHoliday}` });
         }
       }
     }
+    const careActions = decision.decision === "tool-request" || response?.choices?.[0]?.finish_reason === "length" ? [] : care2.actions.filter(validAction);
+    if (!stash.instant && stash.firePack?.anyuGuide && careActions.length && ctx.metadata?.[AMSG_DATE_LEAVE_META] !== true) {
+      if (!ctx.emitResult) throw Error("AMSG2_RESULT_UNSUPPORTED");
+      const id = (stash.taskUuid || stash.clientTaskId || ctx.sessionId) + "@" + stash.occurrenceMs;
+      await ctx.emitResult({
+        resultKind: "anyu-care-v1",
+        v: 1,
+        id,
+        charId: stash.charId,
+        at: stash.firedAt,
+        actions: careActions,
+        notification: { show: false }
+      });
+      try {
+        const ns = amsgStateNamespace(stash.charId);
+        const previous = (await ctx.readState(ns, { key: "anyu-recent-v1" })).find((r) => r.key === "anyu-recent-v1");
+        const history = JSON.parse(previous?.value || "[]");
+        const row = { id, time: new Date(stash.firedAt).toISOString(), events: careActions.map((a) => [a.\u75C5\u9879, a.\u4E8B\u4EF6, a.\u5206\u7C7B].map((v) => String(v || "").slice(0, 48))) };
+        await ctx.writeState(ns, [{ key: "anyu-recent-v1", value: JSON.stringify(
+          [...history.filter((e) => e.id !== id).slice(-5), row]
+        ) }]);
+      } catch {
+        console.warn("[amsg] \u5B89\u6108\u56DE\u6267\u5DF2\u53D1\u9001\uFF0C\u8FD1\u671F\u63D0\u793A\u672A\u5237\u65B0");
+      }
+    }
+    if (decision.decision === "skip-push" && !decision.sideEffects && !decision.scheduleChanges?.length && careActions.length && !stash.instant && stash.firePack?.anyuGuide && ctx.metadata?.[AMSG_DATE_LEAVE_META] !== true) {
+      if (stash.away) stash.awaySilenceReason = "side-effects-only";
+      return { decision: "skip-push" };
+    }
     if (decision.decision === "skip-push" && decision.sideEffects) {
       if (typeof ctx.emitResult !== "function") throw new Error("AMSG2_RESULT_UNSUPPORTED: \u8BF7\u66F4\u65B0 Worker \u4EE5\u63A5\u6536\u52A8\u4F5C\u7ED3\u679C");
       const metadata = {
@@ -28252,6 +28316,7 @@ ${userHoliday}` });
       }
       if (stash.instant && payloads.length > 0) {
         const lastMeta = {};
+        if (careActions.length) lastMeta.amsgAnyu = careActions;
         const toolTrace = condenseToolTrace(session.toolCalls);
         if (toolTrace.length > 0) lastMeta.amsgToolTrace = toolTrace;
         const usage2 = ctx.usage;

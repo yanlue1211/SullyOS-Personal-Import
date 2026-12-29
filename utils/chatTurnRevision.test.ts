@@ -238,7 +238,7 @@ it('安愈重写预览不带旧动作也不执行新动作，确认后才替换'
  await write(b);
  const source=await save('assistant','旧版');
  await record(char.id,{病项:'腰伤',事件:'护理',详情:'专属旧动作'},source);
- model('已经按摩了<安愈>{"病项":"腰伤","事件":"护理","详情":"新按摩"}</安愈>');
+ model('已经按摩了<安愈>{"主体":"角色本人","状态":"已完成","分类":"按摩","病项":"腰伤","事件":"护理","详情":"新按摩"}</安愈>');
  const preview=await run('reroll');
  expect(JSON.stringify(vi.mocked(safeFetchJson).mock.calls.at(-1)?.[1])).not.toContain('专属旧动作');
  expect(preview.bubbles.map(v=>v.content).join('')).not.toContain('<安愈>');
