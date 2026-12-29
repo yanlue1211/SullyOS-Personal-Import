@@ -428,6 +428,7 @@ export async function applyActivity(
   response: any,
   char: CharacterProfile,
   contactTurn?: ContactTurn,
+  signal?: AbortSignal,
 ) {
   if (
     !response ||
@@ -647,7 +648,7 @@ export async function applyActivity(
     }
     if (browsed.size || published || response.actions.length)
       await refreshSnapshot(s, await getConfig(s), char.id);
-    if (contact && contactTurn) {
+    if (contact && contactTurn && !signal?.aborted) {
       const current = await getRow<Post>(contact.postId, s);
       const userView = current && projectPost(c, 'user', current);
       if (userView && projectPost(c, char.id, current!) &&
@@ -672,7 +673,13 @@ export async function applyActivity(
       })),
     );
   }, true); } finally { contact?.release(); }
-  if (contactSent) changedConversation({ charId: char.id });
+  if (contactSent && contact) {
+    changedConversation({ charId: char.id });
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("proactive-message-sent", {
+      detail: { charId: char.id, charName: char.name, body: contact.bubbles.join(" ").slice(0, 120),
+        count: contact.bubbles.length, momentsContact: true },
+    }));
+  }
   if (card || contactSent) announceHistory(char.id);
 }
 export async function runActivity(
@@ -690,7 +697,7 @@ export async function runActivity(
       task,
     );
     input.signal?.throwIfAborted();
-    await applyActivity(task, data, char, data.contactTurn);
+    await applyActivity(task, data, char, data.contactTurn, input.signal);
     await commitAside(data.groupTurn,data.groupReply);
     if (data.privateTurn) await commitSocialPrivateReply(data.privateTurn, data.privateReply);
     return true;

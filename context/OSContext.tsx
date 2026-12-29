@@ -2317,7 +2317,13 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       let awayProactiveCount = 0;
 
       const handler = (e: Event) => {
-          const { charId, charName, body } = (e as CustomEvent).detail as { charId: string; charName: string; body?: string };
+          const { charId, charName, body, count, momentsContact } = (e as CustomEvent).detail as { charId: string; charName: string; body?: string; count?: number; momentsContact?: boolean };
+          const deliveredCount = momentsContact && Number.isInteger(count) ? Math.max(1, Math.min(3, count!)) : 1;
+          if (momentsContact) {
+              const char = charactersRef.current.find(c => c.id === charId);
+              if (char) markAmsgStateDirty({char, userProfile: userProfileRef.current,
+                  groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current});
+          }
           // Only mark unread if user is NOT currently viewing this character's chat
           // Always bump timestamp so Chat reloads messages if currently open
           setLastMsgTimestamp(Date.now());
@@ -2329,9 +2335,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               if (isVisible) {
                   addToast(`${charName} 主动发来了消息`, 'success');
               } else {
-                  awayProactiveCount += 1;
+                  awayProactiveCount += deliveredCount;
               }
-              setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + 1 }));
+              setUnreadMessages(prev => ({ ...prev, [charId]: (prev[charId] || 0) + deliveredCount }));
               const preview = (body || `${charName} sent a proactive message`).replace(/\s+/g, ' ').trim() || `${charName} sent a proactive message`;
               void sendProactiveNativeNotification(charId, charName, preview);
 

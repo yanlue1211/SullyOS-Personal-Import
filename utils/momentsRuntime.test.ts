@@ -781,6 +781,10 @@ it('opens a new private chat from a genuinely browsed post without pending messa
   expect(safeFetchJson).toHaveBeenCalledTimes(1);
   expect((await contactRows()).map(m=>m.content)).toEqual(['看到你去海边了','海风舒服吗']);
   expect((await contactRows()).every(m=>m.role==='assistant' && m.metadata.privateReply===false)).toBe(true);
+  const {isVisibleChatMessage,isChatPreviewMessage}=await import('./chatMessageVisibility');
+  const {getLastRealCharMessageAt}=await import('./amsg2ExpireGuard');
+  expect((await contactRows()).every(m=>isVisibleChatMessage(m)&&isChatPreviewMessage(m))).toBe(true);
+  expect(getLastRealCharMessageAt(await contactRows())).toBeTruthy();
   expect((await DB.getMessagesByCharId('b',true)).some(m=>m.metadata?.source==='moments_contact')).toBe(false);
 });
 it('does not initiate if the model chooses not to, or selects a post it did not browse', async () => {
@@ -879,4 +883,38 @@ it('allows a different fresh post after cooldown even without an answer to the p
   vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>contactResult(o));
   await runActivity('a',contactInput);
   expect(await contactRows()).toHaveLength(3);
+});
+
+it('rejects a stale source changed during the model request, rather than opening on old text',async()=>{
+  const {revisePost}=await import('../features/moments/revisions');
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    await revisePost('user',post.id,{...post,text:'修改后的动态'},false,post.revision);
+    return contactResult(o);
+  });
+  await expect(runActivity('a',contactInput)).rejects.toThrow(/动态或评论已变化|活动已过期或设置变化/);
+  expect(await contactRows()).toHaveLength(0);
+});
+it('rejects a contact if the activity is disabled during the request',async()=>{
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    await saveConfig(c=>{c.enabled=false;});
+    return contactResult(o);
+  });
+  await expect(runActivity('a',contactInput)).rejects.toThrow('活动已过期或设置变化');
+  expect(await contactRows()).toHaveLength(0);
+});
+
+it('announces one proactive delivery with the real bubble count only after the activity saves',async()=>{
+  const received: any[]=[];
+  const target=new EventTarget();
+  target.addEventListener('proactive-message-sent',e=>received.push((e as CustomEvent).detail));
+  vi.mocked(safeFetchJson).mockImplementation(async (_,o)=>{
+    // Browser-event surface is exercised without a browser or network transport.
+    vi.stubGlobal('window',target);
+    return contactResult(o);
+  });
+  try {
+    await runActivity('a',contactInput);
+    expect(await contactRows()).toHaveLength(2);
+    expect(received).toEqual([{charId:'a',charName:'阿青',body:'看到你去海边了 海风舒服吗',count:2,momentsContact:true}]);
+  } finally { vi.unstubAllGlobals(); }
 });
