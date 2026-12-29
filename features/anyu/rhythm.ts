@@ -81,6 +81,42 @@ const loads: [RegExp, number, number, number][] = [
   [/物料|拍摄|杂志/, -0.06, 12, 0.4],
   [/散步|逛街/, 0, 5, 0],
 ];
+// null is ordinary daytime rest. Zero means no completed sleep evidence.
+export function sleepMinutes(text: string): number | null {
+  if (!/睡|入眠|醒|补觉|小憩|眯|晚安|躺|上床|就寝|垫腰|卧床/.test(text))
+    return null;
+  if (
+    /还在睡|没有醒|没醒|尚未|没睡|如果|争取|希望|准备|打算|预计|计划|想睡|要睡|还没醒|未醒|没睡着|仍在睡|正在睡|睡梦中|没合眼|睡不着|定了闹钟/.test(
+      text,
+    )
+  )
+    return 0;
+  const normalized = text
+    .replace(/\s/g, "")
+    .replace(/([一二两三四五六七八九十]|\d+)个?半小时/g, "$1小时30分钟")
+    .replace(/半个小时|半小时/g, "30分钟")
+    .replace(/两/g, "二")
+    .replace(/([一二三四五六七八九]?)十([一二三四五六七八九]?)/g, (_, a, z) =>
+      String(
+        ("一二三四五六七八九".indexOf(a) + 1) * 10 +
+          (z ? "一二三四五六七八九".indexOf(z) + 1 : 0),
+      ),
+    )
+    .replace(/[一二三四五六七八九]/g, (n) =>
+      String("零一二三四五六七八九".indexOf(n)),
+    );
+  const match = normalized.match(
+    /(?:实睡|实际睡眠|睡眠时长|睡足|睡满|睡够|睡了|眯了|补觉了|小憩了|午睡了?|睡)(?:约|共|近|整整)?(\d+(?:\.\d+)?)个?(小时|分钟)(?:(\d+)分)?/,
+  );
+  if (
+    !match ||
+    !/醒|起床了|起身了|实睡|实际睡眠|睡了|眯了|小憩了|补觉了/.test(text)
+  )
+    return 0;
+  const mins =
+    Number(match[1]) * (match[2] === "小时" ? 60 : 1) + Number(match[3] || 0);
+  return mins > 0 && mins <= 1440 ? mins : 0;
+}
 export function impact(
   b: Book,
   c: Case,
@@ -155,19 +191,20 @@ export function impact(
             ? [0.25, 0, -0.7]
             : [0.55, 6, -0.3];
   } else if (label === "休息") {
-    [delta, fatigue, ache] = /集中休养/.test(text)
-      ? [0.35, -68, -1.5]
-      : /整天|一天|全天/.test(text)
-        ? [0.22, -54, -1]
-        : /半天/.test(text)
-          ? [0.1, -28, -0.5]
-          : /午睡/.test(text)
-            ? [0.02, -15, -0.3]
-            : /睡饱|充分睡眠|睡足/.test(text)
-              ? [0.045, -53, -0.7]
-              : /睡/.test(text)
-                ? [0, -35, -0.5]
-                : [0, -6, -0.2];
+    const minutes = sleepMinutes(text);
+    if (minutes) {
+      const ratio = Math.min(1, minutes / 480);
+      fatigue = -53 * ratio;
+      ache = -0.7 * ratio;
+      delta = minutes >= 420 ? 0.045 : minutes >= 30 ? 0.02 * ratio : 0;
+    } else if (minutes === null)
+      [delta, fatigue, ache] = /集中休养/.test(text)
+        ? [0.35, -68, -1.5]
+        : /整天|一天|全天/.test(text)
+          ? [0.22, -54, -1]
+          : /半天/.test(text)
+            ? [0.1, -28, -0.5]
+            : [0, -6, -0.2];
   }
   if (!load && related && ["护理", "康复", "治疗"].includes(label)) {
     const factor = level === "低" ? 0.65 : level === "高" ? 1.15 : 1;
@@ -208,9 +245,12 @@ export function recovery(b: Book, c: Case, now: number, logs: Entry[]) {
   if (end < start) return undefined;
   const old = logs.filter((e) => e.at < start);
   const breaks = c.breaks || [];
-  const pastIdle = (c.idle || 0) - breaks.reduce(
-    (sum, [a, z]) => sum + Math.max(0, z - Math.max(start, a)), 0,
-  );
+  const pastIdle =
+    (c.idle || 0) -
+    breaks.reduce(
+      (sum, [a, z]) => sum + Math.max(0, z - Math.max(start, a)),
+      0,
+    );
   const before = Math.max(0, start - c.start - Math.max(0, pastIdle));
   let p = clamp(
     c.base +

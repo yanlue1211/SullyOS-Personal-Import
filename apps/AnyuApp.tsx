@@ -1,4 +1,4 @@
-import { impact, routine, display, staged } from "../features/anyu/rhythm";
+import { sleepMinutes, impact, routine, display, staged } from "../features/anyu/rhythm";
 import { Overview, ExamView, Glyph, Trend } from "../features/anyu/Sunrise";
 import {
   retractExam,
@@ -309,6 +309,8 @@ function Journal({ id }: { id: string }) {
           : title === "自定义治疗"
             ? "治疗"
             : title;
+    if (category === "休息" && sleepMinutes(text) === 0)
+      return warn("醒来再记录实际睡眠时长，例如「已醒，实睡7小时」。");
     const result = impact(
       b,
       c,

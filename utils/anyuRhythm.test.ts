@@ -201,7 +201,7 @@ it.each([
     }
     if (i % 7 === 4) log(18, "康复", "专业理疗");
     if (i % 5 < 2) log(20, "护理", "热敷");
-    if (i % 3 !== 1) log(7, "休息", "充分睡眠");
+    if (i % 3 !== 1) log(7, "休息", "已醒，实睡480分钟");
     if (extra === 8 ? i % 4 === 0 : extra === 12 && i % 5 < 2) {
       log(16, "康复", "训练");
       log(21, "护理", "专属");
@@ -237,8 +237,40 @@ it("全天禁发保持不变，晚归不会打开禁发段", () => {
 });
 it("旧档升级后暂停期间不补发恢复", () => {
   const { b, c } = setup();
-  const start = b.rhythmFrom = c.start + 100 * DAY;
+  const start = (b.rhythmFrom = c.start + 100 * DAY);
   c.breaks = [[start + DAY, start + 6 * DAY]];
   c.idle = 5 * DAY;
-  expect(status(b, c, start + 6 * DAY).progress).toBe(status(b, c, start + DAY).progress);
+  expect(status(b, c, start + 6 * DAY).progress).toBe(
+    status(b, c, start + DAY).progress,
+  );
+});
+it("睡前不记，醒后按实际时长一次结算", () => {
+  const { b, c } = setup();
+  b.auto = true;
+  const act = (详情: string, 事件 = "休息") =>
+    fromAction(b, { 病项: c.name, 事件, 详情 }, 1);
+  for (const text of [
+    "躺入主卧床上，扁枕头垫腰，准备连续睡眠",
+    "准备午睡2小时",
+    "睡着了",
+    "刚醒",
+    "睡足",
+    "睡了8小时还没醒",
+  ]) {
+    expect(act(text)).toBeUndefined();
+    expect(impact(b, c, "休息", text, Date.now())).toMatchObject({
+      delta: 0,
+      fatigue: 0,
+      ache: 0,
+    });
+  }
+  expect(act("睡前躺下垫腰", "护理")).toBeUndefined();
+  expect(act("已醒，实睡240分钟")?.fatigue).toBe(-26.5);
+  expect(act("午睡醒了，睡了三十分钟")?.fatigue).toBe(-3.312);
+  const e = act("已醒，实睡八小时")!;
+  expect(e.fatigue).toBe(-53);
+  b.events.push(e);
+  expect(
+    fromAction(b, { 病项: c.name, 事件: "休息", 详情: "醒了，睡了8小时" }, 2),
+  ).toBeUndefined();
 });

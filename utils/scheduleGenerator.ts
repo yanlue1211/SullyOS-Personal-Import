@@ -1,3 +1,4 @@
+import {rounds, roundKey, stoppedAt, notifySchedule} from './scheduleStop';
 import {habit} from './characterRest';
 import {getCloudGenJobById} from './cloudGen/registry';
 import { trySubmitCloudGeneration } from './cloudGen/submit';
@@ -237,7 +238,7 @@ async function generateDailyScheduleOnce(
     char: CharacterProfile,
     userProfile: UserProfile,
     apiConfig: ApiConfig,
-    forceRegenerate: boolean = false
+    forceRegenerate: boolean, signal:AbortSignal
 ): Promise<DailySchedule | null> {
 
     // 总开关关闭时直接短路，避免副 API / 兜底调用
@@ -251,7 +252,7 @@ async function generateDailyScheduleOnce(
     const existing = await getDailyScheduleForChar(char, baseNow);
     if (existing && !forceRegenerate) return existing;
     // 手动模式只读当天缓存，不申请自动额度，也不走本地或云端模型。
-    if (!forceRegenerate && isScheduleManual(char)) return null;
+    if (!forceRegenerate && (isScheduleManual(char) || stoppedAt(char.id,today))) return null;
 
     if (!apiConfig.baseUrl?.trim() || !apiConfig.apiKey?.trim() || !apiConfig.model?.trim()) return null;
     if (!forceRegenerate && !(await claimDailySchedule(char.id, today))) return null;
@@ -305,12 +306,17 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
 
     try {
         const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }]));
+        if(signal.aborted || getScheduleDateKey(char)!==today)return null;
         const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens:8000},
             context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime()},snapshotAt:baseNow.getTime(),
             apiMeta:{appName:'日程系统',charId:char.id,charName:char.name,purpose:'生成当日日程'}});
+        if(signal.aborted){
+            if(cloud.route!=='local' && cloud.route!=='busy') await import('./cloudGen/registry').then(m=>m.cancelCloudGenJob(cloud.jobId)).catch(()=>{});
+            return null;
+        }
         if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
         const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-            method: 'POST',
+            method: 'POST', signal,
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
             body: JSON.stringify({
                 model: apiConfig.model,
@@ -331,6 +337,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         const data = await safeResponseJson(response);
         return landDailyScheduleResponse(data,char,{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime()});
     } catch (e) {
+        if(signal.aborted)return null;
         if(e instanceof CloudGenerationPending)throw e;
         console.error('[Schedule] Generation failed:', e);
         return null;
@@ -340,7 +347,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
 export interface ScheduleCloudContext {date:string;force:boolean;homePrompt:boolean;requestedAt:number;coverImage?:string}
 /** Same parser and persistence for browser and returned cloud output. No prompt changes. */
 export async function landDailyScheduleResponse(data:any,char:CharacterProfile,context:ScheduleCloudContext):Promise<DailySchedule|null>{
-    if(!isScheduleFeatureOn(char)||getScheduleDateKey(char)!==context.date)return null;
+    if(stoppedAt(char.id,context.date)>=context.requestedAt || !isScheduleFeatureOn(char)||getScheduleDateKey(char)!==context.date)return null;
     if(['length','content_filter','safety'].includes(data?.choices?.[0]?.finish_reason))return null;
     const today=context.date,existing=await getDailyScheduleForChar(char),isReplanning=context.force&&!!existing;
     if(existing&&existing.generatedAt>context.requestedAt)return null;
@@ -401,6 +408,7 @@ export async function landDailyScheduleResponse(data:any,char:CharacterProfile,c
         // 既有 submitScheduleHomeVisits 事务同时保存日程/串门状态；不要额外重复写库。
         // A reroll or delayed cloud response must inherit the cover at commit time.
         delete nextSchedule.coverImage;
+        if(stoppedAt(char.id,today)>=context.requestedAt || getScheduleDateKey(char)!==today)return null;
         await submitScheduleHomeVisits(char, nextSchedule.date, parsed.homeVisits, nextSchedule);
         nextSchedule.coverImage=(await DB.getDailySchedule(char.id,nextSchedule.date))?.coverImage;
         return nextSchedule;
@@ -507,8 +515,12 @@ ${chatSummary}
 
 const dailyScheduleFlights = new Map<string, Promise<DailySchedule | null>>();
 export function generateDailyScheduleForChar(char: CharacterProfile, user: UserProfile, api: ApiConfig, forceRegenerate = false): Promise<DailySchedule | null> {
-    const key = `${char.id}:${getScheduleDateKey(char, new Date())}`;
+    const key = roundKey(char.id,getScheduleDateKey(char));
     const existing = dailyScheduleFlights.get(key); if (existing) return existing;
-    const pending = generateDailyScheduleOnce(char, user, api, forceRegenerate).finally(() => dailyScheduleFlights.delete(key));
-    dailyScheduleFlights.set(key, pending); return pending;
+    const controller=new AbortController();
+    rounds.set(key,controller);
+    const pending = generateDailyScheduleOnce(char, user, api, forceRegenerate,controller.signal).finally(() => {
+        if(rounds.get(key)===controller){dailyScheduleFlights.delete(key); rounds.delete(key); notifySchedule();}
+    });
+    dailyScheduleFlights.set(key, pending); notifySchedule(); return pending;
 }

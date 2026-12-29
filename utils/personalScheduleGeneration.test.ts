@@ -114,3 +114,25 @@ it('手动模式只读缓存，未生成时不调用模型也不占自动额度�
     expect(fetcher).toHaveBeenCalledTimes(2);
     await DB.deleteDailySchedule(char.id,getScheduleDateKey(char));
 });
+
+it('stops a shared daily request, rejects late delivery and permits a deliberate retry',async()=>{
+ const {rounds,roundKey,stopDay,stoppedAt}=await import('./scheduleStop');
+ const {landDailyScheduleResponse}=await import('./scheduleGenerator');
+ const char={id:'stop-'+Date.now(),name:'测试',scheduleFeatureEnabled:true,systemPrompt:'测试',memories:[],description:''} as any;
+ const date=getScheduleDateKey(char),user={name:'用户'} as any;
+ const data={choices:[{message:{content:JSON.stringify({slots:[{startTime:'08:00',activity:'散步'}]})}}]};
+ vi.spyOn(ContextBuilder,'buildCharacterRequest').mockImplementation(async(_input,messages)=>messages as any);
+ const fetcher=vi.fn(async()=>new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}}));
+ vi.stubGlobal('fetch',fetcher);
+ const start=Date.now(),p=generateDailyScheduleForChar(char,user,api,true);
+ stopDay(char.id,date);
+ rounds.get(roundKey(char.id,date))!.abort();
+ expect(await p).toBeNull();
+ expect(await generateDailyScheduleForChar(char,user,api)).toBeNull();
+ expect(await landDailyScheduleResponse(data,char,{date,force:true,homePrompt:false,requestedAt:start})).toBeNull();
+ expect(stoppedAt(char.id,addLocalDays(date,1))).toBe(0);
+ expect(stoppedAt('other',date)).toBe(0);
+ expect(fetcher).not.toHaveBeenCalled();
+ expect(await generateDailyScheduleForChar(char,user,api,true)).toBeTruthy();
+ expect(fetcher).toHaveBeenCalledTimes(1);
+});

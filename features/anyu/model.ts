@@ -1,4 +1,12 @@
-import { staged, recovery, round, impact, fatigueAt, routine } from "./rhythm";
+import {
+  sleepMinutes,
+  staged,
+  recovery,
+  round,
+  impact,
+  fatigueAt,
+  routine,
+} from "./rhythm";
 export const DAY = 86400000;
 export const kinds = [
   "短期",
@@ -340,7 +348,7 @@ export function context(b: Book, actions = true) {
     )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        '。只记本轮实际完成或首次告知的事，末尾每项附<安愈>{"病项":"已有原名","事件":"护理","详情":"热敷","强度":"常规"}</安愈>，最多3项。事件选就诊/复查/康复(理疗、疗养)/治疗/护理/休息/工作/出行/过劳。详情写具体动作，按职业习惯判断强度低/常规/高/无效；奔波久坐、拍摄、舞台集训、明确缺觉也记，晚睡但睡足不扣，同次只记主要负荷一次，普通害羞脸红不记，不影响局部时附“仅疲劳”:true。不虚构、重复或结算计划；预约另附“日期”YYYY-MM-DD，可取消预约。就诊护理附“陪同人”。复查明确许可附“获准动作”数组，完成目标用动作达成附“实际完成”数组，均照抄目标。'
+        '。只记本轮实际完成或首次告知的事，末尾每项附<安愈>{"病项":"已有原名","事件":"护理","详情":"热敷","强度":"常规"}</安愈>，最多3项。事件选就诊/复查/康复(理疗、疗养)/治疗/护理/休息/工作/出行/过劳。详情写具体动作，按职业习惯判断强度低/常规/高/无效；奔波久坐、拍摄、舞台集训、明确缺觉也记，晚睡但睡足不扣，同次只记主要负荷一次，普通害羞脸红不记，不影响局部时附“仅疲劳”:true。躺下、垫腰准备睡、入睡不记；醒后仅凭明确实睡时长或剧情中已知的入睡和醒来时间扣除清醒段，休息详情写“已醒，实睡N分钟”（N据实换算），不按聊天间隔或计划猜测。不虚构、重复或结算计划；预约另附“日期”YYYY-MM-DD，可取消预约。就诊护理附“陪同人”。复查明确许可附“获准动作”数组，完成目标用动作达成附“实际完成”数组，均照抄目标。'
       : "") +
     "\n"
   );
@@ -394,6 +402,27 @@ export function fromAction(
       "预约",
       "取消预约",
     ].includes(a.事件)
+  )
+    return;
+  const minutes = sleepMinutes(a.详情.slice(0, 400));
+  if (a.事件 === "休息" && minutes === 0) return;
+  if (
+    ["护理", "康复", "治疗"].includes(a.事件) &&
+    minutes === 0 &&
+    /躺|上床|垫腰|睡前|入睡|准备睡/.test(a.详情) &&
+    !/热敷|按摩|揉腰|理疗|用药|贴膏|拉伸/.test(a.详情)
+  )
+    return;
+  if (
+    a.事件 === "休息" &&
+    minutes &&
+    b.events.some(
+      (e) =>
+        e.cid === c.id &&
+        ["居家休息", "休息"].includes(e.label) &&
+        sleepMinutes(e.detail) &&
+        Date.now() - e.at < minutes * 60000,
+    )
   )
     return;
   const appointment = a.事件 === "预约" ? a.日期 : undefined;

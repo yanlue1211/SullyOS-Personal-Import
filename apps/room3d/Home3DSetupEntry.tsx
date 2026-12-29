@@ -1,3 +1,4 @@
+import ScheduleStop from '../../components/schedule/ScheduleStop';
 import React, {useEffect, useRef, useState} from 'react';
 import {useOS} from '../../context/OSContext';
 import Home3DEntry from './Home3DEntry';
@@ -98,7 +99,7 @@ function HomeSetup(props: React.ComponentProps<typeof Home3DEntry>) {
             {!charReady || !userReady ? <><p className="home-definition-intro">{homely?'为角色准备一份家园形象，就可以面对面相处。':'各选一份形象，也可以沿用手办柜里的自己。'}</p>
                 <div className="home-resident-choices">{[{id:'char' as const,name:char.name,ready:charReady,img:char.chibiStudio?.home3D?.img??char.sprites?.chibi},{id:'user' as const,name:userProfile.name||'你',ready:userReady,img:userProfile.chibiStudio?.home3D?.img??userProfile.vrState?.chibi?.img}].filter(owner=>!homely||owner.id==='char').map(owner=><button key={owner.id} onClick={()=>setFigureOwner(owner.id)} aria-label={`${owner.id==='char'?char.name:'你'}的形象 · ${owner.ready?'已准备好，可修改':'去捏人'}`}><span className="home-resident-preview">{owner.img?<TokenImg value={owner.img}/>:<UserCircle size={76} weight="thin"/>}</span><strong>{owner.name}</strong><span>{owner.ready?<><CheckCircle/>准备好了</>:'选择形象'}</span></button>)}</div><p className="home-onboarding-footnote">{homely?'你就是镜头另一边的人。':'保存一位，就接着准备另一位。'}</p></> : !hasRooms || scheduleCheck === 'reading' ? <p>正在读取房间与日程…</p> : <>
                 <p className="home-definition-intro">{char.name}的旧日程还没标房间。补全后，在家和外出都会同步到这里。</p>
-                <p className="home-onboarding-footnote">调用一次 API；成功后替换今天的日程。</p>
+                <ScheduleStop char={char} key={char.id}/><p className="home-onboarding-footnote">调用一次 API；成功后替换今天的日程。</p>
                 <button className="home-definition-submit" disabled={busy} onClick={() => void regenerate()}>{busy ? '正在生成日程…' : '重新生成并补全位置'}</button>
                 <button className={button} disabled={busy} onClick={() => setScheduleCheck('passed')}>稍后再生成，先看看家园</button></>}
             {error && <div role="alert" className="mt-4 text-sm text-red-700">{error}<button className={button} disabled={busy} onClick={() => {setError(''); setRetry(n => n + 1);}}>重新检查</button></div>}
