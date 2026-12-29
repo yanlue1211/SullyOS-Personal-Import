@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useOS } from '../../context/OSContext';
 import { X, CaretLeft, CaretRight, Plus, Trash, Sparkle, Play, FilmSlate, UploadSimple, DownloadSimple } from '@phosphor-icons/react';
+import { stageFor, discardStage } from './stageDraft';
 import { saveProduction, saveWrittenScript, THEATER_SAVED } from '../../utils/vrWorld/theaterResults';
 import { DB } from '../../utils/db';
 import { SCRIPT_TEMPLATE } from '../../utils/vrWorld/constants';
@@ -21,7 +22,7 @@ import { rollNpcChibi, randomNpcName } from '../../utils/vrWorld/npcRoll';
 import { getChibi } from '../../utils/vrWorld/chibi';
 import TokenImg from '../../components/os/TokenImg';
 import { CreatorIframe } from '../../components/Like520Event';
-import type { VRScript, VRStagedPlay, VRCastAssign, VRActorNote, VRStageMode, VRPlayRole, Emoji, EmojiCategory, CharacterProfile } from '../../types';
+import type { VRScript, VRStagedPlay, VRCastAssign, VRActorNote, VRPlayRole, Emoji, EmojiCategory, CharacterProfile } from '../../types';
 import { shareOrDownloadFile } from '../../utils/shareExport';
 
 const tid = (p: string) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -226,8 +227,8 @@ const TheaterPanel: React.FC<{ addToast?: (m: string, t?: any) => void }> = ({ a
                         )
                     )}
 
-                    {view === 'script' && cur && <ScriptView script={cur} onBack={() => setView('list')} onStage={() => setView('stage')} onDelete={async () => { await DB.deleteVRScript(cur.id); await reload(); setView('list'); addToast?.('已删除', 'success'); }} />}
-                    {view === 'stage' && cur && <StageView script={cur} ctx={ctx} apiConfig={apiConfig} addToast={addToast} onBack={() => setView('list')} onPolished={(body) => setCur({ ...cur, body })} />}
+                    {view === 'script' && cur && <ScriptView script={{ ...cur, body: stageFor(cur).read().polished || cur.body }} onBack={() => setView('list')} onStage={() => setView('stage')} onDelete={async () => { await DB.deleteVRScript(cur.id); discardStage(cur.id); await reload(); setView('list'); addToast?.('已删除', 'success'); }} />}
+                    {view === 'stage' && cur && <StageView script={cur} ctx={ctx} apiConfig={apiConfig} addToast={addToast} onBack={() => setView('list')} />}
                     {view === 'play' && curPlay && <PlaybackView play={curPlay} characters={characters} onBack={() => { setView('list'); setTab('history'); }} onDelete={async () => { await DB.deleteVRStagedPlay(curPlay.id); await reload(); setView('list'); setTab('history'); addToast?.('已删除这场演出', 'success'); }} />}
                 </div>
             </div>
@@ -254,16 +255,16 @@ const ScriptView: React.FC<{ script: VRScript; onBack: () => void; onStage: () =
 );
 
 // ============ 编排 ============
-const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; addToast?: (m: string, t?: any) => void; onBack: () => void; onPolished: (body: string) => void }> = ({ script, ctx, apiConfig, addToast, onBack, onPolished }) => {
-    const [step, setStep] = useState<'cast' | 'notes'>('cast');
-    const [assign, setAssign] = useState<Record<string, VRCastAssign>>({});
-    const [mode, setMode] = useState<VRStageMode>('per-role');
-    const [busy, setBusy] = useState('');
-    const [notes, setNotes] = useState<VRActorNote[]>([]);
+const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; addToast?: (m: string, t?: any) => void; onBack: () => void }> = ({ script: original, ctx, apiConfig, addToast, onBack }) => {
+    const stage = useMemo(() => stageFor(original), [original]);
+    const { step, assign, mode, busy, notes, userReq, polished } = React.useSyncExternalStore(stage.subscribe, stage.read);
+    const script = polished ? { ...original, body: polished } : original;
+    const setAssign = (change: (prev: Record<string, VRCastAssign>) => Record<string, VRCastAssign>) => {
+        if (!stage.read().busy) stage.update({ assign: change(stage.read().assign), notes: [], step: 'cast' });
+    };
     const [polishOpen, setPolishOpen] = useState(false);
     const [rolling, setRolling] = useState('');
     const [npcEdit, setNpcEdit] = useState<{ roleName: string } | null>(null);
-    const [userReq, setUserReq] = useState('');
 
     const charOpts = useMemo(() => [{ key: '', label: '— 选演员 —' }, ...ctx.characters.map(c => ({ key: c.id, label: c.name }))], [ctx.characters]);
     const cast = useMemo(() => script.roles.map(r => assign[r.name]).filter(Boolean) as VRCastAssign[], [assign, script.roles]);
@@ -297,35 +298,36 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
     const applyNpcChibi = (roleName: string, img: string) => setAssign(a => a[roleName] ? { ...a, [roleName]: { ...a[roleName], npcChibi: img } } : a);
 
     const runStaging = async () => {
-        const api = await resolveTheaterApi(apiConfig);
-        if (!api) { addToast?.('没配 API，去「API」标签填一下', 'error'); return; }
-        setBusy(mode === 'two-call' ? '演员们在读剧本（固定生成2段）…' : `${charCount} 位演员在各自读剧本…`);
+        if (!stage.begin(mode === 'two-call' ? '演员们在读剧本（固定生成2段）…' : `${charCount} 位演员在各自读剧本…`)) return;
         try {
+            const api = await resolveTheaterApi(apiConfig);
+            if (!api) { addToast?.('没配 API，去「API」标签填一下', 'error'); return; }
             const result = await collectActorNotes(script, cast, mode, ctx, api);
-            setNotes(result); setStep('notes');
+            if (!stage.current()) return;
+            stage.update({ notes: result, step: 'notes' });
             for (const n of result) {
                 if (n.actorId.startsWith('npc')) continue;
                 const act = !n.cooperative ? `对舞台剧《${script.title}》有点抵触，觉得：${n.note}` : n.lines ? `把自己在《${script.title}》里的戏份改成了自己的演法，觉得：${n.note}` : `读了舞台剧《${script.title}》，觉得：${n.note}`;
-                await DB.saveMessage({ charId: n.actorId, role: 'assistant', type: 'vr_card', content: `「彼方 · 剧院」${n.actorName}${act}`, metadata: { vrCard: true, room: 'theater', activity: act, behavior: n.lines } } as any);
+                await DB.saveMessage({ charId: n.actorId, role: 'assistant', type: 'vr_card', content: `「彼方 · 剧院」${n.actorName}${act}`, metadata: { vrCard: true, room: 'theater', activity: act, behavior: n.lines } } as any)
+                    .catch(error => console.warn('[Theater] 读本卡片写入失败', error));
             }
         } catch (e: any) { addToast?.('编排失败：' + (e?.message || '检查网络/API'), 'error'); }
-        finally { setBusy(''); }
+        finally { stage.update({ busy: '' }); }
     };
 
-    const directing = React.useRef(false);
     const summonDirector = async () => {
-        if (directing.current) return;
-        directing.current = true;
-        setBusy('导演在整合最终本…');
+        if (!stage.begin('导演在整合最终本…')) return;
         try {
             const api = await resolveTheaterApi(apiConfig);
             if (!api) { addToast?.('没配 API', 'error'); return; }
             const d = await runDirector(script, cast, notes, ctx, api, userReq.trim() || undefined);
+            if (!stage.current()) return;
             const play: VRStagedPlay = { id: tid('play'), scriptId: script.id, title: script.title, logline: script.logline, cast, notes, stage: d.stage, reviews: d.reviews, rating: d.rating, createdAt: Date.now() };
             const failed = await saveProduction(play);
+            stage.reset();
             if (failed) addToast?.(`演出已保存在历史舞台剧，${failed} 张落幕卡片未能写入聊天`, 'info');
         } catch (e: any) { addToast?.('导演罢工了：' + (e?.message || '检查网络/API'), 'error'); }
-        finally { directing.current = false; setBusy(''); }
+        finally { stage.update({ busy: '' }); }
     };
 
     if (busy) return (
@@ -342,6 +344,7 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
                 <span style={{ fontSize: 14, fontWeight: 800, color: TH.text, fontFamily: SERIF }} className="truncate">编排《{script.title}》</span>
             </div>
 
+            {polished && <p className="text-xs mb-2">本次编排使用润色稿，原剧本保留。刷新网页后草稿会清空。</p>}
             {step === 'cast' && (
                 <>
                     <div className="flex items-center justify-between mb-2">
@@ -380,7 +383,7 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
                     <div className="grid grid-cols-2 gap-2 mb-2">
                         {([['per-role', '逐角色', '每位角色各生成一段（精准、贴人设）'], ['two-call', '固定两次', '1 次搞定全部演员（省，但可能 OOC）']] as const).map(([m, t, d]) => {
                             const on = mode === m;
-                            return <button key={m} onClick={() => setMode(m)} style={{ borderRadius: 12, padding: 10, textAlign: 'left', background: on ? 'rgba(216,178,113,.12)' : TH.bg2, border: `1px solid ${on ? TH.gold : TH.line}` }}>
+                            return <button key={m} onClick={() => stage.update({mode:m})} style={{ borderRadius: 12, padding: 10, textAlign: 'left', background: on ? 'rgba(216,178,113,.12)' : TH.bg2, border: `1px solid ${on ? TH.gold : TH.line}` }}>
                                 <div style={{ fontSize: 11.5, fontWeight: 800, color: on ? TH.gold : TH.text }}>{t}</div>
                                 <div style={{ fontSize: 9, color: TH.sub, lineHeight: 1.45, marginTop: 3 }}>{d}</div>
                             </button>;
@@ -393,18 +396,19 @@ const StageView: React.FC<{ script: VRScript; ctx: TheaterCtx; apiConfig: any; a
 
             {step === 'notes' && (
                 <>
+                    <TButton size="sm" onClick={() => stage.update({ step: 'cast', notes: [] })}>重新选角</TButton>
                     <div style={{ fontSize: 11, letterSpacing: '.12em', color: TH.goldSoft, fontFamily: SERIF, marginBottom: 8 }}>演员就位 · 各自的演法</div>
                     <div className="space-y-2 mb-3">{notes.map((n, i) => <ActorNoteCard key={i} note={n} cast={cast} characters={ctx.characters} />)}</div>
                     <div style={{ ...cardStyle, marginBottom: 12 }}>
                         <div style={{ fontSize: 11, fontWeight: 800, color: TH.gold, marginBottom: 4 }}>🎬 你想看的（导演必须满足 · 最高优先级）</div>
                         <div style={{ fontSize: 9.5, color: TH.sub, marginBottom: 6, lineHeight: 1.5 }}>写下你一定要看到的情节/名场面/台词。导演不能删，演员若不情愿也只会棒读/敷衍，但照样得演。</div>
-                        <textarea value={userReq} onChange={e => setUserReq(e.target.value)} rows={2} placeholder="可空。例：必须有一段两人对跳的舞 / 一定要让 XX 说出那句台词" style={taStyle} />
+                        <textarea value={userReq} onChange={e => stage.update({userReq:e.target.value})} rows={2} placeholder="可空。例：必须有一段两人对跳的舞 / 一定要让 XX 说出那句台词" style={taStyle} />
                     </div>
                     <TButton variant="primary" block icon={<FilmSlate size={14} weight="fill" />} onClick={summonDirector}>召唤导演 · 整合最终本</TButton>
                 </>
             )}
 
-            <PolishModal open={polishOpen} onClose={() => setPolishOpen(false)} apiConfig={apiConfig} body={script.body} addToast={addToast} onPolished={(body) => { onPolished(body); setPolishOpen(false); addToast?.('润色好啦', 'success'); }} />
+            <PolishModal stage={stage} open={polishOpen} onClose={() => setPolishOpen(false)} apiConfig={apiConfig} body={script.body} addToast={addToast} onPolished={(body) => { stage.update({ polished: body, notes: [], step: 'cast' }); setPolishOpen(false); addToast?.('润色好啦', 'success'); }} />
 
             {/* NPC 捏脸器：roll 得不满意就进来自己捏 */}
             {npcEdit && (() => {
@@ -715,15 +719,18 @@ const LLMScriptModal: React.FC<{ open: boolean; onClose: () => void; apiConfig: 
 };
 
 // ============ 弹窗：润色 ============
-const PolishModal: React.FC<{ open: boolean; onClose: () => void; apiConfig: any; body: string; addToast?: (m: string, t?: any) => void; onPolished: (body: string) => void }> = ({ open, onClose, apiConfig, body, addToast, onPolished }) => {
+const PolishModal: React.FC<{ stage: ReturnType<typeof stageFor>; open: boolean; onClose: () => void; apiConfig: any; body: string; addToast?: (m: string, t?: any) => void; onPolished: (body: string) => void }> = ({ stage, open, onClose, apiConfig, body, addToast, onPolished }) => {
     const [presetKey, setPresetKey] = useState(''); const [presetPrompt, setPresetPrompt] = useState(''); const [extra, setExtra] = useState(''); const [busy, setBusy] = useState(false);
     const run = async () => {
-        const api = await resolveTheaterApi(apiConfig);
-        if (!api) { addToast?.('没配 API', 'error'); return; }
+        if (!stage.begin('正在润色剧本…')) return;
         setBusy(true);
-        try { const p = await polishScript(body, presetPrompt, extra, api); onPolished(p.body); }
-        catch (e: any) { addToast?.('润色失败：' + (e?.message || ''), 'error'); }
-        finally { setBusy(false); }
+        try {
+            const api = await resolveTheaterApi(apiConfig);
+            if (!api) { addToast?.('没配 API', 'error'); return; }
+            const p = await polishScript(body, presetPrompt, extra, api);
+            if (stage.current()) onPolished(p.body);
+        } catch (e: any) { addToast?.('润色失败：' + (e?.message || ''), 'error'); }
+        finally { stage.update({busy: ''}); setBusy(false); }
     };
     return (
         <TModal open={open} title="润色剧本" width={360} onClose={busy ? undefined : onClose} maskClosable={!busy} footer={<div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}><TButton onClick={onClose} disabled={busy}>取消</TButton><TButton variant="primary" disabled={busy} onClick={run}>{busy ? '润色中…' : '润色'}</TButton></div>}>

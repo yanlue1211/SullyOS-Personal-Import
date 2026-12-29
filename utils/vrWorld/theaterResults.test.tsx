@@ -4,12 +4,18 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import TheaterPanel from '../../apps/theater/TheaterPanel';
+import { stageFor, discardStage } from '../../apps/theater/stageDraft';
 import { DB } from '../db';
 import { settleTurns } from '../testSettle';
 import { saveProduction, saveWrittenScript, THEATER_SAVED } from './theaterResults';
 import type { VRScript, VRStagedPlay } from '../../types';
 
-vi.mock('../../context/OSContext', () => ({ useOS: () => ({ characters: [], userProfile: {name: '观众'}, groups: [], apiConfig: {} }) }));
+vi.mock('../../context/OSContext', () => ({ useOS: () => ({ characters: [{id:'actor',name:'小白'}], userProfile: {name: '观众'}, groups: [], apiConfig: {} }) }));
+const readScript = vi.hoisted(() => vi.fn());
+vi.mock('./theater', () => ({
+    resolveTheaterApi: async () => ({}), charActorCount: (cast: unknown[]) => cast.length,
+    collectActorNotes: readScript,
+}));
 vi.mock('../../components/Like520Event', () => ({CreatorIframe: () => null}));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -21,7 +27,7 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(() => { document.body.append(host); root = createRoot(host); });
 afterEach(async () => {
     await act(async () => root.unmount());
-    host.remove(); vi.restoreAllMocks();
+    host.remove(); vi.restoreAllMocks(); discardStage(script.id);
     for (const p of await DB.getVRStagedPlays()) await DB.deleteVRStagedPlay(p.id);
     for (const s of await DB.getVRScripts()) await DB.deleteVRScript(s.id);
 });
@@ -82,4 +88,52 @@ it('仅当前编排的剧本可以触发回放，按演出编号精确选择', a
     await finish(play);
     expect(host.textContent).not.toContain('编排《冬夜》');
     expect(host.textContent).toContain('新演出');
+});
+
+it('排练中离开，重新进入后仍跟随这次读本，意见、选角和导演要求按剧本隔离', async () => {
+    const s = {...script,roles:[{name:'主角',persona:'安静'}]};
+    await DB.saveVRScript(s);
+    let finishReading!: (result: unknown[]) => void;
+    readScript.mockImplementationOnce(() => new Promise(resolve => { finishReading = resolve; }));
+    vi.spyOn(DB,'saveMessage').mockResolvedValue(1);
+    await mount(); await click('冬夜'); await click('编排这出戏');
+    const select = host.querySelector('select')!;
+    await act(async () => {
+        select.value = 'actor';
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    await click('固定两次'); await click('开始编排');
+    expect(readScript).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await mount(); await click('冬夜'); await click('编排这出戏');
+    expect(host.textContent).toContain('演员们在读剧本');
+    expect(stageFor(s).begin('重复')).toBe(false);
+    await act(async () => finishReading([{actorId:'actor', actorName:'小白', roleName:'主角', note:'想看雪', cooperative:true}]));
+    await act(settleTurns);
+    expect(host.textContent).toContain('想看雪');
+    const input = host.querySelector('textarea')!;
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(input,'结尾下雪');
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    await click('剧本投稿'); await click('冬夜'); await click('编排这出戏');
+    expect(host.querySelector('textarea')?.value).toBe('结尾下雪');
+    expect(stageFor(s).read().assign['主角'].actorId).toBe('actor');
+    expect(stageFor(s).read().mode).toBe('two-call');
+    expect(readScript).toHaveBeenCalledTimes(1);
+    expect(stageFor({...s,id:'other'}).read().step).toBe('cast');
+    discardStage('other');
+});
+it('同编号替换剧本或删除后重建，旧请求不能修改新编排', () => {
+    const old = stageFor(script);
+    old.begin('读本');
+    const next = stageFor({...script,body:'新正文'});
+    expect(old.current()).toBe(false);
+    expect(next.current()).toBe(true);
+    old.update({userReq:'过期',step:'notes'});
+    expect(next.read()).toMatchObject({userReq:'',step:'cast',busy:''});
+    next.update({userReq:'初稿'});
+    discardStage(script.id);
+    expect(stageFor(script).read().userReq).toBe('');
 });
