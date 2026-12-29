@@ -5,7 +5,7 @@ import {expect,it,vi} from 'vitest';
 import MediaMessage from '../features/personal/chatMedia/MediaMessage';
 vi.mock('./blobRef',()=>({useBlobRefUrl:(value:string)=>value}));
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
-it('用户原声播放、独立展开语气、清理保留转写、虚拟语音只看文字',async()=>{
+it('用户原声播放、转写内展开语气、清理保留转写、虚拟语音只看文字',async()=>{
  const host=document.createElement('div'),root=createRoot(host);
  const show=(key:number,message:any)=>act(()=>root.render(<MediaMessage key={key} message={{role:'user',...message}}/>));
  const msg={type:'audio',content:'blob:test',metadata:{audioTranscript:'原话',audioAnalysis:'说得轻',duration:5}};
@@ -14,11 +14,24 @@ it('用户原声播放、独立展开语气、清理保留转写、虚拟语音�
  audio.play=vi.fn().mockResolvedValue(undefined);
  await act(()=>host.querySelector('button')!.click());
  expect(audio.play).toHaveBeenCalledOnce();
- const detail=host.querySelectorAll('details')[1];
- expect(detail.open).toBe(false);
- await act(()=>detail.querySelector('summary')!.click());
- expect(detail.open).toBe(true);
- expect(detail.textContent).toContain('说得轻');
+ expect(audio.controls).toBe(false);
+ expect(host.textContent).not.toContain('原声进度');
+ expect(host.querySelector('[aria-label="展开语气"]')).toBeNull();
+ const toggle=()=>host.querySelector<HTMLButtonElement>('.sully-voice-bar-toggle')!.click();
+ await act(toggle);
+ const transcript=host.querySelector('.sully-voice-bar-transcript')!;
+ expect(transcript.textContent).toBe('原话');
+ const arrow=transcript.querySelector<HTMLButtonElement>('[aria-label="展开语气"]')!;
+ expect(arrow.textContent).toBe('');
+ await act(()=>arrow.click());
+ expect(arrow.getAttribute('aria-expanded')).toBe('true');
+ expect(transcript.textContent).toBe('原话说得轻');
+ await act(()=>arrow.click());
+ expect(transcript.textContent).toBe('原话');
+ await act(()=>arrow.click());
+ await act(toggle);
+ await act(toggle);
+ expect(host.textContent).not.toContain('说得轻');
  await show(2,{...msg,metadata:{...msg.metadata,audioCleared:true}});
  expect(host.querySelector('audio')).toBeNull();
  expect(host.textContent).toContain("原话");
@@ -31,5 +44,9 @@ it('用户原声播放、独立展开语气、清理保留转写、虚拟语音�
  await act(()=>host.querySelector('button')!.click());
  expect(host.textContent).toContain('在吗');
  expect(host.querySelector('audio')).toBeNull();
+ expect(host.querySelector('[aria-label="展开语气"]')).toBeNull();
+ await show(4,{type:'audio',content:'',metadata:{audioCleared:true,audioDescription:'旧版描述'}});
+ await act(()=>host.querySelector<HTMLButtonElement>('[aria-label="展开语气"]')!.click());
+ expect(host.querySelector('.sully-voice-bar-transcript')?.textContent).toBe('旧版描述');
  await act(()=>root.unmount());
 });

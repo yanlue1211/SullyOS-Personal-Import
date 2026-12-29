@@ -82,6 +82,8 @@ jobs:
           utils/visibleTimeout.test.ts
           scripts/build-metadata.test.ts
           utils/personalChatMedia.test.ts
+          utils/sentVoiceBar.test.tsx
+          utils/userHolidays.test.ts
           utils/personalCallMedia.test.ts
           utils/personalRecordingCleanup.test.ts
           utils/amsgLlmCredentials.test.ts
