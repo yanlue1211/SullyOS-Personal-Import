@@ -274,3 +274,41 @@ it("睡前不记，醒后按实际时长一次结算", () => {
     fromAction(b, { 病项: c.name, 事件: "休息", 详情: "醒了，睡了8小时" }, 2),
   ).toBeUndefined();
 });
+
+it('无效动作、重复护理和一场演唱会的局部影响',()=>{
+ const {b,c}=setup(); b.enabled=b.auto=true;
+ const leg=draft('膝伤','长期康复');b.cases.push(leg);
+ const first=fromAction(b,{病项:c.name,事件:'工作',详情:'演唱会'},101)!;
+ b.events.push(first);
+ expect(fromAction(b,{病项:c.name,事件:'过劳',详情:'今天演唱会'},102)).toBeUndefined();
+ const next=fromAction(b,{病项:leg.name,事件:'工作',详情:'演唱会'},101)!;
+ expect(next.ache).toBeGreaterThan(0);expect(next.fatigue).toBe(0);
+ for(const label of ['工作','护理'])expect(impact(b,c,label,'演唱会',Date.now(),'无效')).toMatchObject({delta:0,fatigue:0,ache:0});
+ for(let i=0;i<3;i++)b.events.push({...entry(c.id,'护理','热敷'),careAction:true});
+ expect(impact(b,c,'护理','热敷',Date.now())).toMatchObject({delta:0,fatigue:0,ache:0});
+});
+it('暂停整本手账七天不补进度，撤销自动计划不再立即生成',async()=>{
+ const {setEnabled}=await import('../features/anyu/model');
+ const {b,c}=setup();b.enabled=true;
+ const t=Date.now();c.start=t-DAY;c.next=t+DAY;c.mode='自动';c.interval=1;
+ const before=status(b,c,t).progress;
+ const paused=setEnabled(b,false,t);
+ const after=setEnabled(paused,true,t+7*DAY);
+ expect(status(after,after.cases[0],t+7*DAY).progress).toBe(before);
+ expect(after.cases[0].next).toBe(t+8*DAY);
+ tick(after,t+8*DAY);
+ const e=after.events.at(-1)!;expect(e.label).toBe('计划康复');
+ undo(after,e.id);tick(after,t+8*DAY+1);
+ expect(after.events.some(x=>x.label==='计划康复')).toBe(false);
+});
+it('跨六点连续夜聊仍补觉，夜间空档只在有回复后估算，午睡和回笼觉不吞',async()=>{
+ const {sleepGap}=await import('../features/anyu/sleep');
+ expect(planRest(char,wall('08:00'),wall('06:00'),null)?.awake).toBe(false);
+ expect(planRest(char,wall('08:00'),wall('07:00'),null,0,true)?.awake).toBe(false);
+ const gap=(a:string,z:string,content:string,reply:string)=>sleepGap(char,[{role:'assistant',content,timestamp:wall(a)} as any],reply,wall(z));
+ expect(gap('03:00','10:00','嗯','早')?.minutes).toBe(390);
+ expect(gap('03:00','10:00','晚安','一夜没睡')).toBeUndefined();
+ expect(gap('08:00','09:00','补个回笼觉','刚醒')?.minutes).toBe(60);
+ expect(gap('13:00','13:35','午睡一下','醒啦')?.minutes).toBe(35);
+ expect(gap('13:00','15:00','开会','结束啦')).toBeUndefined();
+});

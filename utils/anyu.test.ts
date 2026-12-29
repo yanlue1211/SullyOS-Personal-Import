@@ -139,3 +139,40 @@ it("聊天末尾附卡仍可整轮重写，保留不相关治疗", async () => {
   expect(after.events).toHaveLength(1);
   expect(status(after, c).progress).toBe(3);
 });
+
+it('预览不补计划，采用后同一事务替换旧护理、卡片和来源',async()=>{
+ const {acceptRevision,loadRevisionTurn}=await import('./chatTurnRevision');
+ const {b,c}=setup(),charId=b.charId;
+ await DB.saveCharacter({id:charId,name:'甲'} as any);
+ await write(b);
+ const id=await DB.saveMessage({charId,role:'assistant',type:'text',content:'热敷完了'});
+ await record(charId,{病项:c.name,事件:'护理',详情:'热敷'},id);
+ const saved=await read(charId);
+ const oldCard=saved.events[0].cards![0];
+ saved.cases[0].mode='自动';saved.cases[0].next=Date.now()-1000;
+ const before=await write(saved);
+ const originals=await loadRevisionTurn(charId);
+ expect(await prompt(charId,undefined,[id])).not.toContain('已记过');
+ expect(await read(charId)).toEqual(before);
+ await acceptRevision({originals,bubbles:[{type:'text',content:'按摩好了'}],mode:'reroll',anyuActions:[{病项:c.name,事件:'护理',详情:'按摩'}]});
+ const after=await read(charId);
+ expect(after.events.map(e=>e.detail)).toEqual(['按摩']);
+ expect(await DB.getMessageById(oldCard)).toBeFalsy();
+ expect((await DB.getMessageById(after.events[0].source!))?.content).toBe('按摩好了');
+ await DB.deleteMessage(after.events[0].source!);
+ expect((await read(charId)).events).toEqual([]);
+});
+
+it('批量清空历史保留手账和批注，解除失效的消息、卡片引用',async()=>{
+ const {b,c}=setup(),charId=b.charId;
+ await DB.saveCharacter({id:charId,name:'甲'} as any);
+ await write(b);
+ const id=await DB.saveMessage({charId,role:'assistant',type:'text',content:'热敷'});
+ await record(charId,{病项:c.name,事件:'护理',详情:'热敷'},id);
+ const saved=await read(charId);
+ saved.events[0].notes=[{visibility:'私人',text:'保留'}];await write(saved);
+ await DB.clearMessages(charId);
+ const e=(await read(charId)).events[0];
+ expect(e.notes[0].text).toBe('保留');
+ expect(e.source).toBeUndefined();expect(e.cards).toEqual([]);
+});

@@ -46,6 +46,8 @@ export function planRest(
   last: number,
   schedule: DailySchedule | null,
   fatigue = 0,
+  continuedNight = false,
+  confirmedAwake = false,
 ) {
   const tz = resolveCharTimeZone(c),
     local = nowInTimeZone(tz, new Date(at)),
@@ -53,7 +55,7 @@ export function planRest(
   const prev = nowInTimeZone(tz, new Date(last)),
     same = last > 0 && last <= at && getLocalDateKey(prev) === key;
   const lastMin = same ? prev.getHours() * 60 + prev.getMinutes() : -1;
-  const late = lastMin >= 60 && lastMin < 360;
+  const late = !confirmedAwake && lastMin >= 60 && (lastMin <= 360 || continuedNight);
   const base = habit(c);
   const slots = schedule?.date === key ? schedule.slots : [];
   const planned = slots.find(
@@ -69,7 +71,7 @@ export function planRest(
     (s) => time(s) >= (fixed(s) ? 180 : 300) && time(s) < 900 && !flexible(s),
   );
   const limit = hard ? Math.max(0, time(hard) - 60) : 840;
-  const awake = lastMin >= 360 && lastMin < 900;
+  const awake = !late && (confirmedAwake || lastMin >= 360) && lastMin < 900;
   const normal = Math.max(
     base ? base + jitter : 0,
     planned ? time(planned) : 0,
@@ -188,11 +190,30 @@ export async function readRest(
         )
           last = Math.max(last, m.timestamp);
     }
+    if(!last){
+      const fallback=await DB.getRecentMessagesByCharId(c.id,500,true,m=>!!getLastRealCharMessageAt([m])).catch(()=>[]);
+      last=getLastRealCharMessageAt(fallback)??0;
+    }
     if (schedule === undefined && isScheduleFeatureOn(c))
       schedule = await DB.getDailySchedule(c.id, getLocalDateKey(local)).catch(
         () => null,
       );
-    if (!planRest(c, at, last, schedule ?? null)) return null;
+    let continued=false,confirmedAwake=false;
+    if(last && local.getHours()<15){
+      const prev=nowInTimeZone(tz,new Date(last));
+      if(prev.getHours()>=4 && prev.getHours()<9 && getLocalDateKey(prev)===getLocalDateKey(local)){
+        const rows=await DB.getRecentMessagesByCharId(c.id,120,true).catch(()=>[]);
+        let cursor=last;
+        for(const row of rows.slice().reverse()){
+          if(row.timestamp>cursor || !getLastRealCharMessageAt([row]))continue;
+          if(cursor-row.timestamp>90*60000)break;
+          if(/起床了|刚醒|睡醒了|早安|早上好/.test(row.content)){confirmedAwake=true;break;}
+          cursor=row.timestamp;
+          if(nowInTimeZone(tz,new Date(cursor)).getHours()<6)continued=true;
+        }
+      }
+    }
+    if (!planRest(c, at, last, schedule ?? null,0,continued,confirmedAwake)) return null;
     let f = 0;
     try {
       const raw = await DB.getAsset(key(c.id));
@@ -202,7 +223,7 @@ export async function readRest(
           f = fatigueAt(b, last && at - last < 12 * 3600000 ? last : at);
       }
     } catch {}
-    return planRest(c, at, last, schedule ?? null, f);
+    return planRest(c, at, last, schedule ?? null, f,continued,confirmedAwake);
   } catch {
     return planRest(c, at, last || 0, schedule ?? null);
   }

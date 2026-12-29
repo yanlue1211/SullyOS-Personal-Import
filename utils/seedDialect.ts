@@ -1,3 +1,4 @@
+import {spokenSchedule} from './dialectParentheses';
 // Volcengine Seed TTS 3.0. This service uses a different account/API from Bailian.
 // Browser preflight on the official host does not allow X-Api-Key. Use ONLY the
 // owner's explicitly configured trusted relay; never fall back to a public proxy.
@@ -101,7 +102,7 @@ export async function seedVoiceStatus(id:string){
 export function seedInput(raw:string,lang:SeedDialect,rate=1,_emotion?:string){
     const language_code=seedLanguageCodes[lang];
     if(!language_code)throw Error('当前模型不支持该方言');
-    const text=raw.replace(/<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>/g,'，').replace(/<[^>]*>/g,'')
+    const text=spokenSchedule(raw).replace(/<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>/g,'，').replace(/<[^>]*>/g,'')
         .replace(/[\[【［(（][^\]】］)）]*[\]】］)）]/g,'').trim();
     if(!text.replace(/[\s，。！？、：；,.!?]/g,''))throw Error('方言语音缺少台词');
     return {text,model_id:SEED_MODEL,language_code,

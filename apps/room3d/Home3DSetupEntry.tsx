@@ -70,10 +70,12 @@ function HomeSetup(props: React.ComponentProps<typeof Home3DEntry>) {
     }, [char, passed]);
     const regenerate = async () => {
         if (!char || busy) return;
+        const began=Date.now();
         if (!apiConfig.apiKey || !apiConfig.baseUrl || !apiConfig.model) {setError('请先在设置中配置聊天 API，再补全日程。'); return;}
         setBusy(true); setError('');
         try {
             const result = await generateDailyScheduleForChar(char, userProfile, apiConfig, true);
+            if(!result && (await import('../../utils/scheduleStop')).stoppedAt(char.id,(await import('../../utils/scheduleTime')).getScheduleDateKey(char))>=began)return;
             if (!result || !hasHomeSchedulePositions(result, char)) throw Error('生成未完成或部分日程缺少房间，原日程已保留。请重试。');
             markAmsgStateDirty({char, userProfile, groups, realtimeConfig});
             if (alive.current) setScheduleCheck('passed');

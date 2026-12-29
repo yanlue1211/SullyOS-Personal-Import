@@ -1,3 +1,4 @@
+import {detachHistory} from "../features/anyu/rollback";
 import { deleteMessageVoice } from './messageVoiceStorage';
 import type { Message } from '../types';
 import { openDB } from './db';
@@ -112,6 +113,7 @@ export async function deleteChatHistoryCleanup(plan: ChatCleanupPlan, confirmati
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(failure || tx.error || new Error('清理未完成，选中记录已保留'));
         const applyDeletion = () => {
+            if(!plan.groupId)detachHistory(tx,plan.charId,plan.ids);
             for (const parent of noteParents) deleteLinkedSecretNotes(store, parent);
             // 只有主键完全相邻才合并删除；中间的其他角色、群聊或新记录不会被跨过去。
             let index = 0;

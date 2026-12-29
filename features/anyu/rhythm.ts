@@ -2,7 +2,7 @@ import type { Book, Case, Entry } from "./model";
 const day = 86400000,
   hour = day / 24;
 export const clamp = (x: number, max = 100) => Math.min(max, Math.max(0, x));
-export const round = (x: number) => Math.round(x * 1000) / 1000;
+export const round = (x: number) => Math.round(x * 1000) / 1000 || 0;
 export const ordinaryFlush = (name: string, evidence: string) =>
   /脸红|面红|泛红/.test(name) &&
   /害羞|腼腆|不好意思|容易脸红|易脸红/.test(name + evidence) &&
@@ -83,7 +83,7 @@ const loads: [RegExp, number, number, number][] = [
 ];
 // null is ordinary daytime rest. Zero means no completed sleep evidence.
 export function sleepMinutes(text: string): number | null {
-  if (!/睡|入眠|醒|补觉|小憩|眯|晚安|躺|上床|就寝|垫腰|卧床/.test(text))
+  if (!/睡|入眠|醒|回笼觉|补觉|小憩|眯|晚安|躺|上床|就寝|垫腰|卧床/.test(text))
     return null;
   if (
     /还在睡|没有醒|没醒|尚未|没睡|如果|争取|希望|准备|打算|预计|计划|想睡|要睡|还没醒|未醒|没睡着|仍在睡|正在睡|睡梦中|没合眼|睡不着|定了闹钟/.test(
@@ -106,7 +106,7 @@ export function sleepMinutes(text: string): number | null {
       String("零一二三四五六七八九".indexOf(n)),
     );
   const match = normalized.match(
-    /(?:实睡|实际睡眠|睡眠时长|睡足|睡满|睡够|睡了|眯了|补觉了|小憩了|午睡了?|睡)(?:约|共|近|整整)?(\d+(?:\.\d+)?)个?(小时|分钟)(?:(\d+)分)?/,
+    /(?:实睡|实际睡眠|睡眠时长|睡足|睡满|睡够|睡了|眯了|回笼觉|补觉了|小憩了|午睡了?|睡)(?:约|共|近|整整)?(\d+(?:\.\d+)?)个?(小时|分钟)(?:(\d+)分)?/,
   );
   if (
     !match ||
@@ -179,7 +179,10 @@ export function impact(
                 : /拉伸/.test(text)
                   ? [0.12, -3, -0.3]
                   : [0.12, -5, -1];
-    delta *= [1, 0.5, 0.2, 0][Math.min(times, 3)];
+    const scale = [1, 0.5, 0.2, 0][Math.min(times, 3)];
+    delta *= scale;
+    fatigue *= scale;
+    ache *= scale;
   } else if (label === "康复" || label === "治疗") {
     [delta, fatigue, ache] = /理疗/.test(text)
       ? [0.42, -9, -1.6]
@@ -211,9 +214,13 @@ export function impact(
     delta *= factor;
     ache *= factor;
   }
-  if (!load && (!related || level === "无效")) {
+  if (!load && !related) {
     delta = 0;
     ache = 0;
+  }
+  if (level === "无效") {
+    fatigue = delta = ache = 0;
+    return {delta, fatigue, ache, load:false, careAction:false};
   }
   if (["长期体质", "身体特征", "日常特征"].includes(c.kind)) delta = 0;
   return {
@@ -295,4 +302,19 @@ export function recovery(b: Book, c: Case, now: number, logs: Entry[]) {
   }
   advance(end);
   return round(p);
+}
+
+// Only group clearly identical events. Keep a separate local impact for each affected case.
+export function sameLoad(a:string,b:string) {
+  const identify=(s:string)=>loads.findIndex(([re])=>re.test(s));
+  return a.trim()===b.trim() || (identify(a)>=0 && identify(a)===identify(b) &&
+    /演唱会|彩排|走台|通宵排练|集训|体力综艺/.test(a) && !/第二场|另一场|又一场/.test(b));
+}
+export function overlapsSleep(book:Book,at:number,minutes:number) {
+  if(!minutes)return false;
+  return book.events.some(e=>{
+    if(!["休息","居家休息"].includes(e.label))return false;
+    const prior=sleepMinutes(e.detail);
+    return !!prior && Math.min(e.at,at)>Math.max(e.at-prior*60000,at-minutes*60000);
+  });
 }

@@ -1,4 +1,5 @@
-import { sleepMinutes, impact, routine, display, staged } from "../features/anyu/rhythm";
+import { setEnabled } from "../features/anyu/model";
+import { overlapsSleep, sleepMinutes, impact, routine, display, staged } from "../features/anyu/rhythm";
 import { Overview, ExamView, Glyph, Trend } from "../features/anyu/Sunrise";
 import {
   retractExam,
@@ -234,13 +235,12 @@ function Journal({ id }: { id: string }) {
       b.pendingExam?.findings.find((f) => f.item.id === x.id);
     if (finding) return change({ ...finding, item: x, selected: true });
     const exists = b.cases.some((v) => v.id === x.id);
-    const next = {
+    const next = setEnabled({
       ...b,
-      enabled: true,
       cases: exists
         ? b.cases.map((v) => (v.id === x.id ? x : v))
         : [...b.cases, x],
-    };
+    },true);
     select(x.id);
 
     if (exists) return save(next);
@@ -311,6 +311,8 @@ function Journal({ id }: { id: string }) {
             : title;
     if (category === "休息" && sleepMinutes(text) === 0)
       return warn("醒来再记录实际睡眠时长，例如「已醒，实睡7小时」。");
+    if (!b.enabled || c.paused) return warn("请先恢复病程再记录");
+    if (category==="休息" && overlapsSleep(b,at,sleepMinutes(text)||0))return warn("这段睡眠已经记录过了");
     const result = impact(
       b,
       c,
@@ -645,7 +647,7 @@ function Journal({ id }: { id: string }) {
                     report={() => (b.pendingExam ? open("pending") : report())}
                     manual={() => form(draft())}
                     enable={() =>
-                      save({ ...b, enabled: true, checked: Date.now() })
+                      save(setEnabled(b,true))
                     }
                     manage={form}
                     open={(v) => {
@@ -799,7 +801,7 @@ function Journal({ id }: { id: string }) {
                     <small>
                       动作会随复查许可或实际完成自动更新。只有漏记或需要修正时才需操作。
                     </small>
-                    <button
+                    <button disabled={!b.enabled}
                       onClick={() =>
                         save({
                           ...b,
@@ -826,7 +828,7 @@ function Journal({ id }: { id: string }) {
                     >
                       {c.paused ? "继续" : "暂停"}
                     </button>
-                    {!trait(c) && !s.done && c.cap === 100 && (
+                    {b.enabled && !c.paused && !trait(c) && !s.done && c.cap === 100 && (
                       <button
                         onClick={() => add("康复完成", "已恢复正常活动", 200)}
                       >
@@ -873,11 +875,7 @@ function Journal({ id }: { id: string }) {
                         type="checkbox"
                         checked={b.enabled}
                         onChange={() =>
-                          save({
-                            ...b,
-                            enabled: !b.enabled,
-                            checked: Date.now(),
-                          })
+                          save(setEnabled(b,!b.enabled))
                         }
                       />
                       启用身体状态和病程推移

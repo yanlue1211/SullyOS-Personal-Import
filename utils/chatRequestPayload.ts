@@ -69,6 +69,7 @@ export interface BuildChatPayloadInput {
     currentTurnCompat?:boolean;
     /** Preview reads recall without updating access counts or receipts. */
     readOnlyRecall?: boolean;
+    anyuOmit?: number[];
     signal?: AbortSignal;
     /** 生产调用显式声明场景；旧接口调用兼容默认私聊。 */
     scene?: WorldbookSceneId;
@@ -280,7 +281,7 @@ export async function buildChatRequestPayload(input: BuildChatPayloadInput): Pro
     );
     // 正文、召回、世界书扫描和识图共用可见范围；UI 近窗可能仍缓存着范围外旧消息。
     const contextHighWaterMark = input.contextHighWaterMark ?? getMemoryPalaceHighWaterMarkForContext(char.id);
-    const health = typeof indexedDB === 'undefined'||input.timelyByWorker||(input.appPrompt&&input.scene!=='apps.anyu')?'':await import('../features/anyu/store').then(m=>m.prompt(char.id,char,undefined,!input.appPrompt));
+    const health = typeof indexedDB === 'undefined'||input.timelyByWorker||(input.appPrompt&&input.scene!=='apps.anyu')?'':await import('../features/anyu/store').then(m=>m.prompt(char.id,char,input.anyuOmit,!input.appPrompt));
     const selectedHistory = orderPetCloudBackfill(projectPrivateHistory(selectCharacterContextMessages(historyMsgs, char, contextHighWaterMark)));
     const visibleHistory = new Map(selectedHistory.map(message => [message.id, message]));
     const rawRecentMsgsHint = input.recentMsgsHint && !isChatConversationEntry(input.recallEntryPoint)

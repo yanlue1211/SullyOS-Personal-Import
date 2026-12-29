@@ -130,13 +130,16 @@ export default function SpaceReview({onClose}:{onClose:()=>void}){
            {archived>0&&<p>将移除 {archived} 条消息的媒体附件（含视频抽帧），保留消息和识别文字。附件无法撤销。</p>}
            {moments>0&&<p>将移除朋友圈的 {moments} 份原件及截帧，保留动态、评论和识别文字。此操作无法撤销。</p>}
            {group==='语音'&&<p>合并重复录音，移除选中的合成语音缓存。再次合成可能消耗额度。</p>}
-           {group==='音乐'&&<p>仅清理能重新获取的成品缓存，保留任务号和歌单。</p>}
+           {group==='音乐'&&<p>保留任务号和歌单。清理前只核对下载链接，文件以后仍可能失效。重要歌曲请先另存。</p>}
            <p>已变化的文件会跳过。</p></div>}))return;
         setBusy('clean');setPreview(null);
         let note='';
         try{
-          const bytes=await releaseSelected(chosen.map(p=>p.entry!),()=>{});
-          note='已释放 '+formatBytes(bytes)+'，未通过复核的文件已保留。';
+          let music='';
+          const bytes=await releaseSelected(chosen.map(p=>p.entry!),()=>{},(cleared,failed,changed)=>{
+            music='音乐已清理 '+cleared+' 首，链接未确认 '+failed+' 首，文件变化或受保护 '+changed+' 首。';
+          });
+          note='已释放 '+formatBytes(bytes)+'。'+(music||'未通过复核的文件已保留。');
         }catch{note='清理未完成，请核对重新扫描的结果。'}
         window.dispatchEvent(new Event('space-cleaned'));
         await refresh(note);

@@ -94,7 +94,7 @@ ${prompt}
         const range = await loadCharacterContextRange(char);
         history = range.messages.filter(row => row.id < originals[0].id);
         const payload = await buildChatRequestPayload({ ...settings, scene, signal, char: { ...char, buffInjection: '', activeBuffs: [] },
-            readOnlyRecall: true, innerState: '', historyMsgs: history, contextLimit: Math.max(1, history.length), contextHighWaterMark: range.hwm,
+            anyuOmit: (targetIds ? targets : originals).map(row=>row.id), readOnlyRecall: true, innerState: '', historyMsgs: history, contextLimit: Math.max(1, history.length), contextHighWaterMark: range.hwm,
             recallEntryPoint: 'chat_app' });
         recalledIds = payload.recallTrace?.injectedIds ?? [];
         messages = appendRevisionInstruction(payload.fullMessages, originals, guidance, targetIds);
@@ -110,6 +110,7 @@ ${prompt}
     if (response.choices?.[0]?.finish_reason === 'length') throw new Error('候选回复被截断，请提高输出上限后重试。');
     const content = splitInlineThinking(extractContent(response)).content.trim();
     if (!content) throw new Error('模型没有返回正文，请重试。');
+    let anyuActions:Record<string,string>[]|undefined;
     let bubbles: DraftBubble[];
     if (mode === 'format') {
         const result = extractJson(content);
@@ -132,7 +133,9 @@ ${prompt}
             return parts;
         });
     } else {
-        const heart = extractInnerVoice(content);
+        const parsed=(await import('../features/anyu/model')).parse(content);
+        if(parsed.actions.length)anyuActions=parsed.actions;
+        const heart = extractInnerVoice(parsed.text);
         const plan = getSARModuleRuntimePlan(char, settings.userProfile);
         const reply = parseSARModuleReply(heart.text, plan);
         bubbles = renderDraft(reply.canonical, settings, history);
@@ -156,7 +159,7 @@ ${prompt}
     if (targetIds) {
         if (bubbles.length !== targets.length) throw new Error('候选气泡数量与所选数量不一致，请重试。');
         const replacements = new Map(targets.map((row, index) => [row.id, bubbles[index]]));
-        return { originals, bubbles: originals.map(row => replacements.get(row.id) ?? row), mode, targetIds };
+        return { originals, bubbles: originals.map(row => replacements.get(row.id) ?? row), mode, targetIds, anyuActions };
     }
-    return { originals, bubbles, mode, recalledIds };
+    return { originals, bubbles, mode, recalledIds, anyuActions };
 }

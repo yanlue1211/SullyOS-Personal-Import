@@ -1,5 +1,5 @@
 import {
-  sleepMinutes,
+  sameLoad, overlapsSleep, sleepMinutes,
   staged,
   recovery,
   round,
@@ -91,6 +91,8 @@ export type Entry = {
   accompanied?: boolean;
 };
 export type Book = {
+  disabledAt?: number;
+  resumedAt?: number;
   rhythmFrom?: number;
   exams?: import("./exam").Exam[];
   pendingExam?: import("./exam").Exam;
@@ -145,7 +147,23 @@ export function entry(
 ): Entry {
   return { id: crypto.randomUUID(), cid, label, detail, delta, at, notes: [] };
 }
-export function status(b: Book, c: Case, now = Date.now()) {
+export function setEnabled(b:Book,enabled:boolean,now=Date.now()):Book {
+  if(b.enabled===enabled)return b;
+  const next={...b,enabled,checked:now,disabledAt:enabled?undefined:now};
+  if(enabled){
+    next.resumedAt=now;
+    const since=b.disabledAt;
+    if(since && since<now)next.cases=b.cases.map(c=>{
+      if(c.paused)return c;
+      const start=Math.max(since,c.start),span=Math.max(0,now-start);
+      return {...c,idle:(c.idle||0)+span,breaks:[...(c.breaks||[]),[start,now] as [number,number]],
+        next:c.next?c.next+span:0};
+    });
+  }
+  return next;
+}
+export function status(b: Book, c: Case, now = Date.now(), sharedFatigue?: number) {
+  if(!b.enabled && b.disabledAt)now=Math.min(now,b.disabledAt);
   const elapsed =
     Math.max(0, Math.min(c.paused || now, now) - c.start - (c.idle || 0)) / DAY;
   const logs = b.events.filter(
@@ -168,7 +186,7 @@ export function status(b: Book, c: Case, now = Date.now()) {
           ) * 24,
         )
       : null;
-  const fatigue = fatigueAt(b, now);
+  const fatigue = sharedFatigue ?? fatigueAt(b, now);
   const relief = logs.reduce(
     (n, e) =>
       n +
@@ -246,8 +264,7 @@ export function goalsFor(b: Book, c: Case, goal: string) {
       ? "能力解锁"
       : undefined;
 }
-export function summary(b: Book, c: Case) {
-  const s = status(b, c);
+export function summary(b: Book, c: Case, s = status(b, c)) {
   if (routine(c)) return c.name + " · " + c.limit;
   if (trait(c)) return c.name + "（长期关注，非持续发作）" + c.limit;
   return (
@@ -283,11 +300,13 @@ export function summary(b: Book, c: Case) {
 }
 export function context(b: Book, actions = true) {
   if (!b.enabled) return "";
+  const now=Date.now(), fatigue=fatigueAt(b,now);
+  const states=new Map(b.cases.filter(c=>!routine(c)).map(c=>[c,status(b,c,now,fatigue)] as const));
   const list = b.cases
     .filter((c) => !routine(c))
     .filter(
       (c) =>
-        !status(b, c).done ||
+        !states.get(c)!.done ||
         c.goals.some((g) => goalsFor(b, c, g) !== "实际达成") ||
         c.original ||
         !c.days,
@@ -295,11 +314,11 @@ export function context(b: Book, actions = true) {
   if (!list.length) return "";
   return (
     "\n【安愈 · 现状优先】疲劳" +
-    Math.round(fatigueAt(b)) +
+    Math.round(fatigue) +
     "% · " +
     list
-      .sort((a, z) => Number(status(b, a).done) - Number(status(b, z).done))
-      .map((c) => summary(b, c))
+      .sort((a, z) => Number(states.get(a)!.done) - Number(states.get(z)!.done))
+      .map((c) => summary(b, c, states.get(c)!))
       .join("；")
       .slice(0, 760) +
     list
@@ -343,12 +362,12 @@ export function context(b: Book, actions = true) {
     b.auto &&
     list.some(
       (c) =>
-        !status(b, c).done ||
+        !states.get(c)!.done ||
         c.goals.some((g) => goalsFor(b, c, g) !== "实际达成"),
     )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        '。只记本轮实际完成或首次告知的事，末尾每项附<安愈>{"病项":"已有原名","事件":"护理","详情":"热敷","强度":"常规"}</安愈>，最多3项。事件选就诊/复查/康复(理疗、疗养)/治疗/护理/休息/工作/出行/过劳。详情写具体动作，按职业习惯判断强度低/常规/高/无效；奔波久坐、拍摄、舞台集训、明确缺觉也记，晚睡但睡足不扣，同次只记主要负荷一次，普通害羞脸红不记，不影响局部时附“仅疲劳”:true。躺下、垫腰准备睡、入睡不记；醒后仅凭明确实睡时长或剧情中已知的入睡和醒来时间扣除清醒段，休息详情写“已醒，实睡N分钟”（N据实换算），不按聊天间隔或计划猜测。不虚构、重复或结算计划；预约另附“日期”YYYY-MM-DD，可取消预约。就诊护理附“陪同人”。复查明确许可附“获准动作”数组，完成目标用动作达成附“实际完成”数组，均照抄目标。'
+        '。只记本轮实际完成或首次告知的事，末尾每项附<安愈>{"病项":"已有原名","事件":"护理","详情":"热敷","强度":"常规"}</安愈>，最多3项。事件选就诊/复查/康复(理疗、疗养)/治疗/护理/休息/工作/出行/过劳。详情写具体动作，按职业习惯判断强度低/常规/高/无效；奔波久坐、拍摄、舞台集训、明确缺觉也记，晚睡但睡足不扣，同次只记主要负荷一次，普通害羞脸红不记，不影响局部时附“仅疲劳”:true。躺下、垫腰准备睡、入睡不记；醒后仅凭明确实睡时长或剧情中已知的入睡和醒来时间扣除清醒段，休息详情写“已醒，实睡N分钟”（N据实换算），午睡和回笼觉分次记，不按聊天间隔或计划猜测。不虚构、重复或结算计划；预约另附“日期”YYYY-MM-DD，可取消预约。就诊护理附“陪同人”。复查明确许可附“获准动作”数组，完成目标用动作达成附“实际完成”数组，均照抄目标。'
       : "") +
     "\n"
   );
@@ -413,18 +432,12 @@ export function fromAction(
     !/热敷|按摩|揉腰|理疗|用药|贴膏|拉伸/.test(a.详情)
   )
     return;
-  if (
-    a.事件 === "休息" &&
-    minutes &&
-    b.events.some(
-      (e) =>
-        e.cid === c.id &&
-        ["居家休息", "休息"].includes(e.label) &&
-        sleepMinutes(e.detail) &&
-        Date.now() - e.at < minutes * 60000,
-    )
-  )
-    return;
+  if(a.强度==="无效")return;
+  const slept=a.事件==="休息" && !!minutes;
+  if(slept && overlapsSleep(b,Date.now(),minutes!))return;
+  const load=["工作","出行","负荷","过劳"].includes(a.事件);
+  const prior=load && b.events.find(e=>e.load && e.at<=Date.now() && Date.now()-e.at<6*3600000 && sameLoad(e.detail,a.详情));
+  if(load && b.events.some(e=>e.cid===c.id && e.load && e.at<=Date.now() && Date.now()-e.at<6*3600000 && sameLoad(e.detail,a.详情)))return;
   const appointment = a.事件 === "预约" ? a.日期 : undefined;
   if (
     a.事件 === "预约" &&
@@ -441,7 +454,7 @@ export function fromAction(
           (e.label === a.事件 ||
             (["就诊", "复查"].includes(e.label) &&
               ["就诊", "复查"].includes(a.事件)))) ||
-        (e.cid === c.id &&
+        (!slept && e.cid === c.id &&
           e.label === a.事件 &&
           !["预约", "取消预约", "动作达成"].includes(e.label) &&
           Date.now() - e.at <
@@ -483,6 +496,7 @@ export function fromAction(
       a.强度,
       String(a.仅疲劳) !== "true",
     ),
+    ...(prior ? {fatigue:0} : {}),
     source,
   };
 }

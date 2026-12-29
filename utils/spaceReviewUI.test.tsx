@@ -27,6 +27,6 @@ it('scans only requested category and respects confirmation, read-only entries a
   await click('清理');
   expect(releaseSelected).not.toHaveBeenCalled();
   await click('清理');
-  expect(releaseSelected).toHaveBeenCalledWith([song],expect.any(Function));
+  expect(releaseSelected).toHaveBeenCalledWith([song],expect.any(Function),expect.any(Function));
  }finally{await act(async()=>root.unmount());vi.unstubAllGlobals()}
 });

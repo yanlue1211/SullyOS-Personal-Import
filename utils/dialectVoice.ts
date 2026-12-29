@@ -1,3 +1,4 @@
+import {spokenSchedule} from './dialectParentheses';
 import type { CharacterProfile } from '../types';
 import { seedReady, seedInput, seedSpeech, seedVoiceStatus, seedLanguageCodes, SEED_MODEL, blobDataUrl, sampleFormat, type SeedDialect } from './seedDialect';
 
@@ -116,14 +117,14 @@ export function adaptDialectCues(text:string, mini=false) {
     });
 }
 export function dialectText(raw: string) {
-    return raw.replace(/<[^>]*>/g,'')
+    return spokenSchedule(raw).replace(/<[^>]*>/g,'')
         .replace(/[\[【［(（][^\]】］)）]*[\]】］)）]/g,'').trim();
 }
 // 方言只按标点和显式停顿断句，旧消息中的表演标记不转成指令或停顿。
 function cosyScript(raw:string,lang:Dialect) {
     const parts:string[]=[];
     let pause=0,explicit=0,spoken=false;
-    const tokens=raw.split(/(<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>|<[^>]*>|[\[【［(（][^\]】］)）]*[\]】］)）]|[，,、：:；;。！？!?…\n.]+[”’」』]*|[ \t]+)/);
+    const tokens=spokenSchedule(raw).split(/(<#\s*(?:\d+(?:\.\d+)?|\.\d+)\s*#>|<[^>]*>|[\[【［(（][^\]】］)）]*[\]】］)）]|[，,、：:；;。！？!?…\n.]+[”’」』]*|[ \t]+)/);
     for(const [i,s] of tokens.entries()){
         if(!s)continue;
         if(i%2===0){

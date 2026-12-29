@@ -72,3 +72,10 @@ it('续写时最后一条是角色回复，仍保护它前面那一轮用户发�
     expect(fitted[0].content).toBe('user 发图');
     expect(fitted[2]).toBe(messages[2]);
 });
+
+it('看过一般提示后，新一轮累计越过 12MB 也提示一次',async()=>{
+ localStorage.setItem(LARGE_IMAGE_ROUND_NOTICE_KEY,'1');
+ const pic=image(await bigRef(5*MB));
+ expect(await claimLargeImageRoundNotice([reply,pic,pic,pic])).toBe(true);
+ expect(await claimLargeImageRoundNotice([reply,pic,pic,pic,pic])).toBe(false);
+});

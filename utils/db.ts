@@ -1,4 +1,4 @@
-import {unlink as unlinkAnyu} from '../features/anyu/rollback';
+import {detachHistory,unlink as unlinkAnyu} from '../features/anyu/rollback';
 import { LocalMediaRestore, isImagePatchStore, preserveLocalMedia, restrictSupplement, fillImages, pickImages } from './backupLocalMedia';
 import { withoutLuckinLocation } from './luckinLocation';
 import { changedConversation } from './inboxCache';
@@ -1809,6 +1809,7 @@ export const DB = {
             }
             cursor.continue();
         } else if (deletedMessages.length > 0) {
+            detachHistory(transaction,charId,deletedMessages.map(m=>m.id));
             effects = applyLibraryCardDeletionsInTx(annStore, null, deletedMessages, { rewindBookmarks: false });
         }
       };
