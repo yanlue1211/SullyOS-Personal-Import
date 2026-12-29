@@ -12,7 +12,8 @@ import type { VRScript, VRStagedPlay } from '../../types';
 
 vi.mock('../../context/OSContext', () => ({ useOS: () => ({ characters: [{id:'actor',name:'小白'}], userProfile: {name: '观众'}, groups: [], apiConfig: {} }) }));
 const readScript = vi.hoisted(() => vi.fn());
-vi.mock('./theater', () => ({
+vi.mock('./theater', async importOriginal => ({
+    ...await importOriginal<typeof import('./theater')>(),
     resolveTheaterApi: async () => ({}), charActorCount: (cast: unknown[]) => cast.length,
     collectActorNotes: readScript,
 }));
@@ -136,4 +137,24 @@ it('同编号替换剧本或删除后重建，旧请求不能修改新编排', (
     next.update({userReq:'初稿'});
     discardStage(script.id);
     expect(stageFor(script).read().userReq).toBe('');
+});
+
+it('手动补读只向新成功的演员发卡，不为失败或已经收到的意见再发卡', async () => {
+    const s = {...script, roles:[{name:'主角',persona:'安静'},{name:'配角',persona:'活泼'}]};
+    const lead = { roleName:'主角',actorId:'actor',actorName:'小白',isNpc:false };
+    const other = { roleName:'配角',actorId:'other',actorName:'小灰',isNpc:false };
+    const success = {...other, note:'已有意见', cooperative:true};
+    const failed = {...lead, note:'没读完', failed:true, cooperative:true};
+    const saved = vi.spyOn(DB,'saveMessage').mockResolvedValue(1);
+    await DB.saveVRScript(s);
+    stageFor(s).update({assign:{主角:lead,配角:other}, notes:[failed,success],step:'notes'});
+    readScript.mockResolvedValueOnce([failed,success]).mockResolvedValueOnce([{...lead,note:'新意见',cooperative:true},success]);
+    await mount(); await click('冬夜'); await click('编排这出戏');
+    await click('请小白重新读本');
+    expect(saved).not.toHaveBeenCalled();
+    await click('请小白重新读本');
+    expect(saved.mock.calls.map(([m])=>m.charId)).toEqual(['actor']);
+    expect(host.textContent).toContain('已有意见');
+    expect(host.textContent).toContain('新意见');
+    expect(host.textContent).not.toContain('请小白重新读本');
 });

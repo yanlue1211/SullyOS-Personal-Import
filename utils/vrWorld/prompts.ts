@@ -959,6 +959,8 @@ export interface ParsedActorReview { note: string; lines?: string; taboo?: strin
 const UNCOOP_ATTITUDES = ['抵触', '拒演', '拒绝'];
 const isEmptyField = (s: string) => !s || /^(无|没有|不改|照原本)$/.test(s);
 
+export const hasActorReview = (raw: string): boolean => /<(意见|台词|修改)>\s*\S[\s\S]*?<\/\1>/.test(raw);
+
 export function parseActorReview(raw: string): ParsedActorReview {
     const pick = (tag: string) => { const m = raw.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`)); return m ? m[1].trim() : ''; };
     const attitude = (stripLeakedAttrs(pick('态度')) || '配合').replace(/[。.,，\s].*$/, '').trim() || '配合';
@@ -976,11 +978,11 @@ export function parseActorReview(raw: string): ParsedActorReview {
 
 /** 解析"一次扮演所有演员"的批量意见，按 名= 归位。 */
 export function parseActorsBatch(raw: string): Record<string, ParsedActorReview> {
-    const out: Record<string, ParsedActorReview> = {};
+    const out: Record<string, ParsedActorReview> = Object.create(null);
     const re = /<演员\s+名="([^"]+)">([\s\S]*?)<\/演员>/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(raw)) !== null) {
-        out[m[1].trim()] = parseActorReview(m[2]);
+        if (hasActorReview(m[2])) out[m[1].trim()] = parseActorReview(m[2]);
     }
     return out;
 }

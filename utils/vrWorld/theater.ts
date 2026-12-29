@@ -18,7 +18,7 @@ import { safeFetchJson } from '../safeApi';
 import { STAGE_BUBBLE_MAX } from './constants';
 import {
     buildLLMScriptTurn, buildPolishTurn, parseScriptOutput, type ParsedScript,
-    buildActorReviewTurn, parseActorReview,
+    buildActorReviewTurn, parseActorReview, hasActorReview,
     buildActorsBatchTurn, parseActorsBatch,
     buildDirectorTurn, parseDirectorOutput, type ParsedDirector,
 } from './prompts';
@@ -75,12 +75,16 @@ export async function polishScript(body: string, presetPrompt: string, extra: st
 
 const castLineOf = (cast: VRCastAssign[]) => cast.map(c => `${c.actorName} 饰 ${c.roleName}`).join('；');
 
+export type ActorReading = VRActorNote & { failed?: boolean };
+export const alreadyRead = (notes: ActorReading[], actor: VRCastAssign) =>
+    notes.find(n => !n.failed && n.actorId === actor.actorId && n.roleName === actor.roleName);
+
 /** 逐角色模式：每个 char 演员各调一次 LLM（带各自 ContextBuilder + 记忆），并发。 */
-async function perRoleNotes(script: VRScript, cast: VRCastAssign[], charAssigns: VRCastAssign[], ctx: TheaterCtx, api: TheaterApi): Promise<VRActorNote[]> {
+async function perRoleNotes(script: VRScript, cast: VRCastAssign[], charAssigns: VRCastAssign[], ctx: TheaterCtx, api: TheaterApi): Promise<ActorReading[]> {
     const line = castLineOf(cast);
-    return Promise.all(charAssigns.map(async (a): Promise<VRActorNote> => {
+    return Promise.all(charAssigns.map(async (a): Promise<ActorReading> => {
         const char = ctx.characters.find(c => c.id === a.actorId);
-        if (!char) return { actorId: a.actorId, actorName: a.actorName, roleName: a.roleName, note: '（演员缺席）', cooperative: true };
+        if (!char) return { actorId: a.actorId, actorName: a.actorName, roleName: a.roleName, failed: true, note: '（演员缺席）', cooperative: true };
         try {
             const contextLimit = char.contextLimit || 200;
             const historyMsgs = await DB.getRecentMessagesByCharId(char.id, contextLimit);
@@ -96,16 +100,17 @@ async function perRoleNotes(script: VRScript, cast: VRCastAssign[], charAssigns:
             });
             const userTurn = buildActorReviewTurn(script.title, script.logline, script.body, a.roleName, line, char.name);
             const out = await chat(api, [{ role: 'system', content: payload.systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: userTurn }]);
+            if (!hasActorReview(out)) throw new Error('未收到有效演员意见');
             const p = parseActorReview(out);
             return { actorId: char.id, actorName: char.name, roleName: a.roleName, note: p.note, lines: p.lines, taboo: p.taboo, direction: p.direction, attitude: p.attitude, cooperative: p.cooperative };
         } catch {
-            return { actorId: char.id, actorName: char.name, roleName: a.roleName, note: '（没能读完剧本，先就位了）', attitude: '配合', cooperative: true };
+            return { actorId: char.id, actorName: char.name, roleName: a.roleName, failed: true, note: '未能读完剧本，可手动重试', cooperative: true };
         }
     }));
 }
 
 /** 两次调用模式：一次让 LLM 同时扮演所有 char 演员给意见（省，可能 OOC）。 */
-async function batchNotes(script: VRScript, charAssigns: VRCastAssign[], ctx: TheaterCtx, api: TheaterApi): Promise<VRActorNote[]> {
+async function batchNotes(script: VRScript, charAssigns: VRCastAssign[], ctx: TheaterCtx, api: TheaterApi): Promise<ActorReading[]> {
     const castForBatch = charAssigns.map(a => {
         const ch = ctx.characters.find(c => c.id === a.actorId);
         return { roleName: a.roleName, actorName: a.actorName, persona: ch ? personaBrief(ch) : '' };
@@ -120,8 +125,8 @@ async function batchNotes(script: VRScript, charAssigns: VRCastAssign[], ctx: Th
         parsed = parseActorsBatch(out);
     } catch { /* 失败则全体默认就位 */ }
     return charAssigns.map(a => {
-        const p = parsed[a.actorName] || { note: '（没给具体意见，听导演的）', cooperative: true, lines: undefined, taboo: undefined, direction: undefined, attitude: '配合' };
-        return { actorId: a.actorId, actorName: a.actorName, roleName: a.roleName, note: p.note, lines: p.lines, taboo: p.taboo, direction: p.direction, attitude: p.attitude, cooperative: p.cooperative };
+        const p = Object.prototype.hasOwnProperty.call(parsed, a.actorName) ? parsed[a.actorName] : { note: '未收到有效意见，可手动重试', cooperative: true, lines: undefined, taboo: undefined, direction: undefined, attitude: '配合' };
+        return { actorId: a.actorId, actorName: a.actorName, roleName: a.roleName, failed: !Object.prototype.hasOwnProperty.call(parsed, a.actorName), note: p.note, lines: p.lines, taboo: p.taboo, direction: p.direction, attitude: p.attitude, cooperative: p.cooperative };
     });
 }
 
@@ -129,8 +134,9 @@ async function batchNotes(script: VRScript, charAssigns: VRCastAssign[], ctx: Th
  * 收集所有演员对剧本的意见。NPC 不调 LLM（直接就位），只有 char 演员吃调用。
  * per-role：char 数次并发调用（精准）；two-call：1 次批量（省）。
  */
-export async function collectActorNotes(script: VRScript, cast: VRCastAssign[], mode: VRStageMode, ctx: TheaterCtx, api: TheaterApi): Promise<VRActorNote[]> {
-    const charAssigns = cast.filter(c => !c.isNpc);
+export async function collectActorNotes(script: VRScript, cast: VRCastAssign[], mode: VRStageMode, ctx: TheaterCtx, api: TheaterApi, received: ActorReading[] = []): Promise<ActorReading[]> {
+    const charAssigns = cast.filter(c => !c.isNpc && !alreadyRead(received, c)
+        && ctx.characters.some(ch => ch.id === c.actorId));
     const npcNotes: VRActorNote[] = cast.filter(c => c.isNpc).map(c => ({
         actorId: c.actorId, actorName: c.actorName, roleName: c.roleName, note: '（NPC 演员就位，听导演调度）', attitude: '配合', cooperative: true,
     }));
@@ -138,8 +144,10 @@ export async function collectActorNotes(script: VRScript, cast: VRCastAssign[], 
         : mode === 'two-call' ? await batchNotes(script, charAssigns, ctx, api)
         : await perRoleNotes(script, cast, charAssigns, ctx, api);
     // 按 cast 顺序归位
-    const byRole = new Map([...charNotes, ...npcNotes].map(n => [n.roleName + ' ' + n.actorId, n]));
-    return cast.map(c => byRole.get(c.roleName + ' ' + c.actorId)!).filter(Boolean);
+    const byRole = new Map([...charNotes, ...npcNotes].map(n => [n.roleName + '\0' + n.actorId, n]));
+    return cast.map(c => alreadyRead(received, c) ?? byRole.get(c.roleName + '\0' + c.actorId) ?? {
+        actorId: c.actorId, actorName: c.actorName, roleName: c.roleName, failed: true, note: '（演员缺席）', cooperative: true,
+    });
 }
 
 /** char 演员人数（= 这次编排会吃的 LLM 调用基数，导演再 +1）。 */
