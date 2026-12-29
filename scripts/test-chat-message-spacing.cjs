@@ -25,6 +25,20 @@ const fs=require('node:fs');
   if(style!=='plain')await page.screenshot({path:`output/chat-message-spacing/${card}-${style}.png`,fullPage:true});
   count++;
  }
+ for(const width of [320,390]) for(const card of ['anyu_card','moments_card']){
+  await page.setViewportSize({width,height:844});
+  await page.goto('http://127.0.0.1:5183/test/fixtures/chat-message-spacing.html?style=yellow&card='+card);
+  const note=page.locator('[data-test-message="1"] .journal-note');
+  const header=note.locator('summary');
+  await header.click();
+  const text=await note.innerText();
+  if(!text.includes(card==='anyu_card'?'睡了一整晚':'去看海')||/动态ID|经历记录/.test(text))throw Error(card+' body');
+  if(card==='anyu_card' ? text.split('恢复 +3 个百分点').length!==2 : text.includes('本人评论了这条朋友圈'))throw Error(card+' repeated summary');
+  if(await note.evaluate(el=>el.scrollWidth>el.clientWidth+1 || el.getBoundingClientRect().right>innerWidth+1))throw Error(card+' overflow');
+  await note.screenshot({path:'output/chat-message-spacing/'+card+'-'+width+'.png'});
+  await header.click();
+  if(await note.evaluate(el=>el.open))throw Error(card+' collapse');
+ }
  if(errors.length)throw new Error(errors.join('\n'));
  console.log(`${count} browser geometry + heart click scenarios passed`);
  }catch(error){await page.screenshot({path:'output/chat-message-spacing/failure.png',fullPage:true});console.error('Page errors:',errors);throw error;}finally{await browser.close();}

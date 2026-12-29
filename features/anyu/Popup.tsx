@@ -1,3 +1,4 @@
+import { JournalSky } from "../../components/chat/JournalCard";
 import React, { useEffect, useRef, useState } from "react";
 import { useOS } from "../../context/OSContext";
 import { useLocalBackHandler } from "../../hooks/useLocalBackHandler";
@@ -85,16 +86,18 @@ export function AnyuPopup() {
           <section
             role="dialog"
             aria-label="安愈记录"
-            className="w-full max-w-md max-h-[80%] flex flex-col bg-white rounded-3xl p-5 text-indigo-950 border-t-4 border-orange-200"
+            className="journal-dialog w-full max-w-sm max-h-[85%] flex flex-col"
           >
-            <strong className="mb-3 text-lg">
-              {os.characters.find((c) => c.id === item.id)?.name} ·{" "}
-              {item.visit ? "就诊已记录" : "安愈记录"}
-            </strong>
-            <div className="whitespace-pre-wrap break-words overflow-y-auto text-sm leading-7 select-text">
+            <div className="journal-cover">
+              <JournalSky/>
+              <div className="journal-kicker">安愈 · {item.visit ? "就诊已记录" : "健康手账"}</div>
+              <strong>{os.characters.find(c => c.id === item.id)?.name || "安愈记录"}</strong>
+            </div>
+            <div className="flex flex-col min-h-0 p-5 overflow-y-auto">
+            <div className="whitespace-pre-wrap break-words min-h-0 overflow-y-auto text-sm leading-7 select-text">
               {item.text}
             </div>
-            {error && <p className="text-sm text-red-700">{error}</p>}
+            {error && <p className="text-sm text-red-200">{error}</p>}
             {item.visit && (
               <>
                 <small className="mt-3">
@@ -102,7 +105,7 @@ export function AnyuPopup() {
                 </small>
                 <button
                   disabled={busy}
-                  className="mt-3 bg-indigo-800 text-white rounded-full min-h-12"
+                  className="mt-3 bg-orange-200 text-stone-900 rounded-full min-h-12"
                   onClick={report}
                 >
                   {busy ? "正在生成…" : "生成完整报告 · 1 次 API"}
@@ -111,11 +114,12 @@ export function AnyuPopup() {
             )}
             <button
               disabled={busy}
-              className="mt-3 bg-indigo-50 text-indigo-900 rounded-full min-h-12"
+              className="mt-3 bg-white/10 text-white border border-white/20 rounded-full min-h-12"
               onClick={close}
             >
               {item.visit ? "保留普通记录，继续剧情" : "收好记录"}
             </button>
+            </div>
           </section>
         </div>
       )}

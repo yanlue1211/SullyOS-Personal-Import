@@ -20,6 +20,8 @@ let card:Message;
 if(kind==='recall') card={...CHAT_TYPE_SAMPLES.text,metadata:{chatRecall:{at:1,read:true,replied:false}}} as Message;
 else if(kind==='phone_ai') card={...CHAT_TYPE_SAMPLES.phone_card,metadata:{phoneCard:{kind:'ai_claude',service:'claude',title:'说不出口',detail:'虚构的深度对话'}}} as Message;
 else if(kind==='food') card={...CHAT_TYPE_SAMPLES.score_card,role:'system',metadata:{scoreCard:{type:'commerce_order',order:{id:'fixture',buyer:'char',recipient:'user',charName:'示例角色',userName:'示例用户',product:{kind:'meituan',title:'测试晚餐',shop:'示例餐厅',price:18,detail:'虚构订单'},quantity:1,createdAt:1,eta:2}}}} as Message;
+else if(kind==='anyu_card') card={...CHAT_TYPE_SAMPLES.anyu_card,role:'system',content:'【安愈 · 居家休息】2026/12/29\n睡了一整晚。\n恢复 +3 个百分点'} as Message;
+else if(kind==='moments_card') card={...CHAT_TYPE_SAMPLES.moments_card,role:'system',content:'[私人朋友圈活动记录 · 时间]\n【经历记录，示例】\n本人评论了这条朋友圈\n小雨：去看海。\n动态ID：test-post'} as Message;
 else card=CHAT_TYPE_SAMPLES[kind as keyof typeof CHAT_TYPE_SAMPLES];
 const messages=[speech,card,{...speech,role:'user',metadata:undefined},CHAT_TYPE_SAMPLES.emoji,card].map((m,i)=>({...m,id:100+i,timestamp:1000+i*1000})) as Message[];
 const noop=()=>{};
