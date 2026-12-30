@@ -1,3 +1,4 @@
+import {dialectBubble,repairVoiceJson} from './dialectWire';
 import type { Ledger } from './visits';
 import type { SocialSettings } from './social';
 export const GROUP_JOB = 'group-visits-v1';
@@ -11,6 +12,7 @@ export type Member = {
   name: string;
   alias: string;
   tz: string;
+  dialects?: string[];
   wake: number;
   restFrom?: number;
   predictedUntil?: number;
@@ -54,12 +56,20 @@ export function parseBubbles(
   value: unknown,
   allowed: string[],
   single = false,
+  allowVoice?: (id:string, dialect:string)=>boolean,
 ): Bubble[] {
   if (!Array.isArray(value) || value.length > (single ? 3 : 30)) return [];
   const out: Bubble[] = [];
   for (const item of value) {
     const charId = single ? allowed[0] : item?.charId;
     const content = single ? item : item?.content;
+    if (allowVoice && allowed.includes(charId) && typeof content==='string' && content.length<=120) {
+      const match=dialectBubble(content);
+      if(match && allowVoice(charId,match.language)){
+        out.push({charId,content:"<语音 dialect='"+match.language+"'>"+match.speech+"</语音>"});
+        continue;
+      }
+    }
     if (
       !allowed.includes(charId) ||
       typeof content !== 'string' ||
@@ -77,7 +87,7 @@ export function extractGroup(text: string) {
   let value: unknown;
   if (matches.length === 1)
     try {
-      value = JSON.parse(matches[0][1]);
+      value = JSON.parse(repairVoiceJson(matches[0][1]));
     } catch {}
   return {
     text: text.replace(/<群聊发言>[\s\S]*?(?:<\/群聊发言>|$)/g, ''),

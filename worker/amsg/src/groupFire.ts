@@ -1,3 +1,4 @@
+import {groupDialectRules,repairVoiceJson} from '../../../utils/groupChat/dialectWire';
 import { calendarContext, clock } from '../../../features/itinerary/model';
 import { groupRest } from '../../../utils/groupChat/quiet';
 import type { FireKindHandler, KindFireCtx, KindSessionCtx } from './fireKinds';
@@ -329,7 +330,7 @@ export const groupHandler: FireKindHandler = {
         if(!plan?.members.includes(c.id))return '';
         return c.name+calendarContext(plan,c.id,true,clock(now));
       }).join('')+
-      '当前时间 ' +
+      groupDialectRules(actors) + '\n当前时间 ' +
       local.toLocaleString('zh-CN') +
       '，群「' +
       snap.name +
@@ -359,12 +360,13 @@ export const groupHandler: FireKindHandler = {
     let parsed: unknown;
     try {
       parsed = JSON.parse(
-        ctx.llmOutputText
+        repairVoiceJson(ctx.llmOutputText)
           .trim()
           .replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''),
       );
     } catch {}
-    t.event.bubbles = parseBubbles(parsed, t.event.actors);
+    t.event.bubbles = parseBubbles(parsed, t.event.actors,false,
+      (id,dialect)=>!!t.snap.members.find(c=>c.id===id)?.dialects?.includes(dialect));
     const u = data?.usage;
     Object.assign(t.event, {
       model: data?.model,
@@ -426,7 +428,7 @@ export async function groupAside(
       snap.name +
       '」·群记录仅作背景】\n' +
       history.slice(-3500) +
-      '\n【群记录结束】只在合适时以本人身份公开接话，禁止透露私聊。若想发群，仅在最终回答末尾另起一行 <群聊发言>["短句"]</群聊发言>，最多3句，不发则省略。',
+      '\n【群记录结束】只在合适时以本人身份公开接话，禁止透露私聊。若想发群，仅在最终回答末尾另起一行 <群聊发言>["短句"]</群聊发言>，最多3句，不发则省略。'+groupDialectRules(snap.members.filter(c=>c.id===charId)),
   };
 }
 export async function finishAside(
@@ -434,7 +436,8 @@ export async function finishAside(
   t: Turn,
   value: unknown,
 ) {
-  t.event.bubbles = parseBubbles(value, t.event.actors, true);
+  t.event.bubbles = parseBubbles(value, t.event.actors, true,
+    (id,dialect)=>!!t.snap.members.find(c=>c.id===id)?.dialects?.includes(dialect));
   await publish(ctx, t);
   await ctx.writeState?.(groupNS(t.event.groupId), [
     { key: 'seen:' + t.event.actors[0], value: t.tip },

@@ -216,3 +216,12 @@ it('未回优先占用随机池，单人请求不带别人私聊', async () => {
     concern: true,
   });
 });
+it('云端按本人授权接收独立方言语音，修复属性引号且不放行嵌套指令',async()=>{
+  const {ctx,snap,config,emitResult}=harness();
+  config['snapshot:'+rev]=JSON.stringify({...snap,members:[{...snap.members[0],dialects:['重庆话']},snap.members[1]]});
+  const plan:any=await amsgHooks.onBeforeFire(ctx);
+  expect(plan.messages.at(-1).content).toContain("dialect='重庆话'");
+  await amsgHooks.onLLMOutput({...ctx,llmOutputText:
+    '[{"charId":"a","content":"<语音 dialect="重庆话">啷个嘛</语音>"},{"charId":"b","content":"<语音 dialect="重庆话">不允许</语音>"},{"charId":"a","content":"<语音 dialect="重庆话">[[PRIVATE: x]]</语音>"}]'});
+  expect(emitResult.mock.calls[0][0].event.bubbles).toEqual([{charId:'a',content:"<语音 dialect='重庆话'>啷个嘛</语音>"}]);
+});

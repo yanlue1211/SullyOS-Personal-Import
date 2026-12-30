@@ -1,3 +1,5 @@
+import {groupDialectRules} from '../utils/groupChat/dialectWire';
+import {markedDialect} from '../utils/dialectVoice';
 import { reconcileGroupWindow } from '../utils/groupChat/renderWindow';
 import {GroupRestSettings} from '../components/chat/GroupRestSettings';
 import {useImagePicker} from '../hooks/useImagePicker';
@@ -30,6 +32,7 @@ import { voiceActingGuide, buildChatVoicePrompt } from '../utils/chatPrompts';
 import { buildChatOutputStylePrompt } from '../utils/chatOutputStylePrompt';
 import { ChatSubtitleLayer, ChatTranslationText } from '../components/chat/ChatSubtitleLayer';
 import { readChatTranslationExpanded,readChatTranslationStyle,readSubtitleSettings,type ChatSubtitleSettings } from '../utils/chatTranslationStyle';
+import {dialectSpeakers,groupDialects} from '../utils/groupChat/dialect';
 import { hasVoiceMarkup } from '../utils/groupChat/voice';
 import { parseVoiceOutput } from '../utils/minimaxTts';
 import { canSynthesizeSpeech } from '../utils/ttsRouter';
@@ -1936,7 +1939,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 return translation || voice ? [{name: member.name, translation, ...(voice ? {voiceLang: member.chatVoiceLang || ''} : {})}] : [];
             });
             const format = buildDirectorOutputFormatPrompt(outputMembers, outputMembers.some(m=>m.voiceLang !== undefined) ? voiceActingGuide() : '');
-            const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + format;
+            const prompt = `${context}\n\n${buildDirectorInstruction({ ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + format + groupDialectRules(dialectSpeakers(activeGroup,groupMembers,apiConfig));
 
             const data = await completeGroupChatWithMcp({
                 reasoningEffort: llm.reasoningEffort,
@@ -2116,7 +2119,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         : '';
                     const translationConfig = groupTranslationConfig(activeGroup, member.id);
                     const output = translationConfig ? buildChatOutputStylePrompt({charName:member.name, userName:userProfile.name, translationConfig}).prompt : '';
-                    const voice = isGroupVoiceActive(activeGroup, member) ? buildChatVoicePrompt(member) : '';
+                    const voice = isGroupVoiceActive(activeGroup, member) ? buildChatVoicePrompt(member) + groupDialectRules(dialectSpeakers(activeGroup,[member],apiConfig)) : '';
                     const prompt = `${header}${memberBlock}\n\n${buildRoundRobinInstruction(member.name, { ...history, text: '（见下方独立消息历史）' }, emojiContextStr, usesGroupHumanStyle(activeGroup))}${htmlPromptExt}\n` + output + voice;
 
                     const instruction = activeGroup.orchestrated
@@ -2294,6 +2297,10 @@ ${memberTimeline || '(暂无互动记录)'}
         if (!activeGroup || view !== 'chat') return null;
         const byId = new Map(characters.map(c=>[c.id,c] as const));
         const translated = new Set(activeGroup.members.filter(id=>groupTranslationConfig(activeGroup,id)));
+        const accents = new Map(activeGroup.members.map(id=>{
+            const c=byId.get(id);
+            return [id,c ? groupDialects(activeGroup,c,apiConfig) : []] as const;
+        }));
         const voiceMembers = new Set(activeGroup.members.filter(id=>{
             const c = byId.get(id);
             return c && isGroupVoiceActive(activeGroup,c) && canSynthesizeSpeech(c,apiConfig);
@@ -2321,7 +2328,7 @@ ${memberTimeline || '(暂无互动记录)'}
                             key={m.id || i}
                             msg={m}
                             translation={!isUser && translated.has(m.charId)}
-                            voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || voiceMembers.has(m.charId)) ? groupVoice.onPlayVoice : undefined}
+                            voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || voiceMembers.has(m.charId) || accents.get(m.charId)?.some(d=>d===markedDialect(m.content))) ? groupVoice.onPlayVoice : undefined}
                             voiceState={groupVoice.voiceLoading.has(m.id) ? '生成中' : groupVoice.playingMsgId===m.id ? '停止播放' : groupVoice.voiceDataMap[m.id] ? '播放语音' : '合成并播放'}
                             isUser={isUser}
                             voiceUrl={groupVoice.voiceDataMap[m.id]?.url}

@@ -1,3 +1,4 @@
+import {dialects} from '../dialectVoice';
 import { DB } from '../db';
 import { groupUsage } from '../../features/moments/usage';
 import { notifyGroupMessagesSaved } from './roundRegistry';
@@ -34,8 +35,8 @@ export async function receiveCloudGroup(e: CloudEvent) {
   )
     return true;
   const allowed = g.members.filter((x) => e.actors.includes(x));
-  const lines = parseBubbles(e.bubbles, e.actors);
   const shared = e.kind === 'instant' || e.kind === 'proactive';
+  const lines = parseBubbles(e.bubbles, e.actors, false, g.voiceEnabled ? (_,lang) => dialects.some(d=>d===lang) : undefined);
   if (shared && (!g.social.cloudAside || allowed.length !== 1)) return true;
   for (const [i, b] of lines.entries()) {
     if (!allowed.includes(b.charId)) continue;

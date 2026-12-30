@@ -1,3 +1,4 @@
+import {repairVoiceJson} from './dialectWire';
 // 群聊 LLM 输出解析：严格 JSON → 逐对象恢复 → 按群成员姓名恢复正文。
 // 纯函数、无副作用，便于 vitest 直测。
 
@@ -37,7 +38,7 @@ const normalizeAction = (a: any): DirectorAction | null => {
  * 皆空时返回 []，由调用方决定是否提示用户。
  */
 export function parseDirectorActions(raw: string, members: ReadonlyArray<{id: string; name: string}> = []): DirectorAction[] {
-    const text = stripFences(raw);
+    const text = repairVoiceJson(stripFences(raw));
     if (!text) return [];
 
     const first = text.indexOf('[');

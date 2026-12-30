@@ -1,3 +1,5 @@
+import {groupDialects} from '../utils/groupChat/dialect';
+import {dialectSpeech,dialectProfile} from '../utils/dialectVoice';
 import {groupUsage} from '../features/moments/usage';
 import {resolveTtsProvider} from '../utils/ttsProvider';
 // 群聊语音条：合成、落库、回填、播放与自动播放排队。规矩照私聊（apps/Chat.tsx 的语音那几段），
@@ -55,16 +57,18 @@ export function useGroupVoice(input: {
         if (pending) return pending;
         const { characters: chars, apiConfig: config } = latest.current;
         const member = chars.find(c => c.id === msg.charId);
-        const text = member ? resolveGroupVoiceText(msg.content, config) : null;
-        if (!member || !text || !canSynthesizeSpeech(member, config)) return Promise.resolve(null);
+        const text = member ? resolveGroupVoiceText(msg.content, config, member) : null;
+        if (!member || !isGroupVoiceActive(latest.current.group,member) || !text || (!text.dialect && !canSynthesizeSpeech(member, config))) return Promise.resolve(null);
         const run = (async () => {
             setVoiceLoading(prev => new Set(prev).add(msg.id));
             const at=Date.now();
             let state:'ok'|'error'|'aborted'='error';
             try {
                 let source: TtsAudioSource | undefined;
-                const lang = member.chatVoiceLang || undefined;
-                const { url, blob } = await synthesizeSpeechDetailed(text.spokenText, member, config, {
+                const lang = text.dialect || member.chatVoiceLang || undefined;
+                const { url, blob } = text.dialect
+                    ? await dialectSpeech(text.raw!,text.dialect,member.secondVoice)
+                    : await synthesizeSpeechDetailed(text.spokenText, member, config, {
                     languageBoost: lang,
                     messageLookup: lookup => { source = lookup; },
                     groupId: config.minimaxGroupId || undefined,
@@ -94,7 +98,7 @@ export function useGroupVoice(input: {
                 latest.current.addToast(`语音生成失败: ${error?.message || '未知错误'}`, 'error');
                 return null;
             } finally {
-                groupUsage({id:'voice-'+msg.id+'-'+at,at,role:member.name,purpose:'语音合成',model:resolveTtsProvider(config),host:'',state,durationMs:Date.now()-at});
+                groupUsage({id:'voice-'+msg.id+'-'+at,at,role:member.name,purpose:'语音合成',model:text.dialect?dialectProfile(member.secondVoice).model:resolveTtsProvider(config),host:'',state,durationMs:Date.now()-at});
                 requests.current.delete(msg.id);
                 setVoiceLoading(prev => { const next = new Set(prev); next.delete(msg.id); return next; });
             }
@@ -161,7 +165,7 @@ export function useGroupVoice(input: {
         const autoIds = new Set(chars.filter(member => isGroupVoiceActive(g, member)
             // 关着「收到就自动播放」就不提前合成（理由见 shouldAutoGenerateVoice），点了再合成
             && shouldAutoGenerateVoice({ autoPlayEnabled: member.chatVoiceAutoPlay })
-            && canSynthesizeSpeech(member, config)).map(member => member.id));
+            && (canSynthesizeSpeech(member, config) || groupDialects(g,member,config).length)).map(member => member.id));
         if (!autoIds.size) return;
         const picked = pickGroupAutoVoices(messages.filter(m=>m.groupId===groupId), roundBaseline.current, charId => autoIds.has(charId),
             id => !!latest.current.voiceDataMap[id] || failed.current.has(id));

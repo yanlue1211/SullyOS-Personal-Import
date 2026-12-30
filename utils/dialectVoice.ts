@@ -72,7 +72,7 @@ export function selectedDialects(d?: SecondVoice): Dialect[] {
     const chosen=p.seed ? (d?.seedLanguages??list) : p.cosy && Array.isArray(d?.cosyLanguages) ? d.cosyLanguages : list;
     return [...new Set(chosen.filter(x=>supportsDialect(d,x)))];
 }
-function availableDialects(d?: SecondVoice): Dialect[] {
+export function availableDialects(d?: SecondVoice): Dialect[] {
     const p=dialectProfile(d);
     return d?.enabled && p.id && (p.seed?seedReady():credentials().key) ? selectedDialects(d) : [];
 }
