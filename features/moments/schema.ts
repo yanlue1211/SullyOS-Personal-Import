@@ -45,6 +45,7 @@ export const habitDefaults = (
   reason: "",
 });
 export interface Participant {
+  restRevision?: number;
   enabled: boolean;
   post: boolean;
   browse: boolean;

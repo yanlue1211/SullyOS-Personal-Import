@@ -954,3 +954,50 @@ it.each([false,true])('请求在途开始见面也拦截，待回=%s',async pend
   expect(await contactRows()).toHaveLength(0);
   expect((await DB.getMessagesByCharId('a',true)).some(m=>m.content==='误发'||m.metadata?.privateRepliedAt)).toBe(false);
 });
+
+it('凌晨说睡后即使勾选三点、深夜例外拉满也不自动评论，不占预算或读掉动态',async()=>{
+ const {personalRest}=await import('./restAssessment');
+ const now=Date.parse('2026-12-30T03:30:00+08:00');
+ await DB.saveCharacter({...actor,timeAwarenessEnabled:true,customTimezoneEnabled:true,customTimezone:'Asia/Shanghai',restProfile:personalRest('宋亚轩')});
+ await prepareAutomaticBudget();
+ await saveConfig(c=>Object.assign(c.participants.a.habits,{quietStart:0,quietEnd:7,lateNightChance:1,lateChatChance:1}));
+ for(const [content,dt] of [['我睡了',0],['晚安',1]] as const)await DB.saveMessage({charId:'a',role:'assistant',content,type:'text',timestamp:now-210*60000+dt*60000} as any);
+ expect(await reserveActivity('a',true,now)).toBeUndefined();
+ expect((await getConfig()).lease).toBeUndefined();
+ expect(await rows('call')).toHaveLength(0);
+ expect(await getRow('seen:a:'+post.id)).toBeUndefined();
+});
+it('生活作息保存回填朋友圈，保留后续手改与预算，下一次作息更新再覆盖',async()=>{
+ const {syncMomentsRest}=await import('../features/moments/storage');
+ const {personalRest}=await import('./restAssessment');
+ const c={id:'a',restRevision:4,restProfile:personalRest('宋亚轩')};
+ const original=await getConfig();
+ await syncMomentsRest([c]);
+ const next=await getConfig();
+ expect(next.participants.a.habits).toMatchObject({quietStart:4,quietEnd:12,postsPerWeek:original.participants.a.habits.postsPerWeek});
+ expect(next.participants.a.habits.hours).not.toContain(8);
+ expect(next.participants.b).toEqual(original.participants.b);
+ expect(next.limit).toEqual(original.limit);
+ await saveConfig(config=>{config.participants.a.habits.hours=[21]});
+ await syncMomentsRest([c]);
+ expect((await getConfig()).participants.a.habits.hours).toEqual([21]);
+ await syncMomentsRest([{...c,restRevision:5,restProfile:personalRest('丁程鑫')}]);
+ expect((await getConfig()).participants.a.habits.quietEnd).toBe(11);
+ expect((await getConfig()).participants.a.habits.hours).toContain(11);
+});
+
+it('自动请求进行中说去睡，返回时放弃点赞并释放锁，保留已请求记录',async()=>{
+  await prepareAutomaticBudget();
+  const now=Date.now();
+  await DB.saveCharacter({...actor,timeAwarenessEnabled:true});
+  vi.mocked(safeFetchJson).mockImplementation(async (_url,options)=>{
+    await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'我先去睡了',timestamp:now} as any);
+    const {id}=promptRequest(options);
+    return {choices:[{message:{content:JSON.stringify({requestId:id,browsed:[post.id],actions:[{kind:'like',postId:post.id}],post:null,important:[]})},finish_reason:'stop'}]};
+  });
+  expect(await runActivity('a',contactInput,true)).toBe(false);
+  expect(safeFetchJson).toHaveBeenCalledTimes(1);
+  expect((await getConfig()).lease).toBeUndefined();
+  expect((await getRow<Post>(post.id))?.likes).toHaveLength(0);
+  expect((await rows<Call>('call'))[0].error).toContain('休息');
+});

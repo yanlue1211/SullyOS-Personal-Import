@@ -1,3 +1,4 @@
+import {withSocialHours} from './rest';
 import {seenCommentIds} from './schema';
 import { setMomentsEnabled } from "./gate";
 import { mayReply } from "./threads";
@@ -528,4 +529,28 @@ export function announceHistory(owner: string) {
     window.dispatchEvent(
       new CustomEvent(MOMENTS_HISTORY, { detail: { charId: owner } }),
     );
+}
+
+// A timing change never changes visibility, friends, budgets or the participant switches.
+export async function syncMomentsRest(cards: Pick<import('../../types').CharacterProfile,'id'|'restRevision'|'restProfile'>[]){
+  if(!cards.some(c=>c.restRevision))return;
+  const before=await getConfig();
+  const changed=cards.filter(c=>c.restRevision && before.participants[c.id] &&
+    (before.participants[c.id].restRevision??0)<c.restRevision);
+  if(!changed.length)return;
+  await transaction(async s=>{
+    const config=await getConfig(s);
+    let dirty=false;
+    for(const c of changed){
+      const p=config.participants[c.id];
+      if(!p)continue;
+      const next=withSocialHours(p,c);
+      if(next===p)continue;
+      config.participants[c.id]=next;
+      const state=await getRow<import('./schema').Activity>('activity:'+c.id,s);
+      if(state)s.put({...state,quietNight:undefined,quietAllowed:undefined,lateChatNight:undefined,lateChatAllowed:undefined});
+      dirty=true;
+    }
+    if(dirty)s.put({...config,at:Date.now(),revision:config.revision+1});
+  },true);
 }

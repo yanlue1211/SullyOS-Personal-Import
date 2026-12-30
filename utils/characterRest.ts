@@ -189,7 +189,7 @@ async function latestActivity(id:string,at:number) {
   return (await DB.getRecentMessagesByCharId(id,80,true,m=>
     m.timestamp<=at && !m.metadata?.hidden && !m.metadata?.proactiveHint &&
     (m.type==='moments_card' && !!m.metadata?.momentsActivityParts ||
-     m.role==='assistant' && (m.type==='vr_card' || !!m.groupId || !!getLastRealCharMessageAt([m]) ||
+     m.role==='assistant' && (m.type==='vr_card' || !!m.groupId || (m.type==='text' && (m.metadata?.awayMessage || m.metadata?.amsgAwayMessage)) || !!getLastRealCharMessageAt([m]) ||
       ['date','call','companion'].includes(m.metadata?.source||''))),true).catch(()=>[]))[0];
 }
 export async function readRest(
@@ -270,7 +270,8 @@ export async function cloudRest(c:CharacterProfile,now:number,last?:number){
   if(c.timeAwarenessEnabled===false)return;
   const latest=await latestActivity(c.id,now).catch(()=>undefined);
   last=Math.max(last||0,latest?.timestamp||0);
-  const until=sleepingUntil(c,now,last);
+  const spoken=latest && latest.timestamp>=last ? await spokenSleep(c,latest,now) : undefined;
+  const until=Math.max(sleepingUntil(c,now,last),spoken?.until??0);
   const p=await readRest(c,now,last,undefined,true);
   if(until>now)return {from:now,until:p?.hard?Math.min(until,p.wakeAt):until};
   if(p && p.readyAt>now && (!p.awake || p.sleepFrom>now)){
@@ -289,17 +290,49 @@ export async function cloudRest(c:CharacterProfile,now:number,last?:number){
 
 // A future intention can pause activity but never credits recovery.
 export function plannedSleepMinutes(text: string, hour: number) {
-  const line = text.trim().replace(/[。！!~～…]+$/u, "");
+  if(!text || text.length>180)return 0;
+  const line = text.trim().replace(/[。！!~～…，,、.]+$/u, "")
+    .replace(/^(?:那|好啦|好了|晚安|宝贝|宝宝)[，,。\s]*/u,"")
+    .replace(/(?:[，,。\s]*(?:晚安|明天见|明天聊|明早见|好梦)[啊啦哦呀~～！!]*)+$/u,"")
+    .replace(/^(?:先睡了|睡了|睡觉了|去睡了|睡啦|睡觉啦|去睡觉了|睡咯|睡了哈)$/u, m=>"我"+m);
   if (/才怪|骗你的|开玩笑|睡不着|没睡|不睡|不去睡|睡不成|睡不了|如果|要是|[?？]/.test(line)) return 0;
-  const intent = line.match(/我(?:先|再)?(?:去)?(?:睡觉|午睡|补觉|睡|眯)|睡个回笼觉/);
+  const intent = line.match(/^(?:我(?:先|再|现在|也|要)?(?:去)?(?:睡觉|午睡|补觉|睡|眯)|睡个回笼觉)/);
   if (!intent || /昨天|昨晚|刚才|之前/.test(line.slice(0,intent.index))) return 0;
   const tail = line.slice(intent.index! + intent[0].length).trim();
   if (/^(?:一会儿?|一下|个觉)?[了啦咯啊哦哈吧]*(?:[，, ]*晚安)?$/.test(tail))
-    return hour >= 20 || hour < 4 ? 450 : 90;
+    return /午睡|回笼觉|眯|一会|一下/.test(line) ? 90 : hour >= 20 || hour < 6 ? 450 : 90;
   const duration = normalizeSleepDuration(tail).match(/^(\d+(?:\.\d+)?)个?(小时|分钟)(?:(\d+)分(?:钟)?)?(?:后|再|就|吧|哈|哦|$|[，,])/);
   if (!duration) return 0;
   const minutes = Number(duration[1]) * (duration[2] === "小时" ? 60 : 1) + Number(duration[3] || 0);
   return minutes <= 840 ? minutes : 0;
+}
+
+// Look back only through the sign-off burst. A real later turn ends it.
+async function spokenSleep(c:CharacterProfile,latest:import('../types').Message,at:number){
+  if(at-latest.timestamp>16*3600000)return;
+  const isChat=(m:import('../types').Message)=>!!getLastRealCharMessageAt([m]) ||
+    (m.role==='assistant' && !m.groupId && m.type==='text' &&
+      (m.metadata?.amsgAwayMessage || m.metadata?.awayMessage) && !m.metadata?.hidden);
+  if(!isChat(latest))return;
+  const trailing=(m:import('../types').Message)=>m.type==='emoji' ||
+    /^(?:晚安|好梦|明天见|明天聊|明早见|晚安宝宝|宝宝晚安|晚安宝贝|宝贝晚安|爱你|亲亲|嗯嗯?)[啊呀啦哦哈。！!~～…\s\p{Extended_Pictographic}\uFE0F]*$/u.test(m.content.trim());
+  let reply=latest;
+  if(trailing(reply)){
+    const {DB}=await import('./db');
+    const previous=(await DB.getRecentMessagesByCharId(c.id,16,true,m=>
+      m.timestamp<=latest.timestamp && isChat(m) && !trailing(m)).catch(()=>[]))[0];
+    if(!previous||latest.timestamp-previous.timestamp>10*60000)return;
+    reply=previous;
+  }
+  const status=c.lifeStatus;
+  if(status && status.occurredAt>reply.timestamp && status.occurredAt<=at &&
+    /刚醒|睡醒|起床了|失眠|睡不着|没睡|还醒/.test(status.text))return;
+  const hour=nowInTimeZone(resolveCharTimeZone(c),new Date(reply.timestamp)).getHours();
+  const duration=plannedSleepMinutes(reply.content,hour);
+  if(!duration)return;
+  const night=duration===450 && !/小时|分钟/.test(reply.content);
+  const until=reply.timestamp+(night?(profile(c.restProfile)?.hours??7.5)*60:duration)*60000;
+  if(until>at)return {from:reply.timestamp,until};
 }
 
 // 自主活动与主动消息共用同一个起床窗口。这里只读，不写病程或日程。
@@ -318,14 +351,12 @@ export async function restingForActivity(c: CharacterProfile, at: number, custom
   const activity=await latestActivity(c.id,at);
   const last=activity?.timestamp;
   if(sleepingUntil(c,at,last)>at && !(slot && fixed(slot) && minute-time(slot)<(at-c.lifeStatus!.occurredAt)/60000))return true;
-  const reply=activity && getLastRealCharMessageAt([activity])?activity:undefined;
-  const age = last ? (at - last) / 60000 : Infinity;
-  // 角色自己明确去睡时才兜底，用户的“晚安”和系统卡片都不算。
-  if (reply && age >= 0 && !(c.lifeStatus && c.lifeStatus.occurredAt>reply.timestamp && c.lifeStatus.occurredAt<=at && /刚醒|睡醒|起床了|失眠|睡不着|没睡|还醒/.test(c.lifeStatus.text))) {
-    const hour = nowInTimeZone(resolveCharTimeZone(c), new Date(reply.timestamp)).getHours();
-    const planned = plannedSleepMinutes(reply.content, hour);
-    const changed = slot && minute - time(slot) < age && (!flexible(slot) || /起床|醒来|睡醒/.test(slot.activity));
-    if (age < planned && !changed) return true;
+  const age = last ? (at-last)/60000 : Infinity;
+  const spoken=activity && await spokenSleep(c,activity,at);
+  if(spoken){
+    const changed=slot && minute-time(slot)<(at-spoken.from)/60000 &&
+      (fixed(slot) || /起床|醒来|睡醒/.test(slot.activity));
+    if(!changed)return true;
   }
   // A scheduled night is an estimate. Only bounded daytime breaks have a
   // dedicated pause, and a newer waking signal ends it immediately.

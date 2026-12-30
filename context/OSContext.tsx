@@ -4024,6 +4024,8 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             if (persisted) markAmsgStateDirty({ char: persisted, userProfile, groups, realtimeConfig });
             if (persisted?.restRevision && persisted.restRevision === target.restRevision && before?.restRevision !== target.restRevision) {
               window.dispatchEvent(new Event('group-rest-change'));
+              void import('../features/moments/storage').then(m=>m.syncMomentsRest([persisted]))
+                .catch(()=>addToast('朋友圈时段同步失败，下次启动会重试','error'));
               if (persisted.awayMessage?.enabled && persisted.awayMessage.followRest) {
                 // Keep the existing cadence and task IDs. Only replace the quiet window.
                 void enqueueCloudAwaySettingsUpdate(id, async () => {
@@ -4076,6 +4078,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   useEffect(() => {
     if (!isDataLoaded || sysOperation.status !== 'idle' || restDefaultsChecked.current) return;
     restDefaultsChecked.current = true;
+    const configured=charactersRef.current.filter(c=>c.restRevision);
+    if(configured.length)void import('../features/moments/storage').then(m=>m.syncMomentsRest(configured))
+      .catch(()=>addToast('朋友圈时段未同步，请检查本机存储','error'));
     for (const {id,apply} of initialRestUpdates(charactersRef.current)) {
       void updateCharacterRef.current(id,apply);
     }

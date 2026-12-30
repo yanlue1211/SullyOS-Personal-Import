@@ -642,6 +642,11 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
             logVRApiCall({ ts: callStart, charId: char.id, charName: char.name, charEnabled: !!char.vrState?.enabled, room: room.id, model: vrApi.model, baseUrl, ok: false, ms: Date.now() - callStart, error: (e?.message || String(e)).slice(0, 160) });
             throw e;
         }
+        if (!manual) {
+            const latest = await DB.getCharacter(char.id);
+            if (latest && await (await import('../characterRest')).restingForActivity(latest,Date.now()))
+                return {ok:false,reason:'resting'};
+        }
         const choice = data.choices?.[0];
         if ((sarMode === 'fishing' || sarMode === 'market') && choice?.finish_reason === 'length') {
             return {ok:false,room:'sar',reason:'truncated'};

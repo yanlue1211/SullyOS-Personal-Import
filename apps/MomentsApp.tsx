@@ -1,3 +1,4 @@
+import {withSocialHours,socialHours} from '../features/moments/rest';
 import MomentsComment from "./MomentsComment";
 import {reviseComment} from "../features/moments/comments";
 import MomentsApiMonitor from "./momentsApiMonitor";
@@ -204,7 +205,7 @@ export default function MomentsApp() {
     epoch = useRef(0),
     abort = useRef<AbortController>();
   const char = os.characters.find((x) => x.id === charId),
-    participant = config.participants[charId] || participantDefaults();
+    participant = withSocialHours(config.participants[charId] || participantDefaults(),char);
   const socialName = (id: string, fallback: string) => {
     const person = os.characters.find(c => c.id === id);
     return person?.socialName?.trim() || person?.name || fallback;
@@ -314,7 +315,7 @@ export default function MomentsApp() {
   ) =>
     operate(() =>
       saveConfig((c) => {
-        const p = c.participants[charId] || participantDefaults();
+        const p = withSocialHours(c.participants[charId] || participantDefaults(),char);
         fn(p);
         c.participants[charId] = p;
       }),
@@ -938,6 +939,10 @@ export default function MomentsApp() {
                 </section>
                 <section>
                   <h2>通常不发布的休息时段</h2>
+                  {socialHours(char)&&<button type="button" disabled={busy} onClick={()=>updateParticipant(p=>{
+                    p.habits={...p.habits,...socialHours(char)};
+                    p.restRevision=char?.restRevision;
+                  })}>按生活作息重填休息和浏览时段</button>}
                   {(
                     [
                       "quietStart",
@@ -999,7 +1004,7 @@ export default function MomentsApp() {
                     ))}
                   </div>
                   <p className="mm-hint">
-                    按角色所在地时间判断。至少保留一个时段。
+                    按角色当地时间，勾选的小时才会自动浏览、点赞、评论或回复。睡着时暂停。至少保留一个时段。
                   </p>
                 </section>
                 <section>
