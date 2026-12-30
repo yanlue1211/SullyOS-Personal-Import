@@ -31,6 +31,14 @@ try{
   assert.equal(await page.getByLabel('成员甲行程跟随').inputValue(),'a');
   await page.getByLabel('成员甲行程跟随').scrollIntoViewIfNeeded();
   await page.screenshot({path:dir+'/settings-'+width+'.png'});
+  await page.locator('summary').filter({hasText:'月度工作频次'}).click();
+  assert.equal(await page.getByLabel('个人营业录制最小',{exact:true}).inputValue(),'2');
+  assert.equal(await page.getByLabel('个人营业录制最大',{exact:true}).inputValue(),'4');
+  assert.equal(await page.getByLabel('短视频营业最小',{exact:true}).count(),0);
+  assert.equal(await page.getByLabel('微博营业最小',{exact:true}).count(),0);
+  assert.equal(await page.getByText('个人练习上限',{exact:true}).count(),0);
+  await page.getByLabel('个人营业录制最小',{exact:true}).scrollIntoViewIfNeeded();
+  await page.screenshot({path:dir+'/unified-social-'+width+'.png'});
   await page.locator('nav').getByRole('button',{name:'桌面日历',exact:true}).click();
   const desktop=page.getByRole('region',{name:'时光契约桌面日历'});
   await desktop.getByRole('button',{name:'下个月',exact:true}).click();
@@ -57,6 +65,12 @@ try{
   assert(prep.length>0);
   assert(prep.some(e=>e.preparation.manual&&e.kind==='工作'&&e.title==='手动调整的准备'));
   await page.locator('summary').filter({hasText:'整月重排'}).click();
+  const fixNotice=page.getByRole('button',{name:'校正工作知情时间（1）',exact:true});
+  await fixNotice.waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await fixNotice.click();
+  await page.getByText('已校正 1 项工作知情时间',{exact:true}).waitFor();
+  assert(await page.evaluate(async()=>{const {readPlan}=await import('/features/itinerary/store.ts');const {clock,workNotice}=await import('/features/itinerary/model.ts');const row=(await readPlan()).entries.find(e=>e.id==='b1');return row.notice<=workNotice(row.start,clock())}));
   await page.getByRole('button',{name:'清空当月计划',exact:true}).click();
   await page.getByRole('button',{name:'保留计划',exact:true}).click();
   await page.getByText('长沙节目录制',{exact:true}).waitFor();

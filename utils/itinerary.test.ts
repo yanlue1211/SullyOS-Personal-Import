@@ -171,7 +171,7 @@ it("云端按触发时刻判定，群快照剔除私人邀约、无关成员和�
     now.mockRestore();
   }
 });
-it("新歌宣传优先发行后，练习仅占剩余空档且可关", () => {
+it("新歌宣传仍优先发行后，旧个人练习频次不再强制排月历", () => {
   const p = { ...empty(), members: ["a"], practice: 4,ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]} };
   for (const k of Object.keys(p.limits) as (keyof typeof p.limits)[]) p.limits[k]=[0,0];
   p.limits.短视频营业=[1,1];
@@ -188,7 +188,7 @@ it("新歌宣传优先发行后，练习仅占剩余空档且可关", () => {
   expect(rows.find((e) => e.title.includes("冬天")&&e.title.includes("短视频"))!.start > "2027-01-12").toBe(
     true,
   );
-  expect(rows.some((e) => e.title === "练舞")).toBe(true);
+  expect(rows.some(e=>["写歌","练歌","练舞"].includes(e.title))).toBe(false);
   expect(run(0).some((e) => e.title === "练舞")).toBe(false);
 });
 
@@ -246,8 +246,8 @@ it("默认普通频次留出真实空闲日且保留固定工作；宣传仅在�
    expect(all.filter(e=>e.members.includes(id)&&e.title.includes("个人物料")).length).toBeLessThanOrEqual(1);
  }
  expect(new Set(all.map(e=>e.start.slice(0,10))).size).toBeLessThanOrEqual(28);
- expect(all.some(e=>e.title.includes("抖音营业"))).toBe(true);
- expect(all.some(e=>e.title.includes("微博营业"))).toBe(true);
+ expect(all.some(e=>e.title.includes("营业录制"))).toBe(true);
+ expect(all.some(e=>/抖音营业|微博营业/.test(e.title))).toBe(false);
  expect(all.some(e=>e.start.startsWith("2027-01-12")&&!e.socialShoot)).toBe(false);
 });
 it("云快照按跟随ID投影工作而不包含源私聊",async()=>{
@@ -330,7 +330,7 @@ it("忙月个人营业保底用同日妆造短档，真实未知/全天则提醒
  const jobs=Array.from({length:28},(_,i)=>({...base,id:"j"+i,title:"商务拍摄",members:["a"],start:day("2027-02-01",i)+"T10:00",end:day("2027-02-01",i)+"T15:00",place:"北京"}));
  const p={...empty(),members:["a"],personalShoot:[1,1] as [number,number],ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]},entries:jobs};
  const result=planPersonalSocial("2027-02",p,"2027-01-31T10:00",()=>0.5,true);
- expect(result.entries).toHaveLength(1);expect(result.entries[0].title).toContain("个人营业录制");expect(conflicts(result.entries[0],jobs)).toHaveLength(0);
+ expect(result.entries).toHaveLength(1);expect(result.entries[0].title).toContain("营业录制");expect(conflicts(result.entries[0],jobs)).toHaveLength(0);
  const blocked=jobs.map(e=>({...e,start:day(e.start)+"T00:00",end:day(e.end)+"T23:59",timeUnknown:true}));
  const none=planPersonalSocial("2027-02",{...p,entries:blocked},"2027-01-31T10:00",()=>0.5,true);
  expect(none.entries).toEqual([]);expect(none.warnings[0]).toContain("保底未排足");
@@ -339,7 +339,7 @@ it("忙月个人营业保底用同日妆造短档，真实未知/全天则提醒
 
 it("节日营业复用农历日期，短时提前或当天并计入普通营业，重复补齐不重排",async()=>{
  const {planPersonalSocial}=await import("../features/itinerary/performances");
- const p={...empty(),members:["a"],personalShoot:[0,0] as [number,number],ordinaryLimits:{微博营业:[1,1],私人策划:[0,0]}};
+ const p={...empty(),members:["a"],personalShoot:[1,1] as [number,number],ordinaryLimits:{微博营业:[1,1],私人策划:[0,0]}};
  const first=planPersonalSocial("2027-06",p,"2027-05-31T12:00",()=>0.5,true);
  expect(first.entries).toHaveLength(1);
  expect(first.entries[0].festivalDate).toBe("2027-06-09");
@@ -407,4 +407,109 @@ it("手动编辑准备独立保留并去重，清空源月仅报告未开始自�
  expect(reconcilePreparations(cleared,now).entries.find(e=>e.preparation?.manual)).toEqual({...edited,id:"manual-edited"});
  expect(reconcilePreparations(cleared,now).entries.find(e=>e.id==="past")).toEqual(old);
  expect(preserveEditedPreparation(edited,{...edited,kind:"私人"}).preparation).toBeUndefined();
+});
+
+
+const seeded=(seed:number)=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+const exposurePlan=(count=4)=>{
+ const p=empty();
+ for(const key of Object.keys(p.limits) as (keyof typeof p.limits)[])p.limits[key]=[0,0];
+ p.limits.小分队物料=[count,count];
+ return {...p,members,personalShoot:[0,0] as [number,number],ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]},practice:0};
+};
+const juneWork=(id:string,title:string,ids:string[],date:number):Entry=>({...base,id,title,members:ids,start:day("2027-06-01",date-1)+"T10:00",end:day("2027-06-01",date-1)+"T12:00",place:"北京"});
+it("小分队物料多随机种子保持曝光差距小、组合有变化，不额外增加频次",()=>{
+ const p=exposurePlan();
+ const first=new Set<string>();
+ for(let seed=1;seed<=64;seed++){
+  const rows=simulate("2027-06",p,[],"2027-05-31T12:00",seeded(seed));
+  expect(rows).toHaveLength(4);
+  expect(rows.every(e=>e.title==="小分队物料"&&e.members.length>=2&&e.members.length<=5)).toBe(true);
+  const exposures=members.map(id=>rows.filter(e=>e.members.includes(id)).length);
+  expect(Math.max(...exposures)-Math.min(...exposures)).toBeLessThanOrEqual(1);
+  expect(new Set(rows.map(e=>JSON.stringify(e.members.slice().sort()))).size).toBeGreaterThan(2);
+  first.add(JSON.stringify(rows[0].members.slice().sort()));
+ }
+ expect(first.size).toBeGreaterThan(5);
+});
+it("原导入公司物料计曝光，个人外务、专案宣传、广告、营业、取消与私约不抵扣",()=>{
+ const p=exposurePlan(2);
+ p.entries=[
+  ...[1,2,3,4].map((d,i)=>juneWork("own"+i,"小分队物料",["a","b","c"],d)),
+  juneWork("ownsolo","个人物料（专业策划拍摄）",["a"],5),
+  juneWork("full","全团物料",members,6),
+  ...["商务拍摄","《新歌》个人宣传物料","新剧个人物料宣传拍摄","广告个人物料","抖音营业","演唱会","外务拍摄"].map((t,i)=>juneWork("external"+i,t,["d","e","f","g"],i+7)),
+  {...juneWork("cancel","个人物料（专业策划拍摄）",["d","e","f","g"],14),state:"取消"},
+  {...juneWork("private","个人物料",["d","e","f","g"],15),kind:"私人"},
+  {...juneWork("past","个人物料",["d","e","f","g"],1),start:"2027-05-01T10:00",end:"2027-05-01T12:00"},
+ ];
+ // Use a constant random choice: fixed 2 seats, regardless of other shuffles.
+ const rows=simulate("2027-06",p,[],"2027-05-31T12:00",()=>0).filter(e=>e.title==="小分队物料");
+ expect(rows).toHaveLength(2);
+ expect(rows.every(e=>e.members.every(id=>["d","e","f","g"].includes(id)))).toBe(true);
+ expect(new Set(rows.flatMap(e=>e.members)).size).toBe(4);
+ expect(rows.every(e=>conflicts(e,p.entries).length===0)).toBe(true);
+});
+it("已有繁忙外务不挤工作与保护线；无法出席允许差距，无档期不造额外物料",()=>{
+ const p=exposurePlan(4);
+ p.follows={copy:"a"};
+ p.entries=Array.from({length:29},(_,i)=>juneWork("fixed"+i,"固定个人外务",["a"],i+1));
+ for(let seed=1;seed<=12;seed++){
+  const rows=simulate("2027-06",p,[],"2027-05-31T12:00",seeded(seed));
+  expect(rows).toHaveLength(4);
+  expect(rows.every(e=>!e.members.includes("a")&&!e.members.includes("copy")&&e.title==="小分队物料")).toBe(true);
+  expect(rows.every(e=>conflicts(e,p.entries).length===0)).toBe(true);
+ }
+ const none=simulate("2027-06",{...p,entries:p.entries.map(e=>({...e,members}))},[],"2027-05-31T12:00",seeded(8));
+ expect(none).toEqual([]);
+});
+it("普通公司个人物料先排，后续小分队优先低曝光成员，不增加单人次数",()=>{
+ const p=exposurePlan(2);p.limits.个人物料=[1,1];
+ const rows=simulate("2027-06",p,[],"2027-05-31T12:00",seeded(42));
+ expect(rows.filter(e=>e.title.startsWith("个人物料"))).toHaveLength(7);
+ expect(rows.filter(e=>e.title==="小分队物料")).toHaveLength(2);
+});
+
+
+it("统一营业正常2–4、忙月保底1，旧平台次数不叠加，随手微博不抵录制",async()=>{
+ const {planPersonalSocial,shootBounds}=await import("../features/itinerary/performances");
+ const p=exposurePlan(0);delete (p as any).personalShoot;
+ p.limits.短视频营业=[20,20];p.ordinaryLimits={微博营业:[20,20],私人策划:[0,0]};p.practice=31;
+ expect(shootBounds(p)).toEqual([2,4]);
+ expect(shootBounds({...p,personalShoot:[1,2]})).toEqual([2,4]);
+ expect(shootBounds({...p,personalShoot:[1,2],personalShootUnified:true})).toEqual([1,2]);
+ const rows=simulate("2027-06",p,[],"2027-05-31T12:00",seeded(99));
+ for(const id of members){
+  const mine=rows.filter(e=>e.members.includes(id));
+  expect(mine.length).toBeGreaterThanOrEqual(2);expect(mine.length).toBeLessThanOrEqual(4);
+  expect(mine.every(e=>e.title.includes("营业录制")&&e.note?.includes("自"))).toBe(true);
+ }
+ expect(rows.some(e=>e.festivalDate==="2027-06-09")).toBe(true);
+ const posts=[juneWork("snapshot","微博营业（随拍）",["a"],2)];
+ const supplement=planPersonalSocial("2027-06",{...p,members:["a"],entries:posts},"2027-05-31T12:00",seeded(3),true);
+ expect(supplement.entries).toHaveLength(1);
+ expect(supplement.entries[0].socialShoot).toBe("节日营业");
+ expect(planPersonalSocial("2027-06",{...p,members:["a"],entries:[...posts,...supplement.entries]},"2027-05-31T12:00",seeded(3),true).entries).toHaveLength(0);
+});
+it("知情最迟前三天，临时新增即知情，旧自动计划明确校正不改历史及人工覆盖",async()=>{
+ const {workNotice,correctWorkNotice}=await import("../features/itinerary/model");
+ const now="2027-05-31T12:00";
+ expect(workNotice("2027-06-10T14:00",now)).toBe("2027-06-07T08:00");
+ expect(workNotice("2027-06-01T14:00",now)).toBe(now);
+ expect(workNotice("2027-06-10T14:00",now,"2027-06-01T08:00")).toBe("2027-06-01T08:00");
+ const old={...juneWork("old","小分队物料",["a"],10),kind:"模拟" as const,notice:"2027-06-10T08:00"};
+ const manual={...old,id:"manual",noticeManual:true};const imported={...old,id:"imported",kind:"工作" as const};
+ const known={...old,id:"known",notice:"2027-05-30T08:00"};
+ const late={...old,id:"late",start:"2027-06-01T14:00",end:"2027-06-01T15:00",notice:"2027-06-01T08:00"};
+ const p={...empty(),members:["a"],entries:[old,manual,imported,known,late]};
+ const corrected=correctWorkNotice(p,"2027-06",now);
+ expect(corrected.count).toBe(2);
+ expect(corrected.plan.entries.find(e=>e.id==="old")?.notice).toBe("2027-06-07T08:00");
+ expect(corrected.plan.entries.find(e=>e.id==="late")?.notice).toBe(now);
+ expect(corrected.plan.entries.slice(1,4)).toEqual([manual,imported,known]);
+ expect(correctWorkNotice(corrected.plan,"2027-06",now).count).toBe(0);
+ expect(calendarContext(corrected.plan,"a",false,"2027-06-07T08:00")).toContain("小分队物料");
+ const config={...exposurePlan(4),personalShoot:[2,4] as [number,number]};
+ const rows=simulate("2027-06",config,[],now,seeded(9));
+ expect(rows.every(e=>e.notice>=now&&e.notice<=workNotice(e.start,now))).toBe(true);
 });

@@ -30,6 +30,7 @@ export type Entry = {
   kind: "工作" | "私人" | "模拟" | "播出" | "休假";
   state: "确定" | "暂定" | "取消";
   notice: string;
+  noticeManual?: boolean;
   arrival?: string;
   back?: string;
   note?: string;
@@ -55,6 +56,7 @@ export const ordinaryRates = {微博营业:[2,4],私人策划:[0,1]};
 export type Plan = {
   practice?: number;
   personalShoot?: [number,number];
+  personalShootUnified?: boolean;
   enableInvites?: boolean;
   invites?: import("./invite").Thread[];
   names?: Record<string, string>;
@@ -81,6 +83,26 @@ export const day = (date: string, n = 0) =>
   new Date(Date.parse(date.slice(0, 10) + "T00:00Z") + 86400000 * n)
     .toISOString()
     .slice(0, 10);
+/** Never invent a time before the arrangement was actually known. */
+export function workNotice(start:string,now=clock(),earlier?:string){
+  const latest=day(start,-3)+"T08:00";
+  const wanted=earlier&&earlier<latest?earlier:latest;
+  return wanted<now?now:wanted;
+}
+/** Explicit user action; do not silently rewrite ambiguous old automatic entries. */
+export function correctWorkNotice(p:Plan,month:string,now=clock()){
+  let count=0;
+  const entries=p.entries.map(e=>{
+    if(e.kind!=="模拟"||e.state==="取消"||e.noticeManual||e.preparation?.manual||!e.start.startsWith(month+"-")||e.start<=now||e.notice<=now)return e;
+    const source=e.preparation&&p.entries.find(x=>x.id===e.preparation!.sourceId);
+    const latest=workNotice(e.start,now);
+    const notice=source&&source.notice>latest?source.notice:latest;
+    if(notice>=e.notice)return e;
+    count++;
+    return {...e,notice};
+  });
+  return {count,plan:{...p,entries}};
+}
 export function valid(t: string) {
   const n = Date.parse(t + "Z");
   return (
@@ -107,6 +129,7 @@ export function check(e: Entry) {
     !valid(e.end) ||
     e.start >= e.end ||
     !valid(e.notice) ||
+    (e.noticeManual!==undefined&&typeof e.noticeManual!=="boolean") ||
     (e.performance!==undefined && !["演唱会","观众舞台","仅出席","无"].includes(e.performance)) ||
     (e.preparation!==undefined && (!e.preparation?.sourceId || typeof e.preparation.fingerprint!=="string" || (e.preparation.manual!==undefined&&typeof e.preparation.manual!=="boolean") || !["学习","联排","舞台彩排"].includes(e.preparation.phase))) ||
     (e.socialShoot!==undefined && !["个人营业","节日营业"].includes(e.socialShoot)) ||
@@ -312,7 +335,7 @@ export function calendarContext(
             : e.start > now
               ? "将来"
               : "当前时段";
-    const basic = e.kind === "模拟" && !e.preparation && !e.socialShoot && e.start >= day(d, 2);
+    const basic = e.kind === "模拟" && !e.preparation && !e.socialShoot && e.start >= day(d, 4);
     return basic
       ? e.start.slice(0, 10) + " " + when + " 公司预留工作时间"
       : [
@@ -332,7 +355,7 @@ export function calendarContext(
           .join(" ");
   };
   const today = lines.filter((e) => occurs(e, d) || occurs(e, day(d, 1)));
-  const priority=(e:Entry)=>e.kind==="模拟"&&!e.preparation&&!e.socialShoot?1:0;
+  const priority=(e:Entry)=>e.kind==="模拟"&&!e.preparation&&!e.socialShoot&&e.start>=day(d,4)?1:0;
   const rest = lines.filter(e=>!today.includes(e)).sort((a,b)=>priority(a)-priority(b)||a.start.localeCompare(b.start)).slice(0,10).sort((a,b)=>a.start.localeCompare(b.start));
   return (
     "\n【本人已知日历 · 北京时间】" +
