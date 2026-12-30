@@ -13,9 +13,13 @@ it('anchors cross-hour history to the current clock without making a history seg
  expect(p.recencyTail).toContain('旧心声、旧日程');
  expect(p.recencyTail).toContain('事件发生时间与消息时间可能不同');
  expect(p.recencyTail).toContain('跨零点');
- expect(p.recencyTail).toContain('00:00–04:29 归前一天');
- expect(p.recencyTail).toContain('04:30 起算新一天');
- expect(p.recencyTail).toContain('角色可能早起工作');
+ expect(p.recencyTail).not.toMatch(/04:30|归前一天|今天=|昨天=/);
+ expect(p.recencyTail).toContain('用户和每个角色各有自己的生活日');
+ expect(p.recencyTail).toContain('结束主睡眠、正式起床');
+ expect(p.recencyTail).toContain('用户说“我醒了”只说明用户的情况');
+ expect(p.recencyTail).toContain('午睡、回笼觉、夜里短醒不另算一天');
+ expect(p.recencyTail).toContain('证据不足就不推断');
+ expect(p.recencyTail).toContain('凌晨仍是当日凌晨');
  expect(p.recencyTail).toContain('真实日期、约定和日程仍按实际时间');
  expect(p.recencyTail).not.toMatch(/以12日凌晨|10日凌晨4点|11日凌晨3点/);
  expect(p.recencyTail).not.toMatch(/睡觉|睡醒|几点睡|几点醒|作息/);

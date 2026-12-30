@@ -79,3 +79,14 @@ describe('见面 Peek 注入的当前时间跟随角色时区', () => {
         expect((await peekText(makeChar({})))).toContain('当前时间: 2026-07-26 21:00 周日');
     });
 });
+
+it('线下按各自主睡眠理解，保留原始凌晨日期；关闭时间感知时跳过', async () => {
+    process.env.TZ = 'Asia/Shanghai';
+    vi.useFakeTimers({toFake:['Date']});
+    vi.setSystemTime(new Date('2026-12-28T17:00:00Z'));
+    const text = await peekText(makeChar({}));
+    expect(text).toContain('2026-12-29 01:00');
+    expect(text).toContain('结束主睡眠、正式起床');
+    expect(text).not.toMatch(/归前一天|04:30 起算/);
+    expect(await peekText(makeChar({dateTimeAwarenessEnabled:false}))).not.toContain('生活日');
+});
