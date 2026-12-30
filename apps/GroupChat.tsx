@@ -1,10 +1,10 @@
 import {groupDialectRules} from '../utils/groupChat/dialectWire';
 import {markedDialect} from '../utils/dialectVoice';
-import { reconcileGroupWindow } from '../utils/groupChat/renderWindow';
+import { appendSavedGroupText, reconcileGroupWindow } from '../utils/groupChat/renderWindow';
 import {GroupRestSettings} from '../components/chat/GroupRestSettings';
 import {useImagePicker} from '../hooks/useImagePicker';
 import {processImageToBlob} from '../utils/file';
-import {GroupMentionPicker,GroupVoiceBar,RecordingBar,useAvatarHold} from '../components/chat/GroupMessageTools';
+import {GroupMentionPicker,GroupVoiceBar,useAvatarHold} from '../components/chat/GroupMessageTools';
 import PersonalMediaComposer from '../features/personal/chatMedia/Composer';
 import {recordingToWav} from '../features/personal/chatMedia/recording';
 import {putImageBlob} from '../utils/blobRef';
@@ -34,7 +34,8 @@ import { ChatSubtitleLayer, ChatTranslationText } from '../components/chat/ChatS
 import { readChatTranslationExpanded,readChatTranslationStyle,readSubtitleSettings,type ChatSubtitleSettings } from '../utils/chatTranslationStyle';
 import {dialectSpeakers,groupDialects} from '../utils/groupChat/dialect';
 import { hasVoiceMarkup } from '../utils/groupChat/voice';
-import { parseVoiceOutput } from '../utils/minimaxTts';
+import PersonalMediaMessage from '../features/personal/chatMedia/MediaMessage';
+import type { GroupVoiceData } from '../hooks/useGroupVoice';
 import { canSynthesizeSpeech } from '../utils/ttsRouter';
 import { claimLargeImageRoundNotice, LARGE_IMAGE_ROUND_NOTICE } from '../utils/chatImageBudget';
 import AlbumPhotoPicker from '../components/chat/AlbumPhotoPicker';
@@ -199,7 +200,7 @@ const GroupPacketCard = ({ msg, nameOf, onOpen }: {
 
 // --- Sub-Component: Group Message Bubble ---
 const GroupMessageItem = React.memo(({
-    msg, translation, voiceAction, voiceState,voiceUrl,onMention,
+    msg, translation, voiceAction, voiceState,voiceData,allowedDialect,qqFrame,onMention,
     isUser,
     char,
     userAvatar,
@@ -229,7 +230,7 @@ const GroupMessageItem = React.memo(({
 }: {
     msg: Message,
     translation?: boolean,
-    voiceUrl?:string,onMention?:()=>void,
+    voiceData?:GroupVoiceData, allowedDialect?:string, qqFrame?:boolean, onMention?:()=>void,
     voiceAction?: (id:number)=>void,
     voiceState?: string,
     isUser: boolean,
@@ -440,11 +441,11 @@ const GroupMessageItem = React.memo(({
     // Special Content Renderers
     const [expanded, setExpanded] = useState(()=>readChatTranslationExpanded(msg.charId));
     const textBody = () => {
-        if(isUser){const media=parseVirtualMedia(msg.content);if(media?.kind==='语音')return <details><summary>◖ 虚拟语音</summary>{media.description}</details>;}
+        if(isUser){const media=parseVirtualMedia(msg.content);if(media?.kind==='语音')return <PersonalMediaMessage message={msg} voiceStyle={styleConfig}/>;}
         if (isUser || msg.type !== 'text') return msg.content;
         if (hasVoiceMarkup(msg.content)) {
-            const parsed = parseVoiceOutput(msg.content);
-            return <GroupVoiceBar state={voiceState} url={voiceUrl} play={voiceAction?()=>voiceAction(msg.id):undefined}><div>{parsed.speech||parsed.display}</div>{parsed.subtitle&&<div>{parsed.subtitle}</div>}</GroupVoiceBar>;
+            return <GroupVoiceBar message={msg} theme={styleConfig} data={voiceData}
+                state={voiceState} play={voiceAction} allowedDialect={allowedDialect}/>;
         }
         const [original, translated] = msg.content.split(/\s*%%BILINGUAL%%\s*/i);
         if (!translated || !translation) return original;
@@ -460,7 +461,7 @@ const GroupMessageItem = React.memo(({
     const renderContent = () => {
         if(readRealMedia(msg.metadata?.realMedia))return <RealMediaView text={msg.content} value={msg.metadata?.realMedia}/>;
         switch (msg.type) {
-            case 'audio':return <RecordingBar message={msg}/>;
+            case 'audio':return <PersonalMediaMessage message={msg} voiceStyle={styleConfig}/>;
             case 'image':
                 return (
                     <div className="relative group cursor-pointer" onClick={(e) => {
@@ -559,7 +560,7 @@ const GroupMessageItem = React.memo(({
                 </div>
             )}
 
-            {isFirstInGroup && (
+            {isFirstInGroup && !qqFrame && (
                 <div className={`sully-chat-turn-avatar-slot hidden absolute top-0 z-0 ${isUser ? 'right-3' : (selectionMode ? 'left-14' : 'left-3')}`}>
                     {renderAvatar(true)}
                 </div>
@@ -697,10 +698,8 @@ const GroupChat: React.FC = () => {
         requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.sully-chat-root .sully-chat-textarea')?.focus());
     },[setInput]);
     useEffect(()=>{mentionedIds.current.clear();setMedia(undefined);},[activeGroup?.id,view]);
-    const hasDraft = React.useSyncExternalStore(draft.subscribe, draft.hasText, draft.hasText);
     const [inputPreferences, setInputPreferences] = useState(loadChatInputPreferences);
     const [settingsInputPreferences, setSettingsInputPreferences] = useState(loadChatInputPreferences);
-    const [isInputFocused, setIsInputFocused] = useState(false);
     const groupId = activeGroup?.id;
     const isTyping = React.useSyncExternalStore(subscribeChatReplies,
         () => !!groupId && isGroupReplyActive(groupId), () => false);
@@ -880,6 +879,8 @@ const GroupChat: React.FC = () => {
     useLayoutEffect(()=>{jumpRequest.current++;historyWindow.close();setHistoryRows([]);setSearchPage('closed');},[groupId,view,historyWindow.close]);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const pendingRefresh = useRef<ReturnType<typeof setTimeout>>();
+    useEffect(() => () => clearTimeout(pendingRefresh.current), [groupId, view]);
     const textSends = useRef(new Set<string>());
     const topicArchiveLockRef = useRef(false);
     // 白框提示音回合计时（对齐私聊 Chat.tsx 的 soundSyncRef 方案）
@@ -906,7 +907,6 @@ const GroupChat: React.FC = () => {
         setVisibleCount(pageRef.current.limit);
         setReplyTarget(null);
         setShowPanel('none');
-        setIsInputFocused(false);
         setSelectionMode(false);
         setSelectedMsgIds(new Set());
     }, [activeGroup?.id,view]);
@@ -1389,7 +1389,17 @@ const GroupChat: React.FC = () => {
             }
 
             try {
-                await DB.saveMessage(newMessage);if(fromDraft)mentionedIds.current.clear();
+                const owner = pageRef.current;
+                if (fromDraft) newMessage.timestamp = Date.now();
+                const id = await DB.saveMessage(newMessage);
+                if (fromDraft && pageRef.current === owner && owner.id === activeGroup.id) {
+                    mentionedIds.current.clear();
+                    // Only committed rows. Invalidate an older read before it can erase this send.
+                    owner.request++;
+                    const limit = owner.limit;
+                    setMessages(previous => appendSavedGroupText(previous, { ...newMessage, id }, limit));
+                    setTotalMsgCount(n => n + 1);
+                }
             } catch (error) {
                 if (replyTarget && pageRef.current.id === activeGroup.id) setReplyTarget(current => current ?? replyTarget);
                 if (!fromDraft) throw error;
@@ -1400,7 +1410,15 @@ const GroupChat: React.FC = () => {
             }
             sent = true;
             markGroupMembersDirty(activeGroup.members);
-            await notifyGroupMessagesSaved(activeGroup.id);
+            if (fromDraft && pageRef.current.id === activeGroup.id) {
+                // A burst needs one authoritative read, outside the send lock.
+                clearTimeout(pendingRefresh.current);
+                pendingRefresh.current = setTimeout(() => {
+                    void notifyGroupMessagesSaved(activeGroup.id);
+                }, 350);
+            } else {
+                await notifyGroupMessagesSaved(activeGroup.id);
+            }
 
             // Close panels
             if (pageRef.current.id === activeGroup.id && type !== 'text' && !inputPreferences.autoReply) {
@@ -2280,7 +2298,8 @@ ${memberTimeline || '(暂无互动记录)'}
         enabled: inputPreferences.autoReply,
         conversationId: activeGroup?.id || null,
         active: view === 'chat' && !!activeGroup,
-        blocked: !!media || busyVoice || isInputFocused || hasDraft || showPanel !== 'none' || modalType !== 'none'
+        draft,
+        blocked: !!media || busyVoice || showPanel !== 'none' || modalType !== 'none'
             || selectionMode || isSummarizing || !!cleanupGroup || confirming,
         generating: isTyping,
         onGenerate: () => { void triggerGroupAI(); },
@@ -2331,7 +2350,9 @@ ${memberTimeline || '(暂无互动记录)'}
                             voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || voiceMembers.has(m.charId) || accents.get(m.charId)?.some(d=>d===markedDialect(m.content))) ? groupVoice.onPlayVoice : undefined}
                             voiceState={groupVoice.voiceLoading.has(m.id) ? '生成中' : groupVoice.playingMsgId===m.id ? '停止播放' : groupVoice.voiceDataMap[m.id] ? '播放语音' : '合成并播放'}
                             isUser={isUser}
-                            voiceUrl={groupVoice.voiceDataMap[m.id]?.url}
+                            voiceData={groupVoice.voiceDataMap[m.id]}
+                            qqFrame={qq}
+                            allowedDialect={hasVoiceMarkup(m.content) ? accents.get(m.charId)?.find(d=>d===markedDialect(m.content)) : undefined}
                             onMention={isUser?undefined:mentionActions.get(m.charId)}
                             char={char}
                             userAvatar={userProfile.avatar}
@@ -2668,7 +2689,8 @@ ${memberTimeline || '(暂无互动记录)'}
                 autoReplyEnabled={inputPreferences.autoReply}
                 autoReplySeconds={autoReply.seconds}
                 onCancelAutoReply={autoReply.cancel}
-                onInputFocusChange={setIsInputFocused}
+                onInputFocusChange={autoReply.onInputFocusChange}
+                deferEmojiSearch
                 onDeleteSelected={deleteSelectedMessages}
                 selectedCount={selectedMsgIds.size}
                 emojis={filteredEmojis}

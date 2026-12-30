@@ -20,3 +20,11 @@ export function reconcileGroupWindow(previous: Message[], incoming: Message[]) {
     });
     return previous.length === rows.length && rows.every((m,i)=>previous[i] === m) ? previous : rows;
 }
+
+// IndexedDB assigns increasing IDs. A parallel refresh can already include this row.
+export function appendSavedGroupText(previous: Message[], saved: Message, limit: number): Message[] {
+    if (previous.some(row => row.id === saved.id)) return previous;
+    const rows = [...previous, saved];
+    if (previous.length && previous[previous.length - 1].id > saved.id) rows.sort((a,b) => a.id - b.id);
+    return rows.slice(-limit);
+}

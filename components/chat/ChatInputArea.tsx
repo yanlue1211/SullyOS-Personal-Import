@@ -24,6 +24,7 @@ const EMOJI_PAGE_SIZE = 40;
 const ACTION_PAGE_SIZE = 8;
 
 interface ChatInputAreaProps {
+    deferEmojiSearch?: boolean;
     skinActive?:boolean;
     voiceBusy?:boolean;
     voicePanelOpen?:boolean;
@@ -110,7 +111,8 @@ interface ChatInputAreaProps {
 
 // Subscribe below the tool and thumbnail panels. A keystroke should only
 // reconcile the composer, even after the sticker drawer has been opened.
-function DraftComposer({ source, activeCharacterId, suggestionEmojis, suggest, children }: {
+function DraftComposer({ deferEmojiSearch, source, activeCharacterId, suggestionEmojis, suggest, children }: {
+    deferEmojiSearch?: boolean;
     source: string | ChatDraft;
     activeCharacterId: string;
     suggestionEmojis: Emoji[];
@@ -127,9 +129,10 @@ function DraftComposer({ source, activeCharacterId, suggestionEmojis, suggest, c
     const [isComposing, setIsComposing] = useState(false);
     const [dismissedSuggestionInput, setDismissedSuggestionInput] = useState<string | null>(null);
     const matchEmoji=useMemo(()=>suggest?prepareEmojiSuggestions(suggestionEmojis):null,[suggest,suggestionEmojis]);
-    const suggestedEmojis = useMemo(() => suggest && !isComposing && dismissedSuggestionInput !== input
+    const query = React.useDeferredValue(deferEmojiSearch && suggest && !isComposing ? input : '');
+    const suggestedEmojis = useMemo(() => (!deferEmojiSearch || query === input) && suggest && !isComposing && dismissedSuggestionInput !== input
         ? matchEmoji?.(input) ?? [] : [],
-    [suggest, isComposing, dismissedSuggestionInput, matchEmoji, input]);
+    [suggest, isComposing, dismissedSuggestionInput, matchEmoji, input, query, deferEmojiSearch]);
 
     useEffect(() => {
         setDismissedSuggestionInput(null);
@@ -142,7 +145,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
-    emojis, characters = [], activeCharacterId = '', onCharSelect = () => {},
+    deferEmojiSearch, emojis, characters = [], activeCharacterId = '', onCharSelect = () => {},
     emojiSuggestionsEnabled = false, suggestionEmojis = emojis,
     unreadMessages = {},
     customThemes = [], onUpdateTheme = () => {}, onRemoveTheme = () => {}, activeThemeId = '',
@@ -1122,7 +1125,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         {skinActive&&<AlbumPhotoPicker key={'photos:'+activeCharacterId} inputRef={photosOnly} onImageSelect={file => onImageSelect(file, false, true)}/>}
         <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
         {cameraOpen && <ChatCamera direct={cameraOpen === 'direct'} character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={file => onImageSelect(file, false, cameraOpen === 'direct')} onGallery={() => { (cameraOpen === 'direct' ? photosOnly : chatImageInputRef).current?.click(); setCameraOpen(false); }} />}
-        <DraftComposer source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
+        <DraftComposer deferEmojiSearch={deferEmojiSearch} source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
             suggest={emojiSuggestionsEnabled && !selectionMode && showPanel === 'none'}>
         {({ input, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput }) => {
             const primaryButtonDisabled = !isGenerateButton && !input.trim();
