@@ -1326,3 +1326,12 @@
   .iw-popcorn .iw-intro { padding-right: 86px; }
   .iw-popcorn-art { width: 80px; height: 80px; }
 }
+
+@supports (field-sizing: content) {
+  .iw-app .iw-inline textarea { field-sizing: content; }
+}
+.iw-app:has(.iw-inline textarea:focus) .iw-save-state { font-size: 0; }
+.iw-app:has(.iw-inline textarea:focus) .iw-save-state::after {
+  content: "编辑中 · 离开输入框保存";
+  font-size: 10px;
+}

@@ -61,7 +61,7 @@ describe('群聊社交范围', () => {
     expect(privateForGroup(busy, group, 'a', false, now)).toEqual(busy.slice(-20));
     expect(privateForGroup(busy, group, 'c', false, now)).toEqual(busy.slice(-40));
   });
-  it('混合记录遵守分段和七天边界，排除秘密便签和群消息', () => {
+  it('群读私聊按条数跨越七天，排除秘密便签和群消息', () => {
     const list = [
       ...rows(3, 168, 'vr_card'), ...rows(9, 167, 'moments_card'),
       ...rows(12, 72, 'vr_card'), ...rows(20, 24, 'moments_card'),
@@ -70,12 +70,12 @@ describe('群聊社交范围', () => {
       {...rows(1, 0, 'vr_card')[0],groupId:'another-group'},
     ];
     const group = {memberTimelineCap: 200} as any;
-    for (const [single, limits] of [[false,[50,20,10,5]],[true,[80,30,15,5]]] as const) {
+    for (const single of [false,true]) {
       const result = privateForGroup(list, group, 'a', single, now);
-      const ages = result.map(m => (now - m.timestamp)/hour);
-      expect([ages.filter(a=>a<6).length,ages.filter(a=>a>=6&&a<24).length,ages.filter(a=>a>=24&&a<72).length,ages.filter(a=>a>=72&&a<168).length]).toEqual(limits);
-      expect(result.every(m=>!m.groupId&&m.type!=='secret_note'&&m.type!=='group_topic_card')).toBe(true);
-      expect(ages.every(a=>a<168)).toBe(true);
+      expect(result).toEqual(list.slice(0,-3));
+      expect(privateForGroup(list, {memberTimelineCap:95} as any, 'a', single, now)).toEqual(result.slice(-95));
+      const privateOnly = ['story_theater','date','story_theater_memory'].map(source => ({...rows(1,300)[0],metadata:{source}}));
+      expect(privateForGroup(privateOnly,group,'a',single,now)).toEqual(privateOnly.slice(1));
     }
   });
   it('先遵守自适应水位线与手动断点，再按统一额度取卡和文本', () => {

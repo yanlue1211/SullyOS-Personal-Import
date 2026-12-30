@@ -861,7 +861,6 @@ const GroupChat: React.FC = () => {
     // Refs
     const scrollRef = useRef<HTMLDivElement>(null);
     const [searchPage,setSearchPage]=useState<'closed'|'open'|'away'>('closed');
-    useLocalBackHandler(()=>{setSearchPage('open');return true;},30,searchPage==='away');
     const historyWindow=useChatHistoryWindow(scrollRef);
     const [historyRows,setHistoryRows]=useState<Message[]>([]);
     const [edges,setEdges]=useState({older:false,newer:false});
@@ -2448,6 +2447,42 @@ ${memberTimeline || '(暂无互动记录)'}
         if (messageRows?.length) recordGroupTime('气泡提交', renderStart, messageRows.length);
     }, [messageRows]);
 
+    const leaveConversation = () => {
+        if (inboxOrigin?.groupId) closeApp();
+        else setView('list');
+    };
+    const backFromSettings = () => {
+        if (savingGroup) return;
+        if (groupPage === '话题盒' && editingTopicBoxId) setEditingTopicBoxId(null);
+        else if (groupPage) setGroupPage('');
+        else setModalType('none');
+    };
+    // The shell routes web history, Android and floating navigation here.
+    // Search, record manager and fullscreen tools have their own higher layers.
+    useLocalBackHandler(() => {
+        if (confirming) { confirmDialog.props.onCancel(); return true; }
+        if (monitor) setMonitor(false);
+        else if (previewImage) setPreviewImage(null);
+        else if (voiceDialogueLines) setVoiceDialogueLines(null);
+        else if (cleanupGroup) setCleanupGroup(null);
+        else if (modalType === 'settings') backFromSettings();
+        else if (modalType === 'create' && inboxOrigin?.tool) closeApp();
+        else if (modalType !== 'none') {
+            setModalType('none');
+            setSelectedMessage(null);
+            setSelectedPacketId(null);
+        }
+        else if (media) { if (!busyVoice) setMedia(undefined); }
+        else if (showPanel !== 'none') setShowPanel('none');
+        else if (selectionMode) { setSelectionMode(false); setSelectedMsgIds(new Set()); }
+        else if (replyTarget) setReplyTarget(null);
+        else if (searchPage === 'away') setSearchPage('open');
+        else if (historyWindow.isOpen()) backToCurrent();
+        else if (view === 'chat') leaveConversation();
+        else return false;
+        return true;
+    }, 20);
+
     if (view === 'list') {
         return (
             <div className="h-full w-full bg-slate-50 flex flex-col font-light">
@@ -2642,7 +2677,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 }}
                 triggerIcon={isTyping ? 'stop' : 'lightning'}
                 hideTrigger={inputPreferences.sendButtonGenerates && !isTyping}
-                onClose={() => inboxOrigin?.groupId ? closeApp() : setView('list')}
+                onClose={leaveConversation}
                 onTriggerAI={() => triggerGroupAI(messages, true)}
                 onShowCharsPanel={()=>setShowPanel('none')}
                 hideBuffs
@@ -2862,7 +2897,7 @@ ${memberTimeline || '(暂无互动记录)'}
             {/* Group Settings Modal */}
 
             {modalType==='settings'&&activeGroup&&<div className="popcorn-settings" role="dialog" aria-label="群设置">
-              <header><button type="button" aria-label="返回" disabled={savingGroup} onClick={()=>groupPage?setGroupPage(''):setModalType('none')}>‹</button>
+              <header><button type="button" aria-label="返回" disabled={savingGroup} onClick={backFromSettings}>‹</button>
                <b>{groupPage||'群设置'}</b>
                <button disabled={savingGroup} className="pop-save" onClick={handleUpdateGroupInfo}>{savingGroup?'保存中…':'保存修改'}</button>
               </header>
@@ -3030,9 +3065,10 @@ ${memberTimeline || '(暂无互动记录)'}
                 <section><h3>群聊读取私聊</h3>
                     {/* Member Timeline Cap */}
                     <div className="pt-2 border-t border-slate-100">
-                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">默认每人读取（含活动卡） ({tempMemberTimelineCap||"自动"})</label>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2 block">每人最近条数（含线下和活动卡） ({tempMemberTimelineCap||"自动"})</label>
                         <input type="range" min="0" max="200" step="10" value={tempMemberTimelineCap} onChange={e => setTempMemberTimelineCap(parseInt(e.target.value))} className="w-full h-2 bg-slate-200 rounded-full appearance-none accent-violet-500" />
                         <div className="flex justify-between text-[10px] text-slate-400 mt-1"><span>自动</span><span>200 (上限)</span></div>
+                        <p className="mt-1 text-[10px] leading-relaxed text-slate-500">在角色可读范围内，私聊、陪伴、真实剧情和活动卡合计取最近 N 条，不限天数。自动为导演 70 条、单人 100 条。长剧情按原文读取，条数越多，用量越高。</p>
                     </div>
 
 

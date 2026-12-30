@@ -139,32 +139,16 @@ export function privateForGroup(
   group: GroupProfile,
   member: string,
   single: boolean,
-  now = Date.now(),
+  _now = Date.now(),
 ) {
-  const cap =
-    group.social?.privateLimits?.[member] ??
-    group.memberTimelineCap ??
-    (single ? 100 : 70);
-  if (cap <= 0) return [];
-  const limits = single ? [80, 30, 15, 5] : [50, 20, 10, 5],
-    out: Message[] = [];
-  // Input already follows each role's readable context window. All eligible
-  // private messages (including activity cards) share the same member cap
-  // and age bucket; never refill from outside that window.
+  const cap = group.social?.privateLimits?.[member] ?? group.memberTimelineCap ?? (single ? 100 : 70);
+  // Already bounded by the character's archive and manual breakpoints.
+  // Activity cards, meetings and real story mirrors share the same count.
+  const out: Message[] = [];
   for (let i = messages.length - 1; i >= 0 && out.length < cap; i--) {
-    const m = messages[i],
-      age = (now - m.timestamp) / 3600000;
-    if (
-      m.groupId ||
-      m.metadata?.proactiveHint || m.metadata?.hidden || m.metadata?.pending ||
-      m.type === 'group_topic_card' ||
-      age >= 168 ||
-      m.type === 'secret_note'
-    )
-      continue;
-    const bucket = age < 6 ? 0 : age < 24 ? 1 : age < 72 ? 2 : 3;
-    if (limits[bucket] <= 0) continue;
-    limits[bucket]--;
+    const m = messages[i];
+    if (m.groupId || m.metadata?.proactiveHint || m.metadata?.hidden || m.metadata?.pending ||
+        m.metadata?.source === 'story_theater' || m.type === 'group_topic_card' || m.type === 'secret_note') continue;
     out.push(m);
   }
   return out.reverse();
