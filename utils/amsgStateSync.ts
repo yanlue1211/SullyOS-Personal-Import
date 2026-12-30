@@ -99,12 +99,40 @@ let flushDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 /** 冲刷进行中又有人打脏，这次传完得再跑一轮（丢弃的话那份快照就永远躺在队列里了）。 */
 let reflushRequested = false;
 
-const queueFlush = () => {
-  if (flushDebounceTimer != null) return;
-  flushDebounceTimer = setTimeout(() => {
+// Only defer a batch started exclusively by group text sends. Keep the durable
+// marks and the original explicit/hidden flush path. No work per keystroke
+// beyond a timestamp, and no sliding deadline for continuous typing.
+const GROUP_QUIET_MS = 5000;
+const GROUP_MAX_WAIT_MS = 15000;
+let groupUntil = 0;
+let groupDeadline = 0;
+export const noteGroupEditing = () => {
+  if (groupDeadline) groupUntil = Date.now() + GROUP_QUIET_MS;
+};
+
+const queueFlush = (groupSend: boolean) => {
+  const now = Date.now();
+  if (flushDebounceTimer != null) {
+    if (!groupDeadline) return;
+    if (groupSend) { noteGroupEditing(); return; }
+    // A regular refresh or invalidation takes priority.
+    clearTimeout(flushDebounceTimer);
+    groupDeadline = 0;
+  } else {
+    groupDeadline = groupSend && dirty.size === 1 ? now + GROUP_MAX_WAIT_MS : 0;
+    noteGroupEditing();
+  }
+  const run = () => {
+    const delay = Math.min(groupDeadline, groupUntil) - Date.now();
+    if (groupDeadline && delay > 0 && !(typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+      flushDebounceTimer = setTimeout(run, delay);
+      return;
+    }
+    groupDeadline = 0;
     flushDebounceTimer = null;
     void flushAmsgState('dirty');
-  }, FLUSH_DEBOUNCE_MS);
+  };
+  flushDebounceTimer = setTimeout(run, FLUSH_DEBOUNCE_MS);
 };
 
 // ─── 脏标记轻量持久化 ───
@@ -177,6 +205,7 @@ export type AmsgDirtyReason =
 export const markAmsgStateDirty = (
   snapshot: AmsgSyncSnapshot,
   reason: AmsgDirtyReason = 'refresh',
+  groupSend = false,
 ) => {
   const config = snapshot.char.activeMsg2Config;
   // Worker 可在用户离线时续接 away 子任务，本地清单暂时为空不代表云端没有任务。
@@ -191,7 +220,7 @@ export const markAmsgStateDirty = (
   dirty.set(snapshot.char.id, queuedSnapshot);
   persistDirtyMark(snapshot.char.id);
   bindLifecycleListener();
-  queueFlush();
+  queueFlush(groupSend && reason === 'refresh');
 };
 
 /**
@@ -254,6 +283,7 @@ export const flushAmsgState = async (reason: string): Promise<void> => {
   // 顺手把句柄归零：不归零的话，外部触发的冲刷（hidden / resume / 测试清理）之后
   // 队列里再打的脏会以为已有窗口在等，实际那个 timer 早没了。
   if (flushDebounceTimer != null) { clearTimeout(flushDebounceTimer); flushDebounceTimer = null; }
+  groupDeadline = 0;
   // 工具凭据欠着的话顺手一起补：它和 fire_pack 一样是「云端那份过时了」，
   // 而且冲刷时机（切后台 / 聊完一轮）正是网络多半又通了的时候。
   void runToolConfigSync(`flush:${reason}`);
@@ -995,6 +1025,7 @@ export const pauseAmsgStateSync = (): void => {
   if (credRetryTimer != null) { clearTimeout(credRetryTimer); credRetryTimer = null; }
 
   dirty.clear();
+  groupDeadline = 0;
   reflushRequested = false;
   retryCount = 0;
 

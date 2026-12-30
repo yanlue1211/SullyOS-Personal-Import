@@ -92,7 +92,7 @@ import { parseDirectorActions, stripSkipMarker, parseGroupTopicBox } from '../ut
 import { GroupPacketMeta, PacketReceiptMeta, ClaimResult, claimPacket, effectivePacketStatus, makePacketMeta } from '../utils/groupChat/redpacket';
 import { messageLogText } from '../utils/groupChat/format';
 import { trackEvent } from '../utils/analytics';
-import { markAmsgStateDirty, type AmsgDirtyReason } from '../utils/amsgStateSync';
+import { noteGroupEditing, markAmsgStateDirty, type AmsgDirtyReason } from '../utils/amsgStateSync';
 import { buildMemberTimeline, DEFAULT_MEMBER_TIMELINE_CAP } from '../utils/groupChat/timeline';
 import { buildEmojiContextStr, buildGroupHistoryBlock, buildDirectorInstruction, buildRoundRobinInstruction, usesGroupHumanStyle, GroupHistoryBlock } from '../utils/groupChat/prompts';
 import { dispatchMemberActions } from '../utils/groupChat/dispatch';
@@ -691,6 +691,15 @@ const GroupChat: React.FC = () => {
     });
     const draft = groupDraft(activeGroup?.id || '');
     const setInput = draft.set;
+    useLayoutEffect(() => {
+        if (view !== 'chat' || !activeGroup?.id) return;
+        return draft.subscribe(noteGroupEditing);
+    }, [view, activeGroup?.id, draft]);
+    const photo = activeGroup?.groupWallpaper;
+    const photoStyle = useMemo<React.CSSProperties | undefined>(() =>
+        photo && /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(photo)
+            ? { backgroundImage: 'url("' + photo + '")', backgroundSize: 'cover', backgroundPosition: 'center' }
+            : undefined, [photo]);
     const mentionedIds=useRef(new Map<string,string>());
     const insertMention=useCallback((member?:CharacterProfile,typed=false)=>{
         const name=member?groupAlias(member):'全体成员';
@@ -770,10 +779,10 @@ const GroupChat: React.FC = () => {
     // 历史里写卡片 —— 两者都是主动消息 2.0 云端快照（fire_pack）的素材。群里有事就给成员
     // 逐个打脏，不然角色到点还活在上一次私聊那会儿的群里。同一轮里的多次调用会在微任务内
     // 合并成一次上传，没开主动消息的成员被 markAmsgStateDirty 内部的门筛掉。
-    const markGroupMembersDirty = useCallback((memberIds: string[], reason: AmsgDirtyReason = 'refresh') => {
+    const markGroupMembersDirty = useCallback((memberIds: string[], reason: AmsgDirtyReason = 'refresh', groupSend = false) => {
         for (const memberId of memberIds) {
             const member = charactersRef.current.find(c => c.id === memberId);
-            if (member) markAmsgStateDirty({ char: member, userProfile, groups, realtimeConfig }, reason);
+            if (member) markAmsgStateDirty({ char: member, userProfile, groups, realtimeConfig }, reason, groupSend);
         }
     }, [userProfile, groups, realtimeConfig]);
 
@@ -1410,7 +1419,7 @@ const GroupChat: React.FC = () => {
                 return;
             }
             sent = true;
-            markGroupMembersDirty(activeGroup.members);
+            markGroupMembersDirty(activeGroup.members, 'refresh', fromDraft);
             if (fromDraft && pageRef.current.id === activeGroup.id) {
                 // A burst needs one authoritative read, outside the send lock.
                 clearTimeout(pendingRefresh.current);
@@ -2502,13 +2511,12 @@ ${memberTimeline || '(暂无互动记录)'}
         : groupChatRootClass;
     const finalGroupRootStyle = acnh
         ? { backgroundColor: '#F6F0D8', backgroundImage: 'none' }
-        : activeGroup?.groupWallpaper&&/^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(activeGroup.groupWallpaper)
-        ? {backgroundImage:'url("'+activeGroup.groupWallpaper+'")',backgroundSize:'cover',backgroundPosition:'center'}
+        : photoStyle ? photoStyle
         : qq?{backgroundColor:'#f2f1ed',backgroundImage:'none'}:groupChatRootStyle;
     return (
         <div className="h-full w-full relative overflow-hidden text-slate-900">
             <ChatRuntimeStyle />
-            <div className={`sully-chat-root ${!acnh&&qq?'group-qq':''} ${activeGroup?.groupWallpaper?'group-photo':''} ${finalGroupRootClass}`} style={finalGroupRootStyle}>
+            <div onFocusCapture={e => { if (e.target instanceof HTMLTextAreaElement) noteGroupEditing(); }} className={`sully-chat-root ${!acnh&&qq?'group-qq':''} ${activeGroup?.groupWallpaper?'group-photo':''} ${finalGroupRootClass}`} style={finalGroupRootStyle}>
             {/* 外观 App 的全局聊天细节与私聊共用同一份生成 CSS。 */}
             {!qq && groupFineTuneCss && <style>{groupFineTuneCss}</style>}
             {/* 白框自定义 CSS：全局默认在前、群专属在后（后者叠加覆盖）。作用于 .sully-chat-* 各零件。 */}
