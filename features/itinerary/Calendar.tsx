@@ -16,7 +16,7 @@ import {
   type Plan,
 } from "./model";
 import { readPlan, savePlan } from "./store";
-import { scheduleMonth } from "./plan";
+import { calendarMonth, festivalPosts } from "./festivalPosts";
 import { shootBounds,performanceOf,planPreparations,reconcilePreparations,preserveEditedPreparation,cancelledPreparations } from "./performances";
 import { importMonth } from "./import";
 const card = "p-3 rounded-2xl bg-white border border-stone-200 space-y-2";
@@ -99,7 +99,7 @@ export default function Calendar({ date }: { date: string }) {
   const finalReset=monthReset(p,month,resetCross);
   const noticeCorrection=correctWorkNotice(p,month);
   const resetCancelled=cancelledPreparations(finalReset.plan).length;
-  const timeText=(e:Entry)=>unknownTime(e) ? day(e.start)+(day(e.end)!==day(e.start)?" ～ "+day(e.end):"")+" · 时间待定"
+  const timeText=(e:Entry)=>e.kind==="播出" && e.festivalDate && unknownTime(e) ? day(e.start)+" · 当天各自安排" : unknownTime(e) ? day(e.start)+(day(e.end)!==day(e.start)?" ～ "+day(e.end):"")+" · 时间待定"
     : e.start.replace("T"," ")+" ～ "+(day(e.end)===day(e.start)?e.end.slice(11):e.end.replace("T"," "));
   const badge=(c:typeof characters[number]) => c.avatar && /^(https?:|data:|blob:|blobref:|assets\/)/.test(c.avatar)
     ? <ChatAvatarImage value={c.avatar} alt="" className="w-6 h-6 rounded-full object-cover bg-amber-100"/>
@@ -186,7 +186,7 @@ export default function Calendar({ date }: { date: string }) {
           parsed.entries.includes(e),
         ),
       ];
-      const scheduled=scheduleMonth(month,{...plan,entries},parsed.releases,clock(),Math.random,plan.months.includes(month),roster);
+      const scheduled=calendarMonth(month,{...plan,entries},parsed.releases,clock(),Math.random,plan.months.includes(month),roster);
       setBatchMonthly(true);
       preview([...entries.slice(plan.entries.length),...scheduled.entries]);
       describe(
@@ -214,7 +214,7 @@ export default function Calendar({ date }: { date: string }) {
     return (
       <article key={e.id} className={card+" !space-y-1.5"}>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">{kindLabel(e)}</span>
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">{e.kind==="播出" && e.festivalDate ? "节日提醒" : kindLabel(e)}</span>
           <span className="text-[10px] text-stone-500">{e.state}{inherited?" · 跟随共享":""}</span>
         </div>
         <b className={"block text-sm "+(e.state === "取消" ? "line-through opacity-60" : "")}>{e.title}</b>
@@ -516,7 +516,14 @@ export default function Calendar({ date }: { date: string }) {
                 : "首次导入同时安排剩余日期的日常工作和营业。"}{" "}
               将发送原文和成员挂载的日程相关世界书。
             </p>
-            <button className={btn+" w-full"} onClick={()=>{const out=scheduleMonth(month,p,[],clock(),Math.random,true,roster);setBatchMonthly(false);preview(out.entries);describe(["补齐演出准备、生日预录和营业（不另调用）",...out.warnings].join(" · "))}}>补齐舞台准备、生日预录与营业</button>
+            <button className={btn+" w-full"} onClick={()=>{const out=calendarMonth(month,p,[],clock(),Math.random,true,roster);setBatchMonthly(false);preview(out.entries);describe(["补齐演出准备、生日预录和营业（不另调用）",...out.warnings].join(" · "))}}>补齐舞台准备、生日预录与营业</button>
+            <p className="text-xs text-stone-500">月排自动加节日营业，各自随拍或用存图，不占录制次数，不联动哔哔。已有行程可单独补齐。</p>
+            <button className={btn+" w-full"} disabled={!p.members.length} onClick={()=>{
+              const rows=festivalPosts(month,p);
+              setBatchMonthly(false);
+              preview(rows);
+              describe(rows.length?"只补本月节日营业，不改其他行程。":"本月没有待补的节日营业。");
+            }}>只补本月节日营业</button>
             <select
               className={input}
               aria-label="解析预设"
