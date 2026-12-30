@@ -2696,7 +2696,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 autoReplySeconds={autoReply.seconds}
                 onCancelAutoReply={autoReply.cancel}
                 onInputFocusChange={autoReply.onInputFocusChange}
-                deferEmojiSearch
+                nativeGroupInput
                 onDeleteSelected={deleteSelectedMessages}
                 selectedCount={selectedMsgIds.size}
                 emojis={filteredEmojis}
