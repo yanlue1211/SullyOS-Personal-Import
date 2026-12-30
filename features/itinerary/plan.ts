@@ -80,6 +80,14 @@ export function parseMonth(
     warnings: data.warnings.map(String) as string[],
   };
 }
+// Count only company-owned routine features; outside jobs, campaigns and
+// personal social shoots neither earn nor offset this shared exposure.
+function ownMaterial(e:Entry,month:string){
+  if(!active(e)||!["工作","模拟"].includes(e.kind)||!e.start.startsWith(month)||e.preparation||e.socialShoot)return false;
+  if(/商务|广告|代言|品牌|外务|演唱会|巡演|营业|宣传|新歌|新剧|首播|首发|发行/.test(e.title))return false;
+  if(/(?:新歌|新剧|作品|剧集|专辑|单曲|首播|发行).*(?:宣传|推广)|(?:商业|品牌|商务|外务)拍摄/.test(e.note||""))return false;
+  return /全团物料|团体物料|小分队物料|小组物料|个人物料|公司自家物料|自家物料/.test(e.title);
+}
 export function scheduleMonth(
   month: string,
   p: Plan,
@@ -123,6 +131,37 @@ export function scheduleMonth(
   const maxOrdinary = Math.floor(days.length*2/3);
   const groupRest = new Set(shuffled(days.filter(d=>!busy.get(d)?.size)).slice(0,Math.min(4,Math.floor(days.length/7))));
 
+  const exposure=new Map(p.members.map(id=>[id,0]));
+  const combinations=new Map<string,number>();
+  const combination=(members:string[])=>JSON.stringify(members.slice().sort());
+  const countMaterial=(e:Entry)=>{
+    if(!ownMaterial(e,month))return;
+    const ids=e.members.filter(id=>exposure.has(id));
+    ids.forEach(id=>exposure.set(id,(exposure.get(id)||0)+1));
+    if(ids.length>1&&ids.length<p.members.length){
+      const key=combination(ids);
+      combinations.set(key,(combinations.get(key)||0)+1);
+    }
+  };
+  p.entries.forEach(countMaterial);
+  const seenCombination=(ids:string[])=>combinations.get(combination(ids))||0;
+  const selectBalanced=(free:string[],count:number)=>{
+    // Shuffle before stable sorting so tied exposure values never favor roster order.
+    const ordered=shuffled(free).sort((a,b)=>(exposure.get(a)||0)-(exposure.get(b)||0));
+    let chosen=ordered.slice(0,count), repeats=seenCombination(chosen);
+    // If a tied member can change a repeated pairing with no exposure cost, do so.
+    // Bounded swaps avoid enumerating exponentially many candidate subsets.
+    const unused=ordered.slice(count);
+    for(let i=0;i<chosen.length&&repeats>0;i++){
+      for(const id of unused){
+        if(chosen.includes(id)||(exposure.get(id)||0)!==(exposure.get(chosen[i])||0))continue;
+        const next=chosen.slice();next[i]=id;
+        const seen=seenCombination(next);
+        if(seen<repeats){chosen=next;repeats=seen;break;}
+      }
+    }
+    return {members:chosen,score:chosen.reduce((n,id)=>n+(exposure.get(id)||0),0),repeats};
+  };
   const place = (
     title: string,
     pool: string[],
@@ -133,6 +172,8 @@ export function scheduleMonth(
     short = false,
     campaign = false,
   ) => {
+    const balance=title==="小分队物料";
+    let best:{d:string;members:string[];score:number;repeats:number}|undefined;
     for (const d of dates === days ? shuffled(days) : dates) {
       if (groupRest.has(d) && !campaign) continue;
       const free = pool.filter(
@@ -144,6 +185,16 @@ export function scheduleMonth(
           ),
       );
       if (!count || free.length < count) continue;
+      if(balance){
+        const candidate={d,...selectBalanced(free,count)};
+        if(!best||candidate.score<best.score||candidate.score===best.score&&candidate.repeats<best.repeats)best=candidate;
+      }else{
+        best={d,members:free,score:0,repeats:0};
+        break;
+      }
+    }
+    if(best){
+      const {d,members}=best;
       const starts = title.includes("微博营业（随拍）") ? "18:00" : undefined;
       const start = starts || (short ? "16:00" : rand() < 0.5 ? "10:00" : "14:00");
       const lead = rand(),
@@ -157,7 +208,7 @@ export function scheduleMonth(
       const e = check({
         id: crypto.randomUUID(),
         title,
-        members: shuffled(free).slice(0, count),
+        members:balance?members:shuffled(members).slice(0,count),
         start: d + "T" + start,
         end:
           d + "T" + (starts ? "18:15" : short ? "17:00" : start === "10:00" ? "12:00" : "17:00"),
@@ -168,7 +219,7 @@ export function scheduleMonth(
       });
       occupy(e);
       result.push(e);
-      return;
+      countMaterial(e);
     }
   };
   const between = ([a, b]: number[]) => a + Math.floor(rand() * (b - a + 1));
@@ -205,7 +256,12 @@ export function scheduleMonth(
   const warnings=[...prep.warnings,...social.warnings];
   if(essentialsOnly)return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
   const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
-  for (const k of Object.keys(limits) as (keyof typeof limits)[]) {
+  const keys=Object.keys(limits) as (keyof typeof limits)[];
+  // Schedule the existing optional individual features before balancing subgroup seats.
+  // Neither their quantity nor the subgroup quantity is increased to reach a quota.
+  const individual=keys.indexOf("个人物料"),subgroup=keys.indexOf("小分队物料");
+  if(individual>subgroup&&subgroup>=0){keys.splice(individual,1);keys.splice(subgroup,0,"个人物料");}
+  for (const k of keys) {
     const per = [
       "个人物料",
       "微博营业",
