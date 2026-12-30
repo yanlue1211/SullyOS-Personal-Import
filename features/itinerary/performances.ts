@@ -47,8 +47,8 @@ const knownPlace=(p:string)=>!!p&&!/未知|待定|不详|线上|或/.test(p);
 const minutes=(n:number)=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
 const toMin=(t:string)=>+t.slice(11,13)*60+ +t.slice(14,16);
 /** A bounded slot cannot overlap, consume an unknown-time day, family rest, explicit travel or another city. */
-function fit(all:Entry[], ids:string[], d:string, place:string, duration:number, preferred:number[]=[], preferredOnly=false,allowFamily=false) {
- if(familyDay(d)&&!allowFamily)return;
+function fit(all:Entry[], ids:string[], d:string, place:string, duration:number, preferred:number[]=[], preferredOnly=false) {
+ if(familyDay(d))return;
  const local=all.filter(e=>active(e)&&e.members.some(id=>ids.includes(id))&&span(e)[0]<=d&&span(e)[1]>=d);
  if(local.some(e=>e.kind==="休假"||!occurs(e,d)||unknownTime(e)||!sameCity(e.place,place)))return;
  const candidates=[...new Set(preferredOnly?preferred:[...preferred,10*60,11*60,13*60,14*60,16*60,18*60,19*60])];
@@ -111,7 +111,7 @@ export function planPreparations(p:Plan,month:string,now=clock(),rand=Math.rando
        if(previous.concat(result.filter(x=>x.preparation?.sourceId===source.id&&x.preparation.phase===phase))
            .some(e=>e.members.some(id=>group.includes(id))&&Math.abs(Date.parse(day(e.start))-Date.parse(date))<spaced*86400000))continue;
        if(!knownPlace(place))continue;
-       const slot=fit(all,group,date,place,duration,[],false,phase==="舞台彩排");
+       const slot=fit(all,group,date,place,duration);
        if(!slot||slot.start<source.notice)continue;
        const e=check({id:crypto.randomUUID(),title:source.title+" · "+(phase==="学习"?"学歌学舞":phase),members:group,...slot,place,kind:"模拟",state:"确定",note:"为 "+day(source.start)+" 演出准备；以最新确定行程为准。",notice:source.notice>workNotice(slot.start,now)?source.notice:workNotice(slot.start,now),preparation:{sourceId:source.id,fingerprint:fingerprint(source),phase}});
        result.push(e);all.push(e);group.forEach(id=>remaining.set(id,(remaining.get(id)||0)-1));

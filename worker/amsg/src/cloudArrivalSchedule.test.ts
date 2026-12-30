@@ -62,11 +62,12 @@ describe('Worker autonomous arrivals', () => {
     it('executes the stored task without a client and delivers only a confirmed arrival', async () => {
         const { ctx, source, rows, state } = setup();
         await runCloudArrivalTool(source, ctx, CLOUD_ARRIVAL_CREATE, args, now);
-        state.set(amsgStateNamespace('c1') + '/' + AMSG_FIRE_PACK_KEY, JSON.stringify({ ...source.pack, builtAt: now + 1000, template: source.pack.template.replace('聊过送书', '最新聊天：已经到楼下') }));
+        state.set(amsgStateNamespace('c1') + '/' + AMSG_FIRE_PACK_KEY, JSON.stringify({ ...source.pack, builtAt: now + 1000, itinerary:{members:['c1'],entries:[{id:'event',members:['c1'],title:'联排结束后见面',start:'2026-11-28T15:00',end:'2026-11-28T16:00',notice:'2026-11-24T08:00',state:'确定',kind:'工作',place:'北京'}]}, template: source.pack.template.replace('聊过送书', '最新聊天：已经到楼下') }));
         const prepared = await arrivalAppointmentHandler.beforeFire({ charId: 'c1', taskMeta: rows[0].metadata!, ctx: { readState: ctx.readState, now: new Date(dueAt) } } as Parameters<typeof arrivalAppointmentHandler.beforeFire>[0]);
         expect(prepared).toHaveProperty('messages');
         if (!('messages' in prepared)) throw new Error('Expected arrival messages');
         expect(JSON.stringify(prepared.messages)).toContain('最新聊天：已经到楼下');
+        expect(JSON.stringify(prepared.messages)).toContain('联排结束后见面');
         expect(JSON.stringify(prepared.messages)).not.toContain(staleTaskBody);
         const emitResult = vi.fn(async () => {});
         const fire = { state: prepared.state, ctx: { llmOutputText: '[[NOT_ARRIVED]]', emitResult, readState: ctx.readState } } as unknown as Parameters<typeof arrivalAppointmentHandler.llmOutput>[0];

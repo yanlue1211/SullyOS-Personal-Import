@@ -1,3 +1,4 @@
+import {reserveBirthdays,type BirthdayRole} from "./birthdays";
 import {
   active,
   familyDay,
@@ -95,6 +96,7 @@ export function scheduleMonth(
   now = clock(),
   rand = Math.random,
   essentialsOnly=false,
+  roster:BirthdayRole[]=[],
 ) {
   p=reconcilePreparations(p,now);
   const prep=planPreparations(p,month,now,rand);
@@ -124,6 +126,7 @@ export function scheduleMonth(
       }
   };
   [...p.entries,...result].forEach(occupy);
+  const birthdayWarnings=reserveBirthdays(month,p,roster,days,busy,now,e=>{result.push(e);occupy(e)});
   // Keep genuine free days, not just free hours: fixed imports are never dropped.
   // For remaining non-holiday dates, reserve about one third for each member;
   // also reserve up to four existing completely free days for the whole roster.
@@ -246,7 +249,7 @@ export function scheduleMonth(
   }
   const social=planPersonalSocial(month,{...p,entries:[...p.entries,...result]},now,rand,essentialsOnly,groupRest);
   result.push(...social.entries);social.entries.forEach(occupy);
-  const warnings=[...prep.warnings,...social.warnings];
+  const warnings=[...prep.warnings,...birthdayWarnings,...social.warnings];
   if(essentialsOnly)return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
   const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
   const keys=(Object.keys(limits) as (keyof typeof limits)[]).filter(k=>k!=="短视频营业"&&k!=="微博营业");
