@@ -15,7 +15,8 @@ import {
   type Plan,
 } from "./model";
 import { readPlan, savePlan } from "./store";
-import { simulate } from "./plan";
+import { scheduleMonth } from "./plan";
+import { DEFAULT_PERSONAL_SHOOT,performanceOf,planPreparations,reconcilePreparations } from "./performances";
 import { importMonth } from "./import";
 const card = "p-3 rounded-2xl bg-white border border-stone-200 space-y-2";
 const btn =
@@ -39,6 +40,8 @@ export default function Calendar({ date }: { date: string }) {
     [preset, pick] = useState("");
   const [batch, preview] = useState<Entry[]>(),
     [info, describe] = useState(""),
+    [batchMonthly,setBatchMonthly]=useState(true),
+    [summary,summarize]=useState(""),
     [busy, lock] = useState(false),
     [problem, error] = useState("");
   const abort = useRef<AbortController | null>(null);
@@ -111,7 +114,7 @@ export default function Calendar({ date }: { date: string }) {
   const today = visible
     .filter((e) => occurs(e, d))
     .sort((a, b) => a.start.localeCompare(b.start));
-  async function commit(next: Plan) {
+  async function commit(next: Plan, message="") {
     if (busy) return;
     lock(true);
     error("");
@@ -133,6 +136,7 @@ export default function Calendar({ date }: { date: string }) {
       edit(undefined);
       preview(undefined);
       describe("");
+      summarize(message);
       addToast("行程已保存", "success");
     } catch (e) {
       error(String(e));
@@ -179,16 +183,16 @@ export default function Calendar({ date }: { date: string }) {
           parsed.entries.includes(e),
         ),
       ];
-      const random = plan.months.includes(month)
-        ? []
-        : simulate(month, { ...plan, entries }, parsed.releases);
-      preview([...entries.slice(plan.entries.length), ...random]);
+      const scheduled=scheduleMonth(month,{...plan,entries},parsed.releases,clock(),Math.random,plan.months.includes(month));
+      setBatchMonthly(true);
+      preview([...entries.slice(plan.entries.length),...scheduled.entries]);
       describe(
         [
           "已读取相关世界书 " + parsed.bookCount + " 条",
           "发行记录 " +
             parsed.releases.map((r) => r.date + " " + r.title).join("、"),
           ...parsed.warnings,
+          ...scheduled.warnings,
         ].join(" · "),
       );
     } catch (e) {
@@ -216,12 +220,13 @@ export default function Calendar({ date }: { date: string }) {
         <div className="flex items-center gap-1 flex-wrap text-xs">
           {e.members.map(id=>{const c=characters.find(x=>x.id===id);return <span key={id} className="inline-flex gap-1 items-center bg-stone-50 rounded-full px-1 py-0.5">{c?badge(c):null}{role(id)}</span>})}
         </div>
+        {e.preparation&&<p className="text-[10px] text-stone-500">关联演出 · {e.preparation.phase}</p>}
         {e.note&&<p className="text-xs text-stone-500">{e.note}</p>}
         {!!clash.length&&<div className="rounded-xl bg-red-50 px-2 py-1.5 text-xs text-red-800"><b>时间重叠</b>{clash.map(x=><div key={x.id}>{x.title} · {timeText(x)}</div>)}</div>}
         {!!transit.length&&<div className="rounded-xl bg-amber-100/60 px-2 py-1.5 text-xs text-amber-900"><b>注意转场</b>{transit.map(x=><div key={x.id}>{x.place} · {x.title}</div>)}</div>}
         <div className="flex justify-end gap-1">
           {!inherited&&(!batch||batch.some(x=>x.id===e.id))&&<button className={btn} onClick={()=>edit(e)}>编辑 / 取消</button>}
-          {!!batch&&batch.some(x=>x.id===e.id)&&<button className={btn} onClick={()=>preview(batch.filter(x=>x.id!==e.id))}>移出草稿</button>}
+          {!!batch&&batch.some(x=>x.id===e.id)&&<button className={btn} onClick={()=>preview(batch.filter(x=>x.id!==e.id&&x.preparation?.sourceId!==e.id))}>移出草稿</button>}
         </div>
       </article>
     );
@@ -252,6 +257,7 @@ export default function Calendar({ date }: { date: string }) {
         <b className="text-base">团体行程</b>
         <small>北京时间</small>
       </header>
+      {summary&&<p className="text-xs bg-amber-100 rounded-xl p-2">{summary}</p>}
       {problem && (
         <p role="alert" className="text-red-700">
           {problem}
@@ -286,6 +292,10 @@ export default function Calendar({ date }: { date: string }) {
               ))}
             </select>
           ))}
+          {e.kind==="工作"&&<label className="block text-xs">舞台类型<select className={input} aria-label="舞台类型" value={performanceOf(e)} onChange={a=>patch({performance:a.target.value as Entry["performance"]})}>
+            <option value="无">普通工作</option><option value="演唱会">演唱会（学习、联排、舞台彩排）</option><option value="观众舞台">有表演的舞台（前一天彩排）</option><option value="仅出席">仅出席 / 无表演</option>
+          </select></label>}
+          {e.preparation&&<p className="text-xs text-stone-500">手动调整时间、成员或内容后，将独立保留此项；关联演出取消只取消未开始的自动准备。</p>}
           {(["start", "end", "notice"] as const).map((k, i) => (
             <label key={k} className="block">
               {["开始", "结束", "成员知情"][i]}
@@ -343,16 +353,25 @@ export default function Calendar({ date }: { date: string }) {
                   error(String(x));
                   return;
                 }
+                const old=list.find(x=>x.id===e.id);
+                const modified=old&&["title","start","end","place","members","note","performance","state"].some(k=>JSON.stringify(old[k as keyof Entry])!==JSON.stringify(e[k as keyof Entry]));
+                const edited=modified&&e.preparation?{...e,preparation:undefined}:e;
+                const isShow=["演唱会","观众舞台"].includes(performanceOf(edited));
                 if (batch) {
-                  preview(batch.map((x) => (x.id === e.id ? e : x)));
+                  const draft=batch.filter(x=>x.preparation?.sourceId!==edited.id||!modified&&isShow&&edited.state==="确定").map(x=>x.id===edited.id?edited:x);
+                  const prepared=isShow?planPreparations({...p,entries:[...p.entries,...draft]},month,clock(),Math.random,[edited.id]):{entries:[],warnings:[]};
+                  preview([...draft,...prepared.entries]);
+                  if(prepared.warnings.length)describe(info+" · "+prepared.warnings.join(" · "));
                   edit(undefined);
                   return;
                 }
-                select(e.start.slice(0, 10));
-                void commit({
-                  ...p,
-                  entries: [...p.entries.filter((x) => x.id !== e.id), e],
-                });
+                select(edited.start.slice(0, 10));
+                const next={...p,entries:[...p.entries.filter(x=>x.id!==edited.id),edited]};
+                const prepared=isShow?planPreparations(next,month,clock(),Math.random,[edited.id]):{entries:[],warnings:[]};
+                const reconciled=reconcilePreparations(next);
+                const cancelled=reconciled.entries.filter(x=>x.state==="取消"&&next.entries.some(y=>y.id===x.id&&y.state!=="取消")).length;
+                const notes=[prepared.entries.length?"新增 "+prepared.entries.length+" 项关联准备":"",cancelled?"取消 "+cancelled+" 项未来关联准备":"",...prepared.warnings].filter(Boolean).join(" · ");
+                void commit({...next,entries:[...next.entries,...prepared.entries]},notes);
               }}
             >
               {batch ? "更新草稿" : "保存安排"}
@@ -372,7 +391,7 @@ export default function Calendar({ date }: { date: string }) {
                 <button
                   className={btn}
                   onClick={() => {
-                    if (window.confirm("删除这项工作安排？"))
+                    if (window.confirm(e.preparation?"删除这项关联准备？下次补齐时可能重新安排。":"删除这项工作安排？"))
                       void commit({
                         ...p,
                         entries: p.entries.filter((x) => x.id !== e.id),
@@ -390,6 +409,7 @@ export default function Calendar({ date }: { date: string }) {
             {month} · 待添加 {batch.length} 项
           </p>
           <p className="text-xs">{info}</p>
+          {batch.some(x=>!x.start.startsWith(month))&&<p className="text-xs text-amber-900">其中 {batch.filter(x=>!x.start.startsWith(month)).length} 项关联准备在其他月份，确认后一并保存。</p>}
           <button
             className={gold}
             disabled={!batch.length}
@@ -397,7 +417,7 @@ export default function Calendar({ date }: { date: string }) {
               void commit({
                 ...p,
                 entries: list,
-                months: [...new Set([...p.months, month])],
+                months: batchMonthly?[...new Set([...p.months, month])]:p.months,
               })
             }
           >
@@ -455,6 +475,8 @@ export default function Calendar({ date }: { date: string }) {
             <details className="border-t pt-2 space-y-2">
               <summary>月度工作频次</summary>
               <p className="text-xs text-stone-500">每月最少 / 最多尝试次数，0 关闭。宣传期可额外安排个人物料。</p>
+              <div className="flex items-center gap-2"><span className="flex-1 text-xs">个人营业录制（保底 / 上限）</span>{(p.personalShoot||DEFAULT_PERSONAL_SHOOT).map((v,i)=><input key={i} aria-label={"个人营业录制"+(i?"最大":"保底")} type="number" min={0} max={31} className="w-14 bg-stone-100 rounded-lg p-2 text-xs" value={v} onChange={a=>{const pair=[...(p.personalShoot||DEFAULT_PERSONAL_SHOOT)] as [number,number];pair[i]=Math.min(31,Math.max(0,Math.floor(Number(a.target.value)||0)));pair[1-i]=i?Math.min(pair[0],pair[1]):Math.max(pair[0],pair[1]);set({...p,personalShoot:pair})}}/>)}</div>
+              <p className="text-[10px] text-stone-500">忙月优先同日妆造空档，节日营业计入普通营业；不能安排时提示，不覆盖确定工作。</p>
               <label className="flex items-center justify-between text-xs">个人练习上限<input className="w-14 bg-stone-100 rounded-lg p-2" type="number" min={0} max={31} value={p.practice??4} onChange={e=>set({...p,practice:Math.max(0,Math.min(31,Math.floor(+e.target.value||0)))})}/></label>
               {(Object.keys(limits) as (keyof typeof limits)[]).map(k=><div key={k} className="flex items-center gap-2">
                 <span className="flex-1 text-xs">{k==="短视频营业"?"抖音营业":k}</span>
@@ -474,6 +496,7 @@ export default function Calendar({ date }: { date: string }) {
                 : "首次导入同时安排剩余日期的日常工作和营业。"}{" "}
               将发送原文和成员挂载的日程相关世界书。
             </p>
+            <button className={btn+" w-full"} onClick={()=>{const out=scheduleMonth(month,p,[],clock(),Math.random,true);setBatchMonthly(false);preview(out.entries);describe(["补齐演出准备和营业（不另调用）",...out.warnings].join(" · "))}}>补齐舞台准备与营业</button>
             <select
               className={input}
               aria-label="解析预设"
@@ -509,6 +532,7 @@ export default function Calendar({ date }: { date: string }) {
             {!reset?<button className={btn+" text-red-700"} disabled={!resetInfo.removed.length&&!resetInfo.retainedCrossMonth.length&&!resetInfo.pending.length&&!p.months.includes(month)} onClick={()=>{setResetCross(false);confirmReset(true)}}>清空当月计划</button>
             :<div role="alert" className="bg-red-50 rounded-xl p-2 text-xs space-y-2"><b>确定清空 {month} 的 {finalReset.removed.length} 项计划？此操作不能撤销。</b>
               {!!resetInfo.retainedCrossMonth.length&&<label className="block"><input type="checkbox" checked={resetCross} onChange={e=>setResetCross(e.target.checked)}/> 同时删除 {resetInfo.retainedCrossMonth.length} 项与本月重叠的跨月安排（会影响相邻月份）</label>}
+              {reconcilePreparations(finalReset.plan).entries.some(x=>x.state==="取消"&&finalReset.plan.entries.some(y=>x.id===y.id&&y.state!=="取消"))&&<p>源演出被清除时，同时取消其他月份未开始的自动关联准备（保留记录）。</p>}
               {!!finalReset.pending.length&&<p>同时取消 {finalReset.pending.length} 条待确认邀约，保留聊天记录。</p>}
               <div className="flex gap-2"><button className={btn} onClick={()=>{confirmReset(false);setResetCross(false)}}>保留计划</button>
                 <button className={btn+" !bg-red-700 text-white"} onClick={()=>{confirmReset(false);setResetCross(false);void commit(finalReset.plan)}}>确认清空</button></div></div>}

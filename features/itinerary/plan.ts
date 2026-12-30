@@ -11,7 +11,8 @@ import {
   type Plan,
   type Role,
 } from "./model";
-type Release = { date: string; title: string; members: string[] };
+import {planPreparations,planPersonalSocial,reconcilePreparations} from "./performances";
+export type Release = { date: string; title: string; members: string[] };
 export function parseMonth(
   data: any,
   month: string,
@@ -64,7 +65,8 @@ export function parseMonth(
       notice: now,
       place: row.place.trim(),
       note: String(row.note || "").slice(0, 200),
-      ...(row.timeUnknown === true ? {timeUnknown:true} : {}),
+      ...(typeof row.timeUnknown==="boolean" ? {timeUnknown:row.timeUnknown} : {}),
+      ...(["演唱会","观众舞台","仅出席","无"].includes(row.performance)?{performance:row.performance}:{}),
     });
   });
   const releases: Release[] = data.releases.map((row: any) => {
@@ -78,14 +80,17 @@ export function parseMonth(
     warnings: data.warnings.map(String) as string[],
   };
 }
-export function simulate(
+export function scheduleMonth(
   month: string,
   p: Plan,
   releases: Release[],
   now = clock(),
   rand = Math.random,
+  essentialsOnly=false,
 ) {
-  const result: Entry[] = [],
+  p=reconcilePreparations(p,now);
+  const prep=planPreparations(p,month,now,rand);
+  const result: Entry[] = prep.entries.slice(),
     days: string[] = [];
   for (let i = 0; i < 31; i++) {
     const d = day(month + "-01", i);
@@ -110,7 +115,7 @@ export function simulate(
         busy.set(d, ids);
       }
   };
-  p.entries.forEach(occupy);
+  [...p.entries,...result].forEach(occupy);
   // Keep genuine free days, not just free hours: fixed imports are never dropped.
   // For remaining non-holiday dates, reserve about one third for each member;
   // also reserve up to four existing completely free days for the whole roster.
@@ -172,7 +177,7 @@ export function simulate(
   ).getUTCDate();
   const amount = (range: number[]) =>
     Math.round((between(range) * days.length) / monthDays);
-  for (const r of releases) {
+  for (const r of essentialsOnly?[]:releases) {
     if (!p.limits["短视频营业"][1] || rand() > 0.85) continue;
     const when = days.filter(
       (d) => d >= day(r.date, -7) && d <= day(r.date, 7),
@@ -195,6 +200,10 @@ export function simulate(
         place("《"+r.title+"》个人宣传物料（专业策划拍摄）", r.members, 1, 1, 3, [...shuffled(when.filter(d=>d>=r.date)),...shuffled(when.filter(d=>d<r.date))], false, true);
     }
   }
+  const social=planPersonalSocial(month,{...p,entries:[...p.entries,...result]},now,rand,essentialsOnly,groupRest);
+  result.push(...social.entries);social.entries.forEach(occupy);
+  const warnings=[...prep.warnings,...social.warnings];
+  if(essentialsOnly)return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
   const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
   for (const k of Object.keys(limits) as (keyof typeof limits)[]) {
     const per = [
@@ -208,7 +217,12 @@ export function simulate(
     ].includes(k);
     const full = k === "全团物料" || k === "舞台合练" || k === "公司会议";
     for (const pool of per ? p.members.map((id) => [id]) : [p.members]) {
-      const count = amount(limits[k]);
+      let count = amount(limits[k]);
+      if(k==="短视频营业"||k==="微博营业"){
+        const used=[...p.entries,...result].filter(e=>e.state!=="取消"&&e.start.startsWith(month)&&e.members.some(id=>pool.includes(id))&&
+          (k==="短视频营业"?e.socialShoot==="个人营业"||/抖音营业|短视频营业/.test(e.title):e.socialShoot==="节日营业"||/微博营业/.test(e.title))).length;
+        count=Math.max(0,count-used);
+      }
       for (let i = 0; i < count; i++) {
         const size = per
           ? 1
@@ -245,5 +259,6 @@ export function simulate(
         true,
       );
   }
-  return result.sort((a, b) => a.start.localeCompare(b.start));
+  return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
 }
+export function simulate(month:string,p:Plan,releases:Release[],now=clock(),rand=Math.random){return scheduleMonth(month,p,releases,now,rand).entries;}

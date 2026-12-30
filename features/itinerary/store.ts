@@ -9,13 +9,14 @@ import {
   seesEntry, projectWork, followsSource,
   type Plan,
 } from "./model";
+import {reconcilePreparations} from "./performances";
 import { openDB, DB } from "../../utils/db";
 export async function readPlan() {
   return decode(await DB.getAsset(KEY));
 }
 export async function savePlan(p: Plan, notifyCalendar = true) {
   const db = await openDB(),
-    next = decode(JSON.stringify({ ...p, rev: crypto.randomUUID() }));
+    next = decode(JSON.stringify({ ...reconcilePreparations(p), rev: crypto.randomUUID() }));
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction("assets", "readwrite"),
       store = tx.objectStore("assets"),
@@ -63,7 +64,7 @@ export async function forCloud(ids: string[], shared: boolean) {
           e.end >= day(today, -2) &&
           e.start < day(today, 16),
       )
-      .map(e=>projectWork(p,e,ids))
+      .map(e=>{const projected=projectWork(p,e,ids);return projected.preparation?{...projected,preparation:{...projected.preparation,fingerprint:""}}:projected;})
       .sort((a, b) => a.start.localeCompare(b.start))
       .slice(0, 120);
     const members = ids.filter(
