@@ -1,3 +1,4 @@
+import { agenda } from '../features/itinerary/store';
 import {USER_NIGHT} from './userNight';
 import { fitChatImagesToBudget } from './chatImageBudget';
 import {anchorCurrentTurn} from './currentTurn';
@@ -113,7 +114,7 @@ const buildDateLiveContext = async (char: CharacterProfile, user: UserProfile, c
         user,
         timeOptions: { skipTimeAwareness: !dateTimeOn, conversational, includeUserLocation: true },
     });
-    if(dateTimeOn)context+=await (await import('../features/itinerary/store')).agenda(char.id);
+    if(dateTimeOn)context+=await agenda(char.id);
     if (conversational && dateTimeOn) {
         context += `1. **Time**: 当前时间 ${getRealTimeStr(resolveCharTimeZone(char))}。${USER_NIGHT}\n`;
     }
