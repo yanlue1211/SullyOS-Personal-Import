@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { groupAlias, groupLabel } from '../../utils/groupChat/social';
 import type { CharacterProfile, Message } from '../../types';
-import { useChatDraftText, type ChatDraft } from '../../hooks/useChatDraft';
+import { mentionQuery } from './groupInput';
+import { type ChatDraft } from '../../hooks/useChatDraft';
 import ChatVoiceBar, { type VoicePresentation } from './ChatVoiceBar';
 import { markedDialect, dialectText } from '../../utils/dialectVoice';
 import { parseVoiceOutput, cleanVoiceMarkupForDisplay } from '../../utils/minimaxTts';
@@ -16,10 +17,9 @@ export function GroupMentionPicker({
   members: CharacterProfile[];
   insert: (c?: CharacterProfile) => void;
 }) {
-  const text = useChatDraftText(draft);
-  const match = text.match(/[@＠]([^@＠\s]{0,24})$/);
-  if (!match) return null;
-  const q = match[1].toLowerCase();
+  const read = () => mentionQuery(draft.read());
+  const q = React.useSyncExternalStore(draft.subscribe, read, read);
+  if (q === null) return null;
   return (
     <div
       className="bg-white px-4 py-1 overflow-auto shrink-0 border-t"

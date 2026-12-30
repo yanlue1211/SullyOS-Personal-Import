@@ -1,3 +1,4 @@
+import { bindGroupInput } from './groupInput';
 import SearchField from '../os/SearchField';
 import { FIELD_CLASS } from '../os/fieldStyles';
 import { matchesSearch } from '../../utils/textSearch';
@@ -24,7 +25,7 @@ const EMOJI_PAGE_SIZE = 40;
 const ACTION_PAGE_SIZE = 8;
 
 interface ChatInputAreaProps {
-    deferEmojiSearch?: boolean;
+    nativeGroupInput?: boolean;
     skinActive?:boolean;
     voiceBusy?:boolean;
     voicePanelOpen?:boolean;
@@ -109,35 +110,48 @@ interface ChatInputAreaProps {
     acnh?: boolean;
 }
 
+const ignoreDraft = () => () => {};
+const emptyDraft = () => false;
+
 // Subscribe below the tool and thumbnail panels. A keystroke should only
 // reconcile the composer, even after the sticker drawer has been opened.
-function DraftComposer({ deferEmojiSearch, source, activeCharacterId, suggestionEmojis, suggest, children }: {
-    deferEmojiSearch?: boolean;
+function DraftComposer({ fieldRef, selectionMode, nativeGroupInput, source, activeCharacterId, suggestionEmojis, suggest, children }: {
+    nativeGroupInput?: boolean;
+    fieldRef: React.RefObject<HTMLTextAreaElement | null>;
+    selectionMode: boolean;
     source: string | ChatDraft;
     activeCharacterId: string;
     suggestionEmojis: Emoji[];
     suggest: boolean;
     children: (state: {
         input: string;
+        hasText: boolean;
         suggestedEmojis: Emoji[];
         isComposing: boolean;
         setIsComposing: (value: boolean) => void;
         setDismissedSuggestionInput: (value: string) => void;
     }) => React.ReactElement;
 }) {
-    const input = useChatDraftText(source);
+    const group = nativeGroupInput && typeof source !== 'string' ? source : undefined;
+    const controlled = useChatDraftText(group ? '' : source);
+    const [query, setQuery] = useState('');
+    const hasText = React.useSyncExternalStore(group?.subscribe ?? ignoreDraft, group?.hasText ?? emptyDraft, emptyDraft);
+    React.useLayoutEffect(() => {
+        if (!group || selectionMode || !fieldRef.current) return;
+        return bindGroupInput(fieldRef.current, group, suggest ? setQuery : undefined);
+    }, [group, fieldRef, selectionMode, suggest]);
+    const input = group ? query : controlled;
     const [isComposing, setIsComposing] = useState(false);
     const [dismissedSuggestionInput, setDismissedSuggestionInput] = useState<string | null>(null);
     const matchEmoji=useMemo(()=>suggest?prepareEmojiSuggestions(suggestionEmojis):null,[suggest,suggestionEmojis]);
-    const query = React.useDeferredValue(deferEmojiSearch && suggest && !isComposing ? input : '');
-    const suggestedEmojis = useMemo(() => (!deferEmojiSearch || query === input) && suggest && !isComposing && dismissedSuggestionInput !== input
+    const suggestedEmojis = useMemo(() => suggest && !!input && !isComposing && dismissedSuggestionInput !== input
         ? matchEmoji?.(input) ?? [] : [],
-    [suggest, isComposing, dismissedSuggestionInput, matchEmoji, input, query, deferEmojiSearch]);
+    [suggest, isComposing, dismissedSuggestionInput, matchEmoji, input]);
 
     useEffect(() => {
         setDismissedSuggestionInput(null);
     }, [input, activeCharacterId]);
-    return children({ input, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput });
+    return children({ input, hasText: group ? hasText : !!input.trim(), suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput });
 }
 
 const ChatInputArea: React.FC<ChatInputAreaProps> = ({
@@ -145,7 +159,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     showPanel, setShowPanel, onSend, onDeleteSelected, onForwardSelected, onFavoriteSelected, favoriteSelectedCount = 0, selectedCount,
     sendButtonGenerates = false, enterToSend = true, onGenerate,
     autoReplyEnabled = false, autoReplySeconds = null, onCancelAutoReply, onInputFocusChange,
-    deferEmojiSearch, emojis, characters = [], activeCharacterId = '', onCharSelect = () => {},
+    nativeGroupInput, emojis, characters = [], activeCharacterId = '', onCharSelect = () => {},
     emojiSuggestionsEnabled = false, suggestionEmojis = emojis,
     unreadMessages = {},
     customThemes = [], onUpdateTheme = () => {}, onRemoveTheme = () => {}, activeThemeId = '',
@@ -1125,10 +1139,10 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
         {skinActive&&<AlbumPhotoPicker key={'photos:'+activeCharacterId} inputRef={photosOnly} onImageSelect={file => onImageSelect(file, false, true)}/>}
         <AlbumPhotoPicker key={activeCharacterId} inputRef={chatImageInputRef} onImageSelect={onImageSelect} onVideoSelect={onVideoSelect} />
         {cameraOpen && <ChatCamera direct={cameraOpen === 'direct'} character={characters.find(c => c.id === activeCharacterId)} onClose={() => setCameraOpen(false)} onCapture={file => onImageSelect(file, false, cameraOpen === 'direct')} onGallery={() => { (cameraOpen === 'direct' ? photosOnly : chatImageInputRef).current?.click(); setCameraOpen(false); }} />}
-        <DraftComposer deferEmojiSearch={deferEmojiSearch} source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
+        <DraftComposer fieldRef={textareaRef} selectionMode={selectionMode} nativeGroupInput={nativeGroupInput} source={inputSource} activeCharacterId={activeCharacterId} suggestionEmojis={suggestionEmojis}
             suggest={emojiSuggestionsEnabled && !selectionMode && showPanel === 'none'}>
-        {({ input, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput }) => {
-            const primaryButtonDisabled = !isGenerateButton && !input.trim();
+        {({ input, hasText, suggestedEmojis, isComposing, setIsComposing, setDismissedSuggestionInput }) => {
+            const primaryButtonDisabled = !isGenerateButton && !hasText;
             return <>
         {/* 辅助提示保持在输入栏外，避免改变社区 CSS 的 > div:first-child / nth-child 目标。 */}
             {suggestedEmojis.length > 0 && (
@@ -1199,14 +1213,14 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                         <textarea
                             ref={textareaRef}
                             rows={1}
-                            value={input}
+                            value={nativeGroupInput && typeof inputSource !== 'string' ? undefined : input}
                             onChange={(e) => setInput(e.target.value)}
                             onKeyDown={handleKeyDown}
                             onPointerDown={e=>{if(e.button!==0||showPanel==='none')return;e.preventDefault();textareaRef.current?.focus({preventScroll:true});setShowPanel('none');}}
                             onFocus={handleInputFocus}
                             onBlur={() => setIsInputFocused(false)}
-                            onCompositionStart={() => setIsComposing(true)}
-                            onCompositionEnd={() => setIsComposing(false)}
+                            onCompositionStart={nativeGroupInput ? undefined : () => setIsComposing(true)}
+                            onCompositionEnd={nativeGroupInput ? undefined : () => setIsComposing(false)}
                             inputMode="text"
                             enterKeyHint={enterToSend ? 'send' : 'enter'}
                             autoCorrect="on"

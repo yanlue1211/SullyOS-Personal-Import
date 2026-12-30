@@ -189,6 +189,8 @@
   border: 0 !important;
 }
 .sully-chat-root.group-qq .sully-chat-inputbar {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   border-top: 1px solid var(--popcorn-line) !important;
   box-shadow: 0 -2px 8px #6048130a !important;
 }
@@ -200,6 +202,7 @@
   gap: 0;
   padding: 8px 4.7% 0 !important;
   isolation: isolate;
+  contain: layout paint;
   background: linear-gradient(180deg, #fff8e6, #ffedb7);
 }
 /* One continuous white field, without external art. */
