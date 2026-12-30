@@ -4,7 +4,7 @@ import type { FriendFeedImage } from './friendFeedSource';
 import { isLocalFriendImage } from './friendFeedImages';
 import { stripBackupImages } from './backupExport';
 
-export const isPersonalTextAsset = (id:string):boolean => ['desktop_pet_v1','desktop_pet_api','interweave:v1','worldbook_deleted_ids_v1','tapnest_config_v2','tapnest_models_v2','moments_kanata_api_v1'].includes(id) || id === 'personal_commerce_v1' || id.startsWith('personal_schedule_once:') || (id.startsWith('anyu:v1:') || id.startsWith('starwish:v1:') || id.startsWith('starwish:user-kept:v1:')) || id.startsWith('font_library_');
+export const isPersonalTextAsset = (id:string):boolean => ['desktop_pet_v1','desktop_pet_api','interweave:v1','personal_itinerary_v1','worldbook_deleted_ids_v1','tapnest_config_v2','tapnest_models_v2','moments_kanata_api_v1'].includes(id) || id === 'personal_commerce_v1' || id.startsWith('personal_schedule_once:') || (id.startsWith('anyu:v1:') || id.startsWith('starwish:v1:') || id.startsWith('starwish:user-kept:v1:')) || id.startsWith('font_library_');
 
 /** These records live in assets for historical reasons, but contain user history/settings. */
 export function withoutPetObservation<T extends {id:string;data:unknown}>(row:T):T {
@@ -25,7 +25,7 @@ export function withoutPetObservation<T extends {id:string;data:unknown}>(row:T)
     return {...row,data:JSON.stringify(state)};
 }
 export const isActivityTextAsset = (id: string): boolean =>
-    ['year_review_history_v1','interweave:v1','worldbook_deleted_ids_v1','friend_feed_v1', 'friend_feed_api', 'desktop_pet_v1','desktop_pet_api', 'moments_kanata_api_v1', 'home_visits_v1', 'personal_commerce_v1', 'tapnest_config_v2', 'tapnest_models_v2'].includes(id)
+    ['year_review_history_v1','interweave:v1','personal_itinerary_v1','worldbook_deleted_ids_v1','friend_feed_v1', 'friend_feed_api', 'desktop_pet_v1','desktop_pet_api', 'moments_kanata_api_v1', 'home_visits_v1', 'personal_commerce_v1', 'tapnest_config_v2', 'tapnest_models_v2'].includes(id)
     || id.startsWith('personal_schedule_once:') || id.startsWith('friend_feed_eval_v1_') || id.startsWith('home_secrets_v1_') || (id.startsWith('anyu:v1:') || id.startsWith('starwish:v1:') || id.startsWith('starwish:user-kept:v1:')) || id.startsWith('font_library_');
 
 /** Font bytes may also arrive in older media-only packages; activity history must stay untouched. */

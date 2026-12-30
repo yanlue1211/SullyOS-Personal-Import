@@ -675,6 +675,9 @@ ${uname} 的化身正挂在《彼方》的【${roomName}】${act ? `，状态写
             volatileState = ContextBuilder.buildTimeAwarenessBlock(char, { includeUserClock: promptOptions?.includeUserClock, userName: userProfile.name });
         }
 
+        if(char.timeAwarenessEnabled!==false && !forFirePack && !timelyByWorker){
+            volatileState+=await (await import('../features/itinerary/store')).agenda(char.id,!!promptOptions?.scene?.startsWith('group.'));
+        }
         let chatRules = '';
         if (promptOptions?.appRules !== undefined) {
             baseSystemPrompt += promptOptions.appRules;
