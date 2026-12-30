@@ -27,7 +27,7 @@ import ArrivalCard from '../components/chat/ArrivalCard';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
-import {skinVars,keepDecorations} from '../components/chat/ChatSkins';
+import {skinVars,keepDecorations,frameBubbles} from '../components/chat/ChatSkins';
 import { lifeBadge, LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
 import ChatCharacterProfile from '../components/chat/ChatCharacterProfile';
 import { ChatTrialControls, type ChatDecorationTrial } from '../components/chat/ChatDecorationTrial';
@@ -4105,6 +4105,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
     const skinId=(!homePhone&&!liveTrial&&char && baseOsTheme.chatSkins?.[char.id])||undefined;
     const skin=skinVars(skinId);
     const chromeLayers=useMemo(()=>[osTheme.chatChromeCustomCss,char?.chromeCustomCss].map(css=>skin?keepDecorations(css):css),[skinId,osTheme.chatChromeCustomCss,char?.chromeCustomCss]);
+    const defaultBubbles=useMemo(()=>!!skinId && frameBubbles(currentThemeId,activeTheme.type==='custom'||!!activeTheme.customCss,chromeLayers),[skinId,currentThemeId,activeTheme,chromeLayers]);
     const selectedAvatarFrameCss=useMemo(()=>avatarFrameLayer([osTheme.chatChromeCustomCss,char?.chromeCustomCss].filter(Boolean).join('\n')),[osTheme.chatChromeCustomCss,char?.chromeCustomCss]);
     // Chat may temporarily have no valid selected character; preserve hook order.
     // 但若 init 期间某个 store 读取失败（数据其实还在 IndexedDB 里），characters 可能暂时为空，
@@ -4182,7 +4183,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
         <div className={`h-full w-full relative overflow-hidden ${homePhone ? '' : 'text-slate-900'}`}>
             <ChatRuntimeStyle />
             <div
-                className={`sully-chat-root ${finalRootClass}`} data-chat-skin={skin?skinId:undefined}
+                className={`sully-chat-root ${finalRootClass}`} data-chat-skin={skin?skinId:undefined} data-frame-bubbles={skin && defaultBubbles ? 'on' : undefined}
                 style={skin?{...finalRootStyle,...skin}:finalRootStyle}
             >
              {/* 聊天细节微调（外观 App 可视化设置生成）：排在用户自定义 CSS 之前——

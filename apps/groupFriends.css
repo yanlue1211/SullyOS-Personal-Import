@@ -120,27 +120,6 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.sully-chat-root.group-qq
-  .group-base-bubble
-  :is(.sully-bubble-ai, .sully-bubble-user) {
-  background: #fff0ad !important;
-  color: #22211c !important;
-  border: none !important;
-  box-shadow: 0 1px 1px #5c490509 !important;
-  line-height: 1.52;
-  padding: 9px 13px;
-  font-size: 16px;
-  border-radius: 5px 17px 17px 17px !important;
-}
-.sully-chat-root.group-qq .group-base-bubble .sully-bubble-user {
-  border-radius: 17px 5px 17px 17px !important;
-}
-.sully-chat-root.group-qq
-  .group-base-bubble
-  :is(.sully-bubble-ai, .sully-bubble-user)
-  > div {
-  color: inherit !important;
-}
 .sully-chat-root.group-qq .sully-chat-composer {
   padding: 9px 12px;
   gap: 9px;
