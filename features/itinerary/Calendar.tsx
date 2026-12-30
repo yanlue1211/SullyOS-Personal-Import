@@ -4,7 +4,7 @@ import { useOS } from "../../context/OSContext";
 import {
   check,
   clock,
-  conflicts, ordinaryRates, transfers, unknownTime, kindLabel, seesEntry, followsSource, projectWork, monthReset,
+  conflicts, ordinaryRates, workNotice, correctWorkNotice, transfers, unknownTime, kindLabel, seesEntry, followsSource, projectWork, monthReset,
   day,
   occurs,
   team,
@@ -16,7 +16,7 @@ import {
 } from "./model";
 import { readPlan, savePlan } from "./store";
 import { scheduleMonth } from "./plan";
-import { DEFAULT_PERSONAL_SHOOT,performanceOf,planPreparations,reconcilePreparations,preserveEditedPreparation,cancelledPreparations } from "./performances";
+import { shootBounds,performanceOf,planPreparations,reconcilePreparations,preserveEditedPreparation,cancelledPreparations } from "./performances";
 import { importMonth } from "./import";
 const card = "p-3 rounded-2xl bg-white border border-stone-200 space-y-2";
 const btn =
@@ -96,6 +96,7 @@ export default function Calendar({ date }: { date: string }) {
   const monthEntries = list.filter(e=>day(e.start)<=dates.at(-1)! && day(e.end)>=dates[0]);
   const resetInfo=monthReset(p,month);
   const finalReset=monthReset(p,month,resetCross);
+  const noticeCorrection=correctWorkNotice(p,month);
   const resetCancelled=cancelledPreparations(finalReset.plan).length;
   const timeText=(e:Entry)=>unknownTime(e) ? day(e.start)+(day(e.end)!==day(e.start)?" ～ "+day(e.end):"")+" · 时间待定"
     : e.start.replace("T"," ")+" ～ "+(day(e.end)===day(e.start)?e.end.slice(11):e.end.replace("T"," "));
@@ -154,7 +155,7 @@ export default function Calendar({ date }: { date: string }) {
       kind: filter.some(id=>!!followsSource(p,id)) ? "私人" : "工作",
       place: "北京",
       state: "确定",
-      notice: clock(),
+      notice: filter.some(id=>!!followsSource(p,id))?clock():workNotice(d+"T10:00"),
       start: d + "T10:00",
       end: d + "T12:00",
     });
@@ -251,7 +252,14 @@ export default function Calendar({ date }: { date: string }) {
     </div>
   );
   const e = editing,
-    patch = (v: Partial<Entry>) => e && edit({ ...e, ...v });
+    patch = (v: Partial<Entry>) => {
+      if(!e)return;
+      const next={...e,...v};
+      if(v.notice!==undefined)next.noticeManual=true;
+      else if(!e.noticeManual&&!list.some(x=>x.id===e.id)&&(v.start!==undefined||v.kind!==undefined)&&valid(next.start))
+        next.notice=["工作","模拟"].includes(next.kind)?workNotice(next.start):clock();
+      edit(next);
+    };
   return (
     <section className="rounded-3xl bg-amber-50 text-stone-900 p-3 text-sm space-y-3 break-words">
       <header className="flex justify-between items-center">
@@ -476,14 +484,13 @@ export default function Calendar({ date }: { date: string }) {
             <details className="border-t pt-2 space-y-2">
               <summary>月度工作频次</summary>
               <p className="text-xs text-stone-500">每月最少 / 最多尝试次数，0 关闭。宣传期可额外安排个人物料。</p>
-              <div className="flex items-center gap-2"><span className="flex-1 text-xs">个人营业录制（保底 / 上限）</span>{(p.personalShoot||DEFAULT_PERSONAL_SHOOT).map((v,i)=><input key={i} aria-label={"个人营业录制"+(i?"最大":"保底")} type="number" min={0} max={31} className="w-14 bg-stone-100 rounded-lg p-2 text-xs" value={v} onChange={a=>{const pair=[...(p.personalShoot||DEFAULT_PERSONAL_SHOOT)] as [number,number];pair[i]=Math.min(31,Math.max(0,Math.floor(Number(a.target.value)||0)));pair[1-i]=i?Math.min(pair[0],pair[1]):Math.max(pair[0],pair[1]);set({...p,personalShoot:pair})}}/>)}</div>
-              <p className="text-[10px] text-stone-500">忙月优先同日妆造空档，节日营业计入普通营业；不能安排时提示，不覆盖确定工作。</p>
-              <label className="flex items-center justify-between text-xs">个人练习上限<input className="w-14 bg-stone-100 rounded-lg p-2" type="number" min={0} max={31} value={p.practice??4} onChange={e=>set({...p,practice:Math.max(0,Math.min(31,Math.floor(+e.target.value||0)))})}/></label>
-              {(Object.keys(limits) as (keyof typeof limits)[]).map(k=><div key={k} className="flex items-center gap-2">
-                <span className="flex-1 text-xs">{k==="短视频营业"?"抖音营业":k}</span>
+              <div className="flex items-center gap-2"><span className="flex-1 text-xs">个人营业录制（正常范围）</span>{shootBounds(p).map((v,i)=><input key={i} aria-label={"个人营业录制"+(i?"最大":"最小")} type="number" min={0} max={31} className="w-14 bg-stone-100 rounded-lg p-2 text-xs" value={v} onChange={a=>{const pair=[...shootBounds(p)] as [number,number];pair[i]=Math.min(31,Math.max(0,Math.floor(Number(a.target.value)||0)));pair[1-i]=i?Math.min(pair[0],pair[1]):Math.max(pair[0],pair[1]);set({...p,personalShoot:pair,personalShootUnified:true})}}/>)}</div>
+              <p className="text-[10px] text-stone-500">忙月尽量保底 1 次，节日短录计入统一次数；抖音、微博、高会由角色自己选。随手微博和个人练习由每日生活自行安排。</p>
+              {(Object.keys(limits) as (keyof typeof limits)[]).filter(k=>k!=="短视频营业"&&k!=="微博营业").map(k=><div key={k} className="flex items-center gap-2">
+                <span className="flex-1 text-xs">{k}</span>
                 {limits[k].map((v,i)=><input key={i} aria-label={k+(i?"最大":"最小")} className="w-14 bg-stone-100 rounded-lg p-2 text-xs" type="number" min={0} max={31} value={v} onChange={a=>{
                   const pair=limits[k].slice(),n=Math.min(31,Math.max(0,Math.floor(Number(a.target.value)||0)));
-                  pair[i]=n;pair[1-i]=i?Math.min(pair[0],n):Math.max(pair[1],n);if(k==="微博营业"||k==="私人策划")set({...p,ordinaryLimits:{...(p.ordinaryLimits||ordinaryRates),[k]:pair}});else set({...p,limits:{...p.limits,[k]:pair}});
+                  pair[i]=n;pair[1-i]=i?Math.min(pair[0],n):Math.max(pair[1],n);if(k==="私人策划")set({...p,ordinaryLimits:{...(p.ordinaryLimits||ordinaryRates),[k]:pair}});else set({...p,limits:{...p.limits,[k]:pair}});
                 }}/>)}
               </div>)}
             </details>
@@ -528,6 +535,8 @@ export default function Calendar({ date }: { date: string }) {
           </details>
           <details className={card}>
             <summary className="text-xs text-stone-600">整月重排</summary>
+            <p className="text-xs">计划工作至少提前三天知情，临时新增即知情。旧工作安排可自选校正，不改变实际时间。</p>
+            <button className={btn} disabled={!noticeCorrection.count} onClick={()=>{const correction=correctWorkNotice(p,month);if(correction.count&&window.confirm("将提前 "+correction.count+" 项 "+month+" 尚未开始、尚未知情的旧工作安排的知情时间。旧版未记录是否人工改过知情时间，请确认这些自动工作可按前三天校正；历史、私人、已明确手动设置及导入工作不变。"))void commit(correction.plan,"已校正 "+correction.count+" 项工作知情时间")}}>校正工作知情时间（{noticeCorrection.count}）</button>
             <p className="text-xs">删除 {month} 完全位于本月的 {resetInfo.removed.length} 项计划（含导入的工作与日常安排）。保留其他月份（源演出关联的未来自动准备除外）及 {resetInfo.retainedCrossMonth.length} 项跨月计划、邀约聊天记录。确认后可重新导入重排。</p>
             <p className="text-[10px] text-stone-500">云端自动消息请保持联网同步；更新 Worker 后使用新版时间与转场规则。</p>
             {!reset?<button className={btn+" text-red-700"} disabled={!resetInfo.removed.length&&!resetInfo.retainedCrossMonth.length&&!resetInfo.pending.length&&!p.months.includes(month)} onClick={()=>{setResetCross(false);confirmReset(true)}}>清空当月计划</button>

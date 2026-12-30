@@ -1,7 +1,8 @@
-import {active,check,clock,city,day,familyDay,span,occurs,unknownTime,type Entry,type Plan,type Performance,type Preparation} from "./model";
+import {active,check,clock,city,day,familyDay,span,occurs,unknownTime,workNotice,type Entry,type Plan,type Performance,type Preparation} from "./model";
 import {LUNAR_FESTIVAL_DATES} from "../../utils/lunarFestivals";
 
-export const DEFAULT_PERSONAL_SHOOT:[number,number]=[1,2];
+export const DEFAULT_PERSONAL_SHOOT:[number,number]=[2,4];
+export const shootBounds=(p:Plan):[number,number]=>!p.personalShoot||(!p.personalShootUnified&&p.personalShoot[0]===1&&p.personalShoot[1]===2)?DEFAULT_PERSONAL_SHOOT:p.personalShoot;
 const prepWords=/彩排|联排|合练|学歌|学舞|学习|排练|训练|准备|庆功|宣传物料|宣传拍摄/;
 const attendance=/仅出席|无舞台|不表演|不演出|仅颁奖|只走红毯|仅走红毯|仅采访|观礼|探班|观看/;
 export function performanceOf(e:Entry):Performance {
@@ -112,7 +113,7 @@ export function planPreparations(p:Plan,month:string,now=clock(),rand=Math.rando
        if(!knownPlace(place))continue;
        const slot=fit(all,group,date,place,duration,[],false,phase==="舞台彩排");
        if(!slot||slot.start<source.notice)continue;
-       const e=check({id:crypto.randomUUID(),title:source.title+" · "+(phase==="学习"?"学歌学舞":phase),members:group,...slot,place,kind:"模拟",state:"确定",note:"为 "+day(source.start)+" 演出准备；以最新确定行程为准。",notice:source.notice>now?source.notice:now,preparation:{sourceId:source.id,fingerprint:fingerprint(source),phase}});
+       const e=check({id:crypto.randomUUID(),title:source.title+" · "+(phase==="学习"?"学歌学舞":phase),members:group,...slot,place,kind:"模拟",state:"确定",note:"为 "+day(source.start)+" 演出准备；以最新确定行程为准。",notice:source.notice>workNotice(slot.start,now)?source.notice:workNotice(slot.start,now),preparation:{sourceId:source.id,fingerprint:fingerprint(source),phase}});
        result.push(e);all.push(e);group.forEach(id=>remaining.set(id,(remaining.get(id)||0)-1));
      }
    }
@@ -126,7 +127,7 @@ const formalShoot=(e:Entry)=>{
  if(!["工作","模拟"].includes(e.kind)||e.members.length!==1||e.state==="取消")return false;
  const text=e.title+" "+(e.note||"");
  if(/商务|广告|代言|品牌|专业宣传|宣传物料|个人物料|公司物料|剧宣|歌宣/.test(text))return false;
- return e.socialShoot==="个人营业"||/个人营业(?:录制|拍摄)|(?:微博营业|微博妆造).*(?:妆造|拍摄|录制)|抖音营业|短视频营业|(?:自主|个人)企划.*(?:录制|拍摄)|粉丝营业.*(?:录制|拍摄)/.test(text);
+ return e.socialShoot==="个人营业"||e.socialShoot==="节日营业"&&/短录|录制/.test(e.title)||/个人营业(?:录制|拍摄)|(?:微博营业|微博妆造|高会营业).*(?:妆造|拍摄|录制)|抖音营业|短视频营业|(?:自主|个人)企划.*(?:录制|拍摄)|粉丝营业.*(?:录制|拍摄)/.test(text);
 };
 const festivalLabel=(d:string)=>{
  const solar:Record<string,string>={"01-01":"元旦","02-14":"情人节"};
@@ -139,41 +140,43 @@ export function planPersonalSocial(month:string,p:Plan,now=clock(),rand=Math.ran
  const all=p.entries.slice(),result:Entry[]=[],warnings:string[]=[];
  const dates=Array.from({length:31},(_,i)=>day(month+"-01",i)).filter(d=>d.startsWith(month)&&d>day(now)&&!familyDay(d));
  const groupRest=reserved||new Set(dates.filter(d=>!all.some(e=>active(e)&&span(e)[0]<=d&&span(e)[1]>=d)).slice(0,Math.min(4,Math.floor(dates.length/7))));
- const bounds=p.personalShoot||DEFAULT_PERSONAL_SHOOT;
+ const bounds=shootBounds(p);
  const open=(id:string,d:string)=>!groupRest.has(d)&&![-1,1].some(dir=>[1,2,3,4,5].every(n=>busyDay(all,id,day(d,n*dir))));
  const make=(id:string,d:string,title:string,duration:number,kind:Entry["socialShoot"],festival?:string,allowFree=true)=>{
-  if(kind==="个人营业"&&all.some(e=>e.members.includes(id)&&day(e.start)===d&&formalShoot(e)))return false;
+  if(all.some(e=>e.members.includes(id)&&day(e.start)===d&&formalShoot(e)))return false;
   const makeup=all.filter(e=>active(e)&&e.members.includes(id)&&occurs(e,d)&&!unknownTime(e)&&knownPlace(e.place)&&/物料|营业|商务|拍摄|录制|妆造/.test(e.title)&&!e.preparation&&performanceOf(e)==="无");
   for(const source of makeup){
    const slot=fit(all,[id],d,source.place,duration,[toMin(source.end)+15,toMin(source.start)-duration-15],true);
-   if(slot){const e=check({id:crypto.randomUUID(),title,members:[id],...slot,place:source.place,kind:"模拟",state:"确定",notice:now,socialShoot:kind,...(festival?{festivalDate:festival,note:"轻量社媒营业，视当天实际天气、作息灵活安排，不挤占家庭休息。"}:{})});result.push(e);all.push(e);return true;}
+   if(slot){const e=check({id:crypto.randomUUID(),title,members:[id],...slot,place:source.place,kind:"模拟",state:"确定",notice:workNotice(slot.start,now),socialShoot:kind,note:festival?"轻量节日短录，角色按当日想法自选抖音、微博或高会，也可灵活安排；天气、作息、家庭休息优先。":"角色当天自行决定抖音、微博或高会的平台和拍摄内容，不要求额外发多份。",...(festival?{festivalDate:festival}:{})});result.push(e);all.push(e);return true;}
   }
   if(!allowFree||busyDay(all,id,d)||!open(id,d))return false;
   const slot=fit(all,[id],d,"北京",duration);
   if(!slot)return false;
-  const e=check({id:crypto.randomUUID(),title,members:[id],...slot,place:"北京",kind:"模拟",state:"确定",notice:now,socialShoot:kind,...(festival?{festivalDate:festival,note:"轻量社媒营业，视当天实际天气、作息灵活安排，不挤占家庭休息。"}:{})});result.push(e);all.push(e);return true;
+  const e=check({id:crypto.randomUUID(),title,members:[id],...slot,place:"北京",kind:"模拟",state:"确定",notice:workNotice(slot.start,now),socialShoot:kind,note:festival?"轻量节日短录，角色按当日想法自选抖音、微博或高会，也可灵活安排；天气、作息、家庭休息优先。":"角色当天自行决定抖音、微博或高会的平台和拍摄内容，不要求额外发多份。",...(festival?{festivalDate:festival}:{})});result.push(e);all.push(e);return true;
  };
  for(const id of p.members){
   const count=()=>new Set(all.filter(e=>e.start.startsWith(month)&&e.members.includes(id)&&formalShoot(e)).map(e=>day(e.start))).size;
-  const ordered=[...dates.filter(d=>busyDay(all,id,d)),...shuffled(dates.filter(d=>!busyDay(all,id,d)),rand)];
-  const target=minimumOnly?bounds[0]:bounds[0]+Math.floor(rand()*(bounds[1]-bounds[0]+1));
-  for(let n=count();n<target;n++){
-    if(!ordered.some(d=>make(id,d,"个人营业录制（妆造）",60,"个人营业",undefined,dates.filter(d=>busyDay(all,id,d)).length<Math.floor(dates.length*2/3))))break;
-  }
-  if(count()<bounds[0]&&dates.length)warnings.push((p.names?.[id]||"成员")+"：本月个人营业录制保底未排足，固定工作和休息未被挤占。");
-  // Light optional festival posts, no all-day work. Respect ordinary Weibo max and do not duplicate an existing festival.
-  const cap=p.ordinaryLimits?.微博营业[1]??4;
-  const socialCount=()=>all.filter(e=>e.state!=="取消"&&e.start.startsWith(month)&&e.members.includes(id)&&(/微博营业|节日营业/.test(e.title)||e.socialShoot==="节日营业")).length;
-  if(!cap)continue;
-  // Scan next three days too, allowing a month-end preparation for next month's festival.
-  for(let n=0;n<35;n++){
+  const floor=Math.min(1,bounds[0]);
+  const crowded=()=>dates.filter(d=>busyDay(all,id,d)).length>=Math.floor(dates.length*2/3);
+  const target=minimumOnly||crowded()?floor:bounds[0]+Math.floor(rand()*(bounds[1]-bounds[0]+1));
+  if(!bounds[1]||!target)continue;
+  // Festival recording uses the same quota, not an extra platform allotment.
+  // Prefer the holiday where it fits, so a light short recording may satisfy the floor.
+  for(let n=0;n<35&&count()<target;n++){
     const holiday=day(month+"-01",n),label=festivalLabel(holiday);
-    if(!label||!dates.some(d=>d>=day(holiday,-3)&&d<=holiday)||familyDay(holiday)||socialCount()>=cap)continue;
+    if(!label||!dates.some(d=>d>=day(holiday,-3)&&d<=holiday)||familyDay(holiday))continue;
     if(all.some(e=>e.members.includes(id)&&e.state!=="取消"&&(e.festivalDate===holiday||((e.title+" "+(e.note||"")).includes(label)&&e.start.slice(0,10)>=day(holiday,-3)&&e.start.slice(0,10)<=holiday))))continue;
     const available=dates.filter(d=>d>=day(holiday,-3)&&d<=holiday);
     const wanted=[...available.filter(d=>busyDay(all,id,d)),...available.filter(d=>!busyDay(all,id,d)).reverse()];
-    wanted.some(d=>make(id,d,label+" · 节日营业（随拍 / 短录）",30,"节日营业",holiday,dates.filter(x=>busyDay(all,id,x)).length<Math.floor(dates.length*2/3)));
+    wanted.some(d=>make(id,d,label+" · 节日营业录制（短录）",30,"节日营业",holiday,!crowded()));
   }
+  const ordered=[...dates.filter(d=>busyDay(all,id,d)),...shuffled(dates.filter(d=>!busyDay(all,id,d)),rand)];
+  while(count()<target){
+    // Above the floor, stop if the remaining work calendar has reached its ordinary cap.
+    if(count()>=floor&&crowded())break;
+    if(!ordered.some(d=>make(id,d,"个人营业录制（妆造）",60,"个人营业",undefined,!crowded())))break;
+  }
+  if(count()<floor&&dates.length)warnings.push((p.names?.[id]||"成员")+"：本月个人营业录制保底未排足，固定工作和休息未被挤占。");
  }
  return {entries:result,warnings};
 }

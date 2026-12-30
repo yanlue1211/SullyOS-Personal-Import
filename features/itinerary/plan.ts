@@ -6,7 +6,7 @@ import {
   day,
   span,
   valid,
-  unique, ordinaryRates,
+  unique, ordinaryRates, workNotice,
   type Entry,
   type Plan,
   type Role,
@@ -197,14 +197,7 @@ export function scheduleMonth(
       const {d,members}=best;
       const starts = title.includes("微博营业（随拍）") ? "18:00" : undefined;
       const start = starts || (short ? "16:00" : rand() < 0.5 ? "10:00" : "14:00");
-      const lead = rand(),
-        n =
-          lead < 0.1
-            ? 0
-            : lead < 0.3
-              ? 1
-              : min + Math.floor(rand() * (max - min + 1));
-      const notice = day(d, -n) + "T08:00";
+      const notice = workNotice(d+"T"+start,now,day(d,-(min+Math.floor(rand()*(max-min+1))))+"T08:00");
       const e = check({
         id: crypto.randomUUID(),
         title,
@@ -215,7 +208,7 @@ export function scheduleMonth(
         kind: "模拟",
         state: "确定",
         place: "北京",
-        notice: notice < now ? now : notice,
+        notice,
       });
       occupy(e);
       result.push(e);
@@ -229,7 +222,7 @@ export function scheduleMonth(
   const amount = (range: number[]) =>
     Math.round((between(range) * days.length) / monthDays);
   for (const r of essentialsOnly?[]:releases) {
-    if (!p.limits["短视频营业"][1] || rand() > 0.85) continue;
+    if (rand() > 0.85) continue;
     const when = days.filter(
       (d) => d >= day(r.date, -7) && d <= day(r.date, 7),
     );
@@ -256,7 +249,7 @@ export function scheduleMonth(
   const warnings=[...prep.warnings,...social.warnings];
   if(essentialsOnly)return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
   const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
-  const keys=Object.keys(limits) as (keyof typeof limits)[];
+  const keys=(Object.keys(limits) as (keyof typeof limits)[]).filter(k=>k!=="短视频营业"&&k!=="微博营业");
   // Schedule the existing optional individual features before balancing subgroup seats.
   // Neither their quantity nor the subgroup quantity is increased to reach a quota.
   const individual=keys.indexOf("个人物料"),subgroup=keys.indexOf("小分队物料");
@@ -264,21 +257,14 @@ export function scheduleMonth(
   for (const k of keys) {
     const per = [
       "个人物料",
-      "微博营业",
       "私人策划",
       "商务拍摄",
-      "短视频营业",
       "录音棚工作",
       "试装",
     ].includes(k);
     const full = k === "全团物料" || k === "舞台合练" || k === "公司会议";
     for (const pool of per ? p.members.map((id) => [id]) : [p.members]) {
-      let count = amount(limits[k]);
-      if(k==="短视频营业"||k==="微博营业"){
-        const used=[...p.entries,...result].filter(e=>e.state!=="取消"&&e.start.startsWith(month)&&e.members.some(id=>pool.includes(id))&&
-          (k==="短视频营业"?e.socialShoot==="个人营业"||/抖音营业|短视频营业/.test(e.title):e.socialShoot==="节日营业"||/微博营业/.test(e.title))).length;
-        count=Math.max(0,count-used);
-      }
+      const count = amount(limits[k]);
       for (let i = 0; i < count; i++) {
         const size = per
           ? 1
@@ -291,29 +277,12 @@ export function scheduleMonth(
             ? [5, 10]
             : full
               ? [3, 7]
-              : k === "短视频营业"
-                ? [0, 1]
-                : [1, 3];
-        const title = k === "短视频营业" ? "抖音营业（妆造拍摄）" : k === "微博营业"
-          ? (rand() < 0.8 ? "微博营业（随拍）" : "微博营业（妆造拍摄）")
-          : k === "私人策划" ? "自主企划 · 选题与录制" : k === "个人物料" ? "个人物料（专业策划拍摄）" : k;
-        place(title, pool, size, a, b, days, k === "短视频营业" || k === "微博营业");
+              : [1, 3];
+        const title=k==="私人策划"?"自主企划 · 选题与录制":k==="个人物料"?"个人物料（专业策划拍摄）":k;
+        place(title,pool,size,a,b);
+
       }
     }
-  }
-  // Optional short individual sessions use only time left after shared work.
-  for (const id of p.members) {
-    const n = amount([0, p.practice ?? 4]);
-    for (let i = 0; i < n; i++)
-      place(
-        ["写歌", "练歌", "练舞"][Math.floor(rand() * 3)],
-        [id],
-        1,
-        0,
-        1,
-        days,
-        true,
-      );
   }
   return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
 }

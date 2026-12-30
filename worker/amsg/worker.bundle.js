@@ -276,7 +276,7 @@ function calendarContext(p, id, shared = false, now = clock()) {
   const lines = visible2.filter((e) => e.end >= day(d, -1) && e.start < day(d, 8)).sort((a, b) => a.start.localeCompare(b.start));
   const describe = (e) => {
     const when = e.state === "\u53D6\u6D88" ? "\u5DF2\u53D6\u6D88" : e.state === "\u6682\u5B9A" ? "\u6682\u5B9A" : e.end <= now ? "\u5386\u53F2\u8BA1\u5212" : e.start > now ? "\u5C06\u6765" : "\u5F53\u524D\u65F6\u6BB5";
-    const basic = e.kind === "\u6A21\u62DF" && !e.preparation && !e.socialShoot && e.start >= day(d, 2);
+    const basic = e.kind === "\u6A21\u62DF" && !e.preparation && !e.socialShoot && e.start >= day(d, 4);
     return basic ? e.start.slice(0, 10) + " " + when + " \u516C\u53F8\u9884\u7559\u5DE5\u4F5C\u65F6\u95F4" : [
       when,
       unknownTime(e) ? e.start.slice(0, 10) + "\uFF08\u65F6\u95F4\u5F85\u5B9A\uFF09" : e.start,
@@ -289,7 +289,7 @@ function calendarContext(p, id, shared = false, now = clock()) {
     ].filter(Boolean).join(" ");
   };
   const today = lines.filter((e) => occurs(e, d) || occurs(e, day(d, 1)));
-  const priority = (e) => e.kind === "\u6A21\u62DF" && !e.preparation && !e.socialShoot ? 1 : 0;
+  const priority = (e) => e.kind === "\u6A21\u62DF" && !e.preparation && !e.socialShoot && e.start >= day(d, 4) ? 1 : 0;
   const rest2 = lines.filter((e) => !today.includes(e)).sort((a, b) => priority(a) - priority(b) || a.start.localeCompare(b.start)).slice(0, 10).sort((a, b) => a.start.localeCompare(b.start));
   return "\n\u3010\u672C\u4EBA\u5DF2\u77E5\u65E5\u5386 \xB7 \u5317\u4EAC\u65F6\u95F4\u3011" + (familyDay(d) || familyDay(day(d, 1)) ? "\u9664\u5915\u81F3\u521D\u516D\u5404\u81EA\u4F18\u5148\u8FD4\u4E61\u3001\u966A\u5BB6\u4EBA\u548C\u4F11\u606F\uFF0C\u660E\u786E\u884C\u7A0B\u7167\u5E38\uFF0C\u4E0D\u9ED8\u8BA4\u961F\u53CB\u540C\u57CE\u6216\u89C1\u9762\uFF0C\u672A\u786E\u8BA4\u4E0D\u5F53\u6210\u5DF2\u56DE\u5BB6\u3002" : "") + (shared ? "" : "\u5E38\u4F4F\u5317\u4EAC\uFF0C\u9884\u8BA1\u6240\u5728\u5730 " + location2 + "\u3002") + "\u4EE5\u6700\u65B0\u53D8\u66F4\u4E3A\u51C6\uFF0C\u5DF2\u53D6\u6D88\u4E0D\u6267\u884C\uFF0C\u64AD\u51FA\u4E0D\u7B49\u4E8E\u5230\u573A\uFF0C\u8BA1\u5212\u4E0D\u8BC1\u660E\u5B9E\u9645\u7ECF\u5386\u3002\u5DE5\u4F5C\u9884\u7559\u4EA4\u901A\u5986\u53D1\u65F6\u95F4\uFF1B\u5F02\u5730\u76F8\u90BB\u5DE5\u4F5C\u53EF\u8FDE\u591C\u76F4\u63A5\u8F6C\u573A\uFF0C\u65F6\u95F4\u5F85\u5B9A\u4E0D\u7B49\u4E8E\u5168\u5929\u5360\u7528\uFF0C\u4E0D\u80FD\u636E\u4EA4\u901A\u9884\u7559\u53D6\u6D88\u786E\u5B9A\u5DE5\u4F5C\u3002\u7A7A\u95F2\u65F6\u53EF\u81EA\u4E3B\u5B89\u6392\u8BAD\u7EC3\u3001\u4F11\u606F\u548C\u79C1\u4EBA\u6D3B\u52A8\u3002\n" + [...today, ...rest2].map(describe).join("\n") + "\n";
 }
@@ -21723,7 +21723,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.6";
+var AMSG_BUNDLE_VERSION = "2026-12-30.7";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
