@@ -988,7 +988,7 @@ export const buildFirePack = async (
     '根据已有对话与本次任务给用户发送消息；无需扮演角色或模拟人类生活。',
     (usesInnerVoice(char) ? INNER_VOICE_FORMAT_REMINDER + '\n' : '') + systemPrompt + outputStyle.prompt,
     recalledHistory, '【最近对话】', recentTranscript + AMSG_SLOT_SELF_LOG,
-    timeAware ? `【当前时间】${AMSG_SLOT_CURRENT_TIME}${AMSG_SLOT_USER_CLOCK}` : '',
+    timeAware ? `【当前时间】${AMSG_SLOT_CURRENT_TIME}${AMSG_SLOT_USER_CLOCK}${AMSG_SLOT_SCENE}` : '',
     AMSG_SLOT_TASK_LIST, AMSG_SLOT_REALTIME_WORLD,
     '【本次任务】', AMSG_SLOT_TASK_INSTRUCTION,
   ].join('\n') : [

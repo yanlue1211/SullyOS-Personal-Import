@@ -27,6 +27,11 @@ try{
   await page.screenshot({path:dir+'/cards-'+width+'.png'});
   await page.locator('summary').filter({hasText:'行程设置'}).click();
   await page.locator('summary').filter({hasText:'成员与独立角色'}).click();
+  await page.locator('summary').filter({hasText:'生日预录 · 核对人设日期'}).click();
+  const birthday=page.getByPlaceholder('MM-DD').first();
+  await birthday.fill('02-24');
+  await page.getByText('02-24',{exact:false}).first().waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await page.getByLabel('成员甲行程跟随').waitFor();
   assert.equal(await page.getByLabel('成员甲行程跟随').inputValue(),'a');
   await page.getByLabel('成员甲行程跟随').scrollIntoViewIfNeeded();
@@ -50,7 +55,7 @@ try{
   await page.locator('nav').getByRole('button',{name:'行程页',exact:true}).click();
   await page.getByText('长沙节目录制',{exact:true}).waitFor();
   await page.locator('summary').filter({hasText:'月度导入'}).click();
-  await page.getByRole('button',{name:'补齐舞台准备与营业',exact:true}).click();
+  await page.getByRole('button',{name:'补齐舞台准备、生日预录与营业',exact:true}).click();
   await page.getByText(/关联演出 ·/).first().waitFor();
   await page.getByText(/关联演出 ·/).first().scrollIntoViewIfNeeded();
   await page.screenshot({path:dir+'/performance-prep-'+width+'.png'});

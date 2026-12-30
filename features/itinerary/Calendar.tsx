@@ -1,3 +1,4 @@
+import {birthdayOf} from "./birthdays";
 import React, { useEffect, useRef, useState } from "react";
 import ChatAvatarImage from "../../components/chat/ChatAvatarImage";
 import { useOS } from "../../context/OSContext";
@@ -185,7 +186,7 @@ export default function Calendar({ date }: { date: string }) {
           parsed.entries.includes(e),
         ),
       ];
-      const scheduled=scheduleMonth(month,{...plan,entries},parsed.releases,clock(),Math.random,plan.months.includes(month));
+      const scheduled=scheduleMonth(month,{...plan,entries},parsed.releases,clock(),Math.random,plan.months.includes(month),roster);
       setBatchMonthly(true);
       preview([...entries.slice(plan.entries.length),...scheduled.entries]);
       describe(
@@ -470,6 +471,17 @@ export default function Calendar({ date }: { date: string }) {
             <details className="border-t pt-2 space-y-2">
               <summary>成员与独立角色</summary>
               {chips(p.members,setRoster,characters)}
+              <details className="space-y-2 text-xs">
+                <summary>生日预录 · 核对人设日期</summary>
+                <p>提前 15–30 天找七人空档录制一次。月份和日期按 MM-DD 填写，留空读取人设。更改后保存设置，已排好的录制请直接在日历改。</p>
+                {roster.map(c=><label key={c.id} className="flex items-center gap-2">{c.name}
+                  <input className="w-24 rounded bg-stone-100 p-2" placeholder={birthdayOf(c,{...p,birthdays:{}})||"MM-DD"}
+                    value={p.birthdays?.[c.id]??""} maxLength={5} onChange={a=>{
+                      const birthdays={...p.birthdays};
+                      if(a.target.value)birthdays[c.id]=a.target.value;else delete birthdays[c.id];
+                      set({...p,birthdays});
+                    }}/>{birthdayOf(c,p)||"日期未确认，跳过"}</label>)}
+              </details>
               {p.members.filter(id=>!characters.some(c=>c.id===id)).map(id=><button key={id} className={btn} onClick={()=>setRoster(toggle(p.members,id))}>移除失效成员</button>)}
               <p className="text-xs text-stone-500">独立角色跟随正式成员的工作、营业、出差和变更，不加入团体邀约或共享私人计划。</p>
               {characters.filter(c=>!p.members.includes(c.id)).map(c=><label key={c.id} className="flex gap-2 items-center min-w-0">
@@ -504,7 +516,7 @@ export default function Calendar({ date }: { date: string }) {
                 : "首次导入同时安排剩余日期的日常工作和营业。"}{" "}
               将发送原文和成员挂载的日程相关世界书。
             </p>
-            <button className={btn+" w-full"} onClick={()=>{const out=scheduleMonth(month,p,[],clock(),Math.random,true);setBatchMonthly(false);preview(out.entries);describe(["补齐演出准备和营业（不另调用）",...out.warnings].join(" · "))}}>补齐舞台准备与营业</button>
+            <button className={btn+" w-full"} onClick={()=>{const out=scheduleMonth(month,p,[],clock(),Math.random,true,roster);setBatchMonthly(false);preview(out.entries);describe(["补齐演出准备、生日预录和营业（不另调用）",...out.warnings].join(" · "))}}>补齐舞台准备、生日预录与营业</button>
             <select
               className={input}
               aria-label="解析预设"

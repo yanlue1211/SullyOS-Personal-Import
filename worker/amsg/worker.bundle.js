@@ -21723,7 +21723,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.7";
+var AMSG_BUNDLE_VERSION = "2026-12-30.8";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -22280,6 +22280,7 @@ init_jobProtocol();
 init_arrivalAppointment();
 
 // worker/amsg/src/arrivalFire.ts
+init_model();
 init_arrivalAppointment();
 init_amsgFirePack();
 init_amsgLimits();
@@ -22328,6 +22329,7 @@ var arrivalAppointmentHandler = {
     return {
       messages: [...messages, { role: "user", content: [
         timeAware ? `\u5F53\u524D\u65F6\u523B\uFF08\u89D2\u8272\u6240\u5728\u5730\uFF09\uFF1A${new Intl.DateTimeFormat("zh-CN", { dateStyle: "full", timeStyle: "short", timeZone: (cloudPack ? newestPack?.tzId : input.tzId) || pack?.tzId || "UTC" }).format(ctx.now)}` : "",
+        timeAware && newestPack?.itinerary?.members?.length === 1 && newestPack.itinerary.members[0] === charId && Array.isArray(newestPack.itinerary.entries) ? calendarContext(newestPack.itinerary, charId, false, clock(ctx.now.getTime())) : "",
         `\u9884\u7EA6\u8BBE\u5B9A\uFF1A${JSON.stringify({ location: input.appointment.location, plan: input.appointment.plan })}`,
         recentHistory && (!cloudPack || freshCloudHistory) ? `\u8F83\u65B0\u540C\u6B65\u7684\u804A\u5929\u8BB0\u5F55\uFF08\u53EA\u4F5C\u5386\u53F2\u53C2\u8003\uFF09\uFF1A
 ${recentHistory}` : "",

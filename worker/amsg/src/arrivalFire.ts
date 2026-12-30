@@ -1,3 +1,4 @@
+import { calendarContext, clock } from '../../../features/itinerary/model';
 import { stripReasoningTags } from '@rei-standard/amsg-shared';
 import { ARRIVAL_APPOINTMENT_KIND, ARRIVAL_APPOINTMENT_NAMESPACE, ARRIVAL_APPOINTMENT_PROMPT, ARRIVAL_RECENT_CHAT_KEY, parseArrivalAppointmentOpening } from '../../../utils/arrivalAppointment';
 import { AMSG_FIRE_PACK_KEY, AMSG_SELF_LOG_KEY, amsgStateNamespace, parseFirePack, parseSelfLog, renderFirePack, unpackStateValue, type AmsgFirePack } from '../../../utils/amsgFirePack';
@@ -60,6 +61,9 @@ export const arrivalAppointmentHandler: FireKindHandler = {
         return {
             messages: [...messages, { role: 'user', content: [
                 timeAware ? `当前时刻（角色所在地）：${new Intl.DateTimeFormat('zh-CN', { dateStyle: 'full', timeStyle: 'short', timeZone: (cloudPack ? newestPack?.tzId : input.tzId) || pack?.tzId || 'UTC' }).format(ctx.now)}` : '',
+                timeAware && newestPack?.itinerary?.members?.length===1 && newestPack.itinerary.members[0]===charId
+                    && Array.isArray(newestPack.itinerary.entries)
+                    ? calendarContext(newestPack.itinerary,charId,false,clock(ctx.now.getTime())) : '',
                 `预约设定：${JSON.stringify({ location: input.appointment.location, plan: input.appointment.plan })}`,
                 recentHistory && (!cloudPack || freshCloudHistory) ? `较新同步的聊天记录（只作历史参考）：\n${recentHistory}` : '',
                 cloudPack ? '这是一次线下抵达判定，不是线上主动聊天。请用简洁但完整的第三人称现场开场，优先保证协议和实际抵达判断，不输出其他工具或线上心声标签。' : '',

@@ -54,6 +54,7 @@ export const rates = {
 };
 export const ordinaryRates = {微博营业:[2,4],私人策划:[0,1]};
 export type Plan = {
+  birthdays?: Record<string,string>;
   practice?: number;
   personalShoot?: [number,number];
   personalShootUnified?: boolean;
