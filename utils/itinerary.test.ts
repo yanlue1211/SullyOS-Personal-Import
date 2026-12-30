@@ -81,7 +81,8 @@ it("整月排程不占交通和已有工作，不回填过去，不重复占人"
   expect(work.some((e) => e.title === "全团物料")).toBe(true);
   for (const e of work) {
     expect(e.start > "2026-12-07" && e.start < "2027").toBe(true);
-    expect(["26", "27", "28"]).not.toContain(e.start.slice(8, 10));
+    expect(["26", "28"]).not.toContain(e.start.slice(8, 10));
+    if(e.start.slice(8,10)==="27"){expect(e.socialShoot).toBeTruthy();expect(e.place).toBe(base.place);expect(conflicts(e,[base])).toEqual([]);}
     expect(conflicts(e, work)).toEqual([]);
   }
 });
@@ -241,13 +242,13 @@ it("默认普通频次留出真实空闲日且保留固定工作；宣传仅在�
  const p={...empty(),members:["a","b","c","d","e","f","g"],entries:[{...base,start:"2027-01-12T11:00",end:"2027-01-12T18:00"}]};
  const all=simulate("2027-01",p,[],"2026-12-31T12:00",()=>0.56);
  for(const id of p.members){
-   expect(all.filter(e=>e.members.includes(id)).length).toBeLessThanOrEqual(20);
+   expect(new Set(all.filter(e=>e.members.includes(id)).map(e=>day(e.start))).size).toBeLessThanOrEqual(20);
    expect(all.filter(e=>e.members.includes(id)&&e.title.includes("个人物料")).length).toBeLessThanOrEqual(1);
  }
  expect(new Set(all.map(e=>e.start.slice(0,10))).size).toBeLessThanOrEqual(28);
  expect(all.some(e=>e.title.includes("抖音营业"))).toBe(true);
  expect(all.some(e=>e.title.includes("微博营业"))).toBe(true);
- expect(all.some(e=>e.start.startsWith("2027-01-12"))).toBe(false);
+ expect(all.some(e=>e.start.startsWith("2027-01-12")&&!e.socialShoot)).toBe(false);
 });
 it("云快照按跟随ID投影工作而不包含源私聊",async()=>{
  const {forCloud}=await import("../features/itinerary/store");
@@ -281,4 +282,129 @@ it("整月实际写入后发日历变更事件，重新读取云快照不再含�
   expect(events).toEqual(["calendar"]);
   expect((await forCloud(["a"],false))?.entries).toEqual([]);
  }finally{vi.unstubAllGlobals();now.mockRestore();}
+});
+
+it("演唱会跨月学习、联排多次、舞台彩排，只有表演参与者进入，避免重叠",async()=>{
+ const {planPreparations,reconcilePreparations}=await import("../features/itinerary/performances");
+ const show={...base,id:"concert",title:"正式演唱会",members:["a","b"],start:"2027-04-15T19:00",end:"2027-04-15T22:00",place:"长沙",notice:"2027-01-01T10:00"};
+ const p={...empty(),members:["a","b","c"],entries:[show]};
+ const out=planPreparations(p,"2027-04","2027-01-01T12:00",()=>0.5);
+ expect(out.warnings).toEqual([]);
+ for(const id of ["a","b"]){
+  const rows=out.entries.filter(e=>e.members.includes(id));
+  const learning=rows.filter(e=>e.preparation?.phase==="学习");
+  expect(learning).toHaveLength(6);
+  expect(learning.some(e=>e.start.startsWith("2027-02"))).toBe(true);
+  expect(learning.some(e=>e.start.startsWith("2027-03"))).toBe(true);
+  expect(rows.filter(e=>e.preparation?.phase==="联排")).toHaveLength(3);
+  expect(rows.filter(e=>e.preparation?.phase==="舞台彩排")).toHaveLength(1);
+ }
+ expect(out.entries.every(e=>!e.members.includes("c")&&e.preparation?.sourceId===show.id&&conflicts(e,[...out.entries,show]).length===0)).toBe(true);
+ expect(out.entries.find(e=>e.preparation?.phase==="舞台彩排")?.place).toBe("长沙");
+ expect(planPreparations({...p,entries:[...p.entries,...out.entries]},"2027-04","2027-01-01T12:00",()=>0.5).entries).toHaveLength(0);
+ const first=out.entries[0];const result=reconcilePreparations({...p,entries:[{...show,state:"取消"},...out.entries]},"2027-01-01T12:00");
+ expect(result.entries.every(e=>e.state==="取消")).toBe(true);
+ expect(calendarContext({...p,entries:[show,...out.entries]},"a",false,day(first.start,-2)+"T12:00")).toMatch(/学歌学舞/);
+});
+
+it("明确观众舞台前一天彩排、仅出席不加；已有手工彩排不重复",async()=>{
+ const {planPreparations,performanceOf}=await import("../features/itinerary/performances");
+ const stage={...base,id:"stage",title:"春晚录制",members:["a"],start:"2027-02-01T18:00",end:"2027-02-01T22:00",place:"长沙",notice:"2026-12-30T10:00"};
+ const attendance={...stage,id:"award",title:"微博之夜红毯",members:["b"],performance:"仅出席" as const};
+ const p={...empty(),members:["a","b"],entries:[stage,attendance]};
+ expect(performanceOf(attendance)).toBe("仅出席");
+ expect(performanceOf({...stage,title:"音乐节舞台及红毯采访"})).toBe("观众舞台");
+ expect(performanceOf({...stage,title:"微博之夜红毯采访"})).toBe("无");
+ const out=planPreparations(p,"2027-02","2026-12-30T12:00",()=>0.5);
+ expect(out.entries).toHaveLength(1);
+ expect(out.entries[0].start).toContain("2027-01-31");
+ const manual={...stage,id:"explicit",title:"春晚录制 · 彩排",start:"2027-01-31T17:00",end:"2027-01-31T20:00"};
+ expect(planPreparations({...p,entries:[stage,attendance,manual]},"2027-02","2026-12-30T12:00",()=>0.5).entries).toHaveLength(0);
+ const blocked={...manual,id:"fixed",title:"其他确定工作",start:"2027-01-31T00:00",end:"2027-01-31T23:59",place:"北京",timeUnknown:true};
+ const impossible=planPreparations({...p,entries:[stage,attendance,blocked]},"2027-02","2026-12-30T12:00",()=>0.5);
+ expect(impossible.entries).toHaveLength(0);expect(impossible.warnings[0]).toContain("缺少可用准备档期");
+});
+
+it("忙月个人营业保底用同日妆造短档，真实未知/全天则提醒，保留频次设置",async()=>{
+ const {planPersonalSocial}=await import("../features/itinerary/performances");
+ const jobs=Array.from({length:28},(_,i)=>({...base,id:"j"+i,title:"商务拍摄",members:["a"],start:day("2027-02-01",i)+"T10:00",end:day("2027-02-01",i)+"T15:00",place:"北京"}));
+ const p={...empty(),members:["a"],personalShoot:[1,1] as [number,number],ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]},entries:jobs};
+ const result=planPersonalSocial("2027-02",p,"2027-01-31T10:00",()=>0.5,true);
+ expect(result.entries).toHaveLength(1);expect(result.entries[0].title).toContain("个人营业录制");expect(conflicts(result.entries[0],jobs)).toHaveLength(0);
+ const blocked=jobs.map(e=>({...e,start:day(e.start)+"T00:00",end:day(e.end)+"T23:59",timeUnknown:true}));
+ const none=planPersonalSocial("2027-02",{...p,entries:blocked},"2027-01-31T10:00",()=>0.5,true);
+ expect(none.entries).toEqual([]);expect(none.warnings[0]).toContain("保底未排足");
+ expect(planPersonalSocial("2027-02",{...p,personalShoot:[0,0]},"2027-01-31T10:00",()=>0.5,true).entries).toHaveLength(0);
+});
+
+it("节日营业复用农历日期，短时提前或当天并计入普通营业，重复补齐不重排",async()=>{
+ const {planPersonalSocial}=await import("../features/itinerary/performances");
+ const p={...empty(),members:["a"],personalShoot:[0,0] as [number,number],ordinaryLimits:{微博营业:[1,1],私人策划:[0,0]}};
+ const first=planPersonalSocial("2027-06",p,"2027-05-31T12:00",()=>0.5,true);
+ expect(first.entries).toHaveLength(1);
+ expect(first.entries[0].festivalDate).toBe("2027-06-09");
+ expect(day(first.entries[0].start)>="2027-06-06"&&day(first.entries[0].start)<="2027-06-09").toBe(true);
+ expect(Date.parse(first.entries[0].end)-Date.parse(first.entries[0].start)).toBe(30*60000);
+ expect(planPersonalSocial("2027-06",{...p,entries:first.entries},"2027-05-31T12:00",()=>0.5,true).entries).toHaveLength(0);
+ const scheduled=simulate("2027-06",p,[],"2027-05-31T12:00",()=>0.5);
+ expect(scheduled.filter(e=>e.socialShoot==="节日营业"||e.title.includes("微博营业"))).toHaveLength(1);
+});
+
+it("改期取消只取消未来自动关联，保留历史和原导入的明确彩排",async()=>{
+ const {planPreparations,reconcilePreparations}=await import("../features/itinerary/performances");
+ const event={...base,id:"x",title:"巡演",members:["a"],start:"2027-03-15T19:00",end:"2027-03-15T23:00",place:"长沙",notice:"2026-12-31T12:00"};
+ const rows=planPreparations({...empty(),members:["a"],entries:[event]},"2027-03","2026-12-31T12:00",()=>0.4).entries;
+ const manual={...base,id:"manual",title:"巡演明确彩排",start:"2027-03-14T13:00",end:"2027-03-14T18:00",members:["a"]};
+ const p={...empty(),members:["a"],entries:[{...event,start:"2027-04-15T19:00",end:"2027-04-15T23:00"},...rows,manual]};
+ const next=reconcilePreparations(p,"2027-02-01T00:00");
+ expect(next.entries.find(e=>e.id==="manual")).toEqual(manual);
+ expect(next.entries.filter(e=>e.preparation&&e.start>"2027-02-01T00:00").every(e=>e.state==="取消")).toBe(true);
+ expect(next.entries.filter(e=>e.preparation&&e.start<="2027-02-01T00:00").every(e=>e.state==="确定")).toBe(true);
+ const added=planPreparations(next,"2027-04","2027-02-01T00:00",()=>0.4);
+ expect(added.entries.some(e=>e.preparation?.phase==="舞台彩排"&&e.start.startsWith("2027-04-14"))).toBe(true);
+ expect(planPreparations({...next,entries:[...next.entries,...added.entries]},"2027-04","2027-02-01T00:00",()=>0.4).entries).toHaveLength(0);
+});
+it("已排月份零调用补齐、明确舞台来源保留、从同一月度解析生成跨月准备",async()=>{
+ const {scheduleMonth}=await import("../features/itinerary/plan");
+ const parsed=parseMonth({entries:[{...base,title:"新春演唱会",performance:"演唱会",members:[0],start:"2027-04-01T18:00",end:"2027-04-01T22:00"}],releases:[],warnings:[]},"2027-04",[{id:"a",name:"甲"}],"2026-12-31T12:00");
+ const p={...empty(),members:["a"],months:["2027-04"],entries:parsed.entries,personalShoot:[1,1] as [number,number]};
+ const before=vi.mocked(safeFetchJson).mock.calls.length;
+ const out=scheduleMonth("2027-04",p,[], "2026-12-31T12:00",()=>0.5,true);
+ expect(out.entries.some(e=>e.preparation&&e.start.startsWith("2027-02"))).toBe(true);
+ expect(out.entries.some(e=>e.title==="个人营业录制（妆造）")).toBe(true);
+ expect(out.entries.some(e=>e.title==="全团物料")).toBe(false);
+ expect(vi.mocked(safeFetchJson).mock.calls).toHaveLength(before);
+ const repeat=scheduleMonth("2027-04",{...p,entries:[...p.entries,...out.entries]},[], "2026-12-31T12:00",()=>0.5,true);
+ expect(repeat.entries).toHaveLength(0);
+});
+
+
+it("专业物料、广告、品牌妆造不是个人粉丝营业，明确自主拍摄才计入保底",async()=>{
+ const {planPersonalSocial}=await import("../features/itinerary/performances");
+ const job={...base,id:"job",members:["a"],start:"2027-02-02T10:00",end:"2027-02-02T15:00",place:"北京"};
+ const p={...empty(),members:["a"],personalShoot:[1,1] as [number,number],ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]}};
+ for(const title of ["个人物料（专业策划拍摄）","个人宣传物料","商务妆造拍摄","品牌抖音营业","专题录制","妆造拍摄"]){
+  expect(planPersonalSocial("2027-02",{...p,entries:[{...job,title}]},"2027-01-31T10:00",()=>0.5,true).entries).toHaveLength(1);
+ }
+ for(const title of ["个人营业录制","微博营业（妆造拍摄）","抖音营业（妆造拍摄）","自主企划 · 选题与录制"]){
+  expect(planPersonalSocial("2027-02",{...p,entries:[{...job,title}]},"2027-01-31T10:00",()=>0.5,true).entries).toHaveLength(0);
+ }
+});
+
+it("手动编辑准备独立保留并去重，清空源月仅报告未开始自动关联取消数量",async()=>{
+ const {planPreparations,reconcilePreparations,preserveEditedPreparation,cancelledPreparations}=await import("../features/itinerary/performances");
+ const show={...base,id:"show",title:"春晚录制",members:["a"],start:"2027-02-01T18:00",end:"2027-02-01T22:00",place:"长沙",notice:"2026-12-30T10:00"};
+ const now="2026-12-30T12:00";
+ const p={...empty(),members:["a"],entries:[show]};
+ const auto=planPreparations(p,"2027-02",now,()=>0.5).entries[0];
+ expect(preserveEditedPreparation(auto,auto)).toEqual(auto);
+ const edited=preserveEditedPreparation(auto,{...auto,title:"我安排的舞台走位",notice:"2026-12-31T10:00"});
+ expect(edited.kind).toBe("工作");expect(edited.preparation?.manual).toBe(true);
+ expect(planPreparations({...p,entries:[show,edited]},"2027-02",now,()=>0.5).entries).toHaveLength(0);
+ const old={...auto,id:"past",start:"2026-12-29T10:00",end:"2026-12-29T12:00"};
+ const cleared=monthReset({...p,entries:[show,auto,{...edited,id:"manual-edited"},old]},"2027-02").plan;
+ expect(cancelledPreparations(cleared,now).map(e=>e.id)).toEqual([auto.id]);
+ expect(reconcilePreparations(cleared,now).entries.find(e=>e.preparation?.manual)).toEqual({...edited,id:"manual-edited"});
+ expect(reconcilePreparations(cleared,now).entries.find(e=>e.id==="past")).toEqual(old);
+ expect(preserveEditedPreparation(edited,{...edited,kind:"私人"}).preparation).toBeUndefined();
 });

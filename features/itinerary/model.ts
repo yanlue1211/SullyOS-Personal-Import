@@ -18,6 +18,8 @@ export const team = [
   "贺峻霖",
 ];
 export type Role = { id: string; name: string };
+export type Performance = "演唱会" | "观众舞台" | "仅出席" | "无";
+export type Preparation = "学习" | "联排" | "舞台彩排";
 export type Entry = {
   id: string;
   title: string;
@@ -32,6 +34,10 @@ export type Entry = {
   back?: string;
   note?: string;
   timeUnknown?: boolean;
+  performance?: Performance;
+  preparation?: {sourceId:string; fingerprint:string; phase:Preparation; manual?:boolean};
+  socialShoot?: "个人营业" | "节日营业";
+  festivalDate?: string;
 };
 export const rates = {
   全团物料: [1, 3],
@@ -48,6 +54,7 @@ export const rates = {
 export const ordinaryRates = {微博营业:[2,4],私人策划:[0,1]};
 export type Plan = {
   practice?: number;
+  personalShoot?: [number,number];
   enableInvites?: boolean;
   invites?: import("./invite").Thread[];
   names?: Record<string, string>;
@@ -100,6 +107,10 @@ export function check(e: Entry) {
     !valid(e.end) ||
     e.start >= e.end ||
     !valid(e.notice) ||
+    (e.performance!==undefined && !["演唱会","观众舞台","仅出席","无"].includes(e.performance)) ||
+    (e.preparation!==undefined && (!e.preparation?.sourceId || typeof e.preparation.fingerprint!=="string" || (e.preparation.manual!==undefined&&typeof e.preparation.manual!=="boolean") || !["学习","联排","舞台彩排"].includes(e.preparation.phase))) ||
+    (e.socialShoot!==undefined && !["个人营业","节日营业"].includes(e.socialShoot)) ||
+    (e.festivalDate!==undefined && !valid(e.festivalDate+"T00:00")) ||
     (e.timeUnknown !== undefined && typeof e.timeUnknown !== "boolean") ||
     !["工作", "模拟", "私人", "播出", "休假"].includes(e.kind) ||
     !["确定", "暂定", "取消"].includes(e.state)
@@ -162,6 +173,7 @@ export function decode(raw?: string | null): Plan {
     (!Number.isInteger(p.practice) || p.practice < 0 || p.practice > 31)
   )
     throw Error("练习次数无效");
+  if (p.personalShoot!==undefined && (!Array.isArray(p.personalShoot)||p.personalShoot.length!==2||!p.personalShoot.every(n=>Number.isInteger(n)&&n>=0&&n<=31)||p.personalShoot[0]>p.personalShoot[1])) throw Error("个人营业录制频次异常");
   p.entries.forEach(check);
   if (
     p.invites !== undefined &&
@@ -212,7 +224,7 @@ export function conflicts(e: Entry, all: Entry[], ids?: string[]) {
     x.start < e.end && x.end > e.start);
 }
 /** Distinct adjacent cities signal travel only, never erase fixed work. */
-const city = (place:string)=>place.match(/北京|上海|广州|深圳|重庆|成都|长沙|杭州|天津|南京|西安|武汉|青岛|厦门|苏州|福州|香港|澳门|南昌|郑州|合肥|海口|三亚|昆明|贵阳|大连|沈阳|哈尔滨|宁波|无锡|珠海|佛山|济南/)?.[0] || place.trim();
+export const city = (place:string)=>place.match(/北京|上海|广州|深圳|重庆|成都|长沙|杭州|天津|南京|西安|武汉|青岛|厦门|苏州|福州|香港|澳门|南昌|郑州|合肥|海口|三亚|昆明|贵阳|大连|沈阳|哈尔滨|宁波|无锡|珠海|佛山|济南/)?.[0] || place.trim();
 export function transfers(e: Entry, all: Entry[], ids?: string[]) {
   if (!active(e) || !e.place || /待定|未知|不详|或|线上/.test(e.place)) return [];
   return all.filter(x => x.id !== e.id && active(x) && x.place && city(x.place) !== city(e.place) &&
@@ -300,7 +312,7 @@ export function calendarContext(
             : e.start > now
               ? "将来"
               : "当前时段";
-    const basic = e.kind === "模拟" && e.start >= day(d, 2);
+    const basic = e.kind === "模拟" && !e.preparation && !e.socialShoot && e.start >= day(d, 2);
     return basic
       ? e.start.slice(0, 10) + " " + when + " 公司预留工作时间"
       : [
@@ -320,7 +332,8 @@ export function calendarContext(
           .join(" ");
   };
   const today = lines.filter((e) => occurs(e, d) || occurs(e, day(d, 1)));
-  const rest = lines.filter((e) => !today.includes(e)).slice(0, 10);
+  const priority=(e:Entry)=>e.kind==="模拟"&&!e.preparation&&!e.socialShoot?1:0;
+  const rest = lines.filter(e=>!today.includes(e)).sort((a,b)=>priority(a)-priority(b)||a.start.localeCompare(b.start)).slice(0,10).sort((a,b)=>a.start.localeCompare(b.start));
   return (
     "\n【本人已知日历 · 北京时间】" +
     (familyDay(d) || familyDay(day(d, 1))

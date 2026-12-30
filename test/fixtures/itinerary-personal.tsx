@@ -21,6 +21,7 @@ function Fixture(){
  make('p1','私下约饭',['a'],month+'-05','20:00','21:00','北京','私人'),
  make('p2','私人日程',['copy'],month+'-06','12:00','14:00','北京','私人'),
  make('w2','全团舞台排练',['a','b','c'],month+'-10','10:00','17:00','北京','工作','暂定'),
+ {...make('concert','演示演唱会',['a'],month+'-25','19:00','22:00','长沙'),performance:'演唱会'},
  ]});setReady(true);})();},[]);
  const os:any={characters:chars,apiPresets:[],apiConfig:{},userProfile:{name:'演示'},addToast:()=>{}};
  return <OSPreviewProvider value={os}><div className="h-full flex flex-col"><nav className="shrink-0 px-3 py-2 text-xs flex gap-3"><button onClick={()=>setShow('agenda')}>行程页</button><button onClick={()=>setShow('desktop')}>桌面日历</button></nav><div className="flex-1 min-h-0 overflow-auto p-2">{ready&&(show==='agenda'?<Calendar date={selected}/>:<TimeContractCalendar characters={chars} mode="minimal" contentColor="#475569" openApp={()=>setShow('agenda')} tasks={[]} anniversaries={[]}/>)}</div></div></OSPreviewProvider>
