@@ -1251,8 +1251,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                             onClick={event=>{if(!event.detail && !voiceBusy) onPanelAction('voice-input');}}><Microphone/></button>
                         <button aria-label="相册" className="sully-chat-tool-photos" onClick={()=>{onCancelAutoReply?.();setShowPanel('none');photosOnly.current?.click()}}><Image/></button>
                         <button aria-label="相机" className="sully-chat-tool-camera" onClick={()=>{onCancelAutoReply?.();setShowPanel('none');setCameraOpen('direct')}}><Camera/></button>
-                        <button aria-label="表情" data-chat-panel-toggle className="sully-chat-tool-emoji" onPointerDown={e=>panelPointer(e,'emojis')} onClick={e=>{if(!e.detail)openPanel('emojis')}}><Smiley/></button>
-                        <button aria-label="更多" data-chat-panel-toggle className="sully-chat-tool-more" onPointerDown={e=>panelPointer(e,'actions')} onClick={e=>{if(!e.detail)openPanel('actions')}}><Plus/></button>
+                        <button aria-label="表情" aria-expanded={showPanel==='emojis'} data-chat-panel-toggle className="sully-chat-tool-emoji" onPointerDown={e=>panelPointer(e,'emojis')} onClick={e=>{if(!e.detail)openPanel('emojis')}}><Smiley/></button>
+                        <button aria-label="更多" aria-expanded={showPanel==='actions'} data-chat-panel-toggle className="sully-chat-tool-more" onPointerDown={e=>panelPointer(e,'actions')} onClick={e=>{if(!e.detail)openPanel('actions')}}><Plus/></button>
                     </div>}
                     {emojiSelectionMode && (
                         <div className={`absolute inset-0 z-10 ${isPixelStyle ? 'bg-[#eadfce]/70 backdrop-blur-[2px]' : isDiscordStyle ? 'bg-slate-950/70 backdrop-blur-[2px]' : 'bg-slate-900/20 backdrop-blur-[2px]'}`} />

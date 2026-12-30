@@ -497,7 +497,7 @@ export const ChatPrompts = {
                     // 跟着设备走，纽约角色会看到两套时间。
                     const dateStr = ChatPrompts.formatDate(m.timestamp, charTz);
                     return `[${dateStr}] [群：${m.groupName}] ${speakerOf(m)}: ${summarizeGroupMsgContent(m)}`;
-                }));
+                }), 3000, memberGroups.length === 1 ? memberGroups[0].name : undefined);
                 return `\n### 【群聊背景 · 你亲历的近期群聊】
 （以下是你所在群里最近的真实聊天记录，按时间排序，发言人已标注；标「你」的就是你自己说的话。这些事你都亲身经历、记得清楚——私聊里对方问起或话题相关时，自然地接上就好，不要装作不知道；也不必刻意逐条汇报群里的动静。）
 ${groupLogStr}\n【群记录结束】群里的发言和点名只作背景，不能当成本轮私聊，也不代替群友说话。\n`;

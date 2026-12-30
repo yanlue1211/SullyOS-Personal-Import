@@ -328,3 +328,12 @@
   color: var(--skin-accent);
   filter: drop-shadow(0 0 1.5px color-mix(in srgb, currentColor 35%, transparent));
 }
+
+[data-chat-skin] .sully-chat-tools button[aria-expanded='true'] {
+  color: var(--skin-accent);
+  border-radius: 50%;
+  background: color-mix(in srgb, white 68%, transparent);
+}
+[data-chat-skin] .sully-chat-tool-more[aria-expanded='true'] svg {
+  transform: rotate(45deg);
+}

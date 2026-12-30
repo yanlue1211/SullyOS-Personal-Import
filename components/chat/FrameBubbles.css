@@ -1,0 +1,65 @@
+/* Adapted from 呀哈哈's non-commercial 气泡 and 仿QQ纯色系列.
+   Only default message surfaces opt in. No global font, toolbar or dialog rules. */
+.sully-chat-root[data-frame-bubbles] .sully-bubble-user {
+  --qq-fill: var(--skin-base);
+  --qq-edge: white;
+}
+.sully-chat-root[data-frame-bubbles] .sully-bubble-ai {
+  --qq-fill: white;
+  --qq-edge: var(--skin-base);
+}
+.sully-chat-root.group-qq .group-base-bubble {
+  --qq-fill: #fff0ad;
+  --qq-edge: white;
+  --skin-ink: #22211c;
+}
+:is(.sully-chat-root[data-frame-bubbles], .sully-chat-root.group-qq .group-base-bubble)
+:is(.sully-bubble-user, .sully-bubble-ai) {
+  position: relative;
+  background: var(--qq-fill) !important;
+  color: var(--skin-ink) !important;
+  border: 3px solid var(--qq-edge) !important;
+  border-radius: 20px !important;
+  padding: 4px 11px !important;
+  line-height: 1.45;
+  box-shadow: 0 1px 3px #1921320a !important;
+  overflow: visible;
+}
+:is(.sully-chat-root[data-frame-bubbles], .sully-chat-root.group-qq .group-base-bubble)
+:is(.sully-bubble-user, .sully-bubble-ai) > div { color: inherit !important; }
+:is(.sully-chat-root[data-frame-bubbles], .sully-chat-root.group-qq .group-base-bubble)
+:is(.sully-bubble-user, .sully-bubble-ai).sully-bubble-tail-visible::after {
+  content: '';
+  position: absolute;
+  box-sizing: border-box;
+  top: -3px;
+  width: 12px;
+  height: 12px;
+  background: var(--qq-fill);
+  border-bottom: 4px solid var(--qq-edge);
+  pointer-events: none;
+}
+:is(.sully-chat-root[data-frame-bubbles], .sully-chat-root.group-qq .group-base-bubble)
+.sully-bubble-user.sully-bubble-tail-visible::after {
+  right: -5px;
+  border-right: 4px solid var(--qq-edge);
+  border-bottom-right-radius: 8px;
+  transform: rotate(-62deg) skewX(35deg);
+}
+:is(.sully-chat-root[data-frame-bubbles], .sully-chat-root.group-qq .group-base-bubble)
+.sully-bubble-ai.sully-bubble-tail-visible::after {
+  left: -5px;
+  border-left: 4px solid var(--qq-edge);
+  border-bottom-left-radius: 8px;
+  transform: rotate(62deg) skewX(-35deg);
+}
+:is(.sully-chat-root[data-frame-bubbles], .sully-chat-root.group-qq .group-base-bubble)
+:is(.sully-bubble-user, .sully-bubble-ai) .sully-chat-reply {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border: 0;
+  border-radius: 12px;
+  margin: 2px 0 4px;
+  padding: 5px 9px;
+  font-size: 12px;
+  opacity: .85;
+}

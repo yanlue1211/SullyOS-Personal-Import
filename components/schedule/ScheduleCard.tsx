@@ -277,7 +277,6 @@ export const ScheduleCardView: React.FC<ScheduleCardProps & {theme:OSTheme;previ
                     {!compact && onReroll && (
                         <button
                             disabled={blocked} onClick={onReroll}
-                            disabled={isGenerating}
                             aria-label="按最新聊天和记忆重新生成今日余下日程"
                             title="按最新聊天和记忆重新安排今日剩余时段"
                             className="inline-flex items-center justify-center gap-1.5 text-[10px] font-bold px-3 py-1.5 rounded-full border shadow-sm transition-all hover:brightness-105 active:scale-95 disabled:opacity-40"

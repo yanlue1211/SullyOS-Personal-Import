@@ -196,3 +196,12 @@ it('主动未回只识别近一天一小时以上仍未回复的主动投递', (
   row.metadata.activeMsg2.messageType = 'instant';
   expect(unansweredPush(row, now, 0)).toBe(false);
 });
+
+it('同群同日仅省去重复群名，跨天、截窗与多行正文不丢身份',()=>{
+ const a='[2026-12-30 23:58] [群：家] 甲: 甲的消息';
+ const b='[2026-12-30 23:59] [群：家] 乙: 好\n第二行';
+ const c='[2026-12-31 00:01] [群：家] 你（丙）: 晚安';
+ expect(groupBudget([a,b,c],3000,'家')).toBe([a,'[2026-12-30 23:59] 乙: 好\n第二行',c].join('\n'));
+ expect(groupBudget([a,b,c],3000)).toBe([a,b,c].join('\n'));
+ expect(groupBudget([b,c],3000,'家')).toBe(b+'\n'+c);
+});

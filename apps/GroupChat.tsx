@@ -15,6 +15,7 @@ import {noteView} from '../utils/groupChat/visits';
 import {setVisibleGroup} from '../utils/groupChat/presence';
 import {useChatDraftText} from '../hooks/useChatDraft';
 import './groupFriends.css';
+import '../components/chat/FrameBubbles.css';
 import { useCropPicker } from '../components/os/ImageCropDialog';
 import { blobToDataUrl } from '../utils/blobRef';
 import { groupSearchWindow } from '../utils/groupSearchWindow';
@@ -514,7 +515,7 @@ const GroupMessageItem = React.memo(({
                             />
                         )}
                         {msg.replyTo && (
-                            <div className="relative z-10 mb-1 text-[10px] bg-black/5 p-1.5 rounded-md border-l-2 border-current opacity-60 flex flex-col gap-0.5 max-w-full overflow-hidden">
+                            <div className="sully-chat-reply relative z-10 mb-1 text-[10px] bg-black/5 p-1.5 rounded-md border-l-2 border-current opacity-60 flex flex-col gap-0.5 max-w-full overflow-hidden">
                                 <span className="font-bold opacity-90 truncate">{msg.replyTo.name}</span>
                                 {/* 历史快照里可能原样存着令牌 / data: / 图床 URL，直接截 10 个字
                                     就成了气泡里一串 `blobref:b_`；交给写入端同一个快照函数换占位符 */}
@@ -2563,7 +2564,7 @@ ${memberTimeline || '(暂无互动记录)'}
                             nameOf={nameOf}
                             onPacketClick={openPacketDetail}
                             styleConfig={isUser ? userBubbleTheme.user : (memberTheme?.ai || PRESET_THEME_GROUP.ai)}
-                            themeScopeClass={(isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme'))+((isUser?!activeGroup?.userBubbleThemeId:!memberTheme)?' group-base-bubble':'')}
+                            themeScopeClass={(isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme'))+((isUser?!activeGroup?.userBubbleThemeId:!memberTheme || (memberTheme.id==='default' && memberTheme.type==='preset' && !memberTheme.customCss))?' group-base-bubble':'')}
                             isFirstInGroup={qq||isFirstInGroup}
                             isLastInGroup={isLastInGroup}
                             isLatestMessage={!nextMessage}

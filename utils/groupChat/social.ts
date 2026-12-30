@@ -105,7 +105,7 @@ export function recentForPrivate(
   }
   return result.reverse();
 }
-export function groupBudget(lines: string[], limit = 3000) {
+export function groupBudget(lines: string[], limit = 3000, singleGroup?: string) {
   const result: string[] = [];
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].slice(0, 500);
@@ -115,7 +115,24 @@ export function groupBudget(lines: string[], limit = 3000) {
     result.push(line);
     limit -= cost;
   }
-  return result.reverse().join('\n');
+  result.reverse();
+  // Budget first, then abbreviate only generated prefixes. Never strip a line
+  // inside the message body or drop the first retained date at the cutoff.
+  if (singleGroup && !/[\r\n]/.test(singleGroup)) {
+    let previous = '';
+    const label = ' [群：' + singleGroup + '] ';
+    return result.map(line => {
+      const date = line.slice(1,11);
+      if (!/^\[\d{4}-\d\d-\d\d \d\d:\d\d\]/.test(line) || !line.startsWith(label,18)) {
+        previous = '';
+        return line;
+      }
+      const compact = date === previous ? line.slice(0,18) + ' ' + line.slice(18 + label.length) : line;
+      previous = date;
+      return compact;
+    }).join('\n');
+  }
+  return result.join('\n');
 }
 export function privateForGroup(
   messages: Message[],

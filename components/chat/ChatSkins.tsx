@@ -1,6 +1,12 @@
 import React from 'react';
 import { followedWhiteboxCss } from '../../utils/whiteboxParts';
 import './ChatSkins.css';
+import './FrameBubbles.css';
+
+export function frameBubbles(themeId: string, custom: boolean, layers: (string | undefined)[]) {
+  return themeId === 'default' && !custom &&
+    !layers.some(css => css && followedWhiteboxCss(css, ['bubbles']));
+}
 
 export const skins = {
   gold: ['奶油黄', '#fff6d8', '#ffe9b3', '#704322', '#a06a08'],
