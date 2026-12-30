@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
+import ChatAvatarImage from "../../components/chat/ChatAvatarImage";
 import { useOS } from "../../context/OSContext";
 import {
   check,
   clock,
-  conflicts,
+  conflicts, ordinaryRates, transfers, unknownTime, kindLabel, seesEntry, followsSource, projectWork, monthReset,
   day,
   occurs,
   team,
@@ -30,6 +31,9 @@ export default function Calendar({ date }: { date: string }) {
     [d, select] = useState(date || clock().slice(0, 10)),
     [filter, filterBy] = useState<string[]>([]);
   const [type, kind] = useState("全部"),
+    [monthView, monthMode] = useState(!date),
+    [reset, confirmReset] = useState(false),
+    [resetCross,setResetCross]=useState(false),
     [editing, edit] = useState<Entry>(),
     [raw, text] = useState(""),
     [preset, pick] = useState("");
@@ -59,7 +63,7 @@ export default function Calendar({ date }: { date: string }) {
     };
   }, []);
   useEffect(() => {
-    if (date) select(date);
+    if (date) {select(date);monthMode(false);}
   }, [date]);
   const editor = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
@@ -67,6 +71,7 @@ export default function Calendar({ date }: { date: string }) {
   }, [editing?.id]);
   if (!p) return <p>{problem || "正在读取行程…"}</p>;
   const plan = p;
+  const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
   const list = batch
     ? [
         ...p.entries,
@@ -74,10 +79,34 @@ export default function Calendar({ date }: { date: string }) {
       ]
     : p.entries;
   const roster = characters.filter((c) => p.members.includes(c.id));
+  const followers = characters.filter(c=>!!followsSource(p,c.id));
+  const people = [...roster,...followers];
+  const viewed = [...new Set(filter)];
+  const projected = list.map(e=>projectWork(p,e,viewed));
+  const applicable = (e:Entry)=>projectWork(p,e,viewed);
+  const changeMonth = (n:number) => {
+    const [y,m]=month.split("-").map(Number);
+    select(new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,10));
+    monthMode(true); confirmReset(false);setResetCross(false);
+  };
+  const dates = Array.from({length:31},(_,i)=>day(month+"-01",i)).filter(x=>x.startsWith(month));
+  const monthEntries = list.filter(e=>day(e.start)<=dates.at(-1)! && day(e.end)>=dates[0]);
+  const resetInfo=monthReset(p,month);
+  const finalReset=monthReset(p,month,resetCross);
+  const timeText=(e:Entry)=>unknownTime(e) ? day(e.start)+(day(e.end)!==day(e.start)?" ～ "+day(e.end):"")+" · 时间待定"
+    : e.start.replace("T"," ")+" ～ "+(day(e.end)===day(e.start)?e.end.slice(11):e.end.replace("T"," "));
+  const badge=(c:typeof characters[number]) => c.avatar && /^(https?:|data:|blob:|blobref:|assets\/)/.test(c.avatar)
+    ? <ChatAvatarImage value={c.avatar} alt="" className="w-6 h-6 rounded-full object-cover bg-amber-100"/>
+    : <span className="flex items-center justify-center w-6 h-6 rounded-full bg-amber-100 text-[11px] text-stone-700">{c.avatar||c.name.slice(0,1)}</span>;
+  const setRoster=(ids:string[])=>{
+    const follows=Object.fromEntries(Object.entries(p.follows||{}).filter(([id,source])=>!ids.includes(id)&&ids.includes(source)));
+    if(filter.some(id=>!ids.includes(id)&&!follows[id]))filterBy([]);
+    set({...p,members:ids,follows});
+  };
   const visible = list.filter(
     (e) =>
-      (!filter.length || filter.some((id) => e.members.includes(id))) &&
-      (type === "全部" || type === e.kind),
+      ((!filter.length && (!p.members.length || e.members.some(id=>p.members.includes(id)))) || filter.some((id) => seesEntry(p,e,id))) &&
+      (type === "全部" || type === e.kind || (type==="工作" && e.kind==="模拟")),
   );
   const today = visible
     .filter((e) => occurs(e, d))
@@ -94,7 +123,7 @@ export default function Calendar({ date }: { date: string }) {
             characters
               .filter(
                 (c) =>
-                  next.members.includes(c.id) ||
+                  next.members.includes(c.id) || !!followsSource(next,c.id) ||
                   next.entries.some((e) => e.members.includes(c.id)),
               )
               .map((c) => [c.id, c.name]),
@@ -117,7 +146,7 @@ export default function Calendar({ date }: { date: string }) {
       id: crypto.randomUUID(),
       members: filter.length ? filter : plan.members,
       title: "",
-      kind: "工作",
+      kind: filter.some(id=>!!followsSource(p,id)) ? "私人" : "工作",
       place: "北京",
       state: "确定",
       notice: clock(),
@@ -171,42 +200,30 @@ export default function Calendar({ date }: { date: string }) {
     }
   }
   const row = (e: Entry) => {
-    const clash = conflicts(e, list);
+    const shown=applicable(e);
+    const clash = conflicts(shown,projected,viewed);
+    const transit = transfers(shown,projected,viewed);
+    const inherited=filter.length===1 && !e.members.includes(filter[0]) && seesEntry(p,e,filter[0]);
     return (
-      <div key={e.id} className={card}>
-        <p className="text-xs text-stone-500">
-          {e.start.replace("T", " ")} ～{" "}
-          {e.end.slice(0, 10) === e.start.slice(0, 10)
-            ? e.end.slice(11)
-            : e.end.replace("T", " ")}
-        </p>
-        <b className={e.state === "取消" ? "line-through opacity-60" : ""}>
-          {e.title}
-        </b>
-        <p className="text-xs">
-          {e.kind} · {e.state} · {e.place || "地点待定"} ·{" "}
-          {e.members.map(role).join("、")}
-        </p>
-        <p className="text-xs text-stone-500">
-          知情 {e.notice.replace("T", " ")} {e.note}
-        </p>
-        {!!clash.length && (
-          <p className="text-xs text-red-700">
-            时间或交通可能冲突 · {clash.map((x) => x.title).join("、")}
-          </p>
-        )}
-        <button className={btn} onClick={() => edit(e)}>
-          编辑 / 取消
-        </button>
-        {!!batch && (
-          <button
-            className={btn}
-            onClick={() => preview(batch.filter((x) => x.id !== e.id))}
-          >
-            移出草稿
-          </button>
-        )}
-      </div>
+      <article key={e.id} className={card+" !space-y-1.5"}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">{kindLabel(e)}</span>
+          <span className="text-[10px] text-stone-500">{e.state}{inherited?" · 跟随共享":""}</span>
+        </div>
+        <b className={"block text-sm "+(e.state === "取消" ? "line-through opacity-60" : "")}>{e.title}</b>
+        <div className="text-xs text-stone-600 tabular-nums">{timeText(e)}</div>
+        <div className="flex items-center gap-1 text-xs text-stone-600"><span>⌖</span><span>{e.place||"地点待定"}</span></div>
+        <div className="flex items-center gap-1 flex-wrap text-xs">
+          {e.members.map(id=>{const c=characters.find(x=>x.id===id);return <span key={id} className="inline-flex gap-1 items-center bg-stone-50 rounded-full px-1 py-0.5">{c?badge(c):null}{role(id)}</span>})}
+        </div>
+        {e.note&&<p className="text-xs text-stone-500">{e.note}</p>}
+        {!!clash.length&&<div className="rounded-xl bg-red-50 px-2 py-1.5 text-xs text-red-800"><b>时间重叠</b>{clash.map(x=><div key={x.id}>{x.title} · {timeText(x)}</div>)}</div>}
+        {!!transit.length&&<div className="rounded-xl bg-amber-100/60 px-2 py-1.5 text-xs text-amber-900"><b>注意转场</b>{transit.map(x=><div key={x.id}>{x.place} · {x.title}</div>)}</div>}
+        <div className="flex justify-end gap-1">
+          {!inherited&&(!batch||batch.some(x=>x.id===e.id))&&<button className={btn} onClick={()=>edit(e)}>编辑 / 取消</button>}
+          {!!batch&&batch.some(x=>x.id===e.id)&&<button className={btn} onClick={()=>preview(batch.filter(x=>x.id!==e.id))}>移出草稿</button>}
+        </div>
+      </article>
     );
   };
   const chips = (
@@ -218,11 +235,11 @@ export default function Calendar({ date }: { date: string }) {
       {all.map((c) => (
         <button
           key={c.id}
-          className={ids.includes(c.id) ? gold : btn}
+          className={(ids.includes(c.id) ? gold : btn)+" inline-flex items-center gap-1"}
           aria-pressed={ids.includes(c.id)}
           onClick={() => change(toggle(ids, c.id))}
         >
-          {c.name}
+          {badge(c)}{c.name}
         </button>
       ))}
     </div>
@@ -232,7 +249,7 @@ export default function Calendar({ date }: { date: string }) {
   return (
     <section className="rounded-3xl bg-amber-50 text-stone-900 p-3 text-sm space-y-3 break-words">
       <header className="flex justify-between items-center">
-        <b>团体行程</b>
+        <b className="text-base">团体行程</b>
         <small>北京时间</small>
       </header>
       {problem && (
@@ -265,7 +282,7 @@ export default function Calendar({ date }: { date: string }) {
                 ? ["工作", "播出", "模拟", "私人", "休假"]
                 : ["确定", "暂定", "取消"]
               ).map((x) => (
-                <option key={x}>{x}</option>
+                <option key={x} value={x}>{x==="模拟"?"工作安排":x}</option>
               ))}
             </select>
           ))}
@@ -280,6 +297,7 @@ export default function Calendar({ date }: { date: string }) {
               />
             </label>
           ))}
+          <label className="text-xs flex items-center gap-2"><input type="checkbox" checked={unknownTime(e)} onChange={a=>patch({timeUnknown:a.target.checked})}/> 时间待定（不按全天占用判冲突）</label>
           <input
             className={input}
             aria-label="地点"
@@ -292,11 +310,11 @@ export default function Calendar({ date }: { date: string }) {
             valid(e.end) &&
             (["arrival", "back"] as const).map((k, i) => (
               <label key={k} className="block">
-                {i ? "返京" : "到达"}
+                {i ? "离开 / 转场" : "到达"}
                 <input
                   type="date"
                   className={input}
-                  value={e[k] || day(i ? e.end : e.start, i ? 1 : -1)}
+                  value={e[k] || day(i ? e.end : e.start)}
                   onChange={(a) => patch({ [k]: a.target.value })}
                 />
               </label>
@@ -308,11 +326,12 @@ export default function Calendar({ date }: { date: string }) {
             value={e.note || ""}
             onChange={(a) => patch({ note: a.target.value })}
           />
-          {conflicts(e, list).map((x) => (
+          {conflicts(applicable(e), projected, viewed).map((x) => (
             <p key={x.id} className="text-red-700">
-              可能冲突 · {x.title}，保存不会调整其他安排
+              时间重叠 · {x.title}，保存不会调整其他安排
             </p>
           ))}
+          {transfers(applicable(e), projected, viewed).map(x=><p key={x.id} className="text-amber-800 text-xs">注意转场 · {x.title}（{x.place}）</p>)}
           <div className="flex gap-2 flex-wrap">
             <button
               className={gold}
@@ -353,14 +372,14 @@ export default function Calendar({ date }: { date: string }) {
                 <button
                   className={btn}
                   onClick={() => {
-                    if (window.confirm("删除这项模拟工作？"))
+                    if (window.confirm("删除这项工作安排？"))
                       void commit({
                         ...p,
                         entries: p.entries.filter((x) => x.id !== e.id),
                       });
                   }}
                 >
-                  删除模拟工作
+                  删除工作安排
                 </button>
               )}
           </div>
@@ -391,129 +410,68 @@ export default function Calendar({ date }: { date: string }) {
         </fieldset>
       ) : (
         <fieldset disabled={busy} className="min-w-0 space-y-3">
+          <div className={card+" !space-y-3"}>
+            <div className="flex items-center gap-2">
+              <button className={btn+" !px-3"} aria-label="上个月" onClick={()=>changeMonth(-1)}>‹</button>
+              <strong className="flex-1 text-center text-base tabular-nums">{month.replace("-","年")}月</strong>
+              <button className={btn+" !px-3"} aria-label="下个月" onClick={()=>changeMonth(1)}>›</button>
+            </div>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 items-center">
+              <button className={filter.length?btn:gold} aria-pressed={!filter.length} onClick={()=>{filterBy([]);monthMode(true)}}>全团</button>
+              {people.map(c=><button key={c.id} aria-label={c.name+(followsSource(p,c.id)?"（跟随行程）":"")} aria-pressed={filter[0]===c.id}
+                onClick={()=>{filterBy([c.id]);monthMode(true)}} className={(filter[0]===c.id?gold:btn)+" flex flex-col gap-1 items-center shrink-0 !px-2"}>
+                {badge(c)}<span>{c.name}{followsSource(p,c.id)?" ↗":""}</span></button>)}
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-stone-400">{["日","一","二","三","四","五","六"].map(x=><span key={x}>{x}</span>)}</div>
+            <div className="grid grid-cols-7 gap-1 text-center">
+              {Array.from({length:new Date(dates[0]+"T00:00Z").getUTCDay()},(_,i)=><span key={"empty"+i}/>)}
+              {dates.map(date=>{const events=visible.filter(e=>occurs(e,date)&&e.state!=="取消");return <button key={date} aria-label={date+" "+events.length+"项"} aria-pressed={!monthView&&d===date}
+                  className={"h-9 flex flex-col items-center justify-center rounded-xl text-xs tabular-nums "+(!monthView&&d===date?"bg-amber-300 font-bold":d===date?"bg-amber-50":"hover:bg-stone-50")}
+                  onClick={()=>{select(date);monthMode(false)}}>
+                  <span>{Number(date.slice(-2))}</span><span className="h-2 text-[9px] text-amber-700">{events.length?"• "+events.length:""}</span></button>})}
+            </div>
+            <div className="flex justify-between items-center">
+              <button className={monthView?gold:btn} onClick={()=>monthMode(true)}>整月</button>
+              <button className={btn} onClick={()=>{select(clock().slice(0,10));monthMode(false)}}>今天</button>
+              <button className={gold} onClick={add}>＋ 新建</button>
+            </div>
+          </div>
           <details className={card}>
-            <summary>成员与模拟频次 · {roster.length} 人</summary>
-            <label className="block my-2">
-              <input
-                type="checkbox"
-                checked={!!p.enableInvites}
-                onChange={(a) => set({ ...p, enableInvites: a.target.checked })}
-              />{" "}
-              允许成员私下约队友
-            </label>
-            <p className="text-xs">
-              每天每人最多发起一次，可约今天或明天在北京见面。只在已有的日程、本地私聊、彼方或朋友圈请求里顺便处理。对方答应后才写进日历。在查手机的「联系人」里查看双方记录。
-            </p>
-            {chips(p.members, (members) => set({ ...p, members }), characters)}
-            {p.members
-              .filter((id) => !characters.some((c) => c.id === id))
-              .map((id) => (
-                <button
-                  key={id}
-                  className={btn}
-                  onClick={() => set({ ...p, members: toggle(p.members, id) })}
-                >
-                  移除失效成员
-                </button>
-              ))}
-            <p className="text-xs">
-              每月最少 / 最多尝试次数，设为 0 可关闭。已排工作不会重新分配。
-            </p>
-            <label className="flex items-center gap-2">
-              每人写歌、练歌或练舞合计上限
-              <input
-                className="w-12 ml-auto bg-stone-100 rounded-lg p-1"
-                type="number"
-                min={0}
-                max={31}
-                value={p.practice ?? 4}
-                onChange={(e) =>
-                  set({
-                    ...p,
-                    practice: Math.max(
-                      0,
-                      Math.min(31, Math.floor(+e.target.value || 0)),
-                    ),
-                  })
-                }
-              />
-            </label>
-            {(Object.keys(p.limits) as (keyof Plan["limits"])[]).map((k) => (
-              <div key={k} className="flex items-center gap-2">
-                <span className="flex-1">{k}</span>
-                {p.limits[k].map((v, i) => (
-                  <input
-                    key={i}
-                    aria-label={k + (i ? "最大" : "最小")}
-                    className="w-12 bg-stone-100 rounded-lg p-1"
-                    type="number"
-                    min={0}
-                    max={31}
-                    value={v}
-                    onChange={(a) => {
-                      const pair = p.limits[k].slice(),
-                        n = Math.min(
-                          31,
-                          Math.max(0, Math.floor(Number(a.target.value) || 0)),
-                        );
-                      pair[i] = n;
-                      pair[1 - i] = i
-                        ? Math.min(pair[0], n)
-                        : Math.max(pair[1], n);
-                      set({ ...p, limits: { ...p.limits, [k]: pair } });
-                    }}
-                  />
-                ))}
-              </div>
-            ))}
-            <button className={gold} onClick={() => void commit(p)}>
-              保存成员、邀约和频次
-            </button>
+            <summary className="font-semibold">行程设置 <span className="font-normal text-xs text-stone-500">· {roster.length} 位成员 · {followers.length} 位跟随</span></summary>
+            <details className="border-t pt-2 space-y-2">
+              <summary>成员与独立角色</summary>
+              {chips(p.members,setRoster,characters)}
+              {p.members.filter(id=>!characters.some(c=>c.id===id)).map(id=><button key={id} className={btn} onClick={()=>setRoster(toggle(p.members,id))}>移除失效成员</button>)}
+              <p className="text-xs text-stone-500">独立角色跟随正式成员的工作、营业、出差和变更，不加入团体邀约或共享私人计划。</p>
+              {characters.filter(c=>!p.members.includes(c.id)).map(c=><label key={c.id} className="flex gap-2 items-center min-w-0">
+                {badge(c)}<span className="min-w-0 truncate text-xs">{c.name}</span>
+                <select className="ml-auto min-w-0 max-w-[55%] rounded-lg bg-stone-100 p-2 text-xs" aria-label={c.name+"行程跟随"}
+                  value={p.follows?.[c.id]||""} onChange={a=>{const follows={...p.follows};if(a.target.value)follows[c.id]=a.target.value;else {delete follows[c.id];if(filter.includes(c.id))filterBy([])}set({...p,follows})}}>
+                  <option value="">独立行程</option>{roster.map(x=><option value={x.id} key={x.id}>{x.name} · 跟随工作</option>)}
+                </select>
+              </label>)}
+              <label className="block text-xs"><input type="checkbox" checked={!!p.enableInvites} onChange={a=>set({...p,enableInvites:a.target.checked})}/> 允许正式成员私下约队友</label>
+            </details>
+            <details className="border-t pt-2 space-y-2">
+              <summary>月度工作频次</summary>
+              <p className="text-xs text-stone-500">每月最少 / 最多尝试次数，0 关闭。宣传期可额外安排个人物料。</p>
+              <label className="flex items-center justify-between text-xs">个人练习上限<input className="w-14 bg-stone-100 rounded-lg p-2" type="number" min={0} max={31} value={p.practice??4} onChange={e=>set({...p,practice:Math.max(0,Math.min(31,Math.floor(+e.target.value||0)))})}/></label>
+              {(Object.keys(limits) as (keyof typeof limits)[]).map(k=><div key={k} className="flex items-center gap-2">
+                <span className="flex-1 text-xs">{k==="短视频营业"?"抖音营业":k}</span>
+                {limits[k].map((v,i)=><input key={i} aria-label={k+(i?"最大":"最小")} className="w-14 bg-stone-100 rounded-lg p-2 text-xs" type="number" min={0} max={31} value={v} onChange={a=>{
+                  const pair=limits[k].slice(),n=Math.min(31,Math.max(0,Math.floor(Number(a.target.value)||0)));
+                  pair[i]=n;pair[1-i]=i?Math.min(pair[0],n):Math.max(pair[1],n);if(k==="微博营业"||k==="私人策划")set({...p,ordinaryLimits:{...(p.ordinaryLimits||ordinaryRates),[k]:pair}});else set({...p,limits:{...p.limits,[k]:pair}});
+                }}/>)}
+              </div>)}
+            </details>
+            <button className={gold+" w-full"} onClick={()=>void commit(p)}>保存设置</button>
           </details>
-          <input
-            className={input}
-            aria-label="行程日期"
-            type="date"
-            min="2000-01-01"
-            max="2099-12-31"
-            value={d}
-            onChange={(a) => {
-              if (valid(a.target.value + "T00:00")) select(a.target.value);
-            }}
-          />
-          {chips(filter, filterBy)}
-          <div className="flex flex-wrap gap-1">
-            {["全部", "工作", "模拟", "私人", "播出", "休假"].map((x) => (
-              <button
-                className={x === type ? gold : btn}
-                key={x}
-                onClick={() => kind(x)}
-              >
-                {x}
-              </button>
-            ))}
-          </div>
-          <div className="flex justify-between">
-            <button className={gold} onClick={add}>
-              ＋ 当日行程
-            </button>
-            <button
-              className={btn}
-              onClick={() => {
-                select(clock().slice(0, 10));
-                filterBy([]);
-                kind("全部");
-              }}
-            >
-              今天 · 全员
-            </button>
-          </div>
           <details className={card}>
             <summary>{month} 月度导入</summary>
             <p className="text-xs">
               {p.months.includes(month)
                 ? "已排程，只追加新记录，不重抽。"
-                : "首次导入同时安排剩余日期的模拟工作。"}{" "}
+                : "首次导入同时安排剩余日期的日常工作和营业。"}{" "}
               将发送原文和成员挂载的日程相关世界书。
             </p>
             <select
@@ -544,36 +502,41 @@ export default function Calendar({ date }: { date: string }) {
               {busy ? "正在解析…" : "解析并预览 · 1 次调用"}
             </button>
           </details>
-          <p className="text-xs">
-            全天未排工作 ·{" "}
-            {roster
+          <details className={card}>
+            <summary className="text-xs text-stone-600">整月重排</summary>
+            <p className="text-xs">删除 {month} 完全位于本月的 {resetInfo.removed.length} 项计划（含导入的工作与日常安排）。保留其他月份及 {resetInfo.retainedCrossMonth.length} 项跨月计划、邀约聊天记录。确认后可重新导入重排。</p>
+            <p className="text-[10px] text-stone-500">云端自动消息请保持联网同步；更新 Worker 后使用新版时间与转场规则。</p>
+            {!reset?<button className={btn+" text-red-700"} disabled={!resetInfo.removed.length&&!resetInfo.retainedCrossMonth.length&&!resetInfo.pending.length&&!p.months.includes(month)} onClick={()=>{setResetCross(false);confirmReset(true)}}>清空当月计划</button>
+            :<div role="alert" className="bg-red-50 rounded-xl p-2 text-xs space-y-2"><b>确定清空 {month} 的 {finalReset.removed.length} 项计划？此操作不能撤销。</b>
+              {!!resetInfo.retainedCrossMonth.length&&<label className="block"><input type="checkbox" checked={resetCross} onChange={e=>setResetCross(e.target.checked)}/> 同时删除 {resetInfo.retainedCrossMonth.length} 项与本月重叠的跨月安排（会影响相邻月份）</label>}
+              {!!finalReset.pending.length&&<p>同时取消 {finalReset.pending.length} 条待确认邀约，保留聊天记录。</p>}
+              <div className="flex gap-2"><button className={btn} onClick={()=>{confirmReset(false);setResetCross(false)}}>保留计划</button>
+                <button className={btn+" !bg-red-700 text-white"} onClick={()=>{confirmReset(false);setResetCross(false);void commit(finalReset.plan)}}>确认清空</button></div></div>}
+          </details>
+          {!monthView&&<p className="text-xs">
+            当日未排工作 ·{" "}
+            {(filter.length?people.filter(c=>filter.includes(c.id)):roster)
               .filter(
                 (c) =>
                   !list.some(
                     (e) =>
                       e.state !== "取消" &&
                       e.kind !== "播出" &&
-                      e.members.includes(c.id) &&
+                      seesEntry(p,e,c.id) &&
                       occurs(e, d),
                   ),
               )
               .map((c) => c.name)
               .join("、") || "无"}
-          </p>
-          <b className="block">当日 · {today.length} 项</b>
-          {today.map(row)}
-          <details>
-            <summary>当月其他行程</summary>
-            {visible
-              .filter(
-                (x) =>
-                  !occurs(x, d) &&
-                  x.start.slice(0, 7) <= month &&
-                  x.end.slice(0, 7) >= month,
-              )
-              .sort((a, b) => a.start.localeCompare(b.start))
-              .map(row)}
-          </details>
+          </p>}
+          <div className="flex justify-between items-center gap-2">
+            <b>{monthView?month+" · 整月":d+" · 当日"} · {(monthView?visible.filter(e=>monthEntries.includes(e)):today).length}项</b>
+            <select className="w-24 bg-white border rounded-xl p-1.5 text-xs" aria-label="行程筛选" value={type} onChange={e=>kind(e.target.value)}>
+              {["全部","工作","私人","播出","休假"].map(x=><option key={x}>{x}</option>)}
+            </select>
+          </div>
+          {(monthView?visible.filter(e=>monthEntries.includes(e)).sort((a,b)=>a.start.localeCompare(b.start)):today).map(row)}
+          {!(monthView?visible.some(e=>monthEntries.includes(e)):today.length)&&<p className="p-5 text-center text-stone-500 text-xs">暂无行程</p>}
         </fieldset>
       )}
     </section>

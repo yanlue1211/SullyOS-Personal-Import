@@ -6,7 +6,7 @@ import {
   day,
   span,
   valid,
-  unique,
+  unique, ordinaryRates,
   type Entry,
   type Plan,
   type Role,
@@ -64,6 +64,7 @@ export function parseMonth(
       notice: now,
       place: row.place.trim(),
       note: String(row.note || "").slice(0, 200),
+      ...(row.timeUnknown === true ? {timeUnknown:true} : {}),
     });
   });
   const releases: Release[] = data.releases.map((row: any) => {
@@ -110,6 +111,13 @@ export function simulate(
       }
   };
   p.entries.forEach(occupy);
+  // Keep genuine free days, not just free hours: fixed imports are never dropped.
+  // For remaining non-holiday dates, reserve about one third for each member;
+  // also reserve up to four existing completely free days for the whole roster.
+  const occupiedDays = (id:string)=>days.filter(d=>busy.get(d)?.has(id)).length;
+  const maxOrdinary = Math.floor(days.length*2/3);
+  const groupRest = new Set(shuffled(days.filter(d=>!busy.get(d)?.size)).slice(0,Math.min(4,Math.floor(days.length/7))));
+
   const place = (
     title: string,
     pool: string[],
@@ -118,17 +126,21 @@ export function simulate(
     max: number,
     dates = days,
     short = false,
+    campaign = false,
   ) => {
     for (const d of dates === days ? shuffled(days) : dates) {
+      if (groupRest.has(d) && !campaign) continue;
       const free = pool.filter(
         (id) =>
           !busy.get(d)?.has(id) &&
+          (campaign || occupiedDays(id)<maxOrdinary) &&
           ![-1, 1].some((dir) =>
             [1, 2, 3, 4, 5].every((n) => busy.get(day(d, n * dir))?.has(id)),
           ),
       );
       if (!count || free.length < count) continue;
-      const start = short ? "16:00" : rand() < 0.5 ? "10:00" : "14:00";
+      const starts = title.includes("微博营业（随拍）") ? "18:00" : undefined;
+      const start = starts || (short ? "16:00" : rand() < 0.5 ? "10:00" : "14:00");
       const lead = rand(),
         n =
           lead < 0.1
@@ -143,7 +155,7 @@ export function simulate(
         members: shuffled(free).slice(0, count),
         start: d + "T" + start,
         end:
-          d + "T" + (short ? "17:00" : start === "10:00" ? "12:00" : "17:00"),
+          d + "T" + (starts ? "18:15" : short ? "17:00" : start === "10:00" ? "12:00" : "17:00"),
         kind: "模拟",
         state: "确定",
         place: "北京",
@@ -175,12 +187,20 @@ export function simulate(
         ...shuffled(when.filter((d) => d >= r.date)),
         ...shuffled(when.filter((d) => d < r.date)),
       ],
-      true,
+      true, true,
     );
+    // Professional campaign shoots only with an explicit release / premiere.
+    if (p.limits.个人物料[1] && r.members.length === 1) {
+      for (let i=0;i<1+Math.floor(rand()*2);i++)
+        place("《"+r.title+"》个人宣传物料（专业策划拍摄）", r.members, 1, 1, 3, [...shuffled(when.filter(d=>d>=r.date)),...shuffled(when.filter(d=>d<r.date))], false, true);
+    }
   }
-  for (const k of Object.keys(p.limits) as (keyof Plan["limits"])[]) {
+  const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
+  for (const k of Object.keys(limits) as (keyof typeof limits)[]) {
     const per = [
       "个人物料",
+      "微博营业",
+      "私人策划",
       "商务拍摄",
       "短视频营业",
       "录音棚工作",
@@ -188,7 +208,7 @@ export function simulate(
     ].includes(k);
     const full = k === "全团物料" || k === "舞台合练" || k === "公司会议";
     for (const pool of per ? p.members.map((id) => [id]) : [p.members]) {
-      const count = amount(p.limits[k]);
+      const count = amount(limits[k]);
       for (let i = 0; i < count; i++) {
         const size = per
           ? 1
@@ -204,7 +224,10 @@ export function simulate(
               : k === "短视频营业"
                 ? [0, 1]
                 : [1, 3];
-        place(k, pool, size, a, b, days, k === "短视频营业");
+        const title = k === "短视频营业" ? "抖音营业（妆造拍摄）" : k === "微博营业"
+          ? (rand() < 0.8 ? "微博营业（随拍）" : "微博营业（妆造拍摄）")
+          : k === "私人策划" ? "自主企划 · 选题与录制" : k === "个人物料" ? "个人物料（专业策划拍摄）" : k;
+        place(title, pool, size, a, b, days, k === "短视频营业" || k === "微博营业");
       }
     }
   }

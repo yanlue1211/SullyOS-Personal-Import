@@ -1,7 +1,7 @@
 import {
   check,
   clock,
-  conflicts,
+  conflicts, active, unknownTime, span,
   day,
   valid,
   type Entry,
@@ -111,6 +111,7 @@ export function takeInvitation(text: string) {
     value,
   };
 }
+const blockedBySchedule = (e:Entry,rows:Entry[])=> conflicts(e,rows).length>0 || rows.some(x=>x.id!==e.id && active(x) && x.members.some(id=>e.members.includes(id)) && ((unknownTime(x)&&x.start.slice(0,10)<=e.start.slice(0,10)&&x.end.slice(0,10)>=e.start.slice(0,10)) || (x.place && x.place!=="北京" && span(x)[0]<=e.start.slice(0,10)&&span(x)[1]>=e.start.slice(0,10))));
 export function transition(
   p: Plan,
   from: string,
@@ -196,9 +197,9 @@ export function transition(
       state: "确定",
     });
     // Do not consult or disclose a recipient's private availability until they reply.
-    if (conflicts({ ...event, members: [from] }, entries).length) return;
+    if (blockedBySchedule({ ...event, members: [from] }, entries)) return;
   } else if (a.op === "答应" && event) {
-    if (entries.some((e) => e.id === id) || conflicts(event, entries).length)
+    if (entries.some((e) => e.id === id) || blockedBySchedule(event, entries))
       return;
     event = { ...event, notice: now };
     entries = [...entries, event];
