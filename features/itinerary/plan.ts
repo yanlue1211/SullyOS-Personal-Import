@@ -1,5 +1,6 @@
 import {
   active,
+  familyDay,
   check,
   clock,
   day,
@@ -87,7 +88,7 @@ export function simulate(
     days: string[] = [];
   for (let i = 0; i < 31; i++) {
     const d = day(month + "-01", i);
-    if (d.startsWith(month) && d > now.slice(0, 10)) days.push(d);
+    if (d.startsWith(month) && !familyDay(d) && d > now.slice(0, 10)) days.push(d);
   }
   const shuffled = <T>(list: T[]) => {
     const out = list.slice();

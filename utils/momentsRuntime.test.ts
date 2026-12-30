@@ -996,3 +996,29 @@ it('两人到期时首人请求中休息也不会在同轮再调一次',async()=
  expect(safeFetchJson).toHaveBeenCalledTimes(1);
  expect((await rows<Call>('call')).map(x=>x.owner)).toEqual(['a']);
 });
+
+it("用户发队友截图，账号在末尾，活动和卡片保留身份，禁止其他人代答",async()=>{
+ const description="状态栏".repeat(150)+"\n账号文字为 @时代少年团-丁程鑫\n文案为 听！";
+ await transaction(async s=>{
+   const raw=(await getRow<Post>(post.id,s))!;
+   raw.media=[{kind:"image",virtual:true,description} as any];
+   s.put(raw);
+ },true);
+ const {applyActivity,markCallSent}=await import("../features/moments/runtime");
+ const task=(await reserveActivity("a",false))!;
+ const prompt=activityPrompt(task);
+ expect(prompt).toContain("执行角色ID=a");
+ expect(prompt).toContain("@时代少年团-丁程鑫");
+ expect(prompt).not.toContain(description);
+ await markCallSent(task.call.id);
+ const response={requestId:task.call.id,browsed:[post.id],actions:[{kind:"comment",postId:post.id,recipientId:"user",text:"这是他的新视频呀"}],post:null,important:[]};
+ await expect(applyActivity(task,response,{...actor,id:"b"})).rejects.toThrow();
+ await applyActivity(task,response,actor);
+ const card=(await DB.getMessagesByCharId("a")).find(m=>m.type==="moments_card")!;
+ expect(card.content).toContain("@时代少年团-丁程鑫");
+ expect(card.content).not.toContain(description);
+ const part=(card.metadata as any).momentsActivityParts[0];
+ expect(part.displayText).toContain(description);
+ expect(part.post.owner).toBe("user");
+ expect(part.post.comments[0].authorId).toBe("a");
+});

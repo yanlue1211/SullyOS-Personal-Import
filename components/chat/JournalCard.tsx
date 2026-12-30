@@ -33,7 +33,10 @@ export default function JournalCard({message}: {message: Message}) {
   const night = message.type === 'moments_card';
   const [heading,...lines] = message.content.split('\n');
   const match = !night && heading.match(/^【安愈\s*·\s*([^】]+)】(.*)$/);
-  const body = night ? visibleParts(message.content) : match ? lines.join('\n') : message.content;
+  const parts = message.metadata?.momentsActivityParts;
+  const snapshot = night && Array.isArray(parts) && parts.some(p => typeof p?.displayText === 'string')
+    ? parts.map(p => p.displayText ?? p.text).join('\n\n') : message.content;
+  const body = night ? visibleParts(snapshot) : match ? lines.join('\n') : message.content;
   const delta = !night && body.match(/^恢复 [+-][\d.]+ 个百分点$/m)?.[0];
   const title = night ? (body.startsWith('本人发布') ? '发布了新动态' : body.startsWith('本人回复') ? '回复了评论' : body.startsWith('本人评论') ? '留下了评论' : '一段新见闻') : match ? match[1] : '健康记录';
   const pages = night
