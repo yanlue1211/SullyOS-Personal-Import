@@ -1,6 +1,6 @@
 import type { Habits, Activity } from "./schema";
 import { getLocalDateKey } from "../../utils/localDate";
-export function inQuietHours(h: Habits, hour: number) {
+export function inQuietHours(h: Pick<Habits,"quietStart"|"quietEnd">, hour: number) {
   return h.quietStart === h.quietEnd
     ? false
     : h.quietStart < h.quietEnd

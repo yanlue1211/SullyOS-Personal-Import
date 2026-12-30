@@ -76,7 +76,7 @@ export function RestEditor({c,save}:{c:CharacterProfile;save:(value:RestProfile|
         {field('snooze','赖床倾向')}{field('nap','午睡习惯')}
       </div>
       <textarea aria-label="作息补充" disabled={busy} className="w-full mt-2 p-2 text-xs rounded-xl" rows={3} maxLength={360} placeholder="补充平时的习惯" value={draft.note} onChange={e=>set({...draft,note:e.target.value})}/>
-      <p className="text-xs mb-2">{quiet?'按角色当地时间，保存将覆盖各群成员休息和离开后禁发时段（'+quiet.start+'–'+quiet.end+'），不改变消息开关。':'请检查作息范围和时长，最晚入睡至最早起床需相隔 1 分钟至 16 小时。'}</p>
+      <p className="text-xs mb-2">{quiet?'按角色当地时间，保存将覆盖朋友圈休息及浏览时段，并同步各群休息和离开后禁发时段（'+quiet.start+'–'+quiet.end+'），不改变消息开关。':'请检查作息范围和时长，最晚入睡至最早起床需相隔 1 分钟至 16 小时。'}</p>
       <button type="button" className="rounded-xl py-2 px-3 bg-slate-700 text-white text-xs disabled:opacity-40" disabled={busy||!quiet} onClick={e=>{save(profile(draft));e.currentTarget.closest('details')?.removeAttribute('open')}}>保存作息</button>
       <button type="button" className="text-xs ml-3" disabled={busy} onClick={()=>set(current)}>撤销编辑</button>
     </>}
@@ -93,7 +93,7 @@ export function GroupAssessment({members}:{members:CharacterProfile[]}){
   return <section>
     <h3>生活作息</h3>
     {!!known.length&&<div className="my-3">
-      <p className="text-xs mb-2">按个人习惯覆盖下列成员的作息、各群休息和离开后禁发时段。保留消息开关，不调用模型。</p>
+      <p className="text-xs mb-2">按个人习惯覆盖下列成员的作息、朋友圈休息及浏览、各群休息和离开后禁发时段。保留消息开关，不调用模型。</p>
       {known.map(c=><p key={c.id} className="text-xs">{c.name} · {summary(personalRest(c.name)!)}</p>)}
       <button type="button" className="mt-2" disabled={busy} onClick={()=>{
         for(const c of known)updateCharacter(c.id,prev=>prev.name===c.name?restPatch(prev,personalRest(c.name)):{});
@@ -108,7 +108,7 @@ export function GroupAssessment({members}:{members:CharacterProfile[]}){
       const p=profile(c.restProfile)??drafts[c.id];
       return p&&<p key={c.id} className="text-xs break-words">{c.name} · {summary(p)}</p>
     })}
-    {!!ready.length&&<p className="text-xs">保存将同步覆盖各群休息和离开后禁发时段，保留消息开关。</p>}
+    {!!ready.length&&<p className="text-xs">保存将同步覆盖朋友圈休息及浏览、各群休息和离开后禁发时段，保留消息开关。</p>}
     {!!ready.length&&<button type="button" disabled={busy} onClick={()=>{
       for(const c of ready)updateCharacter(c.id,prev=>profile(prev.restProfile)?{}:restPatch(prev,drafts[c.id]));
       set({});

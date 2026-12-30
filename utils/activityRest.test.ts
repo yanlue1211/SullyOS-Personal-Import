@@ -82,3 +82,22 @@ it('晚上写了睡觉也允许临时改变主意，新的睡醒状态结束午�
  expect(await restingForActivity(c,at('22:20'))).toBe(false);
  expect(await restingForActivity({...c,lifeStatus:{text:'刚醒',source:'chat',updatedAt:at('15:05'),occurredAt:at('15:05')}},at('15:10'))).toBe(false);
 });
+
+it('夜里明确去睡，收尾表情和晚安不唤醒；彼方、云端也读同一个信号',async()=>{
+ const {cloudRest,plannedSleepMinutes}=await import('./characterRest');
+ const {personalRest}=await import('./restAssessment');
+ const c={...char,id:'signoff',name:'宋亚轩',restProfile:personalRest('宋亚轩'),scheduleFeatureEnabled:true};
+ for(const line of ['我睡了','睡了','我去睡觉了，晚安','那我先睡啦'])expect(plannedSleepMinutes(line,0),line).toBe(450);
+ for(const line of ['他跟我说我睡了','你睡了？','我睡了八小时','我还没睡','我睡不着','等我睡了','晚安'])expect(plannedSleepMinutes(line,0),line).toBe(0);
+ await DB.saveDailySchedule({id:'signoff_2026-12-29',charId:c.id,date:'2026-12-29',slots:[{startTime:'01:00',activity:'刷手机'}]} as any);
+ const say=(content:string,t:string,type='text',role='assistant')=>DB.saveMessage({charId:c.id,role,type,content,timestamp:at(t)} as any);
+ await say('我先睡了','00:00');await say('晚安','00:01');await say('亲亲','00:02','emoji');await say('在吗','03:29','text','user');
+ const now=vi.spyOn(Date,'now').mockReturnValue(at('03:30'));
+ try{
+   expect(await restingForActivity(c,at('03:30'))).toBe(true);
+   expect(await cloudRest(c,at('03:30'))).toMatchObject({from:at('03:30'),until:at('09:00')});
+   expect((await runVRSession({char:c,apiConfig:{baseUrl:''}} as VRSessionDeps)).reason).toBe('resting');
+   await say('翻来覆去睡不着','03:31');
+   expect(await restingForActivity(c,at('03:32'))).toBe(false);
+ }finally{now.mockRestore();}
+});

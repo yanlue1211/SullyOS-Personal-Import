@@ -1,3 +1,4 @@
+import {socialHours,withSocialHours} from './rest';
 import {seenCommentIds} from './schema';
 import {assertReplyRecipient} from "./replies";
 import {reviseCommentIn} from "./comments";
@@ -121,6 +122,12 @@ export async function reserveActivity(
       );
     if (!c.enabled || !p?.enabled || !char || (c.lease && c.lease.until > now))
       return;
+    const synced=withSocialHours(p,char);
+    if(synced!==p){
+      Object.assign(p,synced);
+      c.revision++;
+      s.put(c);
+    }
     const recent = await rows<Call>("call", undefined, 1, Infinity, s);
     if (
       recent.some(
@@ -697,6 +704,20 @@ export async function runActivity(
       task,
     );
     input.signal?.throwIfAborted();
+    if(automatic){
+      const latest=await DB.getCharacter(charId);
+      if(!latest || await (await import('../../utils/characterRest')).restingForActivity(latest,Date.now())){
+        // The request was already billed. Release the lease but leave feed events unread.
+        await transaction(async s=>{
+          const c=await getConfig(s);
+          if(c.lease?.id===task.call.id)s.put({...c,lease:undefined});
+          const call=await getRow<Call>(task.call.id,s);
+          if(call)s.put({...call,phase:"failed",until:0,error:"期间已休息，未发布互动"});
+          await log(s,charId,"期间已休息，未发布互动");
+        },true);
+        return false;
+      }
+    }
     await applyActivity(task, data, char, data.contactTurn, input.signal);
     await commitAside(data.groupTurn,data.groupReply);
     if (data.privateTurn) await commitSocialPrivateReply(data.privateTurn, data.privateReply);
@@ -743,7 +764,7 @@ export async function assessHabits(
   const latest = await getConfig();
   if (latest.revision !== c.revision)
     throw Error("评估期间设置已变化，请重新评估");
-  return data;
+  return {...data,...socialHours(char)};
 }
 let ticking = false;
 /** Lightweight indexed polling. One model request at most per tick; no offline replay. */
