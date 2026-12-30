@@ -1,3 +1,4 @@
+import {groupDialects} from './dialect';
 import {snapshotMember, canReadPrivate} from './memberRecall';
 import {withMemberRest} from './restSettings';
 import type {
@@ -95,6 +96,7 @@ async function snapshot(
       id: c.id,
       name: c.name,
       alias: groupAlias(c),
+      dialects: groupDialects(g,c,os.apiConfig),
       tz: resolveCharTimeZone(c) || tz,
       wake: 0,
       restUntil: 0,

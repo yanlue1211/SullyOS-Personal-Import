@@ -1,3 +1,6 @@
+import {groupDialectRules,repairVoiceJson,dialectBubble} from './dialectWire';
+import {groupDialects} from './dialect';
+import {getTtsProvider} from '../ttsProvider';
 import {withMemberRest} from './restSettings';
 import type { GroupProfile, CharacterProfile } from '../../types';
 import { DB } from '../db';
@@ -37,6 +40,7 @@ export async function prepareAside(
           Date.now() - (last?.timestamp || 0) > 86400000)
       )
         continue;
+      const dialects=groupDialects(g,c,{ttsProvider:getTtsProvider()});
       const prompt =
         groupInteraction +
         '\n仅可选的附加动作：顺便看群「' +
@@ -45,8 +49,8 @@ export async function prepareAside(
         (source === 'moments'
           ? ' JSON 额外字段 "groupReply":["短句"]'
           : '答案最末尾另起一行 <群聊发言>["短句"]</群聊发言>') +
-        '，没醒、忙、刚说要睡或想沉默就省略。';
-      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), legacyGroupQuiet:c.legacyGroupQuiet,restRevision:c.restRevision,restProfile:c.restProfile, prompt };
+        '，没醒、忙、刚说要睡或想沉默就省略。'+groupDialectRules([{id:c.id,name:c.name,dialects}]);
+      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), legacyGroupQuiet:c.legacyGroupQuiet,restRevision:c.restRevision,restProfile:c.restProfile, dialects, prompt };
     }
   } catch {
     return;
@@ -59,14 +63,14 @@ export function takeAside(raw: string) {
   let reply: unknown;
   if (matches.length === 1)
     try {
-      reply = JSON.parse(matches[0][1]);
+      reply = JSON.parse(repairVoiceJson(matches[0][1]));
     } catch {}
   return {
     text: raw.replace(tag, '').replace(/<群聊发言>[\s\S]*$/, ''),
     reply,
   };
 }
-export function publicBubbles(value: unknown): string[] {
+export function publicBubbles(value: unknown,dialects:readonly string[]=[]): string[] {
   if (
     !Array.isArray(value) ||
     value.length > 3 ||
@@ -75,7 +79,7 @@ export function publicBubbles(value: unknown): string[] {
         typeof s !== 'string' ||
         !s.trim() ||
         s.length > 80 ||
-        /[<>【】\[\]{}\r\n]/.test(s),
+        (/[<>【】\[\]{}\r\n]/.test(s) && !dialects.includes(dialectBubble(s)?.language || '')),
     )
   )
     return [];
@@ -88,7 +92,7 @@ export async function commitAside(
   if (!turn) return;
   try {
     const { g, id, tip, source, name, at } = turn;
-    const lines = publicBubbles(value);
+    const lines = publicBubbles(value,turn.dialects);
     groupUsage({
       id: crypto.randomUUID(),
       role: name,
@@ -112,6 +116,7 @@ export async function commitAside(
         if (
           !current?.social?.enabled ||
           !current.social[source] ||
+          (!current.voiceEnabled && lines.some(s=>dialectBubble(s))) ||
           !current.members.includes(id) ||
           current.privateContextCap !== g.privateContextCap ||
           groupRest(withMemberRest(current.social,[turn]), id, Date.now(), turn.zone) ||

@@ -21723,7 +21723,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.8";
+var AMSG_BUNDLE_VERSION = "2026-12-30.9";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -21824,6 +21824,23 @@ function traceDiagnosticTransport(transport, env) {
   } };
 }
 
+// utils/groupChat/dialectWire.ts
+function repairVoiceJson(raw) {
+  return raw.replace(/<[语語]音[^<>\r\n]{0,120}>/gu, (tag2) => tag2.replace(/(\s(?:dialect|emotion)\s*=\s*)"([\u4e00-\u9fff]{1,7}话|happy|sad|angry|fearful|disgusted|surprised|calm|fluent)"/gi, "$1'$2'"));
+}
+function groupDialectRules(actors) {
+  const enabled = actors.filter((c) => c.dialects?.length);
+  if (!enabled.length) return "";
+  return "\n\u53EF\u9009\u65B9\u8A00\u8BED\u97F3\uFF0C\u4EC5\u9650\u4EE5\u4E0B\u6210\u5458\u672C\u4EBA\uFF0C\u6309 ID \u533A\u5206\uFF1A" + enabled.map((c) => c.name + "(" + c.id + ")\uFF1A" + c.dialects.join("\u3001")).join("\uFF1B") + "\u3002\u5E73\u65F6\u6B63\u5E38\u804A\u5929\uFF0C\u5408\u9002\u65F6\u624D\u53D1\u3002\u72EC\u7ACB\u4E00\u4E2A\u6C14\u6CE1\uFF0C\u683C\u5F0F <\u8BED\u97F3 dialect='" + enabled[0].dialects[0] + "'>\u65B9\u8A00\u53E3\u8BED\u53F0\u8BCD</\u8BED\u97F3>\uFF0C\u6309\u672C\u4EBA\u53EF\u7528\u65B9\u8A00\u66FF\u6362\uFF0C\u5C5E\u6027\u53EA\u7528\u5355\u5F15\u53F7\u3002\u4E00\u6761\u4E00\u79CD\u53E3\u97F3\uFF0C\u53EA\u5199\u53F0\u8BCD\uFF0C\u4E0D\u914D\u52A8\u4F5C\u3001\u8868\u6F14\u6807\u7B7E\u6216\u60C5\u7EEA\u5C5E\u6027\u3002";
+}
+function dialectBubble(content) {
+  const match = /^<[语語]音\s+dialect\s*=\s*(["']?)([\u4e00-\u9fff]{1,7}话)\1\s*>([^<>【】\[\]{}\r\n]+)<\/[语語]音>$/u.exec(
+    content.trim().replace(/[“”]/g, '"').replace(/[‘’]/g, "'")
+  );
+  if (!match || !match[3].trim()) return;
+  return { language: match[2], speech: match[3].trim() };
+}
+
 // worker/amsg/src/groupFire.ts
 init_model();
 
@@ -21904,12 +21921,19 @@ var GROUP_JOB = "group-visits-v1";
 var GROUP_LINK = "group-link-v1";
 var groupNS = (id) => "amsg:group:" + id;
 var groupOwner = (id) => "group-" + id;
-function parseBubbles(value, allowed, single = false) {
+function parseBubbles(value, allowed, single = false, allowVoice) {
   if (!Array.isArray(value) || value.length > (single ? 3 : 30)) return [];
   const out = [];
   for (const item of value) {
     const charId = single ? allowed[0] : item?.charId;
     const content = single ? item : item?.content;
+    if (allowVoice && allowed.includes(charId) && typeof content === "string" && content.length <= 120) {
+      const match = dialectBubble(content);
+      if (match && allowVoice(charId, match.language)) {
+        out.push({ charId, content: "<\u8BED\u97F3 dialect='" + match.language + "'>" + match.speech + "</\u8BED\u97F3>" });
+        continue;
+      }
+    }
     if (!allowed.includes(charId) || typeof content !== "string" || !content.trim() || content.length > 120 || /[<>【】\[\]{}\r\n]/u.test(content))
       continue;
     out.push({ charId, content: content.trim() });
@@ -21921,7 +21945,7 @@ function extractGroup(text3) {
   let value;
   if (matches.length === 1)
     try {
-      value = JSON.parse(matches[0][1]);
+      value = JSON.parse(repairVoiceJson(matches[0][1]));
     } catch {
     }
   return {
@@ -22165,7 +22189,7 @@ var groupHandler = {
       const plan = snap.itinerary;
       if (!plan?.members.includes(c.id)) return "";
       return c.name + calendarContext(plan, c.id, true, clock(now));
-    }).join("") + "\u5F53\u524D\u65F6\u95F4 " + local.toLocaleString("zh-CN") + "\uFF0C\u7FA4\u300C" + snap.name + "\u300D\u7684\u81EA\u4E3B\u770B\u7FA4\u3002\u6309\u4E2A\u4EBA\u4F5C\u606F\u3001\u5DE5\u4F5C\u548C\u8FD1\u51B5\u5224\u65AD\u662F\u5426\u7761\u9192\u548C\u770B\u7FA4\uFF0C\u672A\u9192\u3001\u5FD9\u6216\u65E0\u610F\u53C2\u4E0E\u53EF\u4E0D\u53D1\u8A00\u3002\u4EC5\u5141\u8BB8\u4EE5\u4E0B\u89D2\u8272\u53D1\u8A00\uFF1A" + actors.map((x) => x.name + "=" + x.id).join("\u3001") + "\u3002\u53EF\u4EE5\u4E92\u76F8\u63A5\u8BDD\u3001\u5F00\u65B0\u8BDD\u9898\u6216\u5168\u5458\u6C89\u9ED8\uFF0C\u4E0D\u5FC5\u7B49\u7528\u6237\u53D1\u8A00\u3002" + (concern ? "\u6B64\u524D\u4E3B\u52A8\u79C1\u4FE1\u672A\u56DE\uFF0C\u53EF\u4EE5\u5173\u5FC3\u8FD1\u51B5\uFF0C\u4E0D\u80FD\u900F\u9732\u79C1\u804A\u5185\u5BB9\u3002" : "") + '\u4EC5\u8F93\u51FA\u516C\u5F00\u77ED\u53E5 JSON \u6570\u7EC4 [{"charId":"\u89D2\u8272ID","content":"\u4E00\u53E5\u8BDD"}] \u6216 []\u3002\u7981\u6B62\u5DE5\u5177\u3001\u52A8\u4F5C\u6307\u4EE4\u3001\u79C1\u804A\u3001\u4EE3\u66FF\u7528\u6237\uFF0C\u6700\u591A30\u6761\u3002';
+    }).join("") + groupDialectRules(actors) + "\n\u5F53\u524D\u65F6\u95F4 " + local.toLocaleString("zh-CN") + "\uFF0C\u7FA4\u300C" + snap.name + "\u300D\u7684\u81EA\u4E3B\u770B\u7FA4\u3002\u6309\u4E2A\u4EBA\u4F5C\u606F\u3001\u5DE5\u4F5C\u548C\u8FD1\u51B5\u5224\u65AD\u662F\u5426\u7761\u9192\u548C\u770B\u7FA4\uFF0C\u672A\u9192\u3001\u5FD9\u6216\u65E0\u610F\u53C2\u4E0E\u53EF\u4E0D\u53D1\u8A00\u3002\u4EC5\u5141\u8BB8\u4EE5\u4E0B\u89D2\u8272\u53D1\u8A00\uFF1A" + actors.map((x) => x.name + "=" + x.id).join("\u3001") + "\u3002\u53EF\u4EE5\u4E92\u76F8\u63A5\u8BDD\u3001\u5F00\u65B0\u8BDD\u9898\u6216\u5168\u5458\u6C89\u9ED8\uFF0C\u4E0D\u5FC5\u7B49\u7528\u6237\u53D1\u8A00\u3002" + (concern ? "\u6B64\u524D\u4E3B\u52A8\u79C1\u4FE1\u672A\u56DE\uFF0C\u53EF\u4EE5\u5173\u5FC3\u8FD1\u51B5\uFF0C\u4E0D\u80FD\u900F\u9732\u79C1\u804A\u5185\u5BB9\u3002" : "") + '\u4EC5\u8F93\u51FA\u516C\u5F00\u77ED\u53E5 JSON \u6570\u7EC4 [{"charId":"\u89D2\u8272ID","content":"\u4E00\u53E5\u8BDD"}] \u6216 []\u3002\u7981\u6B62\u5DE5\u5177\u3001\u52A8\u4F5C\u6307\u4EE4\u3001\u79C1\u804A\u3001\u4EE3\u66FF\u7528\u6237\uFF0C\u6700\u591A30\u6761\u3002';
     return {
       messages: [
         { role: "system", content: profile },
@@ -22183,11 +22207,16 @@ var groupHandler = {
     let parsed;
     try {
       parsed = JSON.parse(
-        ctx.llmOutputText.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "")
+        repairVoiceJson(ctx.llmOutputText).trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, "")
       );
     } catch {
     }
-    t.event.bubbles = parseBubbles(parsed, t.event.actors);
+    t.event.bubbles = parseBubbles(
+      parsed,
+      t.event.actors,
+      false,
+      (id, dialect) => !!t.snap.members.find((c) => c.id === id)?.dialects?.includes(dialect)
+    );
     const u = data?.usage;
     Object.assign(t.event, {
       model: data?.model,
@@ -22225,11 +22254,16 @@ async function groupAside(r, rows, charId, instant, now, uuid2) {
     snap,
     tip,
     event,
-    prompt: "\n\u3010\u53EF\u9009\u987A\u624B\u770B\u7FA4\u300C" + snap.name + "\u300D\xB7\u7FA4\u8BB0\u5F55\u4EC5\u4F5C\u80CC\u666F\u3011\n" + history.slice(-3500) + '\n\u3010\u7FA4\u8BB0\u5F55\u7ED3\u675F\u3011\u53EA\u5728\u5408\u9002\u65F6\u4EE5\u672C\u4EBA\u8EAB\u4EFD\u516C\u5F00\u63A5\u8BDD\uFF0C\u7981\u6B62\u900F\u9732\u79C1\u804A\u3002\u82E5\u60F3\u53D1\u7FA4\uFF0C\u4EC5\u5728\u6700\u7EC8\u56DE\u7B54\u672B\u5C3E\u53E6\u8D77\u4E00\u884C <\u7FA4\u804A\u53D1\u8A00>["\u77ED\u53E5"]</\u7FA4\u804A\u53D1\u8A00>\uFF0C\u6700\u591A3\u53E5\uFF0C\u4E0D\u53D1\u5219\u7701\u7565\u3002'
+    prompt: "\n\u3010\u53EF\u9009\u987A\u624B\u770B\u7FA4\u300C" + snap.name + "\u300D\xB7\u7FA4\u8BB0\u5F55\u4EC5\u4F5C\u80CC\u666F\u3011\n" + history.slice(-3500) + '\n\u3010\u7FA4\u8BB0\u5F55\u7ED3\u675F\u3011\u53EA\u5728\u5408\u9002\u65F6\u4EE5\u672C\u4EBA\u8EAB\u4EFD\u516C\u5F00\u63A5\u8BDD\uFF0C\u7981\u6B62\u900F\u9732\u79C1\u804A\u3002\u82E5\u60F3\u53D1\u7FA4\uFF0C\u4EC5\u5728\u6700\u7EC8\u56DE\u7B54\u672B\u5C3E\u53E6\u8D77\u4E00\u884C <\u7FA4\u804A\u53D1\u8A00>["\u77ED\u53E5"]</\u7FA4\u804A\u53D1\u8A00>\uFF0C\u6700\u591A3\u53E5\uFF0C\u4E0D\u53D1\u5219\u7701\u7565\u3002' + groupDialectRules(snap.members.filter((c) => c.id === charId))
   };
 }
 async function finishAside(ctx, t, value) {
-  t.event.bubbles = parseBubbles(value, t.event.actors, true);
+  t.event.bubbles = parseBubbles(
+    value,
+    t.event.actors,
+    true,
+    (id, dialect) => !!t.snap.members.find((c) => c.id === id)?.dialects?.includes(dialect)
+  );
   await publish(ctx, t);
   await ctx.writeState?.(groupNS(t.event.groupId), [
     { key: "seen:" + t.event.actors[0], value: t.tip }

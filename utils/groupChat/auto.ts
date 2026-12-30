@@ -1,3 +1,5 @@
+import {groupDialectRules} from './dialectWire';
+import {dialectSpeakers} from './dialect';
 import {withMemberRest} from './restSettings';
 import {groupRest} from './quiet';
 import {resolveCharTimeZone} from '../timezone';
@@ -184,6 +186,7 @@ export async function automaticGroupTick(current: () => Session) {
         scene.text,
         buildGroupTopicContext(g),
         ...profiles,
+        groupDialectRules(dialectSpeakers(g,actors,os.apiConfig)),
         buildEmojiContextStr(
           emojis,
           categories,

@@ -1,6 +1,8 @@
+import {dialectText,routedDialect,type Dialect} from '../dialectVoice';
+import {resolveTtsProvider} from '../ttsProvider';
 // 群聊语音条：哪几条要自动合成、合成用哪段文字、自动播放怎么排队。
 // 设计见 docs/group-chat.md「语音条」。合成与存储走私聊同一条路径（ttsRouter、DB.saveMessageVoiceIfCurrent）。
-import type { APIConfig, Message } from '../../types';
+import type { APIConfig, Message, CharacterProfile } from '../../types';
 import { cleanTextForTts, parseVoiceOutput } from '../minimaxTts';
 import { providerUsesRawVoiceMarkup, stripTtsMarkupForDisplay } from '../ttsRouter';
 
@@ -15,11 +17,17 @@ export const hasBilingualMarkup = (content: unknown): boolean => typeof content 
  * 鱼声 / ElevenLabs 用保留 inline cue 的原文，MiniMax 用消过毒的台词；
  * 转文字的对照优先用 <字幕>，其次是标签外的文字。台词不足两个字不合成。
  */
-export function resolveGroupVoiceText(content: string, apiConfig: APIConfig): {
-    spokenText: string; displaySpoken: string; originalText: string; emotion?: string;
+export function resolveGroupVoiceText(content: string, apiConfig: APIConfig, member?:CharacterProfile): {
+    spokenText: string; displaySpoken: string; originalText: string; emotion?: string; dialect?:Dialect; raw?:string;
 } | null {
     const parsed = parseVoiceOutput(content);
     if (!parsed.hasVoiceTag) return null;
+    const dialect = member && resolveTtsProvider(apiConfig)==='minimax'
+        ? routedDialect(content,member.secondVoice,member.chatVoiceLang) : undefined;
+    if (dialect) {
+        const spokenText = dialectText(parsed.rawSpeech);
+        return spokenText ? {dialect, raw:parsed.rawSpeech, spokenText,displaySpoken:spokenText,originalText:parsed.subtitle || ''} : null;
+    }
     const spokenText = providerUsesRawVoiceMarkup(apiConfig) ? parsed.rawSpeech : parsed.speech;
     if (!spokenText || spokenText.length < 2) return null;
     return {
