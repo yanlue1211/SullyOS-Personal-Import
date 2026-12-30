@@ -1,4 +1,13 @@
-import { KEY, CHANGE, decode, calendarContext, type Plan } from "./model";
+import {
+  clock,
+  day,
+  empty,
+  KEY,
+  CHANGE,
+  decode,
+  calendarContext,
+  type Plan,
+} from "./model";
 import { openDB, DB } from "../../utils/db";
 export async function readPlan() {
   return decode(await DB.getAsset(KEY));
@@ -33,5 +42,38 @@ export async function agenda(id: string, shared = false) {
     return calendarContext(await readPlan(), id, shared);
   } catch {
     return "";
+  }
+}
+
+// Only transmit the participating members' near-term schedule. Filter private
+// rows before serialization, even when a shared prompt would later hide them.
+export async function forCloud(ids: string[], shared: boolean) {
+  try {
+    const p = await readPlan(),
+      today = clock().slice(0, 10);
+    const entries = p.entries
+      .filter(
+        (e) =>
+          e.members.some((id) => ids.includes(id)) &&
+          (!shared || !["私人", "休假"].includes(e.kind)) &&
+          e.end >= day(today, -2) &&
+          e.start < day(today, 16),
+      )
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .slice(0, 120);
+    const members = ids.filter(
+      (id) =>
+        p.members.includes(id) || entries.some((e) => e.members.includes(id)),
+    );
+    if (!members.length) return;
+    const names = Object.fromEntries(
+      [...new Set(entries.flatMap((e) => e.members))].map((id) => [
+        id,
+        p.names?.[id] || "",
+      ]),
+    );
+    return { ...empty(), members, entries, names };
+  } catch {
+    return;
   }
 }

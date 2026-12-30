@@ -90,10 +90,10 @@ export async function reserveActivity(
   automatic: boolean,
   now = Date.now(),
 ): Promise<ActivityTask | undefined> {
-  // 在事务外读日程和聊天，休息中不占用活动锁、预算或深夜例外。
+  // 作息由已有活动请求判断，保留用户设置及预算。
   if (automatic) {
     const char = await DB.getCharacter(charId);
-    if (!char || await (await import("../../utils/characterRest")).restingForActivity(char, now)) return;
+    if (!char) return;
   }
   const recent = automatic ? await DB.getRecentMessagesByCharId(charId, 8) : [];
   const recentChat =
@@ -693,14 +693,14 @@ export async function runActivity(
   try {
     const char = await DB.getCharacter(charId);
     if (!char) throw Error("角色不存在");
-    const data = await send(input, char, activityPrompt(task), automatic ? "自动社交活动" : "手动社交活动", () =>
+    const data = await send(input, char, activityPrompt(task)+(automatic?'\n先结合当地时间、个人作息、工作和近况判断是否醒着、想不想看手机。没醒或忙可只返回原 requestId、browsed/actions/important 均为空数组、post=null，不进行其他操作。':''), automatic ? "自动社交活动" : "手动社交活动", () =>
       markCallSent(task.call.id).then(()=>{onSent?.()}),
       task,
     );
     input.signal?.throwIfAborted();
     if(automatic){
       const latest=await DB.getCharacter(charId);
-      if(!latest || await (await import('../../utils/characterRest')).restingForActivity(latest,Date.now())){
+      if(!latest || await (await import('../../utils/characterRest')).signedOffSince(latest,task.call.at)){
         // The request was already billed. Release the lease but leave feed events unread.
         await transaction(async s=>{
           const c=await getConfig(s);

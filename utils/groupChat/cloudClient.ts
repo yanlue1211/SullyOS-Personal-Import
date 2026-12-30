@@ -14,7 +14,6 @@ import { DB } from '../db';
 import { ContextBuilder } from '../context';
 import { loadGroupRelationshipContext } from '../../features/interweave/request';
 import { loadCharacterContextMessages } from '../chatContextRange';
-import { cloudRest, restingForActivity } from '../characterRest';
 import { resolveCharTimeZone } from '../timezone';
 import { dialogueMaxTokens } from '../characterApi';
 import { buildGroupTopicContext } from './topicBoxes';
@@ -91,23 +90,19 @@ async function snapshot(
   const members: GroupSnapshot['members'] = [];
   await DB.refreshWorldbookDeletions();
   for (const c of all) {
-    const plan = await cloudRest(c, now);
-    const custom = !!(s.memberQuiet?.[c.id] || s.quiet);
-    const rest = await restingForActivity(c, now, custom);
     members.push({
       id: c.id,
       name: c.name,
       alias: groupAlias(c),
       tz: resolveCharTimeZone(c) || tz,
       wake: 0,
-      restFrom: plan?.from,
-      predictedUntil: plan?.until,
-      restUntil: rest ? now+30*60000 : 0,
+      restUntil: 0,
     });
     const { coreContext } = await ContextBuilder.buildCharacterContext({
       char: { ...c, mountedWorldbooks: [] },
       user,
       scene: 'group.groupChat',
+      deferCalendar:true,
       includeDetailedMemories: true,
       groupOptions: {
         skipRelationships: true,
@@ -193,6 +188,7 @@ async function snapshot(
     name: g.name,
     tz,
     expires: now + week,
+    itinerary:await (await import('../../features/itinerary/store')).forCloud(all.filter(c=>c.timeAwarenessEnabled!==false).map(c=>c.id),true),
     members,
     initial: readLedger(g.id),
     archived: g.archivedThroughMessageId || 0,
@@ -308,7 +304,7 @@ export async function configureCloud(
   }
   const probe = await client.probeWorkerVersion({ timeoutMs: 8000 });
   if (!['current', 'ahead'].includes(probe.state))
-    throw Error('请先在主动消息 2.0 更新 Worker 至 2026-12-29.2 或更新版');
+    throw Error('请先在主动消息 2.0 更新 Worker 至 2026-12-30.3 或更新版');
   const cron = await client.getCronTriggerState({ timeoutMs: 5000 });
   if (cron?.supported && !cron.enabled)
     throw Error('请先开启主动消息 2.0 定时触发器');
@@ -403,7 +399,8 @@ export async function configureCloud(
   refreshAt.set(g.id, Date.now());
   return { ...s, cloudRevision: rev, cloudUntil: snap.expires };
 }
-export async function syncCloud(g: GroupProfile, os: Scope, dirty = false) {
+export async function syncCloud(g: GroupProfile, os: Scope, forceRefresh = false) {
+  let dirty=forceRefresh;
   const rev = g.social?.cloudRevision;
   if (!g.social?.enabled || !g.social.cloud || !rev || locks.has(g.id)) return;
   locks.add(g.id);
@@ -426,7 +423,7 @@ export async function syncCloud(g: GroupProfile, os: Scope, dirty = false) {
     const restChanged=revision!==(restSnapshots.get(g.id)??'[]');
     dirty = dirty || restChanged || refreshedTip.get(g.id) !== last;
     if (
-      dirty && !restChanged &&
+      dirty && !forceRefresh && !restChanged &&
       watching &&
       refreshAt.has(g.id) &&
       Date.now() - (refreshAt.get(g.id) || 0) < 15 * 60000
@@ -445,6 +442,7 @@ export async function syncCloud(g: GroupProfile, os: Scope, dirty = false) {
       refreshedTip.set(g.id, last);
       restSnapshots.set(g.id,revision);
       refreshAt.set(g.id, Date.now());
+      return true;
     }
   } finally {
     locks.delete(g.id);

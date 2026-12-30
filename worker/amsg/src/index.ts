@@ -2455,10 +2455,6 @@ export const amsgHooks = {
 
       // 禁发期间到点不消费机会：07:50 到点、08:00 解禁，就改在 08:00
       // 获得当天第一次主动联系机会，下一周期从解禁点计（12:00 而非 11:50）。
-      const rest = limitsRecord?.awayRest;
-      if (rest && ctx.now.getTime() >= rest.from && ctx.now.getTime() < rest.until && rest.until - rest.from <= 86400000) {
-        return { defer: { afterMs: Math.min(rest.until - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
-      }
       const allowedAt = nextAwayAllowedTimeMs(limitsRecord?.awayQuietHours, occurrenceMs, pack.userTzId);
       if (allowedAt == null) {
         await recordAwaySkip('away-quiet-hours'); // 全天禁发，零模型调用

@@ -1,6 +1,5 @@
 import { restText } from './restProfile';
 import { OFFLINE_RECOLLECTION, withOfflineRecollection } from './offlineRecollection';
-import {forDisplay} from './characterRest';
 import { emotionContextReference } from './emotionContextReference';
 import { loadRelationshipContext } from '../features/interweave/request';
 import { PERSONAL_CHAT_SUPPLEMENT } from './chatPromptPreferences';
@@ -90,7 +89,7 @@ export const ContextBuilder = {
         options?: { skipTimeAwareness?: boolean },
     ): Promise<string> => {
         if (options?.skipTimeAwareness || !isScheduleFeatureOn(char)) return '';
-        const schedule = await forDisplay(char,await (snapshot ?? getDailyScheduleForChar(char)));
+        const schedule = await (snapshot ?? getDailyScheduleForChar(char));
         if (!schedule) return '';
         const scheduleText = buildScheduleInjectionText(schedule, undefined, nowInTimeZone(resolveCharTimeZone(char)), {
             includeFullDay: true, includeClock: char.timeAwarenessEnabled !== false,
@@ -823,6 +822,7 @@ const renderCoreContext = async (
 type CoreContextArgs = Parameters<typeof renderCoreContext> extends [unknown, ...infer Rest] ? Rest : never;
 export type ContextMessage = WorldbookScanMessage & { role: string; content: any };
 export interface CharacterContextInput {
+    deferCalendar?: boolean;
     char: CharacterProfile;
     user: UserProfile;
     /** 已按场景范围筛选、准备发送的历史；传 [] 也表示消息模式。 */
@@ -860,7 +860,7 @@ async function resolveCharacterContext(input: CharacterContextInput) {
         char, user, input.includeDetailedMemories, input.memoryPalaceContext,
         groupOptions, timeOptions, input.layout,
     );
-    if(!input.layout?.deferVolatile && !timeOptions?.skipTimeAwareness && char.timeAwarenessEnabled!==false &&
+    if(!input.deferCalendar && !input.layout?.deferVolatile && !timeOptions?.skipTimeAwareness && char.timeAwarenessEnabled!==false &&
        (groupOptions || /^(group[.]|chat[.]|offline[.]|apps[.](schedule|checkPhone|anyu|moments|vr|worldHome|timeContract))/.test(input.scene||''))){
         rawCoreContext+=await (await import('../features/itinerary/store')).agenda(char.id,!!groupOptions||input.scene==='group.groupChat');
     }

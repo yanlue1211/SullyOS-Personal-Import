@@ -1,4 +1,3 @@
-import {readRest,restingForActivity} from './characterRest';
 import {lifeBadgeFields} from './characterLifeStatus';
 import {isCompanionPresent} from './companion/presence';
 import { takeLifeStatus } from './characterLifeStatus';
@@ -184,13 +183,8 @@ export const syncCloudAwayTask = async (deps: CloudAwaySyncDeps, options: { seed
     const fallbackTarget = Math.max(anchorDue, now + (options.seedOnly ? delayMs : 60_000));
     const firstOpportunity = waitingForQuietEnd ? allowedDue
       : nextAwayAllowedTimeMs(char.awayMessage.quietHours, fallbackTarget, userTzId) ?? fallbackTarget;
-    // Compare an existing task with real interaction and user quiet hours only.
-    // A genuine late reply can still move a NEW morning opportunity beyond quiet end.
-    // Never use this estimate to invalidate a live evening task on passive resume.
-    const plan=waitingForQuietEnd && char.timeAwarenessEnabled!==false
-      ? await readRest(char,firstOpportunity,anchorAt) : null;
     if (!isCloudSyncCurrent(char.id,epoch)) return false;
-    const ready=plan?.late && !plan.awake ? Math.max(firstOpportunity,plan.readyAt) : firstOpportunity;
+    const ready=firstOpportunity;
     const targetMs=nextAwayAllowedTimeMs(char.awayMessage.quietHours,ready,userTzId)??ready;
     const sendAt = new Date(targetMs).toISOString();
     // B 模式下 Worker 每次 fire 会创建下一节拍，客户端本地列表不一定认领过它。
@@ -458,7 +452,7 @@ const generateLocalAwayMessages = async (char: CharacterProfile, deps: LocalAway
   const quiet = char.awayMessage?.quietHours;
   const userTzId = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (shouldSkipAwayForQuietHours({ quietHours: quiet, dueMs: tick, nowMs: now, userTimeZone: userTzId })) return;
-  if(await restingForActivity(char,now))return;
+
   const userProfile = deps.getUserProfile();
   const api = resolveScheduledMessageApi(deps.getApiConfig(), char, char.activeMsg2Config);
   if (!userProfile || !api.baseUrl) return;

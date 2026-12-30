@@ -1,3 +1,4 @@
+import { calendarContext, clock } from '../../../features/itinerary/model';
 import { groupRest } from '../../../utils/groupChat/quiet';
 import type { FireKindHandler, KindFireCtx, KindSessionCtx } from './fireKinds';
 import {
@@ -89,7 +90,7 @@ async function load(r: Reader, id: string, rev: string, now: number) {
     .join('\n')
     .slice(-14000);
   const awake = snap.members.filter((c) => {
-    return !groupRest(snap.limits, c.id, now, c.tz) && now >= c.restUntil && (now < (c.restFrom ?? 0) || now >= (c.predictedUntil ?? 0));
+    return !groupRest(snap.limits, c.id, now, c.tz);
   });
   return {
     ns,
@@ -108,7 +109,8 @@ async function publish(ctx: KindSessionCtx, t: Turn) {
   if (!ctx.readState || !ctx.writeState || !ctx.emitResult) return;
   const e = t.event;
   const state = await load(ctx.readState, e.groupId, e.rev, Date.now());
-  if (!state || state.present || state.tip !== t.tip || state.quiet) return;
+  if (!state) return;
+  if(state.present || state.tip!==t.tip || state.quiet)e.bubbles=[];
   e.bubbles = e.bubbles.filter((b) =>
     state.awake.some((c) => c.id === b.charId),
   );
@@ -148,13 +150,7 @@ export const groupHandler: FireKindHandler = {
       return skip('group-invalid');
     const now = ctx.now.getTime(),
       state = await load(ctx.readState, groupId, rev, now);
-    if (!state)
-      return Number(
-        await read(ctx.readState, groupNS(groupId), 'stage:' + rev),
-      ) > now
-        ? later(2 * minute)
-        : skip('group-disabled');
-    const { snap, ns, local, awake, history, tip } = state;
+
     // AMSG expires deferred jobs one hour after their original due time.
     // Start a new occurrence before that deadline, even during a long quiet window.
     const sequence = Number(m.sequence || 0) + 1;
@@ -179,6 +175,20 @@ export const groupHandler: FireKindHandler = {
         return later(3 * minute);
       }
     };
+    if(!state){
+      const namespace=groupNS(groupId);
+      if(Number(await read(ctx.readState,namespace,'stage:'+rev))>now)return later(2*minute);
+      // Keep one successor per active lane while the foreground snapshot is stale.
+      // Do not request a model, read credentials or revive replaced revisions.
+      if((await read(ctx.readState,namespace,'active'))===rev){
+        const raw=await read(ctx.readState,namespace,'snapshot:'+rev);
+        const old=raw && json<GroupSnapshot>(await unpackStateValue(raw));
+        if(old && old.id===groupId && old.rev===rev && old.limits.enabled && old.expires<=now)
+          return pause(6*60*minute);
+      }
+      return skip('group-disabled');
+    }
+    const { snap, ns, local, awake, history, tip } = state;
     if (state.quiet || state.present || !awake.length)
       return pause(12 * minute);
     const day = getLocalDateKey(local);
@@ -314,11 +324,16 @@ export const groupHandler: FireKindHandler = {
       ledger: v,
     };
     const task =
+      actors.map(c=>{
+        const plan=snap.itinerary;
+        if(!plan?.members.includes(c.id))return '';
+        return c.name+calendarContext(plan,c.id,true,clock(now));
+      }).join('')+
       '当前时间 ' +
       local.toLocaleString('zh-CN') +
       '，群「' +
       snap.name +
-      '」的自主看群。仅允许以下清醒角色发言：' +
+      '」的自主看群。按个人作息、工作和近况判断是否睡醒和看群，未醒、忙或无意参与可不发言。仅允许以下角色发言：' +
       actors.map((x) => x.name + '=' + x.id).join('、') +
       '。可以互相接话、开新话题或全员沉默，不必等用户发言。' +
       (concern ? '此前主动私信未回，可以关心近况，不能透露私聊内容。' : '') +

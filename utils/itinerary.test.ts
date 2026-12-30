@@ -132,3 +132,39 @@ it("月表一次请求，合并绑定歌曲世界书，停用条目不读，返�
   expect(await readPlan()).toEqual(before);
   expect(() => parseMonth(data, "2026-11", [])).toThrow();
 });
+
+it("云端按触发时刻判定，群快照剔除私人邀约、无关成员和远期工作", async () => {
+  const { forCloud } = await import("../features/itinerary/store");
+  const plan = {
+    ...empty(),
+    rev: "v",
+    members,
+    entries: [
+      base,
+      { ...base, id: "p", kind: "私人", title: "保密约定" },
+      { ...base, id: "z", members: ["b"], title: "别人的事" },
+    ],
+  };
+  const stub = vi.spyOn(DB, "getAsset").mockResolvedValue(JSON.stringify(plan));
+  const now = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.parse("2026-12-26T02:00Z"));
+  try {
+    const p = await forCloud(["a"], true);
+    expect(p?.entries.map((e) => e.id)).toEqual(["1"]);
+    expect(JSON.stringify(p)).not.toContain("保密约定");
+    expect(calendarContext(p!, "a", true, "2026-12-27T11:01")).toContain(
+      "当前时段",
+    );
+    expect(calendarContext(p!, "a", true, "2026-12-28T11:01")).toContain(
+      "历史计划",
+    );
+    expect((await forCloud(["a"], false))?.entries.map((e) => e.id)).toEqual([
+      "1",
+      "p",
+    ]);
+  } finally {
+    stub.mockRestore();
+    now.mockRestore();
+  }
+});

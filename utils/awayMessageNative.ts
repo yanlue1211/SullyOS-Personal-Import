@@ -1,4 +1,4 @@
-import {restingForActivity,contactRule} from './characterRest';
+import {contactRule} from './characterRest';
 import {lifeBadgeFields} from './characterLifeStatus';
 import { shouldSkipAwayForQuietHours } from './awayMessageQuietHours';
 import { getLastRealUserMessageAt } from './amsg2ExpireGuard';
@@ -43,7 +43,7 @@ export const generateNativeLocalAwayMessages = async (char: CharacterProfile, de
     quietHours: char.awayMessage?.quietHours, dueMs: tick, nowMs: now,
     userTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   })) return;
-  if(await restingForActivity(char,now))return;
+
   const userProfile = deps.getUserProfile();
   const api = resolveScheduledMessageApi(deps.getApiConfig(), char, char.activeMsg2Config);
   if (!userProfile || !api.baseUrl) return;

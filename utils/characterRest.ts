@@ -190,7 +190,7 @@ async function latestActivity(id:string,at:number) {
     m.timestamp<=at && !m.metadata?.hidden && !m.metadata?.proactiveHint &&
     (m.type==='moments_card' && !!m.metadata?.momentsActivityParts ||
      m.role==='assistant' && (m.type==='vr_card' || !!m.groupId || (m.type==='text' && (m.metadata?.awayMessage || m.metadata?.amsgAwayMessage)) || !!getLastRealCharMessageAt([m]) ||
-      ['date','call','companion'].includes(m.metadata?.source||''))),true).catch(()=>[]))[0];
+      ['date','call','companion'].includes(m.metadata?.source||''))),true,true).catch(()=>[]))[0];
 }
 export async function readRest(
   c: CharacterProfile,
@@ -320,7 +320,7 @@ async function spokenSleep(c:CharacterProfile,latest:import('../types').Message,
   if(trailing(reply)){
     const {DB}=await import('./db');
     const previous=(await DB.getRecentMessagesByCharId(c.id,16,true,m=>
-      m.timestamp<=latest.timestamp && isChat(m) && !trailing(m)).catch(()=>[]))[0];
+      m.timestamp<=latest.timestamp && isChat(m) && !trailing(m),false,true).catch(()=>[]))[0];
     if(!previous||latest.timestamp-previous.timestamp>10*60000)return;
     reply=previous;
   }
@@ -368,4 +368,12 @@ export async function restingForActivity(c: CharacterProfile, at: number, custom
   if (minute >= 900 && !c.restProfile) return false;
   const plan = await readRest(c, at, last ?? undefined, schedule,true);
   return !!plan && !plan.awake && at < plan.readyAt;
+}
+
+/** Only a new sign-off during the in-flight request invalidates its stale reply. */
+export async function signedOffSince(c:CharacterProfile, start:number){
+  if(c.timeAwarenessEnabled===false)return false;
+  const now=Date.now(), m=await latestActivity(c.id,now);
+  if((c.lifeStatus?.occurredAt??0)>=start && sleepingUntil(c,now,m?.timestamp)>now)return true;
+  return !!m && m.timestamp>=start && ((await spokenSleep(c,m,now))?.from??0)>=start;
 }

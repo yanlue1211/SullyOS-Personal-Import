@@ -160,9 +160,11 @@ describe('author local away mode vs personal 2.0 B mode', () => {
   });
 });
 
-it('角色当地凌晨四点聊完，上午八点不请求主动消息', async () => {
+it('角色当地凌晨四点聊完，上午八点可请求但允许模型沉默', async () => {
   char.customTimezone = 'UTC';
   vi.mocked(Date.now).mockReturnValue(NOW - 4 * 3600_000);
+  vi.mocked(safeFetchJson).mockResolvedValue({choices:[{message:{content:'[[SILENT]]'}}]});
   await run();
-  expect(safeFetchJson).not.toHaveBeenCalled();
+  expect(safeFetchJson).toHaveBeenCalledOnce();
+  expect(applyAssistantPostProcessing).not.toHaveBeenCalled();
 });

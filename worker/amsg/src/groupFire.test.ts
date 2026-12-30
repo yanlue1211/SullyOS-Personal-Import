@@ -170,7 +170,14 @@ it('进入群聊或新消息到达时丢弃旧回答', async () => {
     ...ctx,
     llmOutputText: '[{"charId":"a","content":"你好"}]',
   });
-  expect(emitResult).not.toHaveBeenCalled();
+  expect(emitResult).toHaveBeenCalledOnce();
+  expect(emitResult.mock.calls[0][0].event.bubbles).toEqual([]);
+});
+it('过期快照保留一条等待链，不触发模型',async()=>{
+ const {ctx,config,snap,scheduleTask}=harness();
+ config['snapshot:'+rev]=JSON.stringify({...snap,expires:now-1});
+ expect(await amsgHooks.onBeforeFire(ctx)).toEqual({skip:true});
+ expect(scheduleTask).toHaveBeenCalledOnce();
 });
 it.each([true, false])(
   '顺手看群只接受本人公开短句，分离私信且不重复看群 %s',

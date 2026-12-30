@@ -171,6 +171,50 @@ var init_amsgTaskKinds = __esm({
   }
 });
 
+// features/itinerary/model.ts
+function calendarContext(p, id, shared = false, now = clock()) {
+  const d = now.slice(0, 10);
+  const visible2 = p.entries.filter(
+    (e) => e.members.includes(id) && e.notice <= now && (!shared || !["\u79C1\u4EBA", "\u4F11\u5047"].includes(e.kind))
+  );
+  if (!visible2.length && !p.members.includes(id)) return "";
+  const trips = visible2.filter(
+    (e) => active(e) && e.state === "\u786E\u5B9A" && travels(e) && span(e)[0] <= d && span(e)[1] >= d
+  ).sort((a, b) => a.start.localeCompare(b.start));
+  const at = trips.filter((e) => occurs(e, d)), next = trips.find((e) => e.start > now), prior = trips.filter((e) => e.end < now).at(-1);
+  const location2 = at.length ? [...new Set(at.map((e) => e.place))].join("\uFF0F") : prior && next ? prior.place + "\u8F6C\u5F80" + next.place : next ? "\u524D\u5F80" + next.place : prior ? "\u4ECE" + prior.place + "\u8FD4\u4EAC" : "\u5317\u4EAC";
+  const lines = visible2.filter((e) => e.end >= day(d, -1) && e.start < day(d, 8)).sort((a, b) => a.start.localeCompare(b.start));
+  const describe = (e) => {
+    const when = e.state === "\u53D6\u6D88" ? "\u5DF2\u53D6\u6D88" : e.state === "\u6682\u5B9A" ? "\u6682\u5B9A" : e.end <= now ? "\u5386\u53F2\u8BA1\u5212" : e.start > now ? "\u5C06\u6765" : "\u5F53\u524D\u65F6\u6BB5";
+    const basic = e.kind === "\u6A21\u62DF" && e.start >= day(d, 2);
+    return basic ? e.start.slice(0, 10) + " " + when + " \u516C\u53F8\u9884\u7559\u5DE5\u4F5C\u65F6\u95F4" : [
+      when,
+      e.start,
+      e.end.slice(0, 10) === e.start.slice(0, 10) ? e.end.slice(11) : e.end,
+      e.kind,
+      e.title,
+      e.place,
+      e.members.map((x) => p.names?.[x]).filter(Boolean).join("\u3001"),
+      e.note
+    ].filter(Boolean).join(" ");
+  };
+  const today = lines.filter((e) => occurs(e, d) || occurs(e, day(d, 1)));
+  const rest2 = lines.filter((e) => !today.includes(e)).slice(0, 10);
+  return "\n\u3010\u672C\u4EBA\u5DF2\u77E5\u65E5\u5386 \xB7 \u5317\u4EAC\u65F6\u95F4\u3011" + (shared ? "" : "\u5E38\u4F4F\u5317\u4EAC\uFF0C\u9884\u8BA1\u6240\u5728\u5730 " + location2 + "\u3002") + "\u4EE5\u6700\u65B0\u53D8\u66F4\u4E3A\u51C6\uFF0C\u5DF2\u53D6\u6D88\u4E0D\u6267\u884C\uFF0C\u64AD\u51FA\u4E0D\u7B49\u4E8E\u5230\u573A\uFF0C\u8BA1\u5212\u4E0D\u8BC1\u660E\u5B9E\u9645\u7ECF\u5386\u3002\u5DE5\u4F5C\u9884\u7559\u4EA4\u901A\u5986\u53D1\u65F6\u95F4\uFF0C\u7A7A\u95F2\u65F6\u53EF\u81EA\u4E3B\u5B89\u6392\u8BAD\u7EC3\u3001\u4F11\u606F\u548C\u79C1\u4EBA\u6D3B\u52A8\u3002\n" + [...today, ...rest2].map(describe).join("\n") + "\n";
+}
+var clock, day, travels, span, active, occurs;
+var init_model = __esm({
+  "features/itinerary/model.ts"() {
+    "use strict";
+    clock = (now = Date.now()) => new Date(now + 288e5).toISOString().slice(0, 16);
+    day = (date, n = 0) => new Date(Date.parse(date.slice(0, 10) + "T00:00Z") + 864e5 * n).toISOString().slice(0, 10);
+    travels = (e) => e.kind !== "\u64AD\u51FA" && !!e.place && !/北京|待定|或|未知|不详|线上/.test(e.place);
+    span = (e) => travels(e) ? [e.arrival || day(e.start, -1), e.back || day(e.end, 1)] : [e.start.slice(0, 10), e.end.slice(0, 10)];
+    active = (e) => e.state !== "\u53D6\u6D88" && e.kind !== "\u64AD\u51FA";
+    occurs = (e, d) => e.start.slice(0, 10) <= d && e.end.slice(0, 10) >= d;
+  }
+});
+
 // node_modules/.pnpm/fflate@0.8.3/node_modules/fflate/esm/browser.js
 var browser_exports = {};
 __export(browser_exports, {
@@ -2555,8 +2599,8 @@ var init_amsgUploadGzip = __esm({
 function getLocalDateKey(date = /* @__PURE__ */ new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  const day2 = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day2}`;
 }
 var init_localDate = __esm({
   "utils/localDate.ts"() {
@@ -2613,6 +2657,12 @@ var init_timezone = __esm({
 });
 
 // utils/scheduleInjection.ts
+function getFlowNarrativeKey(hour) {
+  if (hour < 5) return "preDawn";
+  if (hour < 12) return "morning";
+  if (hour < 18) return "afternoon";
+  return "evening";
+}
 var resolveScheduleSlots, buildScheduleInjection;
 var init_scheduleInjection = __esm({
   "utils/scheduleInjection.ts"() {
@@ -2634,6 +2684,23 @@ var init_scheduleInjection = __esm({
     };
     buildScheduleInjection = (schedule, evolvedNarrative, now = /* @__PURE__ */ new Date(), options = {}) => {
       if (!schedule || !schedule.slots || schedule.slots.length === 0) return "";
+      if (options.includeFullDay === false) {
+        const { current, next } = resolveScheduleSlots(schedule, now);
+        const clock2 = options.includeClock !== false;
+        const details = (s) => s.activity + (s.location ? "\uFF08" + s.location + "\uFF09" : "") + (s.description ? "\uFF1A" + s.description : "");
+        const when = (s) => clock2 ? s.startTime + " " : "";
+        const lines = ["[\u4ECA\u65E5\u65E5\u7A0B \xB7 \u521D\u6B65\u5B89\u6392] \u9884\u8BA1\u65F6\u6BB5\u4E0D\u8BC1\u660E\u5DF2\u9192\u3001\u5DF2\u7761\u6216\u5DF2\u5230\u573A\uFF1B\u51B2\u7A81\u4EE5\u6700\u65B0\u65E5\u5386\u3001\u5BF9\u8BDD\u548C\u5B9E\u9645\u72B6\u6001\u4E3A\u51C6\u3002"];
+        if (current) {
+          lines.push("\u5F53\u524D\u65F6\u6BB5\u539F\u8BA1\u5212\uFF1A" + when(current) + details(current));
+          if (next) lines.push("\u4E4B\u540E\u5B89\u6392\uFF1A" + when(next) + details(next));
+        } else if (next) lines.push("\u4ECA\u5929\u7B2C\u4E00\u6761\u8BA1\u5212\u8FD8\u6CA1\u5230\uFF0C\u7A0D\u540E\u5148" + details(next) + (clock2 ? "\uFF08" + next.startTime + "\uFF09" : ""));
+        else return "";
+        const thought = evolvedNarrative || schedule.flowNarrative?.[getFlowNarrativeKey(now.getHours())] || current?.innerThought;
+        if (thought) lines.push("\u539F\u5148\u7684\u60F3\u6CD5\uFF1A" + thought);
+        const slot = current ?? next;
+        if (clock2 && slot && options.includeChangeInstruction) lines.push("\u81EA\u4E3B\u65E5\u7A0B\u4E0D\u662F\u5FC5\u987B\u5C65\u884C\u7684\u547D\u4EE4\u3002\u53EA\u6709\u660E\u786E\u51B3\u5B9A\u8C03\u6574\u65F6\u624D\u5728\u672B\u5C3E\u9644 [[ACTION:CHANGE_SCHEDULE | " + slot.startTime + " | \u53BB\u8D85\u5E02]]\uFF0C\u6D3B\u52A8\u6362\u6210\u771F\u5B9E\u65B0\u8BA1\u5212\uFF0C\u65F6\u95F4\u539F\u6837\u6284\u4E0A\u9762\u51FA\u73B0\u8FC7\u7684\u5F53\u524D\u6216\u4E0B\u4E00\u65F6\u6BB5\u3002\u4E0D\u80FD\u4FEE\u6539\u5DF2\u5B9A\u5DE5\u4F5C\u6216\u66FF\u522B\u4EBA\u6539\u7EA6\u3002");
+        return lines.join("\n");
+      }
       return "[\u4ECA\u65E5\u65E5\u7A0B \xB7 \u521D\u6B65\u5B89\u6392]\n" + schedule.slots.map((slot) => `${options.includeClock === false ? "" : slot.startTime + " "}${slot.activity}${slot.description ? "\uFF1A" + slot.description : ""}`).join("\n") + "\n\u8FD9\u662F\u4ECA\u5929\u6700\u521D\u7684\u5927\u81F4\u5B89\u6392\uFF0C\u4E0D\u662F\u5DF2\u53D1\u751F\u4E8B\u5B9E\u6216\u5FC5\u987B\u7167\u8868\u6267\u884C\u7684\u6307\u4EE4\u3002\u6839\u636E\u5B9E\u9645\u5BF9\u8BDD\u3001\u4E34\u65F6\u4E8B\u4EF6\u548C\u89D2\u8272\u610F\u613F\u7075\u6D3B\u8C03\u6574\uFF1B\u4E0D\u8981\u4E3A\u4E86\u7B26\u5408\u65E5\u7A0B\u6253\u65AD\u8BDD\u9898\u6216\u53CD\u590D\u50AC\u4FC3\u7528\u6237\u3002\u8FD9\u662F\u4F60\u81EA\u5DF1\u7684\u751F\u6D3B\u5B89\u6392\uFF0C\u4E0D\u662F\u7ED9\u5BF9\u65B9\u5217\u7684\u5F85\u529E\uFF1B\u6D89\u53CA\u5BF9\u65B9\u7684\u4E8B\u987A\u53E3\u5E26\u8FC7\u5373\u53EF\uFF0C\u4E0D\u7528\u8FFD\u7740\u95EE\u8FDB\u5C55\u3002";
     };
   }
@@ -2728,6 +2795,7 @@ var init_amsgFireScene = __esm({
         scene.evolvedNarrative,
         wallNow,
         {
+          includeFullDay: false,
           includeClock: options?.includeClock !== false,
           // 到点主动开口的角色最容易撞上「表上写着睡觉、我却正在给对方发消息」，
           // 所以这条路也要教。标签由 worker classifier 摘成 directive 随 push 回来、
@@ -2820,16 +2888,16 @@ var init_amsgLimits = __esm({
       }
       return null;
     };
-    sendsOnDay = (record3, day) => record3 && record3.day === day ? record3.sends : 0;
-    bumpDailySends = (record3, day, add) => {
-      const base = record3 && record3.day === day ? record3 : { v: 1, day, sends: 0 };
+    sendsOnDay = (record3, day2) => record3 && record3.day === day2 ? record3.sends : 0;
+    bumpDailySends = (record3, day2, add) => {
+      const base = record3 && record3.day === day2 ? record3 : { v: 1, day: day2, sends: 0 };
       const alreadyCounted = !!add.sentId && (base.counted ?? []).includes(add.sentId);
       const sends = base.sends + (alreadyCounted ? 0 : add.sends ?? 0);
       const llmCalls = add.llmCalls ? (base.llmCalls ?? 0) + add.llmCalls : base.llmCalls;
       const counted = add.sentId && add.sends && !alreadyCounted ? [...base.counted ?? [], add.sentId].slice(-DAILY_COUNTED_KEEP) : base.counted;
       return {
         v: 1,
-        day,
+        day: day2,
         sends,
         ...llmCalls !== void 0 ? { llmCalls } : {},
         ...counted ? { counted } : {}
@@ -2991,6 +3059,7 @@ var AMSG_STATE_NAMESPACE_PREFIX, amsgStateNamespace, AMSG_FIRE_PACK_KEY, AMSG_SE
 var init_amsgFirePack = __esm({
   "utils/amsgFirePack.ts"() {
     "use strict";
+    init_model();
     init_amsgAwayFailure();
     init_amsgUploadGzip();
     init_amsgFireScene();
@@ -3219,8 +3288,8 @@ var init_amsgFirePack = __esm({
     buildAwayHint = (targetName, timeSinceUser) => {
       const target = targetName || "\u5BF9\u65B9";
       if (timeSinceUser.includes("\u6CA1\u6709\u65B0\u7684\u804A\u5929\u8BB0\u5F55")) return `${target}\u6700\u8FD1\u6CA1\u6709\u4E3B\u52A8\u6765\u627E\u4F60\u8BF4\u8BDD\u3002`;
-      const span = timeSinceUser.match(/大约 (.+?)。?$/)?.[1];
-      return span ? `${target}\u5DF2\u7ECF\u5927\u7EA6 ${span} \u6CA1\u4E3B\u52A8\u6765\u627E\u4F60\u4E86\u3002` : `${target}\u6700\u8FD1\u6CA1\u6709\u4E3B\u52A8\u6765\u627E\u4F60\u8BF4\u8BDD\u3002`;
+      const span2 = timeSinceUser.match(/大约 (.+?)。?$/)?.[1];
+      return span2 ? `${target}\u5DF2\u7ECF\u5927\u7EA6 ${span2} \u6CA1\u4E3B\u52A8\u6765\u627E\u4F60\u4E86\u3002` : `${target}\u6700\u8FD1\u6CA1\u6709\u4E3B\u52A8\u6765\u627E\u4F60\u8BF4\u8BDD\u3002`;
     };
     SELF_LOG_MAX_ENTRIES = 8;
     SELF_LOG_TEXT_MAX = 200;
@@ -3370,7 +3439,7 @@ var init_amsgFirePack = __esm({
       out = fillSlot(out, AMSG_SLOT_TASK_LIST, extras?.taskListBlock ?? "");
       out = fillSlot(out, AMSG_SLOT_SCENE, renderFireSceneBlock(pack.scene, nowMs, tz, {
         includeClock: extras?.includeClock !== false
-      }));
+      }) + (pack.itinerary?.members?.length === 1 && Array.isArray(pack.itinerary.entries) ? calendarContext(pack.itinerary, pack.itinerary.members[0], false, clock(nowMs)) : ""));
       const realtimeWorld = extras?.realtimeWorldBlock?.trim();
       out = fillSlot(out, AMSG_SLOT_REALTIME_WORLD, realtimeWorld ? `
 
@@ -5060,8 +5129,8 @@ function isValidTimeZoneId(tzId) {
     return false;
   }
 }
-function utcFromParts(year, month, day, hour, minute3, second, ms) {
-  const t = Date.UTC(year, month - 1, day, hour, minute3, second, ms);
+function utcFromParts(year, month, day2, hour, minute3, second, ms) {
+  const t = Date.UTC(year, month - 1, day2, hour, minute3, second, ms);
   if (year >= 0 && year < 100) {
     const d = new Date(t);
     d.setUTCFullYear(year);
@@ -5082,8 +5151,8 @@ function tzOffsetMsAt(epochMs, tzId) {
   const wallAsUtc = utcFromParts(p.year, p.month, p.day, p.hour, p.minute, p.second, 0);
   return wallAsUtc - Math.floor(epochMs / 1e3) * 1e3;
 }
-function epochFromWallParts({ year, month, day, hour, minute: minute3, second, ms }, tzId) {
-  const wallAsUtc = utcFromParts(year, month, day, hour, minute3, second, ms);
+function epochFromWallParts({ year, month, day: day2, hour, minute: minute3, second, ms }, tzId) {
+  const wallAsUtc = utcFromParts(year, month, day2, hour, minute3, second, ms);
   const firstGuess = wallAsUtc - tzOffsetMsAt(wallAsUtc, tzId);
   const refined = wallAsUtc - tzOffsetMsAt(firstGuess, tzId);
   if (tzOffsetMsAt(refined, tzId) !== tzOffsetMsAt(firstGuess, tzId)) return firstGuess;
@@ -10870,7 +10939,7 @@ var D1Adapter = class {
     const row = await this._db.prepare("SELECT active,generation,updated_at FROM cloud_data_owners WHERE user_id=? AND owner_type=? AND owner_id=?").bind(userId, owner.type, owner.id).first();
     return row ? { active: !!row.active, generation: row.generation, updatedAt: row.updated_at } : { active: true, generation: 0, updatedAt: null };
   }
-  async setCloudOwnerActive(userId, owner, active, expectedGeneration) {
+  async setCloudOwnerActive(userId, owner, active2, expectedGeneration) {
     const statements = [];
     if (expectedGeneration !== void 0) {
       if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 0) throw new Error("Invalid expected owner generation");
@@ -10883,7 +10952,7 @@ var D1Adapter = class {
       `INSERT INTO cloud_data_owners (user_id,owner_type,owner_id,active,generation,updated_at)
       VALUES (?,?,?,?,1,?) ON CONFLICT (user_id,owner_type,owner_id) DO UPDATE SET
       active=excluded.active,generation=cloud_data_owners.generation+1,updated_at=excluded.updated_at`
-    ).bind(userId, owner.type, owner.id, active ? 1 : 0, Date.now()));
+    ).bind(userId, owner.type, owner.id, active2 ? 1 : 0, Date.now()));
     statements.push(this._db.prepare("SELECT active,generation,updated_at FROM cloud_data_owners WHERE user_id=? AND owner_type=? AND owner_id=?").bind(userId, owner.type, owner.id));
     try {
       if (!this.cloudDataManagement) throw new Error("Cloud management requires transactional batches");
@@ -15759,12 +15828,12 @@ function checkUsage(value) {
   if (!record(value) || Object.keys(value).some((k) => !["prompt", "completion", "cacheRead", "cacheWrite"].includes(k)) || Object.values(value).some((n) => !Number.isSafeInteger(n) || n < 0)) throw Error("\u4E00\u9685\u7528\u91CF\u683C\u5F0F\u65E0\u6548");
   return Object.fromEntries(["prompt", "completion", "cacheRead", "cacheWrite"].filter((key2) => value[key2] !== void 0).map((key2) => [key2, value[key2]]));
 }
-function bucketKey(kind, day) {
-  return `quota:${kind}:${day}`;
+function bucketKey(kind, day2) {
+  return `quota:${kind}:${day2}`;
 }
-function readBucket(value, kind, day) {
-  if (value === void 0 || value === null) return { version: 1, kind, day, used: 0, reservations: {} };
-  if (!record(value) || value.version !== 1 || value.kind !== kind || value.day !== day || !record(value.reservations) || !Number.isSafeInteger(value.used) || value.used < 0 || value.used !== Object.keys(value.reservations).length || value.used > MAXIMUM[kind])
+function readBucket(value, kind, day2) {
+  if (value === void 0 || value === null) return { version: 1, kind, day: day2, used: 0, reservations: {} };
+  if (!record(value) || value.version !== 1 || value.kind !== kind || value.day !== day2 || !record(value.reservations) || !Number.isSafeInteger(value.used) || value.used < 0 || value.used !== Object.keys(value.reservations).length || value.used > MAXIMUM[kind])
     throw Error("\u4E00\u9685\u989D\u5EA6\u8D26\u672C\u5F02\u5E38\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
   for (const [id, receipt] of Object.entries(value.reservations)) {
     requestTime(id);
@@ -15799,41 +15868,41 @@ async function applyQuota(port, ownerGeneration, command, now) {
   }
   if (!config || config.ownerGeneration !== ownerGeneration) throw Error("\u4E91\u7AEF\u4E00\u9685\u5C1A\u672A\u63A5\u5165\u6216\u89D2\u8272\u4EE3\u6B21\u5DF2\u53D8\u5316");
   if (command.operation === "inspect") {
-    const day2 = quotaDay(now, config.tzId), used = {};
-    for (const kind of BUDGET_KINDS) used[kind] = readBucket(await port.get(bucketKey(kind, day2)), kind, day2).used;
-    return { config, day: day2, used, remaining: Object.fromEntries(BUDGET_KINDS.map((kind) => [kind, Math.max(0, config.limits[kind] - used[kind])])) };
+    const day3 = quotaDay(now, config.tzId), used = {};
+    for (const kind of BUDGET_KINDS) used[kind] = readBucket(await port.get(bucketKey(kind, day3)), kind, day3).used;
+    return { config, day: day3, used, remaining: Object.fromEntries(BUDGET_KINDS.map((kind) => [kind, Math.max(0, config.limits[kind] - used[kind])])) };
   }
   if (!["reserve", "settle"].includes(command.operation) || !BUDGET_KINDS.includes(command.kind) || !generation(command.generation) || typeof command.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(command.fingerprint)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u65E0\u6548");
   const issuedAt = requestTime(command.id);
-  const day = command.operation === "settle" ? command.day : quotaDay(issuedAt, config.tzId);
-  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) throw Error("\u4E00\u9685\u989D\u5EA6\u65E5\u671F\u65E0\u6548");
-  const key2 = bucketKey(command.kind, day);
+  const day2 = command.operation === "settle" ? command.day : quotaDay(issuedAt, config.tzId);
+  if (typeof day2 !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day2)) throw Error("\u4E00\u9685\u989D\u5EA6\u65E5\u671F\u65E0\u6548");
+  const key2 = bucketKey(command.kind, day2);
   if (issuedAt > now + 6e4) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u65F6\u95F4\u5C1A\u672A\u5230\u8FBE");
   if (command.operation === "reserve" && (!config.enabled || command.generation !== config.generation)) throw Error("\u4E00\u9685\u6D3B\u52A8\u6388\u6743\u5DF2\u8FC7\u671F\u6216\u63A5\u5165\u5DF2\u5173\u95ED");
-  const bucket = readBucket(await port.get(key2), command.kind, day), old = bucket.reservations[command.id];
+  const bucket = readBucket(await port.get(key2), command.kind, day2), old = bucket.reservations[command.id];
   if (old && (old.fingerprint !== command.fingerprint || old.generation !== command.generation)) throw Error("\u540C\u4E00\u989D\u5EA6\u8BF7\u6C42\u4E0D\u80FD\u4FEE\u6539\u5185\u5BB9\u6216\u4EE3\u6B21");
   if (command.operation === "reserve") {
-    if (old) return { execute: false, day, receipt: old, used: bucket.used, remaining: Math.max(0, config.limits[command.kind] - bucket.used) };
-    if (day !== quotaDay(now, config.tzId)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8DE8\u65E5\uFF0C\u8BF7\u91CD\u65B0\u63D0\u4EA4\u5C1A\u672A\u6267\u884C\u7684\u8BF7\u6C42");
+    if (old) return { execute: false, day: day2, receipt: old, used: bucket.used, remaining: Math.max(0, config.limits[command.kind] - bucket.used) };
+    if (day2 !== quotaDay(now, config.tzId)) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8DE8\u65E5\uFF0C\u8BF7\u91CD\u65B0\u63D0\u4EA4\u5C1A\u672A\u6267\u884C\u7684\u8BF7\u6C42");
     if (now - issuedAt > 15 * 6e4) throw Error("\u4E00\u9685\u989D\u5EA6\u8BF7\u6C42\u5DF2\u8FC7\u671F\uFF0C\u672A\u6267\u884C\u8BF7\u6C42");
     if (bucket.used >= config.limits[command.kind]) throw Error("\u4ECA\u65E5\u4E00\u9685\u5BF9\u5E94\u989D\u5EA6\u5DF2\u7528\u5B8C");
     const receipt2 = { id: command.id, fingerprint: command.fingerprint, generation: command.generation, status: "reserved", at: now };
     bucket.reservations[command.id] = receipt2;
     bucket.used++;
     await port.put(key2, bucket);
-    return { execute: true, day, receipt: receipt2, used: bucket.used, remaining: config.limits[command.kind] - bucket.used };
+    return { execute: true, day: day2, receipt: receipt2, used: bucket.used, remaining: config.limits[command.kind] - bucket.used };
   }
   if (!old) throw Error("\u989D\u5EA6\u9884\u7559\u4E0D\u5B58\u5728\uFF0C\u4E0D\u80FD\u8865\u9020\u5DF2\u6267\u884C\u8BB0\u5F55");
   if (!["success", "failed", "cancelled"].includes(command.status)) throw Error("\u4E00\u9685\u5B8C\u6210\u72B6\u6001\u65E0\u6548");
   const usage2 = checkUsage(command.usage);
   if (old.status !== "reserved") {
     if (old.status !== command.status || JSON.stringify(old.usage) !== JSON.stringify(usage2)) throw Error("\u989D\u5EA6\u7ED3\u679C\u5DF2\u786E\u8BA4\uFF0C\u4E0D\u80FD\u8986\u76D6\u65E7\u56DE\u6267");
-    return { execute: false, day, receipt: old };
+    return { execute: false, day: day2, receipt: old };
   }
   const receipt = { ...old, status: command.status, finishedAt: now, ...usage2 ? { usage: usage2 } : {} };
   bucket.reservations[command.id] = receipt;
   await port.put(key2, bucket);
-  return { execute: false, day, receipt };
+  return { execute: false, day: day2, receipt };
 }
 
 // worker/amsg/src/yiyuQuota.ts
@@ -18179,9 +18248,9 @@ var observeRescue = async (env, deps) => {
   const db = dbOf(env);
   if (!db) return null;
   const nowMs = deps.now?.() ?? Date.now();
-  const active = isRescueActive(env);
+  const active2 = isRescueActive(env);
   const current = await readRescueEpisode(db);
-  if (active) {
+  if (active2) {
     if (!current || current.endedAt !== null) {
       const episode = freshEpisode(nowMs);
       if (await startEpisode(db, episode, nowMs)) {
@@ -18756,10 +18825,10 @@ function readAmsgUserTurnAt(raw, charId) {
 
 // utils/amsgInPersonContext.ts
 init_amsgFirePack();
-function buildAmsgInPersonContext(active) {
+function buildAmsgInPersonContext(active2) {
   return [
     "\u3010\u7EBF\u4E0A\u8054\u7CFB\u524D\u7684\u89C1\u9762\u72B6\u6001\u5224\u65AD\u3011",
-    active ? "\u72B6\u6001\u8BB0\u5F55\uFF1A\u8FD9\u573A\u7EBF\u4E0B\u89C1\u9762\u5C1A\u672A\u660E\u786E\u7ED3\u675F\u3002\u6B64\u8BB0\u5F55\u53EA\u4F9B\u53C2\u8003\uFF0C\u4EE5\u6700\u65B0\u5BF9\u8BDD\u91CC\u7684\u5B9E\u9645\u60C5\u5883\u4E3A\u51C6\u3002" : "\u5148\u4ECE\u6700\u65B0\u5BF9\u8BDD\u786E\u8BA4\u4F60\u4EEC\u6B64\u523B\u662F\u5728\u5F53\u9762\u76F8\u5904\uFF0C\u8FD8\u662F\u5DF2\u7ECF\u5206\u5F00\u3002",
+    active2 ? "\u72B6\u6001\u8BB0\u5F55\uFF1A\u8FD9\u573A\u7EBF\u4E0B\u89C1\u9762\u5C1A\u672A\u660E\u786E\u7ED3\u675F\u3002\u6B64\u8BB0\u5F55\u53EA\u4F9B\u53C2\u8003\uFF0C\u4EE5\u6700\u65B0\u5BF9\u8BDD\u91CC\u7684\u5B9E\u9645\u60C5\u5883\u4E3A\u51C6\u3002" : "\u5148\u4ECE\u6700\u65B0\u5BF9\u8BDD\u786E\u8BA4\u4F60\u4EEC\u6B64\u523B\u662F\u5728\u5F53\u9762\u76F8\u5904\uFF0C\u8FD8\u662F\u5DF2\u7ECF\u5206\u5F00\u3002",
     "\u5207\u6362\u5E94\u7528\u3001\u9501\u5C4F\u3001\u6CA1\u6709\u65B0\u6D88\u606F\u6216\u73B0\u5B9E\u65F6\u95F4\u6D41\u901D\uFF0C\u90FD\u4E0D\u4EE3\u8868\u5267\u60C5\u4E2D\u5BF9\u65B9\u79BB\u5F00\uFF1B\u5BF9\u65B9\u53EF\u80FD\u56DE\u6765\u540E\u6307\u5B9A\u65F6\u95F4\u7EE7\u7EED\u8865\u9F50\u5267\u60C5\u3002\u4E0D\u8981\u81EA\u884C\u628A\u8FD9\u4E9B\u64CD\u4F5C\u7F16\u6210\u79BB\u5F00\u3001\u5931\u8054\u6216\u51B7\u843D\u3002",
     "\u5982\u679C\u4E0A\u4E0B\u6587\u8868\u660E\u4ECD\u5728\u5F53\u9762\u76F8\u5904\uFF0C\u4E14\u4F60\u6B64\u523B\u6CA1\u6709\u7B26\u5408\u5DF2\u6709\u5267\u60C5\u4E0E\u672C\u6B21\u4EFB\u52A1\u7684\u5206\u5F00\u6253\u7B97\uFF0C\u5C31\u4E0D\u53D1\u7EBF\u4E0A\u4E3B\u52A8\u6D88\u606F\uFF0C\u4E5F\u4E0D\u8981\u4E3A\u4E86\u53D1\u9001\u800C\u4E34\u65F6\u7F16\u9020\u79BB\u5F00\u3002",
     "\u5982\u679C\u5DF2\u7ECF\u5206\u5F00\uFF0C\u6216\u8005\u672C\u6B21\u8054\u7CFB\u6B63\u662F\u5DF2\u6709\u7684\u5408\u7406\u8BA1\u5212\uFF08\u4F8B\u5982\u516D\u70B9\u534A\u8D77\u5E8A\u3001\u8F7B\u624B\u8F7B\u811A\u51FA\u95E8\u540E\u62A5\u5907\uFF09\uFF0C\u5141\u8BB8\u4F60\u51B3\u5B9A\u73B0\u5728\u79BB\u5F00\u518D\u53D1\u6D88\u606F\uFF1B\u672A\u70B9\u7ED3\u675F\u89C1\u9762\u4E0D\u80FD\u5426\u51B3\u8FD9\u6B21\u8054\u7CFB\u3002\u4E0D\u8981\u66FF\u5BF9\u65B9\u8865\u884C\u52A8\u6216\u53F0\u8BCD\u3002",
@@ -21552,7 +21621,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.2";
+var AMSG_BUNDLE_VERSION = "2026-12-30.3";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -21652,6 +21721,9 @@ function traceDiagnosticTransport(transport, env) {
     }
   } };
 }
+
+// worker/amsg/src/groupFire.ts
+init_model();
 
 // utils/groupChat/quiet.ts
 init_timezone();
@@ -21806,7 +21878,7 @@ async function load(r, id, rev2, now) {
     )
   ].join("\n").slice(-14e3);
   const awake = snap.members.filter((c) => {
-    return !groupRest(snap.limits, c.id, now, c.tz) && now >= c.restUntil && (now < (c.restFrom ?? 0) || now >= (c.predictedUntil ?? 0));
+    return !groupRest(snap.limits, c.id, now, c.tz);
   });
   return {
     ns,
@@ -21825,7 +21897,8 @@ async function publish(ctx, t) {
   if (!ctx.readState || !ctx.writeState || !ctx.emitResult) return;
   const e = t.event;
   const state = await load(ctx.readState, e.groupId, e.rev, Date.now());
-  if (!state || state.present || state.tip !== t.tip || state.quiet) return;
+  if (!state) return;
+  if (state.present || state.tip !== t.tip || state.quiet) e.bubbles = [];
   e.bubbles = e.bubbles.filter(
     (b) => state.awake.some((c) => c.id === b.charId)
   );
@@ -21851,11 +21924,6 @@ var groupHandler = {
     if (typeof groupId !== "string" || typeof rev2 !== "string" || charId !== groupOwner(groupId) || !ctx.task.uuid || !ctx.writeState || !ctx.scheduleTask)
       return skip("group-invalid");
     const now = ctx.now.getTime(), state = await load(ctx.readState, groupId, rev2, now);
-    if (!state)
-      return Number(
-        await read(ctx.readState, groupNS(groupId), "stage:" + rev2)
-      ) > now ? later2(2 * minute2) : skip("group-disabled");
-    const { snap, ns, local, awake, history, tip } = state;
     const sequence = Number(m.sequence || 0) + 1;
     const uuid2 = visitUuid(rev2, Number(m.chain), sequence);
     const rearm = (at) => ctx.scheduleTask({
@@ -21877,14 +21945,26 @@ var groupHandler = {
         return later2(3 * minute2);
       }
     };
+    if (!state) {
+      const namespace2 = groupNS(groupId);
+      if (Number(await read(ctx.readState, namespace2, "stage:" + rev2)) > now) return later2(2 * minute2);
+      if (await read(ctx.readState, namespace2, "active") === rev2) {
+        const raw = await read(ctx.readState, namespace2, "snapshot:" + rev2);
+        const old = raw && json(await unpackStateValue(raw));
+        if (old && old.id === groupId && old.rev === rev2 && old.limits.enabled && old.expires <= now)
+          return pause(6 * 60 * minute2);
+      }
+      return skip("group-disabled");
+    }
+    const { snap, ns, local, awake, history, tip } = state;
     if (state.quiet || state.present || !awake.length)
       return pause(12 * minute2);
-    const day = getLocalDateKey(local);
+    const day2 = getLocalDateKey(local);
     const previous = json(await read(ctx.readState, ns, "ledger"));
-    const v = previous?.day === day ? previous : { ...fresh(now), day, last: previous?.last || {} };
+    const v = previous?.day === day2 ? previous : { ...fresh(now), day: day2, last: previous?.last || {} };
     updateLedger(v, snap.initial);
-    if (!previous || previous.day !== day) {
-      if (snap.initial.day === day) {
+    if (!previous || previous.day !== day2) {
+      if (snap.initial.day === day2) {
         v.nextD = snap.initial.nextD;
         v.nextR = snap.initial.nextR;
       }
@@ -21979,7 +22059,11 @@ var groupHandler = {
       kind: visit.kind,
       ledger: v
     };
-    const task = "\u5F53\u524D\u65F6\u95F4 " + local.toLocaleString("zh-CN") + "\uFF0C\u7FA4\u300C" + snap.name + "\u300D\u7684\u81EA\u4E3B\u770B\u7FA4\u3002\u4EC5\u5141\u8BB8\u4EE5\u4E0B\u6E05\u9192\u89D2\u8272\u53D1\u8A00\uFF1A" + actors.map((x) => x.name + "=" + x.id).join("\u3001") + "\u3002\u53EF\u4EE5\u4E92\u76F8\u63A5\u8BDD\u3001\u5F00\u65B0\u8BDD\u9898\u6216\u5168\u5458\u6C89\u9ED8\uFF0C\u4E0D\u5FC5\u7B49\u7528\u6237\u53D1\u8A00\u3002" + (concern ? "\u6B64\u524D\u4E3B\u52A8\u79C1\u4FE1\u672A\u56DE\uFF0C\u53EF\u4EE5\u5173\u5FC3\u8FD1\u51B5\uFF0C\u4E0D\u80FD\u900F\u9732\u79C1\u804A\u5185\u5BB9\u3002" : "") + '\u4EC5\u8F93\u51FA\u516C\u5F00\u77ED\u53E5 JSON \u6570\u7EC4 [{"charId":"\u89D2\u8272ID","content":"\u4E00\u53E5\u8BDD"}] \u6216 []\u3002\u7981\u6B62\u5DE5\u5177\u3001\u52A8\u4F5C\u6307\u4EE4\u3001\u79C1\u804A\u3001\u4EE3\u66FF\u7528\u6237\uFF0C\u6700\u591A30\u6761\u3002';
+    const task = actors.map((c) => {
+      const plan = snap.itinerary;
+      if (!plan?.members.includes(c.id)) return "";
+      return c.name + calendarContext(plan, c.id, true, clock(now));
+    }).join("") + "\u5F53\u524D\u65F6\u95F4 " + local.toLocaleString("zh-CN") + "\uFF0C\u7FA4\u300C" + snap.name + "\u300D\u7684\u81EA\u4E3B\u770B\u7FA4\u3002\u6309\u4E2A\u4EBA\u4F5C\u606F\u3001\u5DE5\u4F5C\u548C\u8FD1\u51B5\u5224\u65AD\u662F\u5426\u7761\u9192\u548C\u770B\u7FA4\uFF0C\u672A\u9192\u3001\u5FD9\u6216\u65E0\u610F\u53C2\u4E0E\u53EF\u4E0D\u53D1\u8A00\u3002\u4EC5\u5141\u8BB8\u4EE5\u4E0B\u89D2\u8272\u53D1\u8A00\uFF1A" + actors.map((x) => x.name + "=" + x.id).join("\u3001") + "\u3002\u53EF\u4EE5\u4E92\u76F8\u63A5\u8BDD\u3001\u5F00\u65B0\u8BDD\u9898\u6216\u5168\u5458\u6C89\u9ED8\uFF0C\u4E0D\u5FC5\u7B49\u7528\u6237\u53D1\u8A00\u3002" + (concern ? "\u6B64\u524D\u4E3B\u52A8\u79C1\u4FE1\u672A\u56DE\uFF0C\u53EF\u4EE5\u5173\u5FC3\u8FD1\u51B5\uFF0C\u4E0D\u80FD\u900F\u9732\u79C1\u804A\u5185\u5BB9\u3002" : "") + '\u4EC5\u8F93\u51FA\u516C\u5F00\u77ED\u53E5 JSON \u6570\u7EC4 [{"charId":"\u89D2\u8272ID","content":"\u4E00\u53E5\u8BDD"}] \u6216 []\u3002\u7981\u6B62\u5DE5\u5177\u3001\u52A8\u4F5C\u6307\u4EE4\u3001\u79C1\u804A\u3001\u4EE3\u66FF\u7528\u6237\uFF0C\u6700\u591A30\u6761\u3002';
     return {
       messages: [
         { role: "system", content: profile },
@@ -23684,7 +23768,7 @@ async function getUserHolidayReminder(config, cache, now = Date.now(), userName)
   for (const calendar of calendars) {
     if (!calendar) continue;
     const grouped = /* @__PURE__ */ new Map();
-    for (const day of calendar.days) grouped.set(day.date, [...grouped.get(day.date) || [], day]);
+    for (const day2 of calendar.days) grouped.set(day2.date, [...grouped.get(day2.date) || [], day2]);
     for (const [date2, values] of grouped) days.set(date2, values);
   }
   const date = getLocalDateKey(local);
@@ -28091,10 +28175,6 @@ var amsgHooks = {
           reason: "away-not-due"
         });
         return { defer: { afterMs: Math.min(waitMs, AWAY_MAX_DEFER_MS) } };
-      }
-      const rest2 = limitsRecord?.awayRest;
-      if (rest2 && ctx.now.getTime() >= rest2.from && ctx.now.getTime() < rest2.until && rest2.until - rest2.from <= 864e5) {
-        return { defer: { afterMs: Math.min(rest2.until - ctx.now.getTime(), AWAY_MAX_DEFER_MS) } };
       }
       const allowedAt = nextAwayAllowedTimeMs(limitsRecord?.awayQuietHours, occurrenceMs, pack.userTzId);
       if (allowedAt == null) {

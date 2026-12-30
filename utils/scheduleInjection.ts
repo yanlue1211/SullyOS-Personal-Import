@@ -83,6 +83,23 @@ export const buildScheduleInjection = (
     options: ScheduleInjectionOptions = {},
 ): string => {
     if (!schedule || !schedule.slots || schedule.slots.length === 0) return '';
+    if (options.includeFullDay === false) {
+        const { current, next } = resolveScheduleSlots(schedule, now);
+        const clock = options.includeClock !== false;
+        const details = (s:ScheduleSlot) => s.activity + (s.location ? '（'+s.location+'）' : '') + (s.description ? '：'+s.description : '');
+        const when = (s:ScheduleSlot) => clock ? s.startTime+' ' : '';
+        const lines=['[今日日程 · 初步安排] 预计时段不证明已醒、已睡或已到场；冲突以最新日历、对话和实际状态为准。'];
+        if (current) {
+            lines.push('当前时段原计划：'+when(current)+details(current));
+            if(next)lines.push('之后安排：'+when(next)+details(next));
+        } else if(next) lines.push('今天第一条计划还没到，稍后先'+details(next)+(clock?'（'+next.startTime+'）':''));
+        else return '';
+        const thought=evolvedNarrative || schedule.flowNarrative?.[getFlowNarrativeKey(now.getHours())] || current?.innerThought;
+        if(thought)lines.push('原先的想法：'+thought);
+        const slot=current??next;
+        if(clock && slot && options.includeChangeInstruction)lines.push('自主日程不是必须履行的命令。只有明确决定调整时才在末尾附 [[ACTION:CHANGE_SCHEDULE | '+slot.startTime+' | 去超市]]，活动换成真实新计划，时间原样抄上面出现过的当前或下一时段。不能修改已定工作或替别人改约。');
+        return lines.join('\n');
+    }
     return '[今日日程 · 初步安排]\n' + schedule.slots.map(slot => `${options.includeClock === false ? '' : slot.startTime + ' '}${slot.activity}${slot.description ? '：' + slot.description : ''}`).join('\n')
         + '\n这是今天最初的大致安排，不是已发生事实或必须照表执行的指令。根据实际对话、临时事件和角色意愿灵活调整；不要为了符合日程打断话题或反复催促用户。这是你自己的生活安排，不是给对方列的待办；涉及对方的事顺口带过即可，不用追着问进展。';
 };
