@@ -1,3 +1,4 @@
+import { groupBubblePace, remainingPreview } from '../utils/groupChat/bubblePace';
 import {groupDialectRules} from '../utils/groupChat/dialectWire';
 import {markedDialect} from '../utils/dialectVoice';
 import { appendSavedGroupText, reconcileGroupWindow } from '../utils/groupChat/renderWindow';
@@ -949,9 +950,9 @@ const GroupChat: React.FC = () => {
     const displayMessages = useMemo(() => historyWindow.range
         ? historyRows.slice(historyWindow.range.start,historyWindow.range.end)
         : messages.slice(-visibleCount), [messages,visibleCount,historyRows,historyWindow.range]);
-    const handover = preview?.handoverAfterId;
-    const renderedMessages = useMemo(() => handover == null ? displayMessages
-        : displayMessages.filter(m => m.role !== 'assistant' || m.id <= handover), [displayMessages, handover]);
+    const renderedMessages = displayMessages;
+    const pendingBubbles = preview && !historyWindow.range
+        ? remainingPreview(preview.bubbles, messages, preview.handoverAfterId) : [];
     const visibleRows = useRef(renderedMessages);
     useLayoutEffect(()=>{ visibleRows.current=renderedMessages; },[renderedMessages]);
     const subtitleScopes = useMemo(() => {
@@ -1897,20 +1898,19 @@ ${memberTimeline || '(暂无互动记录)'}
         }
         const page = pageRef.current;
         let fullText = '';
-        let shown = false;
-        let last: GroupPreviewBubble[] = [];
-        const pump = createCoalescedRunner(() => {
-            if (abort.signal.aborted || page.id !== activeGroup.id || pageRef.current !== page) return;
-            const bubbles = directorPreviewBubbles(fullText, activeGroup.members);
-            if (bubbles.length === last.length && bubbles.every((b, i) =>
-                b.charId === last[i].charId && b.text === last[i].text)) return;
+        const pace = groupBubblePace(abort.signal, bubbles => {
+            if (pageRef.current !== page || page.id !== activeGroup.id) return;
             const list = scrollRef.current;
             followPreview.current = !!list && list.scrollHeight - list.clientHeight - list.scrollTop <= 96;
-            last = bubbles;
-            shown = bubbles.length > 0;
-            setDirectorPreview(shown ? { groupId: activeGroup.id, bubbles } : null);
+            setDirectorPreview(bubbles.length ? {groupId:activeGroup.id, bubbles} : null);
+        });
+        const pump = createCoalescedRunner(() => {
+            if (!abort.signal.aborted && pageRef.current === page) {
+                pace.preview(directorPreviewBubbles(fullText, activeGroup.members, true));
+            }
         }, STREAM_PREVIEW_INTERVAL_MS);
         const discard = () => {
+            pace.finish();
             pump.stop();
             if (pageRef.current === page) setDirectorPreview(prev => prev?.groupId === activeGroup.id ? null : prev);
         };
@@ -1980,6 +1980,7 @@ ${memberTimeline || '(暂无互动记录)'}
             });
 
             pump.flush();
+            const shown = pace.finish();
             pump.stop();
             if (abort.signal.aborted) return;
 
@@ -2011,15 +2012,14 @@ ${memberTimeline || '(暂无互动记录)'}
 
             // Execute Actions（PRIVATE 侧信道/表情/气泡分段/打字延迟在 utils/groupChat/dispatch.ts）
             const spokeAt = Date.now();
-            const instant = shown && pageRef.current === page && page.id === activeGroup.id;
-            if (instant) {
+            if (shown.length && pageRef.current === page && page.id === activeGroup.id) {
                 const baseline = messagesRef.current.at(-1)?.id ?? 0;
                 setDirectorPreview(prev => prev ? { ...prev, handoverAfterId: baseline } : prev);
             }
             await dispatchMemberActions(actions, {
                 npcs,
                 outputLimitTruncated: isTruncatedCompletionAtOutputLimit(data),
-                instant,
+                beforeBubble: pace.beforeBubble,
                 onMemberSpoke: async id => {
                     const speaker = characters.find(item => item.id === id);
                     if (speaker) await recordPrivateReadFromActivity(speaker, spokeAt);
@@ -2029,7 +2029,7 @@ ${memberTimeline || '(暂无互动记录)'}
                 characters,
                 emojis,
                 categories,
-                refresh: () => notifyGroupMessagesSaved(activeGroup.id),
+                refresh: async () => { await notifyGroupMessagesSaved(activeGroup.id); pace.refreshed(); },
                 addToast: roundToast,
                 signal: abort.signal,
                 resolveQuote: snippet => resolveQuote(snippet, currentMsgs),
@@ -2072,10 +2072,11 @@ ${memberTimeline || '(暂无互动记录)'}
             let publicHistory: NonNullable<GroupHistoryBlock['messages']> = [];
             const contexts = new Map<string, Awaited<ReturnType<typeof buildGroupRequestMessages>>>();
             const observed = new Set<string>();
+            const pace = groupBubblePace(abort.signal, () => {});
             const deliver = async (actions: {charId:string;content:string}[], options: {outputLimitTruncated:boolean}) => {
                     const spokeAt = Date.now();
                     await dispatchMemberActions(actions, {
-                        ...options, npcs,
+                        ...options, npcs, beforeBubble: pace.beforeBubble,
                         onMemberSpoke: async id => {
                             if (observed.has(id)) return;
                             observed.add(id);
@@ -2087,7 +2088,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         characters,
                         emojis,
                         categories,
-                        refresh: () => notifyGroupMessagesSaved(activeGroup.id),
+                        refresh: async () => { await notifyGroupMessagesSaved(activeGroup.id); pace.refreshed(); },
                         addToast: roundToast,
                         signal: abort.signal,
                         resolveQuote: snippet => resolveQuote(snippet, roundMsgs),
@@ -2312,6 +2313,11 @@ ${memberTimeline || '(暂无互动记录)'}
 
     const mentionActions = useMemo(() => new Map(characters.filter(c=>activeGroup?.members.includes(c.id))
         .map(c=>[c.id,()=>insertMention(c)] as const)), [characters,activeGroup?.members,insertMention]);
+    const memberScope = (id: string) => {
+        const theme = memberBubbleThemes.get(id);
+        const base = !theme || (theme.id === 'default' && theme.type === 'preset' && !theme.customCss);
+        return (memberThemeScopeClasses.get(id) || 'sully-group-default-theme') + (base ? ' group-base-bubble' : '');
+    };
     const messageRows = useMemo(()=>{
         if (!activeGroup || view !== 'chat') return null;
         const byId = new Map(characters.map(c=>[c.id,c] as const));
@@ -2365,7 +2371,7 @@ ${memberTimeline || '(暂无互动记录)'}
                             nameOf={nameOf}
                             onPacketClick={openPacketDetail}
                             styleConfig={isUser ? userBubbleTheme.user : (memberTheme?.ai || PRESET_THEME_GROUP.ai)}
-                            themeScopeClass={(isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme'))+((isUser?!activeGroup?.userBubbleThemeId:!memberTheme || (memberTheme.id==='default' && memberTheme.type==='preset' && !memberTheme.customCss))?' group-base-bubble':'')}
+                            themeScopeClass={isUser ? 'sully-group-user-theme' + (!activeGroup.userBubbleThemeId ? ' group-base-bubble' : '') : memberScope(m.charId)}
                             isFirstInGroup={qq||isFirstInGroup}
                             isLastInGroup={isLastInGroup}
                             isLatestMessage={!nextMessage}
@@ -2623,16 +2629,16 @@ ${memberTimeline || '(暂无互动记录)'}
                 )}
                 {messageRows}
                 {historyWindow.range && edges.newer && <button type="button" className="mx-auto block rounded-full bg-white px-3 py-2 text-xs text-slate-700" onClick={()=>void focusGroupResult(historyRows[historyRows.length-1].id)}>查看之后的消息</button>}
-                {!selectionMode && preview?.bubbles.map((bubble, i, all) => (
-                    <div key={`director-preview-${i}`} data-stream-preview={i} style={{ pointerEvents: 'none' }}>
+                {!selectionMode && pendingBubbles.map((bubble, i, all) => (
+                    <div key={`director-preview-${(preview?.bubbles.length ?? 0) - all.length + i}`} data-stream-preview={i} style={{ pointerEvents: 'none' }}>
                         <GroupMessageItem
                             msg={{ id: -1 - i, role: 'assistant', charId: bubble.charId, type: 'text', content: bubble.text, timestamp: Date.now() }}
-                            isUser={false} char={characters.find(c => c.id === bubble.charId)}
+                            isUser={false} qqFrame={qq} char={characters.find(c => c.id === bubble.charId)}
                             userAvatar={userProfile.avatar} nameOf={nameOf}
                             onImageClick={() => {}} onPacketClick={() => {}} onLongPress={() => {}}
                             onReply={() => {}} onToggleSelect={() => {}} selectionMode={false} isSelected={false}
                             styleConfig={memberBubbleThemes.get(bubble.charId)?.ai || PRESET_THEME_GROUP.ai}
-                            themeScopeClass={memberThemeScopeClasses.get(bubble.charId) || 'sully-group-default-theme group-base-bubble'}
+                            themeScopeClass={memberScope(bubble.charId)}
                             isFirstInGroup={qq||all[i - 1]?.charId !== bubble.charId}
                             isLastInGroup={all[i + 1]?.charId !== bubble.charId}
                             isLatestMessage={i === all.length - 1}

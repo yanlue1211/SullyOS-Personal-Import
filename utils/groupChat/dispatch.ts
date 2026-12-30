@@ -32,6 +32,8 @@ export interface DispatchContext {
     /** 中途取消：每次延迟/落库前检查，aborted 后提前返回 */
     signal?: AbortSignal;
     instant?: boolean;
+    /** Foreground rounds share one clock across speakers and message types. */
+    beforeBubble?: (charId: string, text?: string) => Promise<void>;
     outputLimitTruncated?: boolean;
     /** [[QUOTE: 原话片段]] 解析：按片段找被引用消息，找不到返回 undefined（标记静默剥除） */
     resolveQuote?: (snippet: string) => { id: number; content: string; name: string } | undefined;
@@ -69,6 +71,8 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
             if (!ctx.npcs?.some(n => n.id === action.charId && !n.removedAt)) continue;
             const content = action.content.replace(/\[\[[\s\S]*?(?:\]\]|$)/g, '').trim();
             if (!content) continue;
+            if (ctx.beforeBubble) await ctx.beforeBubble(action.charId, content);
+            if (signal?.aborted) return;
             await DB.saveMessage({ groupId, charId: action.charId, role:'assistant', type:'text', content });
             await refresh();
             continue;
@@ -118,6 +122,8 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
         publicContent = packetExtract.text;
         for (const cmd of packetExtract.commands) {
             if (signal?.aborted) return;
+            if (ctx.beforeBubble) await ctx.beforeBubble(targetId);
+            if (signal?.aborted) return;
             await executePacketCommand(cmd, targetId, charName, ctx);
         }
 
@@ -144,6 +150,8 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
             const emojiName = emojiMatch[1].trim();
             const foundEmoji = charVisibleEmojis.find(e => e.name === emojiName);
             if (foundEmoji) {
+                if (ctx.beforeBubble) await ctx.beforeBubble(targetId);
+                if (signal?.aborted) return;
                 await savePublicMessage({
                     charId: targetId,
                     groupId,
@@ -152,7 +160,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                     content: foundEmoji.url
                 });
                 await refresh();
-                if (!ctx.instant) await new Promise(r => setTimeout(r, 800)); // Delay after emoji
+                if (!ctx.beforeBubble && !ctx.instant) await new Promise(r => setTimeout(r, 800)); // Delay after emoji
             }
         }
 
@@ -164,6 +172,8 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
             contentForText = cleanedContent;
             for (const block of blocks) {
                 if (signal?.aborted) return;
+                if (ctx.beforeBubble) await ctx.beforeBubble(targetId);
+                if (signal?.aborted) return;
                 await savePublicMessage({
                     charId: targetId,
                     groupId,
@@ -173,7 +183,7 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                     metadata: { htmlSource: block.html, htmlTextPreview: block.textPreview },
                 });
                 await refresh();
-                if (!ctx.instant) await new Promise(r => setTimeout(r, 300));
+                if (!ctx.beforeBubble && !ctx.instant) await new Promise(r => setTimeout(r, 300));
             }
         }
 
@@ -206,7 +216,8 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
                 if (signal?.aborted) return;
                 // Typing delay
                 const delay = Math.max(500, chunk.length * 50 + Math.random() * 200);
-                if (!ctx.instant) await new Promise(r => setTimeout(r, delay));
+                if (ctx.beforeBubble) await ctx.beforeBubble(targetId, chunk);
+                else if (!ctx.instant) await new Promise(r => setTimeout(r, delay));
                 if (signal?.aborted) return;
 
                 lastTextId = await savePublicMessage({
