@@ -4,12 +4,6 @@ import { formatRelativeAge } from './relativeTime';
 
 export const DEFAULT_MEMBER_TIMELINE_CAP = 40;
 
-/** 时间线单行正文的截断长度——比旧版"50 字"宽松，保住情绪细节又不至于撑爆 prompt */
-const LINE_MAX_CHARS = 80;
-
-const truncate = (text: string, max: number): string =>
-    text.length > max ? `${text.slice(0, max)}…` : text;
-
 const formatTime = (ts: number): string => {
     const d = new Date(ts);
     const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -56,12 +50,16 @@ export function buildMemberTimeline(opts: MemberTimelineOptions): string {
     const lines = tagged
         .slice(-cap)
         .map(({ m, isGroup }) => {
-            const tag = isGroup ? '[群聊]' : '[私聊]';
+            const source = m.metadata?.source;
+            const tag = isGroup ? '[群聊]' : source === 'date' ? '[线下陪伴]'
+                : source === 'story_theater_memory' ? '[线下真实剧情]' : '[私聊]';
             // 私聊行的"我"= 该成员本人；群聊行用真名，成员才能分清谁说的
             const speaker = m.role === 'system' ? '系统记录' : m.role === 'user' ? '用户' : (isGroup ? resolveSpeaker(m) : '我');
-            const text = truncate(messageLogText(m, stickerName), opts.single && !isGroup ? 600 : LINE_MAX_CHARS);
+            const raw = messageLogText(m, stickerName);
+            const text = isGroup && raw.length > 80 ? raw.slice(0, 80) + '…' : raw;
             return `${tag}[${formatTime(m.timestamp)} · ${formatRelativeAge(m.timestamp)}] ${speaker}: ${text}`;
         });
+    if (!groupMsgs.length) return lines.join('\n');
     let start = lines.length, remaining = 12000;
     while (start && (remaining -= lines[start-1].length + 1) >= 0) start--;
     return lines.slice(start).join('\n');

@@ -61,26 +61,44 @@ function Text({
   large?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const changed = useRef(false);
+  const handler = useRef(onChange);
+  const commit = (el: HTMLTextAreaElement) => {
+    if (!changed.current) return;
+    changed.current = false;
+    handler.current(el.value);
+  };
+  useLayoutEffect(() => { handler.current = onChange; });
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
+    const el = ref.current!;
+    return () => commit(el);
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    if (!changed.current && el.value !== value) el.value = value;
+    // Native content sizing avoids forced layout on every keystroke.
+    if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return;
     const fit = () => {
       el.style.height = "0px";
       el.style.height = el.scrollHeight + "px";
     };
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
     fit();
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver((entries) => {
-            if (entries[0]?.contentRect.width !== width) {
-              width = entries[0].contentRect.width;
-              fit();
-            }
-          });
     let width = el.clientWidth;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (el.clientWidth !== width) { width = el.clientWidth; schedule(); }
+    });
     observer?.observe(el);
-    return () => observer?.disconnect();
+    el.addEventListener('input', schedule);
+    return () => {
+      el.removeEventListener('input', schedule);
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+    };
   }, [value]);
   return (
     <label className={`iw-field iw-inline ${large ? "iw-long" : ""}`}>
@@ -89,9 +107,10 @@ function Text({
         ref={ref}
         aria-label={label}
         rows={1}
-        value={value}
+        defaultValue={value}
         placeholder="未填写"
-        onChange={(e) => onChange(e.target.value)}
+        onInput={e => { changed.current = e.currentTarget.value !== value; }}
+        onBlur={e => commit(e.currentTarget)}
       />
     </label>
   );
@@ -566,13 +585,23 @@ export default function InterweaveApp() {
       mainRef.current.scrollTop = scrollPositions.current.get(scrollKey) || 0;
   }, [scrollKey, loaded]);
   const [personFrom, setPersonFrom] = useState<"graph" | "pairs">("graph");
+  const menuFrom = useRef<typeof page>("graph");
   const back = () => {
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && mainRef.current?.contains(field)) field.blur();
+    const menu = mainRef.current?.parentElement?.querySelector("details.iw-menu[open]");
+    if (menu) { menu.removeAttribute("open"); return true; }
     if (confirm) {
       setConfirm(null);
       return true;
     }
     if (imported) {
       setImported(null);
+      return true;
+    }
+    if (page === "manage" || page === "preview") {
+      setPage(menuFrom.current);
+      menuFrom.current = "graph";
       return true;
     }
     if (page === "detail") {
@@ -703,7 +732,7 @@ export default function InterweaveApp() {
         </button>
         <div>
           <strong>{network?.name || "交织"}</strong>
-          <small>
+          <small className="iw-save-state">
             {!loaded
               ? "载入中"
               : error
@@ -724,6 +753,7 @@ export default function InterweaveApp() {
                 <button
                   key={target}
                   onClick={(e) => {
+                    if (page !== 'manage' && page !== 'preview') menuFrom.current = page;
                     setPage(target as typeof page);
                     e.currentTarget.closest("details")?.removeAttribute("open");
                   }}
@@ -808,6 +838,7 @@ export default function InterweaveApp() {
                   const n = newNetwork("新的关系网");
                   edit((s) => s.networks.push(n));
                   setNetworkId(n.id);
+                  menuFrom.current = "graph";
                   setPage("manage");
                 }}
               >
@@ -1230,6 +1261,7 @@ export default function InterweaveApp() {
                   text: "从本关系网移除此人物及相关关系？其他关系网和实际角色数据保留。",
                   run: () => {
                     edit((s) => removePerson(s, networkId, person.id));
+                    menuFrom.current = "graph";
                     setPage("manage");
                   },
                 })

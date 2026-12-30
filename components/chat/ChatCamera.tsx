@@ -1,3 +1,4 @@
+import { useLocalBackHandler } from '../../hooks/useLocalBackHandler';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera, ImageSquare, X, ArrowsClockwise, ArrowCounterClockwise, PaperPlaneTilt, Trash, Sticker as StickerIcon, FrameCorners, SlidersHorizontal, Eye } from '@phosphor-icons/react';
@@ -363,6 +364,7 @@ export default function ChatCamera({ onClose, onGallery, onCapture, character, d
             else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
         }
     };
+    useLocalBackHandler(() => { onClose(); return true; }, 80);
     return createPortal(<div className="chat-camera-backdrop" onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
         <div className={`chat-camera ${mode === 'choose' ? 'chat-camera-chooser' : ''}`} ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'choose' ? '选择图片来源' : '拍照'} tabIndex={-1} onKeyDown={keyboard}>
             <header><strong><Camera size={20} weight="duotone" />{mode === 'choose' ? '分享照片' : photo ? '装饰照片' : '相机'}</strong><div>{photo && <button type="button" title="按住查看原图" aria-label="按住查看原图" onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setCompareOriginal(true); }} onPointerUp={() => setCompareOriginal(false)} onPointerCancel={() => setCompareOriginal(false)} onBlur={() => setCompareOriginal(false)} onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setCompareOriginal(true); } }} onKeyUp={() => setCompareOriginal(false)}><Eye size={22} /></button>}<button type="button" aria-label="关闭相机" title="关闭" onClick={onClose}><X size={22} /></button></div></header>

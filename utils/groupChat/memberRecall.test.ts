@@ -36,9 +36,9 @@ it('snapshot searches only current member and never falls back to cached results
     expect((await snapshotMember(c,[],'我')).memoryPalaceInjection).toBe('');
     expect((await snapshotMember({...c,memoryPalaceEnabled:false},[row],'我')).memoryPalaceInjection).toBe('');
 });
-it('keeps longer individual history and identifies system cards',()=>{
+it('keeps system card text in both modes',()=>{
     const options={groupMsgs:[],privateMsgs:[{...priv,role:'system',content:'长'.repeat(99)+'尾'}],cap:1,resolveSpeaker:()=>''};
-    expect(buildMemberTimeline(options)).not.toContain('尾');
+    expect(buildMemberTimeline(options)).toContain('尾');
     expect(buildMemberTimeline({...options,single:true})).toMatch(/系统记录.*尾/);
 });
 it('reuses identical IDB rows and updates metadata, edits, deletions and insertions',()=>{

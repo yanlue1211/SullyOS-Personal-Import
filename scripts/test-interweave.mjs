@@ -142,6 +142,7 @@ try {
     assert.equal(await page.locator(".iw-fields .iw-permission").count(), 0);
     await fanBrief.fill("关系差");
     await fanDetail.fill("测试粉圈曾合作，后来发生争议。");
+    await fanDetail.blur();
     await waitForPersisted(page, async () => {
       const p = (await window.weaveQA.readState()).networks[0].pairs[0];
       return p.fields.fanRelation === "关系差" &&
@@ -151,6 +152,15 @@ try {
     });
     await page.getByRole("button", { name: "CP 文化", exact: true }).click();
     await cp.fill("自动保存CP");
+    // A pause longer than the former save timer must not persist the draft.
+    await delay(800);
+    assert.notEqual(await page.evaluate(async () =>
+      (await window.weaveQA.readState()).networks[0].pairs[0].fields.cpNames), "自动保存CP");
+    assert.equal(await cp.inputValue(), "自动保存CP");
+    await page.screenshot({ path: `/tmp/interweave-edit-${width}.png` });
+    // Same handler used by Android and browser back. No pointer-induced blur.
+    assert.equal(await page.evaluate(async () =>
+      (await import("/utils/localBackHandlers.ts")).handleLocalBack()), true);
     await waitForPersisted(
       page,
       async (prior) => {
@@ -162,8 +172,6 @@ try {
       },
       beforeCP,
     );
-    await page.screenshot({ path: `/tmp/interweave-edit-${width}.png` });
-    await back();
     await page.getByLabel("姓名", { exact: true }).waitFor();
     assert.equal(await page.locator(".iw-row").count(), 6);
     await back();

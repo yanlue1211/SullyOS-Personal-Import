@@ -56,12 +56,17 @@ describe('buildMemberTimeline', () => {
         expect(text).toContain('[发红包: 88]');
     });
 
-    it('超长正文截断到 80 字并加省略号', () => {
-        const long = '啊'.repeat(120);
-        const privateMsgs = [msg({ id: 1, role: 'user', content: long, timestamp: 100 })];
-        const line = buildMemberTimeline({ privateMsgs, groupMsgs: [], cap: 40, resolveSpeaker });
-        expect(line).toContain('啊'.repeat(80) + '…');
-        expect(line).not.toContain('啊'.repeat(81));
+    it('导演与轮询按条数保留私聊、真实剧情和陪伴，不丢长段结尾', () => {
+        const long = '啊'.repeat(13000) + '场景结束';
+        const privateMsgs = [
+            msg({id:1,content:'之前的私聊'}),
+            msg({id:2,content:long,metadata:{source:'story_theater_memory'}}),
+            msg({id:3,content:'当面说完',metadata:{source:'date'}}),
+        ];
+        for (const single of [false,true]) {
+            const text = buildMemberTimeline({ privateMsgs, groupMsgs: [], cap: 3, single, resolveSpeaker });
+            for (const part of ['之前的私聊','[线下真实剧情]',long,'[线下陪伴]','当面说完']) expect(text).toContain(part);
+        }
     });
 
     it('空输入返回空串', () => {

@@ -29,10 +29,14 @@ export function useRelationshipDraft(){
  const saveRef=useRef(save);saveRef.current=save;
  useEffect(()=>{
   mounted.current=true;void load();
-  const refresh=()=>{if(!pending.current&&!flight.current)void load();};
-  const flush=()=>{void saveRef.current();};
+  const editor=()=>{
+   const active=document.activeElement;
+   return active instanceof HTMLTextAreaElement && active.matches('.iw-app .iw-inline textarea') ? active : null;
+  };
+  const refresh=()=>{if(!editor()&&!pending.current&&!flight.current)void load();};
+  const flush=()=>{editor()?.blur();void saveRef.current();};
   const hidden=()=>{if(document.visibilityState==='hidden')flush();};
-  const unload=(e:BeforeUnloadEvent)=>{if(pending.current){flush();e.preventDefault();e.returnValue='';}};
+  const unload=(e:BeforeUnloadEvent)=>{editor()?.blur();if(pending.current){flush();e.preventDefault();e.returnValue='';}};
   window.addEventListener(CHANGED,refresh);window.addEventListener('focus',refresh);window.addEventListener('pagehide',flush);document.addEventListener('visibilitychange',hidden);window.addEventListener('beforeunload',unload);
   return()=>{mounted.current=false;clearTimeout(timer.current);window.removeEventListener(CHANGED,refresh);window.removeEventListener('focus',refresh);window.removeEventListener('pagehide',flush);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('beforeunload',unload);void saveRef.current();};
  },[]);
