@@ -61,6 +61,10 @@ export default function Calendar({ date }: { date: string }) {
   useEffect(() => {
     if (date) select(date);
   }, [date]);
+  const editor = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (editing) editor.current?.scrollIntoView?.({ block: "start" });
+  }, [editing?.id]);
   if (!p) return <p>{problem || "正在读取行程…"}</p>;
   const plan = p;
   const list = batch
@@ -237,7 +241,7 @@ export default function Calendar({ date }: { date: string }) {
         </p>
       )}
       {e ? (
-        <fieldset disabled={busy} className={card + " min-w-0"}>
+        <fieldset ref={editor} disabled={busy} className={card + " min-w-0"}>
           <input
             className={input}
             aria-label="行程名称"
@@ -389,6 +393,17 @@ export default function Calendar({ date }: { date: string }) {
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           <details className={card}>
             <summary>成员与模拟频次 · {roster.length} 人</summary>
+            <label className="block my-2">
+              <input
+                type="checkbox"
+                checked={!!p.enableInvites}
+                onChange={(a) => set({ ...p, enableInvites: a.target.checked })}
+              />{" "}
+              允许成员私下约队友
+            </label>
+            <p className="text-xs">
+              每天每人最多发起一次，可约今天或明天在北京见面。只在已有的日程、本地私聊、彼方或朋友圈请求里顺便处理。对方答应后才写进日历。在查手机的「联系人」里查看双方记录。
+            </p>
             {chips(p.members, (members) => set({ ...p, members }), characters)}
             {p.members
               .filter((id) => !characters.some((c) => c.id === id))
@@ -404,6 +419,25 @@ export default function Calendar({ date }: { date: string }) {
             <p className="text-xs">
               每月最少 / 最多尝试次数，设为 0 可关闭。已排工作不会重新分配。
             </p>
+            <label className="flex items-center gap-2">
+              每人写歌、练歌或练舞合计上限
+              <input
+                className="w-12 ml-auto bg-stone-100 rounded-lg p-1"
+                type="number"
+                min={0}
+                max={31}
+                value={p.practice ?? 4}
+                onChange={(e) =>
+                  set({
+                    ...p,
+                    practice: Math.max(
+                      0,
+                      Math.min(31, Math.floor(+e.target.value || 0)),
+                    ),
+                  })
+                }
+              />
+            </label>
             {(Object.keys(p.limits) as (keyof Plan["limits"])[]).map((k) => (
               <div key={k} className="flex items-center gap-2">
                 <span className="flex-1">{k}</span>
@@ -433,7 +467,7 @@ export default function Calendar({ date }: { date: string }) {
               </div>
             ))}
             <button className={gold} onClick={() => void commit(p)}>
-              保存成员和频次
+              保存成员、邀约和频次
             </button>
           </details>
           <input

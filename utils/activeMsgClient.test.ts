@@ -1051,7 +1051,7 @@ describe('buildFirePack 的时区参照系与模板（①）', () => {
 
   beforeEach(() => {
     // 模板本体不在被测范围：桩掉重依赖，测打包逻辑本身。
-    vi.spyOn(DB, 'getAsset').mockResolvedValue(undefined);
+    vi.spyOn(DB, 'getAsset').mockResolvedValue(null);
     vi.spyOn(DB, 'getCharacter').mockResolvedValue(undefined);
     vi.spyOn(DB, 'getRecentMessagesByCharId').mockResolvedValue([] as any);
     vi.spyOn(DB, 'ensureHomeContextMessages').mockResolvedValue(undefined);

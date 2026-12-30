@@ -341,6 +341,8 @@ async function send(
   if (social?.allowed) prompt += social.prompt + '\n要回时，在原 JSON 里另加 privateReply，格式为 {"bubbles":["聊天气泡"]}，或者 {"status":{"type":"response_status","kind":"read","reason":"当下内情","footer":"简短状态"}}。这些内容只发到私聊。';
   const contactTurn = task && social && !social.ids.length ? await prepareContact(task, char) : undefined;
   if (contactTurn) prompt += contactPrompt(contactTurn);
+  const invitation=task&&char.timeAwarenessEnabled!==false?await (await import('../itinerary/invite')).prepareInvitation(char.id,true):undefined;
+  if(invitation)prompt+=invitation.prompt;
   const groupTurn=beforeSend?await prepareAside(char,'moments'):undefined;
   if(groupTurn)prompt+='\n'+groupTurn.prompt;
   const payload = await buildChatRequestPayload({scene: 'apps.moments',
@@ -395,7 +397,7 @@ async function send(
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
   const result = JSON.parse(text);
-  return { ...result, privateTurn:social,groupTurn,contactTurn };
+  return { ...result, invitation:typeof data?.choices?.[0]?.message?.content==='string' ? invitation : undefined, privateTurn:social,groupTurn,contactTurn };
 }
 export async function markCallSent(id: string) {
   return transaction(async (s) => {
@@ -714,6 +716,7 @@ export async function runActivity(
     }
     await applyActivity(task, data, char, data.contactTurn, input.signal);
     await commitAside(data.groupTurn,data.groupReply);
+    if(data.invitation && data.teammate && !input.signal?.aborted)await (await import('../itinerary/invite')).commitInvitation(data.invitation,data.teammate);
     if (data.privateTurn) await commitSocialPrivateReply(data.privateTurn, data.privateReply);
     return true;
   } catch (e) {

@@ -118,7 +118,7 @@ export function simulate(
     dates = days,
     short = false,
   ) => {
-    for (const d of shuffled(dates)) {
+    for (const d of dates === days ? shuffled(days) : dates) {
       const free = pool.filter(
         (id) =>
           !busy.get(d)?.has(id) &&
@@ -166,11 +166,14 @@ export function simulate(
     );
     place(
       "《" + r.title + "》短视频宣传拍摄",
-      r.members,
-      r.members.length,
+      [...new Set(r.members)],
+      new Set(r.members).size,
       0,
       1,
-      when,
+      [
+        ...shuffled(when.filter((d) => d >= r.date)),
+        ...shuffled(when.filter((d) => d < r.date)),
+      ],
       true,
     );
   }
@@ -203,6 +206,20 @@ export function simulate(
         place(k, pool, size, a, b, days, k === "短视频营业");
       }
     }
+  }
+  // Optional short individual sessions use only time left after shared work.
+  for (const id of p.members) {
+    const n = amount([0, p.practice ?? 4]);
+    for (let i = 0; i < n; i++)
+      place(
+        ["写歌", "练歌", "练舞"][Math.floor(rand() * 3)],
+        [id],
+        1,
+        0,
+        1,
+        days,
+        true,
+      );
   }
   return result.sort((a, b) => a.start.localeCompare(b.start));
 }

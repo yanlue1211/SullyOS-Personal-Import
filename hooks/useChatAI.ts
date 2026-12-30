@@ -952,7 +952,10 @@ export const useChatAI = ({
                 : [];
             const aside=!instantChatRoute && allowCharacterArrival && groups.some(g=>g.social?.enabled&&g.social.chat) ? await import('../utils/groupChat/aside') : undefined;
             const groupTurn=await aside?.prepareAside(char,'chat',groups);
+            const teammates=!instantChatRoute && allowCharacterArrival && char.timeAwarenessEnabled!==false ? await import('../features/itinerary/invite'):undefined;
+            const invitation=await teammates?.prepareInvitation(char.id);
             const localActionGuides = [
+                invitation?.prompt || '',
                 groupTurn?.prompt || '',
                 allowCharacterArrival ? '### 自主到访提示词\n' + CHARACTER_ARRIVAL_GUIDE : '',
                 workerReadyForArrival ? [
@@ -1252,7 +1255,7 @@ export const useChatAI = ({
                 const fullText = pendingStreamText;
                 pendingStreamText = null;
                 if (fullText !== null && streamPreviewEligible) {
-                    const bubbles = computeStreamPreviewBubbles(groupTurn?fullText.split('<群聊发言')[0]:fullText);
+                    const bubbles = computeStreamPreviewBubbles(groupTurn||invitation?fullText.split(/<(?:群聊发言|队友私信)/)[0]:fullText);
                     latestStreamPreviewBubbles = bubbles;
                     if (bubbles.length > 0) streamPreviewShown = true;
                     setStreamingBubbles(prev =>
@@ -2027,7 +2030,9 @@ export const useChatAI = ({
                 ? mergeToolRoundLeadIns(amsg2LeadIns, data.choices?.[0]?.message?.content || '')
                 : data.choices?.[0]?.message?.content || '';
             const asideResult=groupTurn&&typeof withAside==='string'?aside?.takeAside(withAside):undefined;
-            const rawAiContent=asideResult?.text??withAside;
+            const cleanAside=asideResult?.text??withAside;
+            const privateAction=invitation&&typeof cleanAside==='string'?teammates?.takeInvitation(cleanAside):undefined;
+            const rawAiContent=privateAction?.text??cleanAside;
             const learnedAt = Date.now();
             const proposedCorrection = parseCorrection(stripFireScheduleTextCalls(rawAiContent));
             const correctionSearch = parseCorrectionSearch(proposedCorrection.text);
@@ -2222,6 +2227,7 @@ export const useChatAI = ({
                 void ActiveMsgStore.markExpiredNoticesNotified(char.id, amsg2ExpiredIds);
             }
             await aside?.commitAside(groupTurn,asideResult?.reply);
+            if(!replyRun.signal.aborted && privateAction?.value && data.choices?.[0]?.finish_reason!=='length')await teammates?.commitInvitation(invitation,privateAction.value);
             if(friendFeedMainTask)await acknowledgeFriendFeedNotices(char.id,friendFeedMainTask.id).catch(()=>{});
 
         } catch (e: any) {
