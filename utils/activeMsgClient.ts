@@ -1,3 +1,4 @@
+import { timedGroup, yieldForGroupInput } from './groupChat/performance';
 import {contactRule} from './characterRest';
 import { recordWorkerContact } from './memoryPalace/workerHealth';
 import { canReusePalaceRecall, renderSmartContextGuidance } from './memoryPalace/smartContext';
@@ -3752,15 +3753,17 @@ export const ActiveMsgClient = {
     const now = stampStateUpdatedAt();
     // 表情包全库与角色无关，整批读一次就够——放在循环里的话 N 个角色要跑 2N 次全表
     // getAll（表情记录带图片数据），拿回来的还是同一份。
-    const emojiLibrary = await readEmojiLibrary();
+    const emojiLibrary = await timedGroup('云端读取表情', readEmojiLibrary);
     const entries = [];
     const retryNamespaces = new Set<string>();
     // 逐个串行：并发跑会同时开 N 个 IDB 事务，容易撞上 IndexedDB 连接风暴（写失败、确认超时）。
     for (const item of items) {
+      const pause = yieldForGroupInput();
+      if (pause) await pause;
       if (item.isCurrent?.() === false) continue;
-      const firePack = await buildFirePack(
+      const firePack = await timedGroup('单人快照', () => buildFirePack(
         item.char, item.userProfile, item.groups, item.realtimeConfig, emojiLibrary,
-      );
+      ));
       await (await import('../features/tapnest/cloud')).refreshPetCloudContext(item.char.id,{apiConfig:JSON.parse(localStorage.getItem('os_api_config')||'{}'),userProfile:item.userProfile,groups:item.groups,realtimeConfig:item.realtimeConfig} as any);
       // 大值由 amsg-server 2.6.0-next.4+ 在 worker 存储层透明分块，整条直传，
       // 内容一个字不裁；老 worker 拒超限条目 → 设置页 capabilities 探测亮牌。

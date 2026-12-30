@@ -1,3 +1,4 @@
+import { timedGroup } from './groupChat/performance';
 /**
  * 主动消息 2.0「满血」的前端状态同步层。
  *
@@ -330,14 +331,14 @@ export const flushAmsgState = async (reason: string): Promise<void> => {
     const currentBatch = batch.filter(isCurrentSnapshot);
     if (!currentBatch.length) return;
     for (const snapshot of currentBatch) dirty.delete(snapshot.char.id);
-    await ActiveMsgClient.syncCharFirePacks(currentBatch.map((snapshot) => ({
+    await timedGroup('云端同步', () => ActiveMsgClient.syncCharFirePacks(currentBatch.map((snapshot) => ({
       char: snapshot.char,
       isCurrent: () => isCurrentSnapshot(snapshot),
       config: snapshot.char.activeMsg2Config!,
       userProfile: snapshot.userProfile,
       groups: snapshot.groups,
       realtimeConfig: snapshot.realtimeConfig,
-    })));
+    }))), currentBatch.length);
     retryCount = 0;
     // 传上去了才清底账；失败路径不清——底账就是给「重试没等到就被杀」兜底的。
     prunePersistedMarks(batch);

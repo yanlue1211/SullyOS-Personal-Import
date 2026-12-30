@@ -27,17 +27,18 @@ export function stopGroupRound(groupId: string, now = Date.now()): boolean {
 }
 
 type GroupMessagesListener = (groupId: string) => unknown;
-const messageListeners = new Set<GroupMessagesListener>();
+const messageListeners = new Map<GroupMessagesListener, object | undefined>();
 
 /** 群聊页挂载时订阅：任何一轮往某个群落了消息，当前挂着的页面按自己的窗口重新读库。 */
-export function subscribeGroupMessages(listener: GroupMessagesListener): () => void {
-    messageListeners.add(listener);
+export function subscribeGroupMessages(listener: GroupMessagesListener, owner?: object): () => void {
+    messageListeners.set(listener, owner);
     return () => { messageListeners.delete(listener); };
 }
 
 /** 一轮回复每落一条就调一次。发起这一轮的页面可能早已卸载，所以不走它闭包里的刷新。 */
-export async function notifyGroupMessagesSaved(groupId: string): Promise<void> {
-    await Promise.all([...messageListeners].map(async listener => {
+export async function notifyGroupMessagesSaved(groupId: string, alreadyUpdated?: object): Promise<void> {
+    await Promise.all([...messageListeners].map(async ([listener, owner]) => {
+        if (alreadyUpdated && owner === alreadyUpdated) return;
         try { await listener(groupId); }
         catch (error) { console.warn('[GroupChat] 已保存消息，刷新失败', error); }
     }));
