@@ -45,6 +45,7 @@ import {
   flushAmsgState,
   isWorkerUrlCleared,
   markAmsgStateDirty,
+  noteGroupEditing,
   resumePendingAmsgStateSync,
   startAmsgChatPresence,
   stopAmsgChatPresence,
@@ -257,6 +258,56 @@ describe('markAmsgStateDirty 同步门', () => {
 // FLUSH_DEBOUNCE_MS 内的合并成一次上传；固定窗口不顺延，持续打脏也保证窗口到点必冲。
 // 数据丢失窗口没有回退：底账在打脏那一刻就写、切后台立即冲刷、启动有补传。
 describe('打脏合并窗口', () => {
+  const send = (id: string) => markAmsgStateDirty(snapshotOf(charWithAiTask(id)), 'refresh', true);
+
+  it('群文字连发立即记账，键盘停下后仅上传最新一批', async () => {
+    const a = nextCharId(), b = nextCharId();
+    send(a);
+    send(b);
+    expect(localStorage.getItem(AMSG2_PENDING_SYNC_LS_KEY)).toContain(a);
+    await vi.advanceTimersByTimeAsync(3000);
+    send(a);
+    await vi.advanceTimersByTimeAsync(3000);
+    noteGroupEditing();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(ActiveMsgClient.syncCharFirePacks).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ActiveMsgClient.syncCharFirePacks).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(ActiveMsgClient.syncCharFirePacks).mock.calls[0][0].map(s => s.char.id)).toEqual([a, b]);
+  });
+
+  it('群聊一直输入也有等待上限', async () => {
+    send(nextCharId());
+    for (let i = 0; i < 7; i++) {
+      await vi.advanceTimersByTimeAsync(2000);
+      noteGroupEditing();
+    }
+    expect(ActiveMsgClient.syncCharFirePacks).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ActiveMsgClient.syncCharFirePacks).toHaveBeenCalledTimes(1);
+  });
+
+  it('后台立即冲刷，不留下第二次延时上传', async () => {
+    send(nextCharId());
+    await vi.advanceTimersByTimeAsync(2000);
+    await flushAmsgState('hidden');
+    expect(ActiveMsgClient.syncCharFirePacks).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(16000);
+    expect(ActiveMsgClient.syncCharFirePacks).toHaveBeenCalledTimes(1);
+  });
+
+  it('普通刷新和失效优先，不受群输入延后', async () => {
+    for (const reason of ['refresh', 'invalidate'] as const) {
+      send(nextCharId());
+      await vi.advanceTimersByTimeAsync(2000);
+      markAmsgStateDirty(snapshotOf(charWithAiTask(nextCharId())), reason);
+      noteGroupEditing();
+      await vi.advanceTimersByTimeAsync(FLUSH_DEBOUNCE_MS);
+      expect(ActiveMsgClient.syncCharFirePacks).toHaveBeenCalledTimes(1);
+      vi.mocked(ActiveMsgClient.syncCharFirePacks).mockClear();
+    }
+  });
+
   it('窗口内不发请求，窗口到点冲刷一次', async () => {
     markAmsgStateDirty(snapshotOf(charWithAiTask(nextCharId())));
     await vi.advanceTimersByTimeAsync(FLUSH_DEBOUNCE_MS - 1);
