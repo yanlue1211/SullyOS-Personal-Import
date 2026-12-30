@@ -1,3 +1,4 @@
+import {snapshotMember, canReadPrivate} from './memberRecall';
 import {withMemberRest} from './restSettings';
 import type {
   APIConfig,
@@ -99,7 +100,7 @@ async function snapshot(
       restUntil: 0,
     });
     const { coreContext } = await ContextBuilder.buildCharacterContext({
-      char: { ...c, mountedWorldbooks: [] },
+      char: await snapshotMember(c,messages,user.name),
       user,
       scene: 'group.groupChat',
       deferCalendar:true,
@@ -118,7 +119,7 @@ async function snapshot(
       },
     });
     const rows =
-      s.privateLimits?.[c.id] === 0
+      !canReadPrivate(g,c.id)
         ? []
         : await loadCharacterContextMessages(c);
     const timeline = (single: boolean) => {
@@ -126,6 +127,7 @@ async function snapshot(
       return priv.length
         ? '\n仅本人知道的私聊背景，严禁公开：' +
             buildMemberTimeline({
+              single,
               privateMsgs: priv,
               groupMsgs: [],
               cap: priv.length,

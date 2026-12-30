@@ -6,8 +6,8 @@ import type { GroupProfile, CharacterProfile, Message } from '../../types';
 import { DB } from '../db';
 import { loadGroupRelationshipContext } from '../../features/interweave/request';
 import { ContextBuilder } from '../context';
-import { injectMemoryPalace } from '../memoryPalace/pipeline';
-import { loadCharacterContextMessages } from '../chatContextRange';
+import { localMember, canReadPrivate } from './memberRecall';
+
 import { buildMemberTimeline } from './timeline';
 import { buildGroupHistoryBlock, buildEmojiContextStr } from './prompts';
 import { buildGroupTopicContext } from './topicBoxes';
@@ -17,7 +17,7 @@ import {
   groupInteraction,
   groupRoster,
   mentions,
-  privateForGroup,
+
 } from './social';
 import {
   notifyGroupMessagesSaved,
@@ -94,7 +94,7 @@ export async function automaticGroupTick(current: () => Session) {
         for (const c of awake) {
           if (
             (v.last[c.id] || 0) > now - 10800000 ||
-            s.privateLimits?.[c.id] === 0
+            !canReadPrivate(g,c.id)
           )
             continue;
           const [row] = await DB.getRecentMessagesByCharId(c.id, 1, true);
@@ -138,13 +138,7 @@ export async function automaticGroupTick(current: () => Session) {
       );
       const profiles: string[] = [];
       for (const c of actors) {
-        const copy = { ...c, mountedWorldbooks: [] };
-        await injectMemoryPalace(
-          copy,
-          messages.slice(-30).filter((m) => m.type === 'text'),
-          undefined,
-          user.name,
-        );
+        const {member:copy,priv} = await localMember(c,g,messages,all,user.name,!!visit.id);
         const { coreContext: core } =
           await ContextBuilder.buildCharacterContext({
             char: copy,
@@ -164,12 +158,6 @@ export async function automaticGroupTick(current: () => Session) {
               includeUserClock: true,
             },
           });
-        const priv = privateForGroup(
-          await loadCharacterContextMessages(c),
-          g,
-          c.id,
-          !!visit.id,
-        );
         profiles.push(
           c.name +
             ' (ID ' +
@@ -178,6 +166,7 @@ export async function automaticGroupTick(current: () => Session) {
             core +
             '\n仅此人知道的私聊背景：' +
             buildMemberTimeline({
+              single: !!visit.id,
               privateMsgs: priv,
               groupMsgs: [],
               cap: Math.max(1, priv.length),

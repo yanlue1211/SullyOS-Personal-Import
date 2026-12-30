@@ -1,3 +1,4 @@
+import { reconcileGroupWindow } from '../utils/groupChat/renderWindow';
 import {GroupRestSettings} from '../components/chat/GroupRestSettings';
 import {useImagePicker} from '../hooks/useImagePicker';
 import {processImageToBlob} from '../utils/file';
@@ -10,7 +11,7 @@ import {parseVirtualMedia} from '../features/personal/chatMedia/format';
 import {mentionFor} from '../utils/inboxHints';
 import UsagePanel from './momentsApiMonitor';
 import GroupSocialSettings from '../components/chat/GroupSocialSettings';
-import {groupLabel,groupAlias,groupApi,groupInteraction,groupRoster,mentions,privateForGroup,type SocialSettings} from '../utils/groupChat/social';
+import {groupLabel,groupAlias,groupApi,groupInteraction,groupRoster,mentions,type SocialSettings} from '../utils/groupChat/social';
 import {noteView} from '../utils/groupChat/visits';
 import {setVisibleGroup} from '../utils/groupChat/presence';
 import {useChatDraftText} from '../hooks/useChatDraft';
@@ -51,7 +52,7 @@ import { isTruncatedCompletionAtOutputLimit, outputLimitTruncatedHint, isOutputL
 import { dialogueMaxTokens, resolveDialogueApi } from '../utils/characterApi';
 import {ChatCardSurface} from '../components/chat/ChatCardSurface';
 import { avatarDecorationImageStyle, isAnniversaryFrame } from '../utils/anniversaryGifts';
-import { loadCharacterContextMessages } from '../utils/chatContextRange';
+import { canReadPrivate, localMember } from '../utils/groupChat/memberRecall';
 
 import BlobRefStyle from '../components/chat/BlobRefStyle';
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallback } from 'react';
@@ -73,7 +74,7 @@ import Modal from '../components/os/Modal';
 import DialogueVoicePanel from '../components/voice/DialogueVoicePanel';
 import type { DialogueLine } from '../utils/elevenLabsStream';
 import { ContextBuilder } from '../utils/context';
-import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
+
 import { deleteGroupMemoriesByGroupId } from '../utils/memoryPalace/groupPipeline';
 import { stickerNameFromUrl } from '../utils/messageFormat';
 import { PRESET_THEMES } from '../components/chat/ChatConstants';
@@ -686,12 +687,12 @@ const GroupChat: React.FC = () => {
     const draft = groupDraft(activeGroup?.id || '');
     const setInput = draft.set;
     const mentionedIds=useRef(new Map<string,string>());
-    const insertMention=(member?:CharacterProfile,typed=false)=>{
+    const insertMention=useCallback((member?:CharacterProfile,typed=false)=>{
         const name=member?groupAlias(member):'全体成员';
         if(member)mentionedIds.current.set(name,member.id);
         setInput(text=>{const before=typed?text.replace(/[@＠][^@＠\s]*$/,''):text;return before+(before&&!/\s$/.test(before)?' ':'')+'@'+name+' ';});
         requestAnimationFrame(()=>document.querySelector<HTMLTextAreaElement>('.sully-chat-root .sully-chat-textarea')?.focus());
-    };
+    },[setInput]);
     useEffect(()=>{mentionedIds.current.clear();setMedia(undefined);},[activeGroup?.id,view]);
     const hasDraft = React.useSyncExternalStore(draft.subscribe, draft.hasText, draft.hasText);
     const [inputPreferences, setInputPreferences] = useState(loadChatInputPreferences);
@@ -948,6 +949,8 @@ const GroupChat: React.FC = () => {
     const handover = preview?.handoverAfterId;
     const renderedMessages = useMemo(() => handover == null ? displayMessages
         : displayMessages.filter(m => m.role !== 'assistant' || m.id <= handover), [displayMessages, handover]);
+    const visibleRows = useRef(renderedMessages);
+    useLayoutEffect(()=>{ visibleRows.current=renderedMessages; },[renderedMessages]);
     const subtitleScopes = useMemo(() => {
         const scoped: Record<string,ChatSubtitleSettings> = {};
         for (const id of activeGroup?.members || []) {
@@ -1008,7 +1011,7 @@ const GroupChat: React.FC = () => {
         const { messages: msgs, totalCount } = await DB.getRecentGroupMessagesWithCount(groupId, current ? page.limit : visibleCount);
         if (!current || pageRef.current !== page || request !== page.request) return msgs;
         if (initial) soundSyncRef.current = { groupId, maxId: msgs.at(-1)?.id ?? null, lastAt: null };
-        setMessages(msgs);
+        setMessages(prev=>reconcileGroupWindow(prev,msgs));
         setTotalMsgCount(totalCount);
         return msgs;
     };
@@ -1021,7 +1024,7 @@ const GroupChat: React.FC = () => {
     // --- Logic: Selection & Deletion ---
 
     const handleMessageLongPress = useCallback((id: number) => {
-        const msg = messagesRef.current.find(m => m.id === id);
+        const msg = visibleRows.current.find(m => m.id === id);
         if (msg) {
             setSelectedMessage(msg);
             setModalType('message-options');
@@ -1458,11 +1461,11 @@ const GroupChat: React.FC = () => {
     const [previewImage, setPreviewImage] = useState<{images: ViewerImage[]; initial:number} | null>(null);
 
     const handleGroupImageClick = useCallback((message: Message) => {
-        const photos = renderedMessages.filter(m => m.type === 'image' && m.content && !readRealMedia(m.metadata?.realMedia));
+        const photos = visibleRows.current.filter(m => m.type === 'image' && m.content && !readRealMedia(m.metadata?.realMedia));
         const initial = photos.findIndex(m => m.id === message.id);
         const images = (initial < 0 ? [message] : photos).map(m => ({ sources: [m.content], originalFile: true, name: '群聊图片' }));
         setPreviewImage({ images, initial: Math.max(initial, 0) });
-    }, [renderedMessages]);
+    }, []);
     const handleGroupReply = useCallback((target: Message) => { setReplyTarget(target); trackEvent('引用回复一条群消息'); }, []);
 
     // 用户抢/收/退：updater 内重跑状态机（以库内最新 claims 判重，防与 AI 派发并发双写）
@@ -1679,14 +1682,12 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         sharedScene: ReturnType<typeof ContextBuilder.buildGroupSharedScene>,
     ): Promise<string> => {
         if(!activeGroup)return "";
-        // 记忆宫殿检索源用当前群线程（滤掉媒体消息，base64 不能进 embedding query）：
-        // 角色应召回与"群里正聊的话题"相关的记忆，而不是私聊近况（旧行为，召回跑偏）
-        const liveGroupMsgs = currentMsgs.filter(m => m.id > (activeGroup?.archivedThroughMessageId || 0));
-        const palaceQueryMsgs = liveGroupMsgs.slice(-30).filter(m => !m.type || m.type === 'text');
-        await injectMemoryPalace(member, palaceQueryMsgs, undefined, userProfile.name);
+        const liveGroupMsgs = currentMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
+        const single = activeGroup.replyMode==='roundRobin';
+        const {member: profile,priv: privateMsgs} = await localMember(member,activeGroup,liveGroupMsgs,characters,userProfile.name,single);
         // 角色块：跳过共享场景已包含的部分（用户档案 / 共有 worldview / 共有世界书）
         const humanStyle = usesGroupHumanStyle(activeGroup);
-        const coreContext = (await ContextBuilder.buildCoreContext({ ...member, mountedWorldbooks: [], ...(!humanStyle && !member.systemPrompt ? { systemPrompt: '遵循自身身份、性格与已有设定。' } : {}) }, userProfile, true, undefined, {
+        const coreContext = (await ContextBuilder.buildCoreContext({ ...profile, ...(!humanStyle && !member.systemPrompt ? { systemPrompt: '遵循自身身份、性格与已有设定。' } : {}) }, userProfile, true, undefined, {
             skipUserProfile: true,
             skipRelationships: true,
             skipWorldview: sharedScene.worldviewIsShared,
@@ -1695,12 +1696,9 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
         // conversational：群聊同样是用户正在说话的场合（见 buildTimeAwarenessBlock）
         }, { worldbookScene: 'group.groupChat', worldbookMessages: liveGroupMsgs, conversational: true, includeUserClock: true }));
         // Get private gap string
-        const privateGapInfo = await getPrivateTimeGap(member.id);
-
-        // 私聊+群聊合并时间线：让角色看清两条线的先后关系，感情才能衔接。
-        // 私聊侧遵守角色的原文范围，再与本群独立窗口合并。
-        const privateMsgs = privateForGroup(await loadCharacterContextMessages(member),activeGroup,member.id,activeGroup.replyMode==='roundRobin');
+        const privateGapInfo = canReadPrivate(activeGroup,member.id) ? await getPrivateTimeGap(member.id) : '未开放';
         const memberTimeline = buildMemberTimeline({
+            single,
             privateMsgs,
             groupMsgs: [],
             cap: Math.max(privateMsgs.length,1),
@@ -2290,6 +2288,76 @@ ${memberTimeline || '(暂无互动记录)'}
         return buildChatFineTuneCss(ownWhitebox ? {...osTheme, chatAvatarLayoutManual:false, chatTimestampLayoutManual:false} : osTheme);
     }, [osTheme, activeGroup?.chromeCustomCss]);
 
+    const mentionActions = useMemo(() => new Map(characters.filter(c=>activeGroup?.members.includes(c.id))
+        .map(c=>[c.id,()=>insertMention(c)] as const)), [characters,activeGroup?.members,insertMention]);
+    const messageRows = useMemo(()=>{
+        if (!activeGroup || view !== 'chat') return null;
+        const byId = new Map(characters.map(c=>[c.id,c] as const));
+        const translated = new Set(activeGroup.members.filter(id=>groupTranslationConfig(activeGroup,id)));
+        const voiceMembers = new Set(activeGroup.members.filter(id=>{
+            const c = byId.get(id);
+            return c && isGroupVoiceActive(activeGroup,c) && canSynthesizeSpeech(c,apiConfig);
+        }));
+        const dayStarts = computeTimeSegmentStarts(renderedMessages, true);
+        const timeSegmentStarts = computeTimeSegmentStarts(renderedMessages);
+        return renderedMessages.map((m, i) => {
+                    const isUser = m.role === 'user';
+                    const npc = activeGroup?.npcs?.find(n => n.id === m.charId);
+                    const char = byId.get(m.charId) || (npc && {name:npc.name, avatar:groupNpcAvatarValue(npc)});
+                    const prevMessage = i > 0 ? renderedMessages[i - 1] : null;
+                    const nextMessage = i < renderedMessages.length - 1 ? renderedMessages[i + 1] : null;
+                    const messageGroupGapMs = 30 * 60 * 1000;
+                    const sameSpeaker = (other: Message | null) => !!other
+                        && other.role === m.role
+                        && other.charId === m.charId;
+                    const isFirstInGroup = dayStarts[i] || !sameSpeaker(prevMessage)
+                        || Math.abs(m.timestamp - prevMessage!.timestamp) > messageGroupGapMs;
+                    const isLastInGroup = dayStarts[i + 1] || !sameSpeaker(nextMessage)
+                        || Math.abs(nextMessage!.timestamp - m.timestamp) > messageGroupGapMs;
+                    const memberTheme = memberBubbleThemes.get(m.charId);
+
+                    return (
+                        <GroupMessageItem
+                            key={m.id || i}
+                            msg={m}
+                            translation={!isUser && translated.has(m.charId)}
+                            voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || voiceMembers.has(m.charId)) ? groupVoice.onPlayVoice : undefined}
+                            voiceState={groupVoice.voiceLoading.has(m.id) ? '生成中' : groupVoice.playingMsgId===m.id ? '停止播放' : groupVoice.voiceDataMap[m.id] ? '播放语音' : '合成并播放'}
+                            isUser={isUser}
+                            voiceUrl={groupVoice.voiceDataMap[m.id]?.url}
+                            onMention={isUser?undefined:mentionActions.get(m.charId)}
+                            char={char}
+                            userAvatar={userProfile.avatar}
+                            onImageClick={handleGroupImageClick}
+                            selectionMode={selectionMode}
+                            isSelected={selectedMsgIds.has(m.id)}
+                            onToggleSelect={toggleMessageSelection}
+                            onLongPress={handleMessageLongPress}
+                            onReply={handleGroupReply}
+                            nameOf={nameOf}
+                            onPacketClick={openPacketDetail}
+                            styleConfig={isUser ? userBubbleTheme.user : (memberTheme?.ai || PRESET_THEME_GROUP.ai)}
+                            themeScopeClass={(isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme'))+((isUser?!activeGroup?.userBubbleThemeId:!memberTheme || (memberTheme.id==='default' && memberTheme.type==='preset' && !memberTheme.customCss))?' group-base-bubble':'')}
+                            isFirstInGroup={qq||isFirstInGroup}
+                            isLastInGroup={isLastInGroup}
+                            isLatestMessage={!nextMessage}
+                            avatarShape={qq?'rounded':osTheme.chatAvatarShape}
+                            avatarSize={qq?'medium':osTheme.chatAvatarSize}
+                            avatarPlacement={qq?'beside':osTheme.chatAvatarPlacement}
+                            avatarMode={qq?'every_message':resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
+                            bubbleVariant={osTheme.chatBubbleStyle}
+                            messageSpacing={osTheme.chatMessageSpacing}
+                            showTimestamp={osTheme.chatShowTimestamp}
+                            timestampPosition={qq?'top_center':osTheme.chatTimestampPosition}
+                            startsDay={dayStarts[i]}
+                            startsTimeSegment={timeSegmentStarts[i] || dayStarts[i]}
+                        />
+                    );
+                });
+    },[view,activeGroup,characters,apiConfig,renderedMessages,memberBubbleThemes,groupVoice,mentionActions,
+        userProfile.avatar,handleGroupImageClick,selectionMode,selectedMsgIds,toggleMessageSelection,
+        handleMessageLongPress,handleGroupReply,nameOf,openPacketDetail,userBubbleTheme,memberThemeScopeClasses,qq,osTheme]);
+
     if (view === 'list') {
         return (
             <div className="h-full w-full bg-slate-50 flex flex-col font-light">
@@ -2395,8 +2463,6 @@ ${memberTimeline || '(暂无互动记录)'}
                     backgroundImage: 'radial-gradient(circle at 15% 20%, rgba(59,130,246,0.18), transparent 28%), radial-gradient(circle at 85% 15%, rgba(244,114,182,0.18), transparent 24%), radial-gradient(circle at 60% 75%, rgba(45,212,191,0.18), transparent 26%)',
                 }
                 : { backgroundImage: 'none' };
-    const dayStarts = computeTimeSegmentStarts(renderedMessages, true);
-    const timeSegmentStarts = computeTimeSegmentStarts(renderedMessages);
     const finalGroupRootClass = acnh
         ? 'h-full w-full flex flex-col overflow-hidden font-sans relative transition-[background-color] duration-500'
         : groupChatRootClass;
@@ -2527,60 +2593,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         </button>
                     </div>
                 )}
-                {renderedMessages.map((m, i) => {
-                    const isUser = m.role === 'user';
-                    const npc = activeGroup?.npcs?.find(n => n.id === m.charId);
-                    const char = characters.find(c => c.id === m.charId) || (npc && {name:npc.name, avatar:groupNpcAvatarValue(npc)});
-                    const prevMessage = i > 0 ? renderedMessages[i - 1] : null;
-                    const nextMessage = i < renderedMessages.length - 1 ? renderedMessages[i + 1] : null;
-                    const messageGroupGapMs = 30 * 60 * 1000;
-                    const sameSpeaker = (other: Message | null) => !!other
-                        && other.role === m.role
-                        && other.charId === m.charId;
-                    const isFirstInGroup = dayStarts[i] || !sameSpeaker(prevMessage)
-                        || Math.abs(m.timestamp - prevMessage!.timestamp) > messageGroupGapMs;
-                    const isLastInGroup = dayStarts[i + 1] || !sameSpeaker(nextMessage)
-                        || Math.abs(nextMessage!.timestamp - m.timestamp) > messageGroupGapMs;
-                    const memberTheme = memberBubbleThemes.get(m.charId);
-
-                    return (
-                        <GroupMessageItem
-                            key={m.id || i}
-                            msg={m}
-                            translation={!isUser && !!groupTranslationConfig(activeGroup,m.charId)}
-                            voiceAction={!isUser && hasVoiceMarkup(m.content) && (groupVoice.voiceDataMap[m.id] || characters.some(c=>c.id===m.charId && isGroupVoiceActive(activeGroup,c) && canSynthesizeSpeech(c,apiConfig))) ? groupVoice.onPlayVoice : undefined}
-                            voiceState={groupVoice.voiceLoading.has(m.id) ? '生成中' : groupVoice.playingMsgId===m.id ? '停止播放' : groupVoice.voiceDataMap[m.id] ? '播放语音' : '合成并播放'}
-                            isUser={isUser}
-                            voiceUrl={groupVoice.voiceDataMap[m.id]?.url}
-                            onMention={char&&!isUser&&activeGroup?.members.includes(m.charId)?()=>insertMention(char as CharacterProfile):undefined}
-                            char={char}
-                            userAvatar={userProfile.avatar}
-                            onImageClick={handleGroupImageClick}
-                            selectionMode={selectionMode}
-                            isSelected={selectedMsgIds.has(m.id)}
-                            onToggleSelect={toggleMessageSelection}
-                            onLongPress={handleMessageLongPress}
-                            onReply={handleGroupReply}
-                            nameOf={nameOf}
-                            onPacketClick={openPacketDetail}
-                            styleConfig={isUser ? userBubbleTheme.user : (memberTheme?.ai || PRESET_THEME_GROUP.ai)}
-                            themeScopeClass={(isUser ? 'sully-group-user-theme' : (memberThemeScopeClasses.get(m.charId) || 'sully-group-default-theme'))+((isUser?!activeGroup?.userBubbleThemeId:!memberTheme || (memberTheme.id==='default' && memberTheme.type==='preset' && !memberTheme.customCss))?' group-base-bubble':'')}
-                            isFirstInGroup={qq||isFirstInGroup}
-                            isLastInGroup={isLastInGroup}
-                            isLatestMessage={!nextMessage}
-                            avatarShape={qq?'rounded':osTheme.chatAvatarShape}
-                            avatarSize={qq?'medium':osTheme.chatAvatarSize}
-                            avatarPlacement={qq?'beside':osTheme.chatAvatarPlacement}
-                            avatarMode={qq?'every_message':resolveGroupAvatarMode(activeGroup?.chatAvatarMode, osTheme.chatAvatarMode)}
-                            bubbleVariant={osTheme.chatBubbleStyle}
-                            messageSpacing={osTheme.chatMessageSpacing}
-                            showTimestamp={osTheme.chatShowTimestamp}
-                            timestampPosition={qq?'top_center':osTheme.chatTimestampPosition}
-                            startsDay={dayStarts[i]}
-                            startsTimeSegment={timeSegmentStarts[i] || dayStarts[i]}
-                        />
-                    );
-                })}
+                {messageRows}
                 {historyWindow.range && edges.newer && <button type="button" className="mx-auto block rounded-full bg-white px-3 py-2 text-xs text-slate-700" onClick={()=>void focusGroupResult(historyRows[historyRows.length-1].id)}>查看之后的消息</button>}
                 {!selectionMode && preview?.bubbles.map((bubble, i, all) => (
                     <div key={`director-preview-${i}`} data-stream-preview={i} style={{ pointerEvents: 'none' }}>

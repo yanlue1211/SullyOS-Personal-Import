@@ -26,6 +26,7 @@ export interface MemberTimelineOptions {
     groupMsgs: Message[];
     /** 合并排序后取末 N 条 */
     cap: number;
+    single?: boolean;
     /** 群消息说话人解析：charId → 显示名（user 角色不经过它） */
     resolveSpeaker: (m: Message) => string;
     /** 表情包 URL → 名称（占位符用） */
@@ -51,14 +52,17 @@ export function buildMemberTimeline(opts: MemberTimelineOptions): string {
     ];
     tagged.sort((a, b) => a.m.timestamp - b.m.timestamp);
 
-    return tagged
+    if (cap<=0) return "";
+    const lines = tagged
         .slice(-cap)
         .map(({ m, isGroup }) => {
             const tag = isGroup ? '[群聊]' : '[私聊]';
             // 私聊行的"我"= 该成员本人；群聊行用真名，成员才能分清谁说的
-            const speaker = m.role === 'user' ? '用户' : (isGroup ? resolveSpeaker(m) : '我');
-            const text = truncate(messageLogText(m, stickerName), LINE_MAX_CHARS);
+            const speaker = m.role === 'system' ? '系统记录' : m.role === 'user' ? '用户' : (isGroup ? resolveSpeaker(m) : '我');
+            const text = truncate(messageLogText(m, stickerName), opts.single && !isGroup ? 600 : LINE_MAX_CHARS);
             return `${tag}[${formatTime(m.timestamp)} · ${formatRelativeAge(m.timestamp)}] ${speaker}: ${text}`;
-        })
-        .join('\n');
+        });
+    let start = lines.length, remaining = 12000;
+    while (start && (remaining -= lines[start-1].length + 1) >= 0) start--;
+    return lines.slice(start).join('\n');
 }

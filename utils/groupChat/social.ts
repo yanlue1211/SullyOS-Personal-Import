@@ -156,6 +156,7 @@ export function privateForGroup(
       age = (now - m.timestamp) / 3600000;
     if (
       m.groupId ||
+      m.metadata?.proactiveHint || m.metadata?.hidden || m.metadata?.pending ||
       m.type === 'group_topic_card' ||
       age >= 168 ||
       m.type === 'secret_note'
