@@ -223,7 +223,7 @@ it("同名的独立角色只跟随工作，私约、休假和别的成员不串�
 it("旧导入时间待定不报红；真正重叠才报红，异地跨日提醒且只看选中成员",()=>{
  const a={...base,members:["a"],title:"长沙录制",start:"2027-01-14T00:00",end:"2027-01-14T23:59",note:"时间待定"};
  const b={...base,id:"2",members:["a"],title:"北京晚会",place:"北京",start:"2027-01-15T18:00",end:"2027-01-15T22:00"};
- expect(unknownTime(a)).toBe(true); expect(conflicts(a,[b])).toEqual([]);
+ expect(unknownTime(a)).toBe(true); expect(unknownTime({...a,note:"具体录制另定"})).toBe(true);expect(unknownTime({...a,timeUnknown:false})).toBe(false);expect(conflicts(a,[b])).toEqual([]);
  expect(transfers(a,[b])).toEqual([b]); expect(transfers(a,[b],["b"])).toEqual([]);
  const c={...b,id:"3",start:"2027-01-15T20:00",end:"2027-01-15T23:00"};
  expect(conflicts(b,[c],["a"])).toEqual([c]);expect(conflicts(b,[c],["b"])).toEqual([]);
@@ -266,4 +266,19 @@ it("跨月提前五天照常读取已通知的下月初工作，未通知和远�
  const stub=vi.spyOn(DB,"getAsset").mockResolvedValue(JSON.stringify(p));
  const now=vi.spyOn(Date,"now").mockReturnValue(Date.parse("2026-12-27T12:00Z"));
  try{const snapshot=await (await import("../features/itinerary/store")).forCloud(["copy"],false);expect(calendarContext(snapshot!,"copy",false,date)).toContain("元旦工作");expect(snapshot?.entries.every(e=>e.id!=="far")).toBe(true);}finally{stub.mockRestore();now.mockRestore();}
+});
+
+it("整月实际写入后发日历变更事件，重新读取云快照不再含移除的工作",async()=>{
+ const {forCloud}=await import("../features/itinerary/store");
+ const previous=await readPlan();
+ const original=await savePlan({...empty(),rev:previous.rev,members:["a"],entries:[{...base,members:["a"]}],months:["2026-12"]});
+ const events:string[]=[];
+ const target=new EventTarget();target.addEventListener("itinerary-changed",()=>events.push("calendar"));
+ vi.stubGlobal("window",target);
+ const now=vi.spyOn(Date,"now").mockReturnValue(Date.parse("2026-12-26T02:00Z"));
+ try{
+  await savePlan(monthReset(original,"2026-12").plan);
+  expect(events).toEqual(["calendar"]);
+  expect((await forCloud(["a"],false))?.entries).toEqual([]);
+ }finally{vi.unstubAllGlobals();now.mockRestore();}
 });

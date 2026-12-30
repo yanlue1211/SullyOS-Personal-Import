@@ -6,6 +6,7 @@ import { parseLocalDateKey } from '../../utils/localDate';
 import { calendarEntries, shiftCalendarMonth, type TimeContractTheme } from '../../utils/timeContract';
 import { appShortcutLaunch } from '../../utils/appShortcutLaunch';
 import { trackEvent } from '../../utils/analytics';
+import { unknownTime } from '../../features/itinerary/model';
 
 interface Props {
     contentColor: string;
@@ -102,7 +103,7 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
             </div>
             <div key={`${month}-${selectedDate}-${safePage}`} data-calendar-list className="flex-1 min-h-0 overflow-y-auto overscroll-contain" style={{ touchAction: 'pan-y' }}>
                 {visibleWork.map(e=><button key={e.id} className="w-full text-left py-2 text-xs block" onClick={()=>{appShortcutLaunch.request({appId:AppID.Schedule,entryId:'itinerary',resourceId:selectedDate||e.start.slice(0,10)});openApp(AppID.Schedule)}}>
-                  <span className="block font-semibold">{(e.timeUnknown||(/时间待定|时间未定/.test(e.note||"")&&e.start.slice(11)==="00:00"))?e.start.slice(5,10)+" · 时间待定":e.start.slice(5).replace('T',' ')} · {e.state} · {e.title}</span>
+                  <span className="block font-semibold">{unknownTime(e)?e.start.slice(5,10)+" · 时间待定":e.start.slice(5).replace('T',' ')} · {e.state} · {e.title}</span>
                   <span className="block text-[10px] opacity-70 mt-1">{e.members.map(id=>characters.find(c=>c.id===id)?.name).filter(Boolean).join("、")} {e.place&&" · "+e.place}</span>
                 </button>)}
                 {visibleEntries.slice(safePage * 50, safePage * 50 + 50).map(entry => <button key={`${entry.kind}-${entry.id}`} onClick={() => { appShortcutLaunch.request({ appId: AppID.Schedule, entryId: entry.kind === 'anniversary' ? 'server_events' : 'quest' }); openApp(AppID.Schedule); }} className="flex gap-3 w-full py-3 text-left border-b" style={{ borderColor: 'rgba(128,128,128,.2)' }}>

@@ -305,7 +305,7 @@ var init_model = __esm({
     span = (e) => travels(e) ? [e.arrival || day(e.start), e.back || day(e.end)] : [e.start.slice(0, 10), e.end.slice(0, 10)];
     active = (e) => e.state !== "\u53D6\u6D88" && e.kind !== "\u64AD\u51FA";
     occurs = (e, d) => e.start.slice(0, 10) <= d && e.end.slice(0, 10) >= d;
-    unknownTime = (e) => e.timeUnknown ?? (e.start.slice(11) === "00:00" && e.end.slice(11) === "23:59" && /时间待定|时间未定|具体时间.*待定|未注明时间/.test(e.note || ""));
+    unknownTime = (e) => e.timeUnknown ?? (e.start.slice(11) === "00:00" && e.end.slice(11) === "23:59");
     workKind = (e) => ["\u5DE5\u4F5C", "\u6A21\u62DF", "\u64AD\u51FA"].includes(e.kind);
     kindLabel = (e) => e.kind === "\u6A21\u62DF" ? "\u5DE5\u4F5C\u5B89\u6392" : e.kind;
     followsSource = (p, id) => {

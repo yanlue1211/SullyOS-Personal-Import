@@ -23,6 +23,8 @@ try{
   await page.screenshot({path:dir+'/calendar-'+width+'.png'});
   await page.getByRole('button',{name:'全团',exact:true}).click();
   await page.getByText('时间重叠',{exact:true}).first().waitFor();
+  await page.getByText("时间重叠",{exact:true}).first().scrollIntoViewIfNeeded();
+  await page.screenshot({path:dir+'/cards-'+width+'.png'});
   await page.locator('summary').filter({hasText:'行程设置'}).click();
   await page.locator('summary').filter({hasText:'成员与独立角色'}).click();
   await page.getByLabel('成员甲行程跟随').waitFor();

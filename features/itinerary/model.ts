@@ -186,7 +186,7 @@ export const occurs = (e: Entry, d: string) =>
   e.start.slice(0, 10) <= d && e.end.slice(0, 10) >= d;
 /** Old imports used full-day placeholders plus a note; do not treat these as exact bookings. */
 export const unknownTime = (e: Entry) =>
-  e.timeUnknown ?? (e.start.slice(11) === "00:00" && e.end.slice(11) === "23:59" && /时间待定|时间未定|具体时间.*待定|未注明时间/.test(e.note || ""));
+  e.timeUnknown ?? (e.start.slice(11) === "00:00" && e.end.slice(11) === "23:59");
 export const workKind = (e: Entry) => ["工作", "模拟", "播出"].includes(e.kind);
 export const kindLabel = (e: Entry) => e.kind === "模拟" ? "工作安排" : e.kind;
 export const followsSource = (p: Plan, id: string) => {

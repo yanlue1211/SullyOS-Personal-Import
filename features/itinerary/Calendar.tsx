@@ -505,6 +505,7 @@ export default function Calendar({ date }: { date: string }) {
           <details className={card}>
             <summary className="text-xs text-stone-600">整月重排</summary>
             <p className="text-xs">删除 {month} 完全位于本月的 {resetInfo.removed.length} 项计划（含导入的工作与日常安排）。保留其他月份及 {resetInfo.retainedCrossMonth.length} 项跨月计划、邀约聊天记录。确认后可重新导入重排。</p>
+            <p className="text-[10px] text-stone-500">云端自动消息请保持联网同步；更新 Worker 后使用新版时间与转场规则。</p>
             {!reset?<button className={btn+" text-red-700"} disabled={!resetInfo.removed.length&&!resetInfo.retainedCrossMonth.length&&!resetInfo.pending.length&&!p.months.includes(month)} onClick={()=>{setResetCross(false);confirmReset(true)}}>清空当月计划</button>
             :<div role="alert" className="bg-red-50 rounded-xl p-2 text-xs space-y-2"><b>确定清空 {month} 的 {finalReset.removed.length} 项计划？此操作不能撤销。</b>
               {!!resetInfo.retainedCrossMonth.length&&<label className="block"><input type="checkbox" checked={resetCross} onChange={e=>setResetCross(e.target.checked)}/> 同时删除 {resetInfo.retainedCrossMonth.length} 项与本月重叠的跨月安排（会影响相邻月份）</label>}
@@ -512,9 +513,9 @@ export default function Calendar({ date }: { date: string }) {
               <div className="flex gap-2"><button className={btn} onClick={()=>{confirmReset(false);setResetCross(false)}}>保留计划</button>
                 <button className={btn+" !bg-red-700 text-white"} onClick={()=>{confirmReset(false);setResetCross(false);void commit(finalReset.plan)}}>确认清空</button></div></div>}
           </details>
-          <p className="text-xs">
+          {!monthView&&<p className="text-xs">
             当日未排工作 ·{" "}
-            {roster
+            {(filter.length?people.filter(c=>filter.includes(c.id)):roster)
               .filter(
                 (c) =>
                   !list.some(
@@ -527,7 +528,7 @@ export default function Calendar({ date }: { date: string }) {
               )
               .map((c) => c.name)
               .join("、") || "无"}
-          </p>
+          </p>}
           <div className="flex justify-between items-center gap-2">
             <b>{monthView?month+" · 整月":d+" · 当日"} · {(monthView?visible.filter(e=>monthEntries.includes(e)):today).length}项</b>
             <select className="w-24 bg-white border rounded-xl p-1.5 text-xs" aria-label="行程筛选" value={type} onChange={e=>kind(e.target.value)}>
