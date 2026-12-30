@@ -513,3 +513,37 @@ it("知情最迟前三天，临时新增即知情，旧自动计划明确校正�
  const rows=simulate("2027-06",config,[],now,seeded(9));
  expect(rows.every(e=>e.notice>=now&&e.notice<=workNotice(e.start,now))).toBe(true);
 });
+
+it("节日营业独立于录制次数，春节不占用休息日，已排月份只补遗漏", async()=>{
+  const {calendarMonth,festivalPosts,festivalNames}=await import("../features/itinerary/festivalPosts");
+  const now="2027-01-31T11:00";
+  const plan={...empty(),members,personalShoot:[0,0] as [number,number],months:["2027-02"]};
+  const rows=calendarMonth("2027-02",plan,[],now,()=>0.5,true).entries;
+  expect(rows.map(e=>e.title.split(" ")[0])).toEqual(["除夕","春节","情人节","元宵节"]);
+  for(const e of rows){
+    expect(e.members).toEqual(members);
+    expect(e.kind).toBe("播出");
+    expect(e.timeUnknown).toBe(true);
+    expect(e.socialShoot).toBeUndefined();
+    expect(e.note).toContain("不触发应用内发帖");
+  }
+  const saved=decode(JSON.stringify({...plan,rev:"festival",entries:rows}));
+  expect(festivalPosts("2027-02",saved,now)).toEqual([]);
+  expect(calendarContext(saved,"a",false,"2027-02-05T11:00")).toContain("春节 · 节日营业");
+  const partial=rows.map((e,i)=>i===0?{...e,state:"取消" as const,members:["a"]}:e);
+  expect(festivalPosts("2027-02",{...plan,entries:partial},now).map(e=>e.members)).toEqual([members.slice(1)]);
+  expect(festivalNames("2031-10-01")).toEqual(["国庆节","中秋节"]);
+  expect(festivalNames("2027-04-05")).toContain("清明节");
+  expect(festivalNames("2027-05-20")).toContain("520");
+  expect(festivalPosts("2026-12",plan,"2026-12-30T23:30").map(e=>e.festivalDate)).toEqual(["2026-12-31"]);
+  expect(festivalPosts("2027-01",plan,"2026-12-30T23:30")[0].title).toContain("元旦");
+});
+
+it("提前短录和当天提醒分开，重复补齐不会追加营业",async()=>{
+  const {calendarMonth}=await import("../features/itinerary/festivalPosts");
+  const plan={...empty(),members:["a"],personalShoot:[1,1] as [number,number]};
+  const rows=calendarMonth("2027-06",plan,[],"2027-05-31T12:00",()=>0.5,true).entries;
+  expect(rows.filter(e=>e.socialShoot)).toHaveLength(1);
+  expect(rows.filter(e=>e.festivalDate==="2027-06-09")).toHaveLength(2);
+  expect(calendarMonth("2027-06",{...plan,entries:rows},[],"2027-05-31T12:00",()=>0.5,true).entries).toHaveLength(0);
+});
