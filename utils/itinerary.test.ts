@@ -377,3 +377,34 @@ it("已排月份零调用补齐、明确舞台来源保留、从同一月度解�
  const repeat=scheduleMonth("2027-04",{...p,entries:[...p.entries,...out.entries]},[], "2026-12-31T12:00",()=>0.5,true);
  expect(repeat.entries).toHaveLength(0);
 });
+
+
+it("专业物料、广告、品牌妆造不是个人粉丝营业，明确自主拍摄才计入保底",async()=>{
+ const {planPersonalSocial}=await import("../features/itinerary/performances");
+ const job={...base,id:"job",members:["a"],start:"2027-02-02T10:00",end:"2027-02-02T15:00",place:"北京"};
+ const p={...empty(),members:["a"],personalShoot:[1,1] as [number,number],ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]}};
+ for(const title of ["个人物料（专业策划拍摄）","个人宣传物料","商务妆造拍摄","品牌抖音营业","专题录制","妆造拍摄"]){
+  expect(planPersonalSocial("2027-02",{...p,entries:[{...job,title}]},"2027-01-31T10:00",()=>0.5,true).entries).toHaveLength(1);
+ }
+ for(const title of ["个人营业录制","微博营业（妆造拍摄）","抖音营业（妆造拍摄）","自主企划 · 选题与录制"]){
+  expect(planPersonalSocial("2027-02",{...p,entries:[{...job,title}]},"2027-01-31T10:00",()=>0.5,true).entries).toHaveLength(0);
+ }
+});
+
+it("手动编辑准备独立保留并去重，清空源月仅报告未开始自动关联取消数量",async()=>{
+ const {planPreparations,reconcilePreparations,preserveEditedPreparation,cancelledPreparations}=await import("../features/itinerary/performances");
+ const show={...base,id:"show",title:"春晚录制",members:["a"],start:"2027-02-01T18:00",end:"2027-02-01T22:00",place:"长沙",notice:"2026-12-30T10:00"};
+ const now="2026-12-30T12:00";
+ const p={...empty(),members:["a"],entries:[show]};
+ const auto=planPreparations(p,"2027-02",now,()=>0.5).entries[0];
+ expect(preserveEditedPreparation(auto,auto)).toEqual(auto);
+ const edited=preserveEditedPreparation(auto,{...auto,title:"我安排的舞台走位",notice:"2026-12-31T10:00"});
+ expect(edited.kind).toBe("工作");expect(edited.preparation?.manual).toBe(true);
+ expect(planPreparations({...p,entries:[show,edited]},"2027-02",now,()=>0.5).entries).toHaveLength(0);
+ const old={...auto,id:"past",start:"2026-12-29T10:00",end:"2026-12-29T12:00"};
+ const cleared=monthReset({...p,entries:[show,auto,{...edited,id:"manual-edited"},old]},"2027-02").plan;
+ expect(cancelledPreparations(cleared,now).map(e=>e.id)).toEqual([auto.id]);
+ expect(reconcilePreparations(cleared,now).entries.find(e=>e.preparation?.manual)).toEqual({...edited,id:"manual-edited"});
+ expect(reconcilePreparations(cleared,now).entries.find(e=>e.id==="past")).toEqual(old);
+ expect(preserveEditedPreparation(edited,{...edited,kind:"私人"}).preparation).toBeUndefined();
+});

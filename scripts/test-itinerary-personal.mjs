@@ -46,10 +46,16 @@ try{
   await page.getByText(/关联演出 ·/).first().waitFor();
   await page.getByText(/关联演出 ·/).first().scrollIntoViewIfNeeded();
   await page.screenshot({path:dir+'/performance-prep-'+width+'.png'});
+  const prepCard=page.locator('article').filter({hasText:/关联演出 ·/}).first();
+  await prepCard.getByRole('button',{name:'编辑 / 取消',exact:true}).click();
+  await page.getByLabel('行程名称').fill('手动调整的准备');
+  await page.getByRole('button',{name:'更新草稿',exact:true}).click();
+  await page.getByText('手动调整的准备',{exact:true}).waitFor();
   await page.getByRole('button',{name:'确认合并到日历',exact:true}).click();
   await page.getByText('长沙节目录制',{exact:true}).waitFor();
   const prep=await page.evaluate(async()=>{const {readPlan}=await import('/features/itinerary/store.ts');return (await readPlan()).entries.filter(e=>e.preparation?.sourceId==='concert');});
   assert(prep.length>0);
+  assert(prep.some(e=>e.preparation.manual&&e.kind==='工作'&&e.title==='手动调整的准备'));
   await page.locator('summary').filter({hasText:'整月重排'}).click();
   await page.getByRole('button',{name:'清空当月计划',exact:true}).click();
   await page.getByRole('button',{name:'保留计划',exact:true}).click();

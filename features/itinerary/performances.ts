@@ -21,12 +21,25 @@ const sourceActive=(e:Entry,all:Entry[])=>e.state==="确定"&&["演唱会","观�
 /** Only untouched generated future preparations may be cancelled. Past preparation history stays. */
 export function reconcilePreparations(p:Plan,now=clock()):Plan {
  const entries=p.entries.map(e=>{
-  if(!e.preparation||e.state==="取消"||e.start<=now)return e;
+  if(!e.preparation||e.preparation.manual||e.state==="取消"||e.start<=now)return e;
   const source=p.entries.find(x=>x.id===e.preparation!.sourceId);
   return !source||!sourceActive(source,p.entries)||fingerprint(source)!==e.preparation.fingerprint
     ? {...e,state:"取消" as const} : e;
  });
  return {...p,entries};
+}
+/** Explicit changes take ownership of the preparation, keeping its association only for deduplication. */
+export function preserveEditedPreparation(old:Entry|undefined,e:Entry):Entry {
+ if(!old?.preparation)return e;
+ if(old.preparation.manual)return ["工作","模拟"].includes(e.kind)?e:{...e,preparation:undefined};
+ const fields:(keyof Entry)[]=["title","start","end","place","members","note","performance","state","kind","notice","arrival","back","timeUnknown"];
+ if(!fields.some(k=>JSON.stringify(old[k])!==JSON.stringify(e[k])))return e;
+ if(!["工作","模拟"].includes(e.kind))return {...e,preparation:undefined};
+ return {...e,kind:"工作",preparation:{...old.preparation,manual:true}};
+}
+export function cancelledPreparations(p:Plan,now=clock()){
+ const before=new Set(p.entries.filter(e=>e.state!=="取消").map(e=>e.id));
+ return reconcilePreparations(p,now).entries.filter(e=>e.state==="取消"&&before.has(e.id));
 }
 const sameCity=(a:string,b:string)=>!!a&&!!b&&city(a)===city(b);
 const knownPlace=(p:string)=>!!p&&!/未知|待定|不详|线上|或/.test(p);
@@ -76,7 +89,7 @@ export function planPreparations(p:Plan,month:string,now=clock(),rand=Math.rando
    const ambiguous=all.some(e=>e.kind==="工作"&&!e.preparation&&e.state!=="取消"&&manualPhase(e,phase)&&days.includes(day(e.start))&&e.members.some(id=>ids.includes(id))&&
      !sources.some(x=>(e.title+" "+(e.note||"")).includes(x.title))&&sources.some(x=>x.id!==source.id&&x.members.some(id=>e.members.includes(id))&&Math.abs(Date.parse(x.start)-Date.parse(source.start))<=60*86400000));
    if(ambiguous){warnings.push(source.title+" · "+phase+"：已有未注明所属演出的明确准备，请核对，不自动重复排。");continue;}
-   const previous=all.filter(e=>e.state!=="取消"&&((e.preparation?.sourceId===source.id&&e.preparation.phase===phase&&e.preparation.fingerprint===fingerprint(source))||relatedManual(e,source,phase,days,sources)));
+   const previous=all.filter(e=>e.state!=="取消"&&((e.preparation?.sourceId===source.id&&e.preparation.phase===phase&&(e.preparation.manual?days.includes(day(e.start)):e.preparation.fingerprint===fingerprint(source)))||relatedManual(e,source,phase,days,sources)));
    // Count explicit individual prep for that member; existing group prep covers all its incident members.
    const remaining=new Map(ids.map(id=>[id,Math.max(0,target-new Set(previous.filter(e=>e.members.includes(id)).map(e=>day(e.start))).size)]));
    if(!candidates.length){
@@ -109,9 +122,12 @@ export function planPreparations(p:Plan,month:string,now=clock(),rand=Math.rando
  }
  return {entries:result,warnings};
 }
-const formalShoot=(e:Entry)=>["工作","模拟"].includes(e.kind)&&e.members.length===1&&(
- e.socialShoot==="个人营业"||/个人营业录制|抖音营业|短视频营业|个人物料|自主企划.*录制|专题.*录制|个人宣传物料|妆造拍摄/.test(e.title)
-)&&e.state!=="取消";
+const formalShoot=(e:Entry)=>{
+ if(!["工作","模拟"].includes(e.kind)||e.members.length!==1||e.state==="取消")return false;
+ const text=e.title+" "+(e.note||"");
+ if(/商务|广告|代言|品牌|专业宣传|宣传物料|个人物料|公司物料|剧宣|歌宣/.test(text))return false;
+ return e.socialShoot==="个人营业"||/个人营业(?:录制|拍摄)|(?:微博营业|微博妆造).*(?:妆造|拍摄|录制)|抖音营业|短视频营业|(?:自主|个人)企划.*(?:录制|拍摄)|粉丝营业.*(?:录制|拍摄)/.test(text);
+};
 const festivalLabel=(d:string)=>{
  const solar:Record<string,string>={"01-01":"元旦","02-14":"情人节"};
  const lunar=LUNAR_FESTIVAL_DATES[d];

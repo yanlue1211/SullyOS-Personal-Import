@@ -35,7 +35,7 @@ export type Entry = {
   note?: string;
   timeUnknown?: boolean;
   performance?: Performance;
-  preparation?: {sourceId:string; fingerprint:string; phase:Preparation};
+  preparation?: {sourceId:string; fingerprint:string; phase:Preparation; manual?:boolean};
   socialShoot?: "个人营业" | "节日营业";
   festivalDate?: string;
 };
@@ -108,7 +108,7 @@ export function check(e: Entry) {
     e.start >= e.end ||
     !valid(e.notice) ||
     (e.performance!==undefined && !["演唱会","观众舞台","仅出席","无"].includes(e.performance)) ||
-    (e.preparation!==undefined && (!e.preparation?.sourceId || typeof e.preparation.fingerprint!=="string" || !["学习","联排","舞台彩排"].includes(e.preparation.phase))) ||
+    (e.preparation!==undefined && (!e.preparation?.sourceId || typeof e.preparation.fingerprint!=="string" || (e.preparation.manual!==undefined&&typeof e.preparation.manual!=="boolean") || !["学习","联排","舞台彩排"].includes(e.preparation.phase))) ||
     (e.socialShoot!==undefined && !["个人营业","节日营业"].includes(e.socialShoot)) ||
     (e.festivalDate!==undefined && !valid(e.festivalDate+"T00:00")) ||
     (e.timeUnknown !== undefined && typeof e.timeUnknown !== "boolean") ||
