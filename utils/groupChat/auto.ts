@@ -1,3 +1,4 @@
+import {withMemberRest} from './restSettings';
 import {groupRest} from './quiet';
 import {resolveCharTimeZone} from '../timezone';
 import type { useOS } from '../../context/OSContext';
@@ -70,8 +71,8 @@ export async function automaticGroupTick(current: () => Session) {
   )
     return;
   for (const g of os.groups) {
-    const s = g.social;
-    if (!s?.enabled || s.cloud || isGroupReplyActive(g.id)) continue;
+    if (!g.social?.enabled || g.social.cloud || isGroupReplyActive(g.id)) continue;
+    const s = withMemberRest(g.social,os.characters.filter(c=>g.members.includes(c.id)));
     const run = async (abort: AbortController) => {
       const v = readLedger(g.id, now);
       const all = os.characters.filter((c) => g.members.includes(c.id)),
@@ -231,7 +232,10 @@ export async function automaticGroupTick(current: () => Session) {
       const fresh = async () =>
         !abort.signal.aborted &&
         active(current(), g) &&
-        actors.every(c => !groupRest(s, c.id, Date.now(), resolveCharTimeZone(c))) &&
+        actors.every(c => {
+          const latest=current().characters.find(x=>x.id===c.id);
+          return latest && !groupRest(withMemberRest(g.social!,[latest]), c.id, Date.now(), resolveCharTimeZone(latest));
+        }) &&
         (await DB.getGroups()).some(
           (x) => x.id === g.id && key(x) === key(g),
         ) &&

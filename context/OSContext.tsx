@@ -1,3 +1,4 @@
+import { initialRestUpdates } from '../utils/restAssessment';
 import { resolveDialogueLlmParams } from '../utils/dialogueLlmParams';
 import { watchWorkerHealth } from '../utils/memoryPalace/workerHealth';
 import { textRestoreScope, restrictSupplement, fillImages, pickImages } from '../utils/backupLocalMedia';
@@ -139,7 +140,7 @@ import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { evaluateEmotionBackground } from '../hooks/useChatAI';
 import {HOME_SECRETS_UPDATED} from '../utils/homeSecrets';
 import { CHAT_GEN_EVENTS, setChatViewSnapshot, isEmbeddedChatVisible } from '../utils/chatGenEvents';
-import { runLocalAwayMessages, syncCloudAwayTask } from '../utils/awayMessage';
+import { runLocalAwayMessages, syncCloudAwayTask, enqueueCloudAwaySettingsUpdate, waitForCloudAwaySync, isAwayCloudRoute } from '../utils/awayMessage';
 import { getLastRealCharMessageAt } from '../utils/amsg2ExpireGuard';
 import { isAmsgActiveCall, getAmsgActiveDateEncounterId } from '../utils/amsgInteractionGuard';
 import { syncAmsgCallPresence } from '../utils/amsgCallPresenceSync';
@@ -4021,6 +4022,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // Publish the reconciled stored character, never that stale input object.
           void DB.getCharacter(id).then(persisted => {
             if (persisted) markAmsgStateDirty({ char: persisted, userProfile, groups, realtimeConfig });
+            if (persisted?.restRevision && persisted.restRevision === target.restRevision && before?.restRevision !== target.restRevision) {
+              window.dispatchEvent(new Event('group-rest-change'));
+              if (persisted.awayMessage?.enabled && persisted.awayMessage.followRest) {
+                // Keep the existing cadence and task IDs. Only replace the quiet window.
+                void enqueueCloudAwaySettingsUpdate(id, async () => {
+                  await waitForCloudAwaySync(id);
+                  const latest = charactersRef.current.find(c=>c.id===id);
+                  if (latest?.restRevision !== persisted.restRevision || !latest?.awayMessage?.followRest || !await isAwayCloudRoute(latest)) return;
+                  await ActiveMsgClient.putCharLimits(latest);
+                }).catch(()=>addToast('作息已保存在本机，云端禁发时段同步失败，请联网后重试','error'));
+              }
+            }
           }).catch(error => console.warn('[Memory calibration] 角色快照刷新失败', error));
           const oldHomeEvents=new Map(homeRecords(before?.home3D).map(record=>[record.id,record]));
           const nextHomeEvents=homeRecords(target.home3D);
@@ -4059,6 +4072,14 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   // 不能在第一次渲染时捕获旧 updateCharacter 再长期拿它写角色数据。
   const updateCharacterRef = useRef(updateCharacter);
   updateCharacterRef.current = updateCharacter;
+  const restDefaultsChecked = useRef(false);
+  useEffect(() => {
+    if (!isDataLoaded || sysOperation.status !== 'idle' || restDefaultsChecked.current) return;
+    restDefaultsChecked.current = true;
+    for (const {id,apply} of initialRestUpdates(charactersRef.current)) {
+      void updateCharacterRef.current(id,apply);
+    }
+  },[isDataLoaded,sysOperation.status]);
   const deleteCharacter = async (id: string, options?: { force?: boolean }): Promise<DeleteCharacterResult> => {
     const target = characters.find(c => c.id === id);
     const retirement = target ? await retireCloudCharacter(target) : { status: 'skipped' as const };
