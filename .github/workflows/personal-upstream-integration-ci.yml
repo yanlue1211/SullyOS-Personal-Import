@@ -39,6 +39,7 @@ jobs:
           utils/scheduleManualComment.test.ts
           utils/dailySchedule.test.ts
           utils/activityRest.test.ts
+          utils/restAssessment.test.tsx
           utils/anyuRhythm.test.ts
           utils/sendSharedXhsNote.test.ts
           utils/xhsRetryButton.test.ts

@@ -1,3 +1,4 @@
+import {withMemberRest} from './restSettings';
 import type { GroupProfile, CharacterProfile } from '../../types';
 import { DB } from '../db';
 import { groupUsage } from '../../features/moments/usage';
@@ -22,7 +23,8 @@ export async function prepareAside(
     for (const g of groups ?? (await DB.getGroups())) {
       if (!g.members.includes(c.id) || !g.social?.enabled || !g.social[source] ||
           !((g.privateContextCap ?? 100) >= 1) || viewingGroup(g.id) || isGroupReplyActive(g.id)) continue;
-      if(groupRest(g.social!,c.id,Date.now(),resolveCharTimeZone(c))||await restingForActivity(c,Date.now(),!!(g.social?.memberQuiet?.[c.id]||g.social?.quiet)))continue;
+      const social=withMemberRest(g.social,[c]);
+      if(groupRest(social,c.id,Date.now(),resolveCharTimeZone(c))||await restingForActivity(c,Date.now(),!!(social.memberQuiet?.[c.id]||social.quiet)))continue;
       const v = readLedger(g.id);
       const last = (
         await DB.getRecentGroupMessagesWithCount(g.id, 1)
@@ -45,7 +47,7 @@ export async function prepareAside(
           ? ' JSON 额外字段 "groupReply":["短句"]'
           : '答案最末尾另起一行 <群聊发言>["短句"]</群聊发言>') +
         '，沉默就省略。';
-      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), prompt };
+      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), restRevision:c.restRevision,restProfile:c.restProfile, prompt };
     }
   } catch {
     return;
@@ -113,7 +115,7 @@ export async function commitAside(
           !current.social[source] ||
           !current.members.includes(id) ||
           current.privateContextCap !== g.privateContextCap ||
-          groupRest(current.social, id, Date.now(), turn.zone) ||
+          groupRest(withMemberRest(current.social,[turn]), id, Date.now(), turn.zone) ||
           current.members.join('\0') !== g.members.join('\0') ||
           current.archivedThroughMessageId !== g.archivedThroughMessageId ||
           viewingGroup(g.id)

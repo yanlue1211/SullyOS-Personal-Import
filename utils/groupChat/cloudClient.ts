@@ -1,3 +1,4 @@
+import {withMemberRest} from './restSettings';
 import type {
   APIConfig,
   ApiPreset,
@@ -61,10 +62,10 @@ async function snapshot(
   os: Scope,
   rev: string,
 ): Promise<GroupSnapshot> {
-  const s = g.social!,
-    now = Date.now(),
+  const now = Date.now(),
     tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const all = os.characters.filter((c) => g.members.includes(c.id));
+  const s=withMemberRest(g.social!,all);
   if (!all.length || all.length !== g.members.length)
     throw Error('请先检查群成员');
   const messages = (
@@ -224,6 +225,9 @@ async function snapshot(
 const write = (ns: string, key: string, value: string) =>
   client.writeClientStateValue(ns, key, value);
 const read = (ns: string, key: string) => client.readClientStateValue(ns, key);
+const restSnapshots = new Map<string,string>();
+const restKey = (g:GroupProfile,os:Scope) => JSON.stringify(os.characters
+  .filter(c=>g.members.includes(c.id)&&c.restRevision).map(c=>[c.id,c.restRevision]));
 const refreshedTip = new Map<string, number>();
 const seenPresence = new Map<string, boolean>();
 const pullAt = new Map<string, number>();
@@ -378,6 +382,7 @@ export async function configureCloud(
     await write(ns, 'active', rev);
     seenPresence.delete(g.id);
     refreshedTip.set(g.id, Number(snap.tip));
+    restSnapshots.set(g.id,restKey(g,os));
   } catch (error) {
     await Promise.allSettled(staged.map((id) => client.cancelTask(id)));
     if (ids.length)
@@ -417,9 +422,11 @@ export async function syncCloud(g: GroupProfile, os: Scope, dirty = false) {
     const last =
       (await DB.getRecentGroupMessagesWithCount(g.id, 1)).messages.at(-1)?.id ||
       0;
-    dirty = dirty || refreshedTip.get(g.id) !== last;
+    const revision=restKey(g,os);
+    const restChanged=revision!==(restSnapshots.get(g.id)??'[]');
+    dirty = dirty || restChanged || refreshedTip.get(g.id) !== last;
     if (
-      dirty &&
+      dirty && !restChanged &&
       watching &&
       refreshAt.has(g.id) &&
       Date.now() - (refreshAt.get(g.id) || 0) < 15 * 60000
@@ -436,6 +443,7 @@ export async function syncCloud(g: GroupProfile, os: Scope, dirty = false) {
         await packStateValue(JSON.stringify(snap)),
       );
       refreshedTip.set(g.id, last);
+      restSnapshots.set(g.id,revision);
       refreshAt.set(g.id, Date.now());
     }
   } finally {

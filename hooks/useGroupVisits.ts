@@ -67,6 +67,7 @@ export function useGroupVisits() {
       pending = window.setTimeout(sync, 500);
     };
     const cloudTimer = window.setInterval(sync, 60000);
+    window.addEventListener('group-rest-change', changed);
     window.addEventListener('group-presence-change', changed);
     document.addEventListener('visibilitychange', changed);
     void sync();
@@ -77,6 +78,7 @@ export function useGroupVisits() {
       disposed = true;
       window.clearTimeout(pending);
       window.clearInterval(cloudTimer);
+      window.removeEventListener('group-rest-change', changed);
       window.removeEventListener('group-presence-change', changed);
       document.removeEventListener('visibilitychange', changed);
       window.clearInterval(timer);

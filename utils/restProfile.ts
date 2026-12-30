@@ -21,12 +21,18 @@ export function profile(x:unknown):RestProfile|undefined {
 export function restText(c:CharacterProfile){
   const p=profile(c.restProfile);
   return p?'\n【生活作息参考】通常 '+p.bedFrom+'～'+p.bedTo+' 入睡，'+p.riseFrom+'～'+p.riseTo+' 起床，自然睡眠约 '+p.hours+' 小时。熬夜 '+p.late+'，赖床 '+p.snooze+'，午睡 '+p.nap+'。'+p.note+
-    ' 结合实际活动、心情、疲劳和次日安排自主判断睡醒。可早睡、失眠、熬夜、补觉。预计时间不代表已睡或已醒，跨零点可以继续活动。\n':'';
+    ' 自然醒指真正起床，关闹钟、短暂醒来或回消息后仍可继续睡，休息日不按工作日强排早起。结合实际活动、心情、疲劳和次日安排自主判断睡醒。可早睡、失眠、熬夜、补觉。预计时间不代表已睡或已醒，跨零点可以继续活动。\n':'';
+}
+export function localQuiet(value:unknown){
+  const p=profile(value);
+  if(!p)return;
+  const duration=span(p.bedTo,p.riseFrom);
+  if(duration>0 && duration<=960)return {start:p.bedTo,end:p.riseFrom};
 }
 // Quiet hours are stored on the phone clock. Never turn overlapping ranges into all-day silence.
 export function suggestedQuiet(c:CharacterProfile, now=Date.now()){
   const p=profile(c.restProfile);
-  if(!p||!span(p.bedTo,p.riseFrom)||span(p.bedTo,p.riseFrom)>960)return;
+  if(!p||!localQuiet(p))return;
   const tz=resolveCharTimeZone(c), key=getLocalDateKey(nowInTimeZone(tz,new Date(now)));
   const local=(v:string)=>{
     const d=new Date(wallClockToTimestamp(key+'T'+v+':00',tz));
@@ -37,6 +43,7 @@ export function suggestedQuiet(c:CharacterProfile, now=Date.now()){
 }
 export function restPatch(c:CharacterProfile,p:RestProfile|undefined):Partial<CharacterProfile>{
   const a=c.awayMessage, quiet=suggestedQuiet({...c,restProfile:p});
-  if(!a?.enabled || a.followRest===false || (!a.followRest && a.quietHours))return {restProfile:p};
-  return {restProfile:p,awayMessage:{...a,followRest:!!quiet,quietHours:quiet??a.quietHours}};
+  if(!quiet)return {restProfile:p};
+  return {restProfile:p,restRevision:Math.max(Date.now(),(c.restRevision||0)+1),
+    awayMessage:{enabled:false,...a,followRest:true,quietHours:quiet}};
 }

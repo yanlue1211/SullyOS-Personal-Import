@@ -1,3 +1,4 @@
+import {withMemberRest} from '../../utils/groupChat/restSettings';
 import {GroupAssessment} from '../character/RestEditor';
 import React from 'react';
 import { groupLabel, type SocialSettings } from '../../utils/groupChat/social';
@@ -31,6 +32,7 @@ export function GroupRestSettings({
       />
     </div>
   );
+  const effective = withMemberRest(s,members);
   const q = s.quiet ?? defaultQuiet;
   return (
     <>
@@ -51,13 +53,14 @@ export function GroupRestSettings({
       <section>
         <h3>成员作息</h3>
         {members.map((c) => {
-          const own = s.memberQuiet?.[c.id],
+          const own = effective.memberQuiet?.[c.id],
             name = groupLabel(c);
+          const following=own!==s.memberQuiet?.[c.id];
           const set = (v?: Quiet) => {
             const memberQuiet = { ...s.memberQuiet };
             if (v) memberQuiet[c.id] = v;
             else delete memberQuiet[c.id];
-            patch({ memberQuiet });
+            patch({ memberQuiet, manualRestRevision:{...s.manualRestRevision,[c.id]:c.restRevision??0} });
           };
           return (
             <div
@@ -68,16 +71,23 @@ export function GroupRestSettings({
                 <span className="truncate">{name}</span>
                 <select
                   aria-label={name + '的作息'}
-                  value={!own ? 'follow' : own.off ? 'off' : 'custom'}
-                  onChange={(e) =>
+                  value={following ? 'personal' : !own ? 'follow' : own.off ? 'off' : 'custom'}
+                  onChange={(e) => {
+                    if(e.target.value==='personal'){
+                      const manualRestRevision={...s.manualRestRevision};
+                      delete manualRestRevision[c.id];
+                      patch({manualRestRevision});
+                      return;
+                    }
                     set(
                       e.target.value === 'follow'
                         ? undefined
-                        : { ...q, off: e.target.value === 'off' },
-                    )
-                  }
+                        : { ...(own||q), off: e.target.value === 'off' },
+                    );
+                  }}
                 >
                   <option value="follow">跟随默认</option>
+                  {c.restRevision && <option value="personal">跟随个人作息</option>}
                   <option value="custom">单独设置</option>
                   <option value="off">不设时段</option>
                 </select>
