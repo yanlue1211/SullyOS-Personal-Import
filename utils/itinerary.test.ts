@@ -105,6 +105,7 @@ it("月表一次请求，合并绑定歌曲世界书，停用条目不读，返�
   await DB.saveCharacter({
     id: "a",
     name: "甲",
+    systemPrompt: "团队主唱，偶尔参与编舞",
     mountedWorldbooks: books,
   } as any);
   const data = {
@@ -127,6 +128,7 @@ it("月表一次请求，合并绑定歌曲世界书，停用条目不读，返�
   expect(result.entries[0].members).toEqual(["a"]);
   expect(safeFetchJson).toHaveBeenCalledTimes(1);
   const payload = String(vi.mocked(safeFetchJson).mock.calls[0][1]?.body);
+  expect(payload).toContain("团队主唱，偶尔参与编舞");
   expect(payload).toContain("歌曲 12月发布");
   expect(payload).not.toContain("关闭资料");
   expect(await readPlan()).toEqual(before);
@@ -185,4 +187,19 @@ it("新歌宣传优先发行后，练习仅占剩余空档且可关", () => {
   );
   expect(rows.some((e) => e.title === "练舞")).toBe(true);
   expect(run(0).some((e) => e.title === "练舞")).toBe(false);
+});
+
+it("除夕至初六跨月留给各自返乡；明确工作仍可见", () => {
+  const p = {...empty(), members, entries:[{...base,title:"明确直播",place:"北京",
+    start:"2028-01-26T19:00",end:"2028-01-26T21:00"}]};
+  for(const month of ["2028-01","2028-02"]){
+    const work=simulate(month,p,[{date:"2028-01-26",members,title:"新歌"}],"2027-12-30T12:00",()=>0.6);
+    expect(work.length).toBeGreaterThan(0);
+    expect(work.every(e=>e.start<"2028-01-25"||e.start>="2028-02-01")).toBe(true);
+  }
+  for(const id of members){
+    const text=calendarContext(p,id,false,"2028-01-26T12:00");
+    expect(text).toContain("明确直播");
+    expect(text).toContain("各自优先返乡");
+  }
 });

@@ -1,3 +1,11 @@
+import { LUNAR_FESTIVAL_DATES } from "../../utils/lunarFestivals";
+
+const reunions = new Set(Object.keys(LUNAR_FESTIVAL_DATES)
+  .filter(d => LUNAR_FESTIVAL_DATES[d] === "除夕")
+  .flatMap(d => Array.from({length: 7}, (_, i) =>
+    new Date(Date.parse(d) + i * 86400000).toISOString().slice(0, 10))));
+export const familyDay = (d: string) => reunions.has(d);
+
 export const KEY = "personal_itinerary_v1";
 export const CHANGE = "itinerary-changed";
 export const team = [
@@ -218,7 +226,7 @@ export function calendarContext(
         ? "前往" + next.place
         : prior
           ? "从" + prior.place + "返京"
-          : "北京";
+          : familyDay(d) ? "以实际返乡安排为准，未确认" : "北京";
   const lines = visible
     .filter((e) => e.end >= day(d, -1) && e.start < day(d, 8))
     .sort((a, b) => a.start.localeCompare(b.start));
@@ -256,6 +264,9 @@ export function calendarContext(
   const rest = lines.filter((e) => !today.includes(e)).slice(0, 10);
   return (
     "\n【本人已知日历 · 北京时间】" +
+    (familyDay(d) || familyDay(day(d, 1))
+      ? "除夕至初六各自优先返乡、陪家人和休息，明确行程照常，不默认队友同城或见面，未确认不当成已回家。"
+      : "") +
     (shared ? "" : "常住北京，预计所在地 " + location + "。") +
     "以最新变更为准，已取消不执行，播出不等于到场，计划不证明实际经历。工作预留交通妆发时间，空闲时可自主安排训练、休息和私人活动。\n" +
     [...today, ...rest].map(describe).join("\n") +

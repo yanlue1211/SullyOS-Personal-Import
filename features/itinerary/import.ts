@@ -37,7 +37,7 @@ export async function importMonth(
       c.mountedWorldbooks || [],
       "apps.schedule",
     ).filter((b) =>
-      /歌曲|专辑|音乐|新歌|发歌|发行|发布|宣传|舞台|演唱会|行程|通告|单曲|MV|回归/i.test(
+      /交织|队友|团员|歌曲|专辑|音乐|新歌|发歌|发行|发布|宣传|舞台|演唱会|行程|通告|单曲|MV|回归/i.test(
         b.title + " " + b.category + " " + b.content,
       ),
     );
@@ -74,7 +74,7 @@ export async function importMonth(
       releases: [{ date: month + "-01", title: "歌名", members: [0] }],
       warnings: [],
     }) +
-    "。成员用给定数字序号，全团列全部。北京时间，缺时间按00:00到23:59并在note注明时间待定，跨日保留；支持跨行延续、同日多场、12:31等日期笔误。工作、私人、休假、播出分开，状态确定、暂定、取消。取消仅影响对应事件；改期保留取消和新安排。播出不等于到场，直播人员不明写warnings，不能猜。地点不确定保留备选。相关世界书仅辅助识别歌曲、专辑、舞台和成员，日期明确的发行放releases，不把旧行程覆盖原文。不虚构新工作。歧义和未能识别的原文逐条放warnings。";
+    "。成员用给定数字序号，全团列全部。北京时间，缺时间按00:00到23:59并在note注明时间待定，跨日保留；支持跨行延续、同日多场、12:31等日期笔误。工作、私人、休假、播出分开，状态确定、暂定、取消。取消仅影响对应事件；改期保留取消和新安排。播出不等于到场，直播人员不明写warnings，不能猜。地点不确定保留备选。结合各成员人设、职业和关系理解分工。私人活动留给每天自定，不预编聚会；除夕至初六优先各自回家陪家人，保留明确工作。相关世界书辅助识别歌曲、专辑、舞台和成员，日期明确的发行放releases，不把旧行程覆盖原文。不虚构新工作。歧义和未能识别的原文逐条放warnings。";
   const response = await safeFetchJson(
     api.baseUrl.replace(/\/+$/, "") + "/chat/completions",
     {
@@ -92,7 +92,7 @@ export async function importMonth(
             role: "user",
             content: JSON.stringify({
               month,
-              roster: members.map((c, i) => [i, c.name]),
+              roster: members.map((c, i) => [i, c.name, (c.systemPrompt || "").slice(0, 1800)]),
               text,
               books: [...books.values()],
             }),

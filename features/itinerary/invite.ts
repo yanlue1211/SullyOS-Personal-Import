@@ -61,7 +61,11 @@ export function inviteGuide(p: Plan, id: string, json: boolean, now = clock()) {
     t.event.title,
     t.event.start,
     t.event.end,
-    t.messages.at(-1)?.text.slice(0, 60),
+    ...t.messages.slice(-1).map(m => ({
+      from: m.from === id ? "本人" : p.names?.[m.from],
+      to: m.from === id ? p.names?.[t.event.members.find(x => x !== id)!] : "本人",
+      text: m.text.slice(0, 60),
+    })),
   ]);
   return (
     "\n【队友私约·仅本人可见】个人休闲自行安排。想公开约可在已有群聊时说。只想私下约一位队友时可选，没必要就省略，不泄露私约或用户私聊。按交织关系自然决定，没醒或忙可以不回。未获答应不得当成已约好。\n" +

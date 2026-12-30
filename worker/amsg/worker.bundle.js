@@ -171,6 +171,96 @@ var init_amsgTaskKinds = __esm({
   }
 });
 
+// utils/lunarFestivals.ts
+var LUNAR_FESTIVAL_DATES;
+var init_lunarFestivals = __esm({
+  "utils/lunarFestivals.ts"() {
+    "use strict";
+    LUNAR_FESTIVAL_DATES = {
+      // 2026
+      "2026-02-16": "\u9664\u5915",
+      "2026-02-17": "\u6625\u8282",
+      "2026-03-03": "\u5143\u5BB5\u8282",
+      "2026-06-19": "\u7AEF\u5348\u8282",
+      "2026-08-19": "\u4E03\u5915",
+      "2026-09-25": "\u4E2D\u79CB\u8282",
+      "2026-10-18": "\u91CD\u9633\u8282",
+      // 2027
+      "2027-02-05": "\u9664\u5915",
+      "2027-02-06": "\u6625\u8282",
+      "2027-02-20": "\u5143\u5BB5\u8282",
+      "2027-06-09": "\u7AEF\u5348\u8282",
+      "2027-08-08": "\u4E03\u5915",
+      "2027-09-15": "\u4E2D\u79CB\u8282",
+      "2027-10-08": "\u91CD\u9633\u8282",
+      // 2028
+      "2028-01-25": "\u9664\u5915",
+      "2028-01-26": "\u6625\u8282",
+      "2028-02-09": "\u5143\u5BB5\u8282",
+      "2028-05-28": "\u7AEF\u5348\u8282",
+      "2028-08-26": "\u4E03\u5915",
+      "2028-10-03": "\u4E2D\u79CB\u8282",
+      "2028-10-26": "\u91CD\u9633\u8282",
+      // 2029
+      "2029-02-12": "\u9664\u5915",
+      "2029-02-13": "\u6625\u8282",
+      "2029-02-27": "\u5143\u5BB5\u8282",
+      "2029-06-16": "\u7AEF\u5348\u8282",
+      "2029-08-16": "\u4E03\u5915",
+      "2029-09-22": "\u4E2D\u79CB\u8282",
+      "2029-10-16": "\u91CD\u9633\u8282",
+      // 2030
+      "2030-02-02": "\u9664\u5915",
+      "2030-02-03": "\u6625\u8282",
+      "2030-02-17": "\u5143\u5BB5\u8282",
+      "2030-06-05": "\u7AEF\u5348\u8282",
+      "2030-08-05": "\u4E03\u5915",
+      "2030-09-12": "\u4E2D\u79CB\u8282",
+      "2030-10-05": "\u91CD\u9633\u8282",
+      // 2031
+      "2031-01-22": "\u9664\u5915",
+      "2031-01-23": "\u6625\u8282",
+      "2031-02-06": "\u5143\u5BB5\u8282",
+      "2031-06-24": "\u7AEF\u5348\u8282",
+      "2031-08-24": "\u4E03\u5915",
+      "2031-10-01": "\u4E2D\u79CB\u8282",
+      "2031-10-24": "\u91CD\u9633\u8282",
+      // 2032
+      "2032-02-10": "\u9664\u5915",
+      "2032-02-11": "\u6625\u8282",
+      "2032-02-25": "\u5143\u5BB5\u8282",
+      "2032-06-12": "\u7AEF\u5348\u8282",
+      "2032-08-12": "\u4E03\u5915",
+      "2032-09-19": "\u4E2D\u79CB\u8282",
+      "2032-10-12": "\u91CD\u9633\u8282",
+      // 2033
+      "2033-01-30": "\u9664\u5915",
+      "2033-01-31": "\u6625\u8282",
+      "2033-02-14": "\u5143\u5BB5\u8282",
+      "2033-06-01": "\u7AEF\u5348\u8282",
+      "2033-08-01": "\u4E03\u5915",
+      "2033-09-08": "\u4E2D\u79CB\u8282",
+      "2033-10-01": "\u91CD\u9633\u8282",
+      // 2034
+      "2034-02-18": "\u9664\u5915",
+      "2034-02-19": "\u6625\u8282",
+      "2034-03-05": "\u5143\u5BB5\u8282",
+      "2034-06-20": "\u7AEF\u5348\u8282",
+      "2034-08-20": "\u4E03\u5915",
+      "2034-09-27": "\u4E2D\u79CB\u8282",
+      "2034-10-20": "\u91CD\u9633\u8282",
+      // 2035
+      "2035-02-07": "\u9664\u5915",
+      "2035-02-08": "\u6625\u8282",
+      "2035-02-22": "\u5143\u5BB5\u8282",
+      "2035-06-10": "\u7AEF\u5348\u8282",
+      "2035-08-10": "\u4E03\u5915",
+      "2035-09-16": "\u4E2D\u79CB\u8282",
+      "2035-10-09": "\u91CD\u9633\u8282"
+    };
+  }
+});
+
 // features/itinerary/model.ts
 function calendarContext(p, id, shared = false, now = clock()) {
   const d = now.slice(0, 10);
@@ -182,7 +272,7 @@ function calendarContext(p, id, shared = false, now = clock()) {
     (e) => active(e) && e.state === "\u786E\u5B9A" && travels(e) && span(e)[0] <= d && span(e)[1] >= d
   ).sort((a, b) => a.start.localeCompare(b.start));
   const at = trips.filter((e) => occurs(e, d)), next = trips.find((e) => e.start > now), prior = trips.filter((e) => e.end < now).at(-1);
-  const location2 = at.length ? [...new Set(at.map((e) => e.place))].join("\uFF0F") : prior && next ? prior.place + "\u8F6C\u5F80" + next.place : next ? "\u524D\u5F80" + next.place : prior ? "\u4ECE" + prior.place + "\u8FD4\u4EAC" : "\u5317\u4EAC";
+  const location2 = at.length ? [...new Set(at.map((e) => e.place))].join("\uFF0F") : prior && next ? prior.place + "\u8F6C\u5F80" + next.place : next ? "\u524D\u5F80" + next.place : prior ? "\u4ECE" + prior.place + "\u8FD4\u4EAC" : familyDay(d) ? "\u4EE5\u5B9E\u9645\u8FD4\u4E61\u5B89\u6392\u4E3A\u51C6\uFF0C\u672A\u786E\u8BA4" : "\u5317\u4EAC";
   const lines = visible2.filter((e) => e.end >= day(d, -1) && e.start < day(d, 8)).sort((a, b) => a.start.localeCompare(b.start));
   const describe = (e) => {
     const when = e.state === "\u53D6\u6D88" ? "\u5DF2\u53D6\u6D88" : e.state === "\u6682\u5B9A" ? "\u6682\u5B9A" : e.end <= now ? "\u5386\u53F2\u8BA1\u5212" : e.start > now ? "\u5C06\u6765" : "\u5F53\u524D\u65F6\u6BB5";
@@ -200,12 +290,15 @@ function calendarContext(p, id, shared = false, now = clock()) {
   };
   const today = lines.filter((e) => occurs(e, d) || occurs(e, day(d, 1)));
   const rest2 = lines.filter((e) => !today.includes(e)).slice(0, 10);
-  return "\n\u3010\u672C\u4EBA\u5DF2\u77E5\u65E5\u5386 \xB7 \u5317\u4EAC\u65F6\u95F4\u3011" + (shared ? "" : "\u5E38\u4F4F\u5317\u4EAC\uFF0C\u9884\u8BA1\u6240\u5728\u5730 " + location2 + "\u3002") + "\u4EE5\u6700\u65B0\u53D8\u66F4\u4E3A\u51C6\uFF0C\u5DF2\u53D6\u6D88\u4E0D\u6267\u884C\uFF0C\u64AD\u51FA\u4E0D\u7B49\u4E8E\u5230\u573A\uFF0C\u8BA1\u5212\u4E0D\u8BC1\u660E\u5B9E\u9645\u7ECF\u5386\u3002\u5DE5\u4F5C\u9884\u7559\u4EA4\u901A\u5986\u53D1\u65F6\u95F4\uFF0C\u7A7A\u95F2\u65F6\u53EF\u81EA\u4E3B\u5B89\u6392\u8BAD\u7EC3\u3001\u4F11\u606F\u548C\u79C1\u4EBA\u6D3B\u52A8\u3002\n" + [...today, ...rest2].map(describe).join("\n") + "\n";
+  return "\n\u3010\u672C\u4EBA\u5DF2\u77E5\u65E5\u5386 \xB7 \u5317\u4EAC\u65F6\u95F4\u3011" + (familyDay(d) || familyDay(day(d, 1)) ? "\u9664\u5915\u81F3\u521D\u516D\u5404\u81EA\u4F18\u5148\u8FD4\u4E61\u3001\u966A\u5BB6\u4EBA\u548C\u4F11\u606F\uFF0C\u660E\u786E\u884C\u7A0B\u7167\u5E38\uFF0C\u4E0D\u9ED8\u8BA4\u961F\u53CB\u540C\u57CE\u6216\u89C1\u9762\uFF0C\u672A\u786E\u8BA4\u4E0D\u5F53\u6210\u5DF2\u56DE\u5BB6\u3002" : "") + (shared ? "" : "\u5E38\u4F4F\u5317\u4EAC\uFF0C\u9884\u8BA1\u6240\u5728\u5730 " + location2 + "\u3002") + "\u4EE5\u6700\u65B0\u53D8\u66F4\u4E3A\u51C6\uFF0C\u5DF2\u53D6\u6D88\u4E0D\u6267\u884C\uFF0C\u64AD\u51FA\u4E0D\u7B49\u4E8E\u5230\u573A\uFF0C\u8BA1\u5212\u4E0D\u8BC1\u660E\u5B9E\u9645\u7ECF\u5386\u3002\u5DE5\u4F5C\u9884\u7559\u4EA4\u901A\u5986\u53D1\u65F6\u95F4\uFF0C\u7A7A\u95F2\u65F6\u53EF\u81EA\u4E3B\u5B89\u6392\u8BAD\u7EC3\u3001\u4F11\u606F\u548C\u79C1\u4EBA\u6D3B\u52A8\u3002\n" + [...today, ...rest2].map(describe).join("\n") + "\n";
 }
-var clock, day, travels, span, active, occurs;
+var reunions, familyDay, clock, day, travels, span, active, occurs;
 var init_model = __esm({
   "features/itinerary/model.ts"() {
     "use strict";
+    init_lunarFestivals();
+    reunions = new Set(Object.keys(LUNAR_FESTIVAL_DATES).filter((d) => LUNAR_FESTIVAL_DATES[d] === "\u9664\u5915").flatMap((d) => Array.from({ length: 7 }, (_, i) => new Date(Date.parse(d) + i * 864e5).toISOString().slice(0, 10))));
+    familyDay = (d) => reunions.has(d);
     clock = (now = Date.now()) => new Date(now + 288e5).toISOString().slice(0, 16);
     day = (date, n = 0) => new Date(Date.parse(date.slice(0, 10) + "T00:00Z") + 864e5 * n).toISOString().slice(0, 10);
     travels = (e) => e.kind !== "\u64AD\u51FA" && !!e.place && !/北京|待定|或|未知|不详|线上/.test(e.place);
@@ -21621,7 +21714,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.3";
+var AMSG_BUNDLE_VERSION = "2026-12-30.4";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -22706,6 +22799,7 @@ var WEATHER_SOURCE_LABELS = {
 };
 
 // utils/realtimeWorldCore.ts
+init_lunarFestivals();
 var readJson = async (res) => {
   const text3 = await res.text();
   try {
@@ -22986,88 +23080,6 @@ var SPECIAL_DATES = {
   "11-11": "\u5149\u68CD\u8282",
   "12-24": "\u5E73\u5B89\u591C",
   "12-25": "\u5723\u8BDE\u8282"
-};
-var LUNAR_FESTIVAL_DATES = {
-  // 2026
-  "2026-02-16": "\u9664\u5915",
-  "2026-02-17": "\u6625\u8282",
-  "2026-03-03": "\u5143\u5BB5\u8282",
-  "2026-06-19": "\u7AEF\u5348\u8282",
-  "2026-08-19": "\u4E03\u5915",
-  "2026-09-25": "\u4E2D\u79CB\u8282",
-  "2026-10-18": "\u91CD\u9633\u8282",
-  // 2027
-  "2027-02-05": "\u9664\u5915",
-  "2027-02-06": "\u6625\u8282",
-  "2027-02-20": "\u5143\u5BB5\u8282",
-  "2027-06-09": "\u7AEF\u5348\u8282",
-  "2027-08-08": "\u4E03\u5915",
-  "2027-09-15": "\u4E2D\u79CB\u8282",
-  "2027-10-08": "\u91CD\u9633\u8282",
-  // 2028
-  "2028-01-25": "\u9664\u5915",
-  "2028-01-26": "\u6625\u8282",
-  "2028-02-09": "\u5143\u5BB5\u8282",
-  "2028-05-28": "\u7AEF\u5348\u8282",
-  "2028-08-26": "\u4E03\u5915",
-  "2028-10-03": "\u4E2D\u79CB\u8282",
-  "2028-10-26": "\u91CD\u9633\u8282",
-  // 2029
-  "2029-02-12": "\u9664\u5915",
-  "2029-02-13": "\u6625\u8282",
-  "2029-02-27": "\u5143\u5BB5\u8282",
-  "2029-06-16": "\u7AEF\u5348\u8282",
-  "2029-08-16": "\u4E03\u5915",
-  "2029-09-22": "\u4E2D\u79CB\u8282",
-  "2029-10-16": "\u91CD\u9633\u8282",
-  // 2030
-  "2030-02-02": "\u9664\u5915",
-  "2030-02-03": "\u6625\u8282",
-  "2030-02-17": "\u5143\u5BB5\u8282",
-  "2030-06-05": "\u7AEF\u5348\u8282",
-  "2030-08-05": "\u4E03\u5915",
-  "2030-09-12": "\u4E2D\u79CB\u8282",
-  "2030-10-05": "\u91CD\u9633\u8282",
-  // 2031
-  "2031-01-22": "\u9664\u5915",
-  "2031-01-23": "\u6625\u8282",
-  "2031-02-06": "\u5143\u5BB5\u8282",
-  "2031-06-24": "\u7AEF\u5348\u8282",
-  "2031-08-24": "\u4E03\u5915",
-  "2031-10-01": "\u4E2D\u79CB\u8282",
-  "2031-10-24": "\u91CD\u9633\u8282",
-  // 2032
-  "2032-02-10": "\u9664\u5915",
-  "2032-02-11": "\u6625\u8282",
-  "2032-02-25": "\u5143\u5BB5\u8282",
-  "2032-06-12": "\u7AEF\u5348\u8282",
-  "2032-08-12": "\u4E03\u5915",
-  "2032-09-19": "\u4E2D\u79CB\u8282",
-  "2032-10-12": "\u91CD\u9633\u8282",
-  // 2033
-  "2033-01-30": "\u9664\u5915",
-  "2033-01-31": "\u6625\u8282",
-  "2033-02-14": "\u5143\u5BB5\u8282",
-  "2033-06-01": "\u7AEF\u5348\u8282",
-  "2033-08-01": "\u4E03\u5915",
-  "2033-09-08": "\u4E2D\u79CB\u8282",
-  "2033-10-01": "\u91CD\u9633\u8282",
-  // 2034
-  "2034-02-18": "\u9664\u5915",
-  "2034-02-19": "\u6625\u8282",
-  "2034-03-05": "\u5143\u5BB5\u8282",
-  "2034-06-20": "\u7AEF\u5348\u8282",
-  "2034-08-20": "\u4E03\u5915",
-  "2034-09-27": "\u4E2D\u79CB\u8282",
-  "2034-10-20": "\u91CD\u9633\u8282",
-  // 2035
-  "2035-02-07": "\u9664\u5915",
-  "2035-02-08": "\u6625\u8282",
-  "2035-02-22": "\u5143\u5BB5\u8282",
-  "2035-06-10": "\u7AEF\u5348\u8282",
-  "2035-08-10": "\u4E03\u5915",
-  "2035-09-16": "\u4E2D\u79CB\u8282",
-  "2035-10-09": "\u91CD\u9633\u8282"
 };
 var checkSpecialDates = (tz, nowMs) => {
   const now = nowInTimeZone(tz, nowMs == null ? void 0 : new Date(nowMs));
