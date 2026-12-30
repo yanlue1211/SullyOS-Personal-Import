@@ -6,6 +6,7 @@ import {
   CHANGE,
   decode,
   calendarContext,
+  seesEntry, projectWork, followsSource,
   type Plan,
 } from "./model";
 import { openDB, DB } from "../../utils/db";
@@ -57,16 +58,17 @@ export async function forCloud(ids: string[], shared: boolean) {
     const entries = p.entries
       .filter(
         (e) =>
-          e.members.some((id) => ids.includes(id)) &&
+          ids.some((id) => seesEntry(p,e,id)) &&
           (!shared || !["私人", "休假"].includes(e.kind)) &&
           e.end >= day(today, -2) &&
           e.start < day(today, 16),
       )
+      .map(e=>projectWork(p,e,ids))
       .sort((a, b) => a.start.localeCompare(b.start))
       .slice(0, 120);
     const members = ids.filter(
       (id) =>
-        p.members.includes(id) || entries.some((e) => e.members.includes(id)),
+        p.members.includes(id) || !!followsSource(p,id) || entries.some((e) => e.members.includes(id)),
     );
     if (!members.length) return;
     const names = Object.fromEntries(

@@ -265,9 +265,9 @@ var init_lunarFestivals = __esm({
 function calendarContext(p, id, shared = false, now = clock()) {
   const d = now.slice(0, 10);
   const visible2 = p.entries.filter(
-    (e) => e.members.includes(id) && e.notice <= now && (!shared || !["\u79C1\u4EBA", "\u4F11\u5047"].includes(e.kind))
+    (e) => seesEntry(p, e, id) && e.notice <= now && (!shared || !["\u79C1\u4EBA", "\u4F11\u5047"].includes(e.kind))
   );
-  if (!visible2.length && !p.members.includes(id)) return "";
+  if (!visible2.length && !p.members.includes(id) && !followsSource(p, id)) return "";
   const trips = visible2.filter(
     (e) => active(e) && e.state === "\u786E\u5B9A" && travels(e) && span(e)[0] <= d && span(e)[1] >= d
   ).sort((a, b) => a.start.localeCompare(b.start));
@@ -279,9 +279,9 @@ function calendarContext(p, id, shared = false, now = clock()) {
     const basic = e.kind === "\u6A21\u62DF" && e.start >= day(d, 2);
     return basic ? e.start.slice(0, 10) + " " + when + " \u516C\u53F8\u9884\u7559\u5DE5\u4F5C\u65F6\u95F4" : [
       when,
-      e.start,
-      e.end.slice(0, 10) === e.start.slice(0, 10) ? e.end.slice(11) : e.end,
-      e.kind,
+      unknownTime(e) ? e.start.slice(0, 10) + "\uFF08\u65F6\u95F4\u5F85\u5B9A\uFF09" : e.start,
+      unknownTime(e) ? day(e.end) !== day(e.start) ? day(e.end) : "" : e.end.slice(0, 10) === e.start.slice(0, 10) ? e.end.slice(11) : e.end,
+      kindLabel(e),
       e.title,
       e.place,
       e.members.map((x) => p.names?.[x]).filter(Boolean).join("\u3001"),
@@ -290,9 +290,9 @@ function calendarContext(p, id, shared = false, now = clock()) {
   };
   const today = lines.filter((e) => occurs(e, d) || occurs(e, day(d, 1)));
   const rest2 = lines.filter((e) => !today.includes(e)).slice(0, 10);
-  return "\n\u3010\u672C\u4EBA\u5DF2\u77E5\u65E5\u5386 \xB7 \u5317\u4EAC\u65F6\u95F4\u3011" + (familyDay(d) || familyDay(day(d, 1)) ? "\u9664\u5915\u81F3\u521D\u516D\u5404\u81EA\u4F18\u5148\u8FD4\u4E61\u3001\u966A\u5BB6\u4EBA\u548C\u4F11\u606F\uFF0C\u660E\u786E\u884C\u7A0B\u7167\u5E38\uFF0C\u4E0D\u9ED8\u8BA4\u961F\u53CB\u540C\u57CE\u6216\u89C1\u9762\uFF0C\u672A\u786E\u8BA4\u4E0D\u5F53\u6210\u5DF2\u56DE\u5BB6\u3002" : "") + (shared ? "" : "\u5E38\u4F4F\u5317\u4EAC\uFF0C\u9884\u8BA1\u6240\u5728\u5730 " + location2 + "\u3002") + "\u4EE5\u6700\u65B0\u53D8\u66F4\u4E3A\u51C6\uFF0C\u5DF2\u53D6\u6D88\u4E0D\u6267\u884C\uFF0C\u64AD\u51FA\u4E0D\u7B49\u4E8E\u5230\u573A\uFF0C\u8BA1\u5212\u4E0D\u8BC1\u660E\u5B9E\u9645\u7ECF\u5386\u3002\u5DE5\u4F5C\u9884\u7559\u4EA4\u901A\u5986\u53D1\u65F6\u95F4\uFF0C\u7A7A\u95F2\u65F6\u53EF\u81EA\u4E3B\u5B89\u6392\u8BAD\u7EC3\u3001\u4F11\u606F\u548C\u79C1\u4EBA\u6D3B\u52A8\u3002\n" + [...today, ...rest2].map(describe).join("\n") + "\n";
+  return "\n\u3010\u672C\u4EBA\u5DF2\u77E5\u65E5\u5386 \xB7 \u5317\u4EAC\u65F6\u95F4\u3011" + (familyDay(d) || familyDay(day(d, 1)) ? "\u9664\u5915\u81F3\u521D\u516D\u5404\u81EA\u4F18\u5148\u8FD4\u4E61\u3001\u966A\u5BB6\u4EBA\u548C\u4F11\u606F\uFF0C\u660E\u786E\u884C\u7A0B\u7167\u5E38\uFF0C\u4E0D\u9ED8\u8BA4\u961F\u53CB\u540C\u57CE\u6216\u89C1\u9762\uFF0C\u672A\u786E\u8BA4\u4E0D\u5F53\u6210\u5DF2\u56DE\u5BB6\u3002" : "") + (shared ? "" : "\u5E38\u4F4F\u5317\u4EAC\uFF0C\u9884\u8BA1\u6240\u5728\u5730 " + location2 + "\u3002") + "\u4EE5\u6700\u65B0\u53D8\u66F4\u4E3A\u51C6\uFF0C\u5DF2\u53D6\u6D88\u4E0D\u6267\u884C\uFF0C\u64AD\u51FA\u4E0D\u7B49\u4E8E\u5230\u573A\uFF0C\u8BA1\u5212\u4E0D\u8BC1\u660E\u5B9E\u9645\u7ECF\u5386\u3002\u5DE5\u4F5C\u9884\u7559\u4EA4\u901A\u5986\u53D1\u65F6\u95F4\uFF1B\u5F02\u5730\u76F8\u90BB\u5DE5\u4F5C\u53EF\u8FDE\u591C\u76F4\u63A5\u8F6C\u573A\uFF0C\u65F6\u95F4\u5F85\u5B9A\u4E0D\u7B49\u4E8E\u5168\u5929\u5360\u7528\uFF0C\u4E0D\u80FD\u636E\u4EA4\u901A\u9884\u7559\u53D6\u6D88\u786E\u5B9A\u5DE5\u4F5C\u3002\u7A7A\u95F2\u65F6\u53EF\u81EA\u4E3B\u5B89\u6392\u8BAD\u7EC3\u3001\u4F11\u606F\u548C\u79C1\u4EBA\u6D3B\u52A8\u3002\n" + [...today, ...rest2].map(describe).join("\n") + "\n";
 }
-var reunions, familyDay, clock, day, travels, span, active, occurs;
+var reunions, familyDay, clock, day, travels, span, active, occurs, unknownTime, workKind, kindLabel, followsSource, seesEntry;
 var init_model = __esm({
   "features/itinerary/model.ts"() {
     "use strict";
@@ -302,9 +302,17 @@ var init_model = __esm({
     clock = (now = Date.now()) => new Date(now + 288e5).toISOString().slice(0, 16);
     day = (date, n = 0) => new Date(Date.parse(date.slice(0, 10) + "T00:00Z") + 864e5 * n).toISOString().slice(0, 10);
     travels = (e) => e.kind !== "\u64AD\u51FA" && !!e.place && !/北京|待定|或|未知|不详|线上/.test(e.place);
-    span = (e) => travels(e) ? [e.arrival || day(e.start, -1), e.back || day(e.end, 1)] : [e.start.slice(0, 10), e.end.slice(0, 10)];
+    span = (e) => travels(e) ? [e.arrival || day(e.start), e.back || day(e.end)] : [e.start.slice(0, 10), e.end.slice(0, 10)];
     active = (e) => e.state !== "\u53D6\u6D88" && e.kind !== "\u64AD\u51FA";
     occurs = (e, d) => e.start.slice(0, 10) <= d && e.end.slice(0, 10) >= d;
+    unknownTime = (e) => e.timeUnknown ?? (e.start.slice(11) === "00:00" && e.end.slice(11) === "23:59" && /时间待定|时间未定|具体时间.*待定|未注明时间/.test(e.note || ""));
+    workKind = (e) => ["\u5DE5\u4F5C", "\u6A21\u62DF", "\u64AD\u51FA"].includes(e.kind);
+    kindLabel = (e) => e.kind === "\u6A21\u62DF" ? "\u5DE5\u4F5C\u5B89\u6392" : e.kind;
+    followsSource = (p, id) => {
+      const source = p.follows?.[id];
+      return source && !p.members.includes(id) && p.members.includes(source) ? source : void 0;
+    };
+    seesEntry = (p, e, id) => e.members.includes(id) || workKind(e) && !!followsSource(p, id) && e.members.includes(followsSource(p, id));
   }
 });
 
@@ -21714,7 +21722,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.4";
+var AMSG_BUNDLE_VERSION = "2026-12-30.5";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {

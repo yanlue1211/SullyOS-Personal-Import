@@ -47,6 +47,7 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
     const entries = useMemo(() => calendarEntries(anniversaries, tasks), [anniversaries, tasks]);
     const monthEntries = useMemo(() => entries.filter(e => e.date.startsWith(month + '-')), [entries, month]);
     const visibleEntries = selectedDate ? monthEntries.filter(e => e.date === selectedDate) : monthEntries;
+    const visibleWork = useMemo(()=>work.filter(e=>selectedDate?e.start.slice(0,10)<=selectedDate&&e.end.slice(0,10)>=selectedDate:e.start.slice(0,7)<=month&&e.end.slice(0,7)>=month).sort((a,b)=>a.start.localeCompare(b.start)),[work,month,selectedDate]);
     const pageCount = Math.max(1, Math.ceil(visibleEntries.length / 50));
     const safePage = Math.min(page, pageCount - 1);
     const first = parseLocalDateKey(`${month}-01`)!;
@@ -72,31 +73,43 @@ export default function TimeContractCalendar({ contentColor, openApp, anniversar
                     const day = index - first.getDay() + 1;
                     if (day < 1 || day > days) return <span key={index} className="contract-day h-7" />;
                     const date = `${month}-${String(day).padStart(2, '0')}`;
-                    const item=work.find(x=>x.start.slice(0,10)<=date&&x.end.slice(0,10)>=date&&x.state!=='取消');
+                    const items=work.filter(x=>x.start.slice(0,10)<=date&&x.end.slice(0,10)>=date&&x.state!=='取消');
+                    const dots=[
+                        {label:'正式工作 / 播出',color:'#dc2626',match:items.some(x=>x.state==='确定'&&(x.kind==='工作'||x.kind==='播出'))},
+                        {label:'日常安排',color:'#eab308',match:items.some(x=>x.state==='确定'&&x.kind==='模拟')},
+                        {label:'暂定',color:'#f97316',match:items.some(x=>x.state==='暂定')},
+                        {label:'私人及休假',color:'#16a34a',match:items.some(x=>x.state==='确定'&&(x.kind==='私人'||x.kind==='休假'))}
+                    ].filter(x=>x.match);
                     const anniversary = monthEntries.some(e => e.date === date && e.kind === 'anniversary');
                     const task = monthEntries.some(e => e.date === date && e.kind === 'task');
-                    return <button key={index} aria-label={`${date}${anniversary ? ' 纪念日' : ''}${task ? ' 待办' : ''}`} aria-pressed={selectedDate === date}
+                    return <button key={index} aria-label={`${date}${anniversary ? ' 纪念日' : ''}${task ? ' 待办' : ''}${items.length?' 行程 '+items.length+'项':''}`} aria-pressed={selectedDate === date}
                         onClick={() => { setSelectedDate(selectedDate === date ? null : date); setPage(0); trackEvent('浏览时光契约日历', { action: 'select_day' }); }}
                         className="contract-day relative h-7 rounded-lg text-xs tabular-nums" style={{ background: anniversary ? palette.accent : undefined, color: anniversary ? palette.background.startsWith('#0f') ? '#0f172a' : '#fff' : undefined, outline: selectedDate === date ? `2px solid ${palette.accent}` : date === today ? '1px solid currentColor' : undefined, outlineOffset: 2, fontWeight: date === today ? 700 : undefined }}>
-                         {day}{item&&<span className="absolute bottom-0.5 right-1 w-1.5 h-1.5 rounded-full" style={{background:item.state==='暂定'?'#f97316':item.kind==='模拟'?'#eab308':item.kind==='私人'?'#16a34a':'#dc2626'}}/>}{task && <span aria-hidden className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-current" />}
+                         {day}{dots.length>0&&<span className="absolute bottom-0 right-0.5 flex gap-px items-center justify-center">{dots.map(dot=><span key={dot.label} title={dot.label} className="w-1 h-1 rounded-full" style={{background:dot.color}}/>)}</span>}{task && <span aria-hidden className="absolute bottom-0.5 left-0.5 w-1 h-1 rounded-full bg-current" />}
                     </button>;
                 })}
             </div>
             <div className="flex justify-between mt-3 text-[10px] opacity-70"><span>■ 纪念日 · 待办</span><button onClick={() => { setMonth(today.slice(0, 7)); setSelectedDate(today); setPage(0); }}>今天</button></div>
+            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-[10px] opacity-90">
+              {([['正式工作 / 播出','#dc2626'],['日常安排','#eab308'],['暂定','#f97316'],['私人及休假','#16a34a']] as const).map(([label,color])=><span className="inline-flex items-center gap-1" key={label}><i className="w-1.5 h-1.5 rounded-full" style={{background:color}}/>{label}</span>)}
+            </div>
         </div>
         <div className="rounded-3xl p-4 flex flex-col flex-1 min-h-0 overflow-hidden" style={cardStyle}>
             <div className="flex items-center gap-2 shrink-0 mb-2">
-                <h3 className="text-xs font-semibold flex-1">{selectedDate ? `${monthLabel}${Number(selectedDate.slice(-2))}日` : monthLabel} · {visibleEntries.length}项</h3>
+                <h3 className="text-xs font-semibold flex-1">{selectedDate ? `${monthLabel}${Number(selectedDate.slice(-2))}日` : monthLabel} · {visibleEntries.length + visibleWork.length}项</h3>
                 <button className="text-xs font-bold px-2 py-2" onClick={()=>{appShortcutLaunch.request({appId:AppID.Schedule,entryId:'itinerary',resourceId:selectedDate||month+'-01'});openApp(AppID.Schedule)}}>行程 ↗</button>
                 {selectedDate && <button className="text-[11px] py-2" onClick={() => { setSelectedDate(null); setPage(0); }}>整月</button>}
             </div>
             <div key={`${month}-${selectedDate}-${safePage}`} data-calendar-list className="flex-1 min-h-0 overflow-y-auto overscroll-contain" style={{ touchAction: 'pan-y' }}>
-                {work.filter(e=>selectedDate?e.start.slice(0,10)<=selectedDate&&e.end.slice(0,10)>=selectedDate:e.start.slice(0,7)<=month&&e.end.slice(0,7)>=month).sort((a,b)=>a.start.localeCompare(b.start)).map(e=><button key={e.id} className="w-full text-left py-2 text-xs block" onClick={()=>{appShortcutLaunch.request({appId:AppID.Schedule,entryId:'itinerary',resourceId:selectedDate||e.start.slice(0,10)});openApp(AppID.Schedule)}}>{e.start.slice(5).replace('T',' ')} · {e.state} · {e.title}</button>)}
+                {visibleWork.map(e=><button key={e.id} className="w-full text-left py-2 text-xs block" onClick={()=>{appShortcutLaunch.request({appId:AppID.Schedule,entryId:'itinerary',resourceId:selectedDate||e.start.slice(0,10)});openApp(AppID.Schedule)}}>
+                  <span className="block font-semibold">{(e.timeUnknown||(/时间待定|时间未定/.test(e.note||"")&&e.start.slice(11)==="00:00"))?e.start.slice(5,10)+" · 时间待定":e.start.slice(5).replace('T',' ')} · {e.state} · {e.title}</span>
+                  <span className="block text-[10px] opacity-70 mt-1">{e.members.map(id=>characters.find(c=>c.id===id)?.name).filter(Boolean).join("、")} {e.place&&" · "+e.place}</span>
+                </button>)}
                 {visibleEntries.slice(safePage * 50, safePage * 50 + 50).map(entry => <button key={`${entry.kind}-${entry.id}`} onClick={() => { appShortcutLaunch.request({ appId: AppID.Schedule, entryId: entry.kind === 'anniversary' ? 'server_events' : 'quest' }); openApp(AppID.Schedule); }} className="flex gap-3 w-full py-3 text-left border-b" style={{ borderColor: 'rgba(128,128,128,.2)' }}>
                     <span className="text-xs shrink-0 pt-0.5 tabular-nums opacity-70">{entry.date.slice(5).replace('-', '/')}</span>
                     <span className="min-w-0"><span className="block text-sm font-medium break-words">{entry.title}</span><span className="block text-[10px] mt-1 opacity-70">{entry.kind === 'anniversary' ? '纪念日' : '待办'}{characters.find(c => c.id === entry.characterId)?.name ? ` · ${characters.find(c => c.id === entry.characterId)?.name}` : ''}</span></span>
                 </button>)}
-                {!visibleEntries.length && !work.some(e=>selectedDate?e.start.slice(0,10)<=selectedDate&&e.end.slice(0,10)>=selectedDate:e.start.slice(0,7)<=month&&e.end.slice(0,7)>=month) && <p className="text-xs opacity-70 py-5 text-center">{selectedDate ? '这一天没有安排' : '这个月没有安排'}</p>}
+                {!visibleEntries.length && !visibleWork.length && <p className="text-xs opacity-70 py-5 text-center">{selectedDate ? '这一天没有安排' : '这个月没有安排'}</p>}
             </div>
             {pageCount > 1 && <div className="flex items-center justify-between text-xs shrink-0 pt-2"><button disabled={safePage === 0} onClick={() => setPage(safePage - 1)}>上一页</button><span>{safePage + 1}/{pageCount}</span><button disabled={safePage + 1 >= pageCount} onClick={() => setPage(safePage + 1)}>下一页</button></div>}
             {undatedCount > 0 && <button className="shrink-0 text-[11px] pt-3 text-left opacity-75" onClick={() => openApp(AppID.Schedule)}>另有 {undatedCount} 项未设日期的待办 ›</button>}

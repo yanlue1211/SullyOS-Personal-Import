@@ -7,7 +7,7 @@ import {
   conflicts,
   calendarContext,
   KEY,
-  unique,
+  unique, decode, seesEntry, transfers, monthReset, unknownTime,
   type Entry,
 } from "../features/itinerary/model";
 import { simulate, parseMonth } from "../features/itinerary/plan";
@@ -50,7 +50,7 @@ it("仅给知情成员，私约不入共享上下文，出行后回京", () => {
   const p = {
     ...empty(),
     members,
-    entries: [{ ...base, kind: "私人" as const, members: ["a"] }],
+    entries: [{ ...base, kind: "私人" as const, members: ["a"], arrival:"2026-12-26",back:"2026-12-28" }],
   };
   expect(calendarContext(p, "a", false, "2026-12-19T20:00")).not.toContain(
     "跨年录制",
@@ -69,7 +69,7 @@ it("仅给知情成员，私约不入共享上下文，出行后回京", () => {
   );
 });
 it("整月排程不占交通和已有工作，不回填过去，不重复占人", () => {
-  const p = { ...empty(), members, entries: [base] };
+  const p = { ...empty(), members, entries: [{...base,arrival:"2026-12-26",back:"2026-12-28"}] };
   const work = simulate(
     "2026-12",
     p,
@@ -171,7 +171,9 @@ it("云端按触发时刻判定，群快照剔除私人邀约、无关成员和�
   }
 });
 it("新歌宣传优先发行后，练习仅占剩余空档且可关", () => {
-  const p = { ...empty(), members: ["a"], practice: 4 };
+  const p = { ...empty(), members: ["a"], practice: 4,ordinaryLimits:{微博营业:[0,0],私人策划:[0,0]} };
+  for (const k of Object.keys(p.limits) as (keyof typeof p.limits)[]) p.limits[k]=[0,0];
+  p.limits.短视频营业=[1,1];
   const release = [{ date: "2027-01-12", members: ["a"], title: "冬天" }];
   const run = (practice: number) =>
     simulate(
@@ -182,7 +184,7 @@ it("新歌宣传优先发行后，练习仅占剩余空档且可关", () => {
       () => 0.67,
     );
   const rows = run(4);
-  expect(rows.find((e) => e.title.includes("冬天"))!.start > "2027-01-12").toBe(
+  expect(rows.find((e) => e.title.includes("冬天")&&e.title.includes("短视频"))!.start > "2027-01-12").toBe(
     true,
   );
   expect(rows.some((e) => e.title === "练舞")).toBe(true);
@@ -202,4 +204,66 @@ it("除夕至初六跨月留给各自返乡；明确工作仍可见", () => {
     expect(text).toContain("明确直播");
     expect(text).toContain("各自优先返乡");
   }
+});
+
+it("同名的独立角色只跟随工作，私约、休假和别的成员不串入",()=>{
+ const p={...empty(),rev:"v",members:["a","b"],follows:{copy:"a"},names:{a:"张真源",copy:"张真源",b:"另一位"},entries:[
+ {...base,members:["a"],title:"共同职业"},
+ {...base,id:"p",members:["a","b"],kind:"私人" as const,title:"独自约饭"},
+ {...base,id:"r",members:["a"],kind:"休假" as const,title:"私下休假"},
+ {...base,id:"c",members:["a"],state:"取消" as const,title:"工作取消"},
+ {...base,id:"b",members:["b"],title:"他人通告"}]};
+ expect(seesEntry(p,p.entries[0],"copy")).toBe(true);
+ const text=calendarContext(p,"copy",false,"2026-12-27T12:00");
+ expect(text).toContain("共同职业"); expect(text).toContain("工作取消");
+ expect(text).not.toMatch(/独自约饭|私下休假|他人通告/);
+ expect(decode(JSON.stringify(p)).members).toEqual(["a","b"]);
+ expect(()=>decode(JSON.stringify({...p,follows:{a:"b"}}))).toThrow();
+});
+it("旧导入时间待定不报红；真正重叠才报红，异地跨日提醒且只看选中成员",()=>{
+ const a={...base,members:["a"],title:"长沙录制",start:"2027-01-14T00:00",end:"2027-01-14T23:59",note:"时间待定"};
+ const b={...base,id:"2",members:["a"],title:"北京晚会",place:"北京",start:"2027-01-15T18:00",end:"2027-01-15T22:00"};
+ expect(unknownTime(a)).toBe(true); expect(conflicts(a,[b])).toEqual([]);
+ expect(transfers(a,[b])).toEqual([b]); expect(transfers(a,[b],["b"])).toEqual([]);
+ const c={...b,id:"3",start:"2027-01-15T20:00",end:"2027-01-15T23:00"};
+ expect(conflicts(b,[c],["a"])).toEqual([c]);expect(conflicts(b,[c],["b"])).toEqual([]);
+});
+it("清空整月包括已导入和日常计划，保留其他月、跨月和对话历史",()=>{
+ const rows=[{...base,id:"w",start:"2027-01-03T10:00",end:"2027-01-03T11:00"},{...base,id:"s",kind:"模拟" as const,start:"2027-01-04T10:00",end:"2027-01-04T11:00"},{...base,id:"x",start:"2027-01-31T10:00",end:"2027-02-01T11:00"},base];
+ const result=monthReset({...empty(),months:["2027-01","2026-12"],entries:rows},"2027-01");
+ expect(result.removed.map(e=>e.id)).toEqual(["w","s"]);
+ expect(result.plan.entries.map(e=>e.id)).toEqual(["x","1"]);
+ expect(result.retainedCrossMonth.map(e=>e.id)).toEqual(["x"]);
+ expect(result.plan.months).toEqual(["2026-12"]);
+ expect(monthReset({...empty(),entries:rows},"2027-01",true).removed.map(e=>e.id)).toEqual(["w","s","x"]);
+});
+it("默认普通频次留出真实空闲日且保留固定工作；宣传仅在发行期另加",()=>{
+ const p={...empty(),members:["a","b","c","d","e","f","g"],entries:[{...base,start:"2027-01-12T11:00",end:"2027-01-12T18:00"}]};
+ const all=simulate("2027-01",p,[],"2026-12-31T12:00",()=>0.56);
+ for(const id of p.members){
+   expect(all.filter(e=>e.members.includes(id)).length).toBeLessThanOrEqual(20);
+   expect(all.filter(e=>e.members.includes(id)&&e.title.includes("个人物料")).length).toBeLessThanOrEqual(1);
+ }
+ expect(new Set(all.map(e=>e.start.slice(0,10))).size).toBeLessThanOrEqual(28);
+ expect(all.some(e=>e.title.includes("抖音营业"))).toBe(true);
+ expect(all.some(e=>e.title.includes("微博营业"))).toBe(true);
+ expect(all.some(e=>e.start.startsWith("2027-01-12"))).toBe(false);
+});
+it("云快照按跟随ID投影工作而不包含源私聊",async()=>{
+ const {forCloud}=await import("../features/itinerary/store");
+ const stub=vi.spyOn(DB,"getAsset").mockResolvedValue(JSON.stringify({...empty(),rev:"v",members:["a"],follows:{copy:"a"},entries:[{...base,members:["a"]},{...base,id:"secret",members:["a"],kind:"私人",title:"秘密"}]}));
+ const now=vi.spyOn(Date,"now").mockReturnValue(Date.parse("2026-12-26T02:00Z"));
+ try{const p=await forCloud(["copy"],false);expect(p?.members).toEqual(["copy"]);expect(p?.entries.map(e=>e.id)).toEqual(["1"]);expect(p?.entries[0].members).toContain("copy");expect(calendarContext(p!,"copy",false,"2026-12-27T12:00")).toContain("跨年录制");}finally{stub.mockRestore();now.mockRestore();}
+});
+
+it("跨月提前五天照常读取已通知的下月初工作，未通知和远期不泄漏",async()=>{
+ const date="2026-12-27T20:00";
+ const work={...base,start:"2027-01-01T11:00",end:"2027-01-01T18:00",title:"元旦工作",members:["a"]};
+ const entries=[work,{...work,id:"late",title:"尚未通知",notice:"2027-01-01T10:00"},{...work,id:"far",title:"月底工作",start:"2027-01-28T10:00",end:"2027-01-28T12:00"}];
+ const p={...empty(),rev:"v",members:["a"],follows:{copy:"a"},entries};
+ const text=calendarContext(p,"copy",false,date);
+ expect(text.match(/元旦工作/g)).toHaveLength(1);expect(text).not.toMatch(/尚未通知|月底工作/);
+ const stub=vi.spyOn(DB,"getAsset").mockResolvedValue(JSON.stringify(p));
+ const now=vi.spyOn(Date,"now").mockReturnValue(Date.parse("2026-12-27T12:00Z"));
+ try{const snapshot=await (await import("../features/itinerary/store")).forCloud(["copy"],false);expect(calendarContext(snapshot!,"copy",false,date)).toContain("元旦工作");expect(snapshot?.entries.every(e=>e.id!=="far")).toBe(true);}finally{stub.mockRestore();now.mockRestore();}
 });
