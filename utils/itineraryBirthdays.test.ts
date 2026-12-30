@@ -1,7 +1,7 @@
 import {expect,it} from "vitest";
-import {birthdayOf} from "./birthdays";
-import {empty,team,day,familyDay,type Plan,type Entry} from "./model";
-import {scheduleMonth} from "./plan";
+import {birthdayOf} from "../features/itinerary/birthdays";
+import {empty,team,day,familyDay,type Plan,type Entry} from "../features/itinerary/model";
+import {scheduleMonth} from "../features/itinerary/plan";
 
 const members=team.map((_,i)=>"m"+i);
 const roster=team.map((name,i)=>({id:members[i],name,systemPrompt:i===1?"简历".repeat(1000)+"\n出生日期：2002年2月24日":""}));
@@ -37,4 +37,12 @@ it("finds a cross-year slot, avoids family days, and does not force missing memb
   const result=run({...plan,entries:[show]},"2027-02");
   expect(result.entries.some(e=>familyDay(day(e.start)))).toBe(false);
   expect(result.entries.some(e=>e.id.startsWith("birthday-"))).toBe(true);
+});
+it("respects a confirmed same-day arrival and flags a tight transfer only when unavoidable",()=>{
+  const [e]=birthdays(plan);
+  const trip:Entry={...e,id:"travel",members:["m4"],kind:"工作",title:"外务",place:"长沙",arrival:day(e.start)};
+  expect(day(birthdays({...plan,entries:[trip]})[0].start)).toBe(day(e.start,-1));
+  const only=run({...plan,entries:[{...trip,arrival:undefined}]},"2027-01","2027-01-29T20:00");
+  expect(only.warnings.join()).toContain("紧邻异地行程");
+  expect(only.entries.find(x=>x.id===e.id)?.start).toBe("2027-01-30T14:00");
 });
