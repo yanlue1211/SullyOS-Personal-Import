@@ -52,6 +52,7 @@ import { isWorkerReachableUrl } from './amsgToolPack';
 import { getCharNameById } from './charNameRegistry';
 import { getLocalDateKey } from './localDate';
 import { getDailyScheduleForChar } from './dailySchedule';
+import {restText} from './restProfile';
 import {recentForPrivate,groupBudget} from './groupChat/social';
 import { isBlobRef } from './blobRef';
 import { voiceLanguagePromptLabel } from './voiceLanguage';
@@ -393,7 +394,7 @@ export const ChatPrompts = {
             timeOptions: { worldbookMessages: currentMsgs, userHolidays: config.userHolidays, skipUserHoliday: forFirePack || timelyByWorker },
             layout: { deferVolatile: true },
         }) : { coreContext: '', sharedWorldbookPrefix:'', naturalWorldbookText:'', history: promptOptions?.history || [] };
-        let baseSystemPrompt = humanStyle ? context.coreContext : (context.sharedWorldbookPrefix || '') + MINIMAL_THINKING_PROMPT + buildNaturalChatMemoryContext(char) + await loadRelationshipContext(char.id,{sharedOnly:/^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(promptOptions?.scene || '')}) + (context.naturalWorldbookText || '');
+        let baseSystemPrompt = humanStyle ? context.coreContext : (context.sharedWorldbookPrefix || '') + MINIMAL_THINKING_PROMPT + restText(char) + buildNaturalChatMemoryContext(char) + await loadRelationshipContext(char.id,{sharedOnly:/^(group\.|apps\.(spark|trpg|vr|worldHome))/.test(promptOptions?.scene || '')}) + (context.naturalWorldbookText || '');
         timings.buildCoreContext = Math.round(performance.now() - coreT0);
 
         // ── 易变状态段（volatileState）──

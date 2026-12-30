@@ -1,6 +1,6 @@
 import type { CharacterProfile } from '../../types';
 import {localQuiet,minutes} from '../../utils/restProfile';
-import type {Habits,Participant} from './schema';
+import type {Habits} from './schema';
 import {inQuietHours} from './sleep';
 
 type Card=Pick<CharacterProfile,'id'|'restRevision'|'restProfile'>;
@@ -17,10 +17,4 @@ export function socialHours(c?:Card):Pick<Habits,'quietStart'|'quietEnd'|'hours'
     (quietEnd+Math.round(part*(length-1)))%24
   ))].filter(h=>!inQuietHours(times,h)).sort((a,b)=>a-b);
   return {...times,hours};
-}
-
-export function withSocialHours(p:Participant,c?:Card):Participant{
-  if(!c?.restRevision || (p.restRevision??0)>=c.restRevision)return p;
-  const hours=socialHours(c);
-  return hours?{...p,restRevision:c.restRevision,habits:{...p.habits,...hours}}:p;
 }

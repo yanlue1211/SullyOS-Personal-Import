@@ -26,54 +26,33 @@ it('仅注入对应人习惯，未匹配的角色不套用健康钟点',()=>{
   expect(personalRest('丁程鑫的朋友')).toBeUndefined();
   expect(personalRest('宋亚轩')).toMatchObject({bedTo:'04:00',riseTo:'14:00'});
 });
-it('已设置成员可一键更新，保留开关与延迟，未匹配的人不变',async()=>{
+it('七人各一张卡，编辑不覆盖旧群时段和离开后禁发',async()=>{
   const host=document.createElement('div'),root=createRoot(host);
-  const members=[...names,'其他'].map((name,i)=>({id:String(i),name,restProfile:personalRest('马嘉祺'),
-    awayMessage:{enabled:i!==0,delayMinutes:120,followRest:false,quietHours:{enabled:false,startTime:'00:30',endTime:'08:30'}}})) as any[];
+  const members=names.map((name,i)=>({id:String(i),name,restRevision:2,restProfile:personalRest(name)})) as any[];
   await act(()=>root.render(<GroupAssessment members={members}/>));
-  await act(()=>host.querySelector('button')!.click());
-  expect(state.updateCharacter).toHaveBeenCalledTimes(7);
-  for(const [id,apply] of state.updateCharacter.mock.calls){
-    const c=members[Number(id)],p=apply(c),q=localQuiet(personalRest(c.name))!;
-    expect(p.awayMessage).toEqual({enabled:c.awayMessage.enabled,delayMinutes:120,followRest:true,quietHours:{enabled:true,startTime:q.start,endTime:q.end}});
-    expect(p.restRevision).toBeGreaterThan(0);
-  }
+  expect(host.querySelectorAll('details')).toHaveLength(7);
+  expect(host.textContent).not.toContain('评估未设置成员');
+  const c=members[1],patch=restPatch(c,personalRest('马嘉祺'));
+  expect(patch.awayMessage).toBeUndefined();
+  const updated={...c,...patch};
+  expect(withMemberRest({},[updated]).memberQuiet?.[c.id]).toEqual(localQuiet(c.restProfile));
+  const manual={manualRestRevision:{[c.id]:2}};
+  expect(withMemberRest(manual,[updated])).toBe(manual);
+  expect(withMemberRest({},[{...updated,...restPatch(updated,c.restProfile)}]).memberQuiet?.[c.id]).toEqual(localQuiet(c.restProfile));
   await act(()=>root.unmount());
 });
-it('旧群设置被覆盖，之后仍能单独修改，再次保存个人作息重新覆盖',()=>{
-  const c:any={id:'s',name:'宋亚轩',customTimezoneEnabled:true,customTimezone:'Asia/Shanghai'};
-  const updated={...c,...restPatch(c,personalRest(c.name))};
-  const s={memberQuiet:{s:{off:true,start:'00:30',end:'08:30'},other:{start:'23:00',end:'08:00'}}};
-  const effective=withMemberRest(s,[updated]);
-  expect(effective.memberQuiet?.other).toEqual(s.memberQuiet.other);
-  expect(effective.memberQuiet?.s).toEqual({start:'04:00',end:'11:30'});
-  const blocked=(time:string)=>groupRest(effective,'s',Date.parse('2026-12-30T'+time+':00+08:00'),'Asia/Shanghai');
-  expect(blocked('03:59')).toBe(false);
-  expect(blocked('04:00')).toBe(true);
-  expect(blocked('11:29')).toBe(true);
-  expect(blocked('11:30')).toBe(false);
-  const manual={...s,manualRestRevision:{s:updated.restRevision}};
-  expect(withMemberRest(manual,[updated])).toBe(manual);
-  expect(withMemberRest(manual,[{...updated,...restPatch(updated,updated.restProfile)}]).memberQuiet?.s).toEqual(effective.memberQuiet?.s);
-  expect(localQuiet({...updated.restProfile,riseFrom:'04:00'})).toBeUndefined();
+it('首次只填空白且唯一的全名，不改变禁发设置',()=>{
+  const c:any={id:'a',name:'宋亚轩'};
+  expect(initialRestUpdates([{...c,restProfile:personalRest('马嘉祺')}])).toHaveLength(0);
+  expect(initialRestUpdates([c,{...c,id:'b'}])).toHaveLength(0);
+  const patch=initialRestUpdates([c])[0].apply(c);
+  expect(patch.awayMessage).toBeUndefined();
+  expect(patch.restProfile).toEqual(personalRest(c.name));
+  expect(withMemberRest({},[{...c,...patch}])).toEqual({});
+  expect(initialRestUpdates([{...c,...patch}])).toHaveLength(0);
 });
 
-it('首次仅套用唯一同名角色并保留原作息，后续手改不被重置',()=>{
-  const before={id:'a',name:'宋亚轩',restProfile:personalRest('马嘉祺'),awayMessage:{enabled:true,delayMinutes:180,followRest:false}} as any;
-  const list=initialRestUpdates([before,{id:'b',name:'小宋'} as any]);
-  expect(list).toHaveLength(1);
-  const after={...before,...list[0].apply(before)};
-  expect(after.previousRestProfile).toEqual(before.restProfile);
-  expect(after.restProfile).toEqual(personalRest('宋亚轩'));
-  expect(after.awayMessage).toMatchObject({enabled:true,delayMinutes:180,followRest:true});
-  after.awayMessage.followRest=false;
-  expect(initialRestUpdates([after])).toHaveLength(0);
-  expect(list[0].apply(after)).toEqual({});
-  expect(list[0].apply({...before,name:'其他'})).toEqual({});
-  expect(initialRestUpdates([before,{...before,id:'b'}])).toHaveLength(0);
-});
-
-it('群作息界面可改为单独设置、重新跟随个人作息',async()=>{
+it('群作息界面可改为单独设置、恢复旧版时段',async()=>{
   const c:any={id:'s',name:'宋亚轩',restRevision:123,restProfile:personalRest('宋亚轩')};
   const host=document.createElement('div'),root=createRoot(host);
   function Panel(){
@@ -89,4 +68,12 @@ it('群作息界面可改为单独设置、重新跟随个人作息',async()=>{
   }
   expect(host.querySelector<HTMLInputElement>('[aria-label="宋亚轩休息开始"]')?.value).toBe('04:00');
   await act(()=>root.unmount());
+});
+
+it('只更新未改过的旧内置说明，保留手调与旧时段',()=>{
+ const c:any={name:'丁程鑫',id:'d',restRevision:1,restProfile:{...personalRest('丁程鑫'),note:'拍摄日设过七点闹钟，关掉后又睡到十一点。没工作更爱睡懒觉，可以睡到下午两点。闹钟响或醒过一次不算正式起床。'}};
+ const update=initialRestUpdates([c])[0];
+ expect(update.apply(c).restProfile?.note).toContain('弟弟');
+ expect(update.apply({...c,restProfile:{...c.restProfile,hours:8}})).toEqual({});
+ expect(initialRestUpdates([{...c,...update.apply(c)}])).toHaveLength(0);
 });

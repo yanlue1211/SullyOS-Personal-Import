@@ -20,8 +20,8 @@ export function profile(x:unknown):RestProfile|undefined {
 }
 export function restText(c:CharacterProfile){
   const p=profile(c.restProfile);
-  return p?'\n【生活作息参考】通常 '+p.bedFrom+'～'+p.bedTo+' 入睡，'+p.riseFrom+'～'+p.riseTo+' 起床，自然睡眠约 '+p.hours+' 小时。熬夜 '+p.late+'，赖床 '+p.snooze+'，午睡 '+p.nap+'。'+p.note+
-    ' 自然醒指真正起床，关闹钟、短暂醒来或回消息后仍可继续睡，休息日不按工作日强排早起。结合实际活动、心情、疲劳和次日安排自主判断睡醒。可早睡、失眠、熬夜、补觉。预计时间不代表已睡或已醒，跨零点可以继续活动。\n':'';
+  return p?'\n【生活作息参考】无通告和约定的自由日通常 '+p.bedFrom+'～'+p.bedTo+' 入睡，'+p.riseFrom+'～'+p.riseTo+' 起床，自然睡眠约 '+p.hours+' 小时。熬夜 '+p.late+'，赖床 '+p.snooze+'，午睡 '+p.nap+'。'+p.note+
+    ' 自然醒指真正起床，关闹钟、短暂醒来或回消息后仍可继续睡，休息日不按工作日强排早起。结合实际活动、心情、疲劳和次日安排自主判断睡醒。可早睡、失眠、熬夜、补觉。预计时间不代表已睡或已醒，跨零点可以继续活动。有工作按交通、妆发和集合时间提前起床，即使前夜晚睡也履行安排，之后可补觉。\n':'';
 }
 export function localQuiet(value:unknown){
   const p=profile(value);
@@ -42,8 +42,7 @@ export function suggestedQuiet(c:CharacterProfile, now=Date.now()){
   if(startTime!==endTime)return {enabled:true,startTime,endTime};
 }
 export function restPatch(c:CharacterProfile,p:RestProfile|undefined):Partial<CharacterProfile>{
-  const a=c.awayMessage, quiet=suggestedQuiet({...c,restProfile:p});
-  if(!quiet)return {restProfile:p};
-  return {restProfile:p,restRevision:Math.max(Date.now(),(c.restRevision||0)+1),
-    awayMessage:{enabled:false,...a,followRest:true,quietHours:quiet}};
+  const legacyGroupQuiet=c.legacyGroupQuiet!==undefined ? c.legacyGroupQuiet :
+    (c.restRevision && localQuiet(c.restProfile)) || null;
+  return {restProfile:p,legacyGroupQuiet,restRevision:Math.max(Date.now(),(c.restRevision||0)+1)};
 }

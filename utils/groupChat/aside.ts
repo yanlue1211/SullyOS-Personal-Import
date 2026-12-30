@@ -47,7 +47,7 @@ export async function prepareAside(
           ? ' JSON 额外字段 "groupReply":["短句"]'
           : '答案最末尾另起一行 <群聊发言>["短句"]</群聊发言>') +
         '，沉默就省略。';
-      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), restRevision:c.restRevision,restProfile:c.restProfile, prompt };
+      return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), legacyGroupQuiet:c.legacyGroupQuiet,restRevision:c.restRevision,restProfile:c.restProfile, prompt };
     }
   } catch {
     return;

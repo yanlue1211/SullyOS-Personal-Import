@@ -7,7 +7,7 @@ function add(name:string,bedFrom:string,bedTo:string,riseFrom:string,riseTo:stri
   habits[name]={bedFrom,bedTo,riseFrom,riseTo,hours,late,snooze,nap:'视疲劳和空闲情况补觉',note};
 }
 add('马嘉祺','22:30','00:00','07:00','09:00',8,'较少','较少','七人里作息最规律，偏早睡早起。晚收工后也可以多睡。');
-add('丁程鑫','01:00','03:30','11:00','14:00',9.5,'偏高','很高','拍摄日设过七点闹钟，关掉后又睡到十一点。没工作更爱睡懒觉，可以睡到下午两点。闹钟响或醒过一次不算正式起床。');
+add('丁程鑫','01:00','03:30','11:00','14:00',9.5,'偏高','很高','零点通常还不算晚，偶尔凌晨三四点才睡，喜欢赖床。自己也熬夜，但会操心弟弟们的休息，结合已知的近况和次日工作自然提醒，不固定查岗。');
 add('宋亚轩','02:00','04:00','11:30','14:00',9,'高，偶有失眠','高','爱上网、消息灵通，会熬夜打游戏。躺下还可能翻来覆去到两三点才睡着。自己安排假期可能睡到下午两点，醒了直接吃午饭。');
 add('刘耀文','01:30','04:30','11:30','14:30',9.5,'高，波动大','非常高','西南特困生，早上尤其难叫醒。七人里作息最不规律，晚睡晚起、反复赖床都很自然。');
 add('张真源','00:00','02:00','09:30','11:00',8.5,'中等','适中','相对规律，但没安排时早上七到九点不会起床，前夜睡得晚可能睡到十一点。');
@@ -40,12 +40,19 @@ export function initialRestUpdates(cards:CharacterProfile[]){
   }
   return cards.flatMap(c=>{
     const key=c.name?.trim();
-    if(!key||c.restRevision||counts.get(key)!==1)return [];
+    if(!key||counts.get(key)!==1)return [];
     const preset=personalRest(key);
     if(!preset)return [];
+    const eligible=(item:CharacterProfile)=>{
+      if(!item.restRevision&&!item.restProfile)return true;
+      // Update the exact former built-in only. A manual edit to any field wins.
+      const old={...preset,note:'拍摄日设过七点闹钟，关掉后又睡到十一点。没工作更爱睡懒觉，可以睡到下午两点。闹钟响或醒过一次不算正式起床。'};
+      return key==='丁程鑫' && Object.entries(old).every(([k,v])=>item.restProfile?.[k as keyof RestProfile]===v);
+    };
+    if(!eligible(c))return [];
     return [{id:c.id,apply:(latest:CharacterProfile):Partial<CharacterProfile>=>{
-      if(latest.restRevision||latest.name?.trim()!==key)return {};
-      return {...restPatch(latest,preset),previousRestProfile:profile(latest.restProfile)};
+      if(!eligible(latest)||latest.name?.trim()!==key)return {};
+      return {...restPatch(latest,preset),previousRestProfile:latest.previousRestProfile??profile(latest.restProfile)};
     }}];
   });
 }

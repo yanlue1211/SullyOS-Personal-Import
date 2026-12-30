@@ -1,4 +1,3 @@
-import {socialHours,withSocialHours} from './rest';
 import {seenCommentIds} from './schema';
 import {assertReplyRecipient} from "./replies";
 import {reviseCommentIn} from "./comments";
@@ -122,12 +121,6 @@ export async function reserveActivity(
       );
     if (!c.enabled || !p?.enabled || !char || (c.lease && c.lease.until > now))
       return;
-    const synced=withSocialHours(p,char);
-    if(synced!==p){
-      Object.assign(p,synced);
-      c.revision++;
-      s.put(c);
-    }
     const recent = await rows<Call>("call", undefined, 1, Infinity, s);
     if (
       recent.some(
@@ -693,6 +686,7 @@ export async function runActivity(
   charId: string,
   input: RuntimeInput,
   automatic = false,
+  onSent?:()=>void,
 ) {
   const task = await reserveActivity(charId, automatic);
   if (!task) return false;
@@ -700,7 +694,7 @@ export async function runActivity(
     const char = await DB.getCharacter(charId);
     if (!char) throw Error("角色不存在");
     const data = await send(input, char, activityPrompt(task), automatic ? "自动社交活动" : "手动社交活动", () =>
-      markCallSent(task.call.id),
+      markCallSent(task.call.id).then(()=>{onSent?.()}),
       task,
     );
     input.signal?.throwIfAborted();
@@ -764,7 +758,7 @@ export async function assessHabits(
   const latest = await getConfig();
   if (latest.revision !== c.revision)
     throw Error("评估期间设置已变化，请重新评估");
-  return {...data,...socialHours(char)};
+  return data;
 }
 let ticking = false;
 /** Lightweight indexed polling. One model request at most per tick; no offline replay. */
@@ -789,7 +783,8 @@ export async function tick(input: RuntimeInput) {
       const participant = c.participants[char.id];
       if (activity && activity.nextAt > now && activity.postDue > now &&
           !inQuietHours(participant.habits, nowInTimeZone(resolveCharTimeZone(char), new Date(now)).getHours())) continue;
-      if (await runActivity(char.id, input, true)) break;
+      let sent=false;
+      if (await runActivity(char.id, input, true,()=>{sent=true}) || sent) break;
     }
     await transaction(async (s) => {
       const now = Date.now();

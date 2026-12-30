@@ -140,7 +140,7 @@ import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { evaluateEmotionBackground } from '../hooks/useChatAI';
 import {HOME_SECRETS_UPDATED} from '../utils/homeSecrets';
 import { CHAT_GEN_EVENTS, setChatViewSnapshot, isEmbeddedChatVisible } from '../utils/chatGenEvents';
-import { runLocalAwayMessages, syncCloudAwayTask, enqueueCloudAwaySettingsUpdate, waitForCloudAwaySync, isAwayCloudRoute } from '../utils/awayMessage';
+import { runLocalAwayMessages, syncCloudAwayTask } from '../utils/awayMessage';
 import { getLastRealCharMessageAt } from '../utils/amsg2ExpireGuard';
 import { isAmsgActiveCall, getAmsgActiveDateEncounterId } from '../utils/amsgInteractionGuard';
 import { syncAmsgCallPresence } from '../utils/amsgCallPresenceSync';
@@ -4024,17 +4024,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
             if (persisted) markAmsgStateDirty({ char: persisted, userProfile, groups, realtimeConfig });
             if (persisted?.restRevision && persisted.restRevision === target.restRevision && before?.restRevision !== target.restRevision) {
               window.dispatchEvent(new Event('group-rest-change'));
-              void import('../features/moments/storage').then(m=>m.syncMomentsRest([persisted]))
-                .catch(()=>addToast('朋友圈时段同步失败，下次启动会重试','error'));
-              if (persisted.awayMessage?.enabled && persisted.awayMessage.followRest) {
-                // Keep the existing cadence and task IDs. Only replace the quiet window.
-                void enqueueCloudAwaySettingsUpdate(id, async () => {
-                  await waitForCloudAwaySync(id);
-                  const latest = charactersRef.current.find(c=>c.id===id);
-                  if (latest?.restRevision !== persisted.restRevision || !latest?.awayMessage?.followRest || !await isAwayCloudRoute(latest)) return;
-                  await ActiveMsgClient.putCharLimits(latest);
-                }).catch(()=>addToast('作息已保存在本机，云端禁发时段同步失败，请联网后重试','error'));
-              }
             }
           }).catch(error => console.warn('[Memory calibration] 角色快照刷新失败', error));
           const oldHomeEvents=new Map(homeRecords(before?.home3D).map(record=>[record.id,record]));
@@ -4078,9 +4067,6 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   useEffect(() => {
     if (!isDataLoaded || sysOperation.status !== 'idle' || restDefaultsChecked.current) return;
     restDefaultsChecked.current = true;
-    const configured=charactersRef.current.filter(c=>c.restRevision);
-    if(configured.length)void import('../features/moments/storage').then(m=>m.syncMomentsRest(configured))
-      .catch(()=>addToast('朋友圈时段未同步，请检查本机存储','error'));
     for (const {id,apply} of initialRestUpdates(charactersRef.current)) {
       void updateCharacterRef.current(id,apply);
     }

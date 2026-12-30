@@ -38,20 +38,20 @@ export function GroupRestSettings({
     <>
       <GroupAssessment members={members}/>
       <section>
-        <h3>默认休息时间</h3>
+        <h3>全群默认禁发时段</h3>
         <label>
           <input
             type="checkbox"
             checked={!q.off}
             onChange={(e) => patch({ quiet: { ...q, off: !e.target.checked } })}
           />{' '}
-          休息时不自主看群
+          此时段不自主看群
         </label>
         {!q.off && times('默认', q, (quiet) => patch({ quiet }))}
-        <p>按成员当地时间</p>
+        <p>按成员当地时间。个人生活习惯不会修改这里的禁发时间。</p>
       </section>
       <section>
-        <h3>成员作息</h3>
+        <h3>成员禁发时段</h3>
         {members.map((c) => {
           const own = effective.memberQuiet?.[c.id],
             name = groupLabel(c);
@@ -87,7 +87,7 @@ export function GroupRestSettings({
                   }}
                 >
                   <option value="follow">跟随默认</option>
-                  {c.restRevision && <option value="personal">跟随个人作息</option>}
+                  {!!c.restRevision && c.legacyGroupQuiet!==null && <option value="personal">沿用旧版时段</option>}
                   <option value="custom">单独设置</option>
                   <option value="off">不设时段</option>
                 </select>
