@@ -310,3 +310,21 @@
   margin: -8px 0 -4px;
   border-image: var(--field-art) 29 64 16 fill / 29px 64px 16px;
 }
+
+/* Keep the caret clear of the corner artwork, including on narrow screens. */
+.sully-chat-root:is([data-chat-skin='pink'], [data-chat-skin='red'], [data-chat-skin='blue'], [data-chat-skin='silver']) .sully-chat-textarea {
+  width: 100%;
+  padding-inline: 1rem .25rem;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  caret-color: var(--skin-accent);
+  field-sizing: content;
+  min-height: 1.375rem;
+  max-height: 5.5rem;
+  overflow-y: auto;
+}
+.sully-chat-root:is([data-chat-skin='pink'], [data-chat-skin='red'], [data-chat-skin='blue'], [data-chat-skin='silver']) .sully-chat-composer:has(.sully-chat-textarea:focus)::after {
+  color: var(--skin-accent);
+  filter: drop-shadow(0 0 1.5px color-mix(in srgb, currentColor 35%, transparent));
+}
