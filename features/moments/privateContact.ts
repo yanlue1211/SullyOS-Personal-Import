@@ -5,7 +5,7 @@ import { isPrivateDialogue, privatePendingMessages } from '../../utils/chatReadS
 import { acquireChatReply, isChatReplyActive } from '../../utils/chatReplyLock';
 import { isAmsgInboxDelivering } from '../../utils/activeMsgRuntime';
 import { getInstantChatPending } from '../../utils/amsgInstantChat';
-import { restingForActivity } from '../../utils/characterRest';
+
 import { nowInTimeZone, resolveCharTimeZone } from '../../utils/timezone';
 import { getConfig, getRow, transaction } from './storage';
 import { projectPost } from './permissions';
@@ -60,7 +60,7 @@ export async function prepareContact(task: ActivityTask, char: CharacterProfile)
     if (isChatReplyActive(char.id) || busy(char.id) ||
         inQuietHours(task.participant.habits, nowInTimeZone(resolveCharTimeZone(char)).getHours())) return;
     const fresh = task.posts.filter(p => task.review?.[p.id]?.firstView || task.review?.[p.id]?.newCommentIds.length);
-    if (!fresh.length || await restingForActivity(char, Date.now())) return;
+    if (!fresh.length) return;
     // Contact may only be about material visible to both parties; do not invite disclosure of private posts/comments.
     const postIds = await transaction(async s => {
         const c = await getConfig(s);
@@ -92,7 +92,7 @@ export async function lockContact(turn: ContactTurn | undefined, value: any, bro
         !Array.isArray(value.bubbles) || value.bubbles.length < 1 || value.bubbles.length > 3 ||
         !value.bubbles.every((b: unknown) => typeof b === 'string' && !!b.trim() && b.length <= 2000) || busy(char.id)) return;
     const latest = await DB.getCharacter(char.id);
-    if (!latest || await restingForActivity(latest, Date.now()) || busy(char.id)) return;
+    if (!latest || busy(char.id)) return;
     const release = acquireChatReply(char.id);
     if (release) return { release, char: latest, postId: value.postId as string, bubbles: value.bubbles as string[] };
 }

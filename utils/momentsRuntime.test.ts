@@ -748,7 +748,7 @@ it('three same-batch posts all keep first-comment eligibility for each fresh vie
  expect(observed[0]).toEqual(observed[1]);
 });
 
-it("角色熬夜后，用户早上发消息也不会触发自动发帖或互动，角色醒来后正常参与", async () => {
+it("熬夜不关闭已有朋友圈机会，保留用户浏览发帖资格", async () => {
   const at = Date.parse("2026-12-29T08:00:00+08:00");
   await DB.saveCharacter({...actor,name:"丁程鑫",timeAwarenessEnabled:true,customTimezoneEnabled:true,customTimezone:"Asia/Shanghai"});
   await saveConfig(c => { c.participants.a.habits.hours = [8]; });
@@ -757,11 +757,9 @@ it("角色熬夜后，用户早上发消息也不会触发自动发帖或互动�
   },true);
   for(const [role,content,timestamp] of [["assistant","收工啦",at-4*3600000],["user","起床了",at-1000]] as const)
     await DB.saveMessage({charId:"a",role,content,timestamp,type:"text"} as any);
-  expect(await reserveActivity("a",true,at)).toBeUndefined();
-  expect(await rows<Call>("call")).toHaveLength(0);
-  expect((await getConfig()).lease).toBeFalsy();
-  await DB.saveMessage({charId:"a",role:"assistant",content:"刚醒",timestamp:at,type:"text"} as any);
-  expect((await reserveActivity("a",true,at+1000))?.canPost).toBe(true);
+  expect((await reserveActivity("a",true,at))?.canPost).toBe(true);
+  expect(await rows<Call>("call")).toHaveLength(1);
+  expect((await getConfig()).lease).toBeTruthy();
 });
 
 const contactInput = { api: global, user: { name: '小雨' } as any };
@@ -955,16 +953,16 @@ it.each([false,true])('请求在途开始见面也拦截，待回=%s',async pend
   expect((await DB.getMessagesByCharId('a',true)).some(m=>m.content==='误发'||m.metadata?.privateRepliedAt)).toBe(false);
 });
 
-it('凌晨说睡后即使勾选三点、深夜例外拉满也不自动评论，不占预算或读掉动态',async()=>{
+it('凌晨说睡后允许已有活动机会，由模型决定是否浏览',async()=>{
  const {personalRest}=await import('./restAssessment');
  const now=Date.parse('2026-12-30T03:30:00+08:00');
  await DB.saveCharacter({...actor,timeAwarenessEnabled:true,customTimezoneEnabled:true,customTimezone:'Asia/Shanghai',restProfile:personalRest('宋亚轩')});
  await prepareAutomaticBudget();
  await saveConfig(c=>Object.assign(c.participants.a.habits,{quietStart:0,quietEnd:7,lateNightChance:1,lateChatChance:1}));
  for(const [content,dt] of [['我睡了',0],['晚安',1]] as const)await DB.saveMessage({charId:'a',role:'assistant',content,type:'text',timestamp:now-210*60000+dt*60000} as any);
- expect(await reserveActivity('a',true,now)).toBeUndefined();
- expect((await getConfig()).lease).toBeUndefined();
- expect(await rows('call')).toHaveLength(0);
+ expect(await reserveActivity('a',true,now)).toBeDefined();
+ expect((await getConfig()).lease).toBeDefined();
+ expect(await rows('call')).toHaveLength(1);
  expect(await getRow('seen:a:'+post.id)).toBeUndefined();
 });
 it('自动请求进行中说去睡，返回时放弃点赞并释放锁，保留已请求记录',async()=>{
@@ -972,7 +970,7 @@ it('自动请求进行中说去睡，返回时放弃点赞并释放锁，保留�
   const now=Date.now();
   await DB.saveCharacter({...actor,timeAwarenessEnabled:true});
   vi.mocked(safeFetchJson).mockImplementation(async (_url,options)=>{
-    await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'我先去睡了',timestamp:now} as any);
+    await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'我先去睡了',timestamp:Date.now()} as any);
     const {id}=promptRequest(options);
     return {choices:[{message:{content:JSON.stringify({requestId:id,browsed:[post.id],actions:[{kind:'like',postId:post.id}],post:null,important:[]})},finish_reason:'stop'}]};
   });

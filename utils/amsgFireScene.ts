@@ -117,6 +117,7 @@ export const renderFireSceneBlock = (
     scene.evolvedNarrative,
     wallNow,
     {
+      includeFullDay: false,
       includeClock: options?.includeClock !== false,
       // 到点主动开口的角色最容易撞上「表上写着睡觉、我却正在给对方发消息」，
       // 所以这条路也要教。标签由 worker classifier 摘成 directive 随 push 回来、

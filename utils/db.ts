@@ -1046,7 +1046,7 @@ export const DB = {
     });
   },
 
-  getRecentMessagesByCharId: async (charId: string, limit: number, includeProcessed: boolean = false, firstMatch?: (message:Message)=>boolean, includeGroupActivity = false): Promise<Message[]> => {
+  getRecentMessagesByCharId: async (charId: string, limit: number, includeProcessed: boolean = false, firstMatch?: (message:Message)=>boolean, includeGroupActivity = false, newestByTime = false): Promise<Message[]> => {
     const db = await openDB();
     await ensureStoryTimelineRepair(db);
     const hwm = includeProcessed ? 0 : (() => {
@@ -1066,12 +1066,12 @@ export const DB = {
           if (cursor && collected.length < limit && (includeProcessed || Number(cursor.primaryKey) > hwm)) {
               const m = cursor.value as Message;
               if ((!m.groupId || (includeGroupActivity && firstMatch)) && (includeProcessed || m.id > hwm)) {
-                if(firstMatch && firstMatch(m)){ resolve([m]); return; }
+                if(firstMatch && !newestByTime && firstMatch(m)){ resolve([m]); return; }
                 collected.push(m);
               }
               cursor.continue();
           } else {
-              resolve(firstMatch ? [] : collected.reverse());
+              resolve(firstMatch ? newestByTime ? collected.filter(firstMatch).sort((a,b)=>b.timestamp-a.timestamp).slice(0,1) : [] : collected.reverse());
           }
       };
       cursorReq.onerror = () => reject(cursorReq.error);

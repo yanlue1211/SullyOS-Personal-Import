@@ -12,7 +12,6 @@ import { viewingGroup } from './presence';
 import { groupInteraction } from './social';
 import {groupRest} from './quiet';
 import {resolveCharTimeZone} from '../timezone';
-import {restingForActivity} from '../characterRest';
 type Source = 'moments' | 'world' | 'chat';
 export async function prepareAside(
   c: CharacterProfile,
@@ -24,7 +23,7 @@ export async function prepareAside(
       if (!g.members.includes(c.id) || !g.social?.enabled || !g.social[source] ||
           !((g.privateContextCap ?? 100) >= 1) || viewingGroup(g.id) || isGroupReplyActive(g.id)) continue;
       const social=withMemberRest(g.social,[c]);
-      if(groupRest(social,c.id,Date.now(),resolveCharTimeZone(c))||await restingForActivity(c,Date.now(),!!(social.memberQuiet?.[c.id]||social.quiet)))continue;
+      if(groupRest(social,c.id,Date.now(),resolveCharTimeZone(c)))continue;
       const v = readLedger(g.id);
       const last = (
         await DB.getRecentGroupMessagesWithCount(g.id, 1)
@@ -46,7 +45,7 @@ export async function prepareAside(
         (source === 'moments'
           ? ' JSON 额外字段 "groupReply":["短句"]'
           : '答案最末尾另起一行 <群聊发言>["短句"]</群聊发言>') +
-        '，沉默就省略。';
+        '，没醒、忙、刚说要睡或想沉默就省略。';
       return { g, source, at: Date.now(), tip, id: c.id, name: c.name, zone: resolveCharTimeZone(c), legacyGroupQuiet:c.legacyGroupQuiet,restRevision:c.restRevision,restProfile:c.restProfile, prompt };
     }
   } catch {

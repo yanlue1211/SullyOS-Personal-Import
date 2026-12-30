@@ -19,7 +19,6 @@ import {
   mentions,
   privateForGroup,
 } from './social';
-import { restingForActivity } from '../characterRest';
 import {
   notifyGroupMessagesSaved,
   runGroupRound,
@@ -78,7 +77,7 @@ export async function automaticGroupTick(current: () => Session) {
       const all = os.characters.filter((c) => g.members.includes(c.id)),
         awake: CharacterProfile[] = [];
       for (const c of all)
-        if (!groupRest(s,c.id,now,resolveCharTimeZone(c)) && !(await restingForActivity(c, now, !!(s.memberQuiet?.[c.id]||s.quiet)))) awake.push(c);
+        if (!groupRest(s,c.id,now,resolveCharTimeZone(c))) awake.push(c);
       const history = (await DB.getRecentGroupMessagesWithCount(g.id, 150))
         .messages;
       const last = history.at(-1);
@@ -206,7 +205,7 @@ export async function automaticGroupTick(current: () => Session) {
         (concern
           ? '你此前发的主动消息还没收到回复。如果确实担心，可以随口问群友知不知道用户在忙什么，禁止公开私聊细节、催促或猜测，也可以不提。'
           : '') +
-        '现在是自主看群，用户没有发送新的指令。群名「' +
+        '按每人的当地时间、作息、行程和最近动静判断是否醒着、是否看群。睡着或忙的人不发言。现在是自主看群，用户没有发送新的指令。群名「' +
         g.name +
         '」。仅允许这些角色发言：' +
         actors.map((c) => c.name + '=' + c.id).join('、') +

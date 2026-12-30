@@ -1,3 +1,4 @@
+import {calendarContext,clock} from '../features/itinerary/model';
 import { readAwayFailure, type AwayFailure } from './amsgAwayFailure';
 import { gzipAmsgUpload } from './amsgUploadGzip';
 /**
@@ -521,6 +522,7 @@ export interface AmsgFirePack {
    * 「此刻在做什么」的原始素材（作息表 + 歌单抽样池），worker 到点渲染进
    * AMSG_SLOT_SCENE。没日程的角色为 null，那个槽位被抹平。
    */
+  itinerary?:import('../features/itinerary/model').Plan;
   scene: AmsgFireScene | null;
   /**
    * 即时对话用的对话消息（见 AmsgFirePackChat）。只有开了即时对话的角色才带，
@@ -1045,7 +1047,8 @@ export const renderFirePack = (
   out = fillSlot(out, AMSG_SLOT_TASK_LIST, extras?.taskListBlock ?? '');
   out = fillSlot(out, AMSG_SLOT_SCENE, renderFireSceneBlock(pack.scene, nowMs, tz, {
     includeClock: extras?.includeClock !== false,
-  }));
+  })+(pack.itinerary?.members?.length===1 && Array.isArray(pack.itinerary.entries)
+    ? calendarContext(pack.itinerary,pack.itinerary.members[0],false,clock(nowMs)) : ''));
   // 实时世界那一段是独立的一整块，前导空行在这里补：拉到东西才隔开成段，
   // 没拉到（或功能没开）填空串，输出跟没有这个槽位时一模一样。
   const realtimeWorld = extras?.realtimeWorldBlock?.trim();

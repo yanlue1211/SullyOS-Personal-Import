@@ -43,6 +43,8 @@ export function useGroupVisits() {
       } catch {}
     };
     let pending: number | undefined;
+    let revision=0;
+    const synced=new Map<string,number>();
     const sync = async () => {
       if (
         disposed ||
@@ -57,7 +59,12 @@ export function useGroupVisits() {
       try {
         const { syncCloud } = await import('../utils/groupChat/cloudClient');
         for (const g of groups)
-          if (!disposed) await syncCloud(g, latest.current).catch(() => {});
+          if (!disposed) {
+            const token=revision;
+            await syncCloud(g, latest.current, token!==(synced.get(g.id)||0)).then(done=>{
+              if(done)synced.set(g.id,token);
+            }).catch(()=>{});
+          }
       } catch {
         /* Keep cloud ownership on network failure. Never start local duplicates. */
       }
@@ -66,6 +73,8 @@ export function useGroupVisits() {
       window.clearTimeout(pending);
       pending = window.setTimeout(sync, 500);
     };
+    const calendarChanged=()=>{revision++;changed();};
+    window.addEventListener('itinerary-changed',calendarChanged);
     const cloudTimer = window.setInterval(sync, 60000);
     window.addEventListener('group-rest-change', changed);
     window.addEventListener('group-presence-change', changed);
@@ -78,6 +87,7 @@ export function useGroupVisits() {
       disposed = true;
       window.clearTimeout(pending);
       window.clearInterval(cloudTimer);
+      window.removeEventListener('itinerary-changed',calendarChanged);
       window.removeEventListener('group-rest-change', changed);
       window.removeEventListener('group-presence-change', changed);
       document.removeEventListener('visibilitychange', changed);

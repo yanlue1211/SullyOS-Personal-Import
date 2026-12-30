@@ -1114,6 +1114,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const [availableModels, setAvailableModels] = useState<string[]>([]);
   const [apiPresets, setApiPresets] = useState<ApiPreset[]>([]);
   const [realtimeConfig, setRealtimeConfig] = useState<RealtimeConfig>(defaultRealtimeConfig);
+  useEffect(()=>{
+    const changed=()=>markAmsgStateDirtyForAll({characters,userProfile,groups,realtimeConfig});
+    window.addEventListener('itinerary-changed',changed);
+    return ()=>window.removeEventListener('itinerary-changed',changed);
+  },[characters,userProfile,groups,realtimeConfig]);
   useEffect(() => {
     const refresh = () => {
       if (realtimeConfig.userHolidays?.enabled) {

@@ -307,8 +307,6 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
             }
             return { ok: false, reason: 'too-soon' };
         }
-        const { restingForActivity } = await import('../characterRest');
-        if (await restingForActivity(char, Date.now())) return { ok: false, reason: 'resting' };
     }
 
     // 角色活动回复：彼方独立 API > 角色默认 API > 全局 API
@@ -624,7 +622,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         const persisted = await DB.getCharacter(char.id);
         const lifeContext = buildLifeStatusContext(newestLifeStatus(char.lifeStatus, persisted?.lifeStatus), callStart)
             + (manual ? '这是用户安排的活动，照常进行。'
-                : '这是自主活动。若近期确认的生活状态和现在的情境表明不会参加，输出 [[SILENT]]，可附实际生活状态。睡觉不是硬锁，可以醒来或改变计划。');
+                : '这是自主活动。按当地时间、个人作息和工作判断是否已醒、想不想参加。若近期确认的生活状态和现在的情境表明不会参加，输出 [[SILENT]]，可附实际生活状态。睡觉不是硬锁，可以醒来或改变计划。');
         let data: any;
         try {
             data = await safeFetchJson(`${baseUrl}/chat/completions`, {
@@ -644,7 +642,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         }
         if (!manual) {
             const latest = await DB.getCharacter(char.id);
-            if (latest && await (await import('../characterRest')).restingForActivity(latest,Date.now()))
+            if (latest && await (await import('../characterRest')).signedOffSince(latest,callStart))
                 return {ok:false,reason:'resting'};
         }
         const choice = data.choices?.[0];

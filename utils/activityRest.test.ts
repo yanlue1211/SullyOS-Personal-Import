@@ -8,12 +8,12 @@ const at = (t:string) => Date.parse("2026-12-29T"+t+":00+08:00");
 const char = {id:"resting-ding",name:"丁程鑫",customTimezoneEnabled:true,customTimezone:"Asia/Shanghai",
   vrState:{enabled:true,activityMode:"scheduled",intervalMinutes:30}} as CharacterProfile;
 
-it("凌晨四点才结束，早八彼方跳过，手动仍可进到 API 配置检查",async()=>{
+it("凌晨四点才结束，早八彼方由模型决定，手动仍可进到 API 配置检查",async()=>{
   await DB.saveMessage({charId:char.id,role:"assistant",type:"text",content:"回家了",timestamp:at("04:00")} as any);
   const now = vi.spyOn(Date,"now").mockReturnValue(at("08:00"));
   try {
     const deps = {char,apiConfig:{baseUrl:""}} as VRSessionDeps;
-    expect((await runVRSession(deps)).reason).toBe("resting");
+    expect((await runVRSession(deps)).reason).toBe("no-api");
     expect((await runVRSession({...deps,manual:true})).reason).toBe("no-api");
     expect(await restingForActivity(char,at("14:55"))).toBe(false);
   } finally { now.mockRestore(); }
@@ -96,7 +96,7 @@ it('夜里明确去睡，收尾表情和晚安不唤醒；彼方、云端也读�
  try{
    expect(await restingForActivity(c,at('03:30'))).toBe(true);
    expect(await cloudRest(c,at('03:30'))).toMatchObject({from:at('03:30'),until:at('09:00')});
-   expect((await runVRSession({char:c,apiConfig:{baseUrl:''}} as VRSessionDeps)).reason).toBe('resting');
+   expect((await runVRSession({char:c,apiConfig:{baseUrl:''}} as VRSessionDeps)).reason).toBe('no-api');
    await say('翻来覆去睡不着','03:31');
    expect(await restingForActivity(c,at('03:32'))).toBe(false);
  }finally{now.mockRestore();}

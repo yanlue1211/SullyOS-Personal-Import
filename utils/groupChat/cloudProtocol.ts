@@ -17,6 +17,7 @@ export type Member = {
   restUntil: number;
 };
 export type GroupSnapshot = {
+  itinerary?:import('../../features/itinerary/model').Plan;
   id: string;
   rev: string;
   name: string;
