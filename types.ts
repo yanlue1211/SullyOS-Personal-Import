@@ -3599,6 +3599,8 @@ export interface CharacterProfile {
    * 开着主动消息 2.0 的角色走云端推送，其余在下次打开页面时本地补上。
    */
   restRevision?: number;
+  // Freeze pre-separation group limits until the user chooses another setting.
+  legacyGroupQuiet?: {start:string;end:string}|null;
   previousRestProfile?: import('./utils/restProfile').RestProfile;
   restProfile?: import('./utils/restProfile').RestProfile;
   awayMessage?: {

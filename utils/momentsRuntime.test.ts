@@ -967,25 +967,6 @@ it('凌晨说睡后即使勾选三点、深夜例外拉满也不自动评论，�
  expect(await rows('call')).toHaveLength(0);
  expect(await getRow('seen:a:'+post.id)).toBeUndefined();
 });
-it('生活作息保存回填朋友圈，保留后续手改与预算，下一次作息更新再覆盖',async()=>{
- const {syncMomentsRest}=await import('../features/moments/storage');
- const {personalRest}=await import('./restAssessment');
- const c={id:'a',restRevision:4,restProfile:personalRest('宋亚轩')};
- const original=await getConfig();
- await syncMomentsRest([c]);
- const next=await getConfig();
- expect(next.participants.a.habits).toMatchObject({quietStart:4,quietEnd:12,postsPerWeek:original.participants.a.habits.postsPerWeek});
- expect(next.participants.a.habits.hours).not.toContain(8);
- expect(next.participants.b).toEqual(original.participants.b);
- expect(next.limit).toEqual(original.limit);
- await saveConfig(config=>{config.participants.a.habits.hours=[21]});
- await syncMomentsRest([c]);
- expect((await getConfig()).participants.a.habits.hours).toEqual([21]);
- await syncMomentsRest([{...c,restRevision:5,restProfile:personalRest('丁程鑫')}]);
- expect((await getConfig()).participants.a.habits.quietEnd).toBe(11);
- expect((await getConfig()).participants.a.habits.hours).toContain(11);
-});
-
 it('自动请求进行中说去睡，返回时放弃点赞并释放锁，保留已请求记录',async()=>{
   await prepareAutomaticBudget();
   const now=Date.now();
@@ -1000,4 +981,20 @@ it('自动请求进行中说去睡，返回时放弃点赞并释放锁，保留�
   expect((await getConfig()).lease).toBeUndefined();
   expect((await getRow<Post>(post.id))?.likes).toHaveLength(0);
   expect((await rows<Call>('call'))[0].error).toContain('休息');
+});
+
+it('两人到期时首人请求中休息也不会在同轮再调一次',async()=>{
+ const {tick}=await import('../features/moments/runtime');
+ await prepareAutomaticBudget(3,4);
+ await DB.saveCharacter({...actor,timeAwarenessEnabled:true});
+ await saveConfig(c=>{c.participants.b.habits={...c.participants.a.habits}});
+ await transaction(async s=>{s.put({id:'activity:b',kind:'activity',owner:'b',at:Date.now(),nextAt:1,postDue:Date.now()+86400000,lastPost:0})},true);
+ vi.mocked(safeFetchJson).mockImplementation(async(_,options)=>{
+  await DB.saveMessage({charId:'a',role:'assistant',type:'text',content:'我先去睡了',timestamp:Date.now()} as any);
+  const {id}=promptRequest(options);
+  return {choices:[{message:{content:JSON.stringify({requestId:id,browsed:[post.id],actions:[],post:null,important:[]})},finish_reason:'stop'}]};
+ });
+ await tick(contactInput);
+ expect(safeFetchJson).toHaveBeenCalledTimes(1);
+ expect((await rows<Call>('call')).map(x=>x.owner)).toEqual(['a']);
 });

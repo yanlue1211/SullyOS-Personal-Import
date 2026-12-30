@@ -1,4 +1,4 @@
-import {withSocialHours,socialHours} from '../features/moments/rest';
+import {socialHours} from '../features/moments/rest';
 import MomentsComment from "./MomentsComment";
 import {reviseComment} from "../features/moments/comments";
 import MomentsApiMonitor from "./momentsApiMonitor";
@@ -205,7 +205,7 @@ export default function MomentsApp() {
     epoch = useRef(0),
     abort = useRef<AbortController>();
   const char = os.characters.find((x) => x.id === charId),
-    participant = withSocialHours(config.participants[charId] || participantDefaults(),char);
+    participant = config.participants[charId] || participantDefaults();
   const socialName = (id: string, fallback: string) => {
     const person = os.characters.find(c => c.id === id);
     return person?.socialName?.trim() || person?.name || fallback;
@@ -315,7 +315,7 @@ export default function MomentsApp() {
   ) =>
     operate(() =>
       saveConfig((c) => {
-        const p = withSocialHours(c.participants[charId] || participantDefaults(),char);
+        const p = c.participants[charId] || participantDefaults();
         fn(p);
         c.participants[charId] = p;
       }),

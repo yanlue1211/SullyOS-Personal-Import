@@ -55,7 +55,7 @@ it('跨日未睡、凌晨游戏和角色习惯不覆盖原日程',async()=>{
  expect(await restingForActivity(c,at('05:10'))).toBe(false);
  expect(await restingForActivity(c,at('08:00'))).toBe(true);
  expect(restedSchedule(schedule,await readRest(c,at('08:00'))).slots[0].activity).toBe('洗完澡还没睡着');
- expect(restPatch({...c,customTimezoneEnabled:false,awayMessage:{enabled:true,quietHours:{enabled:true,startTime:'02:00',endTime:'11:00'}}},pref).awayMessage).toMatchObject({enabled:true,followRest:true,quietHours:{enabled:true,startTime:'04:00',endTime:'10:30'}});
+ expect(restPatch({...c,customTimezoneEnabled:false,awayMessage:{enabled:true,quietHours:{enabled:true,startTime:'02:00',endTime:'11:00'}}},pref).awayMessage).toBeUndefined();
 });
 it('已确认的扭伤允许附带排除骨折或担忧，假设仍丢弃',async()=>{
  const {pendingEvent}=await import('../features/anyu/management');

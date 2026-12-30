@@ -23,7 +23,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
     const [enabled, setEnabled] = useState(!!char.awayMessage?.enabled);
     const [delay, setDelay] = useState(resolveAwayDelayMinutes(char));
     const suggested=suggestedQuiet(char);
-    const [follow,setFollow]=useState(!!char.awayMessage?.followRest);
+    const [follow,setFollow]=useState(false);
     const [quietEnabled, setQuietEnabled] = useState(!!char.awayMessage?.quietHours?.enabled);
     const [quietStart, setQuietStart] = useState(char.awayMessage?.quietHours?.startTime || '23:00');
     const [quietEnd, setQuietEnd] = useState(char.awayMessage?.quietHours?.endTime || '08:00');
@@ -41,7 +41,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
         if (!isOpen) return;
         setEnabled(!!char.awayMessage?.enabled);
         setDelay(resolveAwayDelayMinutes(char));
-        setFollow(!!char.awayMessage?.followRest);
+        setFollow(false);
         setQuietEnabled(!!char.awayMessage?.quietHours?.enabled);
         setQuietStart(char.awayMessage?.quietHours?.startTime || '23:00');
         setQuietEnd(char.awayMessage?.quietHours?.endTime || '08:00');
@@ -87,7 +87,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
     }, [isOpen, char.id]);
 
     const handleSave = () => {
-        onSave({ enabled, delayMinutes: delay, followRest:follow && !!suggested, quietHours: follow && suggested ? suggested : { enabled: quietEnabled, startTime: quietStart, endTime: quietEnd } });
+        onSave({ enabled, delayMinutes: delay, followRest:false, quietHours: follow && suggested ? suggested : { enabled: quietEnabled, startTime: quietStart, endTime: quietEnd } });
         onClose();
     };
 
@@ -154,7 +154,7 @@ const AwayMessageSettingsModal: React.FC<AwayMessageSettingsModalProps> = ({ isO
                             {suggested&&<label className="flex gap-2 text-xs items-center py-2"><input type="checkbox" checked={follow} onChange={e=>{
                               setFollow(e.target.checked);
                               if(e.target.checked){setQuietEnabled(true);setQuietStart(suggested.startTime);setQuietEnd(suggested.endTime);}
-                            }}/>跟随角色作息（{suggested.startTime}～{suggested.endTime}）</label>}
+                            }}/>本次填入角色作息（{suggested.startTime}～{suggested.endTime}）</label>}
                             {quietEnabled && (
                               <div className="grid grid-cols-2 gap-3">
                                 <label className="text-xs text-slate-600">开始时间<input type="time" value={quietStart} onChange={e => {setFollow(false);setQuietStart(e.target.value)}} className="block w-full mt-1 bg-slate-100 rounded-xl p-2.5"/></label>
