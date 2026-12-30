@@ -1,3 +1,5 @@
+import GroupTiming from '../components/chat/GroupTiming';
+import { groupFrame, groupInputTiming, lazyLibrary, recordGroupTime, startGroupTiming, timedGroup } from '../utils/groupChat/performance';
 import { groupBubblePace, remainingPreview } from '../utils/groupChat/bubblePace';
 import {groupDialectRules} from '../utils/groupChat/dialectWire';
 import {markedDialect} from '../utils/dialectVoice';
@@ -889,8 +891,9 @@ const GroupChat: React.FC = () => {
     useLayoutEffect(()=>{jumpRequest.current++;historyWindow.close();setHistoryRows([]);setSearchPage('closed');},[groupId,view,historyWindow.close]);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const pendingRefresh = useRef<ReturnType<typeof setTimeout>>();
-    useEffect(() => () => clearTimeout(pendingRefresh.current), [groupId, view]);
+    useLayoutEffect(() => {
+        if (groupId && view === 'chat') return startGroupTiming();
+    }, [groupId,view]);
     const textSends = useRef(new Set<string>());
     const topicArchiveLockRef = useRef(false);
     // 白框提示音回合计时（对齐私聊 Chat.tsx 的 soundSyncRef 方案）
@@ -905,11 +908,11 @@ const GroupChat: React.FC = () => {
     const followPreview = useRef(false);
     const unreadEntry=useRef(0);
     const pinned=useRef(true);
-    const pageRef = useRef({ id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0 });
+    const pageRef = useRef({ id: activeGroup?.id, limit: MESSAGE_PAGE_SIZE, request: 0, ready: false });
     useLayoutEffect(() => {
         unreadEntry.current=Math.max(0,unreadHere||0);
         pinned.current=true;
-        pageRef.current = { id: activeGroup?.id, limit: Math.max(MESSAGE_PAGE_SIZE,Math.min(500,unreadEntry.current+4)), request: 0 };
+        pageRef.current = { id: activeGroup?.id, limit: Math.max(MESSAGE_PAGE_SIZE,Math.min(500,unreadEntry.current+4)), request: 0, ready: false };
         setDirectorPreview(null);
         setMessages([]);
         setCleanupGroup(null);
@@ -924,11 +927,44 @@ const GroupChat: React.FC = () => {
     useEffect(() => {
         if (!activeGroup || view !== 'chat') return;
         void refreshMessages(activeGroup.id, true);
-        Promise.all([DB.getEmojis(), DB.getEmojiCategories()]).then(([es, cats]) => {
-            setEmojis(es);
-            setCategories(cats);
-        });
     }, [activeGroup?.id, view]);
+
+    const composing = useRef(false);
+    const loadStickers = useMemo(() => lazyLibrary(async () => {
+        const [emojis, categories] = await timedGroup('表情库', () =>
+            Promise.all([DB.getEmojis(), DB.getEmojiCategories()]));
+        return { emojis, categories };
+    }), [groupId, view]);
+    useLayoutEffect(() => { composing.current = false; setEmojis([]); setCategories([]); }, [loadStickers]);
+    useEffect(() => {
+        if (!groupId || view !== 'chat') return;
+        let live = true;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let started = false;
+        const show = () => {
+            if (started) return;
+            started = true;
+            void loadStickers().then(data => {
+                if (live) { setEmojis(data.emojis); setCategories(data.categories); }
+            }).catch(() => {
+                started = false;
+                if (live && showPanel === 'emojis') addToast('表情库读取失败，请重新打开', 'error');
+            });
+        };
+        const idle = () => {
+            clearTimeout(timer);
+            if (!started && inputPreferences.emojiSuggestions && draft.hasText()) {
+                timer = setTimeout(() => {
+                    if (composing.current) idle();
+                    else show();
+                }, 450);
+            }
+        };
+        if (showPanel === 'emojis') show();
+        else idle();
+        const unsubscribe = draft.subscribe(idle);
+        return () => { live = false; unsubscribe(); clearTimeout(timer); };
+    }, [groupId, view, loadStickers, draft, inputPreferences.emojiSuggestions, showPanel]);
 
     // 白框提示音：成员新发的消息成为群里最后一条时响一次（用户自己/翻旧消息不响）。
     // 逻辑对齐私聊 Chat.tsx——切群只记基线不播、回合内多气泡只响首条、基线只增不减。
@@ -1021,8 +1057,11 @@ const GroupChat: React.FC = () => {
         const page = pageRef.current;
         const current = page.id === groupId;
         const request = current ? ++page.request : 0;
-        const { messages: msgs, totalCount } = await DB.getRecentGroupMessagesWithCount(groupId, current ? page.limit : visibleCount);
+        if (current) page.ready = false;
+        const limit = current ? page.limit : visibleCount;
+        const { messages: msgs, totalCount } = await timedGroup('读取消息', () => DB.getRecentGroupMessagesWithCount(groupId, limit), limit);
         if (!current || pageRef.current !== page || request !== page.request) return msgs;
+        page.ready = true;
         if (initial) soundSyncRef.current = { groupId, maxId: msgs.at(-1)?.id ?? null, lastAt: null };
         setMessages(prev=>reconcileGroupWindow(prev,msgs));
         setTotalMsgCount(totalCount);
@@ -1031,7 +1070,7 @@ const GroupChat: React.FC = () => {
 
     useLayoutEffect(() => {
         if (view !== 'chat' || !groupId) return;
-        return subscribeGroupMessages(id => id === groupId ? refreshMessages(id) : undefined);
+        return subscribeGroupMessages(id => id === groupId ? refreshMessages(id) : undefined, pageRef.current);
     }, [groupId, view]);
 
     // --- Logic: Selection & Deletion ---
@@ -1362,6 +1401,8 @@ const GroupChat: React.FC = () => {
         // Video descriptions also travel as text, but don't own the composer.
         const fromDraft = type === 'text' && metadata === undefined;
         if (fromDraft && textSends.current.has(activeGroup.id)) return;
+        const sendStart = performance.now();
+        let appendedPage: object | undefined;
         const finishSend = autoReply.beginSend(activeGroup.id);
         let sent = false;
         if (fromDraft) {
@@ -1401,10 +1442,11 @@ const GroupChat: React.FC = () => {
             try {
                 const owner = pageRef.current;
                 if (fromDraft) newMessage.timestamp = Date.now();
-                const id = await DB.saveMessage(newMessage);
+                const id = fromDraft ? await timedGroup('保存文字', () => DB.saveMessage(newMessage)) : await DB.saveMessage(newMessage);
                 if (fromDraft && pageRef.current === owner && owner.id === activeGroup.id) {
                     mentionedIds.current.clear();
                     // Only committed rows. Invalidate an older read before it can erase this send.
+                    if (owner.ready) appendedPage = owner;
                     owner.request++;
                     const limit = owner.limit;
                     setMessages(previous => appendSavedGroupText(previous, { ...newMessage, id }, limit));
@@ -1420,15 +1462,10 @@ const GroupChat: React.FC = () => {
             }
             sent = true;
             markGroupMembersDirty(activeGroup.members, 'refresh', fromDraft);
-            if (fromDraft && pageRef.current.id === activeGroup.id) {
-                // A burst needs one authoritative read, outside the send lock.
-                clearTimeout(pendingRefresh.current);
-                pendingRefresh.current = setTimeout(() => {
-                    void notifyGroupMessagesSaved(activeGroup.id);
-                }, 350);
-            } else {
-                await notifyGroupMessagesSaved(activeGroup.id);
-            }
+            // Skip only an up-to-date originating page. Interrupted reads and
+            // remounted pages still need the canonical window.
+            if (fromDraft) groupFrame('发送到下一帧', sendStart);
+            await notifyGroupMessagesSaved(activeGroup.id, appendedPage);
 
             // Close panels
             if (pageRef.current.id === activeGroup.id && type !== 'text' && !inputPreferences.autoReply) {
@@ -1647,7 +1684,7 @@ const GroupChat: React.FC = () => {
         setTempMemberBubbleIndependent(activeGroup?.memberBubbleIndependent ?? false);
         setTempAvatarMode(activeGroup?.chatAvatarMode ?? 'inherit');
         setTempUserBubbleThemeId(activeGroup?.userBubbleThemeId ?? '');
-        if (activeGroup) void loadTopicBoxStats(activeGroup);
+        setTopicPendingCount(0);
         setGroupPage('');setModalType('settings');
         setShowPanel('none');
         trackEvent('打开群设置面板');
@@ -1711,6 +1748,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
     const buildMemberBlock = async (member: CharacterProfile,
         currentMsgs: Message[],
         sharedScene: ReturnType<typeof ContextBuilder.buildGroupSharedScene>,
+        library: typeof emojis,
     ): Promise<string> => {
         if(!activeGroup)return "";
         const liveGroupMsgs = currentMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
@@ -1736,7 +1774,7 @@ ${sharedScene.text}${activeGroup ? buildGroupTopicContext(activeGroup) : ''}`;
             resolveSpeaker: (m) => m.charId === member.id
                 ? '我'
                 : (characters.find(c => c.id === m.charId)?.name || '未知成员'),
-            stickerName: url => stickerNameFromUrl(emojis, url),
+            stickerName: url => stickerNameFromUrl(library, url),
         });
 
         // Construct Detailed Profile Wrapper
@@ -1926,6 +1964,8 @@ ${memberTimeline || '(暂无互动记录)'}
         abort.signal.addEventListener('abort', discard, { once: true });
 
         try {
+            const { emojis, categories } = await loadStickers();
+            if (abort.signal.aborted) return;
             // 1. Prepare Group Context
             const groupMembers = characters.filter(c => activeGroup.members.includes(c.id));
             const { header, sharedScene } = buildGroupSystemHeader(currentMsgs, groupMembers);
@@ -1935,7 +1975,7 @@ ${memberTimeline || '(暂无互动记录)'}
 
             // 2. Inject Member Context (Strict Isolation via ContextBuilder)
             for (const member of groupMembers) {
-                context += await buildMemberBlock(member, currentMsgs, sharedScene);
+                context += await buildMemberBlock(member, currentMsgs, sharedScene, emojis);
             }
 
             // 3. Group History + 导演任务指令（模板原文照搬进 utils/groupChat/prompts.ts）
@@ -2073,6 +2113,8 @@ ${memberTimeline || '(暂无互动记录)'}
         let tokenCompletion = 0;
 
         try {
+            const { emojis, categories } = await loadStickers();
+            if (abort.signal.aborted) return;
             const groupMembers = characters.filter(c => activeGroup.members.includes(c.id));
             let roundMsgs = [...currentMsgs];
 
@@ -2122,7 +2164,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     if (!isRunnableAuxiliaryApi(dialogueApi)) throw new Error("请配置该角色或设置中的 API");
                     // 每位成员基于"此刻"的群历史构建上下文——包含本轮先发言成员的新消息
                     const { header, sharedScene } = buildGroupSystemHeader(roundMsgs, groupMembers);
-                    const memberBlock = await buildMemberBlock(member, roundMsgs, sharedScene);
+                    const memberBlock = await buildMemberBlock(member, roundMsgs, sharedScene, emojis);
                     const liveRoundMsgs = roundMsgs.filter(m => m.id > (activeGroup.archivedThroughMessageId || 0));
                     const historyWindow = liveRoundMsgs.slice(-Math.min(80,contextLimit));
                     const preparedHistory = await materializeVisionDescriptions(historyWindow, apiConfig.visionApi, {
@@ -2288,7 +2330,7 @@ ${memberTimeline || '(暂无互动记录)'}
         try {
             await runGroupRound(group.id, async abort => {
                 const promptCap = Math.max(contextLimit, group.memberTimelineCap ?? DEFAULT_MEMBER_TIMELINE_CAP, GROUP_TOPIC_HOT_ZONE);
-                const { messages: freshMsgs } = await DB.getRecentGroupMessagesWithCount(group.id, promptCap);
+                const { messages: freshMsgs } = await timedGroup('回复读库', () => DB.getRecentGroupMessagesWithCount(group.id, promptCap), promptCap);
                 if (abort.signal.aborted) return;
                 if (group.replyMode === 'roundRobin') {
                     await triggerRoundRobin(freshMsgs, abort);
@@ -2327,6 +2369,7 @@ ${memberTimeline || '(暂无互动记录)'}
         const base = !theme || (theme.id === 'default' && theme.type === 'preset' && !theme.customCss);
         return (memberThemeScopeClasses.get(id) || 'sully-group-default-theme') + (base ? ' group-base-bubble' : '');
     };
+    const renderStart = performance.now();
     const messageRows = useMemo(()=>{
         if (!activeGroup || view !== 'chat') return null;
         const byId = new Map(characters.map(c=>[c.id,c] as const));
@@ -2400,6 +2443,10 @@ ${memberTimeline || '(暂无互动记录)'}
     },[view,activeGroup,characters,apiConfig,renderedMessages,memberBubbleThemes,groupVoice,mentionActions,
         userProfile.avatar,handleGroupImageClick,selectionMode,selectedMsgIds,toggleMessageSelection,
         handleMessageLongPress,handleGroupReply,nameOf,openPacketDetail,userBubbleTheme,memberThemeScopeClasses,qq,osTheme]);
+
+    useLayoutEffect(() => {
+        if (messageRows?.length) recordGroupTime('气泡提交', renderStart, messageRows.length);
+    }, [messageRows]);
 
     if (view === 'list') {
         return (
@@ -2516,7 +2563,10 @@ ${memberTimeline || '(暂无互动记录)'}
     return (
         <div className="h-full w-full relative overflow-hidden text-slate-900">
             <ChatRuntimeStyle />
-            <div onFocusCapture={e => { if (e.target instanceof HTMLTextAreaElement) noteGroupEditing(); }} className={`sully-chat-root ${!acnh&&qq?'group-qq':''} ${activeGroup?.groupWallpaper?'group-photo':''} ${finalGroupRootClass}`} style={finalGroupRootStyle}>
+            <div onCompositionStartCapture={() => { composing.current = true; }}
+                onCompositionEndCapture={() => { composing.current = false; }}
+                onBlurCapture={() => { composing.current = false; }}
+                onInputCapture={e => { if ((e.target as Element).matches?.('.sully-chat-textarea')) groupInputTiming(e.timeStamp); }} onFocusCapture={e => { if (e.target instanceof HTMLTextAreaElement) noteGroupEditing(); }} className={`sully-chat-root ${!acnh&&qq?'group-qq':''} ${activeGroup?.groupWallpaper?'group-photo':''} ${finalGroupRootClass}`} style={finalGroupRootStyle}>
             {/* 外观 App 的全局聊天细节与私聊共用同一份生成 CSS。 */}
             {!qq && groupFineTuneCss && <style>{groupFineTuneCss}</style>}
             {/* 白框自定义 CSS：全局默认在前、群专属在后（后者叠加覆盖）。作用于 .sully-chat-* 各零件。 */}
@@ -2819,7 +2869,8 @@ ${memberTimeline || '(暂无互动记录)'}
               <main key={groupPage}>
               {!groupPage&&<>
                 <div className="pop-heading"><span>🍿</span><div><strong>{tempGroupName}</strong><p>{activeGroup.members.length} 位成员 · {social.enabled?(social.cloud?'云端自主聊天':'前台自主聊天'):'自主聊天关闭'}</p></div></div>
-                <nav>{groupPages.map(([title,sub])=><button key={title} type="button" onClick={()=>setGroupPage(title)}>
+                <GroupTiming />
+                <nav>{groupPages.map(([title,sub])=><button key={title} type="button" onClick={()=>{setGroupPage(title);if(title==='话题盒')void loadTopicBoxStats(activeGroup);}}>
                  <span>{title}<small>{sub}</small></span><span aria-hidden="true">›</span></button>)}</nav>
                     <div className="rounded-2xl bg-yellow-50 p-4 text-sm text-stone-800">
                     <button type="button" className="font-bold" disabled={digestBusy} onClick={()=>void readToday()}>{digestBusy?'整理中…':'生成今日速览 ↗'}</button>
