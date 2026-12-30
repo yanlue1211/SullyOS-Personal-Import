@@ -113,6 +113,7 @@ const buildDateLiveContext = async (char: CharacterProfile, user: UserProfile, c
         user,
         timeOptions: { skipTimeAwareness: !dateTimeOn, conversational, includeUserLocation: true },
     });
+    if(dateTimeOn)context+=await (await import('../features/itinerary/store')).agenda(char.id);
     if (conversational && dateTimeOn) {
         context += `1. **Time**: 当前时间 ${getRealTimeStr(resolveCharTimeZone(char))}。${USER_NIGHT}\n`;
     }

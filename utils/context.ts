@@ -860,6 +860,10 @@ async function resolveCharacterContext(input: CharacterContextInput) {
         char, user, input.includeDetailedMemories, input.memoryPalaceContext,
         groupOptions, timeOptions, input.layout,
     );
+    if(!input.layout?.deferVolatile && !timeOptions?.skipTimeAwareness && char.timeAwarenessEnabled!==false &&
+       (groupOptions || /^(group[.]|chat[.]|offline[.]|apps[.](schedule|checkPhone|anyu|moments|vr|worldHome|timeContract))/.test(input.scene||''))){
+        rawCoreContext+=await (await import('../features/itinerary/store')).agenda(char.id,!!groupOptions||input.scene==='group.groupChat');
+    }
     // Insert in the stable setting layer, before the memory and volatile tail.
     if (relationshipContext) { const marker = rawCoreContext.indexOf('### 世界观与设定'); const fallback = rawCoreContext.indexOf('### 记忆系统'); const at = marker >= 0 ? marker : fallback >= 0 ? fallback : rawCoreContext.length; rawCoreContext = rawCoreContext.slice(0, at) + relationshipContext + rawCoreContext.slice(at); }
     const coreContext = withOfflineRecollection(typeof input.instructions === 'function'

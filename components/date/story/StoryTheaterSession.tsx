@@ -846,7 +846,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
                 const info=await healthPrompt(actor.id,undefined,rerollTarget?.id,true,true,modelText);
                 return info?'患者 '+actor.name+'：'+info:'';
             }));
-            const wishPrompt=[wishCatalog,wishReceipt,...healthParts,healthActors.length>1&&healthParts.some(Boolean)?'多人时本轮仅记录一位患者，每条安愈动作必须加“患者”字段填其全名，其他人只记作陪同。':''].filter(Boolean).join('\n\n');
+            const calendar=promptEntry.writesToCharacterMemory ? (await Promise.all(actors.map(async c=>{
+                const text=await (await import('../../../features/itinerary/store')).agenda(c.id,actors.length>1);
+                return text?c.name+text:'';
+            }))).join(''):'';
+            const wishPrompt=[calendar,wishCatalog,wishReceipt,...healthParts,healthActors.length>1&&healthParts.some(Boolean)?'多人时本轮仅记录一位患者，每条安愈动作必须加“患者”字段填其全名，其他人只记作陪同。':''].filter(Boolean).join('\n\n');
             const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
             const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
