@@ -168,3 +168,21 @@ it("云端按触发时刻判定，群快照剔除私人邀约、无关成员和�
     now.mockRestore();
   }
 });
+it("新歌宣传优先发行后，练习仅占剩余空档且可关", () => {
+  const p = { ...empty(), members: ["a"], practice: 4 };
+  const release = [{ date: "2027-01-12", members: ["a"], title: "冬天" }];
+  const run = (practice: number) =>
+    simulate(
+      "2027-01",
+      { ...p, practice },
+      release,
+      "2026-12-31T19:30",
+      () => 0.67,
+    );
+  const rows = run(4);
+  expect(rows.find((e) => e.title.includes("冬天"))!.start > "2027-01-12").toBe(
+    true,
+  );
+  expect(rows.some((e) => e.title === "练舞")).toBe(true);
+  expect(run(0).some((e) => e.title === "练舞")).toBe(false);
+});

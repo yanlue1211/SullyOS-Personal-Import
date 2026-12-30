@@ -292,6 +292,7 @@ async function generateDailyScheduleOnce(
     const {scheduleHomeVisitPrompt,submitScheduleHomeVisits}=await import('./homeVisits');
     const homePrompt = buildHomeSchedulePrompt(char);
     const visitPrompt=await scheduleHomeVisitPrompt(char);
+    const invitation=char.timeAwarenessEnabled===false?undefined:await (await import('../features/itinerary/invite')).prepareInvitation(char.id,true);
     const wallTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const isReplanning = forceRegenerate && !!existing;
     // 只在日程生成请求内读取过去七个角色日历日，不进入私聊缓存或记忆。
@@ -305,13 +306,13 @@ async function generateDailyScheduleOnce(
 【先核对已知事实】生成前参考下面最近聊天、角色记忆和已知事件；角色自己明确说过的今天工作、通告、约定与临时变动优先于职业模板和随机日常。核对事件年月日，区分昨天/今天、已发生/计划中/已取消；不要把旧安排当今天刚发生，也别把猜测写成确定的工作。没有确定安排的时段才根据人设自由发挥，保持角色独立生活。
 只输出 JSON {"slots":[{"startTime":"08:00","activity":"活动","description":"简要计划","emoji":"☀️"}]}，${isReplanning ? '剩余时间1至5个时段' : '按角色当地时间从早到晚安排5至7个时段，另加一条从当天00:00开始的凌晨安排，按时间排序。结合角色作息和近期聊天，可以睡觉、排练、值班、创作或做别的事，不强制睡觉，已确认的零点约定优先'}。不生成情绪、意识流独白或预先决定每轮心声.
 ${style === 'mindful' ? '' : LIFE_DIVERSITY_PROMPT + '\n' + buildIdolScheduleVariationPrompt(char) + '\n' + continuityPrompt}
-${chatHistoryBlock}` + homePrompt + visitPrompt;
+${chatHistoryBlock}` + homePrompt + visitPrompt + (invitation?.prompt||'');
 
     try {
         const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }]));
         if(signal.aborted || stoppedAt(char.id,today)>=baseNow.getTime() || getScheduleDateKey(char)!==today)return null;
         const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens:8000},
-            context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime()},snapshotAt:baseNow.getTime(),
+            context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,inviteRev:invitation?.rev,requestedAt:baseNow.getTime()},snapshotAt:baseNow.getTime(),
             apiMeta:{appName:'日程系统',charId:char.id,charName:char.name,purpose:'生成当日日程'}});
         if(signal.aborted){
             if(cloud.route!=='local' && cloud.route!=='busy') await import('./cloudGen/registry').then(m=>m.cancelCloudGenJob(cloud.jobId)).catch(()=>{});
@@ -338,7 +339,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
         }
 
         const data = await safeResponseJson(response);
-        return landDailyScheduleResponse(data,char,{date:today,force:forceRegenerate,homePrompt:!!homePrompt,requestedAt:baseNow.getTime()});
+        return landDailyScheduleResponse(data,char,{date:today,force:forceRegenerate,homePrompt:!!homePrompt,inviteRev:invitation?.rev,requestedAt:baseNow.getTime()});
     } catch (e) {
         if(signal.aborted)return null;
         if(e instanceof CloudGenerationPending)throw e;
@@ -347,7 +348,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt;
     }
 }
 
-export interface ScheduleCloudContext {date:string;force:boolean;homePrompt:boolean;requestedAt:number;coverImage?:string}
+export interface ScheduleCloudContext {inviteRev?:string;date:string;force:boolean;homePrompt:boolean;requestedAt:number;coverImage?:string}
 /** Same parser and persistence for browser and returned cloud output. No prompt changes. */
 export async function landDailyScheduleResponse(data:any,char:CharacterProfile,context:ScheduleCloudContext):Promise<DailySchedule|null>{
     if(stoppedAt(char.id,context.date)>=context.requestedAt || !isScheduleFeatureOn(char)||getScheduleDateKey(char)!==context.date)return null;
@@ -413,6 +414,10 @@ export async function landDailyScheduleResponse(data:any,char:CharacterProfile,c
         delete nextSchedule.coverImage;
         if(stoppedAt(char.id,today)>=context.requestedAt || getScheduleDateKey(char)!==today)return null;
         await submitScheduleHomeVisits(char, nextSchedule.date, parsed.homeVisits, nextSchedule);
+        if(context.inviteRev && parsed.teammate && data.choices?.[0]?.message?.content && typeof data.choices[0].message.content==='string'){
+          const final=extractJson(data.choices[0].message.content.replace(/<think>[\s\S]*?<\/think>/gi,''));
+          if(final?.teammate)await (await import('../features/itinerary/invite')).commitInvitation({id:char.id,rev:context.inviteRev},final.teammate);
+        }
         nextSchedule.coverImage=(await DB.getDailySchedule(char.id,nextSchedule.date))?.coverImage;
         return nextSchedule;
 }

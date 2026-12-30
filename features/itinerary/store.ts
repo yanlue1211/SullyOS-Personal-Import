@@ -12,7 +12,7 @@ import { openDB, DB } from "../../utils/db";
 export async function readPlan() {
   return decode(await DB.getAsset(KEY));
 }
-export async function savePlan(p: Plan) {
+export async function savePlan(p: Plan, notifyCalendar = true) {
   const db = await openDB(),
     next = decode(JSON.stringify({ ...p, rev: crypto.randomUUID() }));
   await new Promise<void>((resolve, reject) => {
@@ -34,7 +34,10 @@ export async function savePlan(p: Plan) {
       }
     };
   });
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("teammate-changed"));
+    if (notifyCalendar) window.dispatchEvent(new Event(CHANGE));
+  }
   return next;
 }
 export async function agenda(id: string, shared = false) {

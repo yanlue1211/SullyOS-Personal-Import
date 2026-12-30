@@ -1,3 +1,4 @@
+import TeamMessages from '../features/itinerary/TeamMessages';
 import { getShortcutEntry } from '../utils/navigationShortcuts';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { recordPrivateReadFromActivity } from '../utils/chatSocialReply';
@@ -2788,6 +2789,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                     </button>
                 </div>
                 <div className="flex-1 overflow-y-auto px-4 pt-2 space-y-2.5 no-scrollbar pb-28 overscroll-contain">
+                    {targetChar && <TeamMessages key={targetChar.id} id={targetChar.id}/>}
                     {list.length === 0 && <EmptyState text="还没有联系人 · 扫描通讯录看看" />}
                     {list.map(c => {
                         const badge = kindBadge(c);

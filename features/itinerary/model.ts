@@ -37,6 +37,9 @@ export const rates = {
   宣传补拍: [0, 1],
 };
 export type Plan = {
+  practice?: number;
+  enableInvites?: boolean;
+  invites?: import("./invite").Thread[];
   names?: Record<string, string>;
   rev: string;
   members: string[];
@@ -122,7 +125,28 @@ export function decode(raw?: string | null): Plan {
     Object.keys(p.limits).length !== Object.keys(rates).length
   )
     throw Error("行程频次异常");
+  if (
+    p.practice !== undefined &&
+    (!Number.isInteger(p.practice) || p.practice < 0 || p.practice > 31)
+  )
+    throw Error("练习次数无效");
   p.entries.forEach(check);
+  if (
+    p.invites !== undefined &&
+    (!Array.isArray(p.invites) ||
+      p.invites.some(
+        (t) =>
+          !t?.id ||
+          !Array.isArray(t.messages) ||
+          !t.messages.length ||
+          !t.event ||
+          t.event.id !== t.id ||
+          t.event.kind !== "私人" ||
+          !t.event.members.includes(t.to),
+      ))
+  )
+    throw Error("邀约记录异常，停止保存");
+  p.invites?.forEach((t) => check(t.event));
   return p;
 }
 export const active = (e: Entry) => e.state !== "取消" && e.kind !== "播出";
