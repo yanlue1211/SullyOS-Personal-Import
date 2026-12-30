@@ -1,5 +1,5 @@
 // 群聊流式预览：把「到目前为止收到的全文」算成要显示的临时气泡。纯函数，每次全量重算。
-// 预览只影响体感延迟，不落库；整轮收完后仍由 parse + dispatch 一次性落库并替换预览。
+// 预览只影响体感延迟，不落库；正式解析后逐条落库并接替对应预览。
 // 设计见 docs/group-chat.md「流式预览」。
 import { computeStreamPreviewBubbles } from '../streamPreview';
 import { extractStreamingDirectorActions } from './parse';
@@ -23,9 +23,12 @@ function maskGroupActions(text: string): string {
  * 导演模式：JSON 数组里凑齐一个元素才显示它的文字；心象字段不显示，红包、表情等动作不在预览阶段执行。
  * 不在本群成员里的发言人不显示（落库时 dispatch 同样丢弃）。
  */
-export function directorPreviewBubbles(fullText: string, memberIds: readonly string[]): GroupPreviewBubble[] {
+export function directorPreviewBubbles(fullText: string, memberIds: readonly string[], prefixOnly = false): GroupPreviewBubble[] {
     const bubbles: GroupPreviewBubble[] = [];
-    for (const action of extractStreamingDirectorActions(fullText)) {
+    const actions = extractStreamingDirectorActions(fullText);
+    for (const action of prefixOnly ? actions.slice(0,30) : actions) {
+        // Don't let a later line jump ahead of a voice, private command or card.
+        if (prefixOnly && (!memberIds.includes(action.charId) || /\[\[|\[html\]|<|%%BILINGUAL%%/i.test(action.content))) break;
         if (!memberIds.includes(action.charId)) continue;
         // 私密内容和富媒体统一留给最终解析，不向预览组件传递原文。
         if (/\[\[\s*(?:PRIVATE|(?:FS_)?DIARY_START|SONG_LOOKUP)|\[html\]|<语音|<翻译|<心声/i.test(action.content)) continue;
