@@ -26,9 +26,9 @@ export function usePersonalTheme(app:string,owner:string,fallback:PersonalTheme=
 /** Original cross-stitch motifs; large patterns and compact corner accents. */
 const primary:Record<PersonalTheme,StitchName>={green:'moon-sheep',blue:'ocean-dog',yellow:'star-fox'};
 const alternate:Record<PersonalTheme,StitchName>={green:'wreath-sheep',blue:'bubble-dog',yellow:'heart-fox'};
-export function PersonalMotif({theme,className,variant='primary'}:{theme:PersonalTheme;className?:string;variant?:'primary'|'alternate'|'accent'}){
+export function PersonalMotif({theme,className,variant='primary',weight=0.16}:{theme:PersonalTheme;weight?:number;className?:string;variant?:'primary'|'alternate'|'accent'}){
   const pattern=variant==='accent'?stitchAccents[theme]:stitchMotifs[(variant==='alternate'?alternate:primary)[theme]];
   return <svg className={className} data-stitch-motif={variant==='accent'?`${theme}-accent`:(variant==='alternate'?alternate:primary)[theme]} viewBox={`0 0 ${pattern.width} ${pattern.height}`} aria-hidden="true" focusable="false" fill="none">
-    {pattern.paths.map(({color,d})=><path key={color} d={d} stroke={color} strokeWidth=".16" strokeLinecap="round"/>)}
+    {pattern.paths.map(({color,d})=><path key={color} d={d} stroke={color} strokeWidth={weight} strokeLinecap="round"/>)}
   </svg>;
 }

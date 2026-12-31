@@ -92,7 +92,7 @@
 }
 .novel-bookshelf .novel-shelf-hero small {color:#eed598}
 .novel-bookshelf .novel-shelf-hero h2 {font-size:22px}
-.novel-bookshelf .novel-shelf-motif {height:84px;flex-basis:78px}
+.novel-bookshelf .novel-shelf-motif {height:78px;flex-basis:78px;background:#fff9ea;border-radius:50%;padding:5px}
 .novel-bookshelf .novel-shelf-card {
   border:0;border-radius:5px 14px 14px 5px;box-shadow:0 4px 0 #e5dbc3,0 6px 0 #ac9874,0 12px 12px #091d1b55;
   color:var(--novel-ink);margin-bottom:8px

@@ -1,5 +1,6 @@
 import {RecordFilter,matchesRecord} from './RecordShelf';
-import {studioColors, StudioMascot} from './StudioTheme';
+import { PersonalMotif } from "../../features/personal/appearance";
+import {studioColors} from './StudioTheme';
 import type {StudioTheme} from '../../features/songwriting/model';
 import TaskPlayer from './TaskPlayer';
 import React,{useState,useEffect,useRef} from 'react';
@@ -51,7 +52,7 @@ export default function CoverStudio({theme='moon-sheep',initial='new',returnLabe
       <section className="rounded-3xl p-4 space-y-3" style={{background:c.soft}}>
         <div className="sw-album">
           <div><small>COVER　/　STUDIO</small><h2>选一首歌，让 TA 唱</h2></div>
-          <StudioMascot theme={theme} alternate/>
+          <PersonalMotif weight={0.26} theme={studioColors[theme]} className="sw-mascot"/>
         </div>
         <h3>01　选择原曲</h3>
         <CoverPicker busy={busy} song={song} choose={setSong} color={c.primary}/>

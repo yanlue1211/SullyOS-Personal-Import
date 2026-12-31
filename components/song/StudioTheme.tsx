@@ -13,8 +13,8 @@ const choices = [
   ['star-fox','✦ 狐狸','星星狐狸 · 金色'],
 ] as const;
 
-export function StudioMascot({ theme, alternate }: { theme: StudioTheme; alternate?: boolean }) {
-  return <StoryArt theme={studioColors[theme]} className="sw-mascot" variant={alternate ? 'alternate' : 'primary'}/>;
+export function StudioMascot({ theme }: { theme: StudioTheme }) {
+  return <StoryArt theme={studioColors[theme]} className="sw-mascot"/>;
 }
 
 export function ThemeSwitch({theme,onChange}:{

@@ -835,7 +835,7 @@
 .sw-cover-room main>section {background:#fffd!important;border:1px solid var(--sw-border)}
 .sw-cover-room .sw-album {margin:-10px -10px 16px;padding:12px 16px;border-radius:20px}
 .sw-cover-room .sw-album h2 {font-size:clamp(15px,4.6vw,21px);letter-spacing:.04em;margin:4px 0}
-.sw-cover-room .sw-mascot {height:80px;width:23%}
+.sw-cover-room .sw-mascot {width:25%;height:auto;aspect-ratio:1;background:#fff9ea;border-radius:50%;padding:6px;filter:none}
 .sw-cover-room section>h3 {font-size:14px;font-weight:600;color:var(--sw-ink);letter-spacing:.06em}
 .sw-cover-room section :is(input,select,textarea) {background:var(--sw-bg);border-color:var(--sw-border)}
 .sw-cover-room section button {min-height:42px}
