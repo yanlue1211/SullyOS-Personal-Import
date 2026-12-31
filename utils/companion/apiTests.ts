@@ -1,3 +1,4 @@
+import { withReasoningEffort } from '../reasoningEffort';
 import { isLocalVisionEndpoint } from '../visionApi';
 import type { APIConfig, CharacterProfile, CompanionSttConfig, CompanionVideoApiConfig, VisionApiConfig } from '../../types';
 import { dialogueMaxTokens, resolveDialogueApi } from '../characterApi';
@@ -44,11 +45,13 @@ export async function testCompanionDialogue(api: APIConfig, char: CharacterProfi
 
 export async function testCompanionImage(api: APIConfig | VisionApiConfig, signal: AbortSignal, char?: CharacterProfile, dialogue = false) {
   if (!dialogue && !api.apiKey && !isLocalVisionEndpoint(api.baseUrl)) throw new Error('请填写独立识图 API 的 Key');
-  const detail = await probe(dialogue || api.apiKey ? api : {...api, apiKey:'sk-none'}, { stream: dialogue ? api.stream ?? true : api.stream === true,
+  const body = { model: api.model, stream: dialogue ? api.stream ?? true : api.stream === true,
     max_tokens: dialogue ? dialogueMaxTokens(api as APIConfig) : MIN_FIXED_OUTPUT_TOKENS, messages: [{ role: 'user', content: [
     { type: 'text', text: '请简短描述图片中的形状和颜色。' },
     { type: 'image_url', image_url: { url: companionTestImage() } },
-  ] }] }, signal, char, undefined, !dialogue, dialogue ? undefined : api.stream === true);
+  ] }] };
+  const detail = await probe(dialogue || api.apiKey ? api : {...api, apiKey:'sk-none'},
+    dialogue ? body : withReasoningEffort(body, api), signal, char, undefined, !dialogue, dialogue ? undefined : api.stream === true);
   return { summary: '已收到图片描述，请核对是否为白底红色圆形', detail };
 }
 

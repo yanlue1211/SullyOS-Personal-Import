@@ -1,3 +1,4 @@
+import { normalizeReasoningEffort, withReasoningEffort } from './reasoningEffort';
 import { prepareStickerVisionImage } from './stickerVisionImage';
 import {readRealMedia} from '../features/experience/format';
 import { getShareCardImageUrls } from './shareCardImages';
@@ -34,6 +35,7 @@ const inFlightDescriptions = new Map<string, Promise<string>>();
 /** 把一份通用模型预设填入独立识图配置，不改变主 API 当前选择。 */
 export const visionApiConfigFromPreset = (preset: ApiPreset, enabled = true): VisionApiConfig => ({
   enabled,
+  reasoningEffort: normalizeReasoningEffort(preset.config.reasoningEffort),
   stream: preset.config.stream === true,
   baseUrl: normalizeApiBaseUrl(preset.config.baseUrl),
   apiKey: normalizeApiCredential(preset.config.apiKey),
@@ -102,7 +104,7 @@ export async function describeImageWithVisionApi(
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${config.apiKey?.trim() || 'sk-none'}`,
       },
-      body: JSON.stringify({
+      body: JSON.stringify(withReasoningEffort({
         model: config.model.trim(),
         messages: [{
           role: 'user',
@@ -114,7 +116,7 @@ export async function describeImageWithVisionApi(
         temperature: 0,
         max_tokens: MIN_FIXED_OUTPUT_TOKENS,
         stream,
-      }),
+      }, config)),
     }, 0, 60_000, { ...meta, slotStream: stream });
 
     options?.onUsage?.(extractApiTokenUsage(data));

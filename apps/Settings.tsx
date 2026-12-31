@@ -617,6 +617,7 @@ const Settings: React.FC = () => {
     typeof apiConfig.temperature === 'number' ? apiConfig.temperature : 0.85
   );
   const [localVisionEnabled, setLocalVisionEnabled] = useState(apiConfig.visionApi?.enabled === true);
+  const [visionEffort, setVisionEffort] = useState(apiConfig.visionApi?.reasoningEffort);
   const [localVisionStream, setLocalVisionStream] = useState(apiConfig.visionApi?.stream === true);
   const [localVisionUrl, setLocalVisionUrl] = useState(apiConfig.visionApi?.baseUrl || '');
   const [localVisionKey, setLocalVisionKey] = useState(apiConfig.visionApi?.apiKey || '');
@@ -1191,11 +1192,12 @@ const Settings: React.FC = () => {
       setLocalVisionEnabled(apiConfig.visionApi?.enabled === true);
   }, [apiConfig.visionApi?.enabled]);
   useEffect(() => {
+      setVisionEffort(apiConfig.visionApi?.reasoningEffort);
       setLocalVisionStream(apiConfig.visionApi?.stream === true);
       setLocalVisionUrl(apiConfig.visionApi?.baseUrl || '');
       setLocalVisionKey(apiConfig.visionApi?.apiKey || '');
       setLocalVisionModel(apiConfig.visionApi?.model || '');
-  }, [apiConfig.visionApi?.stream, apiConfig.visionApi?.baseUrl || '', apiConfig.visionApi?.apiKey || '', apiConfig.visionApi?.model || '']);
+  }, [apiConfig.visionApi?.reasoningEffort, apiConfig.visionApi?.stream, apiConfig.visionApi?.baseUrl || '', apiConfig.visionApi?.apiKey || '', apiConfig.visionApi?.model || '']);
 
   useEffect(() => {
       setLocalMiniMaxKey(apiConfig.minimaxApiKey || '');
@@ -1439,6 +1441,7 @@ const Settings: React.FC = () => {
   const visionDraft = {
       enabled: localVisionEnabled,
       stream: localVisionStream,
+      reasoningEffort: visionEffort,
       baseUrl: normalizeApiBaseUrl(localVisionUrl),
       apiKey: normalizeApiCredential(localVisionKey),
       model: normalizeApiModel(localVisionModel),
@@ -1477,6 +1480,7 @@ const Settings: React.FC = () => {
     const next = visionApiConfigFromPreset(preset);
     setSelectedVisionPresetId(preset.id);
     setLocalVisionEnabled(true);
+    setVisionEffort(next.reasoningEffort);
     setLocalVisionStream(next.stream === true);
     setLocalVisionUrl(next.baseUrl);
     setLocalVisionKey(next.apiKey);
@@ -3022,6 +3026,13 @@ const Settings: React.FC = () => {
                             className="h-5 w-5 accent-violet-500" checked={localVisionStream}
                             onChange={event => { setLocalVisionStream(event.target.checked); setVisionTestResult(null); setSelectedVisionPresetId(null); }} />
                     </label>
+                    <fieldset disabled={!localVisionEnabled}>
+                        <ReasoningEffortField value={visionEffort} onChange={value => {
+                            setVisionEffort(value);
+                            setVisionTestResult(null);
+                            setSelectedVisionPresetId(null);
+                        }} />
+                    </fieldset>
                     <div>
                         <div className="flex justify-between items-center mb-1.5 pl-1">
                             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Model</label>
