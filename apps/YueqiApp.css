@@ -37,3 +37,10 @@
 .yq-home .yq-grid>button:nth-child(2) svg,.yq-home .yq-grid>button:nth-child(3) svg {color:#b5daf4}
 .yq-home .yq-grid small {font-size:11px;color:#cdd8d7}
 .yq-home .yq-grid span {font-size:11px;color:#f6dfa4}
+
+/* Keep field focus inside its existing surface; preserve non-field keyboard focus. */
+.yueqi :is(select,textarea):focus,
+.yueqi input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):focus {
+  outline: none;
+  box-shadow: inset 0 -2px var(--yq-green);
+}
