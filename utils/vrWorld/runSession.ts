@@ -1,3 +1,5 @@
+import { isOutputLimitReason, readFinishReason } from '../outputLimit';
+import { withReasoningEffort } from '../reasoningEffort';
 import {lifeBadgeFields} from '../characterLifeStatus';
 import { resolveCharTimeZone } from '../timezone';
 import { prepareSocialPrivateReply, commitSocialPrivateReply } from '../chatSocialReply';
@@ -630,11 +632,11 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
             data = await safeFetchJson(`${baseUrl}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${vrApi.apiKey || 'sk-none'}` },
-                body: JSON.stringify({
+                body: JSON.stringify(withReasoningEffort({
                     model: vrApi.model,
                     messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn + lifeContext + (invitation?.prompt||"") + socialPrompt + (groupTurn?"\n"+groupTurn.prompt:"") }],
                     temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false,
-                }),
+                }, vrApi)),
             }, 2, 0, { appName: '彼方', charId: char.id, charName: char.name, purpose: '自由活动' });
             logVRApiCall({ ts: callStart, charId: char.id, charName: char.name, charEnabled: !!char.vrState?.enabled, room: room.id, model: vrApi.model, baseUrl, ok: true, ms: Date.now() - callStart });
         } catch (e: any) {
@@ -648,7 +650,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
                 return {ok:false,reason:'resting'};
         }
         const choice = data.choices?.[0];
-        if ((sarMode === 'fishing' || sarMode === 'market') && choice?.finish_reason === 'length') {
+        if ((sarMode === 'fishing' || sarMode === 'market') && isOutputLimitReason(readFinishReason(data))) {
             return {ok:false,room:'sar',reason:'truncated'};
         }
         const content = choice?.message?.content;
@@ -676,7 +678,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
         }
         const titleProposal = extractKanataTitle(aiContent, sarMode === 'fishing' || sarMode === 'garden' || (sarMode === 'market' && !/<ACTION>/i.test(aiContent)));
         aiContent = titleProposal.content;
-        if (!aiContent.trim()) return { ok: false, room: room.id, reason: 'empty' };
+        if (!aiContent.trim()) return { ok: false, room: room.id, reason: isOutputLimitReason(readFinishReason(data)) ? 'truncated' : 'empty' };
 
         const prevState = char.vrState || { enabled: true, intervalMinutes: VR_DEFAULT_INTERVAL_MIN };
         let activity = '';

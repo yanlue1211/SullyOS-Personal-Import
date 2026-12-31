@@ -78,7 +78,8 @@ import TheaterPlayer from '../components/schedule/TheaterPlayer';
 import { buildSARMemoryBoundaryInstruction, formatMessageWithTime, normalizeMessageContent } from '../utils/messageFormat';
 import MemoryResultCard from '../components/chat/MemoryResultCard';
 import { retrySharedXhsNote, sendSharedXhsNote } from '../utils/sendSharedXhsNote';
-import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, expandShortUrl, type ExtractedWebpage } from '../utils/webpageExtractor';
+import { resolveSharedXhsLink } from '../utils/xhsShareRead';
+import { extractWebpageContent, detectFirstUrl, detectXhsShortUrl, extractXhsShareTitle, isXhsUrl, extractXhsNoteLink, type ExtractedWebpage } from '../utils/webpageExtractor';
 import { isVideoShareUrl, parseVideoShareUrl } from '../utils/videoParser';
 import { extractVideoFrames } from '../utils/shareVideoFrames';
 import { isDevDebugAvailable } from '../utils/devDebug';
@@ -1836,20 +1837,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
             // 同时识别桌面/旧版 xhslink.com 与手机版新版 xhslink.cn。
             const xhsShortUrl = detectXhsShortUrl(text);
             if ((xhsFullNoteId || xhsShortUrl) && await decideLinkCard('xhsCards')) {
-                let sourceLink = xhsFullNote;
-                let shortLinkError = '';
-                // 短链（xhslink.com / xhslink.cn）不含 id/token —— 先经 sfworker 展开成真实链接再提取。
-                if (!sourceLink && xhsShortUrl) {
-                    try {
-                        const finalUrl = await expandShortUrl(xhsShortUrl);
-                        sourceLink = extractXhsNoteLink(finalUrl);
-                        if (!sourceLink) shortLinkError = '短链返回的页面中未找到笔记地址';
-                        if (isDevDebugAvailable()) console.log('[卡片调试] 小红书短链展开 →', finalUrl, '| noteId =', sourceLink?.noteId);
-                    } catch (e) {
-                        console.warn('xhslink 短链展开失败:', e);
-                        shortLinkError = e instanceof Error ? e.message : '短链展开失败';
-                    }
-                }
+                const { link: sourceLink, error: shortLinkError } = await resolveSharedXhsLink(text);
                 // 兼容旧版「【标题 | 小红书】」和新版「标题 ... 短链 打开【小红书】」。
                 // 不能直接取第一个【】块：新版唯一的括号内容是应用名，会把卡片标题错误写成“小红书”。
                 const titleFromText = extractXhsShareTitle(text);
@@ -1888,7 +1876,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                     }
                     xhsCardCreated = true;
                 } else {
-                    addToast(`小红书链接解析失败，原消息已保留。通常是网络或代理导致短链无法展开：请尝试开启/关闭科学上网、切换 Wi‑Fi/流量，并检查网络代理与小红书 Lite 配置。${shortLinkError ? `（${shortLinkError}）` : ''}`, 'error');
+                    addToast(`小红书链接解析失败，原消息已保留。${shortLinkError || ''}`, 'error');
                 }
             }
 

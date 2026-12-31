@@ -22,7 +22,7 @@ const answer = (...steps: ((turn: string) => any)[]) => {
     for (const step of steps) mock.mockImplementationOnce(async (_url, options) => step(turnOf(options)));
 };
 const deps = (world: WorldProfile) => ({
-    world, characters: chars, apiConfig: { baseUrl: 'https://test.invalid', model: 'test' } as any,
+    world, characters: chars, apiConfig: { baseUrl: 'https://test.invalid', model: 'test', reasoningEffort:'medium' } as any,
     userProfile: { name: '小明' } as any, groups: [], trigger: 'observe' as const,
 });
 const directive = (id: string, charId: string) => ({ id, charId, impulseText: '想辞职', text: `心声${id}`, createdRound: 0 });
@@ -56,6 +56,7 @@ describe('演绎写回', () => {
             async () => beat('乙的一天'),
         );
         expect((await runWorldEpisode(deps(w))).ok).toBe(true);
+        expect(JSON.parse(String(vi.mocked(safeFetchJson).mock.calls[0][1].body))).toMatchObject({reasoning_effort:'medium'});
         const saved = (await DB.getWorld(w.id))!;
         expect(saved.worldview).toBe('新设定');
         expect(saved.directives?.map(d => d.id)).toEqual(['d1']);

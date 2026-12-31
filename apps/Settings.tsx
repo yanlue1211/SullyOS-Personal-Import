@@ -42,6 +42,8 @@ import { loadUserLocationConfig, type UserLocationConfig } from '../utils/userLo
 import { saveUserLocationConfig } from '../utils/userLocation';
 import { consumeHolidaySettings, hasHolidaySettingsRequest, type UserHolidayConfig } from '../utils/userHolidays';
 import { NotionManager, FeishuManager, RealtimeContextManager } from '../utils/realtimeContext';
+import { describeLiteTest, reportXhsFailure } from '../utils/xhsShareRead';
+import { classifyXhsFailure } from '../utils/xhsDiagnostics';
 import { XhsMcpClient } from '../utils/xhsMcpClient';
 import { resolveXhsDeploymentMode } from '../utils/xhsMcpConfig';
 import { getMcdToken, setMcdToken as saveMcdToken, isMcdEnabled, setMcdEnabled as saveMcdEnabled, testMcdConnection, resetMcdSession } from '../utils/mcdMcpClient';
@@ -874,6 +876,17 @@ const Settings: React.FC = () => {
   const [rtXhsPlatform, setRtXhsPlatform] = useState<'xhs' | 'rednote' | undefined>(realtimeConfig.xhsMcpConfig?.platform);
   const [rtXhsGuideOpen, setRtXhsGuideOpen] = useState(false);
   const [rtTestStatuses, setRtTestStatuses] = useState<Record<string, string>>({});
+  const [xhsTestLink, setXhsTestLink] = useState('');
+  const [xhsTesting, setXhsTesting] = useState(false);
+  const xhsTestRun = useRef(0);
+  useEffect(() => {
+      ++xhsTestRun.current;
+      setXhsTesting(false);
+      setRtTestStatuses(previous => previous['xhs-lite'] || previous['xhs-local']
+          ? { ...previous, 'xhs-lite': '', 'xhs-local': '' } : previous);
+      if (!showRealtimeModal || !rtXhsMcpEnabled || rtXhsMode !== 'lite') setXhsTestLink('');
+      return () => { ++xhsTestRun.current; };
+  }, [showRealtimeModal, rtXhsMode, rtXhsMcpEnabled, rtXhsLocalUrl, rtXhsCookie, xhsTestLink]);
   const renderRtTestStatus = (key: string) => {
       const status = rtTestStatuses[key];
       return status ? <div role="status" aria-live="polite" className={`p-3 rounded-xl text-xs font-medium whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${status.includes('成功') ? 'bg-emerald-100 text-emerald-700' : status.includes('失败') || status.includes('错误') ? 'bg-red-100 text-red-600' : 'bg-slate-100 text-slate-600'}`}>{status}</div> : null;
@@ -2224,12 +2237,22 @@ const Settings: React.FC = () => {
           setRtTestStatus('请先粘贴小红书 cookie');
           return;
       }
+      const lite = rtXhsMode === 'lite';
+      const start = performance.now();
+      const run = ++xhsTestRun.current;
+      setXhsTesting(true);
       setRtTestStatus('正在连接...');
       try {
-          const result = await XhsMcpClient.testConnection(
-              urlToUse,
-              cookieToUse,
-          );
+          const result = await XhsMcpClient.testConnection(urlToUse, cookieToUse, undefined, lite);
+          if (run !== xhsTestRun.current) return;
+          if (lite) {
+              if (result.loggedIn && xhsTestLink.trim()) setRtTestStatus('代理已连通，账号已登录，正在读取测试笔记…');
+              const status = await describeLiteTest(result, urlToUse, xhsTestLink, start, cookieToUse || '');
+              if (run !== xhsTestRun.current) return;
+              setRtTestStatus(status);
+              if (!result.connected || !result.loggedIn) return;
+              XhsMcpClient.setCookie(cookieToUse);
+          }
           if (result.connected) {
               // 昵称 / 用户 ID / xsecToken 一律不带
               trackEvent('测试小红书桥接连接', { mode: rtXhsMode === 'lite' ? 'lite' : 'local', result: 'connected' });
@@ -2239,7 +2262,7 @@ const Settings: React.FC = () => {
               const loginInfo = result.loggedIn
                   ? `${platformInfo} | ${result.nickname ? `账号: ${result.nickname}` : '已登录'}${result.userId ? ` (ID: ${result.userId})` : ''}${tokenInfo}`
                   : ' | 未登录，请检查 cookie 或登录小红书';
-              setRtTestStatus(`连接成功! ${toolCount} 个功能可用${loginInfo}`);
+              if (!lite) setRtTestStatus(`连接成功! ${toolCount} 个功能可用${loginInfo}`);
               // 自动填充：只在用户未手动填写时覆盖
               if (result.nickname && !rtXhsNickname) setRtXhsNickname(result.nickname);
               if (result.userId && !rtXhsUserId) setRtXhsUserId(result.userId);
@@ -2264,8 +2287,10 @@ const Settings: React.FC = () => {
               setRtTestStatus(`连接失败: ${result.error}`);
           }
       } catch (e: any) {
-          trackEvent('测试小红书桥接连接', { mode: rtXhsMode === 'lite' ? 'lite' : 'local', result: 'network-error' });
-          setRtTestStatus(`网络错误: ${e.message}`);
+          if (run !== xhsTestRun.current) return;
+          setRtTestStatus(`连接测试失败，${reportXhsFailure('连接测试', classifyXhsFailure(e), start)}`);
+      } finally {
+          if (run === xhsTestRun.current) setXhsTesting(false);
       }
   };
 
@@ -4822,11 +4847,11 @@ const Settings: React.FC = () => {
                           <div className="grid grid-cols-2 gap-2">
                               <div>
                                   <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">小红书昵称</label>
-                                  <ApiInput value={rtXhsNickname} onChange={e => setRtXhsNickname(e.target.value)} className="w-full bg-white/80 border border-red-200 rounded-xl px-3 py-2 text-[11px]" placeholder="手动填写" />
+                                  <ApiInput disabled={xhsTesting} value={rtXhsNickname} onChange={e => setRtXhsNickname(e.target.value)} className="w-full bg-white/80 border border-red-200 rounded-xl px-3 py-2 text-[11px]" placeholder="手动填写" />
                               </div>
                               <div>
                                   <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">用户 ID</label>
-                                  <ApiInput value={rtXhsUserId} onChange={e => setRtXhsUserId(e.target.value)} className="w-full bg-white/80 border border-red-200 rounded-xl px-3 py-2 text-[11px] font-mono" placeholder="可选，用于查看主页" />
+                                  <ApiInput disabled={xhsTesting} value={rtXhsUserId} onChange={e => setRtXhsUserId(e.target.value)} className="w-full bg-white/80 border border-red-200 rounded-xl px-3 py-2 text-[11px] font-mono" placeholder="可选，用于查看主页" />
                               </div>
                           </div>
                           <p className="text-[10px] text-red-500/70 leading-relaxed">
@@ -4874,16 +4899,24 @@ const Settings: React.FC = () => {
                               <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">小红书 Cookie</label>
                               <textarea value={rtXhsCookie} onChange={e => { setRtXhsCookie(e.target.value); setRtXhsPlatform(undefined); }} rows={2} className="w-full bg-white/80 border border-rose-200 rounded-xl px-3 py-2 text-[10px] font-mono resize-y" placeholder="a1=...; web_session=...; （从浏览器登录后复制完整 cookie）" />
                           </div>
-                          <button onClick={testXhsMcp} className="w-full py-2 bg-rose-100 text-rose-600 text-xs font-bold rounded-xl active:scale-95 transition-transform">测试连接</button>
+                          <label className="block text-xs font-bold text-rose-800">
+                              测试笔记（可选）
+                              <input autoComplete="off" spellCheck={false} value={xhsTestLink}
+                                  onChange={event => setXhsTestLink(event.target.value)}
+                                  className="mt-1 w-full rounded-xl border border-rose-200 bg-white/80 px-3 py-2 text-xs font-normal"
+                                  placeholder="粘贴小红书链接或分享文案" />
+                          </label>
+                          <p className="text-[11px] leading-relaxed text-slate-600">留空只检查代理和登录。测试笔记不读取评论，不保存链接，也不会发送消息。</p>
+                          <button disabled={xhsTesting} onClick={testXhsMcp} className="w-full py-2 bg-rose-100 text-rose-600 text-xs font-bold rounded-xl active:scale-95 transition-transform">{xhsTesting ? '测试中…' : '测试连接'}</button>
                           {renderRtTestStatus('xhs-lite')}
                           <div className="grid grid-cols-2 gap-2">
                               <div>
                                   <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">小红书昵称</label>
-                                  <ApiInput value={rtXhsNickname} onChange={e => setRtXhsNickname(e.target.value)} className="w-full bg-white/80 border border-rose-200 rounded-xl px-3 py-2 text-[11px]" placeholder="测试连接后自动获取" />
+                                  <ApiInput disabled={xhsTesting} value={rtXhsNickname} onChange={e => setRtXhsNickname(e.target.value)} className="w-full bg-white/80 border border-rose-200 rounded-xl px-3 py-2 text-[11px]" placeholder="测试连接后自动获取" />
                               </div>
                               <div>
                                   <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">用户 ID</label>
-                                  <ApiInput value={rtXhsUserId} onChange={e => setRtXhsUserId(e.target.value)} className="w-full bg-white/80 border border-rose-200 rounded-xl px-3 py-2 text-[11px] font-mono" placeholder="自动获取" />
+                                  <ApiInput disabled={xhsTesting} value={rtXhsUserId} onChange={e => setRtXhsUserId(e.target.value)} className="w-full bg-white/80 border border-rose-200 rounded-xl px-3 py-2 text-[11px] font-mono" placeholder="自动获取" />
                               </div>
                           </div>
                           <div>
