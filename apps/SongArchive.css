@@ -10,7 +10,7 @@
   content:"";position:absolute;inset:8px;border-radius:15px;border:1px dashed #fff6;z-index:-1
 }
 .archive-jacket .text-sm:first-of-type {font:10px monospace;letter-spacing:.15em;color:#fae3a9}
-.archive-stitch {position:absolute;inset:0 4% 0 auto;width:29%;height:100%;padding:8px;transform:rotate(8deg)}
+.archive-stitch {position:absolute;inset:0 4% 0 auto;width:29%;height:82%;max-width:98px;margin:auto 0;filter:brightness(1.5) saturate(.74)}
 .archive-jacket>div {width:68%}
 .archive-stack {margin-top:14px;display:grid;gap:9px}
 .archive-stack>button {border:1px solid #dce6da;border-radius:18px;color:#28473d;padding:14px}
@@ -22,5 +22,4 @@
   background:radial-gradient(circle,#b6d2ae 0 39%,transparent 40%),repeating-radial-gradient(#1d2d28 0 1px,#36433e 2px 3px)
 }
 .archive-disc svg {width:15px}
-.archive-stitch {height:auto;aspect-ratio:1;max-width:98px;margin:auto 0;background:#fff8e8;border-radius:50%}
 .archive-stack .archive-disc+div {min-width:0}

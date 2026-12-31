@@ -477,17 +477,16 @@
   background:linear-gradient(var(--mist),var(--thread-wash) 40%);
   padding-top:calc(var(--chrome-top,var(--safe-top,0px)) + 12px);
 }
-.anyu[data-thread] header>select {background:#fffc;font-size:14px;max-width:40%}
-.anyu[data-thread] .ay-dawn {background:linear-gradient(145deg,#fffdf6,var(--thread-pale) 60%,var(--thread-silk))}
-.anyu[data-thread] .ay-dawn small {color:var(--muted)}
-.anyu .ay-dawn .ay-patch {position:absolute;right:6%;top:10px;width:85px;height:85px}
+.anyu[data-thread] header>select {background:transparent;font:14px sans-serif;max-width:40%;height:44px;padding-block:0}
+.anyu[data-thread] .ay-dawn {min-height:160px;background:linear-gradient(135deg,#f0fae9,#a5daca 85%)}
+.anyu[data-thread=blue] .ay-dawn {background:linear-gradient(135deg,#eefaff,#a4def8)}
+.anyu[data-thread=yellow] .ay-dawn {background:linear-gradient(135deg,#fff6d9,#ffd49b)}
+.anyu[data-thread] .ay-dawn small {color:var(--thread-ink)}
+.anyu .ay-dawn .ay-patch {position:absolute;right:5%;bottom:42px;width:min(34%,112px);aspect-ratio:1}
 .anyu .ay-patch img {width:100%;height:100%}
-.anyu .ay-dawn>svg circle {fill:var(--thread-light)}
-.anyu .ay-dawn>svg path:nth-of-type(1) {fill:var(--thread-silk)}
-.anyu .ay-dawn>svg path:nth-of-type(2) {fill:var(--thread-accent);opacity:.55}
-.anyu .ay-dawn>svg path:nth-of-type(3) {fill:var(--thread-accent)}
-.anyu .ay-dawn>svg path:nth-of-type(4) {fill:var(--thread-deep)}
-.anyu .ay-dawn>svg path:last-child {stroke:var(--thread-accent)}
+.anyu .ay-dawn div:last-child {max-width:55%;overflow-wrap:anywhere}
+.anyu .ay-dawn h2 {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.anyu[data-thread] header button {box-shadow:none;background:transparent}
 .anyu[data-thread] .ay-launch {
   background:linear-gradient(115deg,var(--thread-deep),var(--thread-accent));
   box-shadow:0 7px 18px #172f2017;

@@ -23,13 +23,8 @@
 <path fill="none" d="M80 76v3m-7 1q3 4 7-1q4 5 7 1" stroke="#593327" stroke-width="2.2"/>
 </g>
 </g>
-<path fill="#a2e3ae" d="M52 84Q94 119 133 87L132 104Q86 129 47 96Z" stroke="#419778" stroke-width="3"/>
-<g transform="rotate(20 71 105)">
-<ellipse cx="71" cy="105" rx="10" ry="12" fill="#695039"/>
-<ellipse cx="71" cy="103" rx="7" ry="9" fill="#fffdf6"/>
-</g>
-<ellipse cx="112" cy="108" rx="10" ry="12" fill="#695039"/>
-<ellipse cx="112" cy="106" rx="7" ry="9" fill="#fffdf6"/>
+<path d="M49 89Q57 100 73 102Q108 110 128 89Q126 120 99 124Q61 128 49 89Z" fill="#82cda9" stroke="#396550" stroke-width="3"/>
+<path d="M64 95C57 110 79 116 81 102M89 103C90 117 111 111 106 98" fill="#fffdf6" stroke="#695039" stroke-width="3"/>
 <g transform="translate(137 27) scale(0.97)">
 <path fill="#ffcd46" d="M0-13Q2-2 10 0Q2 2 0 13Q-2 2-10 0Q-2-2 0-13" stroke="none" stroke-width="2"/>
 </g>

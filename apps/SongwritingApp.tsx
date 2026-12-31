@@ -190,8 +190,9 @@ const SongwritingApp: React.FC = () => {
     const { closeApp, openApp, songs, addSong, updateSong, deleteSong, characters, apiConfig, addToast, userProfile, characterGroups } = useOS();
     const { addLocalSong, removeLocalSong, localAlbumSongs, playSong, current: currentMusicSong, markRegenerating } = useMusic();
 
-    const [showCovers,setShowCovers]=useState<'new'|'history'|null>(null);
-    const [listen,setListen]=useState(false);
+    const [shelfTab,setShelfTab] = useState<'books'|'originals'|'covers'>('books');
+    const creationMenu = useRef<HTMLDialogElement>(null);
+    const [choosing,setChoosing] = useState(false);
     const [studioTheme,setStudioTheme] = useState<StudioTheme>('moon-sheep');
     useEffect(()=>{let active=true;void DB.getAssetRaw('songwriting:theme').then(t=>{if(active&&(t==='moon-sheep'||t==='ocean-dog'||t==='star-fox'))setStudioTheme(t);}).catch(()=>{});return()=>{active=false;};},[]);
     const changeStudioTheme=(t:StudioTheme)=>{setStudioTheme(t);void DB.saveAssetRaw('songwriting:theme',t).catch(()=>addToast('主题保存失败，请重试','error'));};
@@ -200,7 +201,7 @@ const SongwritingApp: React.FC = () => {
       : studioTheme==='moon-sheep' ? {bg:'#f5faf3',bgDeep:'#edf5ed',bgTint:'#e3f0eb',primary:'#3c7057',accent:'#a1c3a8',soft:'#dfecdf',glow:'#bfdbbc',sakura:'#bfdbe9',lavender:'#c9e0ec',text:'#34574e',muted:'#78968b',faint:'#9cb5a8'} : {bg:'#f4f9fc',bgDeep:'#edf5fa',bgTint:'#e4f1f5',primary:'#316d96',accent:'#a3c7d9',soft:'#dfedf3',glow:'#c2deea',sakura:'#c7dfc9',lavender:'#cee4d0',text:'#365b70',muted:'#7a99a7',faint:'#a0bac8'})};
 
     // Navigation
-    const [view, setView] = useState<'shelf' | 'create' | 'partner' | 'write' | 'preview'>('shelf');
+    const [view, setView] = useState<'shelf' | 'create' | 'partner' | 'write' | 'preview' | 'cover'>('shelf');
     const [studioEntryTab, setStudioEntryTab] = useState<'lyrics' | 'production'>('lyrics');
     const [activeSong, setActiveSong] = useState<SongSheet | null>(null);
 
@@ -213,6 +214,8 @@ const SongwritingApp: React.FC = () => {
     const [tempLyricStyleCategory, setTempLyricStyleCategory] = useState<LyricStyleCategory>('chinese');
     const [tempCollaboratorId, setTempCollaboratorId] = useState('');
     useAppShortcut(ShortcutAppID.Songwriting, intent => {
+        creationMenu.current?.close();
+        setChoosing(false);
         if (intent.entryId === 'create') { setTempCollaboratorId(intent.characterId || ''); setView('create'); return; }
         const target = songs.find(song => song.id === intent.resourceId);
         setActiveSong(target || null); setLineDrafts({}); setWorkMode('notebook'); setView(target ? 'write' : 'shelf');
@@ -1674,10 +1677,11 @@ const SongwritingApp: React.FC = () => {
 
     useLocalBackHandler(()=>{if(showCoverConfirm){setShowCoverConfirm(false);return true;}if(showCustomPrompt){setShowCustomPrompt(false);return true;}return false;},60,showCustomPrompt||showCoverConfirm);
     useLocalBackHandler(() => {
-        if (showCovers) setShowCovers(null);
-        else setListen(false);
+        if (choosing) creationMenu.current?.close();
+        else if (view === 'cover' || view === 'create') setView('shelf');
+        else setShelfTab('books');
         return true;
-    }, 20, view === 'shelf' && (!!showCovers || listen));
+    }, 20, view === 'cover' || view === 'create' || (view === 'shelf' && (choosing || shelfTab !== 'books')));
     const renderCoverModal = () => activeSong ? (
                 <Modal isOpen={showCoverConfirm} title="给这首歌选个封面" onClose={() => setShowCoverConfirm(false)}>
                     <div className="space-y-4">
@@ -2141,7 +2145,14 @@ const SongwritingApp: React.FC = () => {
     // ==================== RENDER ====================
 
     // --- Shelf View ---
-    if(view==='shelf'&&showCovers)return <React.Suspense fallback={<div>正在打开翻唱…</div>}><CoverStudio returnLabel={listen ? "原创" : "手帖"} initial={showCovers} theme={studioTheme} colors={MusicC} characters={characters} back={()=>setShowCovers(null)}/></React.Suspense>;
+    if (view === 'cover') return <React.Suspense fallback={<div>正在打开翻唱…</div>}>
+        <CoverStudio theme={studioTheme} colors={MusicC} characters={characters}
+            back={()=>setView('shelf')} onSubmitted={()=>{
+                setShelfTab('covers');
+                setView('shelf');
+                addToast('翻唱已提交，可在听翻唱里查看进度', 'success');
+            }}/>
+    </React.Suspense>;
     if (view === 'shelf') {
         // A Haimian full-song result is a finished audio work even if its lyrics were not separately finalized.
         // Keep the original lyric status intact, only change the bookshelf grouping.
@@ -2151,20 +2162,41 @@ const SongwritingApp: React.FC = () => {
 
         return (
             <div
-                className="sw-shelf h-full w-full flex flex-col relative overflow-hidden" data-thread={studioColors[studioTheme]}>
+                data-listening={shelfTab!=='books'} className="sw-shelf h-full w-full flex flex-col relative overflow-hidden" data-thread={studioColors[studioTheme]}>
                 <header className="sw-shelf-top">
-                    <button aria-label={listen ? "返回手帖" : "返回桌面"} onClick={listen ? () => setListen(false) : closeApp}>‹</button>
+                    <button aria-label={shelfTab==='books' ? "返回桌面" : "返回手帖"} onClick={shelfTab==='books' ? closeApp : () => setShelfTab('books')}>‹</button>
                     <h1>歌词手帖</h1>
-                    <button title="新建歌词本" onClick={() => { trackEvent('开始新建乐谱'); setView('create'); }}>＋ 写歌</button>
+                    <button className="sw-add" aria-label="新建作品" aria-haspopup="dialog" aria-expanded={choosing}
+                        onClick={()=>{creationMenu.current?.showModal();setChoosing(true)}}>
+                        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24">
+                            <path d="M4 12h16M12 4v16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                        </svg>
+                    </button>
                 </header>
+                <dialog ref={creationMenu} className="sw-choose" aria-label="新建作品" onClose={()=>setChoosing(false)}
+                    onClick={e=>{if(e.target===e.currentTarget) creationMenu.current?.close()}}>
+                    <div>
+                        <button onClick={()=>{setChoosing(false);creationMenu.current?.close();trackEvent('开始新建乐谱');setView('create')}}>
+                            <span aria-hidden="true">♬</span>写歌
+                        </button>
+                        <button onClick={()=>{setChoosing(false);creationMenu.current?.close();setView('cover')}}>
+                            <svg viewBox="0 0 24 24" aria-hidden="true" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                                <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0014 0M12 17v4m-3 0h6"/>
+                            </svg>翻唱
+                        </button>
+                    </div>
+                </dialog>
                 <nav className="sw-library-nav" aria-label="手帖与录音">
-                    <button aria-pressed={!listen} onClick={()=>setListen(false)}>我的手帖</button>
-                    <button aria-pressed={listen} onClick={()=>setListen(true)}>听原创</button>
-                    <button onClick={()=>setShowCovers('history')}>听翻唱</button>
-                    <button className="sw-open-cover" onClick={()=>setShowCovers('new')}>＋ 翻唱</button>
+                    <button aria-pressed={shelfTab==='books'} onClick={()=>setShelfTab('books')}>我的手帖</button>
+                    <button aria-pressed={shelfTab==='originals'} onClick={()=>setShelfTab('originals')}>听原创</button>
+                    <button aria-pressed={shelfTab==='covers'} onClick={()=>setShelfTab('covers')}>听翻唱</button>
                 </nav>
-                <div key={listen?'audio':'books'} className="sw-scroll flex-1 overflow-y-auto no-scrollbar">
-                    {listen ? <React.Suspense fallback={<p>正在打开成品…</p>}><RecordShelf songs={songs} characters={characters}/></React.Suspense> : <>
+                <div key={shelfTab} className="sw-scroll flex-1 overflow-y-auto no-scrollbar">
+                    {shelfTab!=='books' ? <React.Suspense fallback={<p>正在打开成品…</p>}>
+                        {shelfTab==='covers'
+                            ? <CoverStudio initial="history" theme={studioTheme} colors={MusicC} characters={characters} back={()=>setShelfTab('books')}/>
+                            : <RecordShelf songs={songs} characters={characters}/>}
+                    </React.Suspense> : <>
                     <section className="sw-album">
                         <div>
                             <small>SONGBOOK　/　{String(songs.length).padStart(2,'0')}</small>
@@ -2338,7 +2370,7 @@ const SongwritingApp: React.FC = () => {
                 {/* Header — back + decorative title */}
                 <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--safe-top)' }}>
                   <div className="h-16 flex items-center justify-between px-4">
-                    <button onClick={() => setView('shelf')} className="p-2 -ml-2 rounded-full hover:bg-white/60 active:scale-95 transition-transform" style={{ color: MusicC.primary }}>
+                    <button aria-label="返回作品列表" onClick={() => setView('shelf')} className="p-2 -ml-2 rounded-full hover:bg-white/60 active:scale-95 transition-transform" style={{ color: MusicC.primary }}>
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
                     </button>
                     <div className="flex flex-col items-center">

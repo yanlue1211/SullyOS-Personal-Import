@@ -49,23 +49,37 @@ export function originals(songs:SongSheet[],characters:{id:string;name:string}[]
 
 export default function RecordShelf({songs,characters}:{songs:SongSheet[];characters:{id:string;name:string}[]}) {
   const {credentials}=useHaimianCredentials();
-  const [filters,setFilters]=useState(['','']);
-  const [limit,more]=useState(15);
   const rows=React.useMemo(()=>originals(songs,characters),[songs,characters]);
-  const visible=rows.filter(row=>matchesRecord(row.title,row.artist,filters));
-  return <section className="sw-records">
-    <RecordFilter value={filters} change={next=>{setFilters(next);more(15)}} artists={rows.map(r=>r.artist)}/>
-    <h2>原创成品　{visible.length}</h2>
-    {!visible.length&&<p>{rows.length?'没有匹配的歌曲':'还没有录音。歌词定稿后仍可在手帖里查看。'}</p>}
-    {visible.slice(0,limit).map(row=><article key={row.source+':'+row.id}>
-      <div className="sw-track"><i className="sw-record"/><div><strong>{row.title}</strong>
-        <small>与 {row.artist} 创作　·　{row.version}</small></div></div>
+  return <RecordingList rows={rows} title="原创成品" empty="还没有录音。点右上角的＋开始写歌。"
+    rowKey={row=>row.source+':'+row.id} subtitle={row=>'与 '+row.artist+' 创作　·　'+row.version}>
+    {row=>
       <TaskPlayer id={row.id} reset={0} load={async()=>{
         if(row.source==='haimian') return fetchSongFile(row.id,credentials);
         const file=await loadSongAudioBlob(row.id);
         if(!file)throw Error('未找到本地音频，请检查原手帖');
         return file;
       }}/>
+    }
+  </RecordingList>;
+}
+
+export function RecordingList<T extends {title:string;artist:string}>({
+  rows,title,empty,rowKey,subtitle,children,tools
+}:{
+  rows:T[];title:string;empty:string;rowKey:(row:T)=>string;subtitle:(row:T)=>string;
+  children:(row:T)=>React.ReactNode;tools?:React.ReactNode;
+}){
+  const [filters,setFilters]=useState(['','']);
+  const [limit,more]=useState(15);
+  const visible=rows.filter(row=>matchesRecord(row.title,row.artist,filters));
+  return <section className="sw-records">
+    <RecordFilter value={filters} change={next=>{setFilters(next);more(15)}} artists={rows.map(r=>r.artist)}/>
+    <div className="sw-record-title"><h2>{title}　{visible.length}</h2>{tools}</div>
+    {!visible.length&&<p>{rows.length?'没有匹配的歌曲':empty}</p>}
+    {visible.slice(0,limit).map(row=><article key={rowKey(row)}>
+      <div className="sw-track"><i className="sw-record"/><div><strong>{row.title || '无名'}</strong>
+        <small>{subtitle(row)}</small></div></div>
+      {children(row)}
     </article>)}
     {visible.length>limit&&<button className="sw-more" onClick={()=>more(limit+15)}>查看更多</button>}
   </section>;

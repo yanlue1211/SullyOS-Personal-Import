@@ -177,7 +177,7 @@ const SongArchiveApp: React.FC = () => {
       {!active ? (
         <div className="overflow-y-auto min-h-0 flex-1 px-5 pb-10">
           <div className="archive-jacket">
-            <PersonalMotif theme="green" className="archive-stitch"/>
+            <PersonalMotif weight={0.36} theme="green" className="archive-stitch"/>
             <div className="text-sm opacity-80">MY SOUND ARCHIVE</div>
             <div className="text-3xl font-bold mt-2">{rows.length} <span className="text-sm font-normal">首已存档</span></div>
             <div className="text-xs opacity-85 mt-2">一次分析，所有角色共享。</div>
