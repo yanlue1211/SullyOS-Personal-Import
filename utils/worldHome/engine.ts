@@ -60,11 +60,77 @@ export interface WorldEpisodeDeps {
 export interface WorldEpisodeResult {
     ok: boolean;
     reason?: string;
+    issue?: string;
     episode?: WorldEpisode;
 }
 
 const genId = (p: string) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-const running = new Set<string>();
+const running = new Map<string, AbortController>();
+const notices = new Map<string, string>();
+export const worldNotice = (id: string) => notices.get(id);
+export const worldStopping = (id: string) => !!running.get(id)?.signal.aborted;
+export function stopWorldRun(id: string) {
+    const control = running.get(id);
+    if (!control || control.signal.aborted) return;
+    control.abort();
+    dispatch('world-stopping', { worldId: id });
+}
+
+// 同时兼容个人版 safeFetchJson 的 API Error 前缀与作者的结构化错误。
+const OUT_OF_QUOTA = /insufficient[_\s-]?(?:(?:user|account)[_\s-]?)?(?:quota|balance|credit|fund)|(?:credit|balance|billing)[_\s-]?(?:balance[_\s-]?)?(?:exhausted|hard[_\s-]?limit|limit[_\s-]?reached)|exceeded_current_quota_error|\bbalance\b[^.\n]{0,20}(?:not enough|exhausted|used up|too low)|(?:余额|额度)(?:已经?)?(?:不足|用尽|用完|耗尽)|余额为\s*0(?![.\d])|欠费/i;
+function failureReason(error: unknown) {
+    const outer = error as { httpStatus?: number; message?: string; cause?: { httpStatus?: number; message?: string } };
+    const raw = outer?.httpStatus ? outer : outer?.cause ?? outer;
+    const message = String(raw?.message ?? '');
+    const status = Number(raw?.httpStatus || /^API Error (\d{3}):/.exec(message)?.[1] || /^API[^\n(]*\(HTTP (\d{3})\)/.exec(message)?.[1]);
+    if (OUT_OF_QUOTA.test(message)) return 'quota';
+    if ([429, 503, 529].includes(status)) return 'overloaded';
+    if (status === 401 || status === 403) return 'auth';
+    if (message.includes('模型没有返回正文')) return 'empty';
+    return 'error';
+}
+
+const reasons: Record<string, string> = {
+    'no-members': '这个世界还没有住进角色，请先选择成员。',
+    'no-api': '请先配置家园或系统 API。',
+    'no-world': '世界已删除或进度已变化，请重新进入。',
+    'caught-up': '已经跟上现实时间，请等下一时段。',
+    stopped: '已停止。', overloaded: '服务繁忙，已提前结束。', quota: '请检查接口余额或额度。',
+    auth: '请检查 API 密钥和访问权限。', empty: '模型没有返回正文。',
+    'all-beats-failed': '本轮没有角色演绎成功。', changed: '世界进度已变化，请刷新。',
+    npc: '镇上回应未生成。', chapter: '本卷总结未写入，可稍后补写。',
+    'no-char': '角色已不在这个世界。', 'no-episode': '这一段记录已不存在。',
+    'not-latest': '只能重演最新一段。', archived: '这一段已结卷。',
+};
+
+async function runTask(worldId: string, kind: 'observe' | 'tick' | 'reroll' | 'chapter',
+    execute: (signal: AbortSignal) => Promise<WorldEpisodeResult>): Promise<WorldEpisodeResult> {
+    if (running.has(worldId)) return { ok: false, reason: 'busy' };
+    const controller = new AbortController();
+    running.set(worldId, controller);
+    notices.delete(worldId);
+    dispatch('world-task-start', { worldId, kind });
+    try {
+        const result = await execute(controller.signal);
+        // 已提交部分的中断也要通知列表；正常收尾已有自己的完成事件。
+        if (!result.ok && result.episode) {
+            const { id: episodeId, storyTime, round } = result.episode;
+            dispatch('world-episode-done', { worldId, episodeId, storyTime, round });
+        }
+        if (!result.ok || result.issue) {
+            const why = result.issue || result.reason || 'error';
+            const detail = reasons[why] || '本次生成未完整完成。';
+            const next = kind === 'reroll' ? '原记录已保留。'
+                : kind === 'chapter' ? '原文已保留，可稍后补写。'
+                : result.episode ? '已完成的剧情已保存。' : '';
+            notices.set(worldId, detail + next);
+        }
+        return result;
+    } finally {
+        running.delete(worldId);
+        dispatch('world-episode-end', { worldId });
+    }
+}
 
 /** 读家园全局 API（设置弹窗写入 localStorage 的 'world_home_api'；不设返回 null）。 */
 function readWorldHomeApiOverride(): { baseUrl: string; apiKey: string; model: string } | null {
@@ -318,22 +384,25 @@ async function buildFullDayScheduleBlock(world: WorldProfile, char: CharacterPro
 }
 
 async function closeDueChapter(world: WorldProfile, members: CharacterProfile[],
-    api: { baseUrl: string; apiKey: string; model: string }): Promise<boolean> {
+    api: { baseUrl: string; apiKey: string; model: string }, signal: AbortSignal): Promise<boolean> {
     const toClock = dueChapterClock(world);
     if (toClock === null || world.chapters?.some(c => c.toClock === toClock)) return false;
     const fromClock = toClock - SIM_CHAPTER_CLOCKS;
     const index = toClock / SIM_CHAPTER_CLOCKS;
     const episodes = (await DB.getWorldEpisodes(world.id, Infinity)).filter(e => e.round > fromClock && e.round <= toClock);
+    signal.throwIfAborted();
     dispatch('world-chapter-start', { worldId: world.id, index });
     const chapter = await summarizeChapter({
-        world, members, episodes, api, fromClock, toClock, index,
+        world, members, episodes, api, signal, fromClock, toClock, index,
         fromLabel: worldTimeLabel(world, fromClock),
         toLabel: worldTimeLabel(world, toClock - 1),
         prevSynopsis: world.chapters?.at(-1)?.synopsis,
     });
+    signal.throwIfAborted();
     if (!chapter) return false;
     let saved = false;
     await DB.updateWorld(world.id, latest => {
+        signal.throwIfAborted();
         if (latest.createdAt !== world.createdAt || dueChapterClock(latest) !== toClock ||
             latest.chapters?.some(c => c.toClock === toClock)) return {};
         saved = true;
@@ -352,23 +421,23 @@ async function closeDueChapter(world: WorldProfile, members: CharacterProfile[],
 
 /** 用户单独补写最早缺失的一卷。与观测、重演共用同一把锁。 */
 export async function retryWorldChapter(deps: Pick<WorldEpisodeDeps, 'world' | 'characters' | 'apiConfig'>): Promise<WorldEpisodeResult> {
+    return runTask(deps.world.id, 'chapter', signal => writeChapter(deps, signal));
+}
+
+async function writeChapter(deps: Pick<WorldEpisodeDeps, 'world' | 'characters' | 'apiConfig'>, signal: AbortSignal): Promise<WorldEpisodeResult> {
     const worldId = deps.world.id;
-    if (running.has(worldId)) return { ok: false, reason: 'busy' };
-    running.add(worldId);
     try {
         const world = await DB.getWorld(worldId);
+        signal.throwIfAborted();
         if (!world || world.createdAt !== deps.world.createdAt || dueChapterClock(world) !== dueChapterClock(deps.world)) {
             return { ok: false, reason: 'changed' };
         }
         const api = world.api?.baseUrl ? world.api : (readWorldHomeApiOverride() || deps.apiConfig);
         if (!api.baseUrl) return { ok: false, reason: 'no-api' };
         const members = world.memberIds.map(id => deps.characters.find(c => c.id === id)).filter(Boolean) as CharacterProfile[];
-        return { ok: await closeDueChapter(world, members, { baseUrl: api.baseUrl, apiKey: api.apiKey || '', model: api.model }) };
-    } catch {
-        return { ok: false, reason: 'error' };
-    } finally {
-        running.delete(worldId);
-        dispatch('world-episode-end', { worldId });
+        return { ok: await closeDueChapter(world, members, { baseUrl: api.baseUrl, apiKey: api.apiKey || '', model: api.model }, signal) };
+    } catch (err) {
+        return { ok: false, reason: signal.aborted ? 'stopped' : failureReason(err) };
     }
 }
 
@@ -385,13 +454,16 @@ export async function injectWorldCard(world: WorldProfile, beat: WorldCharBeat, 
 }
 
 export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpisodeResult> {
+    return runTask(deps.world.id, deps.trigger, signal => observeEpisode(deps, signal));
+}
+
+async function observeEpisode(deps: WorldEpisodeDeps, signal: AbortSignal): Promise<WorldEpisodeResult> {
     const { characters, apiConfig, userProfile, groups, realtimeConfig, memoryPalaceConfig, trigger } = deps;
     const worldId = deps.world.id;
-
-    if (running.has(worldId)) return { ok: false, reason: 'busy' };
-    running.add(worldId);
+    let episode: WorldEpisode | undefined;
     try {
         const world = await DB.getWorld(worldId);
+        signal.throwIfAborted();
         if (!world) return { ok: false, reason: 'no-world' };
         const lastEpisodes = await DB.getWorldEpisodes(worldId, 8);
 
@@ -453,9 +525,10 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
             const ids = members.filter(m => !done.some(b => b.charId === m.id)).map(m => m.id);
             return ids.length > 0 ? ids : undefined;
         };
-        let episode: WorldEpisode | undefined;
         let beats: WorldCharBeat[] = [];
+        let issue: string | undefined;
         for (let i = 0; i < members.length; i++) {
+            if (signal.aborted) return { ok: false, reason: 'stopped', episode };
             const char = members[i];
             try {
                 const others = memberNames.filter(n => n !== char.name);
@@ -504,8 +577,9 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
                 }) + buildOwnWorldHistory(world, lastEpisodes, char.id);
 
 
+                signal.throwIfAborted();
                 const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
-                    method: 'POST',
+                    method: 'POST', signal,
                     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` },
                     body: JSON.stringify(withReasoningEffort({
                         model: api.model,
@@ -516,7 +590,9 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
                 const beat = parseCharBeat(requireReply(data), char, memberNames, world.npcs.map(n => n.name));
                 // 落库前剔除和最近动态重复的 post（上一轮 + 本轮已演绎角色）
                 dropDuplicatePosts(beat, collectRecentPosts(lastBeats, beats));
+                signal.throwIfAborted();
                 const committed = await DB.commitWorldEpisode(worldId, episodeId, (latest, stored) => {
+                    signal.throwIfAborted();
                     migrateWorldDaySegs(latest);
                     if (latest.createdAt !== world.createdAt || latest.timeMode !== world.timeMode ||
                         latest.storyClock !== (stored ? round : savedClock) || (!stored && episode) ||
@@ -562,23 +638,28 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
                     }
                 }
             } catch (e) {
-                // 单个角色失败不拖垮整轮——这半天 ta 只是没什么动静
+                if (signal.aborted) return { ok: false, reason: 'stopped', episode };
+                const reason = failureReason(e);
+                if (reason === 'overloaded') { issue = reason; break; }
+                issue ??= reason;
                 console.error(`[WorldHome] beat failed for ${char.name}:`, e);
             }
             dispatch('world-beat-done', { worldId: world.id, stage: 'char', charId: char.id, charName: char.name, done: i + 1, total: members.length });
         }
 
-        if (!episode) return { ok: false, reason: 'all-beats-failed' };
+        if (signal.aborted) return { ok: false, reason: 'stopped', episode };
+        if (!episode) return { ok: false, reason: 'all-beats-failed', issue };
 
         // ── 2.5 NPC 世界引擎（角色之后跑）：回应本轮角色发来的私聊、给本轮动态点赞/评论、群里冒泡 ──
-        if (world.npcs.length > 0) {
+        if (world.npcs.length > 0 && issue !== 'overloaded') {
             try {
                 // 喂这一轮角色刚发的动态，让 NPC + 路人当轮就点赞评论
                 const recentPostsForNpc = beats.flatMap(b =>
                     (b.phone?.posts || []).map((post, idx) => ({ ref: `${round}_${b.charId}_${idx}`, name: b.charName, post }))
                 ).slice(0, 12);
+                signal.throwIfAborted();
                 const npcData = await safeFetchJson(`${baseUrl}/chat/completions`, {
-                    method: 'POST',
+                    method: 'POST', signal,
                     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` },
                     body: JSON.stringify({
                         model: api.model,
@@ -588,6 +669,9 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
                 }, 2, 0, { appName: '家园', purpose: `NPC世界引擎 · ${world.name}` });
                 npcParsed = parseNpcScene(requireReply(npcData));
             } catch (e) {
+                if (signal.aborted) return { ok: false, reason: 'stopped', episode };
+                if (failureReason(e) === 'overloaded') issue = 'overloaded';
+                else issue ??= 'npc';
                 console.warn('[WorldHome] NPC engine failed:', e);
             }
             dispatch('world-beat-done', { worldId: world.id, stage: 'npc', done: members.length, total: members.length });
@@ -595,6 +679,7 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
 
         // ── 3. 收尾落库：并入 NPC 的产出，补全梗概 ──
         const finished = await DB.commitWorldEpisode(worldId, episodeId, (latest, stored) => {
+            signal.throwIfAborted();
             if (!stored || latest.createdAt !== world.createdAt || latest.storyClock !== round) return null;
             if (npcParsed) {
                 // 群聊冒泡 + 回复成员私信（落线程，角色下一轮接住）
@@ -633,10 +718,11 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
         const updatedWorld = finished.world;
 
         // ── 3.5 sim 模式：攒满 20 天结一卷（小说体总结 + 各角色单视角，归档原文） ──
-        if (!episode.failedCharIds?.length && shouldCloseChapter(updatedWorld, updatedWorld.storyClock)) {
+        if (issue !== 'overloaded' && !episode.failedCharIds?.length && shouldCloseChapter(updatedWorld, updatedWorld.storyClock)) {
             try {
-                await closeDueChapter(updatedWorld, members, { baseUrl, apiKey: api.apiKey || '', model: api.model });
+                if (!await closeDueChapter(updatedWorld, members, { baseUrl, apiKey: api.apiKey || '', model: api.model }, signal)) issue ??= 'chapter';
             } catch (e) {
+                issue ??= 'chapter';
                 console.warn('[WorldHome] close-chapter failed:', e);
             }
         }
@@ -660,13 +746,10 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
         }
 
         dispatch('world-episode-done', { worldId: world.id, episodeId: episode.id, storyTime, round: episode.round });
-        return { ok: true, episode };
+        return { ok: true, episode, issue: signal.aborted ? 'stopped' : issue };
     } catch (err) {
-        console.error('[WorldHome] episode error:', err);
-        return { ok: false, reason: 'error' };
-    } finally {
-        running.delete(worldId);
-        dispatch('world-episode-end', { worldId });
+        if (!signal.aborted) console.error('[WorldHome] episode error:', err);
+        return { ok: false, reason: signal.aborted ? 'stopped' : failureReason(err), episode };
     }
 }
 
@@ -678,12 +761,15 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
 export async function rerollWorldCharBeat(
     deps: WorldEpisodeDeps & { episodeId: string; charId: string; direction?: string },
 ): Promise<WorldEpisodeResult> {
+    return runTask(deps.world.id, 'reroll', signal => replaceBeat(deps, signal));
+}
+
+async function replaceBeat(deps: WorldEpisodeDeps & { episodeId: string; charId: string; direction?: string }, signal: AbortSignal): Promise<WorldEpisodeResult> {
     const { characters, apiConfig, userProfile, groups, realtimeConfig, episodeId, charId, direction } = deps;
     const worldId = deps.world.id;
-    if (running.has(worldId)) return { ok: false, reason: 'busy' };
-    running.add(worldId);
     try {
         const storedWorld = await DB.getWorld(worldId);
+        signal.throwIfAborted();
         if (!storedWorld) return { ok: false, reason: 'no-world' };
         const world = structuredClone(storedWorld);
         const members = world.memberIds.map(id => characters.find(c => c.id === id)).filter(Boolean) as CharacterProfile[];
@@ -762,8 +848,9 @@ export async function rerollWorldCharBeat(
         if (direction && direction.trim()) {
             turn += `\n\n## 重写方向（用户希望这次往这个方向重演，请据此给出全新的一拍）\n${direction.trim()}`;
         }
+        signal.throwIfAborted();
         const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
-            method: 'POST',
+            method: 'POST', signal,
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` },
             body: JSON.stringify(withReasoningEffort({
                 model: api.model,
@@ -771,6 +858,7 @@ export async function rerollWorldCharBeat(
                 temperature: 0.95, stream: false,
             }, api)),
         }, 2, 0, { appName: '家园', charId: char.id, charName: char.name, purpose: `重演 · ${world.name}` });
+        signal.throwIfAborted();
         const beat = parseCharBeat(requireReply(data), char, memberNames, world.npcs.map(n => n.name));
         // 重演这一拍同样剔除和最近动态重复的 post
         dropDuplicatePosts(beat, collectRecentPosts(prevEp?.beats || [], otherBeats));
@@ -801,6 +889,7 @@ export async function rerollWorldCharBeat(
         collectSeeds(world, beat, episode.round, episode.storyTime);
         applyRelationshipDeltas(world, [beat], members);
         const charExists = !!await DB.getCharacter(charId);
+        signal.throwIfAborted();
         await DB.replaceWorldBeat(world, updatedEp, charId, {
             content: buildCardContent(world, episode.storyTime, beat),
             metadata: buildWorldCardMeta(world, beat, episode.round, episode.storyTime),
@@ -809,10 +898,8 @@ export async function rerollWorldCharBeat(
         dispatch('world-episode-done', { worldId: world.id, episodeId: updatedEp.id, storyTime: episode.storyTime, round: episode.round });
         return { ok: true, episode: updatedEp };
     } catch (err) {
+        if (signal.aborted) return { ok: false, reason: 'stopped' };
         console.error('[WorldHome] reroll error:', err);
-        return { ok: false, reason: 'error' };
-    } finally {
-        running.delete(worldId);
-        dispatch('world-episode-end', { worldId });
+        return { ok: false, reason: signal.aborted ? 'stopped' : failureReason(err) };
     }
 }

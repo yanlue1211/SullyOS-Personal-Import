@@ -138,6 +138,7 @@ export function parseChapterSummary(raw: string, members: CharacterProfile[]): {
  * 失败返回 null（结卷失败不应该拖垮主演绎流程，下一卷照常累积）。
  */
 export async function summarizeChapter(args: {
+    signal?: AbortSignal;
     world: WorldProfile;
     members: CharacterProfile[];
     episodes: WorldEpisode[];     // 本卷窗口内的原文（任意顺序）
@@ -155,7 +156,7 @@ export async function summarizeChapter(args: {
     const digest = buildChapterDigest(episodes);
     try {
         const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
-            method: 'POST',
+            method: 'POST', signal: args.signal,
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` },
             body: JSON.stringify({
                 model: api.model,

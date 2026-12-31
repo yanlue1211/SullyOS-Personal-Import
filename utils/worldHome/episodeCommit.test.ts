@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DB } from '../db';
-import { rerollWorldCharBeat, runWorldEpisode } from './engine';
+import { rerollWorldCharBeat, runWorldEpisode, worldNotice, isWorldRunning, stopWorldRun } from './engine';
 import type { WorldProfile, WorldEpisode } from '../../types';
 
 vi.mock('../chatContextRange', () => ({ loadCharacterContextMessages: vi.fn(async () => []) }));
@@ -201,4 +201,63 @@ it('等 NPC 回应时动态被修改，旧评论不能挂到新正文上', async
     const result = await runWorldEpisode(deps(w));
     expect(result.episode?.beats[0].phone?.posts).toEqual(['新正文']);
     expect((await DB.getWorld(w.id))?.feedReactions).toEqual({'1_b_0': {likes:5,comments:[]}});
+});
+
+describe('家园停止与服务繁忙', () => {
+    it('停止只影响本世界，迟到回复不能写入，补演仍用原轮次和心声', async () => {
+        const w = mkWorld('stop-mid', { directives: [directive('d', 'b')] });
+        await DB.saveWorld(w);
+        answer(() => beat('甲'), async () => {
+            stopWorldRun('another');
+            const signal = vi.mocked(safeFetchJson).mock.calls[1][1].signal!;
+            expect(signal.aborted).toBe(false);
+            stopWorldRun(w.id);
+            expect(signal.aborted).toBe(true);
+            expect(isWorldRunning(w.id)).toBe(true);
+            return beat('过期的乙');
+        });
+        const result = await runWorldEpisode(deps(w));
+        expect(result.reason).toBe('stopped');
+        expect(isWorldRunning(w.id)).toBe(false);
+        expect(worldNotice(w.id)).toContain('已保存');
+        const [episode] = await DB.getWorldEpisodes(w.id);
+        expect(episode.failedCharIds).toEqual(['b']);
+        expect((await DB.getWorld(w.id))!.directives).toHaveLength(1);
+        answer(() => beat('补演'));
+        expect((await rerollWorldCharBeat({...deps(w), episodeId:episode.id, charId:'b'})).ok).toBe(true);
+        expect(worldNotice(w.id)).toBeUndefined();
+        expect((await DB.getWorld(w.id))!.storyClock).toBe(1);
+        expect((await DB.getWorldEpisodes(w.id))[0].failedCharIds?.length || 0).toBe(0);
+    });
+
+    it.each(['API Error 429: busy','API返回了HTML而非JSON (HTTP 503): busy','API Error 529: overloaded'])('首人繁忙不继续，也不推进时钟 %s', async message => {
+        const w = mkWorld(message);
+        await DB.saveWorld(w);
+        answer(() => {throw new Error(message)}, () => beat('不应调用'));
+        await runWorldEpisode(deps(w));
+        expect(safeFetchJson).toHaveBeenCalledTimes(1);
+        expect(worldNotice(w.id)).toContain('服务繁忙');
+        expect((await DB.getWorld(w.id))!.storyClock).toBe(0);
+    });
+
+    it('第二人繁忙保留第一人，不再请求 NPC', async () => {
+        const w = mkWorld('busy-mid',{npcs:[{name:'邻居'} as any]});
+        await DB.saveWorld(w);
+        answer(() => beat('甲'), () => {throw {cause:{httpStatus:503}}});
+        const result = await runWorldEpisode(deps(w));
+        expect(result.issue).toBe('overloaded');
+        expect(result.episode?.failedCharIds).toEqual(['b']);
+        expect(safeFetchJson).toHaveBeenCalledTimes(2);
+    });
+
+    it('重演停止保留之前的剧情', async () => {
+        const w = mkWorld('stop-roll');
+        await DB.saveWorld(w);
+        answer(() => beat('甲'), () => beat('乙'));
+        const before = (await runWorldEpisode(deps(w))).episode!;
+        answer(() => { stopWorldRun(w.id); return beat('迟到'); });
+        const result = await rerollWorldCharBeat({...deps(w), episodeId:before.id, charId:'a'});
+        expect(result.reason).toBe('stopped');
+        expect((await DB.getWorldEpisodes(w.id))[0].beats).toEqual(before.beats);
+    });
 });
