@@ -140,7 +140,7 @@ export const describeAmsgFetchFailure = (
     }
     return {
       kind: '打到网页了',
-      message: `主动消息 2.0 的${phase}请求未到达 Worker${where}，返回的是一个网页。请确认设置中填写的是你部署的 amsg Worker 地址，而不是网页地址。`,
+      message: `主动消息 2.0 的${phase}请求没有打到 Worker${where}，返回的是一个网页。请确认设置中填写的是你部署的 amsg Worker 地址，而不是网页地址。`,
     };
   }
 
