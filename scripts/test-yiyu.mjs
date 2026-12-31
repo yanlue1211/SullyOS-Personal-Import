@@ -479,11 +479,30 @@ for (const width of [320, 390]) {
     assert.equal(charges,1);
     page.once('dialog',d=>d.accept());
     await page.getByText(/确认翻唱/).click();
-    await page.getByText('查询并获取链接').click();
-    await page.getByText('打开临时下载链接').waitFor();
+    // The approved cover history keeps task actions in a collapsed details panel.
+    // Exercise the same tap-to-expand path as a phone user, not a forced hidden click.
+    const management=page.locator('.sw-records details').filter({hasText:'下载与任务管理'});
+    const summary=management.locator('summary');
+    const queryLink=management.getByRole('button',{name:'查询并获取链接'});
+    const link=management.getByRole('link',{name:'打开临时下载链接'});
+    await summary.waitFor();
+    assert.equal(await management.evaluate(el=>el.open),false);
+    assert.equal(await queryLink.isVisible(),false);
+    await summary.click();
+    await queryLink.waitFor();
+    await management.getByRole('button',{name:'下载成品'}).waitFor();
+    await queryLink.click();
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),'https://example.invalid/test.mp3');
+    await summary.click();
+    assert.equal(await management.evaluate(el=>el.open),false);
     await replay('清理缓存');
-    await page.getByText('查询并获取链接').click();
-    await page.getByText('打开临时下载链接').waitFor();
+    await summary.click();
+    await queryLink.waitFor();
+    assert.equal(await link.count(),0);
+    await queryLink.click();
+    await link.waitFor();
+    assert.equal(await link.getAttribute('href'),'https://example.invalid/test.mp3');
     assert.equal(charges,2);
     await page.evaluate(async()=>{await (await import('/test/fixtures/direct.tsx')).mount()});
     const direct=frame.locator('button[data-yy-star]');
