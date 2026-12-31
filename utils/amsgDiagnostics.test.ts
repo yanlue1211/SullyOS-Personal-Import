@@ -1061,3 +1061,13 @@ describe('visibleAmsgDiagnosticRows', () => {
     expect(visibleAmsgDiagnosticRows(rows)).toEqual(rows);
   });
 });
+
+it('区分网关错误页、请求头参数错误和断网', () => {
+  const fail = (error:unknown) => describeAmsgFetchFailure(error,'同步');
+  const page=fail(new Error('<html><title>502 Bad Gateway</title><style>hidden</style></html>'));
+  expect(page.kind).toBe('其他');
+  expect(page.message).toContain('502 Bad Gateway');
+  expect(page.message).not.toContain('hidden');
+  expect(fail(new TypeError('Invalid value for header')).kind).toBe('其他');
+  expect(fail(new SyntaxError("JSON Parse error: Unrecognized token '<'")).kind).toBe('打到网页了');
+});

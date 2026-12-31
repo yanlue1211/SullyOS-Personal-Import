@@ -1,3 +1,4 @@
+import { isGroupVisual } from './visual';
 import {groupDialectRules} from './dialectWire';
 import {dialectSpeakers} from './dialect';
 import {withMemberRest} from './restSettings';
@@ -288,7 +289,7 @@ export async function automaticGroupTick(current: () => Session) {
         .filter(
           (a) =>
             actors.some((c) => c.id === a.charId) &&
-            !/\[\[(?!SEND_EMOJI:)|\[html\]/i.test(a.content),
+            (isGroupVisual(a.content) || !/\[\[(?!SEND_EMOJI:)|\[html\]/i.test(a.content)),
         )
         .slice(0, 30);
       if (!actions.length) return;

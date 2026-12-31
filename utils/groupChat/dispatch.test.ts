@@ -33,3 +33,16 @@ describe('group sticker format recovery', () => {
         expect(save.mock.calls.map(([m])=>[m.type,m.content])).toEqual([['text','[ACTION:TRANSFER: 520]']]);
     });
 });
+
+it('keeps public media intact and in order with the right group and sender', async () => {
+    const save = vi.spyOn(DB,'saveMessage').mockResolvedValue(1 as any);
+    const photo = '[[虚拟图片:两只猫，趴在窗前]]';
+    const video = '[[虚拟视频：镜头转向门口，传来脚步声]]';
+    await dispatchMemberActions([
+        {charId:'c-emoji',content:'快看'+photo+'\n'+video},
+        {charId:'friend',content:photo},
+        {charId:'stranger',content:video},
+    ], {...ctx,instant:true,npcs:[{id:'friend',name:'群友'}] as any});
+    expect(save.mock.calls.map(([m])=>[m.groupId,m.charId,m.type,m.content])).toEqual(
+        ['快看',photo,video,photo].map((v,i)=>[ctx.groupId,i===3?'friend':'c-emoji','text',v]));
+});

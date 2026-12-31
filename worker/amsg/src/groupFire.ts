@@ -1,3 +1,4 @@
+import { groupVisualGuide } from '../../../utils/groupChat/visual';
 import {groupDialectRules,repairVoiceJson} from '../../../utils/groupChat/dialectWire';
 import { calendarContext, clock } from '../../../features/itinerary/model';
 import { groupRest } from '../../../utils/groupChat/quiet';
@@ -428,7 +429,7 @@ export async function groupAside(
       snap.name +
       '」·群记录仅作背景】\n' +
       history.slice(-3500) +
-      '\n【群记录结束】只在合适时以本人身份公开接话，禁止透露私聊。若想发群，仅在最终回答末尾另起一行 <群聊发言>["短句"]</群聊发言>，最多3句，不发则省略。'+groupDialectRules(snap.members.filter(c=>c.id===charId)),
+      '\n【群记录结束】只在合适时以本人身份公开接话，禁止透露私聊。若想发群，仅在最终回答末尾另起一行 <群聊发言>["短句"]</群聊发言>，最多3句，不发则省略。'+groupVisualGuide+groupDialectRules(snap.members.filter(c=>c.id===charId)),
   };
 }
 export async function finishAside(

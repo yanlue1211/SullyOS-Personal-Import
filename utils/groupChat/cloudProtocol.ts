@@ -1,3 +1,4 @@
+import { isGroupVisual } from './visual';
 import {dialectBubble,repairVoiceJson} from './dialectWire';
 import type { Ledger } from './visits';
 import type { SocialSettings } from './social';
@@ -75,7 +76,7 @@ export function parseBubbles(
       typeof content !== 'string' ||
       !content.trim() ||
       content.length > 120 ||
-      /[<>【】\[\]{}\r\n]/u.test(content)
+      (!isGroupVisual(content) && /[<>【】\[\]{}\r\n]/u.test(content))
     )
       continue;
     out.push({ charId, content: content.trim() });

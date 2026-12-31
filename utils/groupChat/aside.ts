@@ -1,3 +1,4 @@
+import { isGroupVisual } from './visual';
 import {groupDialectRules,repairVoiceJson,dialectBubble} from './dialectWire';
 import {groupDialects} from './dialect';
 import {getTtsProvider} from '../ttsProvider';
@@ -74,13 +75,11 @@ export function publicBubbles(value: unknown,dialects:readonly string[]=[]): str
   if (
     !Array.isArray(value) ||
     value.length > 3 ||
-    value.some(
-      (s) =>
-        typeof s !== 'string' ||
-        !s.trim() ||
-        s.length > 80 ||
-        (/[<>【】\[\]{}\r\n]/.test(s) && !dialects.includes(dialectBubble(s)?.language || '')),
-    )
+    value.some(s => {
+      if (typeof s !== 'string' || !s.trim()) return true;
+      if (isGroupVisual(s)) return s.length > 120;
+      return s.length > 80 || (/[<>【】\[\]{}\r\n]/.test(s) && !dialects.includes(dialectBubble(s)?.language || ''));
+    })
   )
     return [];
   return value.map((s) => s.trim());

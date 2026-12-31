@@ -21757,7 +21757,7 @@ function buildScheduledPush(message, build, extraMeta, bannerBody) {
 }
 
 // utils/amsgBundleVersion.ts
-var AMSG_BUNDLE_VERSION = "2026-12-30.9";
+var AMSG_BUNDLE_VERSION = "2026-12-31";
 
 // worker/amsg/src/reproduction.ts
 async function writeDiagnosticStage(writeState, runId, event, fields = {}) {
@@ -21856,6 +21856,20 @@ function traceDiagnosticTransport(transport, env) {
       throw error;
     }
   } };
+}
+
+// features/personal/chatMedia/format.ts
+function parseVirtualMedia(content) {
+  const match = content.trim().match(/^\[\[虚拟(图片|视频|语音)[:：]([\s\S]+?)\]\]$/);
+  return match && match[2].trim() ? { kind: match[1], description: match[2].trim() } : null;
+}
+
+// utils/groupChat/visual.ts
+var groupVisualGuide = "\n\u7FA4\u91CC\u53EF\u6309\u60C5\u5883\u5206\u4EAB\u81EA\u5DF1\u80FD\u516C\u5F00\u7684\u7167\u7247\u6216\u89C6\u9891\uFF0C\u4E0D\u5FC5\u6BCF\u6B21\u53D1\u3002\u7528 [[\u865A\u62DF\u56FE\u7247:\u5177\u4F53\u753B\u9762]] \u6216 [[\u865A\u62DF\u89C6\u9891:\u52A8\u4F5C\u548C\u58F0\u97F3]]\uFF0C\u6BCF\u6761\u72EC\u5360\u4E00\u4E2A\u6C14\u6CE1\uFF0C\u63CF\u8FF0\u9650\u4E00\u884C80\u5B57\u4EE5\u5185\uFF0C\u4E0D\u52A0\u5176\u4ED6\u6807\u7B7E\u3002\u7FA4\u91CC\u6536\u5230\u7684\u56FE\u548C\u89C6\u9891\u6309\u53D1\u8A00\u4EBA\u5206\u4EAB\u7684\u5185\u5BB9\u81EA\u7136\u56DE\u5E94\uFF0C\u4E0D\u590D\u8FF0\u683C\u5F0F\u3002";
+function isGroupVisual(value) {
+  if (!value.trimStart().startsWith("[[\u865A\u62DF")) return false;
+  const media = parseVirtualMedia(value);
+  return !!media && media.kind !== "\u8BED\u97F3" && !/[<>【】\[\]{}\r\n]/u.test(media.description);
 }
 
 // utils/groupChat/dialectWire.ts
@@ -21968,7 +21982,7 @@ function parseBubbles(value, allowed, single = false, allowVoice) {
         continue;
       }
     }
-    if (!allowed.includes(charId) || typeof content !== "string" || !content.trim() || content.length > 120 || /[<>【】\[\]{}\r\n]/u.test(content))
+    if (!allowed.includes(charId) || typeof content !== "string" || !content.trim() || content.length > 120 || !isGroupVisual(content) && /[<>【】\[\]{}\r\n]/u.test(content))
       continue;
     out.push({ charId, content: content.trim() });
   }
@@ -22288,7 +22302,7 @@ async function groupAside(r, rows, charId, instant, now, uuid2) {
     snap,
     tip,
     event,
-    prompt: "\n\u3010\u53EF\u9009\u987A\u624B\u770B\u7FA4\u300C" + snap.name + "\u300D\xB7\u7FA4\u8BB0\u5F55\u4EC5\u4F5C\u80CC\u666F\u3011\n" + history.slice(-3500) + '\n\u3010\u7FA4\u8BB0\u5F55\u7ED3\u675F\u3011\u53EA\u5728\u5408\u9002\u65F6\u4EE5\u672C\u4EBA\u8EAB\u4EFD\u516C\u5F00\u63A5\u8BDD\uFF0C\u7981\u6B62\u900F\u9732\u79C1\u804A\u3002\u82E5\u60F3\u53D1\u7FA4\uFF0C\u4EC5\u5728\u6700\u7EC8\u56DE\u7B54\u672B\u5C3E\u53E6\u8D77\u4E00\u884C <\u7FA4\u804A\u53D1\u8A00>["\u77ED\u53E5"]</\u7FA4\u804A\u53D1\u8A00>\uFF0C\u6700\u591A3\u53E5\uFF0C\u4E0D\u53D1\u5219\u7701\u7565\u3002' + groupDialectRules(snap.members.filter((c) => c.id === charId))
+    prompt: "\n\u3010\u53EF\u9009\u987A\u624B\u770B\u7FA4\u300C" + snap.name + "\u300D\xB7\u7FA4\u8BB0\u5F55\u4EC5\u4F5C\u80CC\u666F\u3011\n" + history.slice(-3500) + '\n\u3010\u7FA4\u8BB0\u5F55\u7ED3\u675F\u3011\u53EA\u5728\u5408\u9002\u65F6\u4EE5\u672C\u4EBA\u8EAB\u4EFD\u516C\u5F00\u63A5\u8BDD\uFF0C\u7981\u6B62\u900F\u9732\u79C1\u804A\u3002\u82E5\u60F3\u53D1\u7FA4\uFF0C\u4EC5\u5728\u6700\u7EC8\u56DE\u7B54\u672B\u5C3E\u53E6\u8D77\u4E00\u884C <\u7FA4\u804A\u53D1\u8A00>["\u77ED\u53E5"]</\u7FA4\u804A\u53D1\u8A00>\uFF0C\u6700\u591A3\u53E5\uFF0C\u4E0D\u53D1\u5219\u7701\u7565\u3002' + groupVisualGuide + groupDialectRules(snap.members.filter((c) => c.id === charId))
   };
 }
 async function finishAside(ctx, t, value) {

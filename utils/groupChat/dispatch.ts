@@ -1,3 +1,4 @@
+import { isGroupVisual } from './visual';
 // 群聊动作派发 —— 从 GroupChat.tsx triggerDirector 抽出的执行层（PRIVATE 侧信道、
 // 表情包、气泡分段、打字延迟），导演模式与轮询模式共用。
 import { DB } from '../db';
@@ -67,9 +68,9 @@ export async function dispatchMemberActions(actions: DirectorAction[], ctx: Disp
         if (signal?.aborted) return;
         const targetId = memberIds.find(id => id === action.charId);
         if (!targetId) {
-            // 手动群友只在本群发纯文字，不能触发私信、红包或角色活动。
+            // 手动群友只在本群发文字或独立影像，不能触发私信、红包或角色活动。
             if (!ctx.npcs?.some(n => n.id === action.charId && !n.removedAt)) continue;
-            const content = action.content.replace(/\[\[[\s\S]*?(?:\]\]|$)/g, '').trim();
+            const content = isGroupVisual(action.content) ? action.content.trim() : action.content.replace(/\[\[[\s\S]*?(?:\]\]|$)/g, '').trim();
             if (!content) continue;
             if (ctx.beforeBubble) await ctx.beforeBubble(action.charId, content);
             if (signal?.aborted) return;
