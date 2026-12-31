@@ -166,8 +166,26 @@ export function anthropicUsage(usage: any = {}): any {
     return {...usage,prompt_tokens:prompt,completion_tokens:usage.output_tokens || 0,total_tokens:prompt+(usage.output_tokens || 0),prompt_tokens_details:{cached_tokens:read},cache_creation_input_tokens:write};
 }
 
+const formatAnthropicErrorPayload = (err: any, fallback: string): string => {
+    const msg = typeof err?.message === 'string' ? err.message.trim() : '';
+    const type = typeof err?.type === 'string' ? err.type.trim() : '';
+    if (msg && type && !msg.includes(type)) return `${msg} [${type}]`;
+    return msg || type || fallback;
+};
+
+/** 流里的错误事件、200 里装着的整包错误都只带类型，换回官方文档里对应的状态码，界面才说得出是 Key、额度还是限流。 */
+const STREAM_ERROR_STATUS: Record<string, number | undefined> = {
+    invalid_request_error: 400, authentication_error: 401, billing_error: 402, permission_error: 403, not_found_error: 404,
+    request_too_large: 413, rate_limit_error: 429, api_error: 500, timeout_error: 504, overloaded_error: 529,
+};
+
+function anthropicErrorStatus(type: unknown): number {
+    return typeof type === 'string' && Object.prototype.hasOwnProperty.call(STREAM_ERROR_STATUS, type)
+        ? STREAM_ERROR_STATUS[type] ?? 502 : 502;
+}
+
 export function fromAnthropicMessage(message: any): any {
-    if (message.type === 'error') throw Error(message.error?.message || 'Anthropic 返回错误');
+    if (message.type === 'error') throw Error(formatAnthropicErrorPayload(message.error, 'Anthropic 返回错误'));
     if (message.type !== 'message' || !Array.isArray(message.content)) throw Error('Anthropic 返回了无效 Messages 响应');
     const text = message.content.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
     const thinking = message.content.filter((b: any) => b.type === 'thinking' || b.type === 'redacted_thinking');
@@ -182,14 +200,19 @@ export function fromAnthropicMessage(message: any): any {
 function convertAnthropicStream(response: Response): Response {
     const reader = response.body!.getReader();
     const decoder = new TextDecoder(), encoder = new TextEncoder();
-    let pending = '', eventData: string[] = [], stopped = false, id = '', model = '', usage: any = {}, emitted = 0;
+    let pending = '', eventData: string[] = [], stopped = false, id = '', model = '', usage: any = {}, emitted = 0, hadOutput = false;
     const toolIndices = new Map<number,number>(); const thinking = new Map<number,Block>();
     const blocks = new Map<number,Block>(), toolJson = new Map<number,string>();
     const emitEvent = (controller: ReadableStreamDefaultController<Uint8Array>) => {
         if (stopped) {eventData=[];return;}
         if (!eventData.length) return;
         const event = JSON.parse(eventData.join('\n')); eventData = [];
-        if (event.type === 'error') throw Error(event.error?.message || 'Anthropic 流式错误');
+        if (event.type === 'error') {
+            throw Object.assign(
+                Error(`API Error: ${formatAnthropicErrorPayload(event.error, 'Anthropic 流式错误')}`),
+                { __sullyUpstreamStreamError: true, httpStatus: anthropicErrorStatus(event.error?.type), __sullyHadOutput: hadOutput },
+            );
+        }
         let delta: any = {}, end: string | null = null;
         if (event.type === 'message_start') {id=event.message.id;model=event.message.model;usage={...event.message.usage};delta.role='assistant';}
         else if (event.type === 'content_block_start') {
@@ -215,6 +238,7 @@ function convertAnthropicStream(response: Response): Response {
             if(thinking.size || toolIndices.size)delta.anthropic_content=[...blocks.values()];
         }
         if (Object.keys(delta).length || stopped || event.type === 'message_delta') {
+            hadOutput ||= !!(delta.content || delta.reasoning_content || delta.tool_calls?.length);
             emitted++;
             const {__stop_reason,...reportedUsage}=usage;
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({id,model,object:'chat.completion.chunk',choices:[{index:0,delta,finish_reason:end}],usage:anthropicUsage(reportedUsage)})}\n\n`));
@@ -302,7 +326,14 @@ export async function fetchLlm(resource: RequestInfo | URL, init?: RequestInit, 
         if(!response.body)throw Error('Anthropic 返回了空流');
         return convertAnthropicStream(response);
     }
-    return new Response(JSON.stringify(fromAnthropicMessage(await response.json())),{status:response.status,statusText:response.statusText,headers:{'content-type':'application/json'}});
+    const message: any = await response.json();
+    if (message?.type === 'error' || (message?.error && !message?.content)) {
+        return Response.json(message, {
+            status: anthropicErrorStatus(message.error?.type),
+            statusText: 'Anthropic Upstream Error',
+        });
+    }
+    return new Response(JSON.stringify(fromAnthropicMessage(message)),{status:response.status,statusText:response.statusText,headers:{'content-type':'application/json'}});
 }
 
 export function installAnthropicFetch(browser = false): void {
