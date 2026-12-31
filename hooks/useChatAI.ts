@@ -1000,6 +1000,8 @@ export const useChatAI = ({
                     reasoningEffort:effectiveApi.apiType === 'gemini' ? undefined : effectiveApi.reasoningEffort},
                 thinkingActive: !!payload.flags.thinkingActive,
                 legacyToolModeActive: !!toolModeActive, amsg2ToolsInjected,
+                // 个人 Worker 未声明支持 Gemini 工具参数拒收回退，不能套用作者的版本号。
+                staleWorker: instantChatRoute,
             });
             baseReqBody.model = params.model;
             Object.assign(baseReqBody, params.extraBody);

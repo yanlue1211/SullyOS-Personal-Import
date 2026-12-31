@@ -18992,7 +18992,10 @@ async function sendWithThinkingFallback(url, body, send) {
   const response = await send();
   if (!REJECTED_STATUSES.has(response.status)) return response;
   const reason = await response.clone().text().catch(() => "");
-  const request = MENTIONS_THINKING.test(reason) && !/context length|too many tokens|insufficient quota|rate limit|overloaded/i.test(reason) ? parseThinkingBody(url, body) : null;
+  const generic = /(?:^|")Request contains an invalid argument\.?"?(?:\s*[,}]|$)/i.test(reason.trim());
+  const explicit = MENTIONS_THINKING.test(reason);
+  const request = (explicit || generic) && !/context length|too many tokens|insufficient quota|rate limit|overloaded|api[_ ]?key|unauthorized|permission denied|prompt is too long/i.test(reason) ? parseThinkingBody(url, body) : null;
+  if (request && !explicit && !(/gemini/i.test(request.parsed.model) && request.parsed.reasoning_effort && request.parsed.tools?.length)) return response;
   if (!request) return response;
   const { parsed, key: key2 } = request;
   console.warn("[\u601D\u8003\u53C2\u6570] \u63A5\u53E3\u4E0D\u63A5\u53D7\uFF0C\u53BB\u6389\u540E\u91CD\u53D1", {

@@ -6,7 +6,7 @@ import type { APIConfig } from '../types';
 import { dialogueMaxTokens } from './characterApi';
 import { isAnthropicEndpoint } from './llmEndpoint';
 import { MIN_THINKING_BUDGET, normalizeReasoningEffort, reasoningFields } from './reasoningEffort';
-import { modelRejectsEffortWithTools, shouldSendThinkingParams } from './thinkingGate';
+import { effortBlockedByTools, shouldSendThinkingParams } from './thinkingGate';
 
 /**
  * 开思考时的模型名：packycode / anyrouter 等第三方 Claude 中转认模型名的 -thinking 后缀，
@@ -47,13 +47,16 @@ export const resolveDialogueLlmParams = (input: {
   thinkingActive: boolean;
   legacyToolModeActive: boolean;
   amsg2ToolsInjected: boolean;
+  staleWorker?: boolean;
 }): DialogueLlmParams => {
   const maxTokens = dialogueMaxTokens(input.api);
   const model = input.api.model || '';
   const temperature = input.api.temperature ?? 0.85;
   const budget = thinkingBudgetFor(maxTokens);
-  const blockedByTools = input.legacyToolModeActive
-    || (input.amsg2ToolsInjected && modelRejectsEffortWithTools(model));
+  const blockedByTools = effortBlockedByTools({
+    model, toolModeActive: input.legacyToolModeActive, amsg2ToolsInjected: input.amsg2ToolsInjected,
+    staleWorker: input.staleWorker,
+  });
   // 选了强度但这一轮被工具挡住时，也不退回「自动」那组参数，发了一样会被打回
   const effortBlocked = blockedByTools && !!normalizeReasoningEffort(input.api.reasoningEffort);
   const thinkingAllowed = budget !== null && !effortBlocked && shouldSendThinkingParams({

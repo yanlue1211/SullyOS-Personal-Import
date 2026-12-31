@@ -50,7 +50,7 @@ describe('各家模型的档位换算', () => {
     expect(withReasoningEffort(body('deepseek-chat'), { baseUrl: RELAY, reasoningEffort: 'high' }).temperature).toBe(0.8);
   });
 
-  it('带工具的请求不指定强度，明确不思考的照发', () => {
+  it('GPT 带工具的请求不指定强度，明确不思考的照发', () => {
     const tools = [{ type: 'function', function: { name: 'f' } }];
     const original = body('gpt-5.6-sol', { tools });
     expect(withReasoningEffort(original, { baseUrl: RELAY, reasoningEffort: 'high' })).toBe(original);
@@ -84,6 +84,19 @@ describe('Anthropic 接口', () => {
 describe('私聊参数', () => {
   const run = (reasoningEffort: ReasoningEffort | undefined, thinkingActive: boolean, over: Partial<Parameters<typeof resolveDialogueLlmParams>[0]> = {}, model = 'gpt-5.6-sol') =>
     resolveDialogueLlmParams({ api: { baseUrl: RELAY, model, reasoningEffort }, thinkingActive, legacyToolModeActive: false, amsg2ToolsInjected: false, ...over });
+
+  it('Gemini 本机工具保留手选档位，自动和未确认的云端不加', () => {
+    for (const tools of [{ amsg2ToolsInjected: true }, { legacyToolModeActive: true }]) {
+      for (const thinking of [true, false]) {
+        expect(run('low', thinking, tools, 'pg-gemini-4-neon').extraBody).toEqual({ reasoning_effort: 'low' });
+        expect(run(undefined, thinking, tools, 'gemini-3-flash').extraBody).toBeUndefined();
+        expect(run('low', thinking, { ...tools, staleWorker: true }, 'gemini-3-flash').extraBody).toBeUndefined();
+      }
+    }
+    const payload = body('google/gemini-2.5-pro', { tools: [{ type: 'function' }] });
+    expect(withReasoningEffort(payload, { baseUrl: RELAY, reasoningEffort: 'low' })).toMatchObject({ reasoning_effort: 'low', tools: payload.tools });
+    expect(run('low', false, { staleWorker: true }, 'gemini-3-flash').extraBody).toEqual({ reasoning_effort: 'low' });
+  });
 
   it('指定强度后，心象开关不改变发出去的强度', () => {
     expect(run('high', false).extraBody).toEqual({ reasoning_effort: 'high' });

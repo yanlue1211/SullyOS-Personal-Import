@@ -56,7 +56,7 @@ const parseThinkingBody = (url: string, body: string): { parsed: any; key: strin
     parsed.thinking?.type, !!parsed.tools?.length]) };
 };
 
-/** 发一次对话请求；接口明说不认思考参数时，去掉这几个参数再发一次。其余失败原样交回。 */
+/** 发一次对话请求；明确拒绝思考参数或 Gemini 带工具只报笼统参数无效时，去掉这几个参数再发一次。其余失败原样交回。 */
 export async function sendWithThinkingFallback(
   url: string,
   body: unknown,
@@ -71,7 +71,10 @@ export async function sendWithThinkingFallback(
   const response = await send();
   if (!REJECTED_STATUSES.has(response.status)) return response;
   const reason = await response.clone().text().catch(() => '');
-  const request = MENTIONS_THINKING.test(reason) && !/context length|too many tokens|insufficient quota|rate limit|overloaded/i.test(reason) ? parseThinkingBody(url, body) : null;
+  const generic = /(?:^|")Request contains an invalid argument\.?"?(?:\s*[,}]|$)/i.test(reason.trim());
+  const explicit = MENTIONS_THINKING.test(reason);
+  const request = (explicit || generic) && !/context length|too many tokens|insufficient quota|rate limit|overloaded|api[_ ]?key|unauthorized|permission denied|prompt is too long/i.test(reason) ? parseThinkingBody(url, body) : null;
+  if (request && !explicit && !(/gemini/i.test(request.parsed.model) && request.parsed.reasoning_effort && request.parsed.tools?.length)) return response;
   if (!request) return response;
   const { parsed, key } = request;
   console.warn('[思考参数] 接口不接受，去掉后重发', {
