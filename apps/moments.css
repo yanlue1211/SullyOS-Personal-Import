@@ -663,3 +663,10 @@
 .moments-app .mm-cover-person .mm-avatar {border-radius:23px;box-shadow:0 4px 12px #233c321a}
 .moments-app .mm-post {margin-inline:14px;padding-inline:2px;border-bottom:1px solid #e4ebe6}
 .moments-app .mm-post-tool {min-width:34px;min-height:36px}
+
+/* Keep field focus inside its existing surface; preserve non-field keyboard focus. */
+.moments-app :is(select,textarea):focus,
+.moments-app input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):focus {
+  outline: none;
+  box-shadow: inset 0 -2px #387b66;
+}

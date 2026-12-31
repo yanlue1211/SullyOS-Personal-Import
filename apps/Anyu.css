@@ -494,3 +494,21 @@
 }
 .anyu[data-thread] :is(input,textarea,select){background:var(--thread-wash)}
 .anyu[data-thread] nav {border:1px solid var(--thread-line)}
+
+/* Keep field focus inside its existing surface; preserve non-field keyboard focus. */
+.anyu[data-thread] :is(select,textarea):focus,
+.anyu[data-thread] input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):focus {
+  outline: none;
+  box-shadow: inset 0 -2px var(--blue);
+}
+
+/* The borderless role chooser uses a short, straight interior focus marker. */
+.anyu[data-thread] header > select:focus {
+  box-shadow: none;
+}
+.anyu[data-thread] header > select:focus-visible:not([data-pointer-focus]) {
+  background-image: linear-gradient(var(--blue), var(--blue));
+  background-size: 18px 2px;
+  background-repeat: no-repeat;
+  background-position: center calc(100% - 6px);
+}
