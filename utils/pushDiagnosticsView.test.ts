@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   describeElapsed,
+  describePermission,
   describeSupport,
   hasLiveFailure,
   isSupportBad,
@@ -30,13 +31,13 @@ const baseState = (patch: Partial<BrowserPushState> = {}): BrowserPushState => (
 });
 
 describe('「浏览器支持」这一行', () => {
-  it('接口齐全但连不上推送服务器时，不再简单说「是」', () => {
+  it('接口齐全但无法连接推送服务器时，不再简单说「是」', () => {
     // 正是 Mate 60 的读数：接口全在、权限已授权、SW 已激活、订阅建不出来。
     const state = baseState({
       lastSubscribeFailure: { kind: 'channel-unreachable', text: '连不上推送服务器……', at: Date.now() },
     });
 
-    expect(describeSupport(state)).toBe('接口齐全，但连不上推送服务器');
+    expect(describeSupport(state)).toBe('接口齐全，但无法连接推送服务器');
     expect(isSupportBad(state)).toBe(true);
   });
 
@@ -47,7 +48,7 @@ describe('「浏览器支持」这一行', () => {
       lastSubscribeFailure: { kind: 'no-subscription', text: '浏览器没给出推送订阅……', at: Date.now() },
     });
 
-    expect(describeSupport(state)).toBe('接口齐全，但没拿到订阅');
+    expect(describeSupport(state)).toBe('接口齐全，但未获取到订阅');
     expect(isSupportBad(state)).toBe(true);
   });
 
@@ -56,7 +57,7 @@ describe('「浏览器支持」这一行', () => {
       lastSubscribeFailure: { kind: 'unsupported', text: '当前浏览器不支持网页推送……', at: Date.now() },
     });
 
-    expect(describeSupport(state)).toBe('否（浏览器自称支持，实际建不出订阅）');
+    expect(describeSupport(state)).toBe('否（浏览器声明支持，实际无法创建订阅）');
     expect(isSupportBad(state)).toBe(true);
   });
 
@@ -120,4 +121,9 @@ describe('describeElapsed', () => {
   it('没有时间戳就不说', () => {
     expect(describeElapsed(0, now)).toBe('');
   });
+});
+
+it('区分尚未授权和已拒绝', () => {
+  expect(describePermission('default')).toBe('未授权');
+  expect(describePermission('denied')).toContain('站点设置');
 });

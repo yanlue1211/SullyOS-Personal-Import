@@ -526,3 +526,38 @@ describe('SystemLog 组装与关键排障守卫', () => {
         })).toBe('aborted');
     });
 });
+
+describe('部署、决策和自定义应用的请求归属', () => {
+    const identify = (url: string) => identifyNetworkRequestSource({ url, endpoints: baseEndpoints });
+    it('区分大陆中转部署、直连代码包和普通备份', () => {
+        const prefix = 'https://amsg-relay.friedsully.com/t/test-token/';
+        expect(identify(prefix + '_cf-api/accounts').upstreamTarget).toBe('api.cloudflare.com');
+        expect(identify(prefix + '_deploy/worker.js').upstreamTarget).toBe('raw.githubusercontent.com');
+        expect(identify('https://proxy.example/amsg-bundle').via).toBe('proxy-worker');
+        expect(identify('https://raw.githubusercontent.com/user/SullyOS-Workers/main/a.js').category).toBe('amsg2');
+        expect(identify('https://raw.githubusercontent.com/user/backup/main/sullyos-workers/a.js').category).toBe('backup');
+    });
+
+    it('决策模型与聊天分开', () => {
+        expect(identify('https://example.org/v1/decisions/').category).toBe('decision');
+    });
+
+    it('自定义 App 的显式归属优先，来源不暴露联网目标', () => {
+        const info = identifyNetworkRequestSource({
+            url: 'https://private.example/v1/chat/completions?target=hidden',
+            explicitMeta: { appId: 'custom_app_network' }, endpoints: baseEndpoints,
+        });
+        expect(info.source).toBe('自定义 App · 联网');
+        expect(info.via).toBe('mcp-proxy');
+        expect(JSON.stringify(info)).not.toContain('private.example');
+    });
+
+    it('区分审核、举报和下载，隐藏包指纹', () => {
+        const url = 'https://apps.atsully.to0v0.com/packages/private-id.zip?ref=private-id';
+        expect(identify(url).source).toContain('安装');
+        expect(JSON.stringify(identify(url))).not.toContain('private-id');
+        expect(sanitizeUrlForLog(url)).not.toContain('private-id');
+        expect(identify('https://apps.atsully.to0v0.com/list').source).toContain('审核名单');
+        expect(identify('https://report.atsully.to0v0.com/report').source).toContain('举报');
+    });
+});
