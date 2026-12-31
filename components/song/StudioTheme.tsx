@@ -1,5 +1,6 @@
+import { StoryArt } from '../../features/personal/StoryArt';
 import React from 'react';
-import { PersonalMotif, type PersonalTheme } from '../../features/personal/appearance';
+import type { PersonalTheme } from '../../features/personal/appearance';
 import '../../features/personal/thread.css';
 import type { StudioTheme } from '../../features/songwriting/model';
 
@@ -12,8 +13,8 @@ const choices = [
   ['star-fox','✦ 狐狸','星星狐狸 · 金色'],
 ] as const;
 
-export function StudioMascot({ theme }: { theme: StudioTheme }) {
-  return <PersonalMotif theme={studioColors[theme]} className="sw-mascot"/>;
+export function StudioMascot({ theme, alternate }: { theme: StudioTheme; alternate?: boolean }) {
+  return <StoryArt theme={studioColors[theme]} className="sw-mascot" variant={alternate ? 'alternate' : 'primary'}/>;
 }
 
 export function ThemeSwitch({theme,onChange}:{

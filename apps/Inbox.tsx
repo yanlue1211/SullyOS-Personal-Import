@@ -1,5 +1,4 @@
-import { ThreadPicker } from '../features/personal/Thread';
-import { PersonalMotif, usePersonalTheme } from '../features/personal/appearance';
+import '../features/personal/thread.css';
 import { PushPin, MagnifyingGlass, CaretLeft, Plus, UserPlus, UsersThree, Palette } from '@phosphor-icons/react';
 import { AppID } from '../types';
 import Modal from '../components/os/Modal';
@@ -38,7 +37,6 @@ export default function Inbox() {
     unreadMessages,
     addToast,
   } = useOS();
-  const [color, setColor] = usePersonalTheme('inbox', 'list');
   const custom = !!theme.inboxCss?.trim();
   const [query, search] = useState('');
   const [, redraw] = React.useReducer(value => value + 1, 0);
@@ -115,17 +113,13 @@ export default function Inbox() {
   const total = Object.values(unreadMessages).reduce((a, b) => a + b, 0);
   return (
     <div className="absolute inset-0 bg-white text-slate-800">
-      <main className="sully-inbox" data-thread={custom ? undefined : color}>
+      <main className="sully-inbox" data-thread={custom ? undefined : 'green'}>
         <style>{theme.inboxCss}</style>
         <header className="sully-inbox-header">
           <button aria-label="返回桌面" onClick={closeApp}>
             {custom ? "‹" : <CaretLeft size={22} className="mx-auto"/>}
           </button>
           <b>消息{total ? ' (' + total + ')' : ''}</b>
-          {!custom && <>
-            <PersonalMotif theme={color} className="inbox-stitch" />
-            <ThreadPicker label="消息列表主题" theme={color} onChange={setColor}/>
-          </>}
           <button aria-label="更多操作" aria-expanded={actions} onClick={() => showActions(!actions)}>
             <Plus size={25} className="mx-auto"/>
           </button>

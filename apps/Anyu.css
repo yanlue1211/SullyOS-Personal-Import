@@ -481,7 +481,7 @@
 .anyu[data-thread] .ay-dawn {background:linear-gradient(145deg,#fffdf6,var(--thread-pale) 60%,var(--thread-silk))}
 .anyu[data-thread] .ay-dawn small {color:var(--muted)}
 .anyu .ay-dawn .ay-patch {position:absolute;right:6%;top:10px;width:85px;height:85px}
-.anyu .ay-patch svg {z-index:0; background:#fff9; padding:6px; border-radius:50%}
+.anyu .ay-patch img {width:100%;height:100%}
 .anyu .ay-dawn>svg circle {fill:var(--thread-light)}
 .anyu .ay-dawn>svg path:nth-of-type(1) {fill:var(--thread-silk)}
 .anyu .ay-dawn>svg path:nth-of-type(2) {fill:var(--thread-accent);opacity:.55}

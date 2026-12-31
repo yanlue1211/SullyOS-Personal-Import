@@ -51,7 +51,7 @@ export default function CoverStudio({theme='moon-sheep',initial='new',returnLabe
       <section className="rounded-3xl p-4 space-y-3" style={{background:c.soft}}>
         <div className="sw-album">
           <div><small>COVER　/　STUDIO</small><h2>选一首歌，让 TA 唱</h2></div>
-          <StudioMascot theme={theme}/>
+          <StudioMascot theme={theme} alternate/>
         </div>
         <h3>01　选择原曲</h3>
         <CoverPicker busy={busy} song={song} choose={setSong} color={c.primary}/>

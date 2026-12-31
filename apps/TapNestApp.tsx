@@ -1,5 +1,6 @@
+import { StoryArt } from '../features/personal/StoryArt';
 import { ThreadPicker } from '../features/personal/Thread';
-import { PersonalMotif, usePersonalTheme } from '../features/personal/appearance';
+import { usePersonalTheme } from '../features/personal/appearance';
 import {ActiveMsgClient} from '../utils/activeMsgClient';
 import {rememberedDevice} from '../features/tapnest/device';
 import React,{useEffect,useRef,useState} from 'react';
@@ -39,7 +40,7 @@ export default function TapNestApp(){const os=useOS();const [config,setConfig]=u
   <main className="tn-main">
    {error&&<div className="tn-error" role="alert"><Info/><span>{error}</span></div>}
    {tab==='pet'&&<>
-    <div className="tn-page-intro"><PersonalMotif theme={color} variant="alternate" className="tn-thread"/><span className="tn-eyebrow">YOUR LITTLE COMPANION</span><h1>让陪伴，走出聊天框。</h1><p>在这里，为 ta 留一个桌面上的位置。</p></div>
+    <div className="tn-page-intro"><StoryArt theme={color} variant="alternate" className="tn-thread"/><span className="tn-eyebrow">YOUR LITTLE COMPANION</span><h1>让陪伴，走出聊天框。</h1><p>在这里，为 ta 留一个桌面上的位置。</p></div>
     <section className="tn-card tn-companion"><div className="tn-avatar">{isImageValue(char?.avatar)?<TokenImg value={char!.avatar} alt={char?.name}/>:<PetMark/>}</div><label className="tn-companion-select"><span className="tn-label">陪伴对象</span><select aria-label="桌宠角色" value={charId} onChange={e=>setCharId(e.target.value)}>{!os.characters.length&&<option value="">先添加一位角色</option>}{os.characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><span className="tn-small-note">按角色<br/>独立保存</span></section>
     {!draft?<section className="tn-card tn-empty"><div className="tn-empty-art"><span className="tn-orbit a"/><span className="tn-orbit b"/><PetMark/><span className="tn-art-spark">✦</span></div><span className="tn-eyebrow">A LITTLE HELLO</span><h2>迎接第一位桌面伙伴</h2><p>把在 TapNest 做好的桌宠带过来，<br/>形态、配件和台词，都一起保留。</p>{importButton('导入第一只桌宠')}<small>支持单只 PNG 分层桌宠 ZIP</small></section>:<>
      <section className="tn-card tn-model-card"><div className="tn-card-heading"><div><span className="tn-eyebrow">APPEARANCE</span><h2>{model?.name||'桌宠形象'}</h2></div><span className="tn-badge">{model?.forms.length||0} 种形态</span></div>

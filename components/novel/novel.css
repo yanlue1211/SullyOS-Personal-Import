@@ -116,6 +116,5 @@
 .novel-studio[data-personal-theme] .novel-writer-header {border-bottom:1px dashed var(--novel-accent)}
 .novel-studio[data-personal-theme] .novel-writer-header button {min-height:42px}
 .novel-bookshelf>div:first-of-type button:first-child svg.text-slate-600 {color:#294538}
-.novel-bookshelf .novel-shelf-motif {background:#f8f3e6;border-radius:50%;padding:5px;height:80px;transform:rotate(5deg)}
 .novel-bookshelf .novel-cover h3.line-clamp-2 {-webkit-line-clamp:2}
 .novel-bookshelf .novel-cover .novel-cover-motif {height:80px}

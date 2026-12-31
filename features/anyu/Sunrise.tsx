@@ -1,4 +1,5 @@
-import { PersonalMotif, type PersonalTheme } from '../personal/appearance';
+import { StoryArt } from '../personal/StoryArt';
+import type { PersonalTheme } from '../personal/appearance';
 import {PlanView} from "./Plans";
 import {atTime,program} from "./management";
 import { routine, display, efficiency, fatigueAt } from "./rhythm";
@@ -36,7 +37,7 @@ export function Dawn({ name, caption, color="green" }: { color?:PersonalTheme; n
   return (
     <article className="ay-dawn">
       <div className="ay-patch" aria-hidden="true">
-        <PersonalMotif theme={color}/>
+        <StoryArt theme={color}/>
       </div>
       <svg
         viewBox="0 0 360 170"

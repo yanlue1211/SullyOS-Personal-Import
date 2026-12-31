@@ -1,3 +1,4 @@
+import { StoryArt } from '../../features/personal/StoryArt';
 import React from 'react';
 import {PersonalMotif,type PersonalTheme} from '../../features/personal/appearance';
 import {NOVEL_THEMES,novelThemeStyle} from '../../utils/novelUtils';
@@ -9,7 +10,9 @@ export function novelMotif(id:string):PersonalTheme|undefined {
 }
 export function NovelMotif({id,className}:{id:string;className:string}){
     const theme=novelMotif(id);
-    return theme?<PersonalMotif theme={theme} className={className} variant={className==='novel-header-motif'?'accent':className==='novel-cover-motif'?'alternate':'primary'}/>:null;
+    if(!theme) return null;
+    if(className==='novel-header-motif') return <PersonalMotif theme={theme} className={className} variant="accent"/>;
+    return <StoryArt theme={theme} className={className} variant={className==='novel-cover-motif'?'alternate':'primary'}/>;
 }
 export default function NovelThemePicker({value,onChange,labelPrefix=''}:{value:string;onChange:(id:string)=>void;labelPrefix?:string}){
     const personal=NOVEL_THEMES.filter(t=>novelMotif(t.id));

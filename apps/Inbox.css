@@ -154,16 +154,14 @@
   position:relative; color:var(--thread-ink);
 }
 .sully-inbox[data-thread] .sully-inbox-header {
-  grid-template-columns:42px auto 1fr 42px 42px;
-  padding:0 16px 0 6px; gap:7px; height:76px;
+  grid-template-columns:42px 1fr 42px;
+  padding:0 14px; gap:7px; height:66px;
 }
-.sully-inbox[data-thread] .sully-inbox-header b {font-size:21px;letter-spacing:.04em}
-.inbox-stitch {width:51px;height:62px;justify-self:start;transform:rotate(7deg)}
+.sully-inbox[data-thread] .sully-inbox-header b {font-size:19px;letter-spacing:.04em}
 .sully-inbox[data-thread] .sully-inbox-header button:last-child {
   height:42px; border-radius:50%; background:var(--thread-deep);color:white
 }
-.sully-inbox[data-thread] .thread-picker {background:#ffffffba}
-.inbox-lens {position:absolute;top:calc(var(--safe-top,0px) + 93px);left:32px;pointer-events:none;color:var(--thread-muted)}
+.inbox-lens {position:absolute;top:calc(var(--safe-top,0px) + 83px);left:32px;pointer-events:none;color:var(--thread-muted)}
 .sully-inbox[data-thread] .sully-inbox-search {
   flex:none; margin:4px 16px 15px; padding:0 12px 0 42px; height:44px;
   text-align:left; background:white; border-radius:16px;
@@ -180,3 +178,6 @@
 .sully-inbox[data-thread] .sully-inbox-avatar {background:var(--thread-pale);color:var(--thread-ink);border-radius:18px}
 .sully-inbox[data-thread] [data-kind=group] .sully-inbox-avatar {border:2px solid #ffcf43;background:#ffe285;color:#242218}
 .sully-inbox[data-thread] + .sully-inbox-overlay .sully-inbox-actions {top:calc(var(--safe-top,0px) + 66px)}
+.sully-inbox[data-thread] .sully-inbox-search:focus {
+  outline:2px solid var(--thread-accent); outline-offset:1px;
+}

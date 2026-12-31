@@ -46,7 +46,7 @@
 .swish-app .swish-paper textarea,.swish-app .swish-letter-text,.swish-app .swish-collection-entry p{font-family:StarwishFinePen,system-ui,sans-serif;font-weight:400;font-style:normal}
 
 .swish-app .swish-hero {min-height:143px}
-.swish-hero-orbit svg.swish-patch {width:85px;height:100px;top:41px;right:7px;transform:rotate(7deg)}
+.swish-hero-orbit .swish-patch {position:absolute;width:85px;height:100px;top:41px;right:7px;transform:rotate(7deg)}
 .swish-app .swish-library-entries {margin-bottom:14px}
 .swish-app .swish-library-entries button {border:1px solid #fff9;box-shadow:0 3px 0 #fff7}
 .swish-app .swish-tabs button {min-height:42px}
