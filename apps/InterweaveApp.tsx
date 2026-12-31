@@ -1,3 +1,4 @@
+import { shareOrDownloadBlob } from '../utils/shareExport';
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOS } from "../context/OSContext";
 import { useLocalBackHandler } from "../hooks/useLocalBackHandler";
@@ -498,7 +499,7 @@ function Graph({
   );
 }
 export default function InterweaveApp() {
-  const { characters, closeApp } = useOS();
+  const { characters, closeApp, addToast } = useOS();
   const {
     state,
     loaded,
@@ -668,14 +669,10 @@ export default function InterweaveApp() {
       kind,
       pairIds,
     );
-    const url = URL.createObjectURL(
-      new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" }),
-    );
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `交织-${kind}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void shareOrDownloadBlob({
+      blob: new Blob([JSON.stringify(pkg, null, 2)], { type: "application/json" }),
+      fileName: `交织-${kind}.json`, nativeChunked: true, preferDownloadOnWeb: true,
+    }).catch(() => addToast("交织导出失败，请重试", "error"));
   };
   const enterEditor = () => {
     setCategory(modeCategory(mode));

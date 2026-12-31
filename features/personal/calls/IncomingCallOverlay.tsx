@@ -9,26 +9,26 @@ import {AppID} from '../../../types';
 import {DB} from '../../../utils/db';
 import {isLocalCallActive,allowsIncomingCall,INCOMING_CALL_CHANGED,readIncomingCall,settleIncomingCall,queueIncomingCallLaunch} from './incoming';
 export default function IncomingCallOverlay(){
- const {theme,characters,activeApp,suspendedCall,openApp,setActiveCharacterId,addToast}=useOS();
+ const {theme,characters,isDataLoaded,activeApp,suspendedCall,openApp,setActiveCharacterId,addToast}=useOS();
  const [call,setCall]=useState(readIncomingCall),[busy,setBusy]=useState(false),[visible,setVisible]=useState(()=>document.visibilityState!=='hidden');
  useEffect(()=>{const sync=()=>{setCall(readIncomingCall());setVisible(document.visibilityState!=='hidden');};window.addEventListener(INCOMING_CALL_CHANGED,sync);window.addEventListener('storage',sync);document.addEventListener('visibilitychange',sync);return()=>{window.removeEventListener(INCOMING_CALL_CHANGED,sync);window.removeEventListener('storage',sync);document.removeEventListener('visibilitychange',sync);};},[]);
  const char=characters.find(char=>char.id===call?.charId);
  useEffect(()=>{
-  if(!call)return;
+  if(!isDataLoaded||!call)return;
   if(!char||!allowsIncomingCall(char,call.mode)){void settleIncomingCall(call,'permission-revoked');return;}
   if(isLocalCallActive()||suspendedCall){void settleIncomingCall(call,'busy');return;}
   if(call.expiresAt<=Date.now()){void settleIncomingCall(call,'missed');return;}
   const timer=window.setTimeout(()=>{void settleIncomingCall(call,'missed');},call.expiresAt-Date.now());return()=>window.clearTimeout(timer);
- },[call,char?.allowIncomingVoiceCalls,char?.allowIncomingVideoCalls,char?.id,activeApp,suspendedCall]);
+ },[isDataLoaded,call,char?.allowIncomingVoiceCalls,char?.allowIncomingVideoCalls,char?.id,activeApp,suspendedCall]);
  useEffect(()=>{
-  if(!call||!visible||!char||!allowsIncomingCall(char,call.mode)||isLocalCallActive()||suspendedCall)return;
+  if(!isDataLoaded||!call||call.expiresAt<=Date.now()||!visible||!char||!allowsIncomingCall(char,call.mode)||isLocalCallActive()||suspendedCall)return;
   // Browser autoplay restrictions may silence the tone; the visual invitation remains usable.
   let audio:AudioContext|undefined;try{audio=new AudioContext();}catch{}
   const ring=()=>{if(audio?.state!=='running')return;const at=audio.currentTime;for(const frequency of [440,480]){const oscillator=audio.createOscillator(),gain=audio.createGain();oscillator.frequency.value=frequency;gain.gain.setValueAtTime(.025,at);gain.gain.setTargetAtTime(0,at+.6,.06);oscillator.connect(gain).connect(audio.destination);oscillator.start(at);oscillator.stop(at+.9);}};
   void audio?.resume().then(ring).catch(()=>{});const timer=window.setInterval(ring,3500);return()=>{window.clearInterval(timer);void audio?.close().catch(()=>{});};
- },[call?.id,visible,activeApp,suspendedCall]);
- if(!call||!char||!visible||!allowsIncomingCall(char,call.mode)||call.expiresAt<=Date.now()||isLocalCallActive()||suspendedCall)return null;
- const answer=async(accepted:boolean)=>{if(busy)return;setBusy(true);try{const live=await DB.getCharacter(call.charId);if(!allowsIncomingCall(live,call.mode)){await settleIncomingCall(call,'permission-revoked');return;}if(accepted){if(isLocalCallActive()||suspendedCall){await settleIncomingCall(call,'busy');return;}if(await settleIncomingCall(call,'accepted')){queueIncomingCallLaunch(call);setActiveCharacterId(call.charId);openApp(AppID.Call);}}else await settleIncomingCall(call,'declined');}catch{addToast('来电处理失败，请重试','error');}finally{setBusy(false);}};
+ },[isDataLoaded,call?.id,visible,activeApp,suspendedCall,char?.id,char?.allowIncomingVoiceCalls,char?.allowIncomingVideoCalls]);
+ if(!isDataLoaded||!call||!char||!visible||!allowsIncomingCall(char,call.mode)||call.expiresAt<=Date.now()||isLocalCallActive()||suspendedCall)return null;
+ const answer=async(accepted:boolean)=>{if(busy)return;setBusy(true);try{const live=await DB.getCharacter(call.charId);if(!allowsIncomingCall(live,call.mode)){await settleIncomingCall(call,'permission-revoked');return;}if(call.expiresAt<=Date.now()){await settleIncomingCall(call,'missed');return;}if(accepted){if(isLocalCallActive()||suspendedCall){await settleIncomingCall(call,'busy');return;}if(await settleIncomingCall(call,'accepted')){queueIncomingCallLaunch(call);setActiveCharacterId(call.charId);openApp(AppID.Call);}}else await settleIncomingCall(call,'declined');}catch{addToast('来电处理失败，请重试','error');}finally{setBusy(false);}};
  const video=call.mode==='video';
  const skin=resolveCallSkin(theme,char.id);
  if(skin){

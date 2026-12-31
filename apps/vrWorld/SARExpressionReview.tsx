@@ -1,3 +1,4 @@
+import { shareOrDownloadBlob } from '../../utils/shareExport';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, DownloadSimple, X, ArrowLeft, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { SAR_EXPRESSIONS, SAR_NPC_NAMES, type SARCastExpressions, type SARExpression } from '../../utils/vrWorld/sarArt';
@@ -14,9 +15,11 @@ export function SARExpressionExport({edits}:{edits:ExpressionEdit[]}) {
     const serialized=useMemo(()=>exportExpressionEdits(edits),[edits]);
     useEffect(()=>setMessage(''),[serialized]);
     const copy=async()=>{try{await navigator.clipboard.writeText(serialized);setMessage('已复制，可以直接发给我');setManual(false);}catch{setManual(true);setMessage('请复制下方清单，或下载文件');}};
-    const download=()=>{
-        const url=URL.createObjectURL(new Blob([serialized],{type:'application/json;charset=utf-8'}));
-        const a=document.createElement('a');a.href=url;a.download='SAR-两人表情修改.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setMessage('已下载，改完把 JSON 文件发给我');
+    const download=async()=>{
+        try {
+            const result=await shareOrDownloadBlob({blob:new Blob([serialized],{type:'application/json;charset=utf-8'}),fileName:'SAR-两人表情修改.json',preferDownloadOnWeb:true});
+            setMessage(result==='cancelled'?'':result==='shared'?'已分享':'已发起下载，改完把 JSON 文件发给我');
+        } catch {setMessage('导出失败，请重试或复制清单');}
     };
     return <div className="sar-expression-export">
         <span>两人共 <b>{edits.length}</b> 处修改</span>

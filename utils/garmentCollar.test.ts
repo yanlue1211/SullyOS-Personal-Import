@@ -102,3 +102,8 @@ describe('posed upper-garment layering',()=>{
   outfit.dispose();f.dispose();
  });
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

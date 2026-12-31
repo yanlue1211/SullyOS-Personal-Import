@@ -5516,15 +5516,18 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
           // 进度提示：每 ~5% 更新一次（避免高频 React 重渲染），同时让进度
           // 条从 70% 平滑爬到 99%，用户能确切看到"在动"。
           let lastReportedPercent = -10;
+          let verifying = false;
           const content = await zip.generateBlob(
               (metadata) => {
                   const p = metadata.percent;
-                  trace.step('压缩', Math.floor(p), 100, '%');
-                  if (p - lastReportedPercent >= 5 || p >= 99) {
+                  if (p - lastReportedPercent >= 5 || verifying !== !!metadata.verifying || p === 100) {
+                      verifying = !!metadata.verifying;
+                      const phasePercent = verifying ? (p - 80) * 5 : p * 1.25;
+                      trace.step(verifying ? '核对' : '压缩', Math.floor(phasePercent), 100, '%');
                       lastReportedPercent = p;
                       setSysOperation({
                           status: 'processing',
-                          message: `正在压缩备份数据 ${p.toFixed(0)}%...`,
+                          message: `正在${verifying ? '核对' : '压缩'}备份数据 ${phasePercent.toFixed(0)}%...`,
                           progress: Math.min(99, 70 + Math.floor(p * 0.29)),
                       });
                   }

@@ -208,3 +208,8 @@ describe('shipped wardrobe layering integration',()=>{
   const again=await dressApprovedWardrobe(rig,items,{}, {},false);expect(again.meshes.filter(m=>m.userData.garmentId===items.top).map(m=>m.geometry.index!.count)).toEqual(counts);again.dispose();
  });
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

@@ -176,7 +176,7 @@ describe('tracker 标签', () => {
 
         const tag = appended[0].attrs['data-tag'];
         expect(tag).toBe(APP_VERSION.split(' ')[0]);
-        expect(tag).toMatch(/^v[\d.]+$/);
+        expect(tag).toMatch(/^v\d+(?:\.\d+)+(?:-personal\.\d+)?$/);
     });
 
     it('不挂 data-auto-track —— 挂了性能指标整个不启动', async () => {

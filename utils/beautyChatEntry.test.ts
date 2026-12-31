@@ -116,7 +116,9 @@ it('defaults to the entry character, supports switching and explicit apply to al
  try{
   await act(async()=>root.render(React.createElement(BeautyShareChannel,{presets:[{id:'desktop',name:'桌面'} as any],onExport:vi.fn(),onImport:vi.fn(),onBusyChange:vi.fn(),targetCharacterId:'a',onApplied:mocks.done})));
   expect((host.querySelector('[aria-label="当前角色"]') as HTMLSelectElement).value).toBe('a');
-  expect(host.textContent).not.toContain('自定义');
+  expect(host.querySelector('.wardrobe-categories')?.textContent).not.toContain('自定义');
+  expect(host.textContent).toContain('到访卡片');
+  expect(host.textContent).toContain('通话美化');
   expect(host.querySelector('.wardrobe-categories')?.textContent).not.toContain('桌面主题');
   const builtin=mocks.wardrobe.mock.calls.filter(call=>call[1]==='内置气泡').at(-1)![0];
   expect(builtin.map((entry:any)=>entry.name)).toEqual(Object.values(PRESET_THEMES).map(p=>p.name));

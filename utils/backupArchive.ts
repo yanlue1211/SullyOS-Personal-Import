@@ -38,7 +38,7 @@ export function createBackupArchive() {
         folder: (prefix: string) => ({
             file: (name: string, data: string | Uint8Array, options?: FileOptions) => file(`${prefix}/${name}`, data, options),
         }),
-        async generateBlob(onProgress?: (metadata: { percent: number }) => void): Promise<Blob> {
+        async generateBlob(onProgress?: (metadata: { percent: number; verifying?: boolean }) => void): Promise<Blob> {
             if (started) throw new Error('这份备份已生成，不能重复压缩');
             started = true;
             const parts: Blob[] = [];
@@ -50,11 +50,11 @@ export function createBackupArchive() {
                 pendingBytes = 0;
             };
             try {
-                const { ZipWriter, BlobReader, configure } = await import('@zip.js/zip.js');
-                // Explicit bundled URL also supports browsers without native raw
-                // DEFLATE. No CDN, worker script, or relative runtime fetch needed.
-                const { default: wasmURI } = await import('@zip.js/zip.js/dist/zip-module.wasm?url');
-                configure({ wasmURI });
+                // Use zip.js's embedded codec. A failed external WASM request can
+                // silently fall back to broken compression on Safari 16.4/16.5.
+                const { ZipWriter, BlobReader } = await import('@zip.js/zip.js');
+                const { verifyBackupArchive } = await import('./backupArchiveVerify');
+                const count = entries.size;
                 const output = new WritableStream<Uint8Array>({
                     write(chunk) {
                         for (let offset = 0; offset < chunk.byteLength;) {
@@ -67,7 +67,7 @@ export function createBackupArchive() {
                         }
                     },
                 });
-                const writer = new ZipWriter(output, { useWebWorkers: false, bufferedWrite: false, level: 6 });
+                const writer = new ZipWriter(output, { useWebWorkers: false, bufferedWrite: false, useCompressionStream: false, level: 1 });
                 const total = [...entries.values()].reduce((sum, entry) => sum + Math.max(1, entry.blob.size), 0);
                 let done = 0;
                 try {
@@ -75,9 +75,9 @@ export function createBackupArchive() {
                         entries.delete(name);
                         const size = Math.max(1, entry.blob.size);
                         await writer.add(name, new BlobReader(entry.blob), {
-                            level: entry.options?.compression === 'STORE' ? 0 : entry.options?.compressionOptions?.level ?? 6,
+                            level: entry.options?.compression === 'STORE' ? 0 : 1,
                             onprogress: (loaded, maximum) => {
-                                onProgress?.({ percent: total ? 100 * (done + size * (maximum ? loaded / maximum : 1)) / total : 100 });
+                                onProgress?.({ percent: total ? 80 * (done + size * (maximum ? loaded / maximum : 1)) / total : 80 });
                             },
                         });
                         done += size;
@@ -90,8 +90,15 @@ export function createBackupArchive() {
                     throw error;
                 }
                 flush();
-                onProgress?.({ percent: 100 });
-                return new Blob(parts, { type: 'application/zip' });
+                const blob = new Blob(parts, { type: 'application/zip' });
+                parts.length = 0;
+                onProgress?.({ percent: 80, verifying: true });
+                await verifyBackupArchive({
+                    size: blob.size, count,
+                    read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
+                    onProgress: (read, size) => onProgress?.({ percent: 80 + 20 * read / size, verifying: true }),
+                });
+                return blob;
             } finally {
                 entries.clear();
                 parts.length = 0;

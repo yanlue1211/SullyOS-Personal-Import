@@ -1,7 +1,6 @@
 import {describe,it,expect} from 'vitest';
-import {readFileSync,readdirSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {resolve} from 'node:path';
 import {runInNewContext} from 'node:vm';
 import {createHash} from 'node:crypto';
 import {tintIrisPixels,tintIrisPairPixels} from '../apps/room3d/chibi/faceTint';
@@ -9,7 +8,8 @@ import {HUE_PALETTE} from '../apps/room3d/chibi/creatorHairTint';
 import highlights from '../apps/room3d/chibi/faceHighlights.json';
 import {cleanFace,highlightStyles} from '../apps/room3d/chibi/faceAppearance';
 const require=createRequire(import.meta.url);
-const sharp=require(resolve('node_modules/.pnpm',readdirSync('node_modules/.pnpm').find(n=>n.startsWith('sharp@'))!,'node_modules/sharp'));
+// Use the PNG decoder already installed with qrcode, independent of pnpm's store layout.
+const {PNG}=createRequire(require.resolve('qrcode'))('pngjs');
 describe('Original grayscale dye and white highlights',()=>{
  it('matches every Chibi palette parameter, linework threshold and both eye halves without converting via HEX',()=>{
   const html=readFileSync('public/like520/character_creator.html','utf8');
@@ -46,8 +46,8 @@ describe('Original grayscale dye and white highlights',()=>{
    const bytes=readFileSync(`public/${asset.src}`);
    expect(createHash('sha256').update(bytes).digest('hex')).toBe(asset.sha256);
    expect(createHash('sha256').update(readFileSync(`public/${asset.source}`)).digest('hex')).toBe(asset.sourceSha256);
-   const {data,info}=await sharp(bytes).ensureAlpha().raw().toBuffer({resolveWithObject:true});
-   const iris=await sharp(`public/room3d/face/iris-${asset.sourceStyle}-open.png`).ensureAlpha().raw().toBuffer();
+   const info=PNG.sync.read(bytes),data=info.data;
+   const iris=PNG.sync.read(readFileSync(`public/room3d/face/iris-${asset.sourceStyle}-open.png`)).data;
    expect([info.width,info.height]).toEqual([472,472]);
    const sides=[0,0];
    for(let i=0;i<data.length;i+=4)if(data[i+3]){

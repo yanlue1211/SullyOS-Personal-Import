@@ -11,14 +11,14 @@ const walk = (directory: string): string[] => readdirSync(directory).flatMap(nam
 
 describe('文件导出统一分享适配', () => {
     it('业务代码不再直接触发 anchor.download', () => {
-        const forbidden = ['.down', 'load ='].join('');
+        const forbidden = /\.download\s*=(?!=)/;
         const sourceRoots = ['apps', 'components', 'context', 'features', 'utils'];
         const violations = sourceRoots
             .flatMap(root => walk(`${projectRoot}/${root}`))
             .filter(path => /\.(?:ts|tsx)$/.test(path))
             .filter(path => !/\.test\.(?:ts|tsx)$/.test(path))
             .filter(path => !path.endsWith('/utils/shareExport.ts'))
-            .filter(path => readFileSync(path, 'utf8').includes(forbidden))
+            .filter(path => forbidden.test(readFileSync(path, 'utf8')))
             .map(path => path.replace(projectRoot.replace(/\\/g, '/'), ''));
 
         expect(violations).toEqual([]);

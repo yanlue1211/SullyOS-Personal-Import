@@ -13,7 +13,9 @@ it('updates recording text without changing its ID, content or remounting the ch
  await act(async()=>root.render(React.createElement(MessageItem,{...props,msg:row})));
  expect(host.textContent).not.toContain('识别出的原文');
  await act(async()=>root.render(React.createElement(MessageItem,{...props,msg:{...row,metadata:{...row.metadata,audioTranscript:'识别出的原文',audioAnalysis:'平静'}}})));
- expect(host.textContent).toContain('识别出的原文');expect(host.textContent).toContain('平静');
+ expect(host.textContent).toContain('识别出的原文');expect(host.textContent).not.toContain('平静');
+ await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="展开语气"]')!.click());
+ expect(host.textContent).toContain('平静');
  await act(async()=>root.render(React.createElement(MessageItem,{...props,msg:{...row,metadata:{...row.metadata,audioTranscript:'手动修改的原文',audioAnalysis:'轻快'}}})));
  expect(host.textContent).toContain('手动修改的原文');expect(host.textContent).not.toContain('识别出的原文');
 });

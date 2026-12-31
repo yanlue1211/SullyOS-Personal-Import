@@ -33,3 +33,8 @@ it('keeps exposed skin on its original animated surface across shorts and sock m
  outfit.dispose();expect(rig.mesh.geometry).toBe(original);
  mixer.stopAllAction();original.dispose();body.material.dispose();rig.skeleton.dispose();
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {useHomeSchedule} from '../apps/room3d/useHomeSchedule';
 const mocks=vi.hoisted(()=>({read:vi.fn(),position:vi.fn()}));
+vi.mock('./homeVisits',()=>({readHomeVisits:async()=>[],presentHomeVisit:()=>undefined,HOME_VISITS_EVENT:'home-visits'}));
 vi.mock('./dailySchedule',()=>({getDailyScheduleForChar:mocks.read}));
 vi.mock('./homePresence',()=>({homePresence:mocks.position}));
 vi.mock('./scheduleTime',()=>({getCurrentScheduleSlotIndex:()=>0}));

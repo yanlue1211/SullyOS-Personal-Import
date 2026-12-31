@@ -44,3 +44,8 @@ it('keeps bare feet visible when the original open-foot socks are worn without s
  const feet=Array.from(new Set(Array.from(g.index!.array))).filter(i=>g.attributes.position.getY(i)<.2);
  expect(feet.length).toBeGreaterThan(30);outfit.dispose();
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

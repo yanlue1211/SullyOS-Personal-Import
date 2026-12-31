@@ -63,8 +63,8 @@ export function takeIncomingCallLaunch():IncomingCall|null {
 }
 export function parseIncomingCallInvite(text: string): { text: string; mode?: IncomingCallMode } {
   // Ignore quoted/hidden thinking and private heart content: only top-level final actions execute.
-  const hidden=/<(think|thinking|thought|心声)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)|```[\s\S]*?```|`[^`\n]*`|^>[^\n]*/gim;
-  const visible=text.replace(hidden,'');
+  const hidden=/<(think|thinking|thought|心声)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|(?![\s\S]))|```[\s\S]*?(?:```|(?![\s\S]))|`[^`\n]*`|^[ \t]*>[^\n]*/gim;
+  const visible=text.replace(hidden,' ');
   const match = visible.match(/\[\[CALL_INVITE\s*:\s*(voice|video)\s*\]\]/i);
   return {
     text: text.replace(/\[\[CALL_INVITE\s*:[^\]\n]*\]\]/gi, '').trim(),

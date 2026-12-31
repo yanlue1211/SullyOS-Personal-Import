@@ -1,3 +1,4 @@
+import { shareOrDownloadBlob } from '../utils/shareExport';
 import YiyuCardPlayer from '../components/YiyuCardPlayer';
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -395,15 +396,10 @@ export default function YiyuApp() {
   };
   const saveFile = () => {
     if (!current) return;
-    const b = new Blob([JSON.stringify(portableDesign(current), null, 2)], {
-        type: "application/json",
-      }),
-      url = URL.createObjectURL(b),
-      a = document.createElement("a");
-    a.href = url;
-    a.download = "一隅美化.json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void shareOrDownloadBlob({
+      blob: new Blob([JSON.stringify(portableDesign(current), null, 2)], { type: "application/json" }),
+      fileName: "一隅美化.json", nativeChunked: true, preferDownloadOnWeb: true,
+    }).catch(() => setError("一隅美化导出失败，请重试"));
   };
   const choose = (id: string) => {
     if (charId) leaveDrafts.current.set(charId, {text,title,type,photoFile,drawing,instructions,requestId:requestId.current});
@@ -431,10 +427,11 @@ export default function YiyuApp() {
   const exportUnfinishedDecoration=()=>{
     const cp=snapshot?.space?.decoration;
     if(!cp)return;
-    const url=URL.createObjectURL(new Blob([exportDecorationSource(cp)],{type:"text/plain;charset=utf-8"}));
-    const a=document.createElement("a");
-    a.href=url;a.download="一隅装修源码-"+(char?.name||"角色").replace(/[\\/:*?"<>|]/g,"_")+".txt";a.click();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    void shareOrDownloadBlob({
+      blob: new Blob([exportDecorationSource(cp)], {type:"text/plain;charset=utf-8"}),
+      fileName: "一隅装修源码-"+(char?.name||"角色").replace(/[\\/:*?"<>|]/g,"_")+".txt",
+      nativeChunked: true, preferDownloadOnWeb: true,
+    }).catch(() => setError("装修源码导出失败，请重试"));
   };
   const previewDraft = () => {
     if (snapshot?.draft) {

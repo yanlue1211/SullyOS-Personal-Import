@@ -1,3 +1,4 @@
+import { shareOrDownloadBlob } from '../../utils/shareExport';
 import {resolveRecentMemoryRecall} from '../../utils/memoryPalace/recentRecall';
 import {loadGroupRelationshipContext} from '../../features/interweave/request';
 import './novel.css';
@@ -796,14 +797,10 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
     };
 
     const downloadRecovery = (raw: string) => {
-        const url = URL.createObjectURL(new Blob([raw], { type: 'text/plain;charset=utf-8' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = '笔友会-原始响应-' + Date.now() + '.txt';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        void shareOrDownloadBlob({
+            blob: new Blob([raw], { type: 'text/plain;charset=utf-8' }),
+            fileName: '笔友会-原始响应-' + Date.now() + '.txt', nativeChunked: true, preferDownloadOnWeb: true,
+        }).catch(() => addToast('原始响应导出失败，请重试', 'error'));
     };
 
     const downloadTxt = () => {
@@ -817,14 +814,10 @@ ${kind === 'work' ? '同时涵盖主线与支线、主要人物最终结局、�
             return;
         }
         const title = activeBook.title?.trim() || '待命名书稿';
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(new Blob(['\uFEFF', title, '\n\n', text], { type: 'text/plain;charset=utf-8' }));
-        link.href = url;
-        link.download = title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') + '.txt';
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        void shareOrDownloadBlob({
+            blob: new Blob(['\uFEFF', title, '\n\n', text], { type: 'text/plain;charset=utf-8' }),
+            fileName: title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') + '.txt', nativeChunked: true, preferDownloadOnWeb: true,
+        }).catch(() => addToast('书稿导出失败，请重试', 'error'));
     };
 
     const openForwardModal = (scope: typeof shareScope, paragraph?: NovelSegment) => {

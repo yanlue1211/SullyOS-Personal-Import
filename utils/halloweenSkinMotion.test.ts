@@ -10,6 +10,10 @@ it.each(['witch-boots','count-boots','apprentice-boots','ghost-shoes','pumpkin-b
  const bytes=readFileSync(`public/room3d/wardrobe/halloween-${id}.glb`),json=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)).toString());
  delete json.images;delete json.textures;delete json.materials;for(const m of json.meshes)for(const p of m.primitives)delete p.material;
  json.buffers[0].uri='data:application/octet-stream;base64,'+bytes.subarray(28+bytes.readUInt32LE(12)).toString('base64');
+ vi.stubGlobal('fetch',async (request:Request)=>{
+  if(request.url!==json.buffers[0].uri)throw Error('Only fixture data is available');
+  return new Response(bytes.subarray(28+bytes.readUInt32LE(12)));
+ });
  const {scene}=await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(JSON.stringify(json),'');
  scene.traverse(o=>{if(!(o instanceof T.SkinnedMesh))return;
   const source=o.geometry,g=source.clone(),original=Array.from(source.getAttribute('skinWeight').array);

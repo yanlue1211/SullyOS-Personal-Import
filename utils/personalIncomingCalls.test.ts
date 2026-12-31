@@ -26,7 +26,7 @@ describe('per-character incoming call permissions and delivery',()=>{
   const now=Date.now();vi.spyOn(Date,'now').mockReturnValue(now);expect(await requestIncomingCall(a.id,'voice')).toBe('ringing');const call=readIncomingCall()!;await settleIncomingCall(call,'missed');
   vi.spyOn(Date,'now').mockReturnValue(now+1);expect(await requestIncomingCall(a.id,'voice')).toBe('ringing');
  });
- it.each(['<think mode="test">[[CALL_INVITE:voice]]</think>','<心声>{"thoughts":"[[CALL_INVITE:voice]]"}</心声>','`[[CALL_INVITE:voice]]`','```\n[[CALL_INVITE:voice]]\n```','> [[CALL_INVITE:voice]]'])('never executes a private or quoted tag (%s)',async raw=>{
+ it.each(['  > [[CALL_INVITE:voice]]','<think>\n[[CALL_INVITE:voice]]','```\n[[CALL_INVITE:voice]]','[[CALL_<think>test</think>INVITE:voice]]','<think mode="test">[[CALL_INVITE:voice]]</think>','<心声>{"thoughts":"[[CALL_INVITE:voice]]"}</心声>','`[[CALL_INVITE:voice]]`','```\n[[CALL_INVITE:voice]]\n```','> [[CALL_INVITE:voice]]'])('never executes a private or quoted tag (%s)',async raw=>{
   const a=await save('hidden-a',true);await consumeIncomingCallInvites(raw,a.id);expect(readIncomingCall()).toBeNull();
  });
  it('consumes final tags without exposing them and launches the accepted mode once',async()=>{
