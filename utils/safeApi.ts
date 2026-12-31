@@ -117,8 +117,42 @@ interface SseFeedDelta {
     done: boolean;
 }
 
+function hasMeaningfulSseError(val: unknown, depth = 0): boolean {
+    if (val == null || val === false || val === '' || val === 0) return false;
+    if (typeof val === 'string') return val.trim().length > 0;
+    if (typeof val === 'object') {
+        if (depth > 3) return false;
+        if (Array.isArray(val)) return val.some((item) => hasMeaningfulSseError(item, depth + 1));
+        const rec = val as Record<string, unknown>;
+        const entries = Object.entries(rec);
+        if (entries.length === 0) return false;
+        if ((rec.code === 0 || rec.code === '0') && !hasMeaningfulSseError(rec.message, depth + 1) && !hasMeaningfulSseError(rec.msg, depth + 1) && !hasMeaningfulSseError(rec.detail, depth + 1) && !hasMeaningfulSseError(rec.error, depth + 1)) {
+            return false;
+        }
+        return entries.some(([k, v]) => {
+            if ((k === 'code' || k === 'status') && (v === 0 || v === '0' || v === 200 || v === '200')) return false;
+            return hasMeaningfulSseError(v, depth + 1);
+        });
+    }
+    return true;
+}
+
 class SseAssembler {
-    sawError = false;
+    private errorEvent = false;
+    private ended = false;
+    private failure?: Error;
+
+    private fail(message: string, code?: unknown): SseFeedDelta {
+        const status = Number(code);
+        this.failure = Object.assign(new Error(`API Error: ${message}`), {
+            __sullyUpstreamStreamError: true,
+            httpStatus: Number.isInteger(status) && status >= 400 && status <= 599 ? status : 502,
+            __sullyHadOutput: !!(this.content || this.reasoning || this.toolCalls.length),
+        });
+        this.ended = true;
+        return { content: '', reasoning: '', done: true };
+    }
+
     private anthropicContent: any[] | undefined;
     private geminiContent: any[] | undefined;
     private anthropicThinking: any[] | undefined;
@@ -143,17 +177,37 @@ class SseAssembler {
 
     /** 喂一行 SSE 文本，分别返回正文与思考增量（没有则为空串）。 */
     feedLine(line: string): SseFeedDelta {
+        if (this.ended) return { content: '', reasoning: '', done: true };
+        line = line.trim();
+        if (!line) this.errorEvent = false;
+        if (line.startsWith('event:')) this.errorEvent = line.slice(6).trim().toLowerCase() === 'error';
         if (!line.startsWith('data:')) return { content: '', reasoning: '', done: false };
         const payload = line.slice(5).trim();
         if (!payload) return { content: '', reasoning: '', done: false };
-        if (payload === '[DONE]') return { content: '', reasoning: '', done: true };
+        if (payload === '[DONE]') {
+            this.ended = true;
+            return { content: '', reasoning: '', done: true };
+        }
+        const errorEvent = this.errorEvent;
+        this.errorEvent = false;
         let chunk: any;
-        try { chunk = JSON.parse(payload); } catch { return { content: '', reasoning: '', done: false }; }
+        try { chunk = JSON.parse(payload); } catch {
+            if (errorEvent) return this.fail(payload.slice(0, 240));
+            return { content: '', reasoning: '', done: false };
+        }
+        const choice = chunk?.choices?.[0];
+        const error = hasMeaningfulSseError(chunk?.error) ? chunk.error
+            : hasMeaningfulSseError(choice?.error) ? choice.error : undefined;
+        if (errorEvent || chunk?.type === 'error' || error !== undefined) {
+            const detail = error ?? chunk;
+            const code = detail?.status ?? detail?.http_status ?? detail?.code ?? chunk?.status;
+            return this.fail(formatApiErrorPayload(error === undefined ? chunk : { error }, 502), code);
+        }
+        if (!chunk || typeof chunk !== 'object') return { content: '', reasoning: '', done: false };
         return this.feedChunk(chunk);
     }
 
     feedChunk(chunk: any): SseFeedDelta {
-        if (chunk?.error || chunk?.type === "error") this.sawError = true;
         this.gotAnyChunk = true;
         if (!this.firstChunk) this.firstChunk = chunk;
         // OpenAI 流式 usage 在最后一个 chunk（include_usage=true 时），也可能出现在中途；
@@ -205,6 +259,7 @@ class SseAssembler {
     }
 
     finish(): any | null {
+        if (this.failure) throw this.failure;
         if (!this.gotAnyChunk) return null;
         // 取证探针: 思考没抓到时把渠道实际用的 delta 字段名单打出来, 下一轮排查直接看名单。
         // (开思考的请求思考却为空 = 大概率又是没见过的字段形状)
@@ -239,6 +294,7 @@ class SseAssembler {
 
 /** safeFetchJson 的可选流式钩子（只在响应确实是 SSE 流时触发） */
 export interface StreamHooks {
+    /** 兼容旧调用方。明确的流内错误现在一律向上抛出。 */
     rejectStreamErrors?: boolean;
     onResponseHeaders?:(info:{status:number;streaming:boolean})=>void;
     /**
@@ -276,7 +332,6 @@ async function readBodyWithStreaming(
     const contentType = response.headers.get('content-type');
 
     const emit = (delta: SseFeedDelta) => {
-        if (hooks.rejectStreamErrors && asm.sawError) { sawTerminalEvent = true; return; }
         if (delta.done) sawTerminalEvent = true;
         if (delta.content) {
             if (!sawFirstDelta) {
@@ -337,7 +392,6 @@ async function readBodyWithStreaming(
     if (mode === 'sse') {
         consumeLines();
         if (pending.trim()) emit(asm.feedLine(pending.trim()));
-        if (hooks.rejectStreamErrors && asm.sawError) throw new Error("Incomplete model stream");
         const assembled = asm.finish();
         if (assembled) return assembled;
         // 一个 chunk 都没解析出来 → 按原始文本兜底（保留原 preview 报错行为）

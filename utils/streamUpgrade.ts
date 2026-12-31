@@ -19,7 +19,7 @@
  * 重发付费生成请求：中转可能已经把第一份交给上游，静默重发会造成重复扣费。
  */
 
-import { formatApiErrorPayload, isSseResponseText, parseSseToCompletion } from './safeApi';
+import { isSseResponseText, parseSseToCompletion } from './safeApi';
 
 const API_CONFIG_KEY = 'os_api_config';
 
@@ -53,57 +53,12 @@ export function upgradeChatBodyToStream(bodyStr: string): string | null {
     return JSON.stringify(parsed);
 }
 
-function hasMeaningfulSseError(val: unknown, depth = 0): boolean {
-    if (val == null || val === false || val === '' || val === 0) return false;
-    if (typeof val === 'string') return val.trim().length > 0;
-    if (typeof val === 'object') {
-        if (depth > 3) return false;
-        if (Array.isArray(val)) return val.some((item) => hasMeaningfulSseError(item, depth + 1));
-        const rec = val as Record<string, unknown>;
-        const entries = Object.entries(rec);
-        if (entries.length === 0) return false;
-        if ((rec.code === 0 || rec.code === '0') && !hasMeaningfulSseError(rec.message, depth + 1) && !hasMeaningfulSseError(rec.msg, depth + 1) && !hasMeaningfulSseError(rec.detail, depth + 1) && !hasMeaningfulSseError(rec.error, depth + 1)) {
-            return false;
-        }
-        return entries.some(([k, v]) => {
-            if ((k === 'code' || k === 'status') && (v === 0 || v === '0' || v === 200 || v === '200')) return false;
-            return hasMeaningfulSseError(v, depth + 1);
-        });
-    }
-    return true;
-}
-
 function streamFailure(message: string, code: unknown): Response {
     const status = Number(code);
     return new Response(JSON.stringify({ error: { message } }), {
         status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : 502,
         headers: { 'Content-Type': 'application/json' },
     });
-}
-
-// 只检查由网页拦截器升级的流，保留个人版共用解析器、原生流式和 Worker 的处理方式。
-function readStreamFailure(text: string): Response | undefined {
-    let errorEvent = false;
-    for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line) errorEvent = false;
-        if (line.startsWith('event:')) errorEvent = line.slice(6).trim().toLowerCase() === 'error';
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (payload === '[DONE]') break;
-        if (!payload || (!errorEvent && !payload.includes('"error"'))) continue;
-        let chunk;
-        try { chunk = JSON.parse(payload); } catch {
-            if (errorEvent) return streamFailure(payload.slice(0, 240), 502);
-            continue;
-        }
-        const choice = chunk?.choices?.[0];
-        const error = [chunk?.error, choice?.error].find(value => hasMeaningfulSseError(value));
-        if (!errorEvent && chunk?.type !== 'error' && error === undefined) continue;
-        const detail = error ?? chunk;
-        const code = detail?.status ?? detail?.http_status ?? detail?.code ?? chunk?.status;
-        return streamFailure(formatApiErrorPayload(error === undefined ? chunk : { error }, 502), code);
-    }
 }
 
 /**
@@ -114,24 +69,22 @@ function readStreamFailure(text: string): Response | undefined {
  */
 export async function assembleUpgradedResponse(response: Response): Promise<Response> {
     let text: string;
+    let assembled;
     try {
         text = await response.text();
+        if (isSseResponseText(text, response.headers.get('content-type'))) {
+            assembled = parseSseToCompletion(text);
+        }
     } catch (error: any) {
         if (!error?.__sullyUpstreamStreamError) throw error;
         return streamFailure(error.message || 'Upstream stream error', error.httpStatus);
     }
-    if (isSseResponseText(text, response.headers.get('content-type'))) {
-        const failure = readStreamFailure(text);
-        if (failure) return failure;
-        const assembled = parseSseToCompletion(text);
-        if (assembled) {
-            return new Response(JSON.stringify(assembled), {
-                status: response.status,
-                statusText: response.statusText,
-                headers: { 'Content-Type': 'application/json' },
-            });
-        }
-        // 拼不出任何 chunk：按原文透传，让调用方的解析器报出带 preview 的错误
+    if (assembled) {
+        return new Response(JSON.stringify(assembled), {
+            status: response.status,
+            statusText: response.statusText,
+            headers: { 'Content-Type': 'application/json' },
+        });
     }
     return new Response(text, {
         status: response.status,

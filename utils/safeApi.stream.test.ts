@@ -311,3 +311,43 @@ describe('SSE 思考通道的更多字段形状（Claude 官转/CC 渠道）', (
         expect(reasoningDeltas.join('')).toBe('想一下…');
     });
 });
+
+describe('兼容接口 HTTP 200 中的 SSE 错误', () => {
+    const url = 'https://api.test/v1/chat/completions';
+    const init = { method: 'POST', body: '{}' };
+    const first = 'data: {"choices":[{"delta":{"content":"半句"}}]}\n\n';
+    const failure = 'data: {"error":{"code":0},"choices":[{"error":{"message":"busy","status":429}}]}\n\n';
+    const done = 'data: [DONE]\n\n';
+    it.each([true, false])('正文后出错不交付残文，不重发，实时回调 %s', async live => {
+        const network = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+            sseResponse([first, failure + first + done]));
+        const onDelta = vi.fn();
+        await expect(safeFetchJson(url, init, 3, 0, undefined, live ? {onDelta} : undefined))
+            .rejects.toMatchObject({httpStatus:429, __sullyHadOutput:true, message:expect.stringContaining('busy')});
+        expect(network).toHaveBeenCalledTimes(1);
+        expect(onDelta).toHaveBeenCalledTimes(live ? 1 : 0);
+    });
+    it('分片的 event: error 立即取消不关连接的上游', async () => {
+        const cancel = vi.fn();
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+            lingeringSseResponse(['event: er','ror\r\n: ping\r\nda','ta: busy\r\n\r\n'], cancel));
+        await expect(safeFetchJson(url, init, 0, 0, undefined, {onDelta:vi.fn()}))
+            .rejects.toMatchObject({__sullyUpstreamStreamError:true, __sullyHadOutput:false, message:expect.stringContaining('busy')});
+        expect(cancel).toHaveBeenCalledOnce();
+    });
+    it.each([{reasoning_content:'思考'}, {tool_calls:[{index:0,id:'x',function:{name:'f',arguments:'{}'}}]}])(
+        '思考和工具分片也算已输出，后续结束帧不能掩盖错误 %j', async delta => {
+            vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseResponse([
+                'data: '+JSON.stringify({choices:[{delta}]})+'\n\n',
+                'data: {"error":{"message":"失败","code":"503"}}\n\ndata: {"choices":[{"finish_reason":"stop"}]}\n\n',
+            ]));
+            await expect(safeFetchJson(url, init, 0, 0)).rejects.toMatchObject({httpStatus:503, __sullyHadOutput:true});
+        });
+    it('自定义应用也允许空错误占位，忽略 DONE 之后的内容', async () => {
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => sseResponse([
+            'event: error\n\ndata: {"error":{"code":"0"},"choices":[{"delta":{"content":"正常"}}]}\n\n'+done+failure,
+        ]));
+        const result = await safeFetchJson(url, init, 0, 0, undefined, {rejectStreamErrors:true, onDelta:vi.fn()});
+        expect(result.choices[0].message.content).toBe('正常');
+    });
+});
