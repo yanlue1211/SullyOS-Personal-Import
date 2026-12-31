@@ -1,4 +1,5 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
+import {assembleUpgradedResponse} from './streamUpgrade';
 import {anthropicContinuation,anthropicUsage,fetchLlm,fromAnthropicMessage,installAnthropicFetch,toAnthropicRequest} from './anthropicApi';
 import {normalizeLlmBaseUrl} from './llmEndpoint';
 import {normalizeApiConfig} from './apiConfigNormalize';
@@ -210,4 +211,36 @@ it('keeps the independent fixed checkpoint when private Moments history changes'
  expect(next.system).toEqual(first.system);
  expect(first.messages[0].content[0]).toMatchObject({ text: 'latest dialogue', cache_control: { type: 'ephemeral' } });
  expect(first.messages[0].content[1]).not.toHaveProperty('cache_control');
+});
+
+describe('Anthropic 原生接口在 HTTP 200 中返回错误', () => {
+  const init = {method:'POST', body:JSON.stringify({model:'claude-test', messages:[{role:'user',content:'你好'}]})};
+  it.each([['authentication_error',401],['billing_error',402],['rate_limit_error',429],['overloaded_error',529],['unknown',502],['constructor',502]] as const)(
+    '整包 %s 恢复为 %i 并保留错误体', async (type, status) => {
+      const payload = {error:{type,message:'失败'},request_id:'req-test'};
+      const network = vi.fn(async () => Response.json(payload));
+      const response = await fetchLlm(native, init, network);
+      expect(response.status).toBe(status);
+      expect(await response.json()).toEqual(payload);
+      expect(network).toHaveBeenCalledTimes(1);
+    });
+  const start = {type:'message_start',message:{id:'m',model:'claude-test',usage:{}}};
+  const partial = {type:'content_block_delta',index:0,delta:{type:'text_delta',text:'半句'}};
+  const failure = {type:'error',error:{type:'overloaded_error',message:'服务繁忙'}};
+  it.each([true,false])('直接流保留错误类型与已输出标记 %s', async hadOutput => {
+    const network = vi.fn(async () => sse(hadOutput ? [start,partial,failure] : [start,failure]));
+    const response = await fetchLlm(native,init,network);
+    await expect(response.text()).rejects.toMatchObject({
+      httpStatus:529, __sullyHadOutput:hadOutput, __sullyUpstreamStreamError:true,
+      message:expect.stringContaining('服务繁忙 [overloaded_error]'),
+    });
+    expect(network).toHaveBeenCalledTimes(1);
+  });
+  it('透明升级中途报错不交付半句，也不重新生成', async () => {
+    const network = vi.fn(async () => sse([start,partial,failure]));
+    const response = await assembleUpgradedResponse(await fetchLlm(native,init,network));
+    expect(response.status).toBe(529);
+    expect(await response.json()).toEqual({error:{message:'API Error: 服务繁忙 [overloaded_error]'}});
+    expect(network).toHaveBeenCalledTimes(1);
+  });
 });

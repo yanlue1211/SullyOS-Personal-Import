@@ -19473,8 +19473,29 @@ function anthropicUsage(usage2 = {}) {
   const prompt = relayInclusive ? input : input + read2 + write;
   return { ...usage2, prompt_tokens: prompt, completion_tokens: usage2.output_tokens || 0, total_tokens: prompt + (usage2.output_tokens || 0), prompt_tokens_details: { cached_tokens: read2 }, cache_creation_input_tokens: write };
 }
+var formatAnthropicErrorPayload = (err6, fallback) => {
+  const msg = typeof err6?.message === "string" ? err6.message.trim() : "";
+  const type = typeof err6?.type === "string" ? err6.type.trim() : "";
+  if (msg && type && !msg.includes(type)) return `${msg} [${type}]`;
+  return msg || type || fallback;
+};
+var STREAM_ERROR_STATUS = {
+  invalid_request_error: 400,
+  authentication_error: 401,
+  billing_error: 402,
+  permission_error: 403,
+  not_found_error: 404,
+  request_too_large: 413,
+  rate_limit_error: 429,
+  api_error: 500,
+  timeout_error: 504,
+  overloaded_error: 529
+};
+function anthropicErrorStatus(type) {
+  return typeof type === "string" && Object.prototype.hasOwnProperty.call(STREAM_ERROR_STATUS, type) ? STREAM_ERROR_STATUS[type] ?? 502 : 502;
+}
 function fromAnthropicMessage(message) {
-  if (message.type === "error") throw Error(message.error?.message || "Anthropic \u8FD4\u56DE\u9519\u8BEF");
+  if (message.type === "error") throw Error(formatAnthropicErrorPayload(message.error, "Anthropic \u8FD4\u56DE\u9519\u8BEF"));
   if (message.type !== "message" || !Array.isArray(message.content)) throw Error("Anthropic \u8FD4\u56DE\u4E86\u65E0\u6548 Messages \u54CD\u5E94");
   const text3 = message.content.filter((b) => b.type === "text").map((b) => b.text).join("");
   const thinking = message.content.filter((b) => b.type === "thinking" || b.type === "redacted_thinking");
@@ -19490,7 +19511,7 @@ function fromAnthropicMessage(message) {
 function convertAnthropicStream(response) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder(), encoder3 = new TextEncoder();
-  let pending = "", eventData = [], stopped = false, id = "", model = "", usage2 = {}, emitted = 0;
+  let pending = "", eventData = [], stopped = false, id = "", model = "", usage2 = {}, emitted = 0, hadOutput = false;
   const toolIndices = /* @__PURE__ */ new Map();
   const thinking = /* @__PURE__ */ new Map();
   const blocks = /* @__PURE__ */ new Map(), toolJson = /* @__PURE__ */ new Map();
@@ -19502,7 +19523,12 @@ function convertAnthropicStream(response) {
     if (!eventData.length) return;
     const event = JSON.parse(eventData.join("\n"));
     eventData = [];
-    if (event.type === "error") throw Error(event.error?.message || "Anthropic \u6D41\u5F0F\u9519\u8BEF");
+    if (event.type === "error") {
+      throw Object.assign(
+        Error(`API Error: ${formatAnthropicErrorPayload(event.error, "Anthropic \u6D41\u5F0F\u9519\u8BEF")}`),
+        { __sullyUpstreamStreamError: true, httpStatus: anthropicErrorStatus(event.error?.type), __sullyHadOutput: hadOutput }
+      );
+    }
     let delta = {}, end = null;
     if (event.type === "message_start") {
       id = event.message.id;
@@ -19553,6 +19579,7 @@ function convertAnthropicStream(response) {
       if (thinking.size || toolIndices.size) delta.anthropic_content = [...blocks.values()];
     }
     if (Object.keys(delta).length || stopped || event.type === "message_delta") {
+      hadOutput ||= !!(delta.content || delta.reasoning_content || delta.tool_calls?.length);
       emitted++;
       const { __stop_reason, ...reportedUsage } = usage2;
       controller.enqueue(encoder3.encode(`data: ${JSON.stringify({ id, model, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: end }], usage: anthropicUsage(reportedUsage) })}
@@ -19664,7 +19691,14 @@ async function fetchLlm(resource, init, transport = globalThis.fetch, browser = 
     if (!response.body) throw Error("Anthropic \u8FD4\u56DE\u4E86\u7A7A\u6D41");
     return convertAnthropicStream(response);
   }
-  return new Response(JSON.stringify(fromAnthropicMessage(await response.json())), { status: response.status, statusText: response.statusText, headers: { "content-type": "application/json" } });
+  const message = await response.json();
+  if (message?.type === "error" || message?.error && !message?.content) {
+    return Response.json(message, {
+      status: anthropicErrorStatus(message.error?.type),
+      statusText: "Anthropic Upstream Error"
+    });
+  }
+  return new Response(JSON.stringify(fromAnthropicMessage(message)), { status: response.status, statusText: response.statusText, headers: { "content-type": "application/json" } });
 }
 function installAnthropicFetch(browser = false) {
   if (globalThis.fetch.__sullyAnthropic) return;
