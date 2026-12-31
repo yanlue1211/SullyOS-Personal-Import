@@ -1,0 +1,61 @@
+name: Personal desktop pet studio verification
+on:
+  pull_request:
+    branches: [personal/audio-listening]
+    paths:
+      - 'public/like520/vector-studio/**'
+      - 'components/desktopPet/PetStudio.tsx'
+      - 'components/desktopPet/studioTide.css'
+      - 'components/desktopPet/studioShell.css'
+      - 'utils/desktopPet/studioExport.test.ts'
+      - 'utils/desktopPet/faceContours.test.ts'
+      - 'utils/desktopPet/rigMeasurement.test.ts'
+      - 'utils/desktopPet/hideFace.test.ts'
+      - 'scripts/test-pet-artwork.mjs'
+      - 'scripts/test-pet-face-import.mjs'
+      - 'scripts/test-pet-layering.mjs'
+      - 'scripts/test-pet-drag.mjs'
+      - 'scripts/test-pet-mount.mjs'
+      - '.github/workflows/personal-pet-studio-verify.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sully-ci-personal-pet-studio-verify-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Existing local studio geometry and export regressions
+        run: pnpm vitest run utils/desktopPet/studioExport.test.ts utils/desktopPet/faceContours.test.ts utils/desktopPet/rigMeasurement.test.ts utils/desktopPet/hideFace.test.ts --maxWorkers=2 --minWorkers=1
+      - name: Existing desktop and mobile Chromium regressions
+        run: |
+          mkdir -p "$RUNNER_TEMP/pet-browser"
+          pnpm --dir "$RUNNER_TEMP/pet-browser" add playwright@1.56.1
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pet-browser/browsers"
+          pnpm --dir "$RUNNER_TEMP/pet-browser" exec playwright install --with-deps chromium
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/pet-browser/node_modules/playwright/index.mjs"
+          export CHROMIUM_PATH="$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f -name headless_shell -print -quit)"
+          test -n "$CHROMIUM_PATH"
+          test -x "$CHROMIUM_PATH"
+          # This existing script imports Playwright directly: run the exact script
+          # beside the isolated dependency, preserving the repository cwd.
+          cp scripts/test-pet-face-import.mjs "$RUNNER_TEMP/pet-browser/"
+          node "$RUNNER_TEMP/pet-browser/test-pet-face-import.mjs"
+          node scripts/test-pet-layering.mjs
+          node scripts/test-pet-artwork.mjs
+          node scripts/test-pet-drag.mjs
+          node scripts/test-pet-mount.mjs

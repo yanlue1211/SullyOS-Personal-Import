@@ -17,17 +17,28 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify affected scope (full on uncertainty)
+        id: scope
+        run: node scripts/ci-pr-scope.mjs worldbook-deletion-verify
       - uses: pnpm/action-setup@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           version: 10
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.run_full != 'false'
       - run: pnpm vitest run utils/worldbookDeletion.test.ts utils/worldbookPersistence.test.ts utils/worldbookScope.test.ts utils/contextWorldbook.test.ts utils/contextPipeline.test.ts utils/personalWorldbookScenes.test.ts utils/storyTheater.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/homeMessageBridge.test.ts utils/homeContextSegments.integration.test.ts utils/amsgStateSync.test.ts utils/amsgStateSync.gaps.test.ts utils/activeMsgClient.test.ts
+        if: steps.scope.outputs.run_full != 'false'
       - run: bash scripts/prepare-pr-browser.sh
+        if: steps.scope.outputs.run_full != 'false'
       - name: Native Chromium and mobile UI
+        if: steps.scope.outputs.run_full != 'false'
         run: |
           mkdir -p "$RUNNER_TEMP/worldbook-browser"
           pnpm --dir "$RUNNER_TEMP/worldbook-browser" add playwright@1.56.1

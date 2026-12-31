@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/SongArchiveApp.tsx'
+      - 'apps/SongArchive.css'
       - 'features/personal/songArchive/**'
       - 'utils/songArchiveReanalysis.test.ts'
       - 'utils/songLookup.test.ts'

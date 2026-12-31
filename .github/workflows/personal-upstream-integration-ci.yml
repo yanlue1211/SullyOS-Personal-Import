@@ -24,6 +24,8 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Verify PR scope detector and check wiring
+        run: node --test scripts/ci-pr-scope.test.mjs
       - name: Install without lockfile changes
         run: pnpm install --frozen-lockfile
       - name: Verify upstream integrations and personal regressions

@@ -17,31 +17,44 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify affected scope (full on uncertainty)
+        id: scope
+        run: node scripts/ci-pr-scope.mjs personal-stable-library-worldbook
       - uses: pnpm/action-setup@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           version: 10
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.run_full != 'false'
       - name: Library, worldbook, personal protections and Worker regression
+        if: steps.scope.outputs.run_full != 'false'
         run: pnpm vitest run utils/collaborationMakers.test.ts utils/worldbook.test.ts utils/worldbookScenes.test.ts utils/worldbookSceneSummary.test.ts utils/worldbookGroupUI.test.ts utils/worldbookPersistence.test.ts utils/worldbookScope.test.ts utils/globalWorldbookUI.test.tsx utils/contextWorldbook.test.ts utils/contextPipeline.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/library.test.ts utils/personalWorldbookScenes.test.ts utils/characterCard.test.ts utils/characterStats.test.ts utils/backupRoundtrip.test.ts utils/messageVoiceStorage.test.ts utils/contentFavorites.test.ts utils/activeMsgClient.test.ts worker/amsg/src/index.test.ts
       - run: bash scripts/prepare-pr-browser.sh
+        if: steps.scope.outputs.run_full != 'false'
       - run: node scripts/amsg2-e2e-harness.mjs
+        if: steps.scope.outputs.run_full != 'false'
       - name: Browser dependencies
+        if: steps.scope.outputs.run_full != 'false'
         run: |
           mkdir -p "$RUNNER_TEMP/library-browser"
           pnpm --dir "$RUNNER_TEMP/library-browser" add playwright@1.56.1
           node "$RUNNER_TEMP/library-browser/node_modules/playwright/cli.js" install --with-deps chromium
       - name: Real mobile UI and persisted mount integration
+        if: steps.scope.outputs.run_full != 'false'
         run: |
           pnpm dev --host 127.0.0.1 --port 5183 > /tmp/library-vite.log 2>&1 &
           for attempt in $(seq 1 60); do curl -sf http://127.0.0.1:5183/test/fixtures/worldbook-cowork.html > /dev/null && break; sleep 1; done
           NODE_PATH="$RUNNER_TEMP/library-browser/node_modules" node scripts/test-worldbook-cowork.mjs
           NODE_PATH="$RUNNER_TEMP/library-browser/node_modules" node scripts/test-library-worldbook.mjs
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.scope.outputs.run_full != 'false'
         with:
           name: library-worldbook-browser
           path: |
