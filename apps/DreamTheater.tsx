@@ -1,5 +1,6 @@
 import {getCloudGenJobById} from '../utils/cloudGen/registry';
 import {trySubmitCloudGeneration} from '../utils/cloudGen/submit';
+import { readCloudGenPending, stageLocalDream, type PendingDream } from '../utils/cloudGen/pending';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -574,6 +575,16 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     // ----- generate（后台进行：生成期间用户可离开小屋，好了全局提示 + 深链回来）-----
     const start = useCallback(async (opts?: { override?: boolean }) => {
         if (dreamSimStore.getFor(char.id).status !== 'idle') return;
+        // 启动恢复尚未跑完时，先领取已生成的梦，不重复请求。
+        const pending = readCloudGenPending<PendingDream>('dream', char.id);
+        if (pending?.script && pending.jobId) {
+            if (char.dreamLogs?.some(log => log.id === 'dream-cloud-' + pending.jobId)) {
+                addToast('上一场梦还在保存，请稍后再试', 'info');
+                return;
+            }
+            dreamSimStore.restore({ status: 'ready', charId: char.id, charName: char.name, script: pending.script });
+            return;
+        }
         if (!apiConfig?.baseUrl || !apiConfig?.apiKey || !apiConfig?.model) {
             addToast('请先在设置里配置 API', 'error'); return;
         }
@@ -602,8 +613,11 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             // 注意：不在 await 后直接 setState 播放，交给下方 consume effect 统一消费
             // （这样即使用户已离开、组件卸载，生成照常完成、全局指示条接管）
             const s = await generateDreamScript({ char, userProfile, apiConfig, forcedArchetype: chosenArchetype });
-            dreamSimStore.set({ status: 'ready', charId: cid, charName: cname, script: s });
-            addToast('梦已成形', 'success');
+            if (dreamSimStore.getFor(cid).status === 'ready') return;
+            const staged = stageLocalDream(cid, cname, s);
+            dreamSimStore.set({ status: 'ready', charId: cid, charName: cname, script: staged?.script ?? s });
+            if (staged) addToast('梦已成形', 'success');
+            else addToast('这场梦只能在本页观看，刷新前请先看完', 'info');
         } catch (e) {
             if(e instanceof CloudGenerationPending){addToast(e.message,'info');return;}
             const reason = e instanceof Error && /^梦境(生成被截断|解析失败|为空)$/.test(e.message) ? e.message : '梦没能成形，请重试';
@@ -655,6 +669,7 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
 
         let dispatchBuffs: CharacterBuff[] | null = null;
         updateCharacter(char.id, (cur) => {
+            if (cur.dreamLogs?.some(row => row.id === log.id)) return {};
             const dreamLogs = [log, ...(cur.dreamLogs || [])].slice(0, 30);
             if (newBuff && s.buff) {
                 const existing = (cur.activeBuffs || []).filter(b => b.id !== newBuff.id);

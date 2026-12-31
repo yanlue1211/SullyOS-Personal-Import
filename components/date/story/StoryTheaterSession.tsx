@@ -36,6 +36,7 @@ import { selectCurrentStoryMedia } from '../../../utils/storyTheaterVisionTurn';
 import {resolveBlobRefsInRequestBody} from '../../../utils/apiBlobRefs';
 import {meetingAppearance} from '../../../utils/meetingAppearance';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { collectStoryRelatedMessageIds, usesStoryMirrors } from '../../../utils/storyTheaterMirrors';
 import { buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import { generateStoryArchiveSummary } from '../../../utils/storyTheaterArchive';
 import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
@@ -154,7 +155,7 @@ interface AffinityDraft { delta: number; reason: string; awareness: 'noticed' | 
 const EMPTY_AFFINITY_DRAFT: AffinityDraft = { delta: 0, reason: '', awareness: 'unnoticed' };
 
 const mirrorArchived = (message: Message, entry: StoryTheaterEntry): boolean => {
-    if (!entry.writesToCharacterMemory) return message.metadata?.theaterArchived === true;
+    if (!usesStoryMirrors(entry)) return message.metadata?.theaterArchived === true;
     const mirrorIds = message.metadata?.theaterMirrorIds as Record<string, number> | undefined;
     const recipientIds = Object.keys(mirrorIds || {});
     if (!mirrorIds || recipientIds.length === 0) return false;
@@ -322,7 +323,10 @@ const StoryMessageBody = React.memo(({ message, actors, onChoose }: {
 }) => <StoryOutput content={message.content} onChoose={onChoose} affinityInputs={affinityInputsFromMessage(message, actors)} />);
 
 
-const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline,onOpenArchiveReview,onArchiveError,archiveError,onTailChange, onEntryChange }) => {
+const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, masks, onBack, onEdit, onOpenVectorMemory, onOpenArchives, onOpenTimeline,onOpenArchiveReview,onArchiveError,archiveError,onTailChange, onEntryChange }) => {
+    // 旧分支可能仍携带主线的陪伴标志，整个会话按虚构剧情处理。
+    const entry = useMemo(() => sourceEntry.branch && sourceEntry.writesToCharacterMemory
+        ? { ...sourceEntry, writesToCharacterMemory: false } : sourceEntry, [sourceEntry]);
     const { characters, userProfile, apiConfig, memoryPalaceConfig, remoteVectorConfig, updateCharacter, addToast, groups, realtimeConfig } = useOS();
     const threadId = storyTheaterThreadId(entry.id);
     const actors = useMemo(() => characters.filter(char => entry.characterIds.includes(char.id)), [characters, entry.characterIds]);
@@ -477,10 +481,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
         onContextMenu: (event: React.MouseEvent<HTMLElement>) => openMessageMenu(message, event),
     });
 
-    const relatedMessageIds = useCallback((message: Message): number[] => {
-        const mirrorIds = Object.values((message.metadata?.theaterMirrorIds || {}) as Record<string, number>).map(Number).filter(id => Number.isFinite(id) && id > 0);
-        return [...new Set([message.id, ...mirrorIds])];
-    }, []);
+    const relatedMessageIds = useCallback((message: Message) => collectStoryRelatedMessageIds([message], entry), [entry]);
     const saveMessageEdit = useCallback(async () => {
         if (!editingMessage || !editDraft.trim() || mutatingMessage) return;
         setMutatingMessage(true);
@@ -585,7 +586,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
     const saveCentralAndMirrors = useCallback(async (role: 'user' | 'assistant', content: string, centralMetadata: Record<string, unknown> = {}): Promise<number> => {
         const now = Date.now();
         const centralId = await DB.saveMessage({ charId: threadId, role, type: 'text', content, timestamp: now, metadata: { source: 'story_theater', theaterId: entry.id, ...centralMetadata } });
-        if (!entry.writesToCharacterMemory) return centralId;
+        if (!usesStoryMirrors(entry)) return centralId;
         const theaterMirrorIds: Record<string, number> = {};
         for (const actor of memoryActors) {
             theaterMirrorIds[actor.id] = await DB.saveMessage(createStoryTheaterMirrorMessage(
@@ -979,7 +980,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry, preset, masks, onBack, on
             };
             if (isReroll && rerollTarget) {
                 if (mirrorArchived(rerollTarget, promptEntry)) throw new Error('这条回复已进入记忆归档，请刷新后查看');
-                await replaceStoryTheaterReply(rerollTarget, content, replyMetadata,before);
+                await replaceStoryTheaterReply(rerollTarget, content, replyMetadata, before, promptEntry);
                 if(healthActor)await healthRecord(healthActor.id,patientActions,rerollTarget.id);
             } else {
                 if(content.trim()){const id=await saveCentralAndMirrors('assistant', content, replyMetadata);if(healthActor)await healthRecord(healthActor.id,patientActions,id);}

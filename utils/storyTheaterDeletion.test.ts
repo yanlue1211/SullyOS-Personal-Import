@@ -76,6 +76,19 @@ describe('删除整个剧情', () => {
         expect(ids).not.toContain(removeMain ? main.id : branch.id);
     });
 
+    it.each([true, false])('虚构剧场不按残留编号或同名来源删除角色记录，旧分支 %s', async branch => {
+        const story = { ...entry(ENTRY_B), writesToCharacterMemory: branch,
+            branch: branch ? { rootId: ENTRY_A, parentId: ENTRY_A, name: '旧分支', forkFloor: 1 } : undefined };
+        const mirror = await DB.saveMessage({ charId: ACTOR_ID, role: 'assistant', type: 'text', content: '保留',
+            metadata: { source: 'story_theater_memory', theaterId: story.id } });
+        const central = await DB.saveMessage({ charId: storyTheaterThreadId(story.id), role: 'assistant', type: 'text',
+            content: '删除', metadata: { theaterMirrorIds: { actor: mirror } } });
+        messageIds.push(mirror, central);
+        expect((await deleteStoryTheaterData(story)).deletedMessageCount).toBe(1);
+        expect(await DB.getMessageById(mirror)).not.toBeNull();
+        expect(await DB.getMessageById(central)).toBeNull();
+    });
+
     it('只清理选中剧情的条目、楼层、角色镜像与向量分区', async () => {
         const entryA = entry(ENTRY_A);
         const entryB = entry(ENTRY_B);

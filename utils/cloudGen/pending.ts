@@ -6,6 +6,7 @@
  * 这是这台设备上的临时数据，不进备份（见 types.ts 的 isCloudGenStorageKey）。
  */
 
+import type { DreamScript } from '../../types';
 import { CLOUD_GEN_PENDING_PREFIX, type CloudGenPurpose } from './types';
 
 const keyOf = (purpose: CloudGenPurpose, charId: string) => `${CLOUD_GEN_PENDING_PREFIX}${purpose}:${charId}`;
@@ -31,3 +32,22 @@ export const clearCloudGenPending = (purpose: CloudGenPurpose, charId: string): 
 const presentedDreams=new Set<string>();
 export const wasDreamPresented=(jobId:string):boolean=>presentedDreams.has(jobId);
 export const markDreamPresented=(jobId:string):void=>{presentedDreams.add(jobId);};
+
+export type PendingDream = { jobId: string; charName: string; script: DreamScript };
+
+/**
+ * 沿用现有待看槽位和梦境日志的去重编号。local- 仅为本机编号，不登记云任务。
+ * DB.saveCharacter 确认同一编号已进梦的残页后才清理。存储不可写时仍能在本页播放。
+ */
+export function stageLocalDream(charId: string, charName: string, script: DreamScript): PendingDream | null {
+  try {
+    if (localStorage.getItem(keyOf('dream', charId)) !== null) return null;
+    const jobId = 'local-' + (globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2));
+    const pending: PendingDream = { jobId, charName, script: { ...script, cloudGenJobId: jobId } };
+    writeCloudGenPending('dream', charId, pending);
+    markDreamPresented(jobId);
+    return pending;
+  } catch {
+    return null;
+  }
+}
