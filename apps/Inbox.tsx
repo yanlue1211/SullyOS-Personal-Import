@@ -1,5 +1,5 @@
 import '../features/personal/thread.css';
-import { PushPin, MagnifyingGlass, CaretLeft, Plus, UserPlus, UsersThree, Palette } from '@phosphor-icons/react';
+import { MagnifyingGlass, CaretLeft, Plus, UserPlus, UsersThree, Palette } from '@phosphor-icons/react';
 import { AppID } from '../types';
 import Modal from '../components/os/Modal';
 import InboxStyleEditor from '../components/appearance/InboxStyleEditor';
@@ -185,7 +185,8 @@ export default function Inbox() {
                 )}
               </span>
               <span className="sully-inbox-summary">
-                <strong className="sully-inbox-name">{!custom && r.pinned && <PushPin weight="fill" aria-label="已置顶" size={14}/>}{r.name}</strong>
+                {!custom && r.pinned && <span className="sr-only">已置顶</span>}
+                <strong className="sully-inbox-name">{r.name}</strong>
                 <Summary id={r.id} group={r.group} body={r.body}
                   alert={!r.count ? '' : r.group ? hint(r.key) : favorites.includes(r.id) ? '特别关心' : ''}/>
               </span>

@@ -6,7 +6,7 @@ import { AppID } from '../types';
 import Inbox from '../apps/Inbox';
 
 const openInboxTool = vi.fn();
-let theme: { inboxCss?: string } = {};
+let theme: { inboxCss?: string; inboxPins?: string[] } = {};
 const userProfile = { name: '本人昵称', avatar: '', bio: '' };
 const getRecentMessagesWithCount = vi.fn(async () => ({messages:[]}));
 vi.mock('../context/OSContext', () => ({useOS: () => ({
@@ -18,6 +18,7 @@ it('opens three inbox actions and keeps previews on focus and remount',async()=>
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT=true;
   const host=document.createElement('div');
   const root=createRoot(host);
+  theme = { inboxPins: ['menu-test'] };
   const click=async(label:string) => {
     const button=[...host.querySelectorAll('button')].find(b=>b.textContent===label||b.getAttribute('aria-label')===label)!;
     await act(async()=>button.click());
@@ -27,6 +28,10 @@ it('opens three inbox actions and keeps previews on focus and remount',async()=>
     expect(host.querySelector('header')?.textContent).not.toContain('美化');
     expect(host.querySelector('.sully-inbox-account')?.textContent).toBe('本人昵称消息 · 120条未读');
     expect(host.querySelector('.sully-inbox-search-wrap > input')?.getAttribute('placeholder')).toBe('搜索');
+    expect(host.querySelector('.sully-inbox-row')?.getAttribute('data-pinned')).toBe('true');
+    expect(host.querySelector('.sully-inbox-row .sr-only')?.textContent).toBe('已置顶');
+    expect(host.querySelector('.sully-inbox-name')?.textContent).toBe('测试');
+    expect(host.querySelector('.sully-inbox-name svg')).toBeNull();
     const meta = host.querySelector('.sully-inbox-meta')!;
     expect(meta.firstElementChild?.tagName).toBe('TIME');
     expect(meta.querySelector('.sully-inbox-badge')?.textContent).toBe('99+');
@@ -45,7 +50,7 @@ it('opens three inbox actions and keeps previews on focus and remount',async()=>
     await act(async()=>root.render(<Inbox/>));
     window.dispatchEvent(new Event('focus'));
     expect(getRecentMessagesWithCount).toHaveBeenCalledTimes(1);
-  } finally {await act(async()=>root.unmount());}
+  } finally {await act(async()=>root.unmount()); theme = {};}
 });
 
 it('keeps legacy direct-child selectors and original header for custom list CSS', async () => {

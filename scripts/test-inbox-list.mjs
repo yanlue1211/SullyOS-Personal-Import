@@ -12,10 +12,15 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', route => route.request().url().startsWith(base + '/') || route.request().url().startsWith('data:') ? route.continue() : route.abort());
-    await page.goto(`${base}/test/fixtures/inbox-list.html`);
+    await page.goto(`${base}/test/fixtures/inbox-list.html`, { timeout: 120000 });
     await page.getByText('[语音]', { exact: true }).waitFor({ timeout: 60000 });
     const rows = page.locator('.sully-inbox-row');
     assert.equal(await rows.count(), 10);
+    assert.equal(await page.locator('.sully-inbox-row[data-pinned=true]').count(), 3);
+    assert.equal(await page.locator('.sully-inbox-row[data-pinned=true] .sully-inbox-name svg').count(), 0);
+    assert.equal(await page.locator('.sully-inbox-row[data-pinned=true] .sr-only').count(), 3);
+    const pinnedBackground = await rows.first().evaluate(e => getComputedStyle(e).backgroundColor);
+    assert.notEqual(pinnedBackground, await rows.nth(3).evaluate(e => getComputedStyle(e).backgroundColor));
     assert.deepEqual(await rows.nth(0).locator('.sully-inbox-name').allTextContents(), ['小满']);
     assert.equal(await rows.nth(3).getAttribute('data-kind'), 'group');
     assert.equal(await rows.nth(3).locator('.sully-inbox-badge').textContent(), '99+');
@@ -76,7 +81,7 @@ try {
     await page.getByRole('button', { name: '关闭' }).click();
     await page.getByRole('button', { name: '返回桌面' }).click();
     assert.equal(await page.evaluate(() => window.inboxListQA.closed), 1);
-    await page.goto(`${base}/test/fixtures/inbox-list.html?custom=1`);
+    await page.goto(`${base}/test/fixtures/inbox-list.html?custom=1`, { timeout: 120000 });
     await page.getByText('[语音]', { exact: true }).waitFor({ timeout: 60000 });
     assert.equal(await page.locator('.sully-inbox > .sully-inbox-search').count(), 1);
     assert.equal(await page.locator('.sully-inbox-identity').count(), 0);

@@ -282,7 +282,6 @@
   row-gap: 4px;
 }
 .sully-inbox[data-thread] .sully-inbox-name { font-weight: 400; font-size: 17px; }
-.sully-inbox[data-thread] .sully-inbox-name svg { display: inline; vertical-align: -1px; margin-right: 4px; color: #708477; }
 .sully-inbox[data-thread] .sully-inbox-preview { font-size: 14px; }
 .sully-inbox[data-thread] .sully-inbox-time { font-size: 12px; opacity: 1; color: #728076; }
 .sully-inbox[data-thread] + .sully-inbox-overlay .sully-inbox-actions { top: calc(var(--safe-top,0px) + 53px); }
