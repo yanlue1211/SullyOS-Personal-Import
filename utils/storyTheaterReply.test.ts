@@ -20,9 +20,15 @@ describe('剧情重写上下文和保存', () => {
         await DB.updateMessageMetadata(centralId, () => ({ theaterMirrorIds: { actor: mirrorId } }));
         return (await DB.getMessagesByCharId(id, true))[0];
     };
+    it('虚构楼层重写不改旧镜像', async () => {
+        const old = await seed('reroll-fiction');
+        await replaceStoryTheaterReply(old, '虚构新回复', {}, [], { writesToCharacterMemory: false });
+        expect((await DB.getMessagesByCharId(old.charId, true))[0].content).toBe('虚构新回复');
+        expect((await DB.getMessagesByCharId(old.charId + '-actor', true))[0].content).toBe('旧回复');
+    });
     it('成功后原位原子替换，中央正文和镜像不会多出一条', async () => {
         const old = await seed('reroll-save');
-        await replaceStoryTheaterReply(old, '新回复', { theaterPromptTokens: 123 });
+        await replaceStoryTheaterReply(old, '新回复', { theaterPromptTokens: 123 }, [], { writesToCharacterMemory: true });
         const rows = await DB.getMessagesByCharId(old.charId, true);
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({ id: old.id, content: '新回复', metadata: { theaterPromptTokens: 123 } });
@@ -32,7 +38,7 @@ describe('剧情重写上下文和保存', () => {
         const old = await seed('reroll-conflict');
         const mirrorId = Number((old.metadata?.theaterMirrorIds as Record<string, number>).actor);
         await DB.updateMessage(mirrorId, '手动编辑');
-        await expect(replaceStoryTheaterReply(old, '新回复', {})).rejects.toThrow('已被修改');
+        await expect(replaceStoryTheaterReply(old, '新回复', {}, [], { writesToCharacterMemory: true })).rejects.toThrow('已被修改');
         expect((await DB.getMessagesByCharId(old.charId, true))[0].content).toBe('旧回复');
         expect((await DB.getMessagesByCharId(old.charId + '-actor', true))[0].content).toBe('手动编辑');
     });

@@ -1,6 +1,7 @@
 import {unlink as unlinkAnyu} from '../features/anyu/rollback';
 import {prepareRefold,sceneDelivery} from '../features/starwish/sceneReroll';
 import type { CharacterProfile, Message } from '../types';
+import { collectStoryRelatedMessageIds, type StoryMirrorScope } from './storyTheaterMirrors';
 import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 
@@ -15,11 +16,10 @@ export async function loadStoryActorContext(char: CharacterProfile, theaterId: s
 export const STORY_REROLL_INSTRUCTION = '本轮是重新生成：从同一处故事落点重新写这一轮，换一个合理的切入角度、对白和细节展开；保留已确立的事实和用户输入，不把这次操作写进故事，不把尚未发生的旧版本当作既定经历。';
 
 /** 成功后一次事务替换正文和镜像；失败/并发编辑时保留原文，不先删后写。 */
-export async function replaceStoryTheaterReply(original: Message, content: string, metadata: Record<string, unknown>, rows:Message[]=[]): Promise<void> {
+export async function replaceStoryTheaterReply(original: Message, content: string, metadata: Record<string, unknown>, rows: Message[], entry: StoryMirrorScope): Promise<void> {
     if(!content.trim())throw Error('重写内容为空，已保留原回复');
     const fold=await prepareRefold(original,rows);
-    const mirrorIds = Object.values((original.metadata?.theaterMirrorIds || {}) as Record<string, number>).map(Number).filter(id => Number.isFinite(id) && id > 0);
-    const ids = [...new Set([original.id, ...mirrorIds])];
+    const ids = collectStoryRelatedMessageIds([original], entry);
     const db = await openDB();
     return new Promise((resolve, reject) => {
         const transaction = db.transaction(fold||original.metadata?.anyuOwner?['messages','assets']:['messages'], 'readwrite');
