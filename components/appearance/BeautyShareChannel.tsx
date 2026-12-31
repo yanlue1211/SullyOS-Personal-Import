@@ -1,6 +1,7 @@
 import ArrivalAppearanceEditor from '../chat/ArrivalAppearanceEditor';
 import { DEFAULT_ARRIVAL_APPEARANCE } from '../../utils/arrivalAppearance';
 import InboxStyleEditor from './InboxStyleEditor';
+import {CallSkinPicker} from '../../features/personal/calls/skins';
 import {SkinPicker} from "../chat/ChatSkins";
 import {embeddedWhiteboxParts} from '../../utils/whiteboxParts';
 import {CollaborationStore} from '../../features/collaboration/store';
@@ -449,6 +450,8 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     </div>
     <div className="wardrobe-content">
     {page==='library'&&targetCharacterId&&<div className="wardrobe-character-context"><label>当前角色：<select aria-label="当前角色" disabled={busy||applying} value={target} onChange={e=>{setTarget(e.target.value);setNotice('');}}>{!characters.length&&<option value="">暂无角色</option>}{characters.map(character=><option key={character.id} value={character.id}>{character.name}</option>)}</select></label></div>}
+    {page==='library' && targetCharacterId && targetCharacter && <CallSkinPicker id={target} theme={theme}
+      choose={choice=>void updateTheme({callSkins:{...theme.callSkins,[target]:choice}})}/>}
     {page==='library' && targetCharacterId && targetCharacter && <details className="arrival-settings" key={target}>
       <summary>到访卡片</summary>
       <div className="chat-decoration-scope-buttons">

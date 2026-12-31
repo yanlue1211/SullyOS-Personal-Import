@@ -1074,3 +1074,20 @@ it('停用或恢复角色时丢弃旧重试快照，飞行请求失败也不能�
   await flushAmsgState('new-user-change');
   expect(ActiveMsgClient.syncCharFirePacks).toHaveBeenCalledTimes(2);
 });
+
+it('尚未开始构建的群成员吸收后来的群刷新，开工后的新消息仍会补传', async () => {
+  const id = nextCharId();
+  const mark = (name:string) => markAmsgStateDirty(snapshotOf({...charWithAiTask(id), name}), 'refresh', true);
+  mark('初始');
+  let claimed = '';
+  vi.mocked(ActiveMsgClient.syncCharFirePacks).mockImplementationOnce(async items=>{
+    mark('最新');
+    claimed = items[0].takeLatest?.()?.char.name ?? '';
+    mark('下一轮');
+  });
+  await flushAmsgState('test');
+  expect(claimed).toBe('最新');
+  expect(localStorage.getItem(AMSG2_PENDING_SYNC_LS_KEY)).toContain(id);
+  await flushAmsgState('test');
+  expect(vi.mocked(ActiveMsgClient.syncCharFirePacks).mock.calls[1][0][0].char.name).toBe('下一轮');
+});

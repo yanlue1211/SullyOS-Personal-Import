@@ -27,6 +27,7 @@ import ArrivalCard from '../components/chat/ArrivalCard';
 import { stripObservation } from '../utils/datePrompts';
 import { MemoryCorrectionCard } from '../components/chat/MemoryCorrectionCard';
 import { dateLaunch } from '../utils/dateLaunch';
+import {resolveCallSkin} from '../features/personal/calls/skins';
 import {skinVars,keepDecorations,frameBubbles} from '../components/chat/ChatSkins';
 import { lifeBadge, LIFE_STATUS_EVENT, newestLifeStatus, parseLifeStatus } from '../utils/characterLifeStatus';
 import ChatCharacterProfile from '../components/chat/ChatCharacterProfile';
@@ -4421,6 +4422,7 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             />
                         ) : <MessageItem
                             msg={m}
+                            callSkin={resolveCallSkin(baseOsTheme,char.id)}
                             innerVoiceTheme={char.innerVoiceTheme}
                             isFirstInGroup={breaksWithPrevious}
                             isLastInGroup={breaksWithNext}

@@ -202,6 +202,7 @@ export interface OSTheme {
   inboxFavorites?: string[];
   inboxPins?: string[];
   chatSkins?: Record<string,string>;
+  callSkins?: Record<string,string>;
   scheduleAppTheme?: import('./utils/timeContract').TimeContractTheme;
   chatProfileAppearance?: import('./utils/chatProfileAppearance').ChatProfileAppearance;
   storyAppearance?: import('./utils/meetingAppearance').MeetingAppearance;

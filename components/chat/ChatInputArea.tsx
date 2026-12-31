@@ -9,6 +9,7 @@ import StarwishLinkButton from './StarwishLinkButton';
 import {consumeOpeningClick} from '../../utils/consumeOpeningClick';
 import EmojiExportDialog from './EmojiExportDialog';
 import ChatCamera from './ChatCamera';
+import { noteComposerInput } from '../../utils/amsgInputPriority';
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { Camera, ShareNetwork, HandTap, Trash, Plus, Smiley, PaperPlaneTilt, Lightning, Money, BookOpenText, GearSix, Image, Lock, ArrowsClockwise, ChatCircleDots, CalendarBlank, ForkKnife, Coffee, Code, Brain, PencilSimple, BellSimpleRinging, Alarm, Sparkle, FadersHorizontal, LinkSimple, Star, Briefcase, Microphone, Images, MapPin } from '@phosphor-icons/react';
 import { CharacterProfile, ChatTheme, EmojiCategory, Emoji } from '../../types';
@@ -1212,6 +1213,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                     <div className={`sully-chat-input-wrap flex-1 min-w-0 flex items-center px-1 transition-all ${useIOSStandaloneInputFix ? 'overflow-visible' : 'overflow-hidden'} ${inputWrapClass} ${isPixelStyle ? 'focus-within:bg-[#fff7ed]' : isDiscordStyle ? 'focus-within:bg-slate-800 focus-within:border-white/20' : 'border border-transparent focus-within:bg-white focus-within:border-primary/30'}`}>
                         <textarea
                             ref={textareaRef}
+                            onInputCapture={noteComposerInput}
+                            onCompositionUpdate={noteComposerInput}
                             rows={1}
                             value={nativeGroupInput && typeof inputSource !== 'string' ? undefined : input}
                             onChange={(e) => setInput(e.target.value)}

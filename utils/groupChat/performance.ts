@@ -1,6 +1,6 @@
 // Foreground only. Never store event objects, text, participant IDs or URLs.
 type Stage = '输入排队' | '输入到下一帧' | '主线程长任务' | '读取消息' | '保存文字' | '气泡提交' |
-    '表情库' | '回复读库' | '云端同步' | '单人快照' | '云端读取表情' | '发送到下一帧';
+    '表情库' | '回复读库' | '云端同步' | '单人快照' | '输入避让' | '快照历史' | '快照召回' | '快照提示词' | '快照转写' | '快照打包' | '云端读取表情' | '发送到下一帧';
 type Sample = { stage: Stage; at: number; ms: number; count?: number };
 const now = () => performance.now();
 const visible = () => typeof document !== 'undefined' && !document.hidden;

@@ -1,3 +1,6 @@
+import {callVars, resolveCallSkin} from './skins';
+import TokenImg from '../../../components/os/TokenImg';
+import {chatCharacterDisplayName} from '../../../utils/characterRemark';
 import React,{useEffect,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Phone,PhoneDisconnect,VideoCamera} from '@phosphor-icons/react';
@@ -6,7 +9,7 @@ import {AppID} from '../../../types';
 import {DB} from '../../../utils/db';
 import {isLocalCallActive,allowsIncomingCall,INCOMING_CALL_CHANGED,readIncomingCall,settleIncomingCall,queueIncomingCallLaunch} from './incoming';
 export default function IncomingCallOverlay(){
- const {characters,activeApp,suspendedCall,openApp,setActiveCharacterId,addToast}=useOS();
+ const {theme,characters,activeApp,suspendedCall,openApp,setActiveCharacterId,addToast}=useOS();
  const [call,setCall]=useState(readIncomingCall),[busy,setBusy]=useState(false),[visible,setVisible]=useState(()=>document.visibilityState!=='hidden');
  useEffect(()=>{const sync=()=>{setCall(readIncomingCall());setVisible(document.visibilityState!=='hidden');};window.addEventListener(INCOMING_CALL_CHANGED,sync);window.addEventListener('storage',sync);document.addEventListener('visibilitychange',sync);return()=>{window.removeEventListener(INCOMING_CALL_CHANGED,sync);window.removeEventListener('storage',sync);document.removeEventListener('visibilitychange',sync);};},[]);
  const char=characters.find(char=>char.id===call?.charId);
@@ -27,6 +30,25 @@ export default function IncomingCallOverlay(){
  if(!call||!char||!visible||!allowsIncomingCall(char,call.mode)||call.expiresAt<=Date.now()||isLocalCallActive()||suspendedCall)return null;
  const answer=async(accepted:boolean)=>{if(busy)return;setBusy(true);try{const live=await DB.getCharacter(call.charId);if(!allowsIncomingCall(live,call.mode)){await settleIncomingCall(call,'permission-revoked');return;}if(accepted){if(isLocalCallActive()||suspendedCall){await settleIncomingCall(call,'busy');return;}if(await settleIncomingCall(call,'accepted')){queueIncomingCallLaunch(call);setActiveCharacterId(call.charId);openApp(AppID.Call);}}else await settleIncomingCall(call,'declined');}catch{addToast('来电处理失败，请重试','error');}finally{setBusy(false);}};
  const video=call.mode==='video';
+ const skin=resolveCallSkin(theme,char.id);
+ if(skin){
+  const name=chatCharacterDisplayName(char);
+  return createPortal(
+   <div className="tel-ring" style={callVars(skin)} role="dialog" aria-modal="true" aria-label={name+(video?'的视频来电':'的语音来电')}>
+    {char.avatar && <TokenImg className="tel-ring-bg" value={char.avatar} alt=""/>}
+    <div className="tel-ring-inner">
+     <div className="tel-ring-head">
+      <div className="tel-ring-photo">{char.avatar?<TokenImg value={char.avatar} alt=""/>:Array.from(name)[0]}</div>
+      <h2>{name}</h2>
+      <p>邀请你{video?'视频':'语音'}通话</p>
+     </div>
+     <div className="tel-ring-actions">
+      <button type="button" disabled={busy} onClick={()=>void answer(false)}><PhoneDisconnect weight="fill"/>拒接</button>
+      <button type="button" disabled={busy} onClick={()=>void answer(true)}>{video?<VideoCamera weight="fill"/>:<Phone weight="fill"/>}接听</button>
+     </div>
+    </div>
+   </div>,document.body);
+ }
  return createPortal(
   <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/50 backdrop-blur-xl p-6" role="dialog" aria-modal="true" aria-label={`${char.name}的${video?'视频':'语音'}来电`}>
    <section className="relative isolate w-full max-w-sm overflow-hidden rounded-[2.5rem] border border-white/80 bg-gradient-to-b from-emerald-50 via-white to-teal-50 px-8 pb-9 pt-7 text-center text-emerald-950 shadow-[0_30px_100px_rgba(0,40,30,0.35)]">
