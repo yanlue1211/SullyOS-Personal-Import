@@ -162,6 +162,8 @@ export interface SynthesizeOptions {
   onStatus?: (status: string) => void;
   /** When true, skip the cache lookup and always make a fresh API call. */
   forceRegenerate?: boolean;
+  /** 写歌页和歌曲、版本、演唱卡一起提交。 */
+  deferSave?: boolean;
 }
 
 export class MiniMaxMusicAccessError extends Error {
@@ -299,7 +301,7 @@ export async function synthesizeSongMinimax(
   }
 
   checkAbort(signal);
-  await saveCached(cacheKey, blob, mimeType);
+  if (!options.deferSave) await saveCached(cacheKey, blob, mimeType);
   onStatus?.('done');
 
   const durationMs: number | undefined = data?.extra_info?.music_duration;

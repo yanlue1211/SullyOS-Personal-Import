@@ -1,6 +1,6 @@
 import {alignVocalLyrics} from './vocalMelody';
 import { DB, openDB } from "../../utils/db";
-import type { SongSheet, Message } from "../../types";
+import type { SongAudio, SongSheet, Message } from "../../types";
 import {
   SONGWRITING_UPDATED,
   cardText,
@@ -51,12 +51,13 @@ export async function mutateSong(
     card?: SongwritingCard;
     revision?: Omit<LyricRevision, "cardId">;
   },
+  take?: { audio: SongAudio; blob: Blob },
 ): Promise<SongSheet> {
   const db = await openDB();
   let result: SongSheet;
   let failure: unknown;
   const saved = await new Promise<SongSheet>((resolve, reject) => {
-    const tx = db.transaction(["songs", "messages"], "readwrite");
+    const tx = db.transaction(take ? ["songs", "messages", "assets"] : ["songs", "messages"], "readwrite");
     const songs = tx.objectStore("songs");
     const request = songs.get(id);
     request.onsuccess = () => {
@@ -64,6 +65,16 @@ export async function mutateSong(
         if (!request.result) throw Error("歌曲已不存在");
         const update = change(request.result);
         result = update.song;
+        if (take) {
+          const { audio, blob } = take;
+          if (!blob.size || !audio.assetKey || result.audio?.assetKey !== audio.assetKey)
+            throw Error("录音为空或与歌曲不匹配");
+          // add 拒绝覆盖已有版本，写入失败时连同消息和歌曲一起回滚。
+          tx.objectStore("assets").add({
+            id: audio.assetKey,
+            data: { blob, mimeType: audio.mimeType, createdAt: audio.generatedAt, lastUsedAt: audio.generatedAt },
+          });
+        }
         if (update.card) {
           const add = tx.objectStore("messages").add({
             charId: result.collaboratorId,
@@ -105,7 +116,8 @@ export async function mutateSong(
       }
     };
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(failure || tx.error);
+    // 请求错误会先冒泡，等事务真正回滚后再向调用方报告。
+    tx.onerror = event => { failure ??= (event.target as IDBRequest).error; };
     tx.onabort = () =>
       reject(failure || tx.error || Error("保存失败，原数据已保留"));
   });
@@ -335,4 +347,33 @@ export async function commitStudioReply(
   });
   notifySongwriting(saved.collaboratorId);
   return saved;
+}
+
+
+function assertTakeSource(source: SongSheet, latest: SongSheet) {
+  if (latest.collaboratorId !== source.collaboratorId ||
+      lyricFingerprint(latest.lines) !== lyricFingerprint(source.lines)) {
+    throw Error("歌词或合作角色已变化");
+  }
+}
+
+export function prepareRecording(source: SongSheet, tags: string) {
+  return mutateSong(source.id, latest => {
+    assertTakeSource(source, latest);
+    return { song: { ...latest, aceStepCustomTags: tags, lastActiveAt: Date.now() } };
+  });
+}
+
+/** 同样参数的多次录音各自保存。若歌词在其他窗口发生变化，交由用户下载本次结果。 */
+export function commitRecordedTake(
+  source: SongSheet, audio: SongAudio, blob: Blob, author: string, lyrics: string,
+) {
+  return mutateSong(source.id, latest => {
+    assertTakeSource(source, latest);
+    const versions = latest.audioVersions ?? (latest.audio ? [latest.audio] : []);
+    return songPerformanceChange({
+      ...latest, audio, audioVersions: [...versions, audio], musicProvider: audio.provider,
+      lastActiveAt: Date.now(),
+    }, 'audio:' + audio.assetKey, author, lyrics);
+  }, { audio, blob });
 }

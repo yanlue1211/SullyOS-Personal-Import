@@ -2,7 +2,7 @@ import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import {shareOrDownloadBlob} from '../utils/shareExport';
 import SongwritingStudio from '../components/song/SongwritingStudio';
 import HaimianProduction from '../components/song/HaimianProduction';
-import { mutateSong, songPerformanceChange } from '../features/songwriting/storage';
+import { commitRecordedTake, mutateSong, prepareRecording } from '../features/songwriting/storage';
 import {ThemeSwitch, StudioMascot, studioColors} from '../components/song/StudioTheme';
 import type {StudioTheme} from '../features/songwriting/model';
 import { ContextBuilder } from '../utils/context';
@@ -259,14 +259,14 @@ const SongwritingApp: React.FC = () => {
     const [shareTargetCharId, setShareTargetCharId] = useState('');
 
     // ACE-Step audio synth (preview view)
-    const [audioUrl, setAudioUrl] = useState<string | null>(null);
+    const [loadedTake, setLoadedTake] = useState<{ key: string; url: string } | null>(null);
+    const audioUrl = loadedTake && loadedTake.key === activeSong?.audio?.assetKey ? loadedTake.url : null;
+    const [unsavedTake, setUnsavedTake] = useState<Blob | null>(null);
     const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
     const [audioGenStatus, setAudioGenStatus] = useState<string>('');
     const [audioError, setAudioError] = useState<string | null>(null);
     const audioAbortRef = useRef<AbortController | null>(null);
     const productionSubmitLock = useRef(false);
-    // Track which song the current blob: URL belongs to so we can revoke it on switch
-    const currentAudioOwnerRef = useRef<string | null>(null);
     // Voice preset (per-song, persisted in localStorage)
     const [voicePresetId, setVoicePresetIdState] = useState<string>('auto');
     // Unified "AI 出歌引导" modal — entry point now lives on the big button
@@ -1141,42 +1141,59 @@ const SongwritingApp: React.FC = () => {
         return () => clearInterval(id);
     }, []);
 
-    // Hydrate previously rendered audio when entering preview, and revoke any
-    // stale blob URL when switching songs / leaving the view.
+    // 按版本而非歌曲 ID 管理播放器，换版本或离开时释放旧地址。
+    const playingTake = (view === 'preview' || showCustomPrompt) ? activeSong?.audio?.assetKey : undefined;
     useEffect(() => {
         let cancelled = false;
-        if (view !== 'preview' || !activeSong?.audio?.assetKey) {
-            // Switching away — drop the URL we last created.
-            if (audioUrl && currentAudioOwnerRef.current !== activeSong?.id) {
-                URL.revokeObjectURL(audioUrl);
-                setAudioUrl(null);
-                currentAudioOwnerRef.current = null;
-            }
-            setAudioError(null);
-            return;
-        }
-        // Already showing this song's audio — nothing to do.
-        if (currentAudioOwnerRef.current === activeSong.id && audioUrl) return;
+        let url: string | undefined;
+        setLoadedTake(null);
+        if (!playingTake) return;
+        loadSongAudioBlob(playingTake).then(result => {
+            if (cancelled) return;
+            if (!result) { setAudioError('本机未找到这个版本的音频，请检查备份。'); return; }
+            url = URL.createObjectURL(result.blob);
+            setLoadedTake({ key: playingTake, url });
+        }).catch(() => { if (!cancelled) setAudioError('无法读取已保存的音频，请稍后再试'); });
+        return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+    }, [playingTake]);
 
-        const assetKey = activeSong.audio.assetKey;
-        loadSongAudioBlob(assetKey).then(result => {
-            if (cancelled || !result) return;
-            const url = URL.createObjectURL(result.blob);
-            setAudioUrl(url);
-            currentAudioOwnerRef.current = activeSong.id;
-        }).catch(() => { /* ignore — user can regenerate */ });
-
-        return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [view, activeSong?.id, activeSong?.audio?.assetKey]);
-
-    // Cancel any in-flight generation when the component unmounts or song changes.
     useEffect(() => {
+        setIsGeneratingAudio(false);
+        setAudioError(null);
+        setUnsavedTake(null);
         return () => {
-            audioAbortRef.current?.abort();
-            audioAbortRef.current = null;
+            if (audioAbortRef.current) {
+                audioAbortRef.current.abort();
+                audioAbortRef.current = null;
+                markRegenerating(null);
+            }
         };
     }, [activeSong?.id]);
+
+    const downloadUnsavedTake = async () => {
+        if (!unsavedTake) return;
+        const ext = /wav/i.test(unsavedTake.type) ? 'wav' : /flac/i.test(unsavedTake.type) ? 'flac' : 'mp3';
+        try {
+            const result = await shareOrDownloadBlob({
+                blob: unsavedTake, fileName: '本次录音.' + ext, nativeChunked: true, preferDownloadOnWeb: true,
+            });
+            if (result !== 'cancelled') addToast(result === 'shared' ? '已分享录音' : '已开始下载录音', 'success');
+        } catch {
+            addToast('导出失败，录音仍在本页，可以重试。', 'error');
+        }
+    };
+
+    const selectTake = async (song: SongSheet, assetKey: string) => {
+        try {
+            const saved = await mutateSong(song.id, latest => {
+                const audio = latest.audioVersions?.find(item => item.assetKey === assetKey);
+                if (!audio) throw Error('版本已变化');
+                return { song: { ...latest, audio } };
+            });
+            setActiveSong(prev => prev?.id === saved.id ? saved : prev);
+            setAudioError(null);
+        } catch { addToast('切换录音失败，已保留原版本', 'error'); }
+    };
 
     /**
      * Run a synth with the given provider + style prompt string. Single source
@@ -1236,16 +1253,27 @@ const SongwritingApp: React.FC = () => {
             cached: '用上次生成的版本',
         };
 
+        let committed = false;
         try {
+            try {
+                const draft = await prepareRecording(activeSong, styleStr);
+                if (audioAbortRef.current !== ctrl || ctrl.signal.aborted) return;
+                setActiveSong(prev => prev?.id === draft.id ? draft : prev);
+            } catch {
+                if (audioAbortRef.current === ctrl) setAudioError('无法保存录制设置，请检查歌词版本和本机空间。尚未发起录制。');
+                return;
+            }
+            const takeId = crypto.randomUUID();
             let assetKey: string;
-            let resultUrl: string;
+            let resultBlob: Blob;
             let resultMime: string;
             let cached: boolean;
             let promptHash: string;
 
             // Wrap status callback so it updates BOTH local dock and global music app indicator
             const pushStatus = (s: string) => {
-                const friendly = statusMap[s] || s;
+                if (audioAbortRef.current !== ctrl || ctrl.signal.aborted) return;
+                const friendly = s === 'done' ? '正在保存…' : statusMap[s] || s;
                 setAudioGenStatus(friendly);
                 markRegenerating(localId, friendly);
             };
@@ -1258,10 +1286,11 @@ const SongwritingApp: React.FC = () => {
                     onStatus: pushStatus,
                     // Modal flow always means user wants a fresh take; cooldown +
                     // explicit "开始录制" click already establishes intent.
-                    forceRegenerate: true,
+                    forceRegenerate: true, deferSave: true,
                 });
-                assetKey = result.assetKey;
-                resultUrl = result.url;
+                URL.revokeObjectURL(result.url);
+                assetKey = result.assetKey + '_' + takeId;
+                resultBlob = result.blob;
                 resultMime = result.mimeType;
                 cached = result.cached;
                 promptHash = hashSongInputs(input);
@@ -1272,22 +1301,17 @@ const SongwritingApp: React.FC = () => {
                 const result = await synthesizeSongMinimax(input, apiConfig, {
                     signal: ctrl.signal,
                     onStatus: pushStatus,
-                    forceRegenerate: true,
+                    forceRegenerate: true, deferSave: true,
                 });
-                assetKey = result.assetKey;
-                resultUrl = result.url;
+                URL.revokeObjectURL(result.url);
+                assetKey = result.assetKey + '_' + takeId;
+                resultBlob = result.blob;
                 resultMime = result.mimeType;
                 cached = result.cached;
                 promptHash = hashMinimaxMusicInputs(input);
             }
 
-            // Replace any previous blob URL on this song
-            if (audioUrl && currentAudioOwnerRef.current === activeSong.id) {
-                URL.revokeObjectURL(audioUrl);
-            }
-            setAudioUrl(resultUrl);
-            currentAudioOwnerRef.current = activeSong.id;
-
+            if (ctrl.signal.aborted || audioAbortRef.current !== ctrl) return;
             const audioMeta: SongAudio = {
                 lyricRevisionId: activeSong.lyricRevisions?.at(-1)?.id,
                 assetKey,
@@ -1298,15 +1322,22 @@ const SongwritingApp: React.FC = () => {
                 tagsUsed: styleStr,
                 lyricsLineCount: finalLines.length,
             };
-            // Persist audio and its character-facing performance card in the SAME
-            // transaction. A second recording is a distinct take even when a
-            // provider reuses its cache key for the new audio blob.
-            const saved = await mutateSong(activeSong.id, latest => {
-                const audioVersions = [...(latest.audioVersions || (latest.audio ? [latest.audio] : [])), audioMeta];
-                const recorded = { ...latest, audio: audioMeta, audioVersions, musicProvider: providerArg };
-                return songPerformanceChange(recorded, `audio:${assetKey}:${audioMeta.generatedAt}`, collaborator?.name || '创作伙伴', buildMinimaxMusicLyrics(latest.lines));
-            });
-            setActiveSong(saved);
+            let saved: SongSheet;
+            try {
+                saved = await commitRecordedTake(activeSong, audioMeta, resultBlob,
+                    collaborator?.name || '创作伙伴', buildMinimaxMusicLyrics(activeSong.lines));
+            } catch {
+                if (audioAbortRef.current === ctrl) {
+                    setUnsavedTake(resultBlob);
+                    addToast('本次录音未保存，请在出歌面板下载后再离开。', 'error');
+                    setAudioError('录音已生成，但未能保存到当前歌曲。切歌或离开前请下载，无需重新付费录制。');
+                }
+                return;
+            }
+            if (audioAbortRef.current !== ctrl) return;
+            committed = true;
+            setUnsavedTake(null);
+            setActiveSong(prev => prev?.id === saved.id ? saved : prev);
             addToast(cached ? '已命中之前生成的版本' : '出歌完成！', 'success');
 
             // ── 默认 like 点亮 ── 一生成出来就自动加入「一起写的歌」相册，
@@ -1340,6 +1371,11 @@ const SongwritingApp: React.FC = () => {
                 addToast('音乐 App 已切到新版本', 'info');
             }
         } catch (err: any) {
+            if (audioAbortRef.current !== ctrl) return;
+            if (committed) {
+                addToast('录音已保存，歌单同步失败，可稍后重新加入歌单。', 'error');
+                return;
+            }
             if (err?.name === 'AbortError') {
                 setAudioGenStatus('已取消');
             } else {
@@ -1349,10 +1385,11 @@ const SongwritingApp: React.FC = () => {
                 addToast(`出歌失败: ${msg.slice(0, 60)}`, 'error');
             }
         } finally {
-            setIsGeneratingAudio(false);
-            audioAbortRef.current = null;
-            // Always clear regen state, even on error/abort
-            markRegenerating(null);
+            if (audioAbortRef.current === ctrl) {
+                setIsGeneratingAudio(false);
+                audioAbortRef.current = null;
+                markRegenerating(null);
+            }
         }
     };
 
@@ -1409,7 +1446,7 @@ const SongwritingApp: React.FC = () => {
     const openCustomPromptModal = () => {if(activeSong)openProductionForSong(activeSong);};
 
     /**
-     * Modal "开始录制" — persist the final tags then kick off synth with them
+     * Modal "开始录制" — pass the final tags directly into the recording flow
      * passed directly (so we don't have to wait for state to flush).
      */
     const handleConfirmAndGenerate = async () => {
@@ -1425,9 +1462,6 @@ const SongwritingApp: React.FC = () => {
         }
         productionSubmitLock.current=true;
         try {
-            const updatedSong = { ...activeSong, aceStepCustomTags: tags };
-            setActiveSong(updatedSong);
-            await updateSong(activeSong.id, { aceStepCustomTags: tags });
             trackEvent('确认出歌并开始生成');
             await runSynth(provider, tags);
         } finally { productionSubmitLock.current=false; }
@@ -1915,7 +1949,7 @@ const SongwritingApp: React.FC = () => {
                                     ) : (
                                         <>
                                             <CrossStar size={11} color="white" delay={0} solid />
-                                            开始录制
+                                            {provider === 'minimax-free' ? '开始录制' : provider === 'ace-step' ? '确认付费录制 · ACE-Step' : '确认付费录制 · MiniMax'}
                                             <CrossStar size={11} color="white" delay={0.5} solid />
                                         </>
                                     )}
@@ -1926,8 +1960,12 @@ const SongwritingApp: React.FC = () => {
                 >
                     <div className="space-y-4 sw-unified-production" style={{'--sw-bg':MusicC.bg,'--sw-ink':MusicC.text,'--sw-muted':MusicC.muted,'--sw-accent':MusicC.primary,'--sw-border':MusicC.faint+'50','--sw-light':MusicC.soft} as React.CSSProperties}>
                         {isGeneratingAudio && <p role="status" className="sw-production-status">{audioGenStatus || '正在录制…'}</p>}
+                        {unsavedTake && <button type="button" onClick={downloadUnsavedTake}
+                            className="w-full min-h-[44px] text-sm font-bold" style={{ color: MusicC.primary }}>
+                            下载未保存的录音
+                        </button>}
                         {audioError && <p role="alert" className="sw-error">{audioError}</p>}
-                        {!showHaimianProvider && audioUrl && <section className="sw-production-result"><h4>已完成的演唱</h4>{!!activeSong.audioVersions?.length&&<select aria-label="成品演唱版本" value={activeSong.audio?.assetKey||''} disabled={isGeneratingAudio} onChange={e=>{const audio=activeSong.audioVersions?.find(v=>v.assetKey===e.target.value);if(audio){setActiveSong({...activeSong,audio});void updateSong(activeSong.id,{audio});}}}>{activeSong.audioVersions.map((v,i)=><option key={v.assetKey+'-'+i} value={v.assetKey}>音频 {i+1} · {v.provider}</option>)}</select>}<audio controls src={audioUrl}/><div className="sw-actions"><button onClick={handleSendToMusicApp}>加入歌单 / 选封面</button><button onClick={async()=>{try{const response=await fetch(audioUrl);if(!response.ok)throw Error('读取音频失败');await shareOrDownloadBlob({blob:await response.blob(),fileName:activeSong.title+(activeSong.audio?.mimeType.includes('wav')?'.wav':'.mp3')});}catch(e){addToast('下载失败，请重试','error');}}}>下载成品</button></div></section>}
+                        {!showHaimianProvider && audioUrl && <section className="sw-production-result"><h4>已完成的演唱</h4>{!!activeSong.audioVersions?.length&&<select aria-label="成品演唱版本" value={activeSong.audio?.assetKey||''} disabled={isGeneratingAudio} onChange={event => void selectTake(activeSong, event.target.value)}>{activeSong.audioVersions.map((v,i)=><option key={v.assetKey+'-'+i} value={v.assetKey}>音频 {i+1} · {v.provider}</option>)}</select>}<audio controls src={audioUrl}/><div className="sw-actions"><button onClick={handleSendToMusicApp}>加入歌单 / 选封面</button><button onClick={async()=>{try{const response=await fetch(audioUrl);if(!response.ok)throw Error('读取音频失败');await shareOrDownloadBlob({blob:await response.blob(),fileName:activeSong.title+(activeSong.audio?.mimeType.includes('wav')?'.wav':'.mp3')});}catch(e){addToast('下载失败，请重试','error');}}}>下载成品</button></div></section>}
                         {/* ── Provider picker — segmented ── */}
                         <div className="space-y-2">
                             <div className="flex items-center gap-2 pl-1">
@@ -3074,7 +3112,7 @@ const SongwritingApp: React.FC = () => {
                                                     ? 'MiniMax'
                                                     : 'MiniMax · 免费'}
                                         </MetaChip>
-                                        {!!activeSong.audioVersions?.length && <select aria-label="歌曲音频版本" value={activeSong.audio?.assetKey||''} disabled={isGeneratingAudio} className="text-[10px] rounded-full p-1 max-w-[110px] bg-white/50" onChange={event=>{const audio=activeSong.audioVersions?.find(a=>a.assetKey===event.target.value);if(audio){setActiveSong({...activeSong,audio});void updateSong(activeSong.id,{audio});}}}>{activeSong.audioVersions.map((audio,index)=><option value={audio.assetKey} key={`${audio.assetKey}-${index}`}>音频 {index+1} · {audio.provider}</option>)}</select>}
+                                        {!!activeSong.audioVersions?.length && <select aria-label="歌曲音频版本" value={activeSong.audio?.assetKey||''} disabled={isGeneratingAudio} className="text-[10px] rounded-full p-1 max-w-[110px] bg-white/50" onChange={event => void selectTake(activeSong, event.target.value)}>{activeSong.audioVersions.map((audio,index)=><option value={audio.assetKey} key={`${audio.assetKey}-${index}`}>音频 {index+1} · {audio.provider}</option>)}</select>}
                                         {activeSong.audio?.generatedAt && (
                                             <span className="text-[9px]" style={{ color: MusicC.faint, fontFamily: 'monospace' }}>
                                                 {new Date(activeSong.audio.generatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}

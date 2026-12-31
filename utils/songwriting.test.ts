@@ -9,7 +9,7 @@ import {
   cardText,
 } from "../features/songwriting/model";
 import {
-  acceptProposal,
+  acceptProposal, commitRecordedTake,
   commitStudioReply,
   completeSong,
   mutateSong,
@@ -567,4 +567,30 @@ it('partial vocal melody and later lyrics keep phrase bindings, history and text
  const proposal=createProposal(saved,'song','改词',0,saved.lines.filter(l=>!l.isDraft).length,parseLyrics(lyricsText(saved.lines),'user'),'user');
  const next=await acceptProposal(song.id,proposal,'我');
  expect(phraseForLine(next,getMelody(next)?.versions[0],next.lines[0].id)).toBeDefined();
+});
+
+const take = (assetKey:string) => ({
+  assetKey, mimeType:'audio/mpeg', generatedAt:1234, provider:'ace-step' as const,
+  promptHash:'same-input', tagsUsed:'test', lyricsLineCount:3,
+});
+it('相同参数的两次录音分别保留文件、版本和卡片，重名时全部回滚', async () => {
+  const first = take(crypto.randomUUID()), second = take(crypto.randomUUID());
+  const save = (audio: typeof first, data:string) => commitRecordedTake(song, audio, new Blob([data]), '阿源', '测试');
+  await save(first,'one');
+  const saved = await save(second,'two');
+  expect(saved.audioVersions?.map(item=>item.assetKey)).toEqual([first.assetKey,second.assetKey]);
+  await expect(save(first,'wrong')).rejects.toBeTruthy();
+  expect(await (await DB.getAssetRaw(first.assetKey)).blob.text()).toBe('one');
+  expect(await (await DB.getAssetRaw(second.assetKey)).blob.text()).toBe('two');
+  expect((await getSong(song.id)).audio?.assetKey).toBe(second.assetKey);
+  expect((await getSong(song.id)).audioVersions).toHaveLength(2);
+  expect(await studioMessages(saved)).toHaveLength(2);
+});
+it('另一个窗口已改歌词时不挂错录音、写入资产或发送卡片', async () => {
+  const audio = take(crypto.randomUUID());
+  await DB.saveSong({...song, lines:[]});
+  await expect(commitRecordedTake(song,audio,new Blob(['test']),'阿源','测试')).rejects.toThrow('变化');
+  expect(await DB.getAssetRaw(audio.assetKey)).toBeNull();
+  expect((await getSong(song.id)).lines).toEqual([]);
+  expect(await studioMessages(song)).toHaveLength(0);
 });

@@ -21,9 +21,12 @@ import { isStaticWebDeployment } from './staticWebDeployment';
 
 const FISH_PROXY_PATH = '/api/fishaudio/tts';
 const FISH_UPSTREAM = 'https://api.fish.audio/v1/tts';
+import { migrateFishModel } from './apiConfigNormalize';
+import { getRefreshedFishAudioModels, normalizeFishAudioModelId } from './fishAudioModels';
+
 const DEFAULT_FISH_MODEL = 's2.1-pro';
-export const resolveFishModel = (char: CharacterProfile, apiConfig: APIConfig) =>
-  (char.voiceProfile?.fishModel || apiConfig.fishAudioModel || DEFAULT_FISH_MODEL).trim() || DEFAULT_FISH_MODEL;
+export const resolveFishModel = (char: CharacterProfile | null | undefined, apiConfig: APIConfig) =>
+  migrateFishModel(char?.voiceProfile?.fishModel?.trim() || apiConfig.fishAudioModel?.trim()) || DEFAULT_FISH_MODEL;
 
 export const supportsFishSpeed = (model: string) => !/-free$/i.test(model.trim());
 
@@ -119,7 +122,7 @@ const FISH_VOICE_TAG_RE = /<[语語]音[^>]*>([\s\S]*?)<\/[语語]音>/;
  *    映射到支持集、映射不到的丢弃），避免写了无效标签等于没打、或被原样念出来。
  */
 export const fishS3DirectionsActive = (api: APIConfig, char?: CharacterProfile | null): boolean =>
-  /^s3-pro(-free)?$/i.test((char?.voiceProfile?.fishModel || api.fishAudioModel || DEFAULT_FISH_MODEL).trim());
+  /^s3-pro(-free)?$/i.test(resolveFishModel(char, api));
 
 export const cleanTextForTtsFish = (raw: string, freeDirections = false): string => {
   if (!raw) return '';
@@ -362,6 +365,11 @@ export async function synthesizeSpeechFishDetailed(
     return { url: URL.createObjectURL(cached), blob: cached };
   }
 
+  // 已缓存的语音可以继续听。只在即将产生新请求时检查本次手动刷新结果。
+  const catalog = getRefreshedFishAudioModels();
+  if (normalizeFishAudioModelId(model) !== model || (catalog && !catalog.includes(model))) {
+    throw new Error('鱼声模型无效或未在本次官方清单中。为避免意外计费，请在语音设置或角色页重新选择。');
+  }
   await options?.beforeSynthesis?.();
   const blob = await fishFetchAudio(payload, apiKey, model);
   if (!options?.messageLookup && !options?.skipSharedCacheWrite) saveCachedTts(cacheKey, blob).catch(() => { /* ignore */ });

@@ -2,6 +2,10 @@ import { normalizeReasoningEffort } from './reasoningEffort';
 import type { APIConfig, ApiPreset, AudioApiSongQuality } from '../types';
 import { normalizeLlmBaseUrl } from './llmEndpoint';
 
+// 仅兼容作者正式版的免费别名，不替换其他旧配置和个人默认值。
+export const migrateFishModel = (model?: string): string | undefined =>
+  model?.trim().toLowerCase() === 's2.1-pro-free' ? 's3-pro-free' : model;
+
 // Clipboard contents can carry zero-width characters that String.trim() does not
 // remove. They are never valid at the edges of an API URL, token, or model id.
 const EDGE_INVISIBLE_CHARS = /^[\s\u200B-\u200D\u2060\uFEFF]+|[\s\u200B-\u200D\u2060\uFEFF]+$/g;

@@ -49,6 +49,14 @@ describe('MiniMax 音乐录制', () => {
     expect(minimaxFetch).not.toHaveBeenCalled();
   });
 
+  it('录音页延迟保存时不提前覆盖同参数旧缓存', async () => {
+    respond(200, {base_resp: {status_code: 0}, data: {audio: '49443300'}});
+    const result = await synthesizeSongMinimax(input, config, {deferSave:true,forceRegenerate:true});
+    URL.revokeObjectURL(result.url);
+    expect(DB.saveAssetRaw).not.toHaveBeenCalled();
+    expect(result.blob.size).toBe(4);
+  });
+
   it('只请求明确指定的 music-2.6，保留原有音频格式与缓存前缀', async () => {
     respond(200, {base_resp: {status_code: '0'}, data: {audio: '49443300'}});
     const result = await synthesizeSongMinimax(input, config);
