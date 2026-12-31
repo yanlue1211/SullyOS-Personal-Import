@@ -80,9 +80,9 @@ it.each([false,true])('refolds an already saved previous turn and removes only i
  const {scene,rows,reply}=await previousTurn(story);
  expect(reply.content).toBe('旧回复');
  expect(sceneTail([...rows.slice(0,-1),{...rows.at(-1)!,metadata:{...rows.at(-1)!.metadata,deliveryId:'starwish:user:manual'}}])?.role).toBe('system');
- await expect(replaceStoryTheaterReply({...reply,content:'已改'},'新回复',{},rows)).rejects.toThrow();
+ await expect(replaceStoryTheaterReply({...reply,content:'已改'},'新回复',{},rows,{writesToCharacterMemory:story})).rejects.toThrow();
  expect((await readState(charId)).bottles[0].stars[0].openedAt).toBeTruthy();
- await replaceStoryTheaterReply(reply,'新回复',{},rows);
+ await replaceStoryTheaterReply(reply,'新回复',{},rows,{writesToCharacterMemory:story});
  for(const id of new Set([scene.scopeId,charId])){
   const saved=(await DB.getMessagesByCharId(id,true)).filter(m=>m.content==='新回复'||m.metadata?.sceneWish);
   expect(saved.map(m=>m.content)).toEqual(['新回复']);expect(saved[0].metadata?.sceneWishAction).toBeUndefined();
@@ -94,7 +94,7 @@ it.each([false,true])('refolds an already saved previous turn and removes only i
 it('preserves later notes and the original reply',async()=>{
  const {paper,reply,rows}=await previousTurn(false);
  await perform(charId,'user',{action:'annotate',bottleId,starId:paper.stars![0].id,text:'保留'});
- await expect(replaceStoryTheaterReply(reply,'换',{},rows)).rejects.toThrow(/后续/);
+ await expect(replaceStoryTheaterReply(reply,'换',{},rows,{writesToCharacterMemory:false})).rejects.toThrow(/后续/);
  expect((await readState(charId)).bottles[0].stars[0].notes?.[0].text).toBe('保留');
 });
 it('authority prevents model rollback and safely replays a user retry',async()=>{
