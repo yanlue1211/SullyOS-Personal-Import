@@ -33,6 +33,7 @@ export interface NetworkRequestIdentity {
     /** 便于筛选的稳定分类代号。 */
     category:
         | 'llm'
+        | 'decision'
         | 'embedding'
         | 'rerank'
         | 'vector-db'
@@ -229,6 +230,9 @@ export const sanitizeUrlForLog = (rawUrl: string, depth = 0, opts?: { redactFirs
     let pathname = parsed.pathname;
     const hostLower = parsed.hostname.toLowerCase();
     const relayMatch = pathname.match(AMSG_RELAY_PATH_RE);
+    if (hostLower === 'apps.atsully.to0v0.com' && pathname.startsWith('/packages/')) {
+        return 'https://apps.atsully.to0v0.com/packages/…';
+    }
     if (relayMatch && (hostLower === 'amsg-relay.friedsully.com' || relayMatch[1].length >= 20)) {
         const rest = relayMatch[2] ? `/${relayMatch[2]}` : '';
         pathname = `/t/<redacted>${rest}`;
@@ -580,6 +584,18 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
         };
     }
 
+    // 自定义 App 的联网请求（utils/customApps/networkSend.ts 的 CUSTOM_APP_NETWORK_META）。目标由 App 登记、哪都可能，只能靠显式归属认；
+    // 连了哪个主机等于装了哪个 App，不写进来源、动作和上游。
+    if (input.explicitMeta?.appId === 'custom_app_network') {
+        return {
+            source: '自定义 App · 联网',
+            category: 'other',
+            via: parsed.searchParams.has('target') ? 'mcp-proxy' : 'direct',
+            operation: method,
+            impactHint: '仅影响该自定义 App 的联网功能，不影响聊天和存档。',
+        };
+    }
+
     const hostLower = parsed.hostname.toLowerCase();
     const originLower = parsed.origin.toLowerCase();
     const hrefLower = parsed.href.toLowerCase();
@@ -598,6 +614,28 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
                 operation: '查询中转 30 天用量 (/_usage)',
                 configSource: '主动消息 2.0 → 大陆连接优化',
                 impactHint: '仅影响设置页显示近 30 天中转流量统计，不影响消息收发。',
+            };
+        }
+        if (tail === '_cf-api' || tail.startsWith('_cf-api/')) {
+            return {
+                source: '主动消息 2.0 · Cloudflare 部署代理（经大陆中转）',
+                category: 'amsg2',
+                via: 'amsg-relay',
+                upstreamTarget: 'api.cloudflare.com',
+                operation: '一键部署/更新 Worker (/_cf-api)',
+                configSource: '主动消息 2.0 → 大陆连接优化',
+                impactHint: '仅影响在设置页一键部署或更新 Cloudflare Worker，不影响已部署 Worker 的日常运行。',
+            };
+        }
+        if (tail === '_deploy' || tail.startsWith('_deploy/')) {
+            return {
+                source: '主动消息 2.0 · 部署代码包拉取（经大陆中转）',
+                category: 'amsg2',
+                via: 'amsg-relay',
+                upstreamTarget: 'raw.githubusercontent.com',
+                operation: '拉取部署文件 (/_deploy)',
+                configSource: '主动消息 2.0 → 大陆连接优化',
+                impactHint: '仅影响一键部署拉取 Worker 代码，不影响已部署 Worker 的日常运行。',
             };
         }
         const slashIdx = tail.indexOf('/');
@@ -710,6 +748,18 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
         };
     }
 
+    if (/\/decisions\/?$/i.test(pathname)) {
+        return {
+            source: '决策模型',
+            category: 'decision',
+            via: isSameOrigin ? 'same-origin' : 'direct',
+            operation: '封闭题判断 (/decisions)',
+            configSource: '设置 → API 配置 → 决策模型',
+            model: bodyHints.model,
+            impactHint: '决策模型失败时，使用该模型的功能（如自习室填空题批改）按原有规则判断，不影响主对话 API 和主动消息推送。',
+        };
+    }
+
     if (
         pathname.includes('/memory_vectors')
         || pathname.includes('/rpc/match_vectors')
@@ -817,6 +867,18 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
             operation: '一键部署/更新 Worker (/cf-api)',
             configSource: describeProxyWorkerConfig(parsed.origin, endpoints),
             impactHint: '仅影响在设置页一键部署或更新 Cloudflare Worker，不影响已部署 Worker 的日常运行。',
+        };
+    }
+
+    if (pathname === '/amsg-bundle') {
+        return {
+            source: '主动消息 2.0 · 部署代码包代理',
+            category: 'amsg2',
+            via: 'proxy-worker',
+            upstreamTarget: 'raw.githubusercontent.com',
+            operation: '拉取部署代码包 (/amsg-bundle)',
+            configSource: describeProxyWorkerConfig(parsed.origin, endpoints),
+            impactHint: '仅影响一键部署拉取 Worker 代码，不影响已部署 Worker 的日常运行。',
         };
     }
 
@@ -1027,6 +1089,41 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
         };
     }
 
+    // 自定义 App 举报转发点（utils/customApps/report.ts，worker/app-report）
+    if (hostLower === 'report.atsully.to0v0.com') {
+        return {
+            source: '应用管理 · 自定义 App 举报',
+            category: 'other',
+            via: 'direct',
+            operation: `${method} ${pathname}`,
+            configSource: `举报转发点 (${parsed.host})`,
+            impactHint: '仅影响举报能否发送，不影响 App 本身和存档。',
+        };
+    }
+
+    // 自定义 App 审核名单（utils/customApps/reviewList.ts）和过审包下载（utils/customApps/installLink.ts），worker/app-review
+    if (hostLower === 'apps.atsully.to0v0.com') {
+        if (pathname.startsWith('/packages/')) {
+            return {
+                source: '应用管理 · 用链接安装过审 App',
+                category: 'other',
+                via: 'direct',
+                // 指纹认得出装的是哪个 App，不进诊断记录
+                operation: `${method} /packages/…`,
+                configSource: `过审包托管 (${parsed.host})`,
+                impactHint: '仅影响用链接安装，不影响已安装的 App 和存档。',
+            };
+        }
+        return {
+            source: '应用管理 · 自定义 App 审核名单',
+            category: 'other',
+            via: 'direct',
+            operation: `${method} ${pathname}`,
+            configSource: `审核名单 (${parsed.host})`,
+            impactHint: '仅影响自定义 App 的审核标记能否更新；获取失败时沿用本机上次获取的名单，不影响 App 本身和存档。',
+        };
+    }
+
     // 11. 云备份直连（WebDAV 原生/直连、GitHub API 直连）
     if (endpoints.webdavUrl && matchesEndpointPrefix(hrefLower, originLower, endpoints.webdavUrl)) {
         return {
@@ -1052,6 +1149,17 @@ export const identifyNetworkRequestSource = (input: IdentifyNetworkRequestInput)
             category: 'external-media',
             via: 'direct',
             operation: `${method} ${parsed.host}${pathname}`,
+        };
+    }
+
+    if (hostLower === 'raw.githubusercontent.com' && /^\/[^/]+\/sullyos-workers\//i.test(pathname)) {
+        return {
+            source: '主动消息 2.0 · 部署代码包（GitHub 直连）',
+            category: 'amsg2',
+            via: 'direct',
+            operation: `${method} ${parsed.host}${pathname}`,
+            configSource: '主动消息 2.0 → 一键部署',
+            impactHint: '仅影响一键部署直连 GitHub 拉取代码包，不影响云备份或已部署 Worker 的日常运行。',
         };
     }
 
