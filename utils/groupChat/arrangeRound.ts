@@ -23,7 +23,7 @@ export async function arrangeRound(input: {
         signal.throwIfAborted();
         const systemPrompt = buildOrchestratorSystemPrompt({
             groupName: input.groupName, userName: input.userName, members: drafts, npcs, emojiContextStr:'',
-        }) + '\n用户明确点名时，优先安排被问的角色回应。群友只发纯文字，不得代替正式角色说话。';
+        }) + '\n用户明确点名时，优先安排被问的角色回应。群友只发文字或独立的虚拟图片、虚拟视频，不得代替正式角色说话。';
         const tail = buildOrchestratorTail({ drafts, groupGap:'', memberStates:[] });
         const parsed = parseOrchestration(await request(assembleOrchestratorMessages({systemPrompt, history:input.history, tail})));
         if (!parsed) throw Error('编排格式无效');

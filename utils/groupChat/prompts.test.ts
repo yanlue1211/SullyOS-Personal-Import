@@ -161,3 +161,14 @@ describe('群独立拟人化开关', () => {
         expect(round).toContain('[[SKIP]]');
     });
 });
+
+it('keeps user and member visual descriptions with their authors without uploading images', () => {
+    const now = Date.now();
+    const history = buildGroupHistoryBlock([
+        msg(1,'user','[[虚拟图片:雨后的窗户]]',now-2,'user'),
+        msg(2,'assistant','[[虚拟视频:猫在打滚]]',now-1,'c1'),
+    ],[char('c1','小夏')],[],'用户');
+    expect(history.text).toContain('用户: [[虚拟图片:雨后的窗户]]');
+    expect(history.text).toContain('小夏: [[虚拟视频:猫在打滚]]');
+    expect(history.attachedImages).toEqual([]);
+});

@@ -445,7 +445,6 @@ const GroupMessageItem = React.memo(({
     // Special Content Renderers
     const [expanded, setExpanded] = useState(()=>readChatTranslationExpanded(msg.charId));
     const textBody = () => {
-        if(isUser){const media=parseVirtualMedia(msg.content);if(media?.kind==='语音')return <PersonalMediaMessage message={msg} voiceStyle={styleConfig}/>;}
         if (isUser || msg.type !== 'text') return msg.content;
         if (hasVoiceMarkup(msg.content)) {
             return <GroupVoiceBar message={msg} theme={styleConfig} data={voiceData}
@@ -464,6 +463,14 @@ const GroupMessageItem = React.memo(({
     };
     const renderContent = () => {
         if(readRealMedia(msg.metadata?.realMedia))return <RealMediaView text={msg.content} value={msg.metadata?.realMedia}/>;
+        if (msg.type === 'text') {
+            const media = parseVirtualMedia(msg.content);
+            if (media && (isUser || media.kind !== '语音')) {
+                return <div className={selectionMode ? 'pointer-events-none' : undefined}>
+                    <PersonalMediaMessage message={msg} voiceStyle={styleConfig}/>
+                </div>;
+            }
+        }
         switch (msg.type) {
             case 'audio':return <PersonalMediaMessage message={msg} voiceStyle={styleConfig}/>;
             case 'image':
@@ -2814,7 +2821,14 @@ ${memberTimeline || '(暂无互动记录)'}
                 chromeStyle={qq?'flat':osTheme.chatChromeStyle}
                 acnh={acnh}
                 actionsContent={
-                    <div role="group" aria-label="群聊功能面板" className="p-6 grid grid-cols-4 gap-8">
+                    <div role="group" aria-label="群聊功能面板" className="px-3 py-5 grid grid-cols-4 gap-x-1 gap-y-5">
+                        <button type="button" disabled={busyVoice} onClick={() => { autoReply.cancel(); handlePanelAction('virtual-media'); }}
+                            className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600 disabled:opacity-50">
+                            <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-amber-50 text-amber-500 border-amber-100">
+                                <ImageIcon className="w-6 h-6" weight="bold"/>
+                            </div>
+                            <span className="text-xs font-bold">虚拟影像</span>
+                        </button>
                         <button disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><VideoCamera className="w-6 h-6" weight="bold"/></div><span className="text-xs font-bold">视频</span></button>
                         <button onClick={() => {autoReply.cancel(); fileInputRef.current?.click();}} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-400 border-pink-100">
@@ -2888,7 +2902,10 @@ ${memberTimeline || '(暂无互动记录)'}
                  const ref=await putImageBlob(await recordingToWav(blob));signal?.throwIfAborted();
                  if(videoOwnerRef.current!==activeGroup.id)return;
                  await handleSendMessage(ref,'audio',{duration,fileName:'voice.wav',...(result?recordingMetadata(result,true):{})});
-                }else await handleSendMessage(content,'text',{});
+                } else {
+                    if (signal?.aborted || videoOwnerRef.current !== activeGroup.id) return;
+                    await handleSendMessage(content,'text',{});
+                }
                 setMedia(undefined);
               }}/>}
             </div>

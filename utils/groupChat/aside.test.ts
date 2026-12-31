@@ -69,3 +69,13 @@ it('跳过禁止读取的群，回复前重新核实休息和成员',async()=>{
   }
   expect(mock.saveMessage).not.toHaveBeenCalled();
 });
+
+it('allows standalone public visuals only for permitted speakers without nested commands', async () => {
+  const {parseBubbles} = await import('./cloudProtocol');
+  const lines = ['[[虚拟图片:小猫]]','[[虚拟视频：小猫打了个哈欠]]'];
+  expect(publicBubbles(lines)).toEqual(lines);
+  expect(parseBubbles(lines,['a'],true).map(x=>x.content)).toEqual(lines);
+  const bad = ['[[虚拟图片: ]]','[[虚拟视频:[[PRIVATE:别发]]]]','[[虚拟语音:abc]]','[[虚拟图片:图]][[GRAB_PACKET]]','[[虚拟图片:<html>]]'];
+  for(const value of bad) expect(publicBubbles([value])).toEqual([]);
+  expect(parseBubbles([...bad.map(content=>({charId:'a',content})),{charId:'b',content:lines[0]}],['a'])).toEqual([]);
+});
