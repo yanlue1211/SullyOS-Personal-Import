@@ -17,17 +17,28 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify affected scope (full on uncertainty)
+        id: scope
+        run: node scripts/ci-pr-scope.mjs personal-upstream-batch4
       - uses: pnpm/action-setup@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           version: 10
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.run_full != 'false'
       - run: pnpm vitest run utils/vrWorld/feedAnnotationsUi.test.ts utils/vrWorld/novelReaderUi.test.ts utils/vrWorld/libraryAnnotations.test.ts utils/worldbookPersistence.test.ts utils/worldbookDeletion.test.ts utils/worldbookScope.test.ts utils/worldbookGroupUI.test.ts utils/globalWorldbookUI.test.tsx utils/personalChatMedia.test.ts utils/personalCallMedia.test.ts utils/backupRoundtrip.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+        if: steps.scope.outputs.run_full != 'false'
       - run: bash scripts/prepare-pr-browser.sh
+        if: steps.scope.outputs.run_full != 'false'
       - name: Mobile reading Chromium
+        if: steps.scope.outputs.run_full != 'false'
         run: |
           mkdir -p "$RUNNER_TEMP/batch4-browser"
           pnpm --dir "$RUNNER_TEMP/batch4-browser" add playwright@1.56.1

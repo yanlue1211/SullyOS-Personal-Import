@@ -4,7 +4,7 @@ on:
     branches: [personal/music-playlist-linkage]
   pull_request:
     branches: [personal/audio-listening]
-    paths: ['apps/music/**', 'apps/MusicApp.tsx', 'apps/Gallery.tsx', 'utils/visionApi.ts', 'context/MusicContext.tsx', 'features/workroom/**', 'components/WorkroomRunner.tsx', 'apps/WorkroomApp.tsx', 'utils/workroom*.test.ts', 'test/fixtures/workroom-startup*', 'scripts/workroom-startup-check.mjs', '.github/workflows/workroom-format-verify.yml']
+    paths: ['apps/music/**', 'apps/MusicApp.tsx', 'apps/Gallery.tsx', 'utils/visionApi.ts', 'context/MusicContext.tsx', 'features/workroom/**', 'components/WorkroomRunner.tsx', 'apps/WorkroomApp.tsx', 'apps/WorkroomApp.css', 'utils/workroom*.test.ts', 'test/fixtures/workroom-startup*', 'scripts/workroom-startup-check.mjs', '.github/workflows/workroom-format-verify.yml']
 permissions:
   contents: read
 concurrency:

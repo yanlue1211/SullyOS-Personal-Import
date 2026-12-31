@@ -17,18 +17,30 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify affected scope (full on uncertainty)
+        id: scope
+        run: node scripts/ci-pr-scope.mjs personal-upstream-batch2
       - uses: pnpm/action-setup@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           version: 10
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.run_full != 'false'
       - run: node --test scripts/phone-shell-hook-order.test.mjs
+        if: steps.scope.outputs.run_full != 'false'
       - run: pnpm vitest run utils/appPreload.test.ts utils/meetingAppearance.test.ts utils/dateBackgroundBlobRef.test.ts utils/dateSettingsLayout.test.ts utils/dateEntryFlow.test.ts utils/galleryBatchDelete.test.ts utils/stabilityHookOrder.test.ts scripts/startup-recovery.test.ts utils/backupRoundtrip.test.ts utils/personalCallMedia.test.ts utils/personalChatMedia.test.ts utils/dateSprites.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+        if: steps.scope.outputs.run_full != 'false'
       - run: bash scripts/prepare-pr-browser.sh
+        if: steps.scope.outputs.run_full != 'false'
       - name: Mobile and real startup Chromium
+        if: steps.scope.outputs.run_full != 'false'
         run: |
           mkdir -p "$RUNNER_TEMP/batch2-browser"
           pnpm --dir "$RUNNER_TEMP/batch2-browser" add playwright@1.56.1

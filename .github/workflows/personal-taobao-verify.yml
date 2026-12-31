@@ -36,16 +36,26 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify affected scope (full on uncertainty)
+        id: scope
+        run: node scripts/ci-pr-scope.mjs personal-taobao-verify
       - uses: pnpm/action-setup@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           version: 9
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           node-version: 24
           cache: pnpm
       - name: Install dependencies
+        if: steps.scope.outputs.run_full != 'false'
         run: pnpm install --frozen-lockfile
       - name: Commerce variants and Bibi public-account regression
+        if: steps.scope.outputs.run_full != 'false'
         run: pnpm exec vitest run utils/personalCommerce.test.ts utils/friendFeedPublicFigure.test.ts utils/personalBackupAudit.test.ts utils/meituanAppUI.test.ts utils/commerceBrowse.test.ts utils/messageFormat.cards.test.ts
       - name: Production build
+        if: steps.scope.outputs.run_full != 'false'
         run: NODE_OPTIONS=--max-old-space-size=4096 pnpm run build

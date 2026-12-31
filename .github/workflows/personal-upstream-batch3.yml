@@ -17,17 +17,28 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Verify affected scope (full on uncertainty)
+        id: scope
+        run: node scripts/ci-pr-scope.mjs personal-upstream-batch3
       - uses: pnpm/action-setup@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           version: 10
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.run_full != 'false'
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: steps.scope.outputs.run_full != 'false'
       - run: pnpm vitest run utils/avatarFrameWardrobe.test.ts utils/beautyWardrobe.test.ts utils/decorationLibrary.test.ts utils/beautyShare.test.ts utils/decorationWorkshop.test.ts utils/wardrobeUsage.test.ts utils/backupRoundtrip.test.ts utils/activityBackup.test.ts utils/personalCallMedia.test.ts utils/personalChatMedia.test.ts --maxWorkers=2 --minWorkers=1 --testTimeout=30000
+        if: steps.scope.outputs.run_full != 'false'
       - run: bash scripts/prepare-pr-browser.sh
+        if: steps.scope.outputs.run_full != 'false'
       - name: Mobile wardrobe Chromium
+        if: steps.scope.outputs.run_full != 'false'
         run: |
           mkdir -p "$RUNNER_TEMP/batch3-browser"
           pnpm --dir "$RUNNER_TEMP/batch3-browser" add playwright@1.56.1
