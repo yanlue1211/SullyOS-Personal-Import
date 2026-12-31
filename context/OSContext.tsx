@@ -115,7 +115,7 @@ import { ChatParser } from '../utils/chatParser';
 import { safeFetchJson } from '../utils/safeApi';
 import { attachWireOrder, captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiCallAmbientContext, updateApiRequestCaptureUsage } from '../utils/apiCallLog';
 import { isUserLocationLookupUrl } from '../utils/userLocationPrivacy';
-import { isGlobalStreamEnabled, upgradeChatBodyToStream, assembleUpgradedResponse } from '../utils/streamUpgrade';
+import { shouldUpgradeChatRequestToStream, upgradeChatBodyToStream, assembleUpgradedResponse } from '../utils/streamUpgrade';
 import { rewriteStaleWorkerUrl } from '../utils/proxyWorker';
 import { describeConsoleErrorArgs, buildConsoleErrorSystemLog, buildFetchFailureSystemLog, buildHttpErrorSystemLog, describeReachabilityProbe, parseTargetUrl, probeOriginReachability, shouldProbeReachability, shouldLogHttpStatusError, ApplicationErrorReport, type ReceivedResponseHeadersInfo } from '../utils/networkFailureDiagnosis';
 import { INSTALLED_APPS, HIDDEN_APP_NAMES } from '../constants';
@@ -1386,11 +1386,12 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       if (modelRejectsSamplingParams(parsed?.model) && stripSamplingParams(parsed)) {
                           body = JSON.stringify(parsed);
                       }
-                      // 透明流式升级：主 API 开了 stream 时，把硬编码非流式的旁路调用
+                      // 透明流式升级：优先按本次槽位，未指定时仅同源继承主 API。把非流式旁路调用
                       // （查手机/记忆宫殿/日程/剧场/群聊…40+ 处）升级为流式**传输**，防网关
                       // 空闲超时把长生成掐成半截；响应会在下面攒齐拼回标准 JSON，调用方无感。
                       // 已自带 stream:true 的请求（聊天主路径/见面/情绪评估）不碰。
-                      if (isGlobalStreamEnabled()) {
+                      const slotStream = (config as { __sullyMeta?: { slotStream?: boolean } } | undefined)?.__sullyMeta?.slotStream;
+                      if (shouldUpgradeChatRequestToStream(urlStr, slotStream)) {
                           const upgraded = upgradeChatBodyToStream(body);
                           if (upgraded) {
                               body = upgraded;
