@@ -1,4 +1,5 @@
-import { Plus, UserPlus, UsersThree, Palette } from '@phosphor-icons/react';
+import '../features/personal/thread.css';
+import { PushPin, MagnifyingGlass, CaretLeft, Plus, UserPlus, UsersThree, Palette } from '@phosphor-icons/react';
 import { AppID } from '../types';
 import Modal from '../components/os/Modal';
 import InboxStyleEditor from '../components/appearance/InboxStyleEditor';
@@ -36,6 +37,7 @@ export default function Inbox() {
     unreadMessages,
     addToast,
   } = useOS();
+  const custom = !!theme.inboxCss?.trim();
   const [query, search] = useState('');
   const [, redraw] = React.useReducer(value => value + 1, 0);
   const [menu, select] = useState('');
@@ -111,17 +113,18 @@ export default function Inbox() {
   const total = Object.values(unreadMessages).reduce((a, b) => a + b, 0);
   return (
     <div className="absolute inset-0 bg-white text-slate-800">
-      <main className="sully-inbox">
+      <main className="sully-inbox" data-thread={custom ? undefined : 'green'}>
         <style>{theme.inboxCss}</style>
         <header className="sully-inbox-header">
           <button aria-label="返回桌面" onClick={closeApp}>
-            ‹
+            {custom ? "‹" : <CaretLeft size={22} className="mx-auto"/>}
           </button>
           <b>消息{total ? ' (' + total + ')' : ''}</b>
           <button aria-label="更多操作" aria-expanded={actions} onClick={() => showActions(!actions)}>
             <Plus size={25} className="mx-auto"/>
           </button>
         </header>
+        {!custom && <MagnifyingGlass className="inbox-lens" size={18} aria-hidden="true"/>}
         <input
           type="search"
           aria-label="搜索会话"
@@ -170,7 +173,7 @@ export default function Inbox() {
                 )}
               </span>
               <span className="sully-inbox-summary">
-                <strong className="sully-inbox-name">{r.name}</strong>
+                <strong className="sully-inbox-name">{!custom && r.pinned && <PushPin weight="fill" aria-label="已置顶" size={14}/>}{r.name}</strong>
                 <Summary id={r.id} group={r.group} body={r.body}
                   alert={!r.count ? '' : r.group ? hint(r.key) : favorites.includes(r.id) ? '特别关心' : ''}/>
               </span>

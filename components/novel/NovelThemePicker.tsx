@@ -9,7 +9,9 @@ export function novelMotif(id:string):PersonalTheme|undefined {
 }
 export function NovelMotif({id,className}:{id:string;className:string}){
     const theme=novelMotif(id);
-    return theme?<PersonalMotif theme={theme} className={className} variant={className==='novel-header-motif'?'accent':className==='novel-cover-motif'?'alternate':'primary'}/>:null;
+    if(!theme) return null;
+    if(className==='novel-header-motif') return <PersonalMotif theme={theme} className={className} variant="accent"/>;
+    return <PersonalMotif weight={className==='novel-shelf-motif'?0.36:0.26} theme={theme} className={className} variant={className==='novel-cover-motif'?'alternate':'primary'}/>;
 }
 export default function NovelThemePicker({value,onChange,labelPrefix=''}:{value:string;onChange:(id:string)=>void;labelPrefix?:string}){
     const personal=NOVEL_THEMES.filter(t=>novelMotif(t.id));

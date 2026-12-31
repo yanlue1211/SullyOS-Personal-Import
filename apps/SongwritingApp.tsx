@@ -3,7 +3,7 @@ import {shareOrDownloadBlob} from '../utils/shareExport';
 import SongwritingStudio from '../components/song/SongwritingStudio';
 import HaimianProduction from '../components/song/HaimianProduction';
 import { mutateSong, songPerformanceChange } from '../features/songwriting/storage';
-import {ThemeSwitch, StudioMascot} from '../components/song/StudioTheme';
+import {ThemeSwitch, StudioMascot, studioColors} from '../components/song/StudioTheme';
 import type {StudioTheme} from '../features/songwriting/model';
 import { ContextBuilder } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -190,11 +190,14 @@ const SongwritingApp: React.FC = () => {
     const { closeApp, openApp, songs, addSong, updateSong, deleteSong, characters, apiConfig, addToast, userProfile, characterGroups } = useOS();
     const { addLocalSong, removeLocalSong, localAlbumSongs, playSong, current: currentMusicSong, markRegenerating } = useMusic();
 
-    const [showCovers,setShowCovers]=useState(false);
+    const [showCovers,setShowCovers]=useState<'new'|'history'|null>(null);
+    const [listen,setListen]=useState(false);
     const [studioTheme,setStudioTheme] = useState<StudioTheme>('moon-sheep');
-    useEffect(()=>{let active=true;void DB.getAssetRaw('songwriting:theme').then(t=>{if(active&&(t==='moon-sheep'||t==='ocean-dog'))setStudioTheme(t);}).catch(()=>{});return()=>{active=false;};},[]);
+    useEffect(()=>{let active=true;void DB.getAssetRaw('songwriting:theme').then(t=>{if(active&&(t==='moon-sheep'||t==='ocean-dog'||t==='star-fox'))setStudioTheme(t);}).catch(()=>{});return()=>{active=false;};},[]);
     const changeStudioTheme=(t:StudioTheme)=>{setStudioTheme(t);void DB.saveAssetRaw('songwriting:theme',t).catch(()=>addToast('主题保存失败，请重试','error'));};
-    const MusicC = {...OriginalMusicC,...(studioTheme==='moon-sheep' ? {bg:'#f5faf3',bgDeep:'#edf5ed',bgTint:'#e3f0eb',primary:'#709886',accent:'#a1c3a8',soft:'#dfecdf',glow:'#bfdbbc',sakura:'#bfdbe9',lavender:'#c9e0ec',text:'#34574e',muted:'#78968b',faint:'#9cb5a8'} : {bg:'#f4f9fc',bgDeep:'#edf5fa',bgTint:'#e4f1f5',primary:'#739bad',accent:'#a3c7d9',soft:'#dfedf3',glow:'#c2deea',sakura:'#c7dfc9',lavender:'#cee4d0',text:'#365b70',muted:'#7a99a7',faint:'#a0bac8'})};
+    const MusicC = {...OriginalMusicC,...(studioTheme==='star-fox'
+      ? {bg:'#fffbf2',bgDeep:'#fff5df',bgTint:'#f7ebd2',primary:'#905420',accent:'#dc9c40',soft:'#fceac3',glow:'#dfb264',sakura:'#e5a858',lavender:'#d48954',text:'#603919',muted:'#826341',faint:'#9e7641'}
+      : studioTheme==='moon-sheep' ? {bg:'#f5faf3',bgDeep:'#edf5ed',bgTint:'#e3f0eb',primary:'#3c7057',accent:'#a1c3a8',soft:'#dfecdf',glow:'#bfdbbc',sakura:'#bfdbe9',lavender:'#c9e0ec',text:'#34574e',muted:'#78968b',faint:'#9cb5a8'} : {bg:'#f4f9fc',bgDeep:'#edf5fa',bgTint:'#e4f1f5',primary:'#316d96',accent:'#a3c7d9',soft:'#dfedf3',glow:'#c2deea',sakura:'#c7dfc9',lavender:'#cee4d0',text:'#365b70',muted:'#7a99a7',faint:'#a0bac8'})};
 
     // Navigation
     const [view, setView] = useState<'shelf' | 'create' | 'partner' | 'write' | 'preview'>('shelf');
@@ -1670,6 +1673,11 @@ const SongwritingApp: React.FC = () => {
     };
 
     useLocalBackHandler(()=>{if(showCoverConfirm){setShowCoverConfirm(false);return true;}if(showCustomPrompt){setShowCustomPrompt(false);return true;}return false;},60,showCustomPrompt||showCoverConfirm);
+    useLocalBackHandler(() => {
+        if (showCovers) setShowCovers(null);
+        else setListen(false);
+        return true;
+    }, 20, view === 'shelf' && (!!showCovers || listen));
     const renderCoverModal = () => activeSong ? (
                 <Modal isOpen={showCoverConfirm} title="给这首歌选个封面" onClose={() => setShowCoverConfirm(false)}>
                     <div className="space-y-4">
@@ -2133,7 +2141,7 @@ const SongwritingApp: React.FC = () => {
     // ==================== RENDER ====================
 
     // --- Shelf View ---
-    if(view==='shelf'&&showCovers)return <React.Suspense fallback={<div>正在打开翻唱…</div>}><CoverStudio colors={MusicC} characters={characters} back={()=>setShowCovers(false)}/></React.Suspense>;
+    if(view==='shelf'&&showCovers)return <React.Suspense fallback={<div>正在打开翻唱…</div>}><CoverStudio returnLabel={listen ? "原创" : "手帖"} initial={showCovers} theme={studioTheme} colors={MusicC} characters={characters} back={()=>setShowCovers(null)}/></React.Suspense>;
     if (view === 'shelf') {
         // A Haimian full-song result is a finished audio work even if its lyrics were not separately finalized.
         // Keep the original lyric status intact, only change the bookshelf grouping.
@@ -2143,55 +2151,29 @@ const SongwritingApp: React.FC = () => {
 
         return (
             <div
-                className="h-full w-full flex flex-col font-sans relative overflow-hidden"
-                style={{ background: `linear-gradient(180deg, ${MusicC.bg} 0%, ${MusicC.bgDeep} 60%, ${MusicC.bgTint} 100%)` }}
-            >
-
-                {/* 装饰星星 */}
-                <Sparkle size={9} color={MusicC.glow}    delay={0}   className="absolute top-20 left-6"   />
-                <Sparkle size={7} color={MusicC.sakura}  delay={1.0} className="absolute top-44 right-8"  />
-                <Sparkle size={6} color={MusicC.lavender} delay={0.6} className="absolute bottom-32 left-10" />
-                <CrossStar size={8} color={MusicC.glow} delay={0.4} className="absolute bottom-20 right-7" solid={false} />
-
-                {/* Header */}
-                <div className="shrink-0 z-10 relative" style={{ paddingTop: 'var(--safe-top)' }}>
-                  <div className="flex items-center px-6 py-3">
-                    <div className="flex justify-between items-center w-full">
-                        <button onClick={closeApp} className="p-2 -ml-2 rounded-full hover:bg-white/60 active:scale-95 transition-transform" style={{ color: MusicC.primary }}>
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg>
-                        </button>
-                        <div className="text-center flex flex-col items-center">
-                            <div className="flex items-center gap-2">
-                                <Sparkle size={7} color={MusicC.glow} delay={0} />
-                                <h1 title="把没说出口的话，慢慢唱给你听" className="text-[10px] tracking-[0.4em] uppercase" style={{ color: MusicC.faint, fontFamily: 'Georgia, serif' }}>Lyric</h1>
-                                <Sparkle size={7} color={MusicC.sakura} delay={0.7} />
-                            </div>
-                            <p className="text-lg font-bold mt-0.5" style={{ color: MusicC.primary, fontFamily: 'Georgia, "Noto Serif SC", serif' }}>歌词手帖</p>
+                className="sw-shelf h-full w-full flex flex-col relative overflow-hidden" data-thread={studioColors[studioTheme]}>
+                <header className="sw-shelf-top">
+                    <button aria-label={listen ? "返回手帖" : "返回桌面"} onClick={listen ? () => setListen(false) : closeApp}>‹</button>
+                    <h1>歌词手帖</h1>
+                    <button title="新建歌词本" onClick={() => { trackEvent('开始新建乐谱'); setView('create'); }}>＋ 写歌</button>
+                </header>
+                <nav className="sw-library-nav" aria-label="手帖与录音">
+                    <button aria-pressed={!listen} onClick={()=>setListen(false)}>我的手帖</button>
+                    <button aria-pressed={listen} onClick={()=>setListen(true)}>听原创</button>
+                    <button onClick={()=>setShowCovers('history')}>听翻唱</button>
+                    <button className="sw-open-cover" onClick={()=>setShowCovers('new')}>＋ 翻唱</button>
+                </nav>
+                <div key={listen?'audio':'books'} className="sw-scroll flex-1 overflow-y-auto no-scrollbar">
+                    {listen ? <React.Suspense fallback={<p>正在打开成品…</p>}><RecordShelf songs={songs} characters={characters}/></React.Suspense> : <>
+                    <section className="sw-album">
+                        <div>
+                            <small>SONGBOOK　/　{String(songs.length).padStart(2,'0')}</small>
+                            <h2>{studioTheme==='moon-sheep'?'月光织词':studioTheme==='ocean-dog'?'潮汐来信':'星光拾音'}</h2>
+                            <ThemeSwitch theme={studioTheme} onChange={changeStudioTheme}/>
                         </div>
-                        <button
-                            onClick={() => { trackEvent('开始新建乐谱'); setView('create'); }}
-                            className="p-2.5 rounded-full active:scale-95 transition-all"
-                            style={{
-                                background: `linear-gradient(135deg, ${MusicC.sakura}, ${MusicC.lavender})`,
-                                color: 'white',
-                                boxShadow: `0 3px 14px ${MusicC.sakura}55`,
-                            }}
-                            title="新建歌词本"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
-                        </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto px-5 pt-5 pb-8 space-y-7 no-scrollbar z-10">
-                    <div className="flex items-center justify-between rounded-[24px] border border-white bg-white/50 px-5 py-3" style={{boxShadow:'0 12px 36px rgba(80,125,110,.06)'}}>
-                        <div><div className="text-[8px] tracking-[.2em]" style={{color:MusicC.muted}}>{studioTheme==='moon-sheep'?'MOONWOOL / 月光织词':'TIDELINES / 潮汐来信'}</div><p className="text-[15px] leading-7 my-2" style={{color:MusicC.text,fontFamily:'Georgia, "Noto Serif SC", serif'}}>{studioTheme==='moon-sheep'?'月光替你收好，未唱完的心事':'把心事写成歌，寄往蓝色海岸'}</p><ThemeSwitch theme={studioTheme} onChange={changeStudioTheme}/></div>
                         <StudioMascot theme={studioTheme}/>
-                    </div>
-                    <button onClick={()=>setShowCovers(true)} className="w-full flex items-center justify-between rounded-2xl px-5 py-4 text-left active:scale-[.98]" style={{background:MusicC.soft,color:MusicC.text}}>
-                        <strong>♫　翻唱</strong><span className="text-xs">从我的歌单选曲　›</span>
-                    </button>
+                    </section>
+
                     {songs.length === 0 && (
                         <div className="flex flex-col items-center justify-center py-20 text-center px-8">
                             <div className="w-20 h-[2px] bg-stone-300/60 mb-8" />
@@ -2211,7 +2193,7 @@ const SongwritingApp: React.FC = () => {
                     {/* Drafts */}
                     {drafts.length > 0 && (
                         <div>
-                            <div className="flex items-center gap-3 mb-4 px-1">
+                            <div className="sw-section-label flex items-center gap-3 px-1">
                                 <div className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                                 <h2 className="text-[10px] font-medium text-stone-400 uppercase tracking-[0.2em]">草稿</h2>
                                 <div className="flex-1 h-[1px] bg-stone-200/80" />
@@ -2222,7 +2204,7 @@ const SongwritingApp: React.FC = () => {
                                     const char = characters.find(c => c.id === song.collaboratorId);
                                     const genreInfo = SONG_GENRES.find(g => g.id === song.genre);
                                     return (
-                                        <div key={song.id} className="relative group">
+                                        <div key={song.id} className="sw-piece relative group">
                                             <div
                                                 onClick={() => {
                                                     setActiveSong(song);
@@ -2256,7 +2238,7 @@ const SongwritingApp: React.FC = () => {
                                                     </div>
                                                 </div>
                                             </div>
-                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-opacity hover:bg-red-50 hover:text-red-400">×</button>
+                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} aria-label={`删除歌曲 ${song.title}`} className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-opacity hover:bg-red-50 hover:text-red-400">×</button>
                                         </div>
                                     );
                                 })}
@@ -2267,7 +2249,7 @@ const SongwritingApp: React.FC = () => {
                     {/* Completed */}
                     {completed.length > 0 && (
                         <div>
-                            <div className="flex items-center gap-3 mb-4 px-1">
+                            <div className="sw-section-label flex items-center gap-3 px-1">
                                 <div className="w-1.5 h-1.5 rounded-full bg-stone-400" />
                                 <h2 className="text-[10px] font-medium text-stone-400 uppercase tracking-[0.2em]">已完成</h2>
                                 <div className="flex-1 h-[1px] bg-stone-200/80" />
@@ -2279,7 +2261,7 @@ const SongwritingApp: React.FC = () => {
                                     const genreInfo = SONG_GENRES.find(g => g.id === song.genre);
                                     const moodInfo = SONG_MOODS.find(m => m.id === song.mood);
                                     return (
-                                        <div key={song.id} className="relative group">
+                                        <div key={song.id} className="sw-piece relative group">
                                             <div
                                                 onClick={() => { setActiveSong(song); setView('preview'); }}
                                                 className="flex items-stretch cursor-pointer active:scale-[0.99] transition-transform rounded-lg overflow-hidden border border-stone-200/80 bg-white shadow-sm"
@@ -2308,13 +2290,14 @@ const SongwritingApp: React.FC = () => {
                                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 1 0 0 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186 9.566-5.314m-9.566 7.5 9.566 5.314m0 0a2.25 2.25 0 1 0 3.935 2.186 2.25 2.25 0 0 0-3.935-2.186Zm0-12.814a2.25 2.25 0 1 0 3.933-2.185 2.25 2.25 0 0 0-3.933 2.185Z" /></svg>
                                                 </button>
                                             </div>
-                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} className="absolute top-2 right-12 opacity-0 group-hover:opacity-100 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-opacity hover:bg-red-50 hover:text-red-400">×</button>
+                                            <button onClick={(e) => { e.stopPropagation(); handleDeleteSong(song.id); }} aria-label={`删除歌曲 ${song.title}`} className="absolute top-2 right-12 opacity-0 group-hover:opacity-100 bg-stone-100 text-stone-400 w-6 h-6 rounded-full flex items-center justify-center text-xs transition-opacity hover:bg-red-50 hover:text-red-400">×</button>
                                         </div>
                                     );
                                 })}
                             </div>
                         </div>
                     )}
+                    </>}
                 </div>
 
                 {/* Share Modal */}
@@ -3283,4 +3266,5 @@ export default SongwritingApp;
 import { useAppShortcut } from '../utils/appShortcutLaunch';
 import { AppID as ShortcutAppID } from '../types';
 
+const RecordShelf=React.lazy(()=>import('../components/song/RecordShelf'));
 const CoverStudio=React.lazy(()=>import('../components/song/CoverStudio'));

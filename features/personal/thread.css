@@ -1,0 +1,24 @@
+[data-thread] {
+  --thread-deep:#203f37; --thread-ink:#244a3c; --thread-accent:#3c7057;
+  --thread-muted:#577364; --thread-pale:#e1eedf; --thread-wash:#f4f8f1;
+  --thread-line:#d6e3d4; --thread-light:#f9e4a2; --thread-silk:#aacaab;
+}
+[data-thread=blue] {
+  --thread-deep:#183b58; --thread-ink:#214965; --thread-accent:#316d96;
+  --thread-muted:#526f86; --thread-pale:#dbeef8; --thread-wash:#f1f8fc;
+  --thread-line:#d0e3f0; --thread-light:#bbeaff; --thread-silk:#88c2e0;
+}
+[data-thread=yellow] {
+  --thread-deep:#59351f; --thread-ink:#603919; --thread-accent:#905420;
+  --thread-muted:#826341; --thread-pale:#fceac3; --thread-wash:#fff9ef;
+  --thread-line:#efdec1; --thread-light:#ffdd87; --thread-silk:#eebd66;
+}
+[data-thread] .thread-picker {
+  position:relative; display:grid; place-items:center; flex:none; width:42px; height:42px;
+  background:var(--thread-pale); border-radius:50%; color:var(--thread-ink);
+}
+[data-thread] .thread-picker:focus-within {outline:2px solid var(--thread-accent)}
+[data-thread] .thread-picker select {
+  position:absolute; inset:0; width:100%; max-width:none; height:100%; opacity:0; cursor:pointer;
+  margin:0; padding:0; font-size:16px;
+}

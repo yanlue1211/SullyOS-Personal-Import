@@ -22,7 +22,11 @@ try{
    await page.screenshot({path:`test-results/yueqi/${width}-${name}.png`});
   };
   const cardColors=await page.locator('.yq-grid > button').evaluateAll(cards=>cards.map(card=>getComputedStyle(card).backgroundImage));
-  if(new Set(cardColors).size!==1)throw Error('Home card colors differ');
+  // Stitch 首页对角同色，听书和拾音为一组，夜话和听风为另一组。
+  if(cardColors.length!==4 || cardColors.some(color=>!color.includes('linear-gradient(')) ||
+     cardColors[0]!==cardColors[3] || cardColors[1]!==cardColors[2] || cardColors[0]===cardColors[1]){
+   throw Error('Expected two diagonal gradient pairs: '+JSON.stringify(cardColors));
+  }
   await snap('home');
   await page.getByRole('button',{name:/月下听风/}).click();
   await page.getByRole('heading',{name:'月下听风',exact:true}).waitFor();

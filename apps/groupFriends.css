@@ -361,3 +361,24 @@
 .popcorn-settings .pop-skins button,.popcorn-settings .pop-reset {padding:11px;border-radius:12px;font-weight:600;background:#f3f2ec;}
 .popcorn-settings .pop-skins [aria-pressed=true] {background:var(--pop-yellow);}
 .popcorn-settings .pop-reset {width:100%;margin-top:15px;background:#26251f;color:white;}
+
+/* Directory only. No selectors target the conversation, its wallpaper or composer. */
+.pop-list {background:#191915;color:#fff6da}
+.pop-list>div.sticky>div {background:#191915;border:none;backdrop-filter:none}
+.pop-list>div.sticky>div:last-child {height:64px;align-items:center;padding-block:9px}
+.pop-list>div.sticky :is(span,svg) {color:#ffda56;font-weight:700}
+.pop-list>div.sticky button:last-child {background:#ffda56;border-radius:50%}
+.pop-list>div.sticky button:last-child svg {color:#211e18}
+.pop-groups .pop-ticket {
+  display:flex;align-items:center;justify-content:space-between;gap:6px;padding:16px 15px 16px 21px;
+  background:radial-gradient(circle at left center,#191915 7px,transparent 8px),
+    radial-gradient(circle at right center,#191915 7px,transparent 8px),linear-gradient(118deg,#393421,#27251e);
+  border-radius:21px;margin-bottom:20px
+}
+.pop-ticket small {font:11px monospace;letter-spacing:.15em;color:#ffe288}
+.pop-ticket h2 {font-size:clamp(20px,6vw,28px);font-weight:700;margin-top:7px}
+.pop-bucket {width:32%;max-width:110px;border-left:1px dashed #ffd94f77;padding-left:9px;transform:rotate(4deg)}
+.pop-groups>div.cursor-pointer {background:#282821;border:1px solid #474332;border-radius:18px}
+.pop-groups .text-slate-700 {color:#fff5d6}
+.pop-groups :is(.text-slate-300,.text-slate-400) {color:#d3c59d}
+.pop-groups>div.cursor-pointer>.w-14 {border:2px solid #ffd358}

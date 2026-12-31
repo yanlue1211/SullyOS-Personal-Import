@@ -1,3 +1,4 @@
+import { StoryArt } from '../features/personal/StoryArt';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise, CaretLeft, CaretRight, Check, MagnifyingGlass, Minus,
@@ -282,6 +283,7 @@ export default function MeituanStorefront() {
             {visibleProducts.length?visibleProducts.map(p=><article key={p.id} className="mt-dish"><button className="mt-dish-picture" onClick={()=>openDetail(p)}><ProductVisual product={p}/></button><div className="mt-dish-copy"><b onClick={()=>openDetail(p)}>{p.title}</b><p>{p.detail}</p><small>预计 {p.deliveryMinutes||35} 分钟送达</small><div><strong>¥{money(p.price)}{p.variants?.length?' 起':''}</strong><button aria-label={p.title+'选规格'} onClick={()=>openDetail(p)}>{p.variants?.length?'选规格':'+'}</button></div></div></article>):<EmptyPanel icon="🍽️" title="店里还没有餐品" text="可以为这家店添加菜单。" action={<button className="tb-primary-small" disabled={busy} onClick={()=>openGenerator('shop')}>新增餐品</button>}/>}
           </section></div>
       </div>:<>
+        <div className="mt-menu-title"><strong>今天吃什么？</strong><StoryArt theme="yellow" variant="alternate" className="mt-fox"/></div>
         <div className="mt-category-grid">{allCategories.map(c=><button className={category===c?'active':''} key={c} onClick={()=>setCategory(c)}><span>{c==='全部'?'🍴':foodIcon(c)}</span><b>{c}</b></button>)}</div>
         <div className="tb-catalog-actions"><span>外卖店铺</span><button disabled={busy} onClick={()=>openGenerator('catalog')}><ArrowClockwise size={17}/>{shops.length?'换一批店铺':'生成店铺'}</button></div>
         {searchTerm&&<div className="tb-search-summary">“{searchTerm}” 的搜索结果 <button onClick={()=>{setSearchTerm('');setQuery('');}}>清除</button></div>}

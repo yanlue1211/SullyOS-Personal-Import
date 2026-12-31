@@ -1,3 +1,4 @@
+import { StoryArt } from '../features/personal/StoryArt';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowClockwise, CaretLeft, CaretRight, Check, MagnifyingGlass, Minus,
@@ -270,7 +271,7 @@ export default function TaobaoStorefront() {
           <div className="tb-shop-banner"><span className="tb-shop-banner-icon"><Storefront size={25} /></span><div><b>{shop.name}</b><p>{shop.category} · {shop.description}</p></div></div>
           <div className="tb-section-heading"><strong>店内好物</strong><span>{visibleProducts.length} 件商品</span></div>
         </> : <>
-          <div className="tb-hero"><div><span className="tb-hero-kicker">GOOD THINGS · EVERY DAY</span><h1>随心逛<span>，</span>慢慢挑</h1><p>把喜欢的东西装进购物车 ♡</p></div><span className="tb-hero-deco" aria-hidden="true">✳</span></div>
+          <div className="tb-hero"><div><span className="tb-hero-kicker">GOOD THINGS · EVERY DAY</span><h1>随心逛<span>，</span>慢慢挑</h1><p>把喜欢的东西装进购物车 ♡</p></div><StoryArt theme="yellow" className="tb-fox"/></div>
           <div className="tb-catalog-actions">
             <span>每天都有新发现</span>
             <button disabled={busy} onClick={() => openGenerator('catalog')}><ArrowClockwise size={17} />{busy ? '正在准备…' : shops.length ? '换一批店铺' : '生成店铺'}</button>

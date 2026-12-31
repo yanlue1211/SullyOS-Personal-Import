@@ -408,3 +408,17 @@
 .yy-sheet-shade[data-mode=menu] .yy-sheet-head strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .yy-sheet-shade[data-mode=menu] .yy-item-actions button:last-child{color:#ac4536;background:transparent}
 .yy-sheet-shade[data-mode] .yy-item-actions button{overflow-wrap:anywhere;min-width:0;white-space:normal}
+
+/* Host controls only — the character's iframe and usable stage stay unchanged. */
+.yy-app:not(.yy-immersive) .yy-empty {
+  background:radial-gradient(ellipse at 50% 38%,var(--yy-card),transparent 61%),
+    radial-gradient(var(--yy-line) .85px,transparent 1px) 0 0/17px 17px,var(--yy-paper);
+  border:1px dashed var(--yy-line);border-radius:18px
+}
+.yy-app .yy-empty-motif {width:122px;height:145px;transform:rotate(-5deg)}
+.yy-app .yy-empty p {background:var(--yy-card);border-radius:18px;padding:10px 16px;line-height:1.8}
+.yy-app .yy-person {border-radius:18px;box-shadow:0 3px 0 var(--yy-line)}
+.yy-app .yy-bar button[aria-current=page] {background:var(--yy-ink);color:var(--yy-paper)}
+.yy-app .yy-bar button {font-weight:550;letter-spacing:.05em}
+.yy-app .yy-button {min-height:40px}
+.yy-app .yy-person select:focus-visible {box-shadow:inset 0 -2px var(--yy-ink)!important}
