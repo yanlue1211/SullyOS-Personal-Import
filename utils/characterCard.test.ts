@@ -112,3 +112,13 @@ it('角色分享卡剥离挂载世界书上的个人分组名与整书静音状�
     { id: 'w2', title: '分割线', content: '---', category: '世界观A', disable: true },
   ]);
 });
+
+it.each([[true,false],[false,true],[true,true]])('分享与旧卡导入都不传递来电授权（语音 %s、视频 %s）', (voice,video) => {
+  const source = {name:'测试',allowIncomingVoiceCalls:voice,allowIncomingVideoCalls:video};
+  const card = stripSensitiveCardFields(source);
+  expect(card).toEqual({name:'测试'});
+  expect(source.allowIncomingVoiceCalls).toBe(voice);
+  expect(source.allowIncomingVideoCalls).toBe(video);
+  const local = {allowIncomingVoiceCalls:!voice,allowIncomingVideoCalls:!video};
+  expect({...local,...stripSensitiveCardFields(JSON.parse(JSON.stringify(source)))}).toEqual({...local,name:'测试'});
+});
