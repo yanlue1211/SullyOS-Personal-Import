@@ -7,7 +7,7 @@ import { companionVideoReady, observeCompanionVideo, parseVideoObservation } fro
 
 vi.mock('./capture', async importOriginal => ({ ...await importOriginal<typeof import('./capture')>(), extractCompanionFrames: vi.fn(async () => [{ image: 'data:image/jpeg;base64,STILL', at: 5000 }]) }));
 const videoApi = { baseUrl: 'https://video.example/v1', apiKey: 'video-key', model: 'video-model' };
-const helper = { enabled: true, stream: true, baseUrl: 'https://images.example/v1', apiKey: 'image-key', model: 'image-model' };
+const helper = { reasoningEffort: 'high' as const, enabled: true, stream: true, baseUrl: 'https://images.example/v1', apiKey: 'image-key', model: 'image-model' };
 const clip = () => ({ blob: new Blob(['real-clip-bytes'], { type: 'video/mp4' }), from: 1000, to: 9000 });
 const response = (content: string) => ({ choices: [{ message: { content } }] });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
@@ -73,7 +73,7 @@ it.each(['direct', 'helper'] as const)('extracts video-selected stills only afte
   if (mode === 'helper') {
     expect(call.mock.calls[1][0]).toBe('https://images.example/v1/chat/completions');
     expect(call.mock.calls[1][1].body).toContain('image_url');
-    expect(JSON.parse(String(call.mock.calls[1][1].body)).stream).toBe(true);
+    expect(JSON.parse(String(call.mock.calls[1][1].body))).toMatchObject({stream:true,reasoning_effort:'high'});
     expect(call.mock.calls[1][4]?.slotStream).toBe(true);
     expect(result.frames).toBeUndefined(); expect(result.text).toContain('纯棉');
   } else expect(result.frames?.[0].image).toContain('STILL');
@@ -134,4 +134,15 @@ it('never falls back to storage or stills when direct video fails or returns lat
   vi.mocked(transport.safeFetchJson).mockImplementation(async () => { abort.abort(); return response('late'); });
   await expect(observeCompanionVideo(clip(), zhipuApi, 'c', 'C', abort.signal, { mode: 'none' }, publish)).rejects.toMatchObject({ name: 'AbortError' });
   expect(publish).not.toHaveBeenCalled(); expect(otherFetch).not.toHaveBeenCalled();
+});
+
+it('同行连接测试使用辅助识图的独立档位', async () => {
+  const media = await import('./testMedia');
+  vi.spyOn(media, 'companionTestImage').mockReturnValue('data:image/png;base64,AAAA');
+  const { testCompanionImage } = await import('./apiTests');
+  const call = vi.spyOn(transport, 'safeFetchJson').mockResolvedValue(response('红色圆形'));
+  await testCompanionImage(helper, new AbortController().signal);
+  expect(JSON.parse(String(call.mock.calls[0][1].body))).toMatchObject({
+    model: helper.model, reasoning_effort: 'high', stream: true,
+  });
 });

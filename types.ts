@@ -380,6 +380,7 @@ export type TtsProvider = 'minimax' | 'fishaudio' | 'elevenlabs';
 export type SttProvider = 'minimax' | 'fishaudio' | 'elevenlabs' | 'browser';
 
 export interface VisionApiConfig {
+  reasoningEffort?: APIConfig['reasoningEffort'];
   stream?: boolean;
   /** 开启后，聊天图片先由独立视觉模型转成文字，再交给主对话模型。 */
   enabled: boolean;

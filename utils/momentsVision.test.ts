@@ -16,10 +16,10 @@ beforeEach(() => {
   vi.mocked(momentsFetchJson).mockResolvedValue({choices:[{message:{content:'一张图片'}}]});
 });
 it.each([true,false])('朋友圈手动发图使用独立识图流式配置 %s', async stream => {
-  await prepareMomentsMedia({} as File,{...main,visionApi:{...visionApi,stream}});
+  await prepareMomentsMedia({} as File,{...main,visionApi:{...visionApi,stream,reasoningEffort:'medium'}});
   const [url,init,,,meta] = vi.mocked(momentsFetchJson).mock.calls[0];
   expect(url).toBe('http://localhost/v1/chat/completions');
-  expect(JSON.parse(String(init.body))).toMatchObject({model:'vision',stream});
+  expect(JSON.parse(String(init.body))).toMatchObject({model:'vision',stream,reasoning_effort:'medium'});
   expect(meta?.slotStream).toBe(stream);
   expect(DB.saveAsset).toHaveBeenCalledOnce();
 });

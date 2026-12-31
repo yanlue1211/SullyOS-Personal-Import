@@ -38,9 +38,9 @@ describe('independent vision API', () => {
         apiKey: '\u200Bvision-key\u2060',
         model: ' vision-model ',
         stream: true,
-        temperature: 1.2,
+        reasoningEffort: 'medium', temperature: 1.2,
       },
-    })).toEqual({...config, stream:true});
+    })).toEqual({...config, stream:true, reasoningEffort:'medium'});
   });
 
   it('recognizes identical image data once, writes both message caches, then reuses them', async () => {
@@ -115,6 +115,18 @@ it('recognizes stickers through the independent vision API only when the chat sw
 });
 
 describe('独立识图请求', () => {
+  it.each(['high', undefined, 'invalid'])('独立识图强度 %s 不继承主配置', async value => {
+    const api = normalizeApiConfig({...config, reasoningEffort:'low', visionApi:{
+      ...config, model:'gpt-5.4', reasoningEffort:value as VisionApiConfig['reasoningEffort'],
+    }});
+    const network = vi.fn().mockResolvedValue(Response.json({choices:[{message:{content:'猫'}}]}));
+    vi.stubGlobal('fetch',network);
+    await describeImageWithVisionApi(image, api.visionApi!, {appId:'settings'});
+    const body = JSON.parse(network.mock.calls[0][1].body);
+    expect(body.reasoning_effort).toBe(value === 'high' ? 'high' : undefined);
+    expect(body.temperature).toBe(value === 'high' ? undefined : 0);
+    expect(api.reasoningEffort).toBe('low');
+  });
   it.each([true, false, undefined])('保存并传递独立流式开关 %s', async stream => {
     const api = normalizeApiConfig({...config, stream:!stream, visionApi:{...config,stream}});
     const network = vi.fn().mockResolvedValue(new Response(

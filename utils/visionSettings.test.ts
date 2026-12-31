@@ -167,20 +167,29 @@ it('外观急救取消不动样式，确认只还原全局和角色聊天白框'
 });
 
 it('本地免密识图允许测试，保存流式开关后重进仍生效且主 API 不变', async () => {
-    saved = {baseUrl:'https://main.test/v1', apiKey:'main', model:'main', stream:false,
+    saved = {baseUrl:'https://main.test/v1', apiKey:'main', model:'main', stream:false, reasoningEffort:'low',
         visionApi:{enabled:true,baseUrl:'http://localhost:8080/v1', apiKey:'',model:'vision'}};
     const toggle = () => visionSection().querySelector<HTMLInputElement>('[aria-label="识图流式响应"]')!;
     await act(async () => { root.render(createElement(Harness)); });
     await openVision();
     expect(toggle().checked).toBe(false);
+    const effort = () => visionSection().querySelector<HTMLSelectElement>('select[aria-label="推理强度"]')!;
+    expect(effort().value).toBe('auto');
+    await act(async () => {
+        effort().value = 'high';
+        effort().dispatchEvent(new Event('change', {bubbles:true}));
+    });
     const buttons = Array.from(visionSection().querySelectorAll('button'));
     expect(buttons.find(b=>b.textContent?.includes('测试识图'))!.disabled).toBe(false);
     await act(async () => { toggle().click(); });
     await act(async () => { buttons.find(b=>b.textContent?.includes('保存识图 API'))!.click(); });
     expect(saved.stream).toBe(false);
     expect(saved.visionApi?.stream).toBe(true);
+    expect(saved.visionApi?.reasoningEffort).toBe('high');
+    expect(saved.reasoningEffort).toBe('low');
     await act(async () => { root.render(null); });
     await act(async () => { root.render(createElement(Harness)); });
     await openVision();
     expect(toggle().checked).toBe(true);
+    expect(effort().value).toBe('high');
 });

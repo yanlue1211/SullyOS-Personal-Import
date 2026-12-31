@@ -1,3 +1,4 @@
+import { withReasoningEffort } from '../../utils/reasoningEffort';
 import type { APIConfig } from "../../types";
 import { prepareRealMedia } from "../experience/media";
 import { DB } from "../../utils/db";
@@ -33,7 +34,7 @@ export async function prepareMomentsMedia(
               "Content-Type": "application/json",
               Authorization: `Bearer ${config.apiKey || "sk-none"}`,
             },
-            body: JSON.stringify({
+            body: JSON.stringify(withReasoningEffort({
               model: config.model,
               stream: vision?.stream === true,
               max_tokens: 1800,
@@ -52,7 +53,7 @@ export async function prepareMomentsMedia(
                   ],
                 },
               ],
-            }),
+            }, vision ?? {baseUrl: api.baseUrl})),
           },
           0,
           0,
