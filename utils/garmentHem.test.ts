@@ -130,3 +130,8 @@ describe('upper hem waistband clearance',()=>{
   const restored=await dressApprovedWardrobe(rig,items);restored.meshes.forEach((m,k)=>expect(Array.from(m.geometry.attributes.position.array)).toEqual(Array.from(source[k].attributes.position.array)));restored.dispose();source.forEach(g=>g.dispose());
  });
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

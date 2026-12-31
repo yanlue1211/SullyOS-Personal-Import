@@ -32,7 +32,7 @@ describe('Qixi streaming request wiring', () => {
 
         expect(countOccurrences(part3Source, 'stream: true')).toBe(1);
         expect(countOccurrences(part3Source, 'Do not wait for a Claude proxy to close the socket after [DONE]')).toBe(1);
-        expect(part3Source).toContain("purpose: 'qixi-reunion-and-promise-v5'");
+        expect(part3Source).toContain("purpose: '七夕重逢立约'");
         expect(part3Source).toContain('buildQixiFinalePrompt');
 
         const effectiveRequestCount = countOccurrences(part1Source, 'stream: true') * 3

@@ -13,6 +13,7 @@
  */
 
 export const BACKUP_REMINDER_KEY = 'sullyos_backup_reminder';
+export const TRUNCATED_BACKUP_NOTICE_KEY = 'sullyos_notice_truncated_backup_v1';
 export const ANDROID_BACKUP_SHARE_KEY = 'sullyos_notice_backup_share_v1';
 const BACKUP_DONE_EVENT = 'sully-backup-completed';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -134,7 +135,7 @@ export function daysSinceLastBackup(now: number = Date.now()): number | null {
 /** Only transferable preferences belong in eventNotifFlags. Older archives used the entire prefix. */
 export function portableNoticeKey(key:string) {
     return key.startsWith('sullyos_') && !key.startsWith('sullyos_canary_desktop_pet_')
-        && key!==ANDROID_BACKUP_SHARE_KEY;
+        && key!==ANDROID_BACKUP_SHARE_KEY && key!==TRUNCATED_BACKUP_NOTICE_KEY;
 }
 
 export function backupCompletionOnce() {

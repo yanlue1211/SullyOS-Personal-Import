@@ -58,3 +58,8 @@ it('cancels wardrobe preparation before touching the currently displayed outfit'
  await expect(prepareApprovedWardrobe(rig,{top:'sailor-long'},{},{},false,controller.signal)).rejects.toMatchObject({name:'AbortError'});
  expect(rig.mesh.geometry).toBe(before);expect(root.children.some(o=>o.name.startsWith('wardrobe:'))).toBe(false);
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

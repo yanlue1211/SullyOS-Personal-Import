@@ -56,3 +56,8 @@ it('does not regenerate garment surfaces for whole-resident movement, while arm 
  rig.bones.L_upperArm.rotation.x=.45;root.updateMatrixWorld(true);outfit.updatePose();expect(generate.mock.calls.length).toBeGreaterThan(count);
  outfit.dispose();dispose();
 });
+
+// Redirect the pack loader to this fixture's local GLB reader, retaining its real mesh assertions.
+vi.mock('../apps/room3d/resourcePackGLTF', () => ({
+ loadHomeGLTF: (url: string) => new GLTFLoader().loadAsync(url),
+}));

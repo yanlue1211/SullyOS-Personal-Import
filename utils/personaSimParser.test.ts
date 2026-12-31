@@ -39,7 +39,7 @@ describe('personaSimParser', () => {
     expect(result?.beats[0].monologue).toBe('第一句\n第二句');
   });
 
-  it('从 reasoning_content 或分段 content 中提取正文', () => {
+  it('仅读取分段正文，不将 reasoning_content 当成剧本', () => {
     const reasoningResult = parsePersonaScriptApiResponse({
       choices: [{ message: { content: '', reasoning_content: `{ "title": "思考模型", "summary": "", "beats": ${beats} }` } }],
     });
@@ -47,7 +47,8 @@ describe('personaSimParser', () => {
       choices: [{ message: { content: [{ type: 'text', text: `{ "title": "分段正文", "summary": "", "beats": ${beats} }` }] } }],
     });
 
-    expect(reasoningResult.script?.title).toBe('思考模型');
+    expect(reasoningResult.content).toBe('');
+    expect(reasoningResult.script).toBeNull();
     expect(segmentedResult.script?.title).toBe('分段正文');
   });
 

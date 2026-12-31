@@ -142,6 +142,8 @@ import { Like520Controller, shouldShowLike520Popup } from './Like520Event';
 import { QixiLaunchPopup } from './QixiLaunchPopup';
 import { shouldShowQixiLaunchPopup } from '../utils/qixiLaunchPopup';
 import { UpdateNotificationController, shouldShowUpdateNotification } from './UpdateNotificationEvent';
+import ConfirmDialog from './os/ConfirmDialog';
+import { markTruncatedBackupNoticeSeen, shouldShowTruncatedBackupNotice, truncatingSystemName } from '../utils/truncatedBackupNotice';
 import { BackupReminderController } from './BackupReminderEvent';
 import { subscribeToBackupDone, shouldShowBackupReminder, markBackupReminderShown, daysSinceLastBackup } from '../utils/backupReminder';
 import { formatBytes } from '../utils/format';
@@ -800,6 +802,13 @@ const PhoneShell: React.FC = () => {
   }, [activeApp, bootDone, isDataLoaded, isLocked, idlePreloadBlocked]);
 
   // 「该备份啦」提醒 — local-first 数据只在本机，隔 N 天（默认 7，可在设置里改）没导出就弹一次
+  const [truncatedNotice, setTruncatedNotice] = useState(shouldShowTruncatedBackupNotice);
+  const closeTruncatedNotice = (go: boolean) => {
+    markTruncatedBackupNoticeSeen();
+    markBackupReminderShown();
+    setTruncatedNotice(false);
+    if (go) openApp(AppID.Settings);
+  };
   const [showBackupReminder, setShowBackupReminder] = useState(false);
   const [showYearReviewIntro, setShowYearReviewIntro] = useState(false);
   const yearReady = !idlePreloadBlocked && !isLocked && isDataLoaded && activeApp === AppID.Launcher && !showBackupReminder && !shouldShowUpdateNotification();
@@ -821,12 +830,12 @@ const PhoneShell: React.FC = () => {
     if (anniversaryHasPriority || startupNoticesBlocked || showImportRecoveryPrompt || showAuthorLetter || showUpdateNotification || showQixiLaunchPopup || showLike520Popup) return;
     if (!isDataLoaded || isLocked) return;
     if (showYearReviewIntro || shouldShowYearReviewIntro()) return;
-    if (shouldShowBackupReminder()) {
+    if (!truncatedNotice && shouldShowBackupReminder()) {
       setShowBackupReminder(true);
       // 只报「从未备份 / 已过期」这一个二选一，不报具体天数、也不报用户设的提醒间隔。
       trackEvent('弹出该备份啦提醒', { state: daysSinceLastBackup() == null ? '从未备份' : '已过期' });
     }
-  }, [anniversaryHasPriority, startupNoticesBlocked, showImportRecoveryPrompt, showAuthorLetter, showUpdateNotification, showQixiLaunchPopup, showLike520Popup, isDataLoaded, isLocked, showYearReviewIntro]);
+  }, [anniversaryHasPriority, startupNoticesBlocked, showImportRecoveryPrompt, showAuthorLetter, showUpdateNotification, showQixiLaunchPopup, showLike520Popup, isDataLoaded, isLocked, showYearReviewIntro, truncatedNotice]);
 
   const dismissBackupReminder = () => {
     markBackupReminderShown();
@@ -1388,6 +1397,12 @@ const PhoneShell: React.FC = () => {
        />
        {/* 「该备份啦」提醒（local-first 数据只在本机，隔 N 天没导出弹一次） */}
        {yearReady && showYearReviewIntro && <Suspense fallback={null}><YearReviewIntro onGo={() => closeYearReviewIntro(true)} onLater={() => closeYearReviewIntro(false)} /></Suspense>}
+       {truncatedNotice && <ConfirmDialog
+         isOpen={!idlePreloadBlocked && isDataLoaded && !isLocked && activeApp === AppID.Launcher && !showYearReviewIntro && !shouldShowYearReviewIntro() && !errorDialog && sysOperation.status === 'idle'}
+         title="请重新导出备份"
+         message={`受 ${truncatingSystemName(navigator.userAgent)} 16.4 和 16.5 的系统缺陷影响，此前在本设备上导出的备份可能不完整。本机数据不受影响，请重新导出一份备份。`}
+         confirmText="前往设置" cancelText="稍后" onConfirm={() => closeTruncatedNotice(true)} onCancel={() => closeTruncatedNotice(false)}
+       />}
        {!anniversaryHasPriority && !showDisclaimer && !showImportRecoveryPrompt && !showAuthorLetter && !showUpdateNotification && !showQixiLaunchPopup && !showLike520Popup && showBackupReminder && (
          <BackupReminderController
            onDismiss={dismissBackupReminder}

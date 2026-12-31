@@ -1,9 +1,10 @@
+import {ContextBuilder} from './context';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {DB} from './db';
 import {loadCharacterContextRange} from './chatContextRange';
 import {buildChatRequestPayload} from './chatRequestPayload';
 import {buildHomeConversationPayload,buildHomeScenePrompt} from './homeConversation';
-import {ContextBuilder} from './context';
+import { sharedHomeText } from '../test/homeSharedPrompt';
 import {RealtimeContextManager,NotionManager,FeishuManager} from './realtimeContext';
 import * as palace from './memoryPalace/pipeline';
 import * as plates from './memoryPalace/roomPlates';
@@ -21,7 +22,7 @@ it('compares actual ChatApp and home payloads: all shared blocks and chronologic
  const now=Date.now(),id='home-full-pipeline';
  const records:any[]=[{id:'old',turnId:'old',at:now-4000,actor:'user',kind:'message',source:'user',text:'补录的旧家园原文',roomId:'r',roomName:'客厅'},
  {id:'pending',turnId:'pending',at:now,actor:'user',kind:'message',source:'user',text:'海边关键词：还记得吗',roomId:'r',roomName:'客厅'}];
- const char={id,name:'C',contextRangePolicyVersion:1,contextRangeMode:'manual',contextLimit:50,memoryPalaceEnabled:true,
+ const char={id,name:'C',realSongListeningEnabled:true,contextRangePolicyVersion:1,contextRangeMode:'manual',contextLimit:50,memoryPalaceEnabled:true,
   chatCollaborationEnabled:true,scheduleFeatureEnabled:true,systemPrompt:'基础人设标记',worldview:'世界观标记',homeDefinition:{kind:'between-worlds',notes:'家园定义标记'},
   mountedWorldbooks:[{id:'constant',title:'常驻',content:'常驻世界书标记',constant:true,position:1},
    {id:'depth',title:'深度',content:'关键词深度世界书标记',constant:false,key:['海边关键词'],position:4,depth:1,role:0}],
@@ -58,8 +59,11 @@ it('compares actual ChatApp and home payloads: all shared blocks and chronologic
  expect(JSON.stringify(home)).not.toContain('【角色心声固定协议】');
  expect(JSON.stringify(home)).not.toContain('【可选的本轮回应状态】');
  expect(JSON.stringify(chat.fullMessages)).toContain('【角色心声固定协议】');
- expect(home[0].content).toBe(chat.fullMessages[0].content.split('### 聊天 App 行为规范')[0]);
- expect(home.at(-1)!.content.replace(buildHomeScenePrompt(user,scene),'')).toBe(chat.fullMessages.at(-1)!.content.replace(`\n${ContextBuilder.buildMusicActionGuide(true)}\n`,''));
+ const guide='### 【真实听歌说明】';
+ expect(home[0].content).toContain(guide);
+ expect(home[0].content.split(guide)[1]).toBe(chat.fullMessages[0].content.split(guide)[1]);
+ expect(sharedHomeText(home[0].content.split(guide)[0])).toBe(sharedHomeText(chat.fullMessages[0].content));
+  expect(sharedHomeText(home.at(-1)!.content.replace(buildHomeScenePrompt(user,scene),''))).toBe(sharedHomeText(chat.fullMessages.at(-1)!.content));
  for(const marker of ['基础人设标记','世界观标记','家园定义标记','常驻世界书标记','天气热搜标记','Notion日记标记','Notion笔记标记','飞书日记标记','群聊背景标记','日程标记','生活档案标记','协同文件柜标记','记忆召回标记','房间门牌标记','共听歌曲标记','共听歌词标记']){
   expect(JSON.stringify(home),marker).toContain(marker);expect(JSON.stringify(chat.fullMessages),marker).toContain(marker);
  }
@@ -82,7 +86,7 @@ it.each(['chat_app','home_3d'] as const)('%s uses interactive recall and reads r
 it('regenerating a backfilled home turn excludes later events even when their IDs are smaller',async()=>{
  const id='home-regenerate-time',at=Date.now();
  const records:any[]=[{id:'turn',turnId:'turn',at:at-1000,actor:'user',kind:'message',source:'user',text:'原问题',roomId:'r',roomName:'客厅'}];
- const char:any={id,name:'C',contextRangePolicyVersion:1,contextRangeMode:'manual',contextLimit:50,home3D:{records}};
+ const char:any={id,name:'C',realSongListeningEnabled:true,contextRangePolicyVersion:1,contextRangeMode:'manual',contextLimit:50,home3D:{records}};
  await DB.saveMessage({charId:id,role:'user',type:'text',timestamp:at-2000,content:'过去私聊'});
  await DB.saveMessage({charId:id,role:'user',type:'text',timestamp:at,content:'未来私聊不能泄露'});
  await DB.saveCharacter(char);
@@ -135,8 +139,8 @@ it.each([-1,0])('retains ChatApp music context when the active lyric index is %s
  const range=await loadCharacterContextRange(char);
  // Reference the existing ChatApp behavior, including the intro before the first lyric.
  const chat=await buildChatRequestPayload({char,userProfile:user,groups:[],emojis:[],categories:[],historyMsgs:range.messages,contextLimit:range.messages.length,recallEntryPoint:'chat_app',
-  userListeningContext:{songName:musicSnapshot.current.name,artists:'歌手',lyricWindow:activeLyricIdx<0?[]:['第一句歌词'],activeIdx:activeLyricIdx},isListeningTogether:true,musicCfg:musicSnapshot.cfg});
+  musicSnapshot});
  const home=await buildHomeConversationPayload({char,user,api:{} as any,scene,records,signal:new AbortController().signal,context:{musicSnapshot}});
- expect(home.at(-1)!.content.replace(buildHomeScenePrompt(user,scene),'')).toBe(chat.fullMessages.at(-1)!.content.replace(`\n${ContextBuilder.buildMusicActionGuide(true)}\n`,''));
+  expect(sharedHomeText(home.at(-1)!.content.replace(buildHomeScenePrompt(user,scene),''))).toBe(sharedHomeText(chat.fullMessages.at(-1)!.content));
  expect(JSON.stringify(home)).toContain('前奏中的歌曲');
 });

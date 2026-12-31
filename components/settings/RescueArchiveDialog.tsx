@@ -1,3 +1,4 @@
+import { shareOrDownloadBlob } from '../../utils/shareExport';
 import React, { useEffect, useState } from 'react';
 import Modal from '../os/Modal';
 import { isAmsgRescueExport, rescueExportToBackup } from '../../utils/amsgRescueImport';
@@ -48,12 +49,10 @@ export default function RescueArchiveDialog({ onClose }: { onClose: () => void }
     };
 
     const download = (archive: RescueArchive) => {
-        const url = URL.createObjectURL(new Blob([JSON.stringify(archive.backup)], { type: 'application/json' }));
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = 'sullyos-rescued-' + archive.id + '.json';
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        void shareOrDownloadBlob({
+            blob: new Blob([JSON.stringify(archive.backup)], { type: 'application/json' }),
+            fileName: 'sullyos-rescued-' + archive.id + '.json', nativeChunked: true, preferDownloadOnWeb: true,
+        }).catch(() => setNotice('救援档导出失败，请重试。'));
     };
 
     return <Modal isOpen title="主动消息救援档" onClose={onClose} portal>

@@ -42,6 +42,7 @@ describe('使用情况页的角色排行', () => {
 
 it('本机统计不上传使用记录',()=>{
  const page=readFileSync(path.resolve(__dirname,'../components/settings/UsageStatsPage.tsx'),'utf8');
- expect(page).not.toContain('trackEvent(');
+ // 仅允许固定的年报入口事件，不带任何使用记录。
+ expect(page.replace("trackEvent('打开年度报告', { 入口: '使用情况页' });", '')).not.toMatch(/trackEvent\s*\(/);
  expect(readFileSync(path.resolve(__dirname,'../apps/Settings.tsx'),'utf8')).toContain('<LocalUsageStats onSpace=');
 });

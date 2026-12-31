@@ -6,7 +6,7 @@ import { useChatAI } from '../hooks/useChatAI';
 import { DB } from './db';
 import { safeFetchJson } from './safeApi';
 import { generateHomeReply, buildHomeScenePrompt } from './homeConversation';
-import { ContextBuilder } from './context';
+import { sharedHomeText } from '../test/homeSharedPrompt';
 
 const shared = vi.hoisted(() => ({ music: {} as any }));
 vi.mock('../context/MusicContext', () => ({ loadMusicPlaybackSnapshot: () => shared.music, loadMusicHooks: () => null }));
@@ -58,9 +58,11 @@ it.each(['manual', 'adaptive'] as const)('actual ChatApp and home network reques
   await act(async () => { await chat.triggerAI([]); });
   expect(safeFetchJson).toHaveBeenCalledOnce();
   const chatMessages = JSON.parse(vi.mocked(safeFetchJson).mock.calls[0][1]!.body as string).messages;
-  expect(homeMessages.slice(1, -1)).toEqual(chatMessages.slice(1, -1));
-  expect(homeMessages[0].content).toBe(chatMessages[0].content.split('### 聊天 App 行为规范')[0]);
-  expect(homeMessages.at(-1).content.replace(buildHomeScenePrompt(user, scene), '')).toBe(chatMessages.at(-1).content.replace(`\n${ContextBuilder.buildMusicActionGuide(true)}\n`, ''));
+  const sharedHistory = chatMessages.slice(1, -1).filter((m:any) => !(m.role==='system' && m.content.startsWith('### 自主到访提示词')));
+  expect(homeMessages.slice(1, -1)).toEqual(sharedHistory);
+  expect(JSON.stringify(homeMessages)).not.toContain('### 自主到访提示词');
+  expect(sharedHomeText(homeMessages[0].content)).toBe(sharedHomeText(chatMessages[0].content));
+  expect(sharedHomeText(homeMessages.at(-1)!.content.replace(buildHomeScenePrompt(user,scene),''))).toBe(sharedHomeText(chatMessages.at(-1)!.content));
   const sent = JSON.stringify(homeMessages);
   expect(sent.includes('水位前的原文')).toBe(mode === 'manual');
   expect(sent).toContain('前奏歌曲');
