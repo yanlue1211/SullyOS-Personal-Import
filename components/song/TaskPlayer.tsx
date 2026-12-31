@@ -4,7 +4,7 @@ import {query} from '../../features/yiyu/singing';
 const clock=(n:number)=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
 const eventName='songwriting:active-task-player';
 /** The controls outlive the audio. Only one finished track is retained at a time. */
-export default function TaskPlayer({id,reset}:{id:string;reset:number}){
+export default function TaskPlayer({id,reset,load}:{id:string;reset:number;load?:()=>Promise<{blob:Blob}>}){
   const node=useRef<HTMLAudioElement>(null);
   const generation=useRef(0),pending=useRef(false);
   const [playing,setPlaying]=useState(false),[loading,setLoading]=useState(false);
@@ -35,7 +35,7 @@ export default function TaskPlayer({id,reset}:{id:string;reset:number}){
     pending.current=true;setLoading(true);setMessage('');
     try{
       if(!audio.hasAttribute('src')){
-        const file=await query(id);
+        const file=load ? await load() : await query(id);
         if(token!==generation.current)return;
         if(!file){setMessage('暂未取到成品，已保留任务，稍后可再查');return}
         audio.src=URL.createObjectURL(file.blob);

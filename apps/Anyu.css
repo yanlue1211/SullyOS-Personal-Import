@@ -470,3 +470,27 @@
 .anyu .ay-plan-inputs label { display: block; font-size: 12px; }
 .anyu .ay-plan-inputs input { width: 100%; }
 .anyu .ay-plan-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.anyu[data-thread] {
+  --ink:var(--thread-ink); --blue:var(--thread-accent); --muted:var(--thread-muted);
+  --line:var(--thread-line); --mist:var(--thread-pale);
+  background:linear-gradient(var(--mist),var(--thread-wash) 40%);
+  padding-top:calc(var(--chrome-top,var(--safe-top,0px)) + 12px);
+}
+.anyu[data-thread] header select:not(.thread-picker select) {background:#fffc;font-size:14px;max-width:40%}
+.anyu[data-thread] .ay-dawn {background:linear-gradient(145deg,#fffdf6,var(--thread-pale) 60%,var(--thread-silk))}
+.anyu[data-thread] .ay-dawn small {color:var(--muted)}
+.anyu .ay-dawn .ay-patch {position:absolute;right:6%;top:10px;width:85px;height:85px}
+.anyu .ay-patch svg {z-index:0; background:#fff9; padding:6px; border-radius:50%}
+.anyu .ay-dawn>svg circle {fill:var(--thread-light)}
+.anyu .ay-dawn>svg path:nth-of-type(1) {fill:var(--thread-silk)}
+.anyu .ay-dawn>svg path:nth-of-type(2) {fill:var(--thread-accent);opacity:.55}
+.anyu .ay-dawn>svg path:nth-of-type(3) {fill:var(--thread-accent)}
+.anyu .ay-dawn>svg path:nth-of-type(4) {fill:var(--thread-deep)}
+.anyu .ay-dawn>svg path:last-child {stroke:var(--thread-accent)}
+.anyu[data-thread] .ay-launch {
+  background:linear-gradient(115deg,var(--thread-deep),var(--thread-accent));
+  box-shadow:0 7px 18px #172f2017;
+}
+.anyu[data-thread] :is(input,textarea,select){background:var(--thread-wash)}
+.anyu[data-thread] nav {border:1px solid var(--thread-line)}

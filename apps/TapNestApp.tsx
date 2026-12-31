@@ -1,3 +1,5 @@
+import { ThreadPicker } from '../features/personal/Thread';
+import { PersonalMotif, usePersonalTheme } from '../features/personal/appearance';
 import {ActiveMsgClient} from '../utils/activeMsgClient';
 import {rememberedDevice} from '../features/tapnest/device';
 import React,{useEffect,useRef,useState} from 'react';
@@ -29,14 +31,15 @@ export default function TapNestApp(){const os=useOS();const [config,setConfig]=u
  const importFile=(e:React.ChangeEvent<HTMLInputElement>)=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(async()=>{const m=await importModel(f);setModels(await listModels());chooseModel(m);});};
  const importButton=(text='导入桌宠 ZIP')=><button className="tn-button tn-secondary" disabled={busy} onClick={()=>fileInput.current?.click()}><UploadSimple/>{text}</button>;
  const tabs=[{id:'pet',label:'我的桌宠',icon:<PetMark/>},{id:'connection',label:'桌面连接',icon:<LinkSimple/>},{id:'help',label:'使用指南',icon:<BookOpen/>}] as const;
- return <div className="tapnest-app">
+ const [color, setColor] = usePersonalTheme('tapnest', charId);
+ return <div className="tapnest-app" data-thread={color}>
   <input ref={fileInput} aria-label="导入桌宠ZIP" type="file" accept=".zip" hidden disabled={busy} onChange={importFile}/>
-  <header className="tn-header"><button className="tn-icon-button" onClick={os.closeApp} aria-label="返回桌面"><ArrowLeft/></button><div className="tn-brand"><span className="tn-brand-mark"><PetMark/></span><div><strong>桌宠</strong><small>一点陪伴，常在身边</small></div></div><span className="tn-wordmark">TapNest</span></header>
+  <header className="tn-header"><button className="tn-icon-button" onClick={os.closeApp} aria-label="返回桌面"><ArrowLeft/></button><div className="tn-brand"><span className="tn-brand-mark"><PetMark/></span><div><strong>桌宠</strong><small>一点陪伴，常在身边</small></div></div><ThreadPicker label="桌宠主题" theme={color} onChange={setColor}/></header>
   <nav className="tn-tabs" aria-label="桌宠页面">{tabs.map(t=><button key={t.id} aria-current={tab===t.id?'page':undefined} className={tab===t.id?'selected':''} onClick={()=>{setTab(t.id);setError('');}}>{t.icon}<span>{t.label}</span></button>)}</nav>
   <main className="tn-main">
    {error&&<div className="tn-error" role="alert"><Info/><span>{error}</span></div>}
    {tab==='pet'&&<>
-    <div className="tn-page-intro"><span className="tn-eyebrow">YOUR LITTLE COMPANION</span><h1>让陪伴，走出聊天框。</h1><p>在这里，为 ta 留一个桌面上的位置。</p></div>
+    <div className="tn-page-intro"><PersonalMotif theme={color} variant="alternate" className="tn-thread"/><span className="tn-eyebrow">YOUR LITTLE COMPANION</span><h1>让陪伴，走出聊天框。</h1><p>在这里，为 ta 留一个桌面上的位置。</p></div>
     <section className="tn-card tn-companion"><div className="tn-avatar">{isImageValue(char?.avatar)?<TokenImg value={char!.avatar} alt={char?.name}/>:<PetMark/>}</div><label className="tn-companion-select"><span className="tn-label">陪伴对象</span><select aria-label="桌宠角色" value={charId} onChange={e=>setCharId(e.target.value)}>{!os.characters.length&&<option value="">先添加一位角色</option>}{os.characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><span className="tn-small-note">按角色<br/>独立保存</span></section>
     {!draft?<section className="tn-card tn-empty"><div className="tn-empty-art"><span className="tn-orbit a"/><span className="tn-orbit b"/><PetMark/><span className="tn-art-spark">✦</span></div><span className="tn-eyebrow">A LITTLE HELLO</span><h2>迎接第一位桌面伙伴</h2><p>把在 TapNest 做好的桌宠带过来，<br/>形态、配件和台词，都一起保留。</p>{importButton('导入第一只桌宠')}<small>支持单只 PNG 分层桌宠 ZIP</small></section>:<>
      <section className="tn-card tn-model-card"><div className="tn-card-heading"><div><span className="tn-eyebrow">APPEARANCE</span><h2>{model?.name||'桌宠形象'}</h2></div><span className="tn-badge">{model?.forms.length||0} 种形态</span></div>

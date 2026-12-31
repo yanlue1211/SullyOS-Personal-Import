@@ -1,3 +1,4 @@
+import { PersonalMotif, type PersonalTheme } from '../personal/appearance';
 import {PlanView} from "./Plans";
 import {atTime,program} from "./management";
 import { routine, display, efficiency, fatigueAt } from "./rhythm";
@@ -31,9 +32,12 @@ export function Glyph({ n }: { n: number }) {
     </svg>
   );
 }
-export function Dawn({ name, caption }: { name: string; caption: string }) {
+export function Dawn({ name, caption, color="green" }: { color?:PersonalTheme; name: string; caption: string }) {
   return (
     <article className="ay-dawn">
+      <div className="ay-patch" aria-hidden="true">
+        <PersonalMotif theme={color}/>
+      </div>
       <svg
         viewBox="0 0 360 170"
         preserveAspectRatio="xMaxYMax slice"
@@ -67,7 +71,7 @@ export function Dawn({ name, caption }: { name: string; caption: string }) {
   );
 }
 export function Overview({
-  b,
+  b, color,
   name,
   report,
   manual,
@@ -76,6 +80,7 @@ export function Overview({
   manage,
   enable,
 }: {
+  color?: PersonalTheme;
   b: Book;
   name: string;
   report: () => void;
@@ -92,7 +97,7 @@ export function Overview({
       .sort((a, z) => a.next - z.next)[0];
   return (
     <>
-      <Dawn
+      <Dawn color={color}
         name={name}
         caption={new Date().toLocaleDateString("zh-CN", {
           month: "long",
@@ -235,7 +240,7 @@ export function Overview({
 }
 export function ExamView({
   exam,
-  b,
+  b, color,
   back,
   change,
   edit,
@@ -244,6 +249,7 @@ export function ExamView({
   recommend,
 }: {
   exam: Exam;
+  color?: PersonalTheme;
   b: Book;
   back: () => void;
   change?: (f: Finding) => void;
@@ -260,7 +266,7 @@ export function ExamView({
         {change ? "稍后审核" : "返回"}
         <small>{new Date(exam.at).toLocaleDateString("zh-CN")}</small>
       </button>
-      <Dawn
+      <Dawn color={color}
         name={exam.name}
         caption={change ? "体检草稿 · 待确认" : "体检报告 · 已归档"}
       />
