@@ -69,6 +69,7 @@ export interface AmsgSyncSnapshot {
 
 // charId → 最新快照。同角色多轮聊天只留最后一份，flush 永远用最新状态拼模板。
 const dirty = new Map<string, AmsgSyncSnapshot>();
+const groupRefreshes = new WeakSet<AmsgSyncSnapshot>();
 const stateEpochs = new Map<string, number>();
 const snapshotEpochs = new WeakMap<AmsgSyncSnapshot, number>();
 const isCurrentSnapshot = (snapshot: AmsgSyncSnapshot) =>
@@ -218,6 +219,7 @@ export const markAmsgStateDirty = (
 
   const queuedSnapshot = { ...snapshot };
   snapshotEpochs.set(queuedSnapshot, stateEpochs.get(snapshot.char.id) ?? 0);
+  if (groupSend && reason === 'refresh') groupRefreshes.add(queuedSnapshot);
   dirty.set(snapshot.char.id, queuedSnapshot);
   persistDirtyMark(snapshot.char.id);
   bindLifecycleListener();
@@ -330,10 +332,25 @@ export const flushAmsgState = async (reason: string): Promise<void> => {
 
     const currentBatch = batch.filter(isCurrentSnapshot);
     if (!currentBatch.length) return;
-    for (const snapshot of currentBatch) dirty.delete(snapshot.char.id);
+    for (const snapshot of currentBatch) {
+      // ensureWorkerReady and config reads may race another edit.
+      if (dirty.get(snapshot.char.id) === snapshot) dirty.delete(snapshot.char.id);
+    }
     await timedGroup('云端同步', () => ActiveMsgClient.syncCharFirePacks(currentBatch.map((snapshot) => ({
       char: snapshot.char,
       isCurrent: () => isCurrentSnapshot(snapshot),
+      // A group can change while earlier members build. Consume the newest
+      // pending group refresh only at the start of this member. Keep the
+      // batch copy current for retries. Later changes stay in the queue.
+      takeLatest: () => {
+        const id = snapshot.char.id;
+        const latest = dirty.get(id);
+        if (!latest || !groupRefreshes.has(latest) || !isCurrentSnapshot(snapshot)
+            || !isCurrentSnapshot(latest) || owesInstantChatReply(id)) return;
+        dirty.delete(id);
+        Object.assign(snapshot, latest);
+        return snapshot;
+      },
       config: snapshot.char.activeMsg2Config!,
       userProfile: snapshot.userProfile,
       groups: snapshot.groups,

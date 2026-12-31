@@ -1,4 +1,5 @@
-import { timedGroup, yieldForGroupInput } from './groupChat/performance';
+import { snapshotInputGate } from './amsgInputPriority';
+import { timedGroup } from './groupChat/performance';
 import {contactRule} from './characterRest';
 import { recordWorkerContact } from './memoryPalace/workerHealth';
 import { canReusePalaceRecall, renderSmartContextGuidance } from './memoryPalace/smartContext';
@@ -840,6 +841,7 @@ export const buildFirePack = async (
      */
     templateStub?: boolean;
     preparedRecall?: AmsgPreparedRecall;
+    checkpoint?: ReturnType<typeof snapshotInputGate>;
   },
 ): Promise<AmsgFirePack> => {
   const recallRevision = (await DB.getCharacter(char.id))?.privateRecallRevision;
@@ -850,7 +852,13 @@ export const buildFirePack = async (
   const markersOk = !templateStub && typeof deployed === 'string' && (compareBundleVersions(deployed, '2026-11-30') ?? -1) >= 0;
   const sceneBooks = filterWorldbooksForProactive(char.mountedWorldbooks);
   char = { ...char, memoryPalaceInjection: '', roomPlatesInjection: '', mountedWorldbooks: markersOk ? deferWorldbookRolls(sceneBooks) : sceneBooks };
-  const [{ lastUserMessageAt, lastCharMessageAt, recentMessages: activityMessages }, recentMessages, library, rawSchedule] = await Promise.all([
+  // Only split passive cloud refreshes. Keep the direct chat path synchronous between stages.
+  const pauseForInput = () => {
+    const waiting = opts?.checkpoint?.();
+    return waiting && timedGroup('输入避让', () => waiting);
+  };
+  if (opts?.checkpoint) await pauseForInput();
+  const [{ lastUserMessageAt, lastCharMessageAt, recentMessages: activityMessages }, recentMessages, library, rawSchedule] = await timedGroup('快照历史', () => Promise.all([
     buildTimeGapHint(char.id),
     templateStub ? Promise.resolve([]) : loadCharacterContextMessages(char).then(projectPrivateHistory).then(orderPetCloudBackfill),
     // 表情库只喂系统提示词/近史渲染：占位模板路径整库都不用读（表情记录带图片数据，
@@ -865,7 +873,7 @@ export const buildFirePack = async (
           return null;
         })
       : Promise.resolve(null),
-  ]);
+  ]));
   const schedule=rawSchedule;
   let recalledHistory = '';
   let recallTrace: RecallTrace | undefined;
@@ -886,9 +894,10 @@ export const buildFirePack = async (
       recallTrace = prepared.trace;
     } else {
       const { injectMemoryPalace } = await import('./memoryPalace/pipeline');
-      recallTrace = await injectMemoryPalace(char, recentMessages, undefined, userProfile.name, {
+      if (opts?.checkpoint) await pauseForInput();
+      recallTrace = await timedGroup('快照召回', () => injectMemoryPalace(char, recentMessages, undefined, userProfile.name, {
         entryPoint: 'proactive_chat', readOnly: true, formatterMaxOutputItems: 5,
-      });
+      }));
       recalledHistory = formatAmsgRecalledHistory(char.memoryPalaceInjection ?? '');
       char.memoryPalaceInjection = '';
     }
@@ -939,7 +948,8 @@ export const buildFirePack = async (
     library.categories,
     char.id,
   );
-  const systemPrompt = templateStub ? '' : await ChatPrompts.buildSystemPrompt(
+  if (opts?.checkpoint) await pauseForInput();
+  const systemPrompt = templateStub ? '' : await timedGroup('快照提示词', () => ChatPrompts.buildSystemPrompt(
     char,
     userProfile,
     groups,
@@ -954,7 +964,8 @@ export const buildFirePack = async (
     // 模板是现在打好、到点才渲染的，凡是「打包这一刻」的状态都不烤进去。
     // 具体拿掉哪些块、到点由谁补，见 ChatPrompts.PromptBuildOptions 上的表。
     { forFirePack: true },
-  );
+  ));
+  if (opts?.checkpoint) await pauseForInput();
   const outputStyle = buildChatOutputStylePrompt({
     humanStyleEnabled: char.humanStyleEnabled,
     charName: char.name,
@@ -965,7 +976,7 @@ export const buildFirePack = async (
   });
   const builtAt = Date.now();
   const historyDate = new Date(builtAt).toLocaleString('zh-CN', { timeZone: tzId });
-  const recentTranscript = templateStub ? '' : cleanApiMessages(ChatPrompts.buildMessageHistory(
+  const recentTranscript = templateStub ? '' : await timedGroup('快照转写', async () => cleanApiMessages(ChatPrompts.buildMessageHistory(
     recentMessages,
     Math.max(1, recentMessages.length),
     char,
@@ -975,7 +986,8 @@ export const buildFirePack = async (
     { useVisionDescriptions: true, protectPendingChatTurn: true },
   ).apiMessages)
     .map((message) => formatHistoryLine(message.role, message.content, char, userProfile))
-    .join('\n\n');
+    .join('\n\n'));
+  if (opts?.checkpoint) await pauseForInput();
 
   // 记忆库里有哪些月份查得到 —— 提示词一直在教角色用 [[RECALL: 年-月]]，却没说过
   // 哪些月份有东西。不报菜单的话它多半不查，直接凭空编一段「回忆」出来。
@@ -3742,6 +3754,7 @@ export const ActiveMsgClient = {
     userProfile: UserProfile;
     groups: GroupProfile[];
     realtimeConfig?: RealtimeConfig;
+    takeLatest?: () => Pick<import('./amsgStateSync').AmsgSyncSnapshot, 'char' | 'userProfile' | 'groups' | 'realtimeConfig'> | undefined;
     /** 队列快照的授权仍有效；必须在真正发送前再次确认。 */
     isCurrent?: () => boolean;
   }>): Promise<void> {
@@ -3757,17 +3770,23 @@ export const ActiveMsgClient = {
     const entries = [];
     const retryNamespaces = new Set<string>();
     // 逐个串行：并发跑会同时开 N 个 IDB 事务，容易撞上 IndexedDB 连接风暴（写失败、确认超时）。
-    for (const item of items) {
-      const pause = yieldForGroupInput();
-      if (pause) await pause;
-      if (item.isCurrent?.() === false) continue;
+    for (const queued of items) {
+      const checkpoint = snapshotInputGate();
+      const pause = checkpoint();
+      if (pause) await timedGroup('输入避让', () => pause);
+      if (queued.isCurrent?.() === false) continue;
+      const item = queued.takeLatest?.() ?? queued;
       const firePack = await timedGroup('单人快照', () => buildFirePack(
-        item.char, item.userProfile, item.groups, item.realtimeConfig, emojiLibrary,
+        item.char, item.userProfile, item.groups, item.realtimeConfig, emojiLibrary, { checkpoint },
       ));
+      if (queued.isCurrent?.() === false) continue;
+      const beforePet = checkpoint();
+      if (beforePet) await timedGroup("输入避让", () => beforePet);
+      if (queued.isCurrent?.() === false) continue;
       await (await import('../features/tapnest/cloud')).refreshPetCloudContext(item.char.id,{apiConfig:JSON.parse(localStorage.getItem('os_api_config')||'{}'),userProfile:item.userProfile,groups:item.groups,realtimeConfig:item.realtimeConfig} as any);
       // 大值由 amsg-server 2.6.0-next.4+ 在 worker 存储层透明分块，整条直传，
       // 内容一个字不裁；老 worker 拒超限条目 → 设置页 capabilities 探测亮牌。
-      entries.push(...(await buildCharStateEntries(item.char, firePack, now)));
+      entries.push(...(await timedGroup('快照打包', () => buildCharStateEntries(item.char, firePack, now))));
     }
     const authorizedNamespaces = new Set(items.filter(item => item.isCurrent?.() !== false).map(item => amsgStateNamespace(item.char.id)));
     const authorizedEntries = entries.filter(entry => authorizedNamespaces.has(entry.namespace));

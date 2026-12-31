@@ -7,6 +7,7 @@ import ChatAvatarTimestamp, { AVATAR_TIMESTAMP_HEIGHT } from './ChatAvatarTimest
 import { cleanCallKeepsake } from '../../features/personal/chatMedia/callFormat';
 import { parseYearReviewCard } from '../../utils/yearReview/chatCard';
 import YearReviewChatCardView from './YearReviewChatCard';
+import { callVars, CallStamp, type CallSkin } from '../../features/personal/calls/skins';
 import { labels as callLabels, REDIAL } from '../../features/personal/calls/results';
 import { Phone as PhoneResultIcon, VideoCamera as VideoResultIcon } from '@phosphor-icons/react';
 import { libraryReadingProgress } from '../../utils/vrWorld/libraryCard';
@@ -1274,6 +1275,7 @@ interface MessageItemProps {
     onOpenCollaborationFile?: (m: Message) => void | Promise<void>;
     /** 思考链卡片视觉与交互 */
     innerVoiceTheme?: InnerVoiceTheme;
+    callSkin?: CallSkin;
     thinkingChainOptions?: {
         onTranslate?: (message: Message) => Promise<ThinkingTranslation>;
         styleId?: ThinkingChainStyleId;
@@ -1285,6 +1287,7 @@ interface MessageItemProps {
 const MessageItem = React.memo(({
     msg: m,
     innerVoiceTheme,
+    callSkin,
     previewExpanded = false,
     previewTransferOpen = false,
     isFirstInGroup,
@@ -1570,6 +1573,26 @@ const MessageItem = React.memo(({
         {selectionMode && <button type="button" aria-label="选择音迹卡片" aria-pressed={isSelected} onClick={()=>onToggleSelect(m.id)}>{isSelected?'☑':'□'}</button>}
         <ChatCardSurface message={m}><SongArchiveRecallCard message={m}/></ChatCardSurface>
     </div>;
+    const phone = m.metadata?.callResult;
+    if (callSkin && !selectionMode && !m.groupId && !m.metadata?.chatRecall && phone && phone.charId === m.charId &&
+        ['voice','video'].includes(phone.mode) && Object.hasOwn(callLabels,phone.outcome)) {
+        const video = phone.mode === 'video';
+        const Icon = video ? VideoResultIcon : PhoneResultIcon;
+        const incoming = phone.outcome === 'missed' || phone.outcome === 'declined';
+        const clock = new Date(m.timestamp).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+        return <div className="mx-auto my-3 w-full max-w-sm px-4 relative" {...interactionProps}>
+            <button type="button" className={`tel-card w-full ${incoming?'tel-missed':''}`} style={callVars(callSkin)}
+                aria-label={'重新拨打'+(video?'视频':'语音')+'通话'} onClick={e=>{
+                    e.stopPropagation();
+                    window.dispatchEvent(new CustomEvent(REDIAL,{detail:{charId:m.charId,mode:phone.mode}}));
+                }}>
+                <Icon size={23} weight="fill"/>
+                <span><strong>{callLabels[phone.outcome as keyof typeof callLabels]}</strong>
+                    <small>{video?'视频':'语音'} · {clock}</small></span>
+                <span className="tel-retry">{incoming?'回拨':'重拨'}</span>
+            </button>
+        </div>;
+    }
     // --- SYSTEM MESSAGE RENDERING ---
     // Delivered packs and postcards can be user, assistant or legacy system messages.
     const pack = m.type === 'score_card' ? stickerCard(m) : undefined;
@@ -1751,6 +1774,20 @@ const MessageItem = React.memo(({
             const turnCount = Math.max(1, Number(m.metadata?.turnCount || 1));
             const durationText = `${String(Math.floor(durationSec / 60)).padStart(2, '0')}:${String(durationSec % 60).padStart(2, '0')}`;
             const callMemo = cleanCallKeepsake(String(m.metadata?.keepsakeLine || '')) || `“今天这通电话，我会记很久。” —— ${m.metadata?.characterName || charName}`;
+            if (callSkin && !selectionMode) {
+                const video = m.metadata?.callMode === 'video';
+                const Icon = video ? VideoResultIcon : PhoneResultIcon;
+                return <div className="mx-auto my-3 w-full max-w-sm px-4 relative" {...interactionProps}>
+                    <div className="tel-card tel-card-summary" style={callVars(callSkin)}>
+                        <div><Icon size={24} weight="fill"/>
+                            <div><strong>{video?'视频':'语音'}通话</strong>
+                                <small>通话时长 {durationText} · {turnCount}轮对话</small></div>
+                            <CallStamp skin={callSkin}/>
+                        </div>
+                        <p>{callMemo}</p>
+                    </div>
+                </div>;
+            }
             const memoTitle = m.metadata?.characterName || charName;
             const memoAvatar = m.metadata?.characterAvatar || charAvatar;
             const timeHint = durationSec <= 240 ? '差不多是一杯咖啡的时间' : '像听完一首喜欢的歌再多一点';
@@ -3828,7 +3865,7 @@ const MessageItem = React.memo(({
            prev.msg.metadata?.chatRecall?.replied === next.msg.metadata?.chatRecall?.replied &&
            prev.msg.metadata?.reviewStatus === next.msg.metadata?.reviewStatus &&
            prev.msg.metadata?.status === next.msg.metadata?.status &&
-           prev.innerVoiceTheme === next.innerVoiceTheme && prev.msg.metadata?.innerVoice === next.msg.metadata?.innerVoice && prev.msg.metadata?.responseStatus===next.msg.metadata?.responseStatus &&
+           prev.callSkin === next.callSkin && prev.innerVoiceTheme === next.innerVoiceTheme && prev.msg.metadata?.innerVoice === next.msg.metadata?.innerVoice && prev.msg.metadata?.responseStatus===next.msg.metadata?.responseStatus &&
            prev.msg.metadata?.audioTranscript === next.msg.metadata?.audioTranscript &&
            prev.msg.metadata?.audioAnalysis === next.msg.metadata?.audioAnalysis &&
            prev.msg.metadata?.audioDescription === next.msg.metadata?.audioDescription &&
