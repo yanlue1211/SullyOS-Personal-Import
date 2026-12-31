@@ -1,3 +1,5 @@
+import ArrivalAppearanceEditor from '../chat/ArrivalAppearanceEditor';
+import { DEFAULT_ARRIVAL_APPEARANCE } from '../../utils/arrivalAppearance';
 import InboxStyleEditor from './InboxStyleEditor';
 import {SkinPicker} from "../chat/ChatSkins";
 import {embeddedWhiteboxParts} from '../../utils/whiteboxParts';
@@ -89,6 +91,7 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
   const [saveCurrent,setSaveCurrent]=useState<{preset:DecorationPreset;key:string}|null>(null);
   const [received, setReceived] = useState<{ kind: 'appearance'; id: string; name: string } | { kind: 'chat-decoration'; preset: DecorationPreset; name: string } | null>(null);
   const [target, setTarget] = useState(targetCharacterId || activeCharacterId || characters[0]?.id || '');
+  const [arrivalGlobal, setArrivalGlobal] = useState(false);
   const targetCharacter = characters.find(character => character.id === target);
   const [collaborationAppearance,setCollaborationAppearance]=useState<CollaborationAppearance>();
   useEffect(()=>{let alive=true;CollaborationStore.loadSettings().then(value=>{if(alive)setCollaborationAppearance(validateCollaborationAppearance(value));}).catch(()=>{});return()=>{alive=false;};},[]);
@@ -446,6 +449,17 @@ export default function BeautyShareChannel({ presets, onExport, onImport, onBusy
     </div>
     <div className="wardrobe-content">
     {page==='library'&&targetCharacterId&&<div className="wardrobe-character-context"><label>当前角色：<select aria-label="当前角色" disabled={busy||applying} value={target} onChange={e=>{setTarget(e.target.value);setNotice('');}}>{!characters.length&&<option value="">暂无角色</option>}{characters.map(character=><option key={character.id} value={character.id}>{character.name}</option>)}</select></label></div>}
+    {page==='library' && targetCharacterId && targetCharacter && <details className="arrival-settings" key={target}>
+      <summary>到访卡片</summary>
+      <div className="chat-decoration-scope-buttons">
+        <button type="button" aria-pressed={!arrivalGlobal} onClick={()=>setArrivalGlobal(false)}>角色专属</button>
+        <button type="button" aria-pressed={arrivalGlobal} onClick={()=>setArrivalGlobal(true)}>全局默认</button>
+      </div>
+      <ArrivalAppearanceEditor key={arrivalGlobal?'global':target} name={targetCharacter.name}
+        appearance={(!arrivalGlobal ? targetCharacter.chatArrivalAppearance : undefined) ?? theme.chatArrivalAppearance ?? DEFAULT_ARRIVAL_APPEARANCE}
+        resetLabel={arrivalGlobal?'恢复默认设置':'跟随全局'}
+        onSave={chatArrivalAppearance=>arrivalGlobal ? updateTheme({chatArrivalAppearance}) : updateCharacter(target,{chatArrivalAppearance})}/>
+    </details>}
     {page==='library'&&libraryContext==='chat'&&<button className="wardrobe-catalog-entry" disabled={busy} onClick={()=>{setGuideStep(null);setPage('catalog');}}><span>装扮库 <small>测试版</small></span><span aria-hidden="true">↗</span></button>}
     {page === 'library' && <div className="wardrobe-entrypoints">
       <button data-dress-guide="import" disabled={busy} onClick={() => {setPage('receive');if(guideStep!==null)setGuideStep(5);}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M8 8h8v8H8z"/></svg><span>导入装扮</span><small>›</small></button>

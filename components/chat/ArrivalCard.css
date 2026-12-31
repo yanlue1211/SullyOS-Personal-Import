@@ -1,83 +1,105 @@
 .sully-arrival-card {
-    --arrival-paper: #fcfdf6;
-    --arrival-tint: #edf3df;
-    --arrival-border: #cddab9;
-    --arrival-ink: #34452f;
-    --arrival-button: #537449;
-    --arrival-accent: #b18634;
+    --arrival-paper: #fffaf2;
+    --arrival-tint: #e1e9be;
+    --arrival-border: #a8b87a;
+    --arrival-ink: #30451e;
+    --arrival-button: #667d38;
+    --arrival-accent: #ffe699;
+    --weave: #9e76400c;
     isolation: isolate;
     position: relative;
     box-sizing: border-box;
-    width: min(94%, 34rem);
-    margin: .85rem auto;
-    padding: 1.2rem;
-    border: 1px solid var(--arrival-border);
-    border-radius: 1.35rem;
-    background: linear-gradient(135deg, var(--arrival-tint), var(--arrival-paper) 34%, var(--arrival-paper) 78%, var(--arrival-tint));
+    width: min(96%, 32rem);
+    margin: .75rem auto;
+    padding: .63rem;
+    border: 1px solid #fff9;
+    border-radius: 1.15rem;
+    background: repeating-linear-gradient(90deg,var(--weave) 0 1px,transparent 1px 3px),
+                repeating-linear-gradient(var(--weave) 0 1px,transparent 1px 3px), var(--arrival-paper);
     color: var(--arrival-ink);
-    box-shadow: 0 .3rem 1rem #24302312;
+    box-shadow: 0 3px 9px #443c261c;
+    font-family: ui-rounded, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 .sully-arrival-card[data-theme="puppy"] {
-    --arrival-paper: #fafcff;
-    --arrival-tint: #e8f1fc;
-    --arrival-border: #c6d8ec;
-    --arrival-ink: #30465d;
-    --arrival-button: #4c6f96;
-    --arrival-accent: #a17a3b;
+    --arrival-tint: #c4e6f9;
+    --arrival-border: #83bde5;
+    --arrival-ink: #15375f;
+    --arrival-button: #3677a7;
 }
 .sully-arrival-card[data-theme="fox"] {
-    --arrival-paper: #fffdf4;
-    --arrival-tint: #fbeecb;
-    --arrival-border: #ead49c;
-    --arrival-ink: #573c25;
-    --arrival-button: #925923;
-    --arrival-accent: #af691d;
+    --arrival-tint: #ffdf99;
+    --arrival-border: #e9ac4c;
+    --arrival-ink: #662f0d;
+    --arrival-button: #ac570f;
 }
 .sully-arrival-card-decoration {
     position: absolute;
-    inset: .45rem;
-    padding: .05rem .55rem;
-    border: 1px dashed var(--arrival-border);
-    border-radius: .95rem;
-    color: var(--arrival-accent);
+    inset: .25rem;
+    border: 1.5px dashed var(--arrival-border);
+    border-radius: .9rem;
     pointer-events: none;
     z-index: -1;
 }
 .sully-arrival-card-header {
+    display: grid;
+    grid-template-columns: 35% minmax(0,1fr);
+    align-items: center;
+    width: 100%;
+    padding: .16rem .25rem;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+}
+.sully-arrival-card-icon img { width: 100%; aspect-ratio: 7/6; display: block; }
+.sully-arrival-card-info { display: grid; justify-items: center; gap: .3rem; overflow-wrap: anywhere; line-height: 1.34; }
+.sully-arrival-card-title { font-size: 1.15rem; font-weight: 800; }
+.sully-arrival-card-location { font-size: .83rem; opacity: .78; }
+.sully-arrival-card-location svg { display: inline-block; width: 1em; height: 1em; margin-right: .16rem; vertical-align: -.13em; }
+.sully-arrival-card-toggle {
+    min-width: 6.3rem;
+    border-radius: 99px;
+    padding: .25rem .75rem;
+    font-size: .81rem;
+    font-weight: 600;
+    background: var(--arrival-tint);
+}
+.sully-arrival-card-toggle::after {
+    content: "";
+    display: inline-block;
+    border: .32em solid transparent;
+    border-top: .46em solid currentColor;
+    border-bottom: none;
+    margin-left: .45rem;
+    vertical-align: .15em;
+}
+.sully-arrival-card-header[aria-expanded=true] .sully-arrival-card-toggle::after { transform: rotate(180deg); }
+.sully-arrival-card-body {
+    margin: .35rem -.22rem 0;
+    border-top: 1.5px dashed var(--arrival-border);
+    padding: .85rem .7rem;
+    font-size: .96rem;
+    line-height: 1.75;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-align: left;
+}
+.sully-arrival-card-button {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: .45rem;
-}
-.sully-arrival-card-icon {
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    border-radius: 50%;
-    background: var(--arrival-tint);
-    flex: none;
-}
-.sully-arrival-card-icon svg { width: 1.3rem; height: 1.3rem; }
-.sully-arrival-card-title { flex: 1 1 7rem; margin: 0; font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
-.sully-arrival-card-location {
-    max-width: 100%;
-    margin-left: auto;
-    border-radius: .9rem;
-    padding: .22rem .6rem;
-    background: var(--arrival-tint);
-    font-size: .76rem;
-    overflow-wrap: anywhere;
-}
-.sully-arrival-card-body { margin: .8rem 0 1rem; font-size: .9rem; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sully-arrival-card-button {
-    display: block;
-    width: 100%;
-    min-height: 2.6rem;
-    border: 0;
+    justify-content: space-between;
+    width: 96%;
+    margin: 0 auto .35rem;
+    min-height: 2.75rem;
+    border: none;
     border-radius: 99px;
-    background: var(--arrival-button);
-    color: #fff;
-    font-size: .9rem;
-    font-weight: 650;
+    background: linear-gradient(#ffffff19,transparent), var(--arrival-button);
+    color: white;
+    font-size: 1rem;
+    font-weight: 700;
+    padding: 0 12%;
 }
+.sully-arrival-card-button::before,.sully-arrival-card-button::after { content: "✦"; color: var(--arrival-accent); }
+.sully-arrival-card-ended { text-align: center; font-size: .8rem; opacity: .75; padding-bottom: .5rem; }

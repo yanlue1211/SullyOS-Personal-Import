@@ -49,3 +49,21 @@
 .wardrobe-inline-confirm p {margin:0 0 4px}
 .wardrobe-inline-confirm button,.wardrobe-card-actions .wardrobe-inline-confirm button {min-height:44px;padding:4px 8px;font:inherit}
 .wardrobe-inline-confirm .is-danger,.wardrobe-inline-confirm [role=alert] {color:#ae3039}
+
+.arrival-settings {
+  margin: 10px 0; padding: 0 12px; border: 1px solid #e2e5da;
+  border-radius: 16px; background: #fffffc; color: #39462e; font-size: 14px;
+}
+.arrival-settings summary { padding: 12px 0; cursor: pointer; font-weight: 600; }
+.arrival-settings[open] { padding-bottom: 12px; }
+.arrival-settings .chat-decoration-scope-buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+.arrival-settings .chat-decoration-scope-buttons button,.arrival-settings .chat-decoration-link {
+  flex: 1; padding: 9px 5px; border-radius: 12px; color: #465437; background: #f0f3eb;
+  min-width: 64px; font-size: 13px;
+}
+.arrival-settings .chat-decoration-scope-buttons button[aria-pressed=true],
+.arrival-settings .chat-decoration-link:first-of-type { background: #566d42; color: white; }
+.arrival-settings .chat-decoration-link { width: 48%; margin: 4px 1%; }
+.arrival-settings h3,.arrival-settings p[role] { margin: 10px 0; font-size: 13px; }
+.arrival-settings textarea { display: block; width: 100%; padding: 8px; border: 1px solid #ccd6c5; }
+.arrival-settings .chat-decoration-note { font-size: 12px; overflow-wrap: anywhere; }
