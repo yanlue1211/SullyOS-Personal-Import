@@ -1,3 +1,5 @@
+import { PersonalMotif } from '../features/personal/appearance';
+import './SongArchive.css';
 import { songKeywordsEnabled, setSongKeywordsEnabled } from '../features/personal/songArchive/keywords';
 import {songLookupEnabled,setSongLookupEnabled} from '../features/personal/songArchive/lookup';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -142,7 +144,7 @@ const SongArchiveApp: React.FC = () => {
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-[#faf8f4] text-[#554b43]">
+    <div className="sound-archive h-full min-h-0 flex flex-col">
       {confirmDialog}
       <div className="px-5 pt-7 pb-4 flex items-center gap-3 border-b border-[#efe7df] bg-white/90">
         <button type="button" aria-label={active ? '返回档案列表' : '返回桌面'} onClick={() => active ? (setSelected(null), setCandidate(null), setEditing(false), setNotice('')) : closeApp()} className="p-2 -ml-2 rounded-full active:bg-[#f4eee8]"><ArrowLeft size={22}/></button>
@@ -174,10 +176,11 @@ const SongArchiveApp: React.FC = () => {
 
       {!active ? (
         <div className="overflow-y-auto min-h-0 flex-1 px-5 pb-10">
-          <div className="mt-6 rounded-3xl p-6 text-white bg-gradient-to-br from-[#d7a98a] to-[#9f8a9b] shadow-lg">
+          <div className="archive-jacket">
+            <PersonalMotif theme="green" className="archive-stitch"/>
             <div className="text-sm opacity-80">MY SOUND ARCHIVE</div>
             <div className="text-3xl font-bold mt-2">{rows.length} <span className="text-sm font-normal">首已存档</span></div>
-            <div className="text-xs opacity-85 mt-2">同一首歌分析一次，所有角色都能感知它的声音。</div>
+            <div className="text-xs opacity-85 mt-2">一次分析，所有角色共享。</div>
           </div>
           <div className="relative mt-5">
             <MagnifyingGlass size={18} className="absolute top-3.5 left-4 text-[#aa9e92]"/>
@@ -190,12 +193,12 @@ const SongArchiveApp: React.FC = () => {
               <button type="button" disabled={busy || !checked.size} onClick={() => void removeSelected()} className="rounded-xl bg-rose-50 text-rose-600 border border-rose-200 px-3 py-2 disabled:opacity-50">删除已选（{checked.size}）</button>
             </>}
           </div>
-          <div className="mt-5 space-y-3">
+          <div className="archive-stack">
             {visible.map(row => (
               <button type="button" key={row.songId} disabled={busy} aria-pressed={selecting ? checked.has(row.songId) : undefined} onClick={()=>selecting ? toggleChecked(row.songId) : open(row)} className="w-full text-left rounded-2xl border border-[#eee7e0] bg-white p-4 shadow-sm active:scale-[.99] transition-transform">
                 <div className="flex gap-3 items-center">
                   {selecting && <span aria-hidden="true" className="text-lg">{checked.has(row.songId) ? '☑' : '☐'}</span>}
-                  <div className="w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center bg-[#f8ede3] text-[#c58c6e]"><MusicNotes size={24}/></div>
+                  <div className="archive-disc"><MusicNotes size={24}/></div>
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold truncate">{row.songName}</div>
                     <div className="text-xs text-[#9e9187] mt-1 truncate">{row.artists || '未知歌手'}</div>

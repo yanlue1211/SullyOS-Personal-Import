@@ -20,3 +20,21 @@ it('decline leaves the app in place and permits the same character to call again
  await act(async()=>{expect(await requestIncomingCall(char.id,'voice')).toBe('ringing');});expect(document.querySelector('[role="dialog"]')?.textContent).toContain('语音来电');
  await act(async()=>root.unmount());host.remove();
 });
+
+it('独立电话装扮跟随白框时显示网名，接听权限与拒接流程不变',async()=>{
+ const char={id:'skin-call',name:'测试角色',socialName:'云朵',allowIncomingVoiceCalls:true} as any;
+ await DB.saveCharacter(char);
+ const openApp=vi.fn();
+ state.value={characters:[char],theme:{chatSkins:{[char.id]:'blue'}},activeApp:AppID.Chat,suspendedCall:null,openApp,setActiveCharacterId:vi.fn(),addToast:vi.fn()};
+ await requestIncomingCall(char.id,'voice');
+ const host=document.createElement('div');document.body.append(host);
+ const root=createRoot(host);
+ try{
+  await act(async()=>root.render(<IncomingCallOverlay/>));
+  expect(document.querySelector('.tel-ring h2')?.textContent).toBe('云朵');
+  expect(document.querySelector('.tel-ring')?.textContent).toContain('邀请你语音通话');
+  await act(async()=>{document.querySelector<HTMLButtonElement>('.tel-ring-actions button')!.click();await new Promise(resolve=>setTimeout(resolve,50));});
+  expect(openApp).not.toHaveBeenCalled();
+  expect(document.querySelector('.tel-ring')).toBeNull();
+ }finally{await act(async()=>root.unmount());host.remove();}
+});

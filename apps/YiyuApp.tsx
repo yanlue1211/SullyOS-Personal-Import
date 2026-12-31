@@ -1,3 +1,4 @@
+import { PersonalMotif } from '../features/personal/appearance';
 import YiyuCardPlayer from '../components/YiyuCardPlayer';
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -533,7 +534,7 @@ export default function YiyuApp() {
             </>
           ) : (
             <div className="yy-empty">
-              <FrameMotif theme={theme} className="yy-empty-motif" />
+              <PersonalMotif theme={theme} className="yy-empty-motif" variant="alternate" />
               <p>
                 {char
                   ? "这里还没有正式美化。先接入，再让"+char.name+"设计自己的空间。"

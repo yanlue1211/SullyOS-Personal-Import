@@ -477,7 +477,7 @@
   background:linear-gradient(var(--mist),var(--thread-wash) 40%);
   padding-top:calc(var(--chrome-top,var(--safe-top,0px)) + 12px);
 }
-.anyu[data-thread] header select:not(.thread-picker select) {background:#fffc;font-size:14px;max-width:40%}
+.anyu[data-thread] header>select {background:#fffc;font-size:14px;max-width:40%}
 .anyu[data-thread] .ay-dawn {background:linear-gradient(145deg,#fffdf6,var(--thread-pale) 60%,var(--thread-silk))}
 .anyu[data-thread] .ay-dawn small {color:var(--muted)}
 .anyu .ay-dawn .ay-patch {position:absolute;right:6%;top:10px;width:85px;height:85px}

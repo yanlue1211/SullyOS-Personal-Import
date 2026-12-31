@@ -9,8 +9,8 @@ import {cover,coverSource,takes,forget} from '../../features/songwriting/cover';
 import {freshLink,query,voiceFor} from '../../features/yiyu/singing';
 import {shareOrDownloadBlob} from '../../utils/shareExport';
 
-type Props={initial?:'new'|'history';theme?:StudioTheme;characters:{name:string;id:string}[];back:()=>void;colors:Record<'primary'|'bg'|'text'|'soft'|'muted',string>};
-export default function CoverStudio({theme='moon-sheep',initial='new',characters,back,colors:c}:Props){
+type Props={initial?:'new'|'history';theme?:StudioTheme;characters:{name:string;id:string}[];returnLabel?:string;back:()=>void;colors:Record<'primary'|'bg'|'text'|'soft'|'muted',string>};
+export default function CoverStudio({theme='moon-sheep',initial='new',returnLabel='手帖',characters,back,colors:c}:Props){
 
   const [tab,setTab]=useState(initial);
   const [filters,setFilters]=useState(['','']);
@@ -39,7 +39,7 @@ export default function CoverStudio({theme='moon-sheep',initial='new',characters
   const btn='px-3 py-2 rounded-xl text-xs bg-white active:scale-95 disabled:opacity-50';
   return <div data-thread={studioColors[theme]} className="sw-cover-room h-full flex flex-col" style={{background:c.bg,color:c.text,paddingTop:'var(--safe-top)'}}>
     <header className="flex items-center justify-between p-4">
-      <button onClick={back} className="text-sm">‹ 手帖</button><strong>翻唱</strong>
+      <button onClick={back} className="text-sm">‹ {returnLabel}</button><strong>翻唱</strong>
       <button disabled={busy} className="text-xs" onClick={()=>{setReset(n=>n+1);setPreview(undefined);setLink({id:'',url:''});setMessage('已清理试听和链接，原歌单及任务保留')}}>清理缓存</button>
     </header>
     <nav className="sw-library-nav" aria-label="翻唱页面">

@@ -1,0 +1,46 @@
+.tel-picker {margin:10px 0;padding:0 12px;border:1px solid #dee4eb;border-radius:16px;background:#fff;color:#384964}
+.tel-picker summary {cursor:pointer;padding:12px 0;font-weight:600}
+.tel-picker>div {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tel-picker button {background:linear-gradient(#fff,var(--tel-paper,#eef1f5));border-radius:13px;min-height:62px;color:var(--tel-ink,inherit);font-size:12px}
+.tel-picker button[aria-pressed=true]{outline:2px solid var(--tel-tone,#435867)}
+.tel-picker p {font-size:12px;margin:12px 0}
+.tel-stamp {display:block;width:34px;height:32px;margin:auto;flex:none}
+.tel-ring {position:fixed;inset:0;z-index:10000;isolation:isolate;overflow:auto;color:white;background:linear-gradient(160deg,var(--tel-tone),var(--tel-ink));text-align:center}
+.tel-ring-bg {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(26px);opacity:.36;z-index:-2}
+.tel-ring::before {content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 50% 24%,#ffffff1f,transparent 50%),linear-gradient(transparent,#08122650)}
+.tel-ring-inner {min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:32px;padding:max(42px,var(--safe-top,0px)) 24px max(44px,calc(var(--safe-bottom,0px) + 30px))}
+.tel-ring-head {margin:auto 0;min-width:0;max-width:100%;text-shadow:0 2px 12px #0004}
+.tel-ring-photo {width:clamp(90px,31vw,144px);aspect-ratio:1;margin:32px auto 48px;display:grid;place-items:center;border-radius:50%;border:3px solid #fffc;background:var(--tel-paper);color:var(--tel-ink);font-size:38px;box-shadow:0 0 0 16px #ffffff25,0 0 0 34px #ffffff18}
+.tel-ring-photo img {height:100%;width:100%;min-height:0;object-fit:cover;border-radius:50%;aspect-ratio:1}
+@media(prefers-reduced-motion:no-preference){
+ .tel-ring-photo {animation:tel-waves 2.6s ease-in-out infinite alternate}
+ @keyframes tel-waves{to{box-shadow:0 0 0 24px #ffffff15,0 0 0 48px #ffffff08}}
+}
+.tel-ring h2 {font-size:clamp(25px,7vw,36px);font-weight:600;overflow-wrap:anywhere}
+.tel-ring p {margin-top:8px;letter-spacing:.05em}
+.tel-ring-actions {display:flex;justify-content:space-between;width:min(82%,330px)}
+.tel-ring-actions button {display:grid;gap:10px;justify-items:center;font-size:15px;color:white}
+.tel-ring-actions button svg {width:68px;height:68px;padding:18px;border-radius:50%;background:linear-gradient(160deg,#ff9b93,#e14349);box-shadow:inset 0 1px 7px #fff8,0 6px 20px #0002}
+.tel-ring-actions button:only-child {margin:auto}
+.tel-ring-actions button:nth-child(2) svg {background:linear-gradient(160deg,#9de5c6,#22ab86)}
+.tel-ring-actions button:active svg {transform:scale(.94)}
+.tel-result,.tel-card {color:var(--tel-ink);background:repeating-linear-gradient(90deg,#a1825708 0 1px,transparent 1px 3px),repeating-linear-gradient(#a1825708 0 1px,transparent 1px 3px),#fffaf3;outline:1px dashed var(--tel-tone);outline-offset:-5px;border-radius:18px;box-shadow:0 3px 9px #41352316}
+.tel-result>p {color:inherit}
+.tel-result>button:first-of-type {background:var(--tel-ink)}
+.tel-result>div {background:var(--tel-paper)}
+.tel-card {display:flex;align-items:center;gap:10px;padding:16px;max-width:100%;font-size:14px;text-align:left;white-space:normal;line-height:1.45}
+.tel-card small {display:block;font-size:12px;opacity:.84}
+.tel-card strong {font-size:15px;font-weight:700}
+.tel-card .tel-stamp {margin:0 0 0 auto}
+.tel-card .tel-retry {font-weight:600;border-radius:99px;padding:6px 12px;background:var(--tel-paper);white-space:nowrap;margin-left:auto}
+.tel-card>svg:first-child {flex:none;color:var(--tel-tone)}
+.tel-card.tel-missed>svg:first-child {color:#cb5156}
+.tel-card-summary {display:block}
+.tel-card-summary>div {display:flex;align-items:center;gap:10px}
+.tel-card-summary p {font-size:13px;margin:10px 0 0;padding-top:9px;border-top:1px dashed var(--tel-tone);overflow-wrap:anywhere}
+.sully-call-session[data-tel-skin]:not([data-call-video-layout]) {background:linear-gradient(160deg,var(--tel-tone),var(--tel-ink))}
+.sully-call-session[data-tel-skin].sully-call-light:not([data-call-video-layout]) {background:var(--tel-paper)}
+.sully-call-session[data-tel-skin] .sully-call-voice-hero>button {box-shadow:0 0 0 6px #ffffff25,0 0 0 12px #ffffff12}
+.sully-call-session[data-tel-skin] :is(.sully-call-transcript,.sully-call-video-subtitle) {border:1px dashed var(--tel-glow)}
+.sully-call-session[data-tel-skin] .sully-call-controls {border-top:1px solid color-mix(in srgb,var(--tel-tone) 35%, transparent)}
+.sully-call-session[data-tel-skin] .sully-call-name {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

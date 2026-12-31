@@ -1335,3 +1335,17 @@
   content: "编辑中 · 离开输入框保存";
   font-size: 10px;
 }
+
+.iw-app.iw-popcorn {--iw-bg:#161612;--iw-card:#26251e;--iw-accent:#ffda56;--iw-line:#494434}
+.iw-popcorn .iw-intro {
+  background:radial-gradient(circle at left center,#161612 8px,transparent 9px),
+    radial-gradient(circle at right center,#161612 8px,transparent 9px),linear-gradient(115deg,#ffe78a,#ffca32);
+  border:0;color:#242119;padding-left:19px
+}
+.iw-popcorn .iw-intro :is(small,h2,p) {color:#242119}
+.iw-popcorn .iw-intro h2 {font-weight:800;letter-spacing:.04em}
+.iw-popcorn .iw-popcorn-art {border-left:1px dashed #38290d66;padding-left:8px}
+.iw-popcorn .iw-network {border-radius:18px;background:linear-gradient(130deg,#302f25,#23231e)}
+.iw-popcorn .iw-network>svg {color:var(--iw-accent)}
+.iw-popcorn .iw-canvas>svg {background:radial-gradient(#fff2 1px,transparent 1.2px) 0 0/22px 22px,#201f1a}
+.iw-popcorn .iw-tools>button,.iw-popcorn .iw-primary-tabs button {min-height:44px}

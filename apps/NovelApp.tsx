@@ -14,6 +14,7 @@ import { CharacterGroupFilterBar, filterCharactersByGroup, GROUP_FILTER_ALL } fr
 import { Robot, MaskHappy, PenNib, Books, FolderOpen } from '@phosphor-icons/react';
 import { trackEvent } from '../utils/analytics';
 import TokenImg from '../components/novel/NovelAvatar';
+import { PencilSimple as BookEdit, Trash as BookTrash } from '@phosphor-icons/react';
 import NovelThemePicker,{NovelMotif,NOVEL_DEFAULT_THEME,novelMotif} from '../components/novel/NovelThemePicker';
 
 const NovelApp: React.FC = () => {
@@ -427,22 +428,22 @@ const NovelApp: React.FC = () => {
                 <div className="bg-white/80 backdrop-blur-md z-20 shrink-0 border-b border-slate-100" style={{ paddingTop: 'var(--chrome-top)' }}>
                     <div className="flex items-center justify-between px-6 py-3">
                     <button onClick={closeApp} className="p-3 -ml-3 rounded-full hover:bg-slate-100 active:scale-95 transition-all"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6 text-slate-600"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" /></svg></button>
-                    <span className="novel-shelf-title">我的手稿</span>
+                    <span className="novel-shelf-title">笔友会</span>
                     <div className="flex gap-2">
-                        <button onClick={() => { setView('library'); trackEvent('打开角色库'); }} className="w-10 h-10 bg-white text-slate-600 border border-slate-200 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-transform hover:bg-slate-50"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" /></svg></button>
-                        <button onClick={() => { setView('create'); resetTempState(); setActiveTheme(getTheme(NOVEL_DEFAULT_THEME)); trackEvent('打开新建书稿页'); }} className="w-10 h-10 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-transform hover:bg-black"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg></button>
+                        <button aria-label="打开角色库" onClick={() => { setView('library'); trackEvent('打开角色库'); }} className="w-10 h-10 bg-white text-slate-600 border border-slate-200 rounded-full flex items-center justify-center shadow-sm active:scale-95 transition-transform hover:bg-slate-50"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" /></svg></button>
+                        <button aria-label="新建书稿" onClick={() => { setView('create'); resetTempState(); setActiveTheme(getTheme(NOVEL_DEFAULT_THEME)); trackEvent('打开新建书稿页'); }} className="w-10 h-10 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-transform hover:bg-black"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg></button>
                     </div>
                     </div>
                 </div>
                 <div className="novel-filters" aria-label="书稿筛选">{[['all', '全部'], ['active', '创作中'], ['done', '已完结']].map(([id, label]) => <button key={id} aria-pressed={shelfFilter === id} onClick={() => setShelfFilter(id)}>{label}</button>)}</div>
                 <div className="novel-shelf-grid p-4 grid grid-cols-2 gap-3 overflow-y-auto pb-12 content-start">
-                    <section className="novel-shelf-hero"><div><small>THE WRITING ROOM</small><h2>笔友会</h2><p>给每一个故事，留一席书架。</p></div><NovelMotif id={NOVEL_DEFAULT_THEME} className="novel-shelf-motif"/></section>
+                    <section className="novel-shelf-hero"><div><small>THE WRITING ROOM</small><h2>我的手稿</h2><p>{novels.length} 本书稿　·　{novels.filter(b=>b.completion?.completedAt).length} 本已完结</p></div><NovelMotif id={NOVEL_DEFAULT_THEME} className="novel-shelf-motif"/></section>
                     {novels.filter(b => shelfFilter === 'all' || (shelfFilter === 'done' ? !!b.completion?.completedAt : !b.completion?.completedAt)).map(book => {
                         const style = getTheme(book.coverStyle);
                         const wordCount = book.segments.reduce((acc, seg) => acc + (seg.type === 'story' ? seg.content.length : 0), 0);
                         const bgStyle = book.coverImage ? { backgroundImage: `url(${book.coverImage})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {};
                         return (
-                            <div key={book.id} onClick={() => { setActiveBook(book); setView('write'); trackEvent('打开书稿写作页'); }} className="novel-shelf-card group relative overflow-hidden cursor-pointer flex flex-col">
+                            <div key={book.id} onClick={() => { setActiveBook(book); setView('write'); trackEvent('打开书稿写作页'); }} style={novelThemeStyle(style.id)} className="novel-shelf-card group relative overflow-hidden cursor-pointer flex flex-col">
                                 <div className={`novel-cover shrink-0 ${style.bg} relative p-4 flex flex-col justify-end`} style={{ ...novelThemeStyle(style.id), ...bgStyle }}>
                                     <div className={`absolute inset-0 ${book.coverImage ? 'bg-black/30' : ''}`}></div>
                                     {!book.coverImage&&<NovelMotif id={style.id} className="novel-cover-motif"/>}
@@ -452,8 +453,8 @@ const NovelApp: React.FC = () => {
                                     <p className="text-xs opacity-60 mb-2">{book.completion?.completedAt ? "已完结" : "创作中"} · {book.segments.filter(s => s.focus === "chapter_summary").length + 1} 章</p>
                                     <div className="flex items-center justify-between pt-3 border-t border-slate-50"><div className="flex -space-x-2">{characters.filter(c => book.collaboratorIds.includes(c.id)).map(c => (<TokenImg key={c.id} value={c.avatar} className="w-6 h-6 rounded-full border-2 border-white object-cover" />))}</div><span className="text-[10px] text-slate-400 font-mono bg-slate-50 px-2 py-0.5 rounded-full">{(wordCount/1000).toFixed(1)}k 字</span></div>
                                 </div>
-                                <button onClick={e => { e.stopPropagation(); handleEditBookSettings(book, 'shelf'); }} aria-label={`编辑${book.title || "书稿"}`} className="absolute z-20 top-1 left-1 p-3 text-xs text-slate-700 bg-white/90 rounded-full">编辑</button>
-                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} aria-label={`删除${book.title || "书稿"}`} className="absolute z-20 top-1 right-1 p-3 text-slate-500 bg-white/80 rounded-full">×</button>
+                                <button onClick={e => { e.stopPropagation(); handleEditBookSettings(book, 'shelf'); }} aria-label={`编辑${book.title || "书稿"}`} className="book-edit"><BookEdit size={16}/></button>
+                                <button onClick={(e) => { e.stopPropagation(); handleDeleteBook(book.id); }} aria-label={`删除${book.title || "书稿"}`} className="book-trash"><BookTrash size={16}/></button>
                             </div>
                         );
                     })}

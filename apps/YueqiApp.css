@@ -26,3 +26,14 @@
 .yq-home h1{text-align:center;text-indent:2px}.yq-home .yq-answer{text-align:center;text-indent:5px}
 
 .yq-music-heading{margin:12px 0 2px;font-size:13px;letter-spacing:1px;color:#c9d9c6}.yq-builtin-playlist{margin-top:6px;max-height:none}.yq-builtin-playlist>div{padding:0 8px}.yq-builtin-playlist>div:last-child{border-bottom:0}
+
+.yueqi {background:radial-gradient(ellipse at 42% 16%,#334549,transparent 41%),linear-gradient(160deg,#111f2e,#122030 60%,#1f3639)}
+.yq-orbit {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.yq-home .yq-moon {left:50%;margin-left:-42px;top:26px}
+.yq-home .yq-sheep {right:21%;bottom:17px}
+.yq-home .yq-companion {background:linear-gradient(100deg,#dce9bc18,#ffffff04);border:1px solid #b5cb9e52}
+.yq-home .yq-grid>button {border-color:#c1dcca38;min-height:140px;padding:15px 12px}
+.yq-home .yq-grid>button:nth-child(2),.yq-home .yq-grid>button:nth-child(3) {background:linear-gradient(135deg,#7ca8dd1c,#ffffff04)}
+.yq-home .yq-grid>button:nth-child(2) svg,.yq-home .yq-grid>button:nth-child(3) svg {color:#b5daf4}
+.yq-home .yq-grid small {font-size:11px;color:#cdd8d7}
+.yq-home .yq-grid span {font-size:11px;color:#f6dfa4}

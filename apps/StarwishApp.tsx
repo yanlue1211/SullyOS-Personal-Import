@@ -1,3 +1,4 @@
+import {PersonalMotif} from '../features/personal/appearance';
 import {bottleArea,bottleOrigin} from '../features/starwish/shelf';
 import {keptKey,readUserKeeps,setUserKeep} from '../features/starwish/userKeeps';
 import StarNotes from '../features/starwish/StarNotes';
@@ -45,7 +46,9 @@ export default function StarwishApp(){
  <header className="swish-header"><button className="swish-back" aria-label="返回" disabled={busy} onClick={()=>{if(!back())os.closeApp();}}>‹</button><span className="swish-eyebrow" style={{margin:0}}>LITTLE THINGS, KEPT CLOSE</span><select aria-label="选择角色" value={charId} disabled={busy} onChange={e=>setCharId(e.target.value)}>{os.characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></header>
  {error&&<div className="swish-error" role="alert">{error}</div>}
  {!selectedChar?<div className="swish-empty">先在神经链接添加一位伙伴，再一起收藏日常吧。</div>:<>
- {page==='home'&&<><section className="swish-hero"><p className="swish-eyebrow">A BOTTLE OF OUR DAYS</p><h1 className="swish-heading">星愿瓶</h1><p className="swish-subtitle">装下心愿、想说的话，<br/>和藏在日常里的小小心意。</p><div className="swish-hero-orbit"><PaperStar color={p.colors[0]}/></div></section>
+ {page==='home'&&<><section className="swish-hero"><p className="swish-eyebrow">A BOTTLE OF OUR DAYS</p><h1 className="swish-heading">星愿瓶</h1><p className="swish-subtitle">装下心愿、想说的话，<br/>和藏在日常里的小小心意。</p><div className="swish-hero-orbit">{theme==='matcha'||theme==='soda'||theme==='honey'
+   ? <PersonalMotif className="swish-patch" theme={theme==='matcha'?'green':theme==='soda'?'blue':'yellow'}/>
+   : <PaperStar color={p.colors[0]}/>}</div></section>
  <div className="swish-library-entries"><button aria-label="星笺成册" onClick={()=>{setShelf('albums');setAlbumStage('pending');setAlbumKind('all');setBottleId('');setKept(false);setPage('albums');}}><span aria-hidden="true">✧</span><strong>星笺成册</strong><small>一瓶心意，一册回忆</small></button><button aria-label="心尖拾光" onClick={()=>{setShelf('keepsakes');setBottleId('');setKeptOwner('char');setKept(true);setPage('collection');}}><span aria-hidden="true">✶</span><strong>心尖拾光</strong><small>{selectedChar.name}挑选的珍藏</small></button></div>
  <nav className="swish-tabs swish-home-categories" aria-label="瓶子分类">{[['shared','我们的瓶子'],['private','悄悄准备']].map(([key,label])=><button key={key} aria-pressed={shelf===key} onClick={()=>{setShelf(key);setBottleId('');setKept(false);}}>{label}</button>)}</nav>
  <div className="swish-shelf">{state.bottles.filter(b=>bottleArea(b)===shelf).map(b=><button className="swish-shelf-item" key={b.id} onClick={()=>openBottle(b)}><BottleArt bottle={b} small/><strong>{b.name}</strong><small>{status(b)} · {stats(b).total}/{b.capacity}颗</small></button>)}</div>

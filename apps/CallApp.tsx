@@ -1,3 +1,5 @@
+import { callPalettes, callVars, resolveCallSkin } from '../features/personal/calls/skins';
+import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { withReasoningEffort } from '../utils/reasoningEffort';
 import { LAUNCH, takeRedial, showResult, summary, historyChanged, type Result, type Target } from '../features/personal/calls/results';
 import {answerDecision,answerPrompt,CALL_RHYTHM} from '../features/personal/calls/outgoing';
@@ -562,7 +564,7 @@ ${mode === 'video' ? '台词只写说出口的话；屏幕旁白是唯一例外�
   return [coreContext, timeContext, callPrompt, voiceLangPrompt, innerVoiceEnabled ? INNER_VOICE_SYSTEM : '', CALL_RECORDING_GUIDE, mode === 'video' ? VIDEO_NARRATION_GUIDE : VOICE_CALL_NARRATION_GUIDE].filter(Boolean).join('\n\n');
 };
 const CallApp: React.FC = () => {
-  const { closeApp, openApp, characters, activeCharacterId, addToast, apiConfig, updateApiConfig, userProfile, customThemes, suspendCall, suspendedCall, clearSuspendedCall, updateCharacter, characterGroups, groups, realtimeConfig, memoryPalaceConfig } = useOS();
+  const { theme: callAppearance, closeApp, openApp, characters, activeCharacterId, addToast, apiConfig, updateApiConfig, userProfile, customThemes, suspendCall, suspendedCall, clearSuspendedCall, updateCharacter, characterGroups, groups, realtimeConfig, memoryPalaceConfig } = useOS();
 
   const [incomingLaunch, setIncomingLaunch] = useState<IncomingCall | null>(null);
   useEffect(() => { const take=()=>{const launch=takeIncomingCallLaunch();if(launch)setIncomingLaunch(launch);};take();window.addEventListener(INCOMING_CALL_LAUNCH,take);return()=>window.removeEventListener(INCOMING_CALL_LAUNCH,take); }, []);
@@ -1309,7 +1311,9 @@ const CallApp: React.FC = () => {
     input.click();
   };
   // 从角色聊天主题中提取强调色，用于通话界面的按钮和高亮
+  const callSkin = resolveCallSkin(callAppearance, selectedCharId);
   const accentColor = useMemo(() => {
+    if (callSkin) return callPalettes[callSkin][lightTheme ? 2 : 4];
     const themeId = selectedChar?.bubbleStyle || 'default';
     const theme: ChatTheme | undefined = customThemes?.find((t: ChatTheme) => t.id === themeId) || PRESET_THEMES[themeId];
     const raw = (theme?.user?.backgroundColor || '#8b5cf6').trim();
@@ -1324,7 +1328,7 @@ const CallApp: React.FC = () => {
       if (lum < 90) return '#a78bfa';
     }
     return raw;
-  }, [selectedChar?.bubbleStyle, customThemes]);
+  }, [selectedChar?.bubbleStyle, customThemes, callSkin, lightTheme]);
   const callScrollableRef = useRef<HTMLDivElement | null>(null);
   const draftInputRef = useRef<HTMLInputElement | null>(null);
   // 输入面板默认展开，但「进入通话」时不能自动聚焦输入框——移动端一聚焦就弹
@@ -3535,7 +3539,18 @@ ${sentencePlan}`;
     return (
       <div className={`relative h-full w-full bg-gradient-to-b text-white flex flex-col overflow-hidden ${lightTheme ? 'sully-call-light from-[#f5f2fd] via-[#eef0f8] to-[#e9ecf5]' : 'from-[#140d28] via-[#0a0613] to-[#05030c]'}`}>
         {lightTheme && <style>{CALL_LIGHT_THEME_CSS}</style>}
-        {ringing&&<div role="dialog" aria-label="正在呼叫" className="absolute inset-0 z-[200] flex flex-col items-center justify-center gap-6 bg-slate-900/95 text-white">
+        {ringing && callSkin && selectedChar && <div className="tel-ring keep-white" style={callVars(callSkin)} role="dialog" aria-label="正在呼叫">
+          {selectedChar.avatar && <TokenImg className="tel-ring-bg" value={selectedChar.avatar} alt=""/>}
+          <div className="tel-ring-inner">
+            <div className="tel-ring-head">
+              <div className="tel-ring-photo">{selectedChar.avatar ? <TokenImg value={selectedChar.avatar} alt=""/> : selectedChar.name.slice(0,1)}</div>
+              <h2>{chatCharacterDisplayName(selectedChar)}</h2>
+              <p>{callMode==='video'?'视频':'语音'}呼叫中…</p>
+            </div>
+            <div className="tel-ring-actions"><button type="button" onClick={()=>void finishDial('cancelled')}><PhoneDisconnect weight="fill"/>取消呼叫</button></div>
+          </div>
+        </div>}
+        {ringing&&(!callSkin || !selectedChar)&&<div role="dialog" aria-label="正在呼叫" className="absolute inset-0 z-[200] flex flex-col items-center justify-center gap-6 bg-slate-900/95 text-white">
           <strong>{selectedChar?.name}</strong><span>{callMode==='video'?'视频':'语音'}呼叫中…</span>
           <button className="rounded-full bg-rose-500 text-white px-6 py-3" onClick={()=>void finishDial('cancelled')}>取消呼叫</button>
         </div>}
@@ -4084,6 +4099,8 @@ ${sentencePlan}`;
   return (
     <div
       className={`sully-call-session h-full w-full relative text-white flex flex-col overflow-hidden ${lightTheme ? 'sully-call-light bg-[#eef0f7]' : 'bg-[#0a0613]'}`}
+      data-tel-skin={callSkin}
+      style={callVars(callSkin)}
       data-avatar-touch-pending={pendingAvatarTouchCount}
       data-call-video-layout={callMode === 'video' ? videoCallLayout : undefined}
     >
@@ -4145,8 +4162,8 @@ ${sentencePlan}`;
         </div>
         {/* name block */}
         <div className={`${callMode === 'video' ? 'pt-3' : 'pt-7'} text-center`}>
-          {callMode !== 'video' && <div className="text-sm" style={{ color: `${accentColor}cc`, textShadow: `0 0 12px ${accentColor}` }}>❀</div>}
-          <h1 className={`sully-call-name font-serif leading-none tracking-wide text-white ${callMode === 'video' ? 'text-[1.55rem]' : 'mt-0.5 text-[2.6rem]'}`} style={{ textShadow: `0 0 26px ${accentColor}aa, 0 0 6px ${accentColor}66` }}>{selectedChar?.name || '未选择'}</h1>
+          {callMode !== 'video' && <div className="text-sm" style={{ color: `${accentColor}cc`, textShadow: `0 0 12px ${accentColor}` }}>{callSkin ? callPalettes[callSkin][5] : '❀'}</div>}
+          <h1 className={`sully-call-name font-serif leading-none tracking-wide text-white ${callMode === 'video' ? 'text-[1.55rem]' : 'mt-0.5 text-[2.6rem]'}`} style={{ textShadow: `0 0 26px ${accentColor}aa, 0 0 6px ${accentColor}66` }}>{callSkin && selectedChar ? chatCharacterDisplayName(selectedChar) : selectedChar?.name || '未选择'}</h1>
           {callMode === 'video' ? (
             <div className="mt-1 flex items-center justify-center gap-2 text-[8px] tracking-[0.18em] text-white/48">
               <span>{connSub}</span><span style={{ color: accentColor }}>◆</span><span className="tabular-nums text-[13px] font-light" style={{ color: accentColor }}>{formatDuration(elapsedSeconds)}</span>

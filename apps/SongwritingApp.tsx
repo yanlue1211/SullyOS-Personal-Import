@@ -1673,6 +1673,11 @@ const SongwritingApp: React.FC = () => {
     };
 
     useLocalBackHandler(()=>{if(showCoverConfirm){setShowCoverConfirm(false);return true;}if(showCustomPrompt){setShowCustomPrompt(false);return true;}return false;},60,showCustomPrompt||showCoverConfirm);
+    useLocalBackHandler(() => {
+        if (showCovers) setShowCovers(null);
+        else setListen(false);
+        return true;
+    }, 20, view === 'shelf' && (!!showCovers || listen));
     const renderCoverModal = () => activeSong ? (
                 <Modal isOpen={showCoverConfirm} title="给这首歌选个封面" onClose={() => setShowCoverConfirm(false)}>
                     <div className="space-y-4">
@@ -2136,7 +2141,7 @@ const SongwritingApp: React.FC = () => {
     // ==================== RENDER ====================
 
     // --- Shelf View ---
-    if(view==='shelf'&&showCovers)return <React.Suspense fallback={<div>正在打开翻唱…</div>}><CoverStudio initial={showCovers} theme={studioTheme} colors={MusicC} characters={characters} back={()=>setShowCovers(null)}/></React.Suspense>;
+    if(view==='shelf'&&showCovers)return <React.Suspense fallback={<div>正在打开翻唱…</div>}><CoverStudio returnLabel={listen ? "原创" : "手帖"} initial={showCovers} theme={studioTheme} colors={MusicC} characters={characters} back={()=>setShowCovers(null)}/></React.Suspense>;
     if (view === 'shelf') {
         // A Haimian full-song result is a finished audio work even if its lyrics were not separately finalized.
         // Keep the original lyric status intact, only change the bookshelf grouping.
@@ -2148,7 +2153,7 @@ const SongwritingApp: React.FC = () => {
             <div
                 className="sw-shelf h-full w-full flex flex-col relative overflow-hidden" data-thread={studioColors[studioTheme]}>
                 <header className="sw-shelf-top">
-                    <button aria-label="返回桌面" onClick={closeApp}>‹</button>
+                    <button aria-label={listen ? "返回手帖" : "返回桌面"} onClick={listen ? () => setListen(false) : closeApp}>‹</button>
                     <h1>歌词手帖</h1>
                     <button title="新建歌词本" onClick={() => { trackEvent('开始新建乐谱'); setView('create'); }}>＋ 写歌</button>
                 </header>
