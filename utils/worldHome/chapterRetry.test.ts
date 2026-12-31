@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { DB } from '../db';
 import { safeFetchJson } from '../safeApi';
 import { chapterDays, dueChapterClock } from './chapters';
-import { retryWorldChapter } from './engine';
+import { retryWorldChapter, stopWorldRun } from './engine';
 import type { WorldProfile, WorldEpisode, APIConfig, CharacterProfile } from '../../types';
 
 vi.mock('../safeApi', async original => ({ ...await original<typeof import('../safeApi')>(), safeFetchJson: vi.fn() }));
@@ -56,4 +56,11 @@ it('等待期间世界被删除，不重建世界或纪事', async () => {
     expect((await retry()).ok).toBe(false);
     expect(await DB.getWorld(id)).toBeNull();
     expect(await DB.getWorldEpisodes(id)).toEqual([]);
+});
+
+it('停止补写时丢弃迟到的总结，保留旧线程与原文', async () => {
+    vi.mocked(safeFetchJson).mockImplementationOnce(async () => { stopWorldRun(id); return reply; });
+    expect((await retry()).reason).toBe('stopped');
+    expect((await DB.getWorld(id))!.threads).toEqual(world.threads);
+    expect((await DB.getWorld(id))!.chapters?.length || 0).toBe(0);
 });

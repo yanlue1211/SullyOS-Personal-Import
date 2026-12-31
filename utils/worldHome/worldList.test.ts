@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import WorldHomeApp from '../../apps/WorldHomeApp';
 import { DB } from '../db';
-import { mergeRelationshipEdits } from './engine';
+import { mergeRelationshipEdits, retryWorldChapter, isWorldRunning } from './engine';
 import { settleTurns } from '../testSettle';
 
 
@@ -55,4 +55,34 @@ it('模拟世界在第 60 轮还剩五天，第 80 轮显示单独补写入口',
         await act(settleTurns);
         expect(host.textContent).toContain('补写第 1 卷总结');
     } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it('等待期间可停止，收尾后恢复观测按钮并在重新进入时保留提示', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const world: import('../../types').WorldProfile = { id: 'stop-ui', name: '镇', worldview: '', mode: 'light', timeMode: 'sim', clockSegs: 4, storyClock: 80,
+        memberIds: [], npcs: [], houses: [], relationships: [], createdAt: 1, updatedAt: 1 };
+    await DB.saveWorld(world);
+    const host = document.body.appendChild(document.createElement('div')), root = createRoot(host);
+    const open = async (key:string) => {
+        await act(async () => root.render(createElement(WorldHomeApp, {key, launchWorldId:world.id})));
+        await act(settleTurns);
+        await act(settleTurns);
+    };
+    try {
+        await open('before');
+        let release!: () => void;
+        const gate = new Promise<void>(resolve => { release = resolve; });
+        vi.spyOn(DB, 'getWorld').mockImplementationOnce(async () => { await gate; return world; });
+        let run!: ReturnType<typeof retryWorldChapter>;
+        await act(async () => { run = retryWorldChapter({ world, characters:[], apiConfig:os.apiConfig as any }); });
+        const stop = [...host.querySelectorAll('button')].find(b => b.textContent === '停止')!;
+        await act(async () => stop.click());
+        expect(stop.disabled).toBe(true);
+        expect(isWorldRunning(world.id)).toBe(true);
+        await act(async () => { release(); await run; });
+        expect(host.textContent).toContain('观测 · 推进一段');
+        expect(host.textContent).toContain('已停止');
+        await open('after');
+        expect(host.textContent).toContain('原文已保留');
+    } finally { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });

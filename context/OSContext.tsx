@@ -3393,7 +3393,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   const char = charactersRef.current.find(c => c.id === d.charId);
                   if (char) markAmsgStateDirty({ char, userProfile: userProfileRef.current, groups: groupsRef.current, realtimeConfig: realtimeConfigRef.current });
                   addToast('重演已保存，剧情、私信、羁绊和伏笔已同步', 'success');
-              } else {
+              } else if (result.reason !== 'stopped') {
                   addToast(result.reason === 'not-latest' ? '已有新的观测，请刷新后重演最新一段' : result.reason === 'archived' ? '这一段已结卷归档，不能单独重演' : '重演未保存，原记录已保留，请重试', 'error');
               }
           } catch (err) {

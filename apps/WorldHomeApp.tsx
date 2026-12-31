@@ -25,7 +25,7 @@ import { getChibi } from '../utils/vrWorld/chibi';
 import TokenImg from '../components/os/TokenImg';
 import { WorldScheduler, toTickEntries } from '../utils/worldHome/scheduler';
 import { editPhoneEntry, type PhoneEntry } from '../utils/worldHome/phoneEdit';
-import { retryWorldChapter, isWorldRunning, injectWorldCard, mergeRelationshipEdits } from '../utils/worldHome/engine';
+import { stopWorldRun, worldStopping, worldNotice, retryWorldChapter, isWorldRunning, injectWorldCard, mergeRelationshipEdits } from '../utils/worldHome/engine';
 import { worldTimeLabel, worldTzLabel, isNightWorld, houseOf, NARRATIVE_STYLES, buildNpcRollPrompt, parseRolledNpcs, realObserveTarget, clampRealClockToNow, migrateWorldDaySegs, SEGMENTS_PER_DAY } from '../utils/worldHome/prompts';
 import { COMMON_TIMEZONES } from '../utils/timezone';
 import { chapterDays, dueChapterClock, SIM_CHAPTER_DAYS, SIM_CHAPTER_CLOCKS } from '../utils/worldHome/chapters';
@@ -1194,13 +1194,15 @@ const WorldView: React.FC<{
         setRetrying(true);
         try {
             const result = await retryWorldChapter({ world, characters, apiConfig });
-            if (!result.ok) {
+            if (!result.ok && result.reason !== 'stopped') {
                 addToast(result.reason === 'no-api' ? '请先配置家园或聊天 API' : '本卷未写入，请核对进度或稍后重试', 'error');
                 onWorldUpdated();
             }
         } finally { setRetrying(false); }
     };
     const [episodes, setEpisodes] = useState<WorldEpisode[]>([]);
+    const [notice, setNotice] = useState(() => worldNotice(world.id));
+    const [stopping, setStopping] = useState(() => worldStopping(world.id));
     const [progress, setProgress] = useState<{ done: number; total: number; charName?: string } | null>(
         isWorldRunning(world.id) ? { done: 0, total: world.memberIds.length } : null
     );
@@ -1234,7 +1236,21 @@ const WorldView: React.FC<{
         const onStart = (e: any) => { if (e.detail?.worldId === world.id) setProgress({ done: 0, total: e.detail.total || members.length }); };
         const onBeat = (e: any) => { if (e.detail?.worldId === world.id) setProgress({ done: e.detail.done || 0, total: e.detail.total || members.length, charName: e.detail.charName }); };
         const onDone = (e: any) => { if (e.detail?.worldId === world.id) { loadEpisodes(); onWorldUpdated(); } };
-        const onEnd = (e: any) => { if (e.detail?.worldId === world.id) setProgress(null); };
+        const onTask = (e: CustomEvent) => {
+            if (e.detail?.worldId !== world.id) return;
+            setStopping(false);
+            setNotice(undefined);
+            setProgress({ done: 0, total: e.detail.kind === 'chapter' ? 1 : members.length });
+        };
+        const onStop = (e: CustomEvent) => { if (e.detail?.worldId === world.id) setStopping(true); };
+        const onEnd = (e: any) => {
+            if (e.detail?.worldId !== world.id) return;
+            setProgress(null);
+            setStopping(false);
+            setNotice(worldNotice(world.id));
+        };
+        window.addEventListener('world-task-start', onTask as EventListener);
+        window.addEventListener('world-stopping', onStop as EventListener);
         const onChapterStart = (e: any) => { if (e.detail?.worldId === world.id) addToast(`满 ${SIM_CHAPTER_DAYS} 天了，正在结第 ${e.detail.index} 卷…`, 'success'); };
         const onChapterDone = (e: any) => { if (e.detail?.worldId === world.id) { addToast(`第 ${e.detail.index} 卷总结好了，去翻翻这些天的故事`, 'success'); onWorldUpdated(); } };
         window.addEventListener('world-episode-start', onStart);
@@ -1244,6 +1260,8 @@ const WorldView: React.FC<{
         window.addEventListener('world-chapter-start', onChapterStart);
         window.addEventListener('world-chapter-done', onChapterDone);
         return () => {
+            window.removeEventListener('world-task-start', onTask as EventListener);
+            window.removeEventListener('world-stopping', onStop as EventListener);
             window.removeEventListener('world-episode-start', onStart);
             window.removeEventListener('world-beat-done', onBeat);
             window.removeEventListener('world-episode-done', onDone);
@@ -1261,7 +1279,6 @@ const WorldView: React.FC<{
             addToast('已经跟上现实时间啦——等过了这一段（早/中/晚/凌晨）再来观测', 'info');
             return;
         }
-        setProgress({ done: 0, total: members.length });
         WorldScheduler.triggerNow(world.id);
         trackEvent('触发一轮世界观测');
         addToast(world.timeMode === 'sim' ? '观测开始——世界推进一段（早/中/晚/凌晨），可以先去做别的' : '观测开始——演绎现实中刚过去的这一段，可以先去做别的', 'success');
@@ -1271,7 +1288,6 @@ const WorldView: React.FC<{
     const doReroll = (charId: string, charName: string, direction: string) => {
         if (isWorldRunning(world.id)) { addToast('还在演绎中，稍等', 'error'); return; }
         if (!latest) { addToast('还没有可重演的一轮', 'error'); return; }
-        setProgress({ done: 0, total: 1, charName });
         window.dispatchEvent(new CustomEvent('world-reroll-request', { detail: { worldId: world.id, charId, episodeId: latest.id, direction: direction.trim() || undefined } }));
         trackEvent('重演某个角色这一段');
         addToast(`正在重演 ${charName} 这一段…`, 'success');
@@ -1450,6 +1466,7 @@ const WorldView: React.FC<{
                     </div>
                 </div>
             )}
+            {!progress && notice && <div role="status" className={`mx-4 mt-3 rounded-2xl border p-3 text-xs leading-relaxed ${t.panel} ${t.textMain}`}>{notice}</div>}
             {/* 本轮没演出来的角色：提示 + 可重 roll */}
             {latest && (latest.failedCharIds?.length || 0) > 0 && !progress && (
                 <div className="mx-4 mt-3 rounded-2xl border border-rose-200 bg-rose-50/80 p-3">
@@ -1513,10 +1530,10 @@ const WorldView: React.FC<{
                                 <div className="text-[9.5px] font-bold text-white/60 tracking-wide mt-0.5">🌐 {worldTzLabel(world)} 当地时间</div>
                             )}
                         </div>
-                        <button onClick={observe} disabled={!!progress}
+                        <button type="button" onClick={progress ? () => stopWorldRun(world.id) : observe} disabled={stopping}
                             className="relative overflow-hidden wh-sheen shrink-0 px-4 py-2.5 rounded-2xl text-[12.5px] font-black tracking-wide text-amber-950 shadow-[0_6px_18px_rgba(255,180,60,.45)] disabled:opacity-60 active:scale-95 transition-transform"
                             style={{ background: 'linear-gradient(135deg,#ffd76e 0%,#ffb347 100%)' }}>
-                            <span className="relative z-10 flex items-center gap-1.5"><Sparkle size={15} weight="fill" />{progress ? '演绎中…' : '观测 · 推进一段'}</span>
+                            <span className="relative z-10 flex items-center gap-1.5">{!progress && <Sparkle size={15} weight="fill" />}{stopping ? '正在停止…' : progress ? '停止' : '观测 · 推进一段'}</span>
                         </button>
                     </div>
                     {progress && (
@@ -1528,7 +1545,7 @@ const WorldView: React.FC<{
                             <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
                                 <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%`, background: 'linear-gradient(90deg,#ffd76e,#ffb347)' }} />
                             </div>
-                            <div className="text-[9px] text-white/55 mt-1">可以离开这个界面，演绎在后台继续</div>
+                            <div className="text-[9px] text-white/55 mt-1">离开界面会继续演绎，停止后保留已保存的内容</div>
                         </div>
                     )}
                 </div>
@@ -2100,7 +2117,7 @@ const WorldHomeApp: React.FC<{ embedded?: boolean; launchWorldId?: string; onLau
             )}
 
             {view === 'world' && active && (
-                <WorldView
+                <WorldView key={activeId || undefined}
                     world={active}
                     characters={characters}
                     onEdit={() => { setDraft(active); setView('edit'); }}
