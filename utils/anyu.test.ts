@@ -316,3 +316,37 @@ it("只暂记明确本人事件，重述不重复，撤销来源不会留下虚�
   undo(b,e.id);
   expect(b.events).toHaveLength(0);
 });
+
+it("待确认睡眠跨轮提示实际病项，结算撤销后恢复，在线线下及后台遵循角色时区", async () => {
+  const {scheduledCare} = await import("../features/anyu/store");
+  const {b,c} = setup();
+  const char = {id:b.charId,name:"甲",customTimezoneEnabled:true,customTimezone:"Asia/Tokyo"};
+  c.name = "膝伤";
+  const start = Date.now() - 4 * 3600000;
+  c.start = start - 3600000;
+  const hint = "【安愈·待确认睡眠】";
+  expect(context(b)).not.toContain(hint);
+  const event = fromAction(b,{主体:"角色本人",病项:c.name,事件:"睡眠起点",状态:"已入睡",详情:"睡下了"},1,start)!;
+  b.events.push(event);
+  expect(context(b,false)).not.toContain(hint);
+  expect(context({...b,auto:false})).not.toContain(hint);
+  expect(context({...b,resumedAt:start+1})).not.toContain(hint);
+  await DB.saveCharacter(char as any);
+  await write(b);
+  const clock = new Date(start).toLocaleTimeString("zh-CN",{timeZone:char.customTimezone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+  for (const text of [await prompt(b.charId,char),await prompt(b.charId,char,undefined,true,true),await scheduledCare(b.charId,char.customTimezone)]) {
+    expect(text?.split(hint)).toHaveLength(2);
+    expect(text?.split(hint)[1]).toContain(clock);
+  }
+  const hidden = await prompt(b.charId,{...char,timeAwarenessEnabled:false});
+  expect(hidden).toContain(hint+"你记录");
+  const example = hidden.split(hint)[1].match(/<安愈>.*?<\/安愈>/)![0];
+  const wake = parse(example).action;
+  expect(wake).toMatchObject({病项:"膝伤",事件:"休息",已醒:true});
+  const id = await DB.saveMessage({charId:b.charId,role:"assistant",type:"text",content:"还想赖一会儿"});
+  await record(b.charId,wake,id);
+  expect(await prompt(b.charId,char)).not.toContain(hint);
+  expect(await scheduledCare(b.charId,char.customTimezone)).not.toContain(hint);
+  expect(await prompt(b.charId,char,id)).toContain(hint);
+  expect(await prompt(b.charId,char)).not.toContain(hint);
+});

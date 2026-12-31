@@ -337,7 +337,34 @@ function baseSummary(b: Book, c: Case, s: ReturnType<typeof status>) {
           : ""))
   );
 }
-export function context(b: Book, actions = true) {
+// Only a recorded start can reopen an earlier turn for reporting. Never infer wakefulness here.
+function pendingSleepHint(b: Book, now: number, tz?: string | null) {
+  let start: Entry | undefined;
+  let settled = -Infinity;
+  for (const e of b.events) {
+    if (e.at > now || e.at < (b.resumedAt || 0)) continue;
+    if (e.label === "睡眠起点" && (!start || e.at >= start.at)) start = e;
+    if ((e.label === "休息" || e.label === "居家休息") && sleepMinutes(e.detail))
+      settled = Math.max(settled, e.at);
+  }
+  if (!start || settled >= start.at) return "";
+  const c = b.cases.find(item => item.id === start.cid);
+  if (!c || c.paused || routine(c) || status(b, c, now).done) return "";
+  let stamp = "";
+  if (tz !== null) {
+    try {
+      stamp = new Date(start.at).toLocaleString("zh-CN", {
+        timeZone: tz, month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      }) + " ";
+    } catch { /* A bad timezone must not suppress the rest of the health prompt. */ }
+  }
+  const example = JSON.stringify({主体:"角色本人",病项:c.name,事件:"休息",状态:"已完成",分类:"夜睡",已醒:true,详情:"夜间睡眠结束，醒后仍在赖床"})
+    .replaceAll("<", "\\u003c");
+  return "\n【安愈·待确认睡眠】你" + (stamp ? "于 " + stamp : "") + "记录了本人睡眠起点（" + (start.category === "准备" ? "准备" : "已入睡") + "），尚未结算。每轮回复前必须结合自身实际状态判断这段睡眠是否结束。仅准备睡不代表睡着，秒回或用户醒来不能证明你醒了。醒后赖床、玩手机、聊天、不愿起床仍算醒；短暂醒来准备继续睡或证据不足则暂不报。"
+    + "仅此未结算睡眠可跨轮补报：若本人确认已醒，即便前几轮醒的也必须在本轮末尾隐藏补报一次，不必等用户问或在正文提及。已结算勿重复。按实际选夜睡、午睡、回笼觉或补觉，已知实睡分钟填数字，扣除清醒时间，未知不编造。示例仅示格式：<安愈>" + example + "</安愈>\n";
+}
+
+export function context(b: Book, actions = true, tz?: string | null) {
   if (!b.enabled) return "";
   const now=Date.now(), fatigue=fatigueAt(b,now);
   const states=new Map(b.cases.filter(c=>!routine(c)).map(c=>[c,status(b,c,now,fatigue)] as const));
@@ -410,7 +437,7 @@ export function context(b: Book, actions = true) {
     )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        guidance
+        guidance + pendingSleepHint(b, now, tz)
       : "") +
     (actions && b.auto ? incidentHint : "") +
     "\n"
