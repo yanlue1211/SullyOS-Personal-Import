@@ -72,3 +72,10 @@
 .tb-fox {width:26%;height:106px;transform:rotate(8deg)}
 .tb-root .tb-shop-mini,.tb-root .tb-product-card {border:1px solid #eee5d9;border-radius:18px;box-shadow:0 3px 8px #56301a05}
 .tb-root:not(.mt-root) .tb-bottom-nav {border-top:1px solid #f3e8da}
+
+/* Keep field focus inside its existing surface; preserve non-field keyboard focus. */
+.tb-root :is(select,textarea):focus,
+.tb-root input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):focus {
+  outline: none;
+  box-shadow: inset 0 -2px #ff872b;
+}

@@ -17,7 +17,12 @@
   position:relative; display:grid; place-items:center; flex:none; width:42px; height:42px;
   background:var(--thread-pale); border-radius:50%; color:var(--thread-ink);
 }
-[data-thread] .thread-picker:focus-within {outline:2px solid var(--thread-accent)}
+/* Only local keyboard focus shows a small interior marker; touching the picker leaves no extra mark. */
+[data-thread] .thread-picker:focus-within:not([data-pointer-focus])::after {
+  content:""; position:absolute; bottom:6px; left:calc(50% - 7px);
+  width:14px; height:2px; background:var(--thread-accent);
+  border-radius:1px; pointer-events:none;
+}
 [data-thread] .thread-picker select {
   position:absolute; inset:0; width:100%; max-width:none; height:100%; opacity:0; cursor:pointer;
   margin:0; padding:0; font-size:16px;

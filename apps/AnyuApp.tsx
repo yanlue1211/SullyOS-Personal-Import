@@ -1,4 +1,4 @@
-import { ThreadPicker } from '../features/personal/Thread';
+import { ThreadPicker, nativePickerFocus } from '../features/personal/Thread';
 import { usePersonalTheme, type PersonalTheme } from '../features/personal/appearance';
 import {IncidentForm, PlanEditor, PlanView} from "../features/anyu/Plans";
 import {compatible,defaultTrack,atTime,revise,parseProposal,observations,type Program} from "../features/anyu/management";
@@ -64,7 +64,7 @@ export default function AnyuApp({
           <Glyph n={7} />
         </button>
         <strong>安愈</strong>
-        <select aria-label="安愈角色" value={id} onChange={(e) => choose(e.target.value)}>
+        <select {...nativePickerFocus} aria-label="安愈角色" value={id} onChange={(e) => choose(e.target.value)}>
           {os.characters.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}

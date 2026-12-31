@@ -27,3 +27,10 @@
 .tapnest-app .tn-empty {background:linear-gradient(160deg,#fff,var(--tn-cream));border:1px dashed var(--tn-line)}
 .tapnest-app .tn-empty-art {background:radial-gradient(circle,var(--tn-sage) 0 49%,transparent 50%);border:1px dashed var(--tn-line);width:104px;height:104px}
 .tapnest-app .tn-empty-art>svg,.tapnest-app .tn-eyebrow,.tapnest-app .tn-brand-mark {color:var(--tn-green)}
+
+/* Keep field focus inside its existing surface; preserve non-field keyboard focus. */
+.tapnest-app :is(select,textarea):focus,
+.tapnest-app input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]):focus {
+  outline: none;
+  box-shadow: inset 0 -2px var(--thread-accent,#629975);
+}
