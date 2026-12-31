@@ -44,3 +44,17 @@
 
 /* Only the actual folded-star text, including collection previews. */
 .swish-app .swish-paper textarea,.swish-app .swish-letter-text,.swish-app .swish-collection-entry p{font-family:StarwishFinePen,system-ui,sans-serif;font-weight:400;font-style:normal}
+
+.swish-app .swish-hero {min-height:143px}
+.swish-hero-orbit .swish-patch {position:absolute;width:85px;height:100px;top:41px;right:7px;transform:rotate(7deg)}
+.swish-app .swish-library-entries {margin-bottom:14px}
+.swish-app .swish-library-entries button {border:1px solid #fff9;box-shadow:0 3px 0 #fff7}
+.swish-app .swish-tabs button {min-height:42px}
+.swish-app .swish-tabs button[aria-pressed=true] {background:var(--swish-ink);color:#fff}
+.swish-app .swish-shelf {gap:16px 12px}
+.swish-app .swish-shelf-item {
+  background:linear-gradient(#ffffff1c,#ffffff8c);border-radius:80px 80px 17px 17px;
+  border:1px solid #ffffff9c;padding:4px 2px 14px
+}
+.swish-app .swish-shelf-item small {opacity:.93}
+.swish-app .swish-shelf-item:after {bottom:-4px;left:3%;right:3%;height:5px;background:#ffffffe0;box-shadow:0 4px 5px #78587222}

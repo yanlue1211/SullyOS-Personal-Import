@@ -20,6 +20,7 @@ import {groupLabel,groupAlias,groupApi,groupInteraction,groupRoster,mentions,typ
 import {noteView} from '../utils/groupChat/visits';
 import {setVisibleGroup} from '../utils/groupChat/presence';
 import {useChatDraftText} from '../hooks/useChatDraft';
+import Popcorn from '../features/personal/Popcorn';
 import './groupFriends.css';
 import '../components/chat/FrameBubbles.css';
 import { useCropPicker } from '../components/os/ImageCropDialog';
@@ -2485,7 +2486,7 @@ ${memberTimeline || '(暂无互动记录)'}
 
     if (view === 'list') {
         return (
-            <div className="h-full w-full bg-slate-50 flex flex-col font-light">
+            <div className="pop-list h-full w-full flex flex-col">
                 <ChatRuntimeStyle />
                 {/* safe-top spacer 透明 + backdrop-blur，下方容器/list bubbles 透出+模糊（跟 iOS 系统 status bar 一致），避免 header 白 bg 在刘海下铺一条突兀白带 */}
                 <div className="shrink-0 z-10 sticky top-0">
@@ -2496,13 +2497,18 @@ ${memberTimeline || '(暂无互动记录)'}
                     </button>
                     <span className="font-medium text-slate-700 text-lg tracking-wide pl-2">群聊列表</span>
                     <div className="flex-1"></div>
-                    <button onClick={() => { setModalType('create'); setSelectedMembers(new Set()); setTempGroupName(''); setMemberGroupId(GROUP_FILTER_ALL); trackEvent('打开创建群聊弹窗'); }} className="p-2 -mr-2 text-violet-500 bg-violet-50 hover:bg-violet-100 rounded-full transition-colors">
+                    <button aria-label="创建群聊" onClick={() => { setModalType('create'); setSelectedMembers(new Set()); setTempGroupName(''); setMemberGroupId(GROUP_FILTER_ALL); trackEvent('打开创建群聊弹窗'); }} className="p-2 -mr-2 text-violet-500 bg-violet-50 hover:bg-violet-100 rounded-full transition-colors">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-6 h-6"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
                     </button>
                     </div>
                 </div>
 
-                <div className="p-4 space-y-3 overflow-y-auto">
+                <div className="pop-groups p-4 space-y-3 overflow-y-auto">
+                    <div className="pop-ticket">
+                        <div><small>GROUP CHAT　/　{String(groups.length).padStart(2,'0')}</small>
+                          <h2>{groups.length ? "大家都在这儿" : "建个群聊吧"}</h2></div>
+                        <Popcorn className="pop-bucket"/>
+                    </div>
                     {groups.map(g => (
                         <div key={g.id} onClick={() => { setActiveGroup(g); setView('chat'); }} className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4 active:scale-[0.98] transition-all cursor-pointer group hover:bg-violet-50/30">
                             {/* Group Avatar Logic */}

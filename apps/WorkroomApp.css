@@ -71,3 +71,28 @@
 @media(max-width:350px){.wr-root .wr-shelf{padding-inline:12px}.wr-root .wr-theme-select{max-width:88px}.wr-root .wr-app-icon{width:56px;height:56px}}
 
 .wr-root[data-personal-theme] .wr-welcome{min-height:126px}
+
+.wr-root[data-personal-theme] .wr-start {margin:auto;text-align:center;color:var(--wr-muted);padding:20px;font-size:13px}
+.wr-start img {width:110px;height:135px;margin:0 auto 20px}
+.wr-start h2 {font:600 22px serif;color:var(--wr-ink);margin-bottom:10px}
+.wr-root[data-personal-theme] .wr-shelf {
+  padding:16px 16px 40px;background-image:radial-gradient(var(--wr-line) .7px,transparent .9px);background-size:16px 16px
+}
+.wr-root[data-personal-theme] .wr-welcome {border:1px dashed var(--wr-accent);margin-bottom:16px;padding:16px}
+.wr-root[data-personal-theme] .wr-creator-badge {height:90px;width:26%}
+.wr-root .wr-app-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.wr-root .wr-app-shortcut {
+  padding:14px 16px; background:var(--wr-card);border:1px solid var(--wr-line);border-radius:19px;
+  align-items:flex-start;box-shadow:0 3px 0 var(--wr-line)
+}
+.wr-root .wr-app-shortcut strong {font-size:16px;font-weight:650}
+.wr-root .wr-app-shortcut small {font-size:12px}
+.wr-root[data-personal-theme] .wr-app-shortcut .wr-app-icon {
+  border-radius:14px;width:45px;height:45px;box-shadow:none;color:var(--wr-accent);background:var(--wr-soft)
+}
+.wr-root[data-personal-theme] .wr-app-shortcut:last-child {
+  grid-column:1/-1;align-items:center;flex-direction:row;gap:10px;padding:11px;
+  background:var(--wr-ink);color:#fff
+}
+.wr-root[data-personal-theme] .wr-app-shortcut:last-child small {color:white;margin-left:auto;opacity:.8}
+.wr-root .wr-app-shortcut:active {transform:translateY(2px);box-shadow:none}

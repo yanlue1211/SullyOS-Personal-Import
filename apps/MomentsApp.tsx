@@ -5,7 +5,7 @@ import MomentsApiMonitor from "./momentsApiMonitor";
 import MomentsKanataApiLink, { useMomentsKanataApiLink } from "../components/settings/MomentsKanataApiLink";
 import { writeSharedMomentsKanataApi } from "../utils/momentsKanataApi";
 import { BackgroundApiEditor } from "../components/settings/BackgroundApiEditor";
-import {PencilSimple, Trash} from "@phosphor-icons/react";
+import {Camera, GearSix, PencilSimple, Trash} from "@phosphor-icons/react";
 import {revisePost} from "../features/moments/revisions";
 import React, { useEffect, useRef, useState } from "react";
 import { useOS } from "../context/OSContext";
@@ -377,7 +377,7 @@ export default function MomentsApp() {
                 disabled={!config.enabled || viewer !== "user"}
                 onClick={startCompose}
               >
-                ▣
+                <Camera weight="duotone" size={23}/>
               </button>
               <button
                 aria-label="朋友圈设置"
@@ -386,7 +386,7 @@ export default function MomentsApp() {
                   setPage("settings");
                 }}
               >
-                ⚙
+                <GearSix size={22}/>
               </button>
             </>
           )}
@@ -436,6 +436,13 @@ export default function MomentsApp() {
                   ) : (
                     <div className="mm-landscape">
                       <span>日常之间</span>
+                      <svg viewBox="0 0 400 218" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">
+                        <path fill="#c8dac6" d="M0 120Q68 59 172 111T400 66V218H0Z"/>
+                        <path fill="#81a69e" d="M0 103Q85 83 185 142T400 96V218H0Z"/>
+                        <path fill="#477878" d="M0 151Q150 175 267 119T400 127V218H0Z"/>
+                        <path fill="#2d5254" d="M0 133Q100 145 207 170T400 149V218H0Z"/>
+                        <path stroke="#46625e" strokeWidth="1.6" fill="none" d="M175 60q6-1 10 5 0-5 9-9m10-14q5 0 8 4 0-4 7-6"/>
+                      </svg>
                     </div>
                   )}
                 </button>

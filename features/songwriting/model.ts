@@ -1,6 +1,6 @@
 import type { SongLine, SongSheet } from "../../types";
 export const SONGWRITING_UPDATED = "songwriting-history-updated";
-export type StudioTheme = "moon-sheep" | "ocean-dog";
+export type StudioTheme = "moon-sheep" | "ocean-dog" | "star-fox";
 export type Scope = "line" | "section" | "song";
 export interface LyricProposal {
   id: string;

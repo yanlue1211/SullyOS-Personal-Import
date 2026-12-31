@@ -147,3 +147,37 @@
 }
 .sully-inbox-actions svg { font-size: 20px; }
 .sully-inbox-actions button + button { border-top: 1px solid #edf2ef; }
+
+/* Leave a custom inbox and its original layout hooks intact. */
+.sully-inbox[data-thread] {
+  background:linear-gradient(155deg,var(--thread-pale),var(--thread-wash) 44%);
+  position:relative; color:var(--thread-ink);
+}
+.sully-inbox[data-thread] .sully-inbox-header {
+  grid-template-columns:42px 1fr 42px;
+  padding:0 14px; gap:7px; height:66px;
+}
+.sully-inbox[data-thread] .sully-inbox-header b {font-size:19px;letter-spacing:.04em}
+.sully-inbox[data-thread] .sully-inbox-header button:last-child {
+  height:42px; border-radius:50%; background:var(--thread-deep);color:white
+}
+.inbox-lens {position:absolute;top:calc(var(--safe-top,0px) + 83px);left:32px;pointer-events:none;color:var(--thread-muted)}
+.sully-inbox[data-thread] .sully-inbox-search {
+  flex:none; margin:4px 16px 15px; padding:0 12px 0 42px; height:44px;
+  text-align:left; background:white; border-radius:16px;
+}
+.sully-inbox[data-thread] .sully-inbox-search::placeholder {color:var(--thread-muted)}
+.sully-inbox[data-thread] .sully-inbox-list {
+  margin:0 9px; border-radius:22px 22px 0 0; background:#fff; border:1px solid #fff;
+}
+.sully-inbox[data-thread] .sully-inbox-row {padding:13px;gap:11px;color:#24312f}
+.sully-inbox[data-thread] .sully-inbox-row[data-pinned=true] {background:var(--thread-wash)}
+.sully-inbox[data-thread] .sully-inbox-row:active {background:var(--thread-pale)}
+.sully-inbox[data-thread] .sully-inbox-name svg {display:inline;vertical-align:-1px;margin-right:5px;color:var(--thread-accent)}
+.sully-inbox[data-thread] .sully-inbox-time {font-size:12px;opacity:1;color:var(--thread-muted)}
+.sully-inbox[data-thread] .sully-inbox-avatar {background:var(--thread-pale);color:var(--thread-ink);border-radius:18px}
+.sully-inbox[data-thread] [data-kind=group] .sully-inbox-avatar {border:2px solid #ffcf43;background:#ffe285;color:#242218}
+.sully-inbox[data-thread] + .sully-inbox-overlay .sully-inbox-actions {top:calc(var(--safe-top,0px) + 66px)}
+.sully-inbox[data-thread] .sully-inbox-search:focus {
+  outline:2px solid var(--thread-accent); outline-offset:1px;
+}

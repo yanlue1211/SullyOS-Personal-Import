@@ -40,7 +40,7 @@ import {
   type LyricProposal,
 } from "../../features/songwriting/model";
 import SongwritingCard from "./SongwritingCard";
-import { StudioMascot, ThemeSwitch } from "./StudioTheme";
+import { studioColors, StudioMascot, ThemeSwitch } from "./StudioTheme";
 import "./SongwritingStudio.css";
 interface Props {
   song: SongSheet;
@@ -389,7 +389,7 @@ export default function SongwritingStudio({
     });
   };
   return (
-    <div className={`sw-studio sw-${theme}${tab === "production" ? " sw-production-view" : ""}`}>
+    <div data-thread={studioColors[theme]} className={`sw-studio sw-${theme}${tab === "production" ? " sw-production-view" : ""}`}>
       <header className="sw-header">
         <button className="sw-icon" onClick={onBack} aria-label="返回歌曲书架">
           ‹
@@ -405,12 +405,12 @@ export default function SongwritingStudio({
           <span className="sw-eyebrow">
             {theme === "moon-sheep"
               ? "MOONWOOL / 月光织词"
-              : "TIDELINES / 潮汐来信"}
+              : theme==="star-fox" ? "STARDUST / 星光拾音" : "TIDELINES / 潮汐来信"}
           </span>
           <h2>
             {theme === "moon-sheep"
               ? "把心事，织进月光里"
-              : "海浪替我们，留住旋律"}
+              : theme==="star-fox" ? "把星星，写进副歌" : "海浪替我们，留住旋律"}
           </h2>
           <p>与 {char?.name || "创作伙伴"} · 写一首属于我们的歌</p>
         </div>

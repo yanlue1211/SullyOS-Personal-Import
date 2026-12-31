@@ -1,3 +1,5 @@
+import { ThreadPicker } from '../features/personal/Thread';
+import { usePersonalTheme, type PersonalTheme } from '../features/personal/appearance';
 import {IncidentForm, PlanEditor, PlanView} from "../features/anyu/Plans";
 import {compatible,defaultTrack,atTime,revise,parseProposal,observations,type Program} from "../features/anyu/management";
 import {assessInjury,type Injury} from "../features/anyu/exam";
@@ -54,26 +56,28 @@ export default function AnyuApp({
   const [id, choose] = useState(
     initialId || os.activeCharacterId || os.characters[0]?.id || "",
   );
+  const [color, setColor] = usePersonalTheme('anyu', id);
   return (
-    <div className="anyu">
+    <div className="anyu" data-thread={color}>
       <header>
         <button onClick={dismiss || (() => os.closeApp())} aria-label="退出">
           <Glyph n={7} />
         </button>
         <strong>安愈</strong>
-        <select value={id} onChange={(e) => choose(e.target.value)}>
+        <select aria-label="安愈角色" value={id} onChange={(e) => choose(e.target.value)}>
           {os.characters.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>
           ))}
         </select>
+        <ThreadPicker label="安愈主题" theme={color} onChange={setColor}/>
       </header>
-      {id ? <Journal key={id} id={id} /> : <p>请先添加角色</p>}
+      {id ? <Journal color={color} key={id} id={id} /> : <p>请先添加角色</p>}
     </div>
   );
 }
-function Journal({ id }: { id: string }) {
+function Journal({ id, color }: { id: string; color: PersonalTheme }) {
   const os = useOS(),
     char = os.characters.find((x) => x.id === id);
   const [book, set] = useState<Book>(),
@@ -608,7 +612,7 @@ function Journal({ id }: { id: string }) {
               <button onClick={() => form(undefined)}>取消</button>
             </section>
           ) : exam ? (
-            <ExamView
+            <ExamView color={color}
               exam={exam}
               b={b}
               back={() => open("")}
@@ -698,7 +702,7 @@ function Journal({ id }: { id: string }) {
               )}
               {tab === 0 && (
                 <>
-                  <Overview
+                  <Overview color={color}
                     b={b}
                     name={char.name}
                     report={() => (b.pendingExam ? open("pending") : report())}
