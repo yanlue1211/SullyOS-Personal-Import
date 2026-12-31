@@ -11,10 +11,6 @@
 <path fill="#ff9945" d="M40 60H120V64L80 79 40 64Z"/>
 <path fill="#fff6df" d="M38 64Q61 56 80 74Q99 56 122 64L132 68 125 72 134 75Q120 96 80 99Q40 96 26 75L35 72 28 68Z"/>
 <path fill="none" d="M38 64L28 68 35 72 26 75Q40 96 80 99Q120 96 134 75L125 72 132 68 122 64" stroke="#593327" stroke-width="2.7"/>
-<path fill="none" d="M56 54l6-2" stroke="#fff6df" stroke-width="3.4"/>
-<g transform="translate(160 0) scale(-1 1)">
-<path fill="none" d="M56 54l6-2" stroke="#fff6df" stroke-width="3.4"/>
-</g>
 <ellipse cx="52" cy="78" rx="7" ry="4" fill="#ff9883"/>
 <path fill="none" d="M55 68q6 8 13 1" stroke="#593327" stroke-width="3.4"/>
 <g transform="translate(160 0) scale(-1 1)">

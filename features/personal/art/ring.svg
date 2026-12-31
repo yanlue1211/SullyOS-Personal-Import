@@ -28,6 +28,12 @@
 <path fill="#428ddd" d="M21 106C16 77 143 78 139 106C137 147 24 147 21 106Z" stroke="#243f69" stroke-width="3"/>
 <path fill="#243f69" d="M39 103Q77 86 121 103Q84 120 39 103" stroke="none" stroke-width="2"/>
 <path fill="#fffdf6" d="M27 105L48 109L58 132Q32 127 27 105M76 113H94L91 136H71ZM114 110L136 103Q134 122 110 129Z" stroke="none" stroke-width="2"/>
+<path fill="#fff6df" d="M44 91Q46 82 55 82Q65 82 65 92C65 102 45 103 44 91Z" stroke="#243f69" stroke-width="2.8"/>
+<path fill="none" d="M51 95l.5 3M58 95l.5 3" stroke="#926b4c" stroke-width="1.7"/>
+<g transform="translate(160 0) scale(-1 1)">
+<path fill="#fff6df" d="M44 91Q46 82 55 82Q65 82 65 92C65 102 45 103 44 91Z" stroke="#243f69" stroke-width="2.8"/>
+<path fill="none" d="M51 95l.5 3M58 95l.5 3" stroke="#926b4c" stroke-width="1.7"/>
+</g>
 <g transform="translate(135 22) scale(0.6)">
 <path fill="#ffcd46" d="M0-13Q2-2 10 0Q2 2 0 13Q-2 2-10 0Q-2-2 0-13" stroke="none" stroke-width="2"/>
 </g>

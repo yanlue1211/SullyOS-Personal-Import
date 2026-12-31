@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { upgradeChatBodyToStream, assembleUpgradedResponse } from './streamUpgrade';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { shouldUpgradeChatRequestToStream, upgradeChatBodyToStream, assembleUpgradedResponse } from './streamUpgrade';
 
 // 透明流式升级：请求体改写 + SSE 响应拼回 JSON。
 // 关键不变量：调用方拿到的最终 JSON 与不升级时结构等价（choices/usage/model）。
@@ -66,5 +66,78 @@ describe('assembleUpgradedResponse', () => {
         const upstream = new Response(json, { status: 200, headers: { 'Content-Type': 'application/json' } });
         const out = await assembleUpgradedResponse(upstream);
         expect((await out.json()).choices[0].message.content).toBe('整包');
+    });
+
+    it('上游用 200 SSE 返回内嵌 error 事件时，还原为非 2xx JSON 响应供诊断与调用方识别', async () => {
+        const sse = [
+            'data: {"error":{"message":"Model overloaded","type":"server_error","code":503}}',
+            'data: [DONE]',
+            '',
+        ].join('\n');
+        const upstream = new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        const out = await assembleUpgradedResponse(upstream);
+        expect(out.ok).toBe(false);
+        expect(out.status).toBe(503);
+        const body = await out.json();
+        expect(body.error.message).toContain('Model overloaded');
+    });
+
+    it('网关在正常流式 chunk 上附带空占位 error 对象（message 为空、code 为 null/0）时不误判为报错', async () => {
+        const sse = [
+            'data: {"id":"c3","error":{"message":"","type":"","param":null,"code":null},"choices":[{"delta":{"content":"正常正文"}}]}',
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+            'data: [DONE]',
+            '',
+        ].join('\n');
+        const upstream = new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        const out = await assembleUpgradedResponse(upstream);
+        expect(out.ok).toBe(true);
+        const body = await out.json();
+        expect(body.choices[0].message.content).toBe('正常正文');
+    });
+
+    it('底层流式读取抛出 __sullyUpstreamStreamError 时还原为非 2xx JSON 响应而非流中断异常', async () => {
+        const errStream = new ReadableStream({
+            start(controller) {
+                controller.error(Object.assign(new Error('API Error: Overloaded [overloaded_error]'), {
+                    __sullyUpstreamStreamError: true,
+                    httpStatus: 529,
+                }));
+            },
+        });
+        const upstream = new Response(errStream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+        const out = await assembleUpgradedResponse(upstream);
+        expect(out.ok).toBe(false);
+        expect(out.status).toBe(529);
+        const body = await out.json();
+        expect(body.error.message).toContain('Overloaded');
+    });
+});
+
+describe('透明升级限定在选定的渠道', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+    it('同源继承，跨站、端口变化和相似域名不继承，显式设置优先', () => {
+        vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ baseUrl: 'https://a.test/v1', stream: true }) });
+        expect(shouldUpgradeChatRequestToStream('https://a.test:443/chat/completions')).toBe(true);
+        expect(shouldUpgradeChatRequestToStream('https://a.test/v1/chat/completions', false)).toBe(false);
+        for (const host of ['a.test:8090', 'a.test.example', 'b.test']) {
+            const url = 'https://' + host + '/chat/completions';
+            expect(shouldUpgradeChatRequestToStream(url)).toBe(false);
+            expect(shouldUpgradeChatRequestToStream(url, true)).toBe(true);
+        }
+    });
+    it('损坏的设置不改写请求', () => {
+        vi.stubGlobal('localStorage', { getItem: () => '{' });
+        expect(shouldUpgradeChatRequestToStream('https://a.test/chat/completions')).toBe(false);
+    });
+    it.each(['event: error\ndata: busy', 'data: {"choices":[{"error":{"message":"busy"}}]}'])('半截正文不能掩盖 %s', async frame => {
+        const out = await assembleUpgradedResponse(new Response('data: {"choices":[{"delta":{"content":"半"}}]}\n\n' + frame + '\n\ndata: [DONE]'));
+        expect(out.status).toBe(502);
+        expect((await out.json()).error.message).toContain('busy');
+    });
+    it('普通中断保持原异常', async () => {
+        const err = new Error('offline');
+        const body = new ReadableStream({ start(controller) { controller.error(err); } });
+        await expect(assembleUpgradedResponse(new Response(body))).rejects.toBe(err);
     });
 });

@@ -39,30 +39,33 @@ export function Dawn({ name, caption, color="green" }: { color?:PersonalTheme; n
       <div className="ay-patch" aria-hidden="true">
         <StoryArt theme={color}/>
       </div>
-      <svg
-        viewBox="0 0 360 170"
-        preserveAspectRatio="xMaxYMax slice"
-        aria-hidden="true"
-      >
-        <circle cx="292" cy="79" r="60" fill="#ffd6ae" opacity=".19" />
-        <circle cx="292" cy="79" r="44" fill="#ffcca1" opacity=".43" />
-        <circle cx="292" cy="79" r="31" fill="#fff3cc" />
-        <path d="M0 143Q60 119 147 120T272 94T360 73V170H0" fill="#c08082" />
-        <path
-          d="M0 151Q48 125 120 139C205 149 259 78 360 98V170H0"
-          fill="#776993"
-        />
-        <path
-          d="M0 124C60 121 130 162 213 135S286 112 360 111V170H0"
-          fill="#444e80"
-        />
-        <path d="M0 160C80 119 166 192 264 141T360 133V170H0" fill="#2d3965" />
-        <path
-          d="M228 41q6-3 11 2 3-7 10-7M258 27q4-1 8 2 2-5 7-5"
-          stroke="#393861"
-          strokeWidth="1.6"
-          fill="none"
-        />
+      <svg viewBox="0 0 360 160" preserveAspectRatio="none" aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
+        {color==='blue' ? <>
+          <path fill="#fffdf6" d="M150 48q-7-15 11-16c3-22 34-16 33 1q18-2 17 15Z"/>
+          <path fill="#86cde7" d="M0 100q36-15 70 0t70 0 70 0 70 0 80 0v60H0Z"/>
+          <path fill="#539dc8" d="M0 114q50 15 100-3t92 0 88 2 80 0v47H0Z"/>
+          <path fill="#fffcef" d="M113 78v24H91Z"/><path fill="#ff9571" d="M116 84v18h14Z"/>
+          <path fill="#355e80" d="M87 105h48l-9 8H98Z"/>
+          <path fill="none" stroke="#efffff" strokeWidth="2.5" d="M16 110h20m21 12h12m75-6h15m28 6q6 4 14 0m44-6h16m61 4h16"/>
+        </> : color==='yellow' ? <>
+          <path fill="#f7ce81" d="M0 115Q53 80 114 108T232 110T360 96V160H0Z"/>
+          <path fill="#e9ab61" d="M0 119Q73 135 142 111T268 113T360 114V160H0Z"/>
+          <g stroke="#b36838" strokeWidth="1.6" fill="#fff5da">
+            <path d="M173 95l-4 16q6 3 12 0l-3-16Z"/>
+            <path fill="#f48354" d="M160 97q14-35 31 0q-14 5-31 0Z"/>
+            <path d="M195 104v8h6v-8Z"/><path fill="#fba24a" d="M188 104q10-22 20 0q-9 4-20 0Z"/>
+          </g>
+          <g fill="#fff9de"><circle cx="172" cy="89" r="3"/><circle cx="181" cy="94" r="2"/>
+            <path d="M57 105l3 6 6 2-6 2-3 6-3-6-6-2 6-2Zm168-84 4 8 8 3-8 3-4 8-4-8-8-3 8-3Z"/>
+          </g>
+        </> : <>
+          <g fill="#fff6ad">
+            <path d="M200 21q1 9 8 11-7 1-8 11-1-10-8-11 7-2 8-11M150 78l3 6 6 2-6 2-3 6-3-6-6-2 6-2ZM340 48l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/>
+            <circle cx="173" cy="55" r="2.4"/><circle cx="217" cy="77" r="3"/><circle cx="134" cy="18" r="2"/>
+          </g>
+          <path fill="#a1d1bd" d="M0 105q17-18 39 0c15-19 44-15 56 6q15-12 30 0c9-37 58-25 58-8q12-12 22-5q10-25 36-14L360 88v72H0Z"/>
+          <path fill="#f6fff5" d="M0 111q25-10 44 4q22-21 54-3q22-7 31 7q18-18 38-7q24-20 43-4q13-25 38-11q28-17 50 6q20-20 35-8q8-17 27-14v79H0Z"/>
+        </>}
       </svg>
       <div>
         <small>{caption}</small>

@@ -29,6 +29,11 @@ const alternate:Record<PersonalTheme,StitchName>={green:'wreath-sheep',blue:'bub
 export function PersonalMotif({theme,className,variant='primary',weight=0.16}:{theme:PersonalTheme;weight?:number;className?:string;variant?:'primary'|'alternate'|'accent'}){
   const pattern=variant==='accent'?stitchAccents[theme]:stitchMotifs[(variant==='alternate'?alternate:primary)[theme]];
   return <svg className={className} data-stitch-motif={variant==='accent'?`${theme}-accent`:(variant==='alternate'?alternate:primary)[theme]} viewBox={`0 0 ${pattern.width} ${pattern.height}`} aria-hidden="true" focusable="false" fill="none">
+    {/* The cloud has its own fabric. Leave the rest of the sky transparent. */}
+    {variant==='primary' && theme==='green' &&
+      <path fill="#fff5d8" d="M2 22Q1 18 7 18.5Q11 12 15 19Q19 18 19 22L17 23H3Z"/>}
+    {variant==='primary' && theme==='blue' &&
+      <path fill="#ebf8ff" d="M26 9Q26 5 31 6Q34 0 38 6Q43 6 42 10H27Z"/>}
     {pattern.paths.map(({color,d})=><path key={color} d={d} stroke={color} strokeWidth={weight} strokeLinecap="round"/>)}
   </svg>;
 }

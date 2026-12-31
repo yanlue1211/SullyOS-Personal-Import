@@ -7,7 +7,7 @@
  *
  * 做法：在 OSContext 的全局 fetch 拦截器（所有 /chat/completions 的统一出口，与
  * 采样参数兼容层同一位置）做双向改写：
- *   - 请求侧：主 API 设置开了 stream 时，把 `stream:false/缺省` 的请求体升级为
+ *   - 请求侧：本次槽位开启流式，或未指定且同源主 API 开启时，把 `stream:false/缺省` 的请求体升级为
  *     `stream:true (+ stream_options.include_usage)`
  *   - 响应侧：把 SSE 攒齐拼回标准 chat.completion JSON，再交还调用方
  *
@@ -19,17 +19,19 @@
  * 重发付费生成请求：中转可能已经把第一份交给上游，静默重发会造成重复扣费。
  */
 
-import { isSseResponseText, parseSseToCompletion } from './safeApi';
+import { formatApiErrorPayload, isSseResponseText, parseSseToCompletion } from './safeApi';
 
 const API_CONFIG_KEY = 'os_api_config';
 
-/** 主 API 设置里的流式开关（设置 → API → 流式）。读取失败一律视为关。 */
-export function isGlobalStreamEnabled(): boolean {
+// 个人版切换预设时已经把实际配置写入 os_api_config。地址无效时不猜测渠道。
+export function shouldUpgradeChatRequestToStream(requestUrl: string, explicitSlotStream?: boolean): boolean {
+    if (typeof explicitSlotStream === 'boolean') return explicitSlotStream;
     try {
-        if (typeof localStorage === 'undefined') return false;
-        const raw = localStorage.getItem(API_CONFIG_KEY);
-        if (!raw) return false;
-        return JSON.parse(raw)?.stream === true;
+        const main = JSON.parse(localStorage.getItem(API_CONFIG_KEY) || 'null');
+        if (main?.stream !== true || !main.baseUrl || !requestUrl) return false;
+        const base = globalThis.location?.href;
+        const origin = new URL(main.baseUrl, base).origin;
+        return origin !== 'null' && origin === new URL(requestUrl, base).origin;
     } catch {
         return false;
     }
@@ -38,7 +40,7 @@ export function isGlobalStreamEnabled(): boolean {
 /**
  * 把一个 chat/completions 请求体升级为流式。
  * 返回升级后的 body 字符串；不需要升级（已是流式 / 非 JSON / 非对象）返回 null。
- * 注意：调用方负责先判断全局开关（isGlobalStreamEnabled），本函数保持纯粹。
+ * 注意：调用方负责先判断本次开关（shouldUpgradeChatRequestToStream），本函数保持纯粹。
  */
 export function upgradeChatBodyToStream(bodyStr: string): string | null {
     let parsed: any;
@@ -51,6 +53,59 @@ export function upgradeChatBodyToStream(bodyStr: string): string | null {
     return JSON.stringify(parsed);
 }
 
+function hasMeaningfulSseError(val: unknown, depth = 0): boolean {
+    if (val == null || val === false || val === '' || val === 0) return false;
+    if (typeof val === 'string') return val.trim().length > 0;
+    if (typeof val === 'object') {
+        if (depth > 3) return false;
+        if (Array.isArray(val)) return val.some((item) => hasMeaningfulSseError(item, depth + 1));
+        const rec = val as Record<string, unknown>;
+        const entries = Object.entries(rec);
+        if (entries.length === 0) return false;
+        if ((rec.code === 0 || rec.code === '0') && !hasMeaningfulSseError(rec.message, depth + 1) && !hasMeaningfulSseError(rec.msg, depth + 1) && !hasMeaningfulSseError(rec.detail, depth + 1) && !hasMeaningfulSseError(rec.error, depth + 1)) {
+            return false;
+        }
+        return entries.some(([k, v]) => {
+            if ((k === 'code' || k === 'status') && (v === 0 || v === '0' || v === 200 || v === '200')) return false;
+            return hasMeaningfulSseError(v, depth + 1);
+        });
+    }
+    return true;
+}
+
+function streamFailure(message: string, code: unknown): Response {
+    const status = Number(code);
+    return new Response(JSON.stringify({ error: { message } }), {
+        status: Number.isInteger(status) && status >= 400 && status <= 599 ? status : 502,
+        headers: { 'Content-Type': 'application/json' },
+    });
+}
+
+// 只检查由网页拦截器升级的流，保留个人版共用解析器、原生流式和 Worker 的处理方式。
+function readStreamFailure(text: string): Response | undefined {
+    let errorEvent = false;
+    for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) errorEvent = false;
+        if (line.startsWith('event:')) errorEvent = line.slice(6).trim().toLowerCase() === 'error';
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (payload === '[DONE]') break;
+        if (!payload || (!errorEvent && !payload.includes('"error"'))) continue;
+        let chunk;
+        try { chunk = JSON.parse(payload); } catch {
+            if (errorEvent) return streamFailure(payload.slice(0, 240), 502);
+            continue;
+        }
+        const choice = chunk?.choices?.[0];
+        const error = [chunk?.error, choice?.error].find(value => hasMeaningfulSseError(value));
+        if (!errorEvent && chunk?.type !== 'error' && error === undefined) continue;
+        const detail = error ?? chunk;
+        const code = detail?.status ?? detail?.http_status ?? detail?.code ?? chunk?.status;
+        return streamFailure(formatApiErrorPayload(error === undefined ? chunk : { error }, 502), code);
+    }
+}
+
 /**
  * 把（升级后拿到的）响应归一化回调用方期待的形态：
  *   - SSE 流 → 攒齐拼装成标准 chat.completion JSON（Content-Type: application/json）
@@ -58,8 +113,16 @@ export function upgradeChatBodyToStream(bodyStr: string): string | null {
  * 只在响应 ok 时调用；错误响应由调用方原样透传给业务层的错误处理。
  */
 export async function assembleUpgradedResponse(response: Response): Promise<Response> {
-    const text = await response.text();
+    let text: string;
+    try {
+        text = await response.text();
+    } catch (error: any) {
+        if (!error?.__sullyUpstreamStreamError) throw error;
+        return streamFailure(error.message || 'Upstream stream error', error.httpStatus);
+    }
     if (isSseResponseText(text, response.headers.get('content-type'))) {
+        const failure = readStreamFailure(text);
+        if (failure) return failure;
         const assembled = parseSseToCompletion(text);
         if (assembled) {
             return new Response(JSON.stringify(assembled), {
