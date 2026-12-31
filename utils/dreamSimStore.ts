@@ -15,19 +15,61 @@ export type GlobalDreamState = DreamGenState & {
     deepLink?: boolean; // 用户点了全局指示条，请求小屋直接进入那场梦
 };
 
-let state: GlobalDreamState = { status: 'idle' };
+type Entry = Exclude<DreamGenState, { status: 'idle' }>;
+const idle = { status: 'idle' } as const;
+const entries = new Map<string, Entry>();
+const watching = new Set<string>();
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach(l => l());
+let featured: GlobalDreamState = idle;
+let target: string | undefined;
+
+function emit(keepCurrent = false) {
+    const linked = target && entries.get(target);
+    const visible = [...entries.values()].filter(e => !watching.has(e.charId));
+    const current = featured;
+    if (linked) featured = { ...linked, deepLink: true };
+    else if (!(keepCurrent && current.status !== 'idle' && visible.includes(current))) {
+        featured = visible.find(e => e.status === 'ready') ?? visible.find(e => e.status === 'loading') ?? idle;
+    }
+    listeners.forEach(l => l());
+}
 
 export const dreamSimStore = {
-    get: (): GlobalDreamState => state,
-    set: (s: GlobalDreamState) => { state = s; emit(); },
-    reset: () => { state = { status: 'idle' }; emit(); },
-    requestOpen: () => { state = { ...state, deepLink: true }; emit(); },
-    clearDeepLink: () => { if (state.deepLink) { state = { ...state, deepLink: false }; emit(); } },
+    get: (): GlobalDreamState => featured,
+    getFor: (id: string): DreamGenState => entries.get(id) ?? idle,
+    set(entry: Entry) {
+        entries.set(entry.charId, entry);
+        emit();
+    },
+    restore(entry: Entry) {
+        if (entries.has(entry.charId)) return;
+        entries.set(entry.charId, entry);
+        emit(true);
+    },
+    // 播放只隐藏指示条。中途离开可从头再看，醒来才消费该角色的结果。
+    watch(id: string) {
+        watching.add(id);
+        emit();
+        return () => { watching.delete(id); emit(); };
+    },
+    reset(id?: string) {
+        if (id === undefined) { entries.clear(); watching.clear(); }
+        else { entries.delete(id); watching.delete(id); }
+        if (id === undefined || id === target) target = undefined;
+        emit();
+    },
+    requestOpen(id = featured.status === 'idle' ? undefined : featured.charId) {
+        if (!id || !entries.has(id)) return;
+        target = id;
+        emit();
+    },
+    clearDeepLink() {
+        if (target) { target = undefined; emit(); }
+    },
     subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
 };
 
-export function useDreamSim(): GlobalDreamState {
-    return useSyncExternalStore(dreamSimStore.subscribe, dreamSimStore.get, dreamSimStore.get);
+export function useDreamSim(charId?: string): GlobalDreamState {
+    const read = charId === undefined ? dreamSimStore.get : () => dreamSimStore.getFor(charId);
+    return useSyncExternalStore(dreamSimStore.subscribe, read, read);
 }

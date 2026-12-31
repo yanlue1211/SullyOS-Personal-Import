@@ -12,7 +12,8 @@ import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { useDreamSim, dreamSimStore } from '../utils/dreamSimStore';
-import { safeResponseJson } from '../utils/safeApi';
+import { type DreamApiConfig, DREAM_REQUEST_PARAMS, dreamApiMeta, fetchDreamScript } from '../utils/dreamScript';
+export { validateDreamResponse } from '../utils/dreamScript';
 import CdnImg from '../components/os/CdnImg';
 import { trackEvent } from '../utils/analytics';
 import {
@@ -27,7 +28,7 @@ import {
 //  输出：一场梦境演出 + 一个情绪 buff（参考查手机 PersonaSim 演出）
 // ============================================================
 
-export interface DreamApiConfig { apiKey: string; baseUrl: string; model: string; }
+export type { DreamApiConfig } from '../utils/dreamScript';
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 // 确定性伪随机（按种子）——同一碎片每次渲染散布一致
@@ -162,21 +163,12 @@ export async function generateDreamScript(opts: {
 
     const prompt = buildDreamPrompt('', recent, char.name, userProfile.name, forcedArchetype);
     const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.dream' }, [{ role: 'user', content: prompt }]));
-    const cloud=await trySubmitCloudGeneration({purpose:'dream',char,api:apiConfig,messages,params:{temperature:1.0,max_tokens:8192},context:{},apiMeta:{appId:'dreamtheater',appName:'潜意识剧场',charId:char.id,charName:char.name,purpose:'梦境剧本生成'}});
-    if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
-    const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-        // 梦境鼓励高幻觉 → 温度拉到安全上限。注意 temperature 封顶 1.0：Anthropic/Claude
-        // 中转的合法区间是 0~1，>1 会直接报错（OpenAI 虽允许到 2，但 1.0 已足够发散）。
-        // max_tokens 用 8192：梦是一堆短碎片，足够用；16000 在 claude-3.5 等输出上限 8192 的
-        // 模型上会 400。仍有「finish_reason==='length' → 截断」兜底。
-        body: JSON.stringify({ model: apiConfig.model, messages, temperature: 1.0, max_tokens: 8192 }),
-        __sullyMeta: { appId: 'dreamtheater', appName: '潜意识剧场', charId: char.id, charName: char.name, purpose: '梦境剧本生成' },
-    } as RequestInit);
-    if (!res.ok) throw new Error('API');
-    const data = await safeResponseJson(res);
-    return validateDreamResponse(data);
+    const cloud = await trySubmitCloudGeneration({
+        purpose: 'dream', char, api: apiConfig, messages, params: DREAM_REQUEST_PARAMS,
+        context: { archetype: forcedArchetype }, apiMeta: dreamApiMeta(char),
+    });
+    if (cloud.route !== 'local') throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
+    return fetchDreamScript(apiConfig, char, messages, undefined, forcedArchetype);
 }
 
 function buildDreamPrompt(context: string, recent: string, name: string, userName: string, forcedArchetype?: DreamArchetype): string {
@@ -261,31 +253,6 @@ sweet 甜梦(温暖/甜点/柔软的笑) · nightmare 噩梦(被追逐/怪物/�
 - {"kind":"image","caption":"一只倒着飞的鸟","tint":"#5a6a7a"}        // 纯文字成像的象征画面（caption 即诗，无图片占位）
 
 务必：18~40 个碎片、大量 silence 留白、kind 多样、意象并置而非叙述、敢于矛盾与不可能、**结尾戛然而止不收束不点题**。**保证 JSON 完整闭合**——篇幅吃紧就砍中段碎片，也要把括号全部闭合。直接输出 JSON 对象。`;
-}
-
-function parseDream(raw: string): DreamScript | null {
-    if (!raw) return null;
-    let s = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
-    const first = s.indexOf('{');
-    const last = s.lastIndexOf('}');
-    if (first === -1 || last === -1) return null;
-    s = s.slice(first, last + 1);
-    const repair = (str: string) => {
-        let inStr = false, esc = false, out = '';
-        for (let i = 0; i < str.length; i++) {
-            const ch = str[i];
-            if (esc) { out += ch; esc = false; continue; }
-            if (ch === '\\') { out += ch; esc = true; continue; }
-            if (ch === '"') { inStr = !inStr; out += ch; continue; }
-            if (inStr && ch === '\n') { out += '\\n'; continue; }
-            if (inStr && ch === '\r') { out += '\\r'; continue; }
-            if (inStr && ch === '\t') { out += '\\t'; continue; }
-            out += ch;
-        }
-        return out;
-    };
-    try { return JSON.parse(s); } catch { }
-    try { return JSON.parse(repair(s)); } catch (e) { console.warn('dream parse failed', e); return null; }
 }
 
 // ============================================================
@@ -602,10 +569,11 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     const theme = THEMES[script?.archetype || 'starry'];
     const isDeepSleep = script?.archetype === 'deepsleep';
 
-    const dreamSim = useDreamSim();
+    const dreamSim = useDreamSim(char.id);
 
     // ----- generate（后台进行：生成期间用户可离开小屋，好了全局提示 + 深链回来）-----
     const start = useCallback(async (opts?: { override?: boolean }) => {
+        if (dreamSimStore.getFor(char.id).status !== 'idle') return;
         if (!apiConfig?.baseUrl || !apiConfig?.apiKey || !apiConfig?.model) {
             addToast('请先在设置里配置 API', 'error'); return;
         }
@@ -638,9 +606,9 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
             addToast('梦已成形', 'success');
         } catch (e) {
             if(e instanceof CloudGenerationPending){addToast(e.message,'info');return;}
-            console.error('dream gen failed', e);
+            const reason = e instanceof Error && /^梦境(生成被截断|解析失败|为空)$/.test(e.message) ? e.message : '梦没能成形，请重试';
             dreamSimStore.set({ status: 'error', charId: cid, charName: cname });
-            addToast('梦没能成形，请重试', 'error');
+            addToast(reason, 'error');
         }
     }, [apiConfig, char, userProfile, addToast, forcedArchetype]);
 
@@ -649,9 +617,9 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
         if (dreamSim.status === 'ready' && dreamSim.charId === char.id && dreamSim.script) {
             savedRef.current = false; setBoxReveal(null);
             setScript(dreamSim.script); setRevealed(1); setPhase('play');
-            dreamSimStore.reset();
+            return dreamSimStore.watch(char.id);
         } else if (dreamSim.status === 'error' && dreamSim.charId === char.id) {
-            setPhase('error'); dreamSimStore.reset();
+            setPhase('error'); dreamSimStore.reset(char.id);
         } else if (dreamSim.status === 'loading' && dreamSim.charId === char.id) {
             setPhase(p => (p === 'idle' || p === 'error') ? 'loading' : p);
         }
@@ -712,12 +680,13 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
     const finishDream = useCallback(() => {
         if (!script) return;
         if (savedRef.current) { setPhase('end'); return; } // 已收束过（含 replay）→ 只去结束页
-        persist(script);                                   // 内部置 savedRef=true
+        persist(script);
+        dreamSimStore.reset(char.id);
         const r = unlockCollectible(script.archetype);
         setCollection(r.collection);
         setBoxReveal({ archetype: script.archetype, isNew: r.isNew, count: r.count });
         setPhase('end');
-    }, [script, persist]);
+    }, [script, persist, char.id]);
 
     // 纯轻触推进：不再自动播放、也不自动收束——读完由用户点「醒来」或轻触收束，
     // 让人可以在最后那页拼贴诗上停留多久都行。
@@ -1178,13 +1147,3 @@ const DreamTheater: React.FC<{ char: CharacterProfile; onExit: () => void }> = (
 };
 
 export default DreamTheater;
-
-export function validateDreamResponse(data:any):DreamScript{
-    if (data.choices?.[0]?.finish_reason === 'length') throw new Error('梦境生成被截断');
-    const parsed = parseDream(data.choices[0].message.content);
-    if (!parsed || !parsed.archetype) throw new Error('parse');
-    // 深眠（隐藏）允许无碎片——沉默即演出；其它梦必须有碎片
-    if (parsed.archetype !== 'deepsleep' && !(parsed.fragments?.length)) throw new Error('梦境为空');
-    if (!parsed.fragments) parsed.fragments = [];
-    return parsed;
-}
