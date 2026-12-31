@@ -1,3 +1,4 @@
+import { isLocalVisionEndpoint } from '../visionApi';
 import type { APIConfig, CharacterProfile, CompanionSttConfig, CompanionVideoApiConfig, VisionApiConfig } from '../../types';
 import { dialogueMaxTokens, resolveDialogueApi } from '../characterApi';
 import { fetchCompanionFixedJson } from './fixedOutput';
@@ -17,7 +18,7 @@ export type CompanionTestProgress = (message: string, diagnostics?: ListeningDia
 export type CompanionTestRun = (signal: AbortSignal, progress: CompanionTestProgress) => Promise<CompanionTestResult>;
 type Endpoint = Pick<APIConfig, 'baseUrl' | 'apiKey' | 'model'>;
 
-async function probe(api: Endpoint, body: object, signal: AbortSignal, char?: CharacterProfile, endpoint?: string, fixedOutputLimit = false) {
+async function probe(api: Endpoint, body: object, signal: AbortSignal, char?: CharacterProfile, endpoint?: string, fixedOutputLimit = false, slotStream?: boolean) {
   const url = new URL(api.baseUrl.trim());
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('请填写有效的 HTTP(S) API 地址');
   if (!api.model.trim()) throw new Error('请填写模型 ID');
@@ -26,7 +27,7 @@ async function probe(api: Endpoint, body: object, signal: AbortSignal, char?: Ch
     method: 'POST', signal, ...(endpoint ? { redirect: 'error' as const, credentials: 'omit' as const } : {}),
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey}` },
     body: JSON.stringify({ model: api.model, ...body }),
-  }, 0, 60_000, { appId: 'companion', appName: '同行', charId: char?.id, charName: char?.name, purpose: '测试连接' });
+  }, 0, 60_000, { appId: 'companion', appName: '同行', charId: char?.id, charName: char?.name, purpose: '测试连接', ...(slotStream === undefined ? {} : {slotStream}) });
   signal.throwIfAborted();
   const text = extractContent(response).trim();
   if (!text) throw new Error('接口已响应，但没有返回正文；请检查模型、输出额度或思考参数');
@@ -42,11 +43,12 @@ export async function testCompanionDialogue(api: APIConfig, char: CharacterProfi
 }
 
 export async function testCompanionImage(api: APIConfig | VisionApiConfig, signal: AbortSignal, char?: CharacterProfile, dialogue = false) {
-  const detail = await probe(api, { stream: dialogue ? (api as APIConfig).stream ?? true : false,
+  if (!dialogue && !api.apiKey && !isLocalVisionEndpoint(api.baseUrl)) throw new Error('请填写独立识图 API 的 Key');
+  const detail = await probe(dialogue || api.apiKey ? api : {...api, apiKey:'sk-none'}, { stream: dialogue ? api.stream ?? true : api.stream === true,
     max_tokens: dialogue ? dialogueMaxTokens(api as APIConfig) : MIN_FIXED_OUTPUT_TOKENS, messages: [{ role: 'user', content: [
     { type: 'text', text: '请简短描述图片中的形状和颜色。' },
     { type: 'image_url', image_url: { url: companionTestImage() } },
-  ] }] }, signal, char, undefined, !dialogue);
+  ] }] }, signal, char, undefined, !dialogue, dialogue ? undefined : api.stream === true);
   return { summary: '已收到图片描述，请核对是否为白底红色圆形', detail };
 }
 

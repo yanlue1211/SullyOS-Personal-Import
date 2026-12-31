@@ -2,6 +2,7 @@ import { prepareStickerVisionImage } from './stickerVisionImage';
 import {readRealMedia} from '../features/experience/format';
 import { getShareCardImageUrls } from './shareCardImages';
 import type { ApiPreset, Message, VisionApiConfig } from '../types';
+import { createOutputLimitError, isEmptyCompletionAtOutputLimit, MIN_FIXED_OUTPUT_TOKENS } from './outputLimit';
 import { DB } from './db';
 import { extractContent, safeFetchJson } from './safeApi';
 import { extractApiTokenUsage } from './apiCallLog';
@@ -33,15 +34,28 @@ const inFlightDescriptions = new Map<string, Promise<string>>();
 /** 把一份通用模型预设填入独立识图配置，不改变主 API 当前选择。 */
 export const visionApiConfigFromPreset = (preset: ApiPreset, enabled = true): VisionApiConfig => ({
   enabled,
+  stream: preset.config.stream === true,
   baseUrl: normalizeApiBaseUrl(preset.config.baseUrl),
   apiKey: normalizeApiCredential(preset.config.apiKey),
   model: normalizeApiModel(preset.config.model),
 });
 
+export function isLocalVisionEndpoint(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    if (protocol !== 'http:' && protocol !== 'https:') return false;
+    if (['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(hostname) || hostname.endsWith('.local')) return true;
+    // 只匹配完整的局域网 IPv4，不能仅凭域名前缀放行。
+    return /^(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(hostname);
+  } catch {
+    return false;
+  }
+}
+
 export const isVisionApiReady = (config?: VisionApiConfig | null): config is VisionApiConfig =>
   config?.enabled === true
   && !!config.baseUrl?.trim()
-  && !!config.apiKey?.trim()
+  && (!!config.apiKey?.trim() || isLocalVisionEndpoint(config.baseUrl))
   && !!config.model?.trim();
 
 export const readVisionDescription = (message: Message): string => {
@@ -76,12 +90,17 @@ export async function describeImageWithVisionApi(
     await options?.beforeRequest?.();
     options?.signal?.throwIfAborted();
     const baseUrl = config.baseUrl.trim().replace(/\/+$/, '');
+    const stream = config.stream === true;
+    const meta = options?.appId === 'groupchat' ? {appId:'groupchat', appName:'群聊', purpose:'群聊识图'}
+      : options?.appId === 'settings' ? {appId:'settings', appName:options.appName || '设置', purpose:options.purpose || '测试连接'}
+      : options ? {appId:'yiyu', appName:'一隅', charId:options.charId, purpose:'照片描述'}
+      : {appName:'消息', purpose:'识图'};
     const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
       method: 'POST',
       ...(options?.signal ? {signal: options.signal} : {}),
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${config.apiKey.trim()}`,
+        'Authorization': `Bearer ${config.apiKey?.trim() || 'sk-none'}`,
       },
       body: JSON.stringify({
         model: config.model.trim(),
@@ -93,12 +112,15 @@ export async function describeImageWithVisionApi(
           ],
         }],
         temperature: 0,
-        max_tokens: 1200,
-        stream: false,
+        max_tokens: MIN_FIXED_OUTPUT_TOKENS,
+        stream,
       }),
-    }, options?.noRetry ? 0 : 1, 60_000, options?.appId==='groupchat'?{appId:'groupchat',appName:'群聊',purpose:'群聊识图'}:options?.appId === 'settings' ? {appId:'settings',appName:options.appName || '设置',purpose:options.purpose || '测试连接'} : options ? {appId:'yiyu',appName:'一隅',charId:options.charId,purpose:'照片描述'} : { appName: '消息', purpose: '识图' });
+    }, 0, 60_000, { ...meta, slotStream: stream });
 
     options?.onUsage?.(extractApiTokenUsage(data));
+    if (isEmptyCompletionAtOutputLimit(data)) {
+      throw createOutputLimitError({ maxTokens: MIN_FIXED_OUTPUT_TOKENS, fixed: true });
+    }
     const description = cleanDescription(extractContent(data));
     if (!description) throw new Error('识图 API 没有返回图片描述');
     return description;

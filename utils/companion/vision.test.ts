@@ -7,7 +7,7 @@ import { companionVideoReady, observeCompanionVideo, parseVideoObservation } fro
 
 vi.mock('./capture', async importOriginal => ({ ...await importOriginal<typeof import('./capture')>(), extractCompanionFrames: vi.fn(async () => [{ image: 'data:image/jpeg;base64,STILL', at: 5000 }]) }));
 const videoApi = { baseUrl: 'https://video.example/v1', apiKey: 'video-key', model: 'video-model' };
-const helper = { enabled: true, baseUrl: 'https://images.example/v1', apiKey: 'image-key', model: 'image-model' };
+const helper = { enabled: true, stream: true, baseUrl: 'https://images.example/v1', apiKey: 'image-key', model: 'image-model' };
 const clip = () => ({ blob: new Blob(['real-clip-bytes'], { type: 'video/mp4' }), from: 1000, to: 9000 });
 const response = (content: string) => ({ choices: [{ message: { content } }] });
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
@@ -73,6 +73,8 @@ it.each(['direct', 'helper'] as const)('extracts video-selected stills only afte
   if (mode === 'helper') {
     expect(call.mock.calls[1][0]).toBe('https://images.example/v1/chat/completions');
     expect(call.mock.calls[1][1].body).toContain('image_url');
+    expect(JSON.parse(String(call.mock.calls[1][1].body)).stream).toBe(true);
+    expect(call.mock.calls[1][4]?.slotStream).toBe(true);
     expect(result.frames).toBeUndefined(); expect(result.text).toContain('纯棉');
   } else expect(result.frames?.[0].image).toContain('STILL');
 });

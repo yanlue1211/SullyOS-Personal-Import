@@ -19,7 +19,9 @@ export async function prepareMomentsMedia(
     let task = inFlight.get(key);
     if (!task) {
       task = (async () => {
-        const config = isVisionApiReady(api.visionApi) ? api.visionApi : api;
+        const vision = api.visionApi?.enabled ? api.visionApi : undefined;
+        if (vision && !isVisionApiReady(vision)) throw Error("请检查独立识图 API 配置");
+        const config = vision ?? api;
         if (!config.baseUrl || !config.model)
           throw Error("请先配置识图API或支持识图的默认模型");
         const data = await safeFetchJson(
@@ -33,7 +35,7 @@ export async function prepareMomentsMedia(
             },
             body: JSON.stringify({
               model: config.model,
-              stream: false,
+              stream: vision?.stream === true,
               max_tokens: 1800,
               messages: [
                 {
@@ -54,7 +56,7 @@ export async function prepareMomentsMedia(
           },
           0,
           0,
-          { appName: "朋友圈", purpose: "用户媒体识别（手动）" },
+          { appName: "朋友圈", purpose: "用户媒体识别（手动）", ...(vision ? {slotStream: vision.stream === true} : {}) },
         );
         const text = extractContent(data).trim();
         if (

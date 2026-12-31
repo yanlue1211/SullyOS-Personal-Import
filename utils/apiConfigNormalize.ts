@@ -35,6 +35,7 @@ export function normalizeApiConfig(config: APIConfig): APIConfig {
     ...(visionApi ? {
       visionApi: {
         enabled: visionApi.enabled === true,
+        ...(typeof visionApi.stream === 'boolean' ? {stream: visionApi.stream} : {}),
         baseUrl: normalizeApiBaseUrl(visionApi.baseUrl),
         apiKey: normalizeApiCredential(visionApi.apiKey),
         model: normalizeApiModel(visionApi.model),

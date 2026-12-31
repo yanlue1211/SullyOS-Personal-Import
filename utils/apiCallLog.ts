@@ -24,6 +24,8 @@ import { sanitizeUrlForLog } from './networkRequestSource';
 
 /** 调用方可补充的语义信息（哪个 App / 角色 / 用途）。能填多少填多少。 */
 export interface ApiCallMeta {
+    /** 请求自己的流式开关，优先于主 API。 */
+    slotStream?: boolean;
     /** AppID 字符串，如 'chat' / 'lifesim'，可空 */
     appId?: string;
     /** App 显示名，如 '消息' / '记忆宫殿'，列表里直接展示这个 */
