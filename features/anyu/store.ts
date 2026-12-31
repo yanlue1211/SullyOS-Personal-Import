@@ -1,3 +1,5 @@
+import { resolveCharTimeZone } from "../../utils/timezone";
+import type { CharacterProfile } from "../../types";
 import {incidentHint} from "./management";
 import {card, applyActions, silent, visit, milestone} from "./actions";
 import {validAction} from "./protocol";
@@ -147,7 +149,7 @@ export async function current(id: string) {
 }
 export async function prompt(
   id: string,
-  char?: { systemPrompt?: string },
+  char?: Partial<Pick<CharacterProfile, "systemPrompt" | "customTimezoneEnabled" | "customTimezone" | "dateTimeAwarenessEnabled" | "timeAwarenessEnabled">>,
   omit?: number | number[],
   actions = true,
   offline = false,
@@ -169,7 +171,8 @@ export async function prompt(
           char.systemPrompt = char.systemPrompt.replace(c.original, () =>
             summary(b, c),
           );
-    const main = context(b, actions);
+    const aware = offline ? char?.dateTimeAwarenessEnabled : char?.timeAwarenessEnabled;
+    const main = context(b, actions, !char || aware === false ? null : resolveCharTimeZone(char));
     if (!main) return actions && b.auto ? incidentHint : main;
     const recent = b.events
       .filter(
@@ -241,7 +244,7 @@ export async function canUseCloudCare(){
 export async function scheduledCare(id:string,tz:string) {
   const b=await read(id);
   if(!b.enabled || !b.auto)return;
-  const text=context(b);
+  const text=context(b,true,tz);
   if(!text)return;
   const due=b.cases.filter(c=>!routine(c) && !c.paused && c.next && (c.mode==="自主" || c.accompany))
     .map(c=>c.name+" "+c.plan+" "+new Date(c.next).toLocaleString("zh-CN",{timeZone:tz})+
