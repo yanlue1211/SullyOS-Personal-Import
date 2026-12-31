@@ -92,3 +92,17 @@ export async function assembleUpgradedResponse(response: Response): Promise<Resp
         headers: { 'Content-Type': response.headers.get('content-type') || 'application/json' },
     });
 }
+
+
+/**
+ * 仅消费日志副本。原生 SSE 可能在 200 后返回 error 事件并正常关闭；
+ * 只在疑似错误帧出现时复用正文解析器，普通长回复不再拼装一遍。
+ */
+export async function readChatLogBody(copy: Response): Promise<string> {
+    const text = await copy.text();
+    if (copy.ok && /"error"|^event:\s*error\s*$/im.test(text) &&
+        isSseResponseText(text, copy.headers.get('content-type'))) {
+        parseSseToCompletion(text);
+    }
+    return text;
+}
