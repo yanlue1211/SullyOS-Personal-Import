@@ -1,3 +1,4 @@
+import SpeechModelField from '../components/settings/SpeechModelField';
 import ReasoningEffortField from '../components/settings/ReasoningEffortField';
 import { useApiProbe } from '../hooks/useApiProbe';
 import { auxiliaryApiHeaders, isValidHttpApiUrl } from '../utils/auxiliaryApi';
@@ -53,7 +54,6 @@ import { VOICE_ACTING_GUIDE } from '../utils/minimaxTts';
 import { FISH_VOICE_ACTING_GUIDE } from '../utils/fishAudioTts';
 import {
     DEFAULT_ELEVENLABS_MODEL,
-    ELEVENLABS_MODEL_OPTIONS,
     getElevenLabsVoiceActingGuide,
     isElevenLabsV4Model,
 } from '../utils/elevenLabsTts';
@@ -91,7 +91,7 @@ import {
     type AvatarModelBackupInventory,
     type AvatarModelBackupProgress,
 } from '../utils/avatarModelBackup';
-import { normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from '../utils/apiConfigNormalize';
+import { migrateFishModel, normalizeApiBaseUrl, normalizeApiCredential, normalizeApiModel } from '../utils/apiConfigNormalize';
 import { configFromPreset, findActivePresetId, presetDiffersFromConfig, type PresetSwitchPatch } from '../utils/apiPresetSwitch';
 import type { APIConfig, TtsProvider, SttProvider } from '../types';
 import {
@@ -643,7 +643,7 @@ const Settings: React.FC = () => {
   const doubaoSpeechForm=useDoubaoSpeechDraft(apiConfig.companionStt);
   const [localSttProvider, setLocalSttProvider] = useState<SttProvider | undefined>(apiConfig.sttProvider);
   const [localFishKey, setLocalFishKey] = useState(apiConfig.fishAudioApiKey || '');
-  const [localFishModel, setLocalFishModel] = useState(apiConfig.fishAudioModel || 's2.1-pro');
+  const [localFishModel, setLocalFishModel] = useState(migrateFishModel(apiConfig.fishAudioModel) || 's2.1-pro');
   const [localElevenLabsKey, setLocalElevenLabsKey] = useState(apiConfig.elevenLabsApiKey || '');
   const [localElevenLabsModel, setLocalElevenLabsModel] = useState(apiConfig.elevenLabsModel || DEFAULT_ELEVENLABS_MODEL);
   const [localElevenLabsStability, setLocalElevenLabsStability] = useState(apiConfig.elevenLabsStability ?? 0.5);
@@ -1224,7 +1224,7 @@ const Settings: React.FC = () => {
       );
       setLocalSttProvider(apiConfig.sttProvider);
       setLocalFishKey(apiConfig.fishAudioApiKey || '');
-      setLocalFishModel(apiConfig.fishAudioModel || 's2.1-pro');
+      setLocalFishModel(migrateFishModel(apiConfig.fishAudioModel) || 's2.1-pro');
       setLocalElevenLabsKey(apiConfig.elevenLabsApiKey || '');
       setLocalElevenLabsModel(apiConfig.elevenLabsModel || DEFAULT_ELEVENLABS_MODEL);
       setLocalElevenLabsStability(apiConfig.elevenLabsStability ?? 0.5);
@@ -3222,22 +3222,8 @@ const Settings: React.FC = () => {
                     <ApiSecretInput name="fish-api-key" autoComplete="new-password" value={localFishKey} onApply={next => setLocalFishKey(next)} placeholder="Fish Audio API Key（fish.audio 控制台签发）" className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all" />
                     <p className="text-[11px] text-slate-400 mt-1 pl-1">在 <a href="https://fish.audio/zh-CN/developers/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-semibold">fish.audio 开发者页</a> 拿 Key（<span className="text-amber-600 font-medium">需梯子</span>）。角色音色在「角色 → 语音」里填 reference_id。静态网页环境会在合成时通过网络 Worker 转发 Key 与待合成文字，项目不主动留存。</p>
 
-                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-3 mb-1.5 block pl-1">鱼声模型</label>
-                    <select
-                        value={localFishModel}
-                        onChange={(e) => selectFishModel(e.target.value)}
-                        className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-3 py-2.5 text-sm focus:bg-white transition-all"
-                    >
-                        <option value="s2.1-pro-free">s2.1-pro-free —— 免费（同款模型 $0，测试/个人首选）</option>
-                        <option value="s2.1-pro">s2.1-pro —— 付费，质量/延迟更优，生产推荐</option>
-                        <option value="s2-pro">s2-pro —— 上一代，多说话人 / 自然语言控制</option>
-                        <option value="s1">s1 —— 旧版，(圆括号) 情绪标签</option>
-                    </select>
-                    <p className="text-[11px] text-slate-400 mt-1 pl-1">
-                        {localFishModel === 's2.1-pro-free'
-                            ? '免费版：和 s2.1-pro 同一个模型、$0，但首字延迟和并发稳定性不作保证，适合自用测试。选了立即生效。'
-                            : '切换立即生效。角色也可在「角色 → 语音」单独覆盖模型（留空则用这里的全局默认）。'}
-                    </p>
+                    <SpeechModelField provider="fishaudio" value={localFishModel} onChange={selectFishModel} />
+                    <p className="mt-1 pl-1 text-[11px] text-slate-500">选择后立即生效。角色可单独指定模型或跟随全局。旧免费型号兼容为 s3-pro-free。</p>
                 </div>
 
                 {/* ElevenLabs —— Voice ID 在角色页配置，这里保存账号、全局模型和通用声音参数。 */}
@@ -3257,16 +3243,8 @@ const Settings: React.FC = () => {
                         在 <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline font-semibold">ElevenLabs API Keys</a> 创建。角色音色在「角色 → 语音」填写 Voice ID；网页端合成会通过项目代理转发，不写入服务端存储。
                     </p>
 
-                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-3 mb-1.5 block pl-1">ElevenLabs 模型</label>
-                    <select
-                        value={localElevenLabsModel}
-                        onChange={(e) => selectElevenLabsModel(e.target.value)}
-                        className="w-full bg-white/50 border border-slate-200/60 rounded-xl px-3 py-2.5 text-sm focus:bg-white transition-all"
-                    >
-                        {ELEVENLABS_MODEL_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                    </select>
+                    <SpeechModelField provider="elevenlabs" value={localElevenLabsModel}
+                        apiKey={localElevenLabsKey} onChange={selectElevenLabsModel} />
                     <p className="text-[11px] text-slate-400 mt-1 pl-1">
                         默认推荐 v4，音质与表现力优先；v4 Turbo 生成更快。两者都支持情绪、音效、节奏等 Audio Tags，内置语音指南随模型切换；已有自定义指南会保留。
                     </p>

@@ -1,3 +1,4 @@
+import SpeechModelField from '../components/settings/SpeechModelField';
 import {RestEditor} from '../components/character/RestEditor';
 import {restPatch} from '../utils/restProfile';
 import SearchField from '../components/os/SearchField';
@@ -1721,19 +1722,17 @@ ${isInitialGeneration ? `
                                        className="w-full bg-slate-50 rounded-2xl px-3 py-2 text-xs border border-slate-200"
                                        placeholder="voice_id（可直接贴）"
                                    />
-                                   <input
+                                   <SpeechModelField key={formData.id} provider="minimax" region={apiConfig.minimaxRegion}
                                        value={formData.voiceProfile?.model || 'speech-2.8-hd'}
-                                       onChange={(e) => handleChange('voiceProfile', {
+                                       onChange={model => handleChange('voiceProfile', {
                                            ...(formData.voiceProfile || {}),
                                            provider: 'minimax',
                                            voiceId: formData.voiceProfile?.voiceId || '',
                                            voiceName: formData.voiceProfile?.voiceName || '',
                                            source: formData.voiceProfile?.source || 'custom',
-                                           model: e.target.value,
+                                           model,
                                            notes: formData.voiceProfile?.notes || '',
                                        })}
-                                       className="w-full bg-slate-50 rounded-2xl px-3 py-2 text-xs border border-slate-200"
-                                       placeholder="TTS 模型（默认 speech-2.8-hd）"
                                    />
                                </div>
 
@@ -1750,6 +1749,11 @@ ${isInitialGeneration ? `
                                        placeholder="粘贴 reference_id 或整条 fish.audio 链接"
                                    />
                                    <p className="text-[10px] text-slate-400">从 fish.audio 选好音色后，把那一页的链接（含 ?modelId=…）或 32 位 id 直接贴进来都行，会自动识别。设置里语音选「鱼声 Fish」后该角色就用它合成；与上面的 MiniMax voice_id 各存各的。</p>
+                                   <SpeechModelField key={formData.id} provider="fishaudio" follow={resolveFishModel(null, apiConfig)}
+                                       value={formData.voiceProfile?.fishModel?.trim() ? resolveFishModel(formData, apiConfig) : ''}
+                                       onChange={id => handleChange('voiceProfile', {
+                                           ...(formData.voiceProfile || {}), fishModel: id || undefined,
+                                       })} />
                                </div>
 
                                {/* ElevenLabs 音色：角色独立保存，设置页只负责 Key / 模型。 */}
