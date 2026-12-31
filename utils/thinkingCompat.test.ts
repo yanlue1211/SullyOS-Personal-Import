@@ -92,6 +92,27 @@ describe('接口不认思考参数时去掉重发', () => {
     expect(second.messages[1].content[0]).toMatchObject({ type: 'thinking', thinking: '想过' });
   });
 
+  it('仅 Gemini 工具请求遇到笼统参数拒绝时去掉强度，保留工具并记住成功组合', async () => {
+    const tools = [{ type: 'function', function: { name: 'f' } }];
+    const payload = body('google/gemini-3-flash', { reasoning_effort: 'low', tools });
+    const transport = vi.fn(async (_url: any, init: any) => JSON.parse(init.body).reasoning_effort
+      ? refuse('Request contains an invalid argument.') : new Response('{}'));
+    await send(transport, payload);
+    await send(transport, payload);
+    expect(sentBodies(transport).map((b: any) => b.reasoning_effort)).toEqual(['low', undefined, undefined]);
+    expect(sentBodies(transport)[1].tools).toEqual(tools);
+    for (const [data, message] of [
+      [payload, 'API key not valid. INVALID_ARGUMENT'],
+      [body('gemini-3-flash', { reasoning_effort: 'low' }), 'Request contains an invalid argument.'],
+      [body('gpt-5', { tools, reasoning_effort: 'low' }), 'Request contains an invalid argument.'],
+    ] as const) {
+      resetThinkingFallback();
+      const reject = vi.fn(async () => refuse(message));
+      expect((await send(reject, data)).status).toBe(400);
+      expect(reject).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('去掉后仍失败时交回第二次的错误，不记住', async () => {
     const transport = vi.fn(async (_url: any, init: any) => JSON.parse(init.body).reasoning_effort ? refuse('bad effort') : refuse('bad key', 401));
     expect((await send(transport)).status).toBe(401);
