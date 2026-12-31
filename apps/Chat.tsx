@@ -4404,6 +4404,8 @@ const Chat: React.FC<{homePhone?:HomePhoneChatProps}> = ({homePhone}) => {
                             <ArrivalCard
                                 name={char.name}
                                 location={m.metadata.arrivalLocation}
+                                timestamp={m.timestamp}
+                                ended={!m.metadata.dateEncounterId || getAmsgActiveDateEncounterId(char.id) !== m.metadata.dateEncounterId}
                                 opening={stripObservation(m.content, { lenient: true })}
                                 appearance={char.chatArrivalAppearance ?? baseOsTheme.chatArrivalAppearance}
                                 onEnter={() => {
