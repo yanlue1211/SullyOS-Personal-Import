@@ -115,9 +115,9 @@ import { ChatParser } from '../utils/chatParser';
 import { safeFetchJson } from '../utils/safeApi';
 import { attachWireOrder, captureApiRequestOnce, getApiCallAmbientContext, recordApiCall, setApiCallAmbientContext, updateApiRequestCaptureUsage } from '../utils/apiCallLog';
 import { isUserLocationLookupUrl } from '../utils/userLocationPrivacy';
-import { shouldUpgradeChatRequestToStream, upgradeChatBodyToStream, assembleUpgradedResponse } from '../utils/streamUpgrade';
+import { readChatLogBody, shouldUpgradeChatRequestToStream, upgradeChatBodyToStream, assembleUpgradedResponse } from '../utils/streamUpgrade';
 import { rewriteStaleWorkerUrl } from '../utils/proxyWorker';
-import { describeConsoleErrorArgs, buildConsoleErrorSystemLog, buildFetchFailureSystemLog, buildHttpErrorSystemLog, describeReachabilityProbe, parseTargetUrl, probeOriginReachability, shouldProbeReachability, shouldLogHttpStatusError, ApplicationErrorReport, type ReceivedResponseHeadersInfo } from '../utils/networkFailureDiagnosis';
+import { bodyReadError, chatBodyFailure, describeConsoleErrorArgs, buildConsoleErrorSystemLog, buildFetchFailureSystemLog, buildHttpErrorSystemLog, describeReachabilityProbe, parseTargetUrl, probeOriginReachability, shouldProbeReachability, shouldLogHttpStatusError, ApplicationErrorReport, type ReceivedResponseHeadersInfo } from '../utils/networkFailureDiagnosis';
 import { INSTALLED_APPS, HIDDEN_APP_NAMES } from '../constants';
 import { isAnalyticsRequestUrl, trackEvent, shouldReportSnapshot, trackDataScaleOnce, trackCurrentAppearanceOnce, trackCurrentCharSettingsOnce, trackCurrentFeaturesOnce, trackCurrentSARFeaturesOnce } from '../utils/analytics';
 import { loadChatInputPreferences, saveChatInputPreferences } from '../utils/chatInputPreferences';
@@ -1481,7 +1481,11 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                   let usageClone: Response | null = null;
                   try { usageClone = response.clone(); } catch { usageClone = null; }
                   if (usageClone) {
-                      usageClone.text().then((t) => {
+                      const headersSnapshot = {
+                          status, contentType: response.headers.get('Content-Type') ?? undefined,
+                          headersMs: Date.now() - fetchStartedAt,
+                      };
+                      void readChatLogBody(usageClone).then((t) => {
                           const durationMs = Date.now() - fetchStartedAt;
                           // 一定要等正文完整读完再记成功；只拿到 200 响应头、随后 SSE 断流
                           // 正是这次剧情故障的形态，不能拿它反过来当成功对照。
@@ -1490,10 +1494,35 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                           try { parsed = JSON.parse(t); } catch { /* 流式/非 JSON：把原始文本交给 recordApiCall 的 SSE 兜底解析 */ }
                           updateApiRequestCaptureUsage({ captureId: apiRequestCaptureId, ok, response: parsed, responseText: parsed === undefined ? t : undefined });
                           recordApiCall({ requestId, url: urlStr, body, status, ok, response: parsed, responseText: parsed === undefined ? t : undefined, meta, durationMs });
-                      }).catch(() => {
-                          updateApiRequestCaptureUsage({ captureId: apiRequestCaptureId, ok });
-                          recordApiCall({ requestId, url: urlStr, body, status, ok, meta, durationMs: Date.now() - fetchStartedAt });
-                      });
+                      }, readError => {
+                          const signal = sendArgs[1]?.signal || (sendArgs[0] instanceof Request ? sendArgs[0].signal : undefined);
+                          const failure = chatBodyFailure(readError, signal, status);
+                          const durationMs = Date.now() - fetchStartedAt;
+                          updateApiRequestCaptureUsage({ captureId: apiRequestCaptureId, ok: false });
+                          recordApiCall({ requestId, url: urlStr, body, status: ok ? failure.status : status, ok: false, meta, durationMs });
+                          // HTTP 错误和升级流各自已有诊断，不重复上报。仅记录安全摘要。
+                          if (!ok || streamUpgraded || isPresentationAsset || isAnalyticsRequestUrl(urlStr)) return;
+                          const input = {
+                              url: urlStr, method, durationMs, body, headers: sendArgs[1]?.headers,
+                              explicitMeta: (config as any)?.__sullyMeta, ambientMeta: ambientMetaAtStart,
+                          };
+                          if (failure.kind === 'upstream') {
+                              const log = buildHttpErrorSystemLog({
+                                  ...input, status: failure.status, statusText: 'Upstream Stream Error',
+                                  responseText: '上游在流式回复中返回错误',
+                              });
+                              setSystemLogs(prev => [log, ...prev.slice(0, 49)]);
+                              return;
+                          }
+                          const { log, kind } = buildFetchFailureSystemLog({
+                              ...input, error: failure.cause, startedAtPerf: fetchStartedAtPerf,
+                              visibilityAtStart, visibilityAtEnd: document.visibilityState,
+                              backgroundedDuringRequest: backgroundEpoch !== initialBackgroundEpoch,
+                              responseHeadersReceived: headersSnapshot,
+                              recentSuccessfulSameRequest: recentSuccessfulFetches.get(requestComparisonKey),
+                          });
+                          if (kind !== 'aborted') setSystemLogs(prev => [log, ...prev.slice(0, 49)]);
+                      }).catch(() => { /* 记录自身失败不能改变这次请求或再记一次。 */ });
                   } else {
                       // clone 失败时，只有已经在上面完整拼装过的升级流才能确认正文收完。
                       if (ok && streamUpgraded) recentSuccessfulFetches.set(requestComparisonKey, { timestamp: Date.now(), status });
@@ -1542,7 +1571,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
                       url: urlStr,
                       method,
                       durationMs: Date.now() - fetchStartedAt,
-                      error: err,
+                      error: responseHeadersReceived ? bodyReadError(err, requestSignal) : err,
                       body: sendArgs[1]?.body,
                       headers: sendArgs[1]?.headers,
                       explicitMeta: (config as any)?.__sullyMeta,

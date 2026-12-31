@@ -18,3 +18,9 @@
 ## 验证与安全
 
 `utils/apiCallLog.test.ts` 覆盖 API meta 归属和现有 Token 算法；另外回归 `utils/anthropicApi.test.ts`、`utils/geminiApi.test.ts`、`utils/characterApi.test.ts`、`utils/amsgInstantChat.test.ts`、`utils/personalInnerVoice.test.ts` 及构建。原生记忆提取、召回、权重和盒子算法不改变；Claude 缓存断点不改变；禁止上传真实 Key、隐私输入或计费测试数据。
+
+## 2027-01-01 浏览器流式读取
+
+- HTTP 200 表示已收到响应头。读取中断时保留原 HTTP 状态并标记失败。上游明确返回错误事件时，调用记录用该错误的 4xx/5xx 状态，无有效状态时按 502 处理。失败不代表未计费。
+- 主动停止仍有调用记录，不新增断网警报。已收到的上游错误优先于随后取消。超时保留诊断。没有明确错误且正常结束的流不凭正文长短推测失败。
+- 诊断仅异步读取响应副本，原流仍交业务消费。不会触发第二次模型请求。已有历史记录不追溯更改。

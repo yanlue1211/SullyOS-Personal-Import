@@ -12,6 +12,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
     NETWORK_SELF_CHECK_STEPS,
+    bodyReadError, chatBodyFailure,
     buildFetchFailureDetail,
     classifyFetchFailure,
     describeConsoleErrorArgs,
@@ -513,5 +514,33 @@ describe('describeConsoleErrorArgs', () => {
 
     it('直接传 Error 与不含报错的对象保持原样', () => {
         expect(describeConsoleErrorArgs(['x', new Error('boom'), { a: 1 }]).message).toBe('x boom [object Object]');
+    });
+});
+
+describe('200 响应头后的读取失败', () => {
+    const url = 'https://test.invalid/v1/chat/completions';
+    const readError = new TypeError('Failed to fetch');
+    const kind = (signal?: AbortSignal) => classifyFetchFailure({
+        url, error: bodyReadError(readError, signal),
+        responseHeadersReceived: {status:200, headersMs:32},
+    });
+    it('只有确实中止的请求才将浏览器断流提示视为取消', () => {
+        const control = new AbortController();
+        expect(kind(control.signal)).toBe('stream-interrupted');
+        control.abort('不应展示的私密细节');
+        expect(kind(control.signal)).toBe('aborted');
+        expect(String(bodyReadError(readError,control.signal))).not.toContain('私密细节');
+    });
+    it.each([new Error('归档提取请求超时，请检查连接后重试'), new DOMException('timed out','TimeoutError')])('硬超时不能被当作点停止', reason => {
+        const control = new AbortController();
+        control.abort(reason);
+        expect(kind(control.signal)).not.toBe('aborted');
+    });
+    it.each([[529,529],[200,502],[undefined,502]])('上游明确报错优先于随后的取消，校验状态码 %s', (httpStatus,status) => {
+        const control = new AbortController();
+        control.abort();
+        const cause = Object.assign(new Error('overloaded'), { __sullyUpstreamStreamError:true, httpStatus });
+        expect(chatBodyFailure(cause,control.signal,200)).toEqual({kind:'upstream',status,cause});
+        expect(chatBodyFailure(readError,undefined,200)).toEqual({kind:'transport',status:200,cause:readError});
     });
 });

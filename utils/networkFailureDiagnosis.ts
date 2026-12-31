@@ -184,6 +184,28 @@ export const parseTargetUrl = (url: string, base?: string): { ok: boolean; origi
 /** http://localhost / 127.0.0.1 在 Chrome 里算可信来源，不当混合内容拦；Firefox 会拦。 */
 const isLoopbackHost = (host: string) => /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
 
+/** 正文读取时浏览器可能只抛 Failed to fetch。调用方取消不能盖过流中已经收到的上游错误。 */
+export function bodyReadError(error: unknown, signal?: AbortSignal | null): unknown {
+    if (!signal?.aborted || (error as { __sullyUpstreamStreamError?: boolean })?.__sullyUpstreamStreamError) return error;
+    const reason = signal.reason;
+    if (reason?.name === 'TimeoutError' || /timed?\s?out|timeout|超时/i.test(typeof reason === 'string' ? reason : reason?.message ?? '')) {
+        return new DOMException('Request timed out', 'TimeoutError');
+    }
+    // 自定义的取消原因可能包含用户输入，不复制进日志。
+    return new DOMException('Request aborted', 'AbortError');
+}
+
+/** 已收到 2xx 响应头的调用，区分上游错误、用户取消与真正断流。 */
+export function chatBodyFailure(error: unknown, signal: AbortSignal | null | undefined, status: number) {
+    const cause = bodyReadError(error, signal);
+    const upstream = cause as { __sullyUpstreamStreamError?: boolean; httpStatus?: number };
+    if (upstream?.__sullyUpstreamStreamError) {
+        const code = Number(upstream.httpStatus);
+        return { kind: 'upstream' as const, status: Number.isInteger(code) && code >= 400 && code <= 599 ? code : 502, cause };
+    }
+    return { kind: 'transport' as const, status, cause };
+}
+
 export const classifyFetchFailure = (ctx: FetchFailureContext): FetchFailureKind => {
     const { name, message } = readError(ctx.error);
     // AbortSignal.timeout() 抛的是 TimeoutError（"signal timed out"），跟用户/组件主动

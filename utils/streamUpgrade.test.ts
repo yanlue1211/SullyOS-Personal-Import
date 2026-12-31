@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { shouldUpgradeChatRequestToStream, upgradeChatBodyToStream, assembleUpgradedResponse } from './streamUpgrade';
+import { readChatLogBody, shouldUpgradeChatRequestToStream, upgradeChatBodyToStream, assembleUpgradedResponse } from './streamUpgrade';
 
 // 透明流式升级：请求体改写 + SSE 响应拼回 JSON。
 // 关键不变量：调用方拿到的最终 JSON 与不升级时结构等价（choices/usage/model）。
@@ -139,5 +139,27 @@ describe('透明升级限定在选定的渠道', () => {
         const err = new Error('offline');
         const body = new ReadableStream({ start(controller) { controller.error(err); } });
         await expect(assembleUpgradedResponse(new Response(body))).rejects.toBe(err);
+    });
+});
+
+describe('调用记录的流式响应副本', () => {
+    it('部分回复后有上游错误时不能按成功记账，原响应仍可独立读取', async () => {
+        const text = 'data: {"choices":[{"delta":{"content":"开头"}}]}\n\ndata: {"error":{"status":429,"message":"busy"}}\n\n';
+        const response = new Response(text);
+        await expect(readChatLogBody(response.clone())).rejects.toMatchObject({httpStatus:429,__sullyUpstreamStreamError:true});
+        expect(await response.text()).toBe(text);
+    });
+    it('报错事件没有 JSON 也按上游错误处理', async () => {
+        await expect(readChatLogBody(new Response('event: error\ndata: overloaded\n\n'))).rejects.toMatchObject({httpStatus:502});
+    });
+    it.each(['data: {"error":null,"choices":[{"delta":{"content":"error"}}]}\ndata: [DONE]\n',
+        '{"choices":[{"message":{"content":"error"}}]}',
+        'data: {"choices":[],"usage":{"total_tokens":7}}\ndata: [DONE]\n'])('保留正常内容和用量 %s', async text => {
+        expect(await readChatLogBody(new Response(text))).toBe(text);
+    });
+    it('正文真正断开时传递原错误', async () => {
+        const error = new TypeError('Failed to fetch');
+        const stream = new ReadableStream({start(c){ c.error(error); }});
+        await expect(readChatLogBody(new Response(stream))).rejects.toBe(error);
     });
 });
