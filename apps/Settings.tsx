@@ -98,7 +98,7 @@ import {
     resolveSttProvider,
     getSttProviderLabel,
 } from '../utils/speechToText';
-import { describeImageWithVisionApi, VISION_API_TEST_IMAGE_DATA_URL, visionApiConfigFromPreset } from '../utils/visionApi';
+import { describeImageWithVisionApi, isVisionApiReady, isLocalVisionEndpoint, VISION_API_TEST_IMAGE_DATA_URL, visionApiConfigFromPreset } from '../utils/visionApi';
 import {
     FIRECRAWL_API_KEYS_URL,
     getFirecrawlApiKey,
@@ -617,6 +617,7 @@ const Settings: React.FC = () => {
     typeof apiConfig.temperature === 'number' ? apiConfig.temperature : 0.85
   );
   const [localVisionEnabled, setLocalVisionEnabled] = useState(apiConfig.visionApi?.enabled === true);
+  const [localVisionStream, setLocalVisionStream] = useState(apiConfig.visionApi?.stream === true);
   const [localVisionUrl, setLocalVisionUrl] = useState(apiConfig.visionApi?.baseUrl || '');
   const [localVisionKey, setLocalVisionKey] = useState(apiConfig.visionApi?.apiKey || '');
   const [localVisionModel, setLocalVisionModel] = useState(apiConfig.visionApi?.model || '');
@@ -1190,10 +1191,11 @@ const Settings: React.FC = () => {
       setLocalVisionEnabled(apiConfig.visionApi?.enabled === true);
   }, [apiConfig.visionApi?.enabled]);
   useEffect(() => {
+      setLocalVisionStream(apiConfig.visionApi?.stream === true);
       setLocalVisionUrl(apiConfig.visionApi?.baseUrl || '');
       setLocalVisionKey(apiConfig.visionApi?.apiKey || '');
       setLocalVisionModel(apiConfig.visionApi?.model || '');
-  }, [apiConfig.visionApi?.baseUrl || '', apiConfig.visionApi?.apiKey || '', apiConfig.visionApi?.model || '']);
+  }, [apiConfig.visionApi?.stream, apiConfig.visionApi?.baseUrl || '', apiConfig.visionApi?.apiKey || '', apiConfig.visionApi?.model || '']);
 
   useEffect(() => {
       setLocalMiniMaxKey(apiConfig.minimaxApiKey || '');
@@ -1434,14 +1436,16 @@ const Settings: React.FC = () => {
     handleSaveApi(model);
   };
 
-  const handleSaveVisionApi = (enabled = localVisionEnabled) => {
-    const nextVisionApi = {
-      enabled,
+  const visionDraft = {
+      enabled: localVisionEnabled,
+      stream: localVisionStream,
       baseUrl: normalizeApiBaseUrl(localVisionUrl),
       apiKey: normalizeApiCredential(localVisionKey),
       model: normalizeApiModel(localVisionModel),
     };
-    if (nextVisionApi.enabled && (!nextVisionApi.baseUrl || !nextVisionApi.apiKey || !nextVisionApi.model)) {
+  const handleSaveVisionApi = (enabled = localVisionEnabled) => {
+    const nextVisionApi = { ...visionDraft, enabled };
+    if (enabled && !isVisionApiReady(nextVisionApi)) {
       addToast('开启识图 API 前，请填写完整的 URL、Key 和 Model', 'error');
       return;
     }
@@ -1462,7 +1466,7 @@ const Settings: React.FC = () => {
         baseUrl: '', apiKey: '', model: '', ...apiConfig.visionApi, enabled: false,
       } });
       setVisionStatusMsg('已关闭，沿用原有识图方式');
-    } else if (normalizeApiBaseUrl(localVisionUrl) && normalizeApiCredential(localVisionKey) && normalizeApiModel(localVisionModel)) {
+    } else if (isVisionApiReady({...visionDraft, enabled: true})) {
       handleSaveVisionApi(true);
     } else {
       setVisionStatusMsg('请填写 URL、Key 和 Model，保存后接入');
@@ -1473,6 +1477,7 @@ const Settings: React.FC = () => {
     const next = visionApiConfigFromPreset(preset);
     setSelectedVisionPresetId(preset.id);
     setLocalVisionEnabled(true);
+    setLocalVisionStream(next.stream === true);
     setLocalVisionUrl(next.baseUrl);
     setLocalVisionKey(next.apiKey);
     setLocalVisionModel(next.model);
@@ -1492,7 +1497,7 @@ const Settings: React.FC = () => {
     try {
       const response = await fetch(`${baseUrl}/models`, {
         method: 'GET',
-        headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        headers: { 'Authorization': `Bearer ${apiKey || (isLocalVisionEndpoint(baseUrl) ? 'sk-none' : '')}`, 'Content-Type': 'application/json' },
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const models = extractModelIds(await safeResponseJson(response));
@@ -1518,13 +1523,8 @@ const Settings: React.FC = () => {
   };
 
   const handleTestVisionApi = async () => {
-    const config = {
-      enabled: true,
-      baseUrl: normalizeApiBaseUrl(localVisionUrl),
-      apiKey: normalizeApiCredential(localVisionKey),
-      model: normalizeApiModel(localVisionModel),
-    };
-    if (!config.baseUrl || !config.apiKey || !config.model) {
+    const config = visionDraft;
+    if (!isVisionApiReady(config)) {
       setVisionTestResult('❌ 请先填写完整的 URL、Key 和 Model');
       return;
     }
@@ -3012,10 +3012,16 @@ const Settings: React.FC = () => {
                             value={localVisionKey}
                             onApply={next => { setLocalVisionKey(next); setSelectedVisionPresetId(null); setVisionTestResult(null); }}
                             disabled={!localVisionEnabled}
-                            placeholder="sk-..."
+                            placeholder={isLocalVisionEndpoint(localVisionUrl) ? '本地免密服务可留空' : 'sk-...'}
                             className="w-full bg-white/60 border border-slate-200/60 rounded-xl px-4 py-2.5 text-sm font-mono focus:bg-white transition-all disabled:cursor-not-allowed"
                         />
                     </div>
+                    <label className="flex items-center justify-between gap-3 min-h-11 px-1 text-xs font-bold text-slate-600">
+                        <span>识图流式响应<span className="block mt-1 text-[10px] font-normal text-slate-400">单独保存，不跟随主 API</span></span>
+                        <input type="checkbox" aria-label="识图流式响应" disabled={!localVisionEnabled}
+                            className="h-5 w-5 accent-violet-500" checked={localVisionStream}
+                            onChange={event => { setLocalVisionStream(event.target.checked); setVisionTestResult(null); setSelectedVisionPresetId(null); }} />
+                    </label>
                     <div>
                         <div className="flex justify-between items-center mb-1.5 pl-1">
                             <label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Model</label>
@@ -3047,7 +3053,7 @@ const Settings: React.FC = () => {
                     <button
                         type="button"
                         onClick={handleTestVisionApi}
-                        disabled={testingVisionApi || !localVisionEnabled || !localVisionUrl.trim() || !localVisionKey.trim() || !localVisionModel.trim()}
+                        disabled={testingVisionApi || !isVisionApiReady(visionDraft)}
                         className="py-3 rounded-2xl font-bold text-violet-600 border border-violet-200 bg-violet-50 active:scale-95 transition-all disabled:opacity-40"
                     >
                         {testingVisionApi ? '识图测试中…' : '🧪 测试识图'}

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CharacterProfile, Message, UserProfile, VisionApiConfig } from '../types';
 import { ChatPrompts } from './chatPrompts';
 import { DB } from './db';
-import { materializeVisionDescriptions, visionApiConfigFromPreset } from './visionApi';
+import { normalizeApiConfig } from "./apiConfigNormalize";
+import { describeImageWithVisionApi, isVisionApiReady, materializeVisionDescriptions, visionApiConfigFromPreset } from './visionApi';
 
 const config: VisionApiConfig = {
   enabled: true,
@@ -39,7 +40,7 @@ describe('independent vision API', () => {
         stream: true,
         temperature: 1.2,
       },
-    })).toEqual(config);
+    })).toEqual({...config, stream:true});
   });
 
   it('recognizes identical image data once, writes both message caches, then reuses them', async () => {
@@ -111,4 +112,43 @@ it('recognizes stickers through the independent vision API only when the chat sw
  const history=ChatPrompts.buildMessageHistory([prepared],10,char,{name:'我'} as UserProfile,[],undefined,{useVisionDescriptions:true});
  expect(JSON.stringify(history.apiMessages)).toContain('一只小狗举着加油牌');expect(JSON.stringify(history.apiMessages)).not.toContain('image_url');
  const closed=ChatPrompts.buildMessageHistory([prepared],10,{...char,stickerVisionEnabled:false},{name:'我'} as UserProfile,[],undefined,{useVisionDescriptions:true});expect(JSON.stringify(closed.apiMessages)).not.toContain('一只小狗举着加油牌');
+});
+
+describe('独立识图请求', () => {
+  it.each([true, false, undefined])('保存并传递独立流式开关 %s', async stream => {
+    const api = normalizeApiConfig({...config, stream:!stream, visionApi:{...config,stream}});
+    const network = vi.fn().mockResolvedValue(new Response(
+      'data: {"choices":[{"delta":{"content":"猫"}}]}\n\ndata: [DONE]\n\n',
+      {headers:{'content-type':'text/event-stream'}}));
+    vi.stubGlobal('fetch',network);
+    expect(await describeImageWithVisionApi(image,api.visionApi!,{appId:'groupchat'})).toBe('猫');
+    const request = network.mock.calls[0][1];
+    expect(request.__sullyMeta).toMatchObject({slotStream:stream === true,appId:'groupchat'});
+    expect(JSON.parse(request.body)).toMatchObject({stream:stream === true,max_tokens:4000});
+    expect(api.stream).toBe(!stream);
+  });
+  it.each(['localhost','127.0.0.1','[::1]','192.168.1.8','10.2.3.4','172.31.0.8','model.local'])(
+    '允许本地免密 %s', host => {
+      expect(isVisionApiReady({...config,baseUrl:'http://'+host+':8080/v1',apiKey:''})).toBe(true);
+    });
+  it.each(['https://10.fake.invalid','https://192.168.1.1.example.com','https://172.32.1.1','not a URL'])(
+    '无 Key 的非本地地址不发请求 %s', async baseUrl => {
+      const network = vi.fn();
+      vi.stubGlobal('fetch',network);
+      await expect(describeImageWithVisionApi(image,{...config,baseUrl,apiKey:''})).rejects.toThrow('Key');
+      expect(network).not.toHaveBeenCalled();
+    });
+  it('思考占满输出时不把思考写成图片描述，不重试或切换主 API', async () => {
+    const network = vi.fn().mockResolvedValue(Response.json({
+      choices:[{finish_reason:'length',message:{content:'',reasoning_content:'内部思考'}}],
+    }));
+    vi.stubGlobal('fetch',network);
+    const write = vi.spyOn(DB,'updateMessageMetadata').mockResolvedValue(undefined);
+    await expect(materializeVisionDescriptions([message(5)],{...config,baseUrl:'http://localhost/v1',apiKey:''}))
+      .rejects.toMatchObject({__sullyOutputLimit:true,fixedLimit:true,maxTokens:4000});
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network.mock.calls[0][0]).toBe('http://localhost/v1/chat/completions');
+    expect(network.mock.calls[0][1].headers.Authorization).toBe('Bearer sk-none');
+    expect(write).not.toHaveBeenCalled();
+  });
 });
