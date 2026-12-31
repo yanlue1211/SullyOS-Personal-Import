@@ -1,3 +1,4 @@
+import { withReasoningEffort } from '../reasoningEffort';
 import { loadCharacterContextMessages } from '../chatContextRange';
 /**
  * 「家园」演绎引擎 —— 一轮"观测"的完整闭环。
@@ -506,11 +507,11 @@ export async function runWorldEpisode(deps: WorldEpisodeDeps): Promise<WorldEpis
                 const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` },
-                    body: JSON.stringify({
+                    body: JSON.stringify(withReasoningEffort({
                         model: api.model,
                         messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: turn }],
                         temperature: 0.9, stream: false,
-                    }),
+                    }, api)),
                 }, 2, 0, { appName: '家园', charId: char.id, charName: char.name, purpose: `演绎 · ${world.name}` });
                 const beat = parseCharBeat(requireReply(data), char, memberNames, world.npcs.map(n => n.name));
                 // 落库前剔除和最近动态重复的 post（上一轮 + 本轮已演绎角色）
@@ -764,11 +765,11 @@ export async function rerollWorldCharBeat(
         const data = await safeFetchJson(`${baseUrl}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey || 'sk-none'}` },
-            body: JSON.stringify({
+            body: JSON.stringify(withReasoningEffort({
                 model: api.model,
                 messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: turn }],
                 temperature: 0.95, stream: false,
-            }),
+            }, api)),
         }, 2, 0, { appName: '家园', charId: char.id, charName: char.name, purpose: `重演 · ${world.name}` });
         const beat = parseCharBeat(requireReply(data), char, memberNames, world.npcs.map(n => n.name));
         // 重演这一拍同样剔除和最近动态重复的 post

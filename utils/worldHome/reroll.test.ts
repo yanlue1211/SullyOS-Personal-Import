@@ -33,7 +33,8 @@ describe('家园重演', () => {
         for (let attempt = 0; attempt < 2; attempt++) {
             const lines = Array.from({ length: count }, (_, i) => `新消息-${attempt}-${i}`);
             vi.mocked(safeFetchJson).mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ narrative: '新剧情', location: '家', mood: '开心', phone: { dms: [{ to: '乙', lines }], group: lines } }) } }] });
-            const result = await rerollWorldCharBeat({ world: w, characters: members as any, apiConfig: { baseUrl: 'https://test.invalid', model: 'test' } as any, userProfile: { name: '我' } as any, groups: [], trigger: 'observe', episodeId: ep.id, charId: 'a' });
+            const result = await rerollWorldCharBeat({ world: w, characters: members as any, apiConfig: { baseUrl: 'https://test.invalid', model: 'test', reasoningEffort:'high' } as any, userProfile: { name: '我' } as any, groups: [], trigger: 'observe', episodeId: ep.id, charId: 'a' });
+            expect(JSON.parse(String(vi.mocked(safeFetchJson).mock.calls.at(-1)![1].body))).toMatchObject({reasoning_effort:'high'});
             expect(result.ok).toBe(true);
             const saved = (await DB.getWorld(w.id))!;
             for (const [index, thread] of saved.threads!.entries()) {

@@ -235,3 +235,11 @@ it('a concurrent invitation does not start a second model call for the same char
     finish({choices:[{message:{content:JSON.stringify({disposition:'keep',reaction:'留下',shareToUser:null})}}]});
     expect((await first).ok).toBe(true);expect(readFishingMarketState().fishingTrips).toHaveLength(1);
 });
+
+it.each(['length','max_tokens','MAX_OUTPUT_TOKENS'])('彼方市场截断 %s 不执行交易，保留独立推理档位', async reason => {
+    vi.mocked(safeFetchJson).mockResolvedValue({choices:[{native_finish_reason:reason,message:{content:'<ACTION>{"type":"buy"}</ACTION>'}}]});
+    const result = await runVRSession({...deps, apiConfig:{...deps.apiConfig,reasoningEffort:'high'},forcedSARActivity:'market'});
+    expect(result).toMatchObject({ok:false,reason:'truncated'});
+    expect(safeFetchJson).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(vi.mocked(safeFetchJson).mock.calls[0][1].body))).toMatchObject({reasoning_effort:'high'});
+});
