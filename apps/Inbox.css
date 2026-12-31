@@ -148,36 +148,145 @@
 .sully-inbox-actions svg { font-size: 20px; }
 .sully-inbox-actions button + button { border-top: 1px solid #edf2ef; }
 
-/* Leave a custom inbox and its original layout hooks intact. */
+/* Native default: a flat QQ-style list. Leave custom CSS and its original
+   direct-child layout hooks intact. */
 .sully-inbox[data-thread] {
-  background:linear-gradient(155deg,var(--thread-pale),var(--thread-wash) 44%);
-  position:relative; color:var(--thread-ink);
+  background: linear-gradient(180deg, #fff 0%, var(--thread-wash) 48%, var(--thread-pale) 100%);
+  position: relative;
+  color: #303a35;
 }
 .sully-inbox[data-thread] .sully-inbox-header {
-  grid-template-columns:42px 1fr 42px;
-  padding:0 14px; gap:7px; height:66px;
+  grid-template-columns: 34px minmax(0, 1fr) 44px;
+  padding: 0 12px 0 4px;
+  gap: 7px;
+  height: 60px;
 }
-.sully-inbox[data-thread] .sully-inbox-header b {font-size:19px;letter-spacing:.04em}
-.sully-inbox[data-thread] .sully-inbox-header button:last-child {
-  height:42px; border-radius:50%; background:var(--thread-deep);color:white
+.sully-inbox[data-thread] .sully-inbox-header button {
+  color: #52615a;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 8px;
 }
-.inbox-lens {position:absolute;top:calc(var(--safe-top,0px) + 83px);left:32px;pointer-events:none;color:var(--thread-muted)}
+.sully-inbox[data-thread] .sully-inbox-header > b {
+  text-align: left;
+  font-size: 18px;
+  font-weight: 500;
+}
+.sully-inbox-identity {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  text-align: left;
+}
+.sully-inbox-self-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--thread-pale);
+  color: var(--thread-ink);
+}
+.sully-inbox-account {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.sully-inbox-account b, .sully-inbox-account span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sully-inbox-account b { font-size: 17px; line-height: 21px; font-weight: 500; }
+.sully-inbox-account span { font-size: 11px; line-height: 15px; color: var(--thread-muted); }
+.sully-inbox-search-wrap {
+  position: relative;
+  flex: none;
+  height: 36px;
+  margin: 3px 15px 8px;
+}
 .sully-inbox[data-thread] .sully-inbox-search {
-  flex:none; margin:4px 16px 15px; padding:0 12px 0 42px; height:44px;
-  text-align:left; background:white; border-radius:16px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 12px 0 28px;
+  border: 0;
+  border-radius: 8px;
+  outline: none;
+  box-shadow: none;
+  text-align: center;
+  background: #6985750c;
+  color: inherit;
+  font-size: 14px;
 }
-.sully-inbox[data-thread] .sully-inbox-search::placeholder {color:var(--thread-muted)}
+.sully-inbox[data-thread] .sully-inbox-search::placeholder { color: #68786f; opacity: 1; }
+.sully-inbox-search-wrap .inbox-lens {
+  position: absolute;
+  top: 50%;
+  left: calc(50% - 28px);
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #68786f;
+}
+.sully-inbox-search-wrap:focus-within .sully-inbox-search,
+.sully-inbox-search-wrap[data-query=true] .sully-inbox-search {
+  padding-left: 34px;
+  text-align: left;
+  background: #69857513;
+}
+.sully-inbox-search-wrap:focus-within .inbox-lens,
+.sully-inbox-search-wrap[data-query=true] .inbox-lens { left: 12px; }
 .sully-inbox[data-thread] .sully-inbox-list {
-  margin:0 9px; border-radius:22px 22px 0 0; background:#fff; border:1px solid #fff;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
-.sully-inbox[data-thread] .sully-inbox-row {padding:13px;gap:11px;color:#24312f}
-.sully-inbox[data-thread] .sully-inbox-row[data-pinned=true] {background:var(--thread-wash)}
-.sully-inbox[data-thread] .sully-inbox-row:active {background:var(--thread-pale)}
-.sully-inbox[data-thread] .sully-inbox-name svg {display:inline;vertical-align:-1px;margin-right:5px;color:var(--thread-accent)}
-.sully-inbox[data-thread] .sully-inbox-time {font-size:12px;opacity:1;color:var(--thread-muted)}
-.sully-inbox[data-thread] .sully-inbox-avatar {background:var(--thread-pale);color:var(--thread-ink);border-radius:18px}
-.sully-inbox[data-thread] [data-kind=group] .sully-inbox-avatar {border:2px solid #ffcf43;background:#ffe285;color:#242218}
-.sully-inbox[data-thread] + .sully-inbox-overlay .sully-inbox-actions {top:calc(var(--safe-top,0px) + 66px)}
-.sully-inbox[data-thread] .sully-inbox-search:focus {
-  outline:2px solid var(--thread-accent); outline-offset:1px;
+.sully-inbox[data-thread] .sully-inbox-row {
+  gap: 11px;
+  padding: 10px 15px;
+  min-height: 70px;
+  border: 0;
+  color: inherit;
+}
+.sully-inbox[data-thread] .sully-inbox-row[data-pinned=true] { background: #69857509; }
+.sully-inbox[data-thread] .sully-inbox-row:active,
+.sully-inbox[data-thread] .sully-inbox-row:focus-visible,
+.sully-inbox[data-thread] .sully-inbox-header button:focus-visible {
+  background: #69857518;
+  outline: none;
+}
+.sully-inbox[data-thread] .sully-inbox-row:focus-visible .sully-inbox-name {
+  text-decoration: underline;
+  text-decoration-color: var(--thread-accent);
+  text-underline-offset: 3px;
+}
+.sully-inbox[data-thread] .sully-inbox-avatar {
+  width: 50px;
+  height: 50px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--thread-pale);
+  color: var(--thread-ink);
+}
+.sully-inbox[data-thread] .sully-inbox-summary,
+.sully-inbox[data-thread] .sully-inbox-meta {
+  grid-template-rows: 21px 19px;
+  row-gap: 4px;
+}
+.sully-inbox[data-thread] .sully-inbox-name { font-weight: 400; font-size: 17px; }
+.sully-inbox[data-thread] .sully-inbox-name svg { display: inline; vertical-align: -1px; margin-right: 4px; color: #708477; }
+.sully-inbox[data-thread] .sully-inbox-preview { font-size: 14px; }
+.sully-inbox[data-thread] .sully-inbox-time { font-size: 12px; opacity: 1; color: #728076; }
+.sully-inbox[data-thread] + .sully-inbox-overlay .sully-inbox-actions { top: calc(var(--safe-top,0px) + 53px); }
+@media (pointer: coarse) {
+  .sully-inbox[data-thread] .sully-inbox-list { scrollbar-width: none; }
+  .sully-inbox[data-thread] .sully-inbox-list::-webkit-scrollbar { display: none; }
 }

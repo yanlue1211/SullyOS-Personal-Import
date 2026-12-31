@@ -35,6 +35,7 @@ export default function Inbox() {
     theme,
     updateTheme,
     unreadMessages,
+    userProfile,
     addToast,
   } = useOS();
   const custom = !!theme.inboxCss?.trim();
@@ -111,6 +112,15 @@ export default function Inbox() {
     .filter((r) => (r.name + r.alias + (r.body || '')).toLowerCase().includes(query.trim().toLowerCase()))
     .sort(inboxOrder);
   const total = Object.values(unreadMessages).reduce((a, b) => a + b, 0);
+  const nickname = userProfile?.name?.trim();
+  const searchInput = <input
+    type="search"
+    aria-label="搜索会话"
+    className="sully-inbox-search"
+    placeholder={custom ? '搜索昵称、群名或最新消息' : '搜索'}
+    value={query}
+    onChange={(e) => search(e.target.value)}
+  />;
   return (
     <div className="absolute inset-0 bg-white text-slate-800">
       <main className="sully-inbox" data-thread={custom ? undefined : 'green'}>
@@ -119,20 +129,22 @@ export default function Inbox() {
           <button aria-label="返回桌面" onClick={closeApp}>
             {custom ? "‹" : <CaretLeft size={22} className="mx-auto"/>}
           </button>
-          <b>消息{total ? ' (' + total + ')' : ''}</b>
+          {!custom && nickname ? <div className="sully-inbox-identity">
+            {userProfile.avatar ? <TokenImg className="sully-inbox-self-avatar" alt="" value={userProfile.avatar}/>
+              : <span className="sully-inbox-self-avatar">{nickname[0]}</span>}
+            <div className="sully-inbox-account">
+              <b>{nickname}</b>
+              <span>消息{total ? ' · ' + total + '条未读' : ''}</span>
+            </div>
+          </div> : <b>消息{total ? ' (' + total + ')' : ''}</b>}
           <button aria-label="更多操作" aria-expanded={actions} onClick={() => showActions(!actions)}>
             <Plus size={25} className="mx-auto"/>
           </button>
         </header>
-        {!custom && <MagnifyingGlass className="inbox-lens" size={18} aria-hidden="true"/>}
-        <input
-          type="search"
-          aria-label="搜索会话"
-          className="sully-inbox-search"
-          placeholder="搜索昵称、群名或最新消息"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
+        {custom ? searchInput : <label className="sully-inbox-search-wrap" data-query={!!query}>
+          <MagnifyingGlass className="inbox-lens" size={17} aria-hidden="true"/>
+          {searchInput}
+        </label>}
         <section ref={list} className="sully-inbox-list">
           {visible.map((r) => (
             <button
