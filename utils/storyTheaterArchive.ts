@@ -126,6 +126,7 @@ function storyRows(rows: Message[], threadId: string): Message[] {
  * if the entry already exists, so form/preset saves never clobber boxes committed in the background.
  */
 export async function saveStoryTheaterPreservingArchives(next: StoryTheaterEntry): Promise<StoryTheaterEntry> {
+    next = { ...next, carryCharacterMemory: next.writesToCharacterMemory === true || next.carryCharacterMemory === true };
     const db = await openDB();
     return new Promise<StoryTheaterEntry>((resolve, reject) => {
         const tx = db.transaction('story_theaters', 'readwrite');

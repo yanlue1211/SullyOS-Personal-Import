@@ -1265,7 +1265,7 @@ export interface PhoneSimLog {
 //  与「人格模拟」演出不同：梦不写实、不连贯、允许中度幻觉与矛盾，
 //  以拼贴诗 / 电影字幕 / 碎片记忆的方式呈现，留白与沉默本身就是演出。
 // ============================================================
-export type DreamArchetype =
+export type DreamCatArchetype =
     | 'sweet'      // 甜梦
     | 'nightmare'  // 噩梦
     | 'flower'     // 花之梦
@@ -1279,6 +1279,10 @@ export type DreamArchetype =
     | 'prophetic'  // 预言之梦
     | 'lucid'      // 清醒梦
     | 'deepsleep'; // 隐藏 · 深眠（无梦，沉默即是奖励）
+
+// 两套原型不重名。剧本本身决定系列，旧剧本和收藏键无需迁移。
+export type LostDream = 'loop' | 'reflection' | 'rewind' | 'nested' | 'crosstalk' | 'vanish' | 'eclipse';
+export type DreamArchetype = DreamCatArchetype | LostDream;
 
 // 一个梦境碎片 —— 不同 kind 决定它在屏幕上的排版与呈现方式
 export type DreamFragmentKind =
@@ -1308,6 +1312,7 @@ export interface DreamFragment {
 }
 
 export interface DreamScript {
+    printing?: import('./apps/dream/dreamLayout').Printing;
   cloudGenJobId?: string;
     archetype: DreamArchetype;
     title?: string;         // 梦的标题（可以晦涩、诗意）
