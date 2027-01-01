@@ -358,7 +358,11 @@ try{
       assert.equal(await lastStyle.locator(':scope > svg').count(),1);
     };
     await checkLast();
-    await click(page.locator('#sections').getByText('五官'));
+    // Let the final lazy thumbnails and programmatic scroll reach the compositor.
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const faceTab=page.locator('#sections').getByText('五官');
+    await click(faceTab);
+    await page.locator('#sections button[aria-pressed=true]').filter({hasText:'五官'}).waitFor({state:'visible'});
     await step('眼睛');
     await checkLast();
     await click(lastStyle);

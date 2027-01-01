@@ -979,7 +979,7 @@ function placePieceTools(x,y){
 let afterTouchDrag=false,buttonTap=null;
 document.addEventListener('touchstart',e=>{
   const button=e.target.closest('main button,header button,main .figure-layers > summary'),touch=e.touches[0];
-  buttonTap=e.touches.length===1 && button && button.id!=='panelResize' && (afterTouchDrag || button.closest('#editRail,#pieceTools,#changeEdge,#flipSelection,#deleteFigureLayer'))?{button,touch}:null;
+  buttonTap=e.touches.length===1 && button && button.id!=='panelResize' && (afterTouchDrag || button.closest('#sections,#editRail,#pieceTools,#changeEdge,#flipSelection,#deleteFigureLayer'))?{button,touch}:null;
   afterTouchDrag=false;
 },{passive:true});
 document.addEventListener('touchcancel',()=>{buttonTap=null;});

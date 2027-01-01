@@ -4,12 +4,12 @@
     row-gap: 10px !important;
     padding-block: 10px !important;
 }
-[data-rearranging] .sully-chat-action[aria-pressed=true] .sully-chat-action-icon,
-[data-rearranging] .sully-chat-action[data-drop] .sully-chat-action-icon {
+[data-rearranging] [data-chat-action][aria-pressed=true],
+[data-rearranging] [data-chat-action][data-drop] {
     outline: 2px solid currentColor !important;
     outline-offset: 2px;
 }
-[data-rearranging] .sully-chat-action[data-drop] { transform: scale(1.08); }
+[data-rearranging] [data-chat-action][data-drop] { transform: scale(1.08); }
 .chat-order-controls {
     position: sticky;
     bottom: 0;
