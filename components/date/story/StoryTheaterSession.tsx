@@ -617,7 +617,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
             });
             blocks.push(parts.stable); liveBlocks.push(parts.live);
         }
-        const topicText = topics?.render();
+        const topicText = topics?.hasTopics
+            ? topics.render(actors, await DB.getGroups().catch(() => []))
+            : '';
         if (topicText) blocks.push(topicText);
         return {stable: blocks.join('\n\n---\n\n'), live: liveBlocks.filter(Boolean).join('\n\n---\n\n')};
     }, [actors, entry.id, entry.branch, entry.writesToCharacterMemory, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);

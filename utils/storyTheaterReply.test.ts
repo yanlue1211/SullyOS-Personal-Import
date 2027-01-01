@@ -17,6 +17,19 @@ it('真实陪伴只等已开宫殿的镜像接收人，关闭时核对可读月�
 });
 import { storyGroupTopics, buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
 
+it('只有末位成员携带公共盒也按同群演员共享，排除群外角色和缺席成员', () => {
+    const actors = Array.from({length: 8}, (_, i) => ({id: String(i), name: '成员' + i}));
+    const groups = [{id:'g', members: ['0','1','2','3','4','5','6','absent']}];
+    const topics = storyGroupTopics();
+    const card = {type:'group_topic_card', content:'群内约饭', metadata:{groupTopicBox:{groupId:'g',id:'b'}}} as unknown as Message;
+    topics.collect('成员6', [card]);
+    expect(topics.render(actors, groups)).toContain('成员0、成员1、成员2、成员3、成员4、成员5、成员6】');
+    expect(topics.render(actors, [])).toContain('知情：成员6】');
+    topics.collect('成员2', [card]);
+    expect(topics.render(actors, groups).match(/群内约饭/g)).toHaveLength(1);
+    expect(topics.render(actors, groups)).not.toContain('成员7');
+});
+
 it('多人陪伴按群与盒子合并相同原文，保留普通私聊、缺标识旧卡和版本差异', () => {
     const topics = storyGroupTopics();
     const card = (groupId: string, id: string, content: string) => ({

@@ -7,7 +7,7 @@ import { loadCharacterContextMessages } from './chatContextRange';
 
 /** 每轮独立。只合并实际携带的相同卡片，私聊原文和召回输入保持原样。 */
 export function storyGroupTopics() {
-    const topics = new Map<string, { names: Set<string>; body: string }>();
+    const topics = new Map<string, { groupId: string; names: Set<string>; body: string }>();
     return {
         collect(name: string, messages: Message[]) {
             return messages.filter(message => {
@@ -18,17 +18,25 @@ export function storyGroupTopics() {
                 if (!item) {
                     const body = message.content.replace(/<scene_header\b[^>]*>[\s\S]*?<\/scene_header\s*>/gi, '')
                         .replace(/data:\S+/gi, '[媒体]').replace(/blobref:\S+/gi, '[媒体]').trim();
-                    item = { names: new Set<string>(), body };
+                    item = { groupId: box.groupId, names: new Set<string>(), body };
                     topics.set(key, item);
                 }
                 item.names.add(name);
                 return false;
             });
         },
-        render() {
-            return Array.from(topics.values(), ({names, body}) =>
-                '【群聊话题盒，仅以下角色知情：' + Array.from(names).join('、') + '】\n' + body
-            ).join('\n\n');
+        get hasTopics() { return topics.size > 0; },
+        render(actors: readonly Pick<CharacterProfile, 'id' | 'name'>[] = [],
+               groups: readonly { id: string; members: string[] }[] = []) {
+            if (!topics.size) return '';
+            // 公共话题的知情范围不随个人私聊窗口滚动。群档缺失时保留实际携带者。
+            const sections = Array.from(topics.values(), ({groupId, names, body}) => {
+                const group = groups.find(g => g.id === groupId);
+                const known = new Set(actors.filter(a => group?.members.includes(a.id)).map(a => a.name));
+                names.forEach(name => known.add(name));
+                return '【群聊话题盒，仅以下角色知情：' + Array.from(known).join('、') + '】\n' + body;
+            });
+            return '### 群聊公共记忆（独立于个人私聊，按各盒名单知情）\n' + sections.join('\n\n');
         },
     };
 }
