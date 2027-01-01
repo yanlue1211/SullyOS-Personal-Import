@@ -1,5 +1,5 @@
 import { ThreadPicker, nativePickerFocus } from '../features/personal/Thread';
-import { usePersonalTheme, type PersonalTheme } from '../features/personal/appearance';
+import { CollectionPatch, usePersonalTheme, type PersonalTheme } from '../features/personal/appearance';
 import {IncidentForm, PlanEditor, PlanView} from "../features/anyu/Plans";
 import {compatible,defaultTrack,atTime,revise,parseProposal,observations,type Program} from "../features/anyu/management";
 import {assessInjury,type Injury} from "../features/anyu/exam";
@@ -843,6 +843,9 @@ function Journal({ id, color }: { id: string; color: PersonalTheme }) {
                   <section>
                     <h2>{trait(c) ? "近期记录" : ongoing(c) ? "调理历程" : "恢复历程"}</h2>
                     <p>{summary(b, c)}</p>
+                    {s?.done && !ongoing(c) && <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:12,margin:'12px 0',padding:8,border:'1px dashed currentColor',borderRadius:14}}>
+                      <CollectionPatch theme={color} size={58}/><strong>康复完成</strong>
+                    </div>}
                     {!trait(c) && <Trend book={b} item={c} />}
                     {events
                       .filter((e) => e.at >= c.start)

@@ -1,3 +1,4 @@
+import { CollectionPatch } from '../features/personal/appearance';
 import {taskMaxTokens} from '../utils/taskOutputLimit';
 import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import {shareOrDownloadBlob} from '../utils/shareExport';
@@ -2234,7 +2235,7 @@ const SongwritingApp: React.FC = () => {
                     {shelfTab!=='books' ? <React.Suspense fallback={<p>正在打开成品…</p>}>
                         {shelfTab==='covers'
                             ? <CoverStudio initial="history" theme={studioTheme} colors={MusicC} characters={characters} back={()=>setShelfTab('books')}/>
-                            : <RecordShelf songs={songs} characters={characters}/>}
+                            : <RecordShelf songs={songs} characters={characters} theme={studioColors[studioTheme]}/>}
                     </React.Suspense> : <>
                     <section className="sw-album">
                         <div>
@@ -2338,7 +2339,7 @@ const SongwritingApp: React.FC = () => {
                                                 className="flex items-stretch cursor-pointer active:scale-[0.99] transition-transform rounded-lg overflow-hidden border border-stone-200/80 bg-white shadow-sm"
                                             >
                                                 <div className={`w-16 shrink-0 ${style.className} flex items-center justify-center`} style={style.style}>
-                                                    <span className={`text-lg ${style.textClass}`}>{genreInfo?.icon || '♪'}</span>
+                                                    {song.coverImage ? <TokenImg value={song.coverImage} alt="" className="w-full h-full object-cover" loading="lazy"/> : <CollectionPatch theme={studioColors[studioTheme]} size={54}/>}
                                                 </div>
                                                 <div className="flex-1 p-3.5 min-w-0">
                                                     <h3 className="font-semibold text-sm text-stone-700 truncate" style={{ fontFamily: 'Georgia, "Noto Serif SC", serif' }}>{song.title}</h3>
