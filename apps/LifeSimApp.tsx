@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import {resolveAuxiliaryApi, validateAuxiliaryApiDraft, isRunnableAuxiliaryApi, auxiliaryApiHeaders} from '../utils/auxiliaryApi';
 import { ContextBuilder, type CharacterContextInput } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -94,7 +95,7 @@ async function callCharAI(
                         messages: characterContext
                             ? (await ContextBuilder.buildCharacterRequest({ ...characterContext, scene: 'apps.lifeSim' }, [{ role: 'user', content: systemPrompt }]))
                             : [{ role: 'user', content: systemPrompt }],
-                        temperature: 0.85, max_tokens: 8192, stream: false,
+                        temperature: 0.85, max_tokens: taskMaxTokens(apiConfig, 8192), stream: false,
                         response_format: { type: 'json_object' },
                     }),
                 },
@@ -206,7 +207,7 @@ const LifeSimApp: React.FC = () => {
             const canUseApi = !!(isRunnableAuxiliaryApi(resolvedApiConfig));
 
             if (canUseApi) {
-                const raw = await callCharAI({ baseUrl: resolvedApiConfig.baseUrl, apiKey: resolvedApiConfig.apiKey, model: resolvedApiConfig.model },
+                const raw = await callCharAI(resolvedApiConfig,
                     buildWorldDramaPlannerPrompt(userProfile, state, state.actionLog)
                 );
                 let rawJson = extractJson(raw);
@@ -443,7 +444,7 @@ const LifeSimApp: React.FC = () => {
                     await injectMemoryPalace(char, undefined, chatHistory || undefined);
                     const systemPrompt = buildCharTurnSystemPrompt(char, userProfile, chatHistory, s, s.actionLog);
                     const raw = await callCharAI(
-                        { baseUrl: resolvedApiConfig.baseUrl, apiKey: resolvedApiConfig.apiKey, model: resolvedApiConfig.model },
+                        resolvedApiConfig,
                         systemPrompt, { char, user: userProfile }
                     );
 
@@ -774,7 +775,7 @@ const LifeSimApp: React.FC = () => {
             const canUseApi = !!(userProfile && isRunnableAuxiliaryApi(resolvedApiConfig));
 
             if (canUseApi && userProfile) {
-                const raw = await callCharAI({ baseUrl: resolvedApiConfig.baseUrl, apiKey: resolvedApiConfig.apiKey, model: resolvedApiConfig.model },
+                const raw = await callCharAI(resolvedApiConfig,
                     buildLifeSimSessionSummaryPrompt(userProfile, participantNames, gameState.actionLog)
                 );
                 let rawJson = extractJson(raw);

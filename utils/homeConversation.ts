@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import {makeDebugLogger} from './devDebug';
 import {resolveDialogueApi} from './characterApi';
 const timingLog=makeDebugLogger('api','Home timing');
@@ -151,7 +152,7 @@ export async function generateHomeReply(args:HomeReplyRequest):Promise<HomeReply
  args.onStage?.('等待角色回复');
  const request=fetch(`${api.baseUrl.replace(/\/+$/,'')}/chat/completions`,{
   method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${api.apiKey||'sk-none'}`},signal,
-  body:JSON.stringify({model:api.model,messages,temperature:api.temperature??.8,max_tokens:MIN_FIXED_OUTPUT_TOKENS,stream:false}),
+  body:JSON.stringify({model:api.model,messages,temperature:api.temperature??.8,max_tokens: taskMaxTokens(api, MIN_FIXED_OUTPUT_TOKENS),stream:false}),
   __sullyMeta:{appName:'3D家园',charId:char.id,charName:char.name,purpose:'家园交流'},
  } as RequestInit);
  void evaluateHomeReplyEmotion(args,payload.fullMessages);

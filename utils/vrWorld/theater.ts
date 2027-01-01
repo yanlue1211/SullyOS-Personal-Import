@@ -1,3 +1,4 @@
+import {ownOutputLimit} from '../taskOutputLimit';
 /**
  * 彼方·剧院 —— LLM 编排管线（脚本生成/润色、演员意见收集、导演整合）。
  *
@@ -23,21 +24,21 @@ import {
     buildDirectorTurn, parseDirectorOutput, type ParsedDirector,
 } from './prompts';
 
-export interface TheaterApi { baseUrl: string; apiKey: string; model: string; }
+export interface TheaterApi { maxTokens?: number; baseUrl: string; apiKey: string; model: string; }
 
 /** 解析剧院要用的 API（彼方独立 API → 聊天默认）。 */
 export async function resolveTheaterApi(apiConfig: APIConfig): Promise<TheaterApi | null> {
     const vr = await getVRApi();
     const api = vr?.baseUrl ? vr : apiConfig;
     if (!api?.baseUrl) return null;
-    return { baseUrl: api.baseUrl.replace(/\/+$/, ''), apiKey: api.apiKey || 'sk-none', model: api.model };
+    return { baseUrl: api.baseUrl.replace(/\/+$/, ''), apiKey: api.apiKey || 'sk-none', model: api.model, ...(vr?.baseUrl && vr.maxTokens ? {maxTokens:vr.maxTokens} : {}) };
 }
 
 async function chat(api: TheaterApi, messages: Array<{ role: string; content: any }>, temperature = 0.9): Promise<string> {
     const data: any = await safeFetchJson(`${api.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${api.apiKey}` },
-        body: JSON.stringify({ model: api.model, messages, temperature, stream: false }),
+        body: JSON.stringify({ model: api.model, messages, temperature, stream: false, ...ownOutputLimit(api) }),
     }, 2, 0, { appName: '彼方·剧院' });
     const c: string = data.choices?.[0]?.message?.content || '';
     return c.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();

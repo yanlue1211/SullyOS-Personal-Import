@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import { applyGameTurn, sameGameProgress } from '../utils/gameProgress';
 import { useConfirmDialog } from '../hooks/useConfirmDialog';
 import {loadGroupRelationshipContext} from '../features/interweave/request';
@@ -336,7 +337,7 @@ const GameApp: React.FC = () => {
                 model: apiConfig.model,
                 messages,
                 temperature: 0.9, 
-                max_tokens: maxTokens,
+                max_tokens: taskMaxTokens(apiConfig, maxTokens),
                 stream: false
             }),
             __sullyMeta: {

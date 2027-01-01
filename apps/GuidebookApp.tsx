@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import { dismissGeneration, useGuidebookGeneration, useGuidebookCompleted } from '../hooks/useGuidebookGeneration';
 import { ContextBuilder, type ContextMessage } from '../utils/context';
 import { loadCharacterContextMessages } from '../utils/chatContextRange';
@@ -50,7 +51,7 @@ async function callAPI(
             model: apiConfig.model,
             messages,
             temperature: 0.9,
-            max_tokens: 4000,
+            max_tokens: taskMaxTokens(apiConfig, 4000),
             stream: false,
         }),
         __sullyMeta: { appId: 'guidebook', appName: '攻略本', ...meta },

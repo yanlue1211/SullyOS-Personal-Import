@@ -1,3 +1,4 @@
+import {ownOutputLimit} from '../taskOutputLimit';
 import { isOutputLimitReason, readFinishReason } from '../outputLimit';
 import { withReasoningEffort } from '../reasoningEffort';
 import {lifeBadgeFields} from '../characterLifeStatus';
@@ -635,7 +636,7 @@ async function runVRSessionUnlocked(deps: VRSessionDeps): Promise<VRSessionResul
                 body: JSON.stringify(withReasoningEffort({
                     model: vrApi.model,
                     messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: roomTurn + lifeContext + (invitation?.prompt||"") + socialPrompt + (groupTurn?"\n"+groupTurn.prompt:"") }],
-                    temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false,
+                    temperature: vrApi.temperature ?? 0.9, stream: vrApi.stream ?? false, ...ownOutputLimit(vrGlobalApi?.baseUrl ? vrGlobalApi : null),
                 }, vrApi)),
             }, 2, 0, { appName: '彼方', charId: char.id, charName: char.name, purpose: '自由活动' });
             logVRApiCall({ ts: callStart, charId: char.id, charName: char.name, charEnabled: !!char.vrState?.enabled, room: room.id, model: vrApi.model, baseUrl, ok: true, ms: Date.now() - callStart });

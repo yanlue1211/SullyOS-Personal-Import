@@ -1,3 +1,4 @@
+import {ownOutputLimit} from '../utils/taskOutputLimit';
 import TeamMessages from '../features/itinerary/TeamMessages';
 import { getShortcutEntry } from '../utils/navigationShortcuts';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
@@ -881,7 +882,7 @@ ${realCharRule}
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApiConfig.apiKey}` },
                 body: JSON.stringify({
-                    model: effectiveApiConfig.model,
+                    model: effectiveApiConfig.model, ...ownOutputLimit(phoneApiFollowsDefault ? null : phoneApiConfig),
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.checkPhone' }, [{ role: "user", content: fullPrompt }])),
                     temperature: 0.8
                 }),
@@ -1009,7 +1010,7 @@ ${realCharRule}
         const response = await fetch(`${effectiveApiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${effectiveApiConfig.apiKey}` },
-            body: JSON.stringify({ model: effectiveApiConfig.model, messages, temperature }),
+            body: JSON.stringify({ model: effectiveApiConfig.model, messages, temperature, ...ownOutputLimit(phoneApiFollowsDefault ? null : phoneApiConfig) }),
             __sullyMeta: {
                 appId: 'checkphone',
                 appName: '查手机',

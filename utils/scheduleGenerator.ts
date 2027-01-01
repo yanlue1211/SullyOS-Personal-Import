@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import { restText } from './restProfile';
 import {rounds, roundKey, stoppedAt, notifySchedule} from './scheduleStop';
 import {habit} from './characterRest';
@@ -311,7 +312,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt + (invitation?.prompt||'');
     try {
         const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.schedule' }, [{ role: 'system', content: isReplanning ? '【日程固定协议】用户主动重排今日剩余时段，仅返回未来 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' : '【日程固定协议】本次仅生成当天初步安排，返回 slots JSON；不生成情绪或预设心声，不把计划当已发生事实。' }, { role: 'user', content: prompt }]));
         if(signal.aborted || stoppedAt(char.id,today)>=baseNow.getTime() || getScheduleDateKey(char)!==today)return null;
-        const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens:8000},
+        const cloud=await trySubmitCloudGeneration({purpose:'schedule',char,api:apiConfig,messages,params:{temperature:.85,max_tokens: taskMaxTokens(apiConfig, 8000)},
             context:{date:today,force:forceRegenerate,homePrompt:!!homePrompt,inviteRev:invitation?.rev,requestedAt:baseNow.getTime()},snapshotAt:baseNow.getTime(),
             apiMeta:{appName:'日程系统',charId:char.id,charName:char.name,purpose:'生成当日日程'}});
         if(signal.aborted){
@@ -326,7 +327,7 @@ ${chatHistoryBlock}` + homePrompt + visitPrompt + (invitation?.prompt||'');
                 model: apiConfig.model,
                 messages,
                 temperature: 0.85,
-                max_tokens: 8000
+                max_tokens: taskMaxTokens(apiConfig, 8000)
             }),
             // API 调用记录标签（全局 fetch 拦截器读取）；不传会兜底成「用户当时打开的 App」，
             // 后台任务被标成 Message/群聊 之类，用户看记录一头雾水。

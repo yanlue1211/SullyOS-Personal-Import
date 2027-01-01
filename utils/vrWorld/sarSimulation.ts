@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../taskOutputLimit';
 import { resolveDialogueApi } from '../characterApi';
 import type { APIConfig, CharacterProfile, GroupProfile, Message, RealtimeConfig, UserProfile } from '../../types';
 import { findSARPendingReply, isSARDeletedReply, replaceSARSimulationReply, resolveSARReplyRetry } from './sarSimulationEdits';
@@ -875,7 +876,7 @@ export async function forgeSARIdentityCard(input: ForgeSARIdentityInput): Promis
                     { role: 'user', content: buildSARIdentityForgeRequest(char, variant, story) },
                 ],
                 temperature: 0.88,
-                max_tokens: 8000,
+                max_tokens: taskMaxTokens(api, 8000, vrGlobalApi?.baseUrl ? vrGlobalApi : null),
                 stream: false,
             }),
         }, 2, 0, { appName: '彼方', charId: char.id, charName: char.name, purpose: 'SAR 异世界异格铸造' });
@@ -984,7 +985,7 @@ async function generateSARSimulationTurn(input: RunSARSimulationTurnInput) {
                 model: api.model,
                 messages: [{ role: 'system', content: systemPrompt }, ...apiMessages],
                 temperature: api.temperature ?? 0.88,
-                max_tokens: 8000,
+                max_tokens: taskMaxTokens(api, 8000, vrGlobalApi?.baseUrl ? vrGlobalApi : null),
                 stream: api.stream === true,
             }),
         }, 0, 0, {

@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../taskOutputLimit';
 import { selectCharacterContextMessages } from '../chatContextRange';
 /**
  * 520 特别活动 (2026.5.20) — LLM Prompt & 调用模块
@@ -1017,7 +1018,7 @@ async function callLike520LLM<T>(opts: CallOptions<T>): Promise<T> {
                     // 之前没设 max_tokens —— Claude 类 provider 默认 4096/8192 token，
                     // 信件 900-1300 中文字 + JSON 包装会直接被截断（中文 1 字 ≈ 2-3 token）。
                     // 拉到 32000 把上限堆死，让信能完整写完。
-                    max_tokens: 32000,
+                    max_tokens: taskMaxTokens(opts.apiConfig, 32000),
                 }),
                 __sullyMeta: {
                     appId: 'special-moments',

@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 /**
  * ACE-Step song synthesis via Replicate (lucataco/ace-step).
  *
@@ -319,7 +320,7 @@ ${trimmed ? '⚠️ 再次提醒: 用户 hint 里写明的具体音乐元素 (vo
       temperature: 0.95,
       // Generous budget — modern models burn tokens on thinking.
       // Output is one short line; we trust the prompt to keep the model concise.
-      max_tokens: 8000,
+      max_tokens: taskMaxTokens(apiConfig, 8000),
     }),
     signal,
     __sullyMeta: {

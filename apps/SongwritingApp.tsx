@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import {useLocalBackHandler} from '../hooks/useLocalBackHandler';
 import {shareOrDownloadBlob} from '../utils/shareExport';
 import SongwritingStudio from '../components/song/SongwritingStudio';
@@ -539,7 +540,7 @@ const SongwritingApp: React.FC = () => {
             const response = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-                body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ scene: 'apps.songwriting', char: collaborator, user: userProfile }, apiMessages)), temperature: 0.8, max_tokens: 2000 }),
+                body: JSON.stringify({ model: apiConfig.model, messages: (await ContextBuilder.buildCharacterRequest({ scene: 'apps.songwriting', char: collaborator, user: userProfile }, apiMessages)), temperature: 0.8, max_tokens: taskMaxTokens(apiConfig, 4000) }),
                 __sullyMeta: {
                     appId: 'songwriting',
                     appName: '写歌',
@@ -909,7 +910,7 @@ const SongwritingApp: React.FC = () => {
                             { role: 'user', content: userPrompt + retryInstruction },
                         ])),
                         temperature: attempt === 0 ? 0.9 : 0.65,
-                        max_tokens: 500,
+                        max_tokens: taskMaxTokens(apiConfig, 4000),
                     }),
                     __sullyMeta: {
                         appId: 'songwriting',
@@ -984,7 +985,7 @@ const SongwritingApp: React.FC = () => {
                         { role: 'user', content: prompt },
                     ])),
                     temperature: 0.7,
-                    max_tokens: 500,
+                    max_tokens: taskMaxTokens(apiConfig, 4000),
                 }),
                 __sullyMeta: {
                     appId: 'songwriting',

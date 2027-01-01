@@ -1,3 +1,4 @@
+import {visitMessageTail} from '../privateMessagePages';
 import type { CharacterProfile, GroupProfile, GroupTopicBox, Message } from '../../types';
 import { isMessageSemanticallyRelevant } from '../messageFormat';
 import { messageLogText } from './format';
@@ -8,7 +9,7 @@ export const GROUP_TOPIC_BUFFER_THRESHOLD = 200;
 export const GROUP_TOPIC_MIN_THRESHOLD = 20;
 export const GROUP_TOPIC_MAX_THRESHOLD = 500;
 
-/** 旧群默认 100；无效值回退默认，不改变热区与单盒容量。 */
+/** 旧群默认 200；无效值回退默认，不改变热区与单盒容量。 */
 export function normalizeGroupTopicThreshold(value: unknown): number {
     const parsed = typeof value === 'string' && value.trim() ? Number(value) : value;
     if (typeof parsed !== 'number' || !Number.isFinite(parsed)) return GROUP_TOPIC_BUFFER_THRESHOLD;
@@ -22,6 +23,30 @@ export type GroupTopicBatch = {
     pendingCount: number;
     hotZoneCount: number;
 };
+
+/**
+ * 已归档前缀不可能成为待处理内容。只数水位之后的有效消息，倒序跳过
+ * 最新 200 条，循环保留最早一批。读完不持有其余正文和附件。
+ */
+export async function readGroupTopicWindow(db: IDBDatabase, groupId: string, through: number, mode: 'auto' | 'manual' | 'count', configuredThreshold?: number) {
+    let semantic = 0;
+    const ring: Message[] = [];
+    await visitMessageTail(db, 'groupId', groupId, through, message => {
+        if (!isMessageSemanticallyRelevant(message)) return;
+        const index = semantic++ - GROUP_TOPIC_HOT_ZONE;
+        if (index >= 0 && mode !== 'count') ring[index % GROUP_TOPIC_MAX_BATCH] = message;
+    });
+    const pendingCount = Math.max(0, semantic - GROUP_TOPIC_HOT_ZONE);
+    const threshold = mode === 'manual' ? 1 : normalizeGroupTopicThreshold(configuredThreshold);
+    let batch: GroupTopicBatch | null = null;
+    if (mode !== 'count' && pendingCount >= threshold) {
+        // 个人版自动只取 85%，手动尽量取满；两者单批仍不超过 200。
+        const size = mode === 'manual' ? ring.length : Math.min(ring.length, Math.ceil(pendingCount * GROUP_TOPIC_PROCESS_RATIO));
+        const messages = Array.from({length:size}, (_, i) => ring[(pendingCount - 1 - i) % GROUP_TOPIC_MAX_BATCH]);
+        batch = { messages, pendingCount, hotZoneCount: GROUP_TOPIC_HOT_ZONE };
+    }
+    return {pendingCount, batch};
+}
 
 /** 只规划公共成盒范围；最近 200 条永远保留为原文热区。 */
 export function planGroupTopicBatch(

@@ -1,3 +1,4 @@
+import {taskMaxTokens, ownOutputLimit} from '../utils/taskOutputLimit';
 import {resolveAuxiliaryApi, validateAuxiliaryApiDraft, isRunnableAuxiliaryApi, auxiliaryApiHeaders} from '../utils/auxiliaryApi';
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -559,7 +560,7 @@ For each chapter, provide a title, a brief summary of what it covers, and a diff
                 model: effectiveApi.model,
                 messages: [{ role: "user", content: prompt }],
                 temperature: 0.5,
-                max_tokens: 8000
+                max_tokens: taskMaxTokens(effectiveApi, 8000)
             }),
             __sullyMeta: {
                 appId: 'study',
@@ -680,7 +681,7 @@ Explain this chapter's key concepts to the user based strictly on the Source Mat
                     messages: isFallback ? [{ role: "user", content: prompt }]
                         : (await ContextBuilder.buildCharacterRequest({ scene: 'apps.study', char: selectedChar, user: userProfile }, [{ role: "user", content: prompt }])),
                     temperature: 0.7,
-                    max_tokens: 8000, 
+                    max_tokens: taskMaxTokens(effectiveApi, 8000), 
                     safetySettings: [
                         { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
                         { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
@@ -820,7 +821,7 @@ Answer the question based on the source material. Be helpful and encouraging (in
                     model: effectiveApi.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.study' }, [{ role: 'system', content: studyInstructions }, { role: "user", content: prompt }])),
                     temperature: 0.7,
-                    max_tokens: 8000
+                    max_tokens: taskMaxTokens(effectiveApi, 8000)
                 }),
                 __sullyMeta: {
                     appId: 'study',
@@ -884,7 +885,7 @@ Note: Use "我" (I) to refer to yourself.
         fetch(`${effectiveApi.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
             method: 'POST',
             headers: auxiliaryApiHeaders(effectiveApi),
-            body: JSON.stringify({ model: effectiveApi.model, messages: [{ role: "user", content: summaryPrompt }] }),
+            body: JSON.stringify({ model: effectiveApi.model, ...ownOutputLimit(effectiveApi !== apiConfig ? studyApi : null), messages: [{ role: "user", content: summaryPrompt }] }),
             __sullyMeta: {
                 appId: 'study',
                 appName: '自习室',
@@ -1016,7 +1017,7 @@ ${chunkText.substring(0, 10000)}
                     model: effectiveApi.model,
                     messages: [{ role: "user", content: prompt }],
                     temperature: 0.7,
-                    max_tokens: 8000
+                    max_tokens: taskMaxTokens(effectiveApi, 8000)
                 }),
                 __sullyMeta: {
                     appId: 'study',
@@ -1143,7 +1144,7 @@ ${resultsText}
                     model: effectiveApi.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.study' }, [{ role: "user", content: reviewPrompt }])),
                     temperature: 0.8,
-                    max_tokens: 8000
+                    max_tokens: taskMaxTokens(effectiveApi, 8000)
                 }),
                 __sullyMeta: {
                     appId: 'study',
@@ -1255,7 +1256,7 @@ Answer in character. Be helpful and clear. If they're confused about a concept, 
                     model: effectiveApi.model,
                     messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.study' }, [{ role: "user", content: prompt }])),
                     temperature: 0.7,
-                    max_tokens: 4000
+                    max_tokens: taskMaxTokens(effectiveApi, 4000)
                 }),
                 __sullyMeta: {
                     appId: 'study',

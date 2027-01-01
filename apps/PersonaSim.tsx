@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import {getCloudGenJobById} from '../utils/cloudGen/registry';
 import {trySubmitCloudGeneration} from '../utils/cloudGen/submit';
 import {CloudGenerationPending} from '../utils/cloudGen/types';
@@ -107,12 +108,12 @@ export async function generatePersonaScript(opts: {
     const acquaintance = describeAcquaintance(firstTs, userProfile.name, char.name);
     const prompt = buildDirectorPrompt('', recent, mode, theme, char.name, acquaintance, userProfile.name, userPresence, tone);
     const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.personaSim' }, [{ role: 'user', content: prompt }]));
-    const cloud=await trySubmitCloudGeneration({purpose:'persona-sim',char,api:apiConfig,messages,params:{temperature:0.98,max_tokens:24000},context:{mode,theme},apiMeta:{appId:'personasim',appName:'人格模拟',charId:char.id,charName:char.name,purpose:'生成人格模拟剧本'}});
+    const cloud=await trySubmitCloudGeneration({purpose:'persona-sim',char,api:apiConfig,messages,params:{temperature:0.98,max_tokens: taskMaxTokens(apiConfig, 24000)},context:{mode,theme},apiMeta:{appId:'personasim',appName:'人格模拟',charId:char.id,charName:char.name,purpose:'生成人格模拟剧本'}});
     if(cloud.route!=='local')throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);
     const res = await fetch(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-        body: JSON.stringify({ model: apiConfig.model, messages, temperature: 0.98, max_tokens: 24000 }),
+        body: JSON.stringify({ model: apiConfig.model, messages, temperature: 0.98, max_tokens: taskMaxTokens(apiConfig, 24000) }),
         __sullyMeta: { appId: 'personasim', appName: '人格模拟', charId: char.id, charName: char.name, purpose: '生成人格模拟剧本' },
     } as RequestInit);
     if (!res.ok) throw new Error('API');

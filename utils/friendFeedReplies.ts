@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import {loadRelationshipContext} from '../features/interweave/request';
 import {FRIEND_REPLY_OUTPUT_TOKENS, withFriendFeedOutputBudget} from './friendFeedLimits';
 import {readDedicatedFriendFeedResponse} from './friendFeedOutput';
@@ -112,7 +113,7 @@ export async function runImmediateFriendReplies(postId: string, user: UserProfil
             if (!char) continue;
             const api = await resolveFriendFeedApi(globalApi, char);
             if (!api?.baseUrl || !api.model) throw new Error('请先配置 API');
-            const maxTokens = FRIEND_REPLY_OUTPUT_TOKENS;
+            const maxTokens = taskMaxTokens(api, FRIEND_REPLY_OUTPUT_TOKENS);
             const prompt = withFriendFeedOutputBudget(task.prompt, maxTokens);
             const messages = (await buildFriendFeedReplyPayload(char, user, globalApi, prompt, realtimeConfig, task.npcOnly, true, task.commentPhotos)).fullMessages;
             const body = {model: api.model, messages, temperature: api.temperature ?? .85, max_tokens: maxTokens};

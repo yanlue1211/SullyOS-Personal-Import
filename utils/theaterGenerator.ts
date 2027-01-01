@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import { emotionContextReference } from './emotionContextReference';
 import { isEmotionFeatureOn } from './scheduleFeature';
 /**
@@ -222,7 +223,7 @@ async function renderSlot(char: CharacterProfile, userProfile: UserProfile, sche
                 messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.scheduleTheater' }, [{ role: 'user', content: prompt }])),
                 temperature: 0.9,
                 // 12–18 行、每行可写得有质感，2600 容易把最后一拍截断；放宽到 4600 留足尾巴。
-                max_tokens: 4600,
+                max_tokens: taskMaxTokens(apiConfig, 4600),
             }),
             __sullyMeta: { appName: '日程系统', charId: char.id, charName: char.name, purpose: '小剧场生成' },
         } as RequestInit);

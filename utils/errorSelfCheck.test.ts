@@ -115,3 +115,9 @@ it('formats non-Error objects, DOM events, MediaError, FastAPI arrays and Error.
     expect(formatUnknownError({ message: '真实错误原因', toString: () => 'undefined' })).toBe('真实错误原因');
     expect(formatUnknownError([{ loc: ['body', { nested: true }, 'input'], msg: 'Invalid field' }])).toBe('body.input: Invalid field');
 });
+
+it('区分可调的截断、固定任务和没有正文的思考耗尽', () => {
+    expect(textErrorAdvice('回复被截断')?.action).toContain('调大');
+    expect(textErrorAdvice('输出上限（max_tokens）太小，这项功能的上限是固定的')?.action).not.toContain('调大');
+    expect(textErrorAdvice('用完输出额度')?.title).toContain('输出额度不足');
+});

@@ -1,3 +1,4 @@
+import {ownOutputLimit} from '../taskOutputLimit';
 import { withReasoningEffort } from '../reasoningEffort';
 import { loadCharacterContextMessages } from '../chatContextRange';
 /**
@@ -384,7 +385,7 @@ async function buildFullDayScheduleBlock(world: WorldProfile, char: CharacterPro
 }
 
 async function closeDueChapter(world: WorldProfile, members: CharacterProfile[],
-    api: { baseUrl: string; apiKey: string; model: string }, signal: AbortSignal): Promise<boolean> {
+    api: { baseUrl: string; apiKey: string; model: string; max_tokens?: number }, signal: AbortSignal): Promise<boolean> {
     const toClock = dueChapterClock(world);
     if (toClock === null || world.chapters?.some(c => c.toClock === toClock)) return false;
     const fromClock = toClock - SIM_CHAPTER_CLOCKS;
@@ -435,7 +436,7 @@ async function writeChapter(deps: Pick<WorldEpisodeDeps, 'world' | 'characters' 
         const api = world.api?.baseUrl ? world.api : (readWorldHomeApiOverride() || deps.apiConfig);
         if (!api.baseUrl) return { ok: false, reason: 'no-api' };
         const members = world.memberIds.map(id => deps.characters.find(c => c.id === id)).filter(Boolean) as CharacterProfile[];
-        return { ok: await closeDueChapter(world, members, { baseUrl: api.baseUrl, apiKey: api.apiKey || '', model: api.model }, signal) };
+        return { ok: await closeDueChapter(world, members, { baseUrl: api.baseUrl, apiKey: api.apiKey || '', model: api.model, ...ownOutputLimit(api === deps.apiConfig ? null : api) }, signal) };
     } catch (err) {
         return { ok: false, reason: signal.aborted ? 'stopped' : failureReason(err) };
     }
@@ -584,7 +585,7 @@ async function observeEpisode(deps: WorldEpisodeDeps, signal: AbortSignal): Prom
                     body: JSON.stringify(withReasoningEffort({
                         model: api.model,
                         messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: turn }],
-                        temperature: 0.9, stream: false,
+                        temperature: 0.9, stream: false, ...ownOutputLimit(api === apiConfig ? null : api),
                     }, api)),
                 }, 2, 0, { appName: '家园', charId: char.id, charName: char.name, purpose: `演绎 · ${world.name}` });
                 const beat = parseCharBeat(requireReply(data), char, memberNames, world.npcs.map(n => n.name));
@@ -664,7 +665,7 @@ async function observeEpisode(deps: WorldEpisodeDeps, signal: AbortSignal): Prom
                     body: JSON.stringify({
                         model: api.model,
                         messages: [{ role: 'user', content: buildNpcTurn({ world, members, storyTime, lastSummary, chapterAtmosphere: latestChapter?.atmosphere, inboxes: npcInboxes(world), recentPosts: recentPostsForNpc }) }],
-                        temperature: 0.9, stream: false,
+                        temperature: 0.9, stream: false, ...ownOutputLimit(api === apiConfig ? null : api),
                     }),
                 }, 2, 0, { appName: '家园', purpose: `NPC世界引擎 · ${world.name}` });
                 npcParsed = parseNpcScene(requireReply(npcData));
@@ -720,7 +721,7 @@ async function observeEpisode(deps: WorldEpisodeDeps, signal: AbortSignal): Prom
         // ── 3.5 sim 模式：攒满 20 天结一卷（小说体总结 + 各角色单视角，归档原文） ──
         if (issue !== 'overloaded' && !episode.failedCharIds?.length && shouldCloseChapter(updatedWorld, updatedWorld.storyClock)) {
             try {
-                if (!await closeDueChapter(updatedWorld, members, { baseUrl, apiKey: api.apiKey || '', model: api.model }, signal)) issue ??= 'chapter';
+                if (!await closeDueChapter(updatedWorld, members, { baseUrl, apiKey: api.apiKey || '', model: api.model, ...ownOutputLimit(api === apiConfig ? null : api) }, signal)) issue ??= 'chapter';
             } catch (e) {
                 issue ??= 'chapter';
                 console.warn('[WorldHome] close-chapter failed:', e);
@@ -855,7 +856,7 @@ async function replaceBeat(deps: WorldEpisodeDeps & { episodeId: string; charId:
             body: JSON.stringify(withReasoningEffort({
                 model: api.model,
                 messages: [{ role: 'system', content: systemPrompt }, ...payload.cleanedApiMessages, { role: 'user', content: turn }],
-                temperature: 0.95, stream: false,
+                temperature: 0.95, stream: false, ...ownOutputLimit(api === apiConfig ? null : api),
             }, api)),
         }, 2, 0, { appName: '家园', charId: char.id, charName: char.name, purpose: `重演 · ${world.name}` });
         signal.throwIfAborted();
