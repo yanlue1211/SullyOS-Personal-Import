@@ -66,8 +66,9 @@ export async function acquireChatCssImage(key: string, paper = false) {
     const release = subscribe(key, () => {});
     const entry = resources.get(key)!;
     await entry.ready;
-    const texture = paper && entry.blob?.type.startsWith('image/svg+xml') && entry.blob.size <= 4096 ? await (entry.texture ??= paperTexture(entry.blob)) : undefined;
-    return { url: texture ?? entry.url, release };
+    const svg = entry.blob?.type.startsWith('image/svg+xml') && entry.blob.size <= 4096 ? entry.blob : undefined;
+    const texture = paper && svg ? await (entry.texture ??= paperTexture(svg)) : undefined;
+    return { url: texture ?? entry.url, svg, release };
 }
 
 const noop = () => {};
