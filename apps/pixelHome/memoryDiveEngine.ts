@@ -1,4 +1,4 @@
-import {taskMaxTokens} from '../utils/taskOutputLimit';
+import {taskMaxTokens} from '../../utils/taskOutputLimit';
 import { ContextBuilder, type CharacterContextInput } from '../../utils/context';
 /**
  * Memory Dive Engine (记忆潜行引擎)
