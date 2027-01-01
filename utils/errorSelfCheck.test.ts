@@ -28,6 +28,9 @@ it('区分服务商下载文件收到 403 与直接认证或一般网关错误�
     const routes={apiConfig:cfg,characters:[],apiPresets:[],memoryPalaceConfig:{embedding:cfg,rerank:cfg,lightLLM:{...cfg,baseUrl:''}}};
     const check=(status:number,body:string,purpose='聊天回复')=>requestErrorAdvice(routes,cfg.baseUrl+'/chat/completions','',status,body,'m',{purpose});
     const body=JSON.stringify({error:{message:"get file data from 'https://private.test/secret' failed: failed to download file, status code: 403 (request id: private-id)"}});
+    expect(check(422,'max_output_tokens too large')?.action).toContain('调小');
+    expect(check(400,'max_tokens unsupported; use max_completion_tokens instead')?.action).not.toContain('调小');
+    expect(check(400,'max_tokens must exceed budget_tokens')?.action).not.toContain('调小');
     const result=check(500,body);
     expect(result?.title).toContain('聊天回复：主 API');
     expect(result?.title).toContain('下载外链文件被拒绝（403）');

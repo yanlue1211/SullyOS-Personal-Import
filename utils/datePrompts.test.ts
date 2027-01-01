@@ -1,3 +1,6 @@
+import {vi} from 'vitest';
+import {DB} from './db';
+import {buildOfflineGroupContext} from './chatPrompts';
 import { describe, it, expect } from 'vitest';
 import { DatePrompts, buildCloudArrivalOpeningGuide, buildDateInteractionPrinciples, DATE_STYLE_PRESETS, extractObservation, stripObservation, hasObservation, resolveObserveFields, OBSERVE_OPEN, OBSERVE_CLOSE } from './datePrompts';
 import type { CharacterProfile, UserProfile, Message, MountedWorldbook } from '../types';
@@ -43,6 +46,30 @@ describe('DatePrompts.buildSessionPayload', () => {
         emojis: [],
         userText: '我来了',
         variant: 'send' as const,
+    });
+
+    it('真实见面开场和回复带群背景，架空与非共同群隔离', async () => {
+        const group = {id:'g',name:'小群',members:['char-1'],archivedThroughMessageId:10};
+        const list = vi.spyOn(DB,'getGroups').mockResolvedValue([group] as Awaited<ReturnType<typeof DB.getGroups>>);
+        const messages = [makeMsg({groupId:'g',id:10,content:'旧话题归档'}),
+            makeMsg({groupId:'g',id:11,role:'assistant',content:'明天去看冰雕'})];
+        const read = vi.spyOn(DB,'getRecentGroupMessagesWithCount').mockResolvedValue({messages,totalCount:2});
+        try {
+            const input = baseInput(makeChar());
+            for (const payload of [await DatePrompts.buildPeekPayload(input),
+                await DatePrompts.buildSessionPayload(input),
+                await DatePrompts.buildSessionPayload({...input,variant:'reroll',currentTurnCompat:true})]) {
+                const text = JSON.stringify(payload.messages);
+                expect(text.split('小白: 明天去看冰雕')).toHaveLength(2);
+                expect(text).not.toContain('旧话题归档');
+            }
+            expect(await buildOfflineGroupContext([input.char,makeChar({id:'other'})],user)).toBe('');
+            group.members.push('other');
+            expect(await buildOfflineGroupContext([input.char,makeChar({id:'other'})],user)).toContain('明天去看冰雕');
+            const fiction = await DatePrompts.buildSessionPayload(baseInput(makeChar({dateTimeAwarenessEnabled:false})));
+            expect(JSON.stringify(fiction.messages)).not.toContain('明天去看冰雕');
+            expect(read).toHaveBeenCalledTimes(4);
+        } finally { read.mockRestore(); list.mockRestore(); }
     });
 
     it('adds v4 audio directions inside VN dialogue while preserving the sprite and voice emotion channels', async () => {
