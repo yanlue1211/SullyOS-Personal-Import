@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import { ContextBuilder, type CharacterContextInput } from '../../utils/context';
 /**
  * Memory Dive Engine (记忆潜行引擎)
@@ -861,7 +862,7 @@ export async function planRoomVisit(
         temperature: 0.85,
         // 3 beats × 3 choices × (line+reaction+narrator) + intro/close 容易超，
         // 给足余量避免被 max_tokens 截断
-        max_tokens: 20000,
+        max_tokens: taskMaxTokens(apiConfig, 20000),
         response_format: { type: 'json_object' },
       }),
     },

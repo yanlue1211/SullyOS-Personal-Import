@@ -1,3 +1,4 @@
+import {recordTaskSource} from './taskOutputLimit';
 import { normalizeReasoningEffort } from './reasoningEffort';
 import type { APIConfig, ActiveMsg2CharacterConfig, CharacterProfile, DialogueApiConfig } from '../types';
 import { normalizeLlmBaseUrl, llmApiType } from './llmEndpoint';
@@ -20,7 +21,7 @@ export function resolveDialogueApi(
   const source = appApi ?? character?.dialogueApi;
   if (!source) return globalApi;
   // Credentials are atomic; never fill a missing key/model from a different provider.
-  return { ...globalApi, ...pickDialogueApi(source), reasoningEffort:normalizeReasoningEffort(source.reasoningEffort), currentTurnCompat:source.currentTurnCompat===true, apiType: llmApiType(source) };
+  return recordTaskSource({ ...globalApi, ...pickDialogueApi(source), reasoningEffort:normalizeReasoningEffort(source.reasoningEffort), currentTurnCompat:source.currentTurnCompat===true, apiType: llmApiType(source) }, source, !!appApi);
 }
 
 export function pickDialogueApi(api: DialogueApiConfig): DialogueApiConfig {

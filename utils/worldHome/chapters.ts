@@ -142,7 +142,7 @@ export async function summarizeChapter(args: {
     world: WorldProfile;
     members: CharacterProfile[];
     episodes: WorldEpisode[];     // 本卷窗口内的原文（任意顺序）
-    api: { baseUrl: string; apiKey: string; model: string };
+    api: { baseUrl: string; apiKey: string; model: string; max_tokens?: number };
     fromClock: number;
     toClock: number;
     fromLabel: string;
@@ -161,7 +161,7 @@ export async function summarizeChapter(args: {
             body: JSON.stringify({
                 model: api.model,
                 messages: [{ role: 'user', content: buildChapterSummaryPrompt({ world, members, fromLabel, toLabel, digest, prevSynopsis }) }],
-                temperature: 0.8, stream: false,
+                temperature: 0.8, stream: false, ...(api.max_tokens ? {max_tokens:api.max_tokens} : {}),
             }),
         }, 2, 0, { appName: '家园', purpose: `结卷总结 · ${world.name} 第${index}卷` });
         const parsed = parseChapterSummary(extractContent(data), members);

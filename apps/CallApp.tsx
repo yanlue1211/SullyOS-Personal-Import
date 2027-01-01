@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import { callPalettes, callVars, resolveCallSkin } from '../features/personal/calls/skins';
 import { chatCharacterDisplayName } from '../utils/characterRemark';
 import { withReasoningEffort } from '../utils/reasoningEffort';
@@ -24,7 +25,7 @@ import {callHandsFreeWaitReason,isCallPlaybackActive} from '../features/personal
 import CallRecordingPlayback, { type CallRecording } from '../features/personal/chatMedia/CallRecordingPlayback';
 import { cleanCallKeepsake, CALL_RECORDING_GUIDE, VIDEO_NARRATION_GUIDE, VOICE_CALL_NARRATION_GUIDE, stripCallNarration, splitCallNarration } from '../features/personal/chatMedia/callFormat';
 import { audioBlobToPayload, recognizeUserRecording, isAudioApiReady } from '../utils/audioApi';
-import { resolveDialogueApi } from '../utils/characterApi';
+import { resolveDialogueApi, dialogueMaxTokens } from '../utils/characterApi';
 import { setAmsgActiveCall } from '../utils/amsgInteractionGuard';
 import { syncAmsgCallPresence } from '../utils/amsgCallPresenceSync';
 import { ActiveMsgClient } from '../utils/activeMsgClient';
@@ -2113,7 +2114,7 @@ const CallApp: React.FC = () => {
             model: directorApi.model,
             messages: (await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'offline.call' }, [{ role: 'user', content: prompt }])),
             temperature: 0.25,
-            max_tokens: AVATAR_PERFORMANCE_PERSONA_MAX_TOKENS,
+            max_tokens: taskMaxTokens(apiConfig, AVATAR_PERFORMANCE_PERSONA_MAX_TOKENS, character.emotionConfig?.api?.baseUrl ? directorApi : null),
             stream: false,
           }),
         }, 1, 30_000, {
@@ -2192,7 +2193,7 @@ ${sentencePlan}`;
         model: directorApi.model,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.45,
-        max_tokens: AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS,
+        max_tokens: taskMaxTokens(apiConfig, AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS, selectedChar.emotionConfig?.api?.baseUrl ? directorApi : null),
         stream: false,
       }),
     }, 1, 30_000, {
@@ -2315,7 +2316,7 @@ ${sentencePlan}`;
           temperature: dialogueApi.temperature ?? 0.85,
           // max_tokens 是 Claude 原生 API 的必填字段；缺了它，OpenAI→Claude 中转会被
           // 上游打回，包成 502 / bad_response_status_code。与私聊 (useChatAI.ts) 对齐。
-          max_tokens: 8000,
+          max_tokens: dialogueMaxTokens(dialogueApi),
           stream: liveSpeech ? true : dialogueApi.stream ?? false,
         }, dialogueApi)),
       }, maxRetries, 0, { appName: '电话', charId: selectedChar?.id, charName: selectedChar?.name, purpose }, sentenceStream ? {

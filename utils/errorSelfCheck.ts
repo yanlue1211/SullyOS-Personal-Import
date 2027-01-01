@@ -288,7 +288,13 @@ export function textErrorAdvice(message: string, detail = ''): ErrorAdvice | und
     if (/API返回了HTML而非JSON|API返回了无效JSON|API流式响应未返回有效数据/.test(text)) return advice('API 没有返回可用的回复', '请重试一次，持续出现请联系这套 API 的服务商。');
     if (/\[记忆宫殿·硅基流动\]/.test(message)) return siliconAdvice(Number(text.match(/Embedding API error (\d+)/)?.[1]), text);
     const feature = /记忆提取/.test(text) ? '记忆提取' : /性格检测/.test(text) ? '性格检测' : '这次生成';
-    if (/finish_reason\s*[=:"'\s]+length\b|输出被截断|API 截断了本轮回复|回复被截断/.test(text)) return advice(feature + '没完成，模型回复被截断了', '请重新生成一次。');
+    const fixed = /功能的上限是固定的|固定输出上限/.test(text);
+    const limitHint = fixed ? '此功能的输出上限固定，可调低或关闭思考后重试。'
+        : '请检查该功能实际使用的 API，调大最大生成 Token，或调低、关闭思考后重试。';
+    if (/输出上限（max_tokens）太小|用完输出额度/.test(text)) {
+        return advice(feature + '未完成，输出额度不足', '模型可能在写出正文前就把额度用于思考了。' + limitHint);
+    }
+    if (/finish_reason\s*[=:"'\s]+length\b|输出被截断|API 截断了本轮回复|回复被截断/.test(text)) return advice(feature + '没完成，模型回复被截断了', limitHint);
     if (/(模型|LLM|记忆提取|性格检测|模型回复|模型输出)[^\n]{0,40}(未返回有效\s*JSON|格式不正确|没有按.*格式|找不到.*JSON|格式错误)/i.test(text)) return advice(feature + '没完成，模型回复的格式不对', '请重新生成一次，反复出现可以换个模型。');
 }
 

@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import { fitChatImagesToBudget } from './chatImageBudget';
 import { loadCharacterContextMessages } from './chatContextRange';
 import type {
@@ -896,7 +897,7 @@ export const requestAvatarTouchReactionPack = async (options: {
         { role: 'user', content: eventText },
       ])),
       temperature: 0.92,
-      max_tokens: 4800,
+      max_tokens: taskMaxTokens(apiConfig, 4800),
       stream: false,
     }),
   // A complete pack can contain dozens of lines plus translations and

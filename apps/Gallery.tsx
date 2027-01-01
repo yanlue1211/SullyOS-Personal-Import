@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import { ImageStage } from '../components/os/ImageViewer';
 import { useLocalBackHandler } from '../hooks/useLocalBackHandler';
 import {loadRelationshipContext} from '../features/interweave/request';
@@ -272,7 +273,7 @@ CRITICAL: Stay in character. If there's conversation context, your comment shoul
                         ]
                     }
                 ],
-                max_tokens: 8000,
+                max_tokens: taskMaxTokens(apiConfig, 8000),
                 temperature: 0.7,
                 stream: false
             };

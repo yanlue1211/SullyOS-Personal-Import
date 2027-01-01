@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 
 import { CharacterProfile, NovelBook, NovelNarrativeFocus, NovelNarrativePerson, NovelProtagonist, NovelSegment, NovelWritingStyle, UserProfile } from '../types';
 import { ContextBuilder } from './context';
@@ -215,7 +216,7 @@ export const generateWriterPersonaDeep = async (
                     instructions: `${writerIdentityBoundary(char, userProfile)}\n\n${analysisPrompt}`,
                 }, [{ role: 'user', content: `请分析${char.name}本人的写作风格；${userProfile.name}是共创搭档。` }]),
                 temperature: 0.7,
-                max_tokens: 8000
+                max_tokens: taskMaxTokens(apiConfig, 8000)
             }),
             __sullyMeta: {
                 appId: 'novel',

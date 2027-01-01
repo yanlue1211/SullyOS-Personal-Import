@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 /**
  * 手账 v2 编排器 — 版式优先 / 槽位填空
  *
@@ -133,7 +134,7 @@ async function callLLM(
                 model: apiConfig.model,
                 messages: characterContext ? (await ContextBuilder.buildCharacterRequest({ ...characterContext, scene: 'apps.handbook' }, [{ role: 'user', content: prompt }])) : [{ role: 'user', content: prompt }],
                 temperature,
-                max_tokens: maxTokens,
+                max_tokens: taskMaxTokens(apiConfig, maxTokens),
             }),
             __sullyMeta: {
                 appId: 'handbook',

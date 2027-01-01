@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import {FRIEND_FEED_OUTPUT_TOKENS, FRIEND_REPLY_OUTPUT_TOKENS, withFriendFeedOutputBudget} from './friendFeedLimits';
 import {readDedicatedFriendFeedResponse} from './friendFeedOutput';
 import type {APIConfig, RealtimeConfig, UserProfile} from '../types';
@@ -80,7 +81,7 @@ export async function refreshFriendFeed(user: UserProfile, globalApi: APIConfig,
         if (!api?.baseUrl || !api.model) throw Error('请在哔哔的 API 设置中配置独立 API，或检查角色 / 全局 API；已有内容已保留');
         task = await prepareFriendFeedEmotionTask(charId, random, undefined, source, kind, commentPostId);
         if (!task) return {warnings, message: '已刷新，这位朋友刚刚参与过，稍后再试'};
-        const maxTokens = commentPostId ? FRIEND_REPLY_OUTPUT_TOKENS : FRIEND_FEED_OUTPUT_TOKENS;
+        const maxTokens = taskMaxTokens(api, commentPostId ? FRIEND_REPLY_OUTPUT_TOKENS : FRIEND_FEED_OUTPUT_TOKENS);
         const prompt = withFriendFeedOutputBudget(task.prompt, maxTokens);
         const messages = (await buildFriendFeedReplyPayload(char, user, globalApi, prompt, realtimeConfig, task.npcOnly, source === 'comments', task.commentPhotos)).fullMessages;
         const data = await safeFetchJson(`${api.baseUrl.replace(/\/+$/, '')}/chat/completions`, {

@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import type { APIConfig, CharacterProfile } from '../types';
 import type { AvatarTouchModelAction } from './avatarTouch';
 import {
@@ -102,7 +103,7 @@ ${sentencePlan}`;
       model: directorApi.model,
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.45,
-      max_tokens: AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS,
+      max_tokens: taskMaxTokens(directorApi, AVATAR_PERFORMANCE_REHEARSAL_MAX_TOKENS, directorApi === apiConfig ? null : directorApi),
       stream: false,
     }),
   }, 0, 30_000, {

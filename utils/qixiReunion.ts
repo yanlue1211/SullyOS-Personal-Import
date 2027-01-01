@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 import { APIConfig, CharacterProfile, UserProfile } from '../types';
 import { ContextBuilder } from './context';
 import { QixiMemoryBundle, QixiSceneId } from './qixiMemoryBundle';
@@ -621,7 +622,7 @@ export async function prepareQixiReunion(
                         { role: 'user', content: buildQixiFinalePrompt(char, user, memoryBundle, journey, portraitPlan) },
                     ])),
                     temperature: 0.72,
-                    max_tokens: 24000,
+                    max_tokens: taskMaxTokens(apiConfig, 24000),
                     // 最终见面与约定一次生成，必须尽早收到流式数据以绕开代理 524 超时。
                     stream: true,
                 }),

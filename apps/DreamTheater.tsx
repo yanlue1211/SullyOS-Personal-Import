@@ -13,7 +13,7 @@ import { injectMemoryPalace } from '../utils/memoryPalace/pipeline';
 import { isScheduleFeatureOn } from '../utils/scheduleGenerator';
 import { isDevDebugAvailable } from '../utils/devDebug';
 import { useDreamSim, dreamSimStore } from '../utils/dreamSimStore';
-import { type DreamApiConfig, DREAM_REQUEST_PARAMS, dreamApiMeta, fetchDreamScript } from '../utils/dreamScript';
+import { type DreamApiConfig, dreamRequestParams, dreamApiMeta, fetchDreamScript } from '../utils/dreamScript';
 export { validateDreamResponse } from '../utils/dreamScript';
 import CdnImg from '../components/os/CdnImg';
 import { trackEvent } from '../utils/analytics';
@@ -165,7 +165,7 @@ export async function generateDreamScript(opts: {
     const prompt = buildDreamPrompt('', recent, char.name, userProfile.name, forcedArchetype);
     const messages=(await ContextBuilder.buildCharacterRequest({ ...characterContextInput, scene: 'apps.dream' }, [{ role: 'user', content: prompt }]));
     const cloud = await trySubmitCloudGeneration({
-        purpose: 'dream', char, api: apiConfig, messages, params: DREAM_REQUEST_PARAMS,
+        purpose: 'dream', char, api: apiConfig, messages, params: dreamRequestParams(apiConfig),
         context: { archetype: forcedArchetype }, apiMeta: dreamApiMeta(char),
     });
     if (cloud.route !== 'local') throw new CloudGenerationPending(cloud.jobId, !!getCloudGenJobById(cloud.jobId)?.acceptedAt);

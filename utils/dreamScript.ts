@@ -1,3 +1,4 @@
+import {taskMaxTokens} from './taskOutputLimit';
 // 梦境剧本的请求参数、本机直连与校验。本机生成和云端代跑（utils/cloudGen/landers/dream.ts）
 // 共用同一份参数和同一个 validateDreamResponse：云端拼回的响应形状与本机 safeResponseJson
 // 拿到的一致，两条路校验结果只能一样。导演 prompt 由 DreamTheater 拼好再交进来。
@@ -18,6 +19,7 @@ export interface DreamApiConfig { apiKey: string; baseUrl: string; model: string
 // 中转的合法区间是 0~1，>1 会直接报错（OpenAI 虽允许到 2，但 1.0 已足够发散）。
 // max_tokens 用 8192：梦是一堆短碎片，足够用；16000 在 claude-3.5 等输出上限 8192 的
 // 模型上会 400。仍有「finish_reason==='length' → 截断」兜底。
+export const dreamRequestParams = (api: DreamApiConfig) => ({ temperature: 1.0, max_tokens: taskMaxTokens(api, 8192) });
 export const DREAM_REQUEST_PARAMS = { temperature: 1.0, max_tokens: 8192 };
 
 export const dreamApiMeta = (char: Pick<CharacterProfile, 'id' | 'name'>): ApiCallMeta =>
@@ -110,7 +112,7 @@ export async function fetchDreamScript(
     return validateDreamResponse(await safeFetchJson(`${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiConfig.apiKey}` },
-        body: JSON.stringify({ model: apiConfig.model, messages, ...DREAM_REQUEST_PARAMS }),
+        body: JSON.stringify({ model: apiConfig.model, messages, ...dreamRequestParams(apiConfig) }),
         signal,
     }, 0, 0, dreamApiMeta(char)), selected);
 }

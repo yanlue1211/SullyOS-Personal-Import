@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useOS } from '../context/OSContext';
@@ -309,7 +310,7 @@ Generate realistic results linking to hypothetical URLs.`;
                         { role: "user", content: userPrompt }
                     ],
                     temperature: 0.6,
-                    max_tokens: 4000
+                    max_tokens: taskMaxTokens(apiConfig, 4000)
                 }),
                 __sullyMeta: { appId: 'browser', appName: '浏览器', purpose: '生成虚拟网页' },
             } as RequestInit);

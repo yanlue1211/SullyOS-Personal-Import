@@ -1,3 +1,4 @@
+import {taskMaxTokens} from '../utils/taskOutputLimit';
 import GroupTiming from '../components/chat/GroupTiming';
 import { groupFrame, groupInputTiming, lazyLibrary, recordGroupTime, startGroupTiming, timedGroup } from '../utils/groupChat/performance';
 import { groupBubblePace, remainingPreview } from '../utils/groupChat/bubblePace';
@@ -66,7 +67,7 @@ import BlobRefStyle from '../components/chat/BlobRefStyle';
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useOS } from '../context/OSContext';
-import { DB } from '../utils/db';
+import { DB, openDB } from '../utils/db';
 import { activeGroupNpcs, createGroupNpc, finalizeGroupNpcs, reservedGroupNpcNames, groupNpcAvatarValue, buildDirectorNpcBlock, buildGroupNpcRosterBlock, GROUP_NPC_MAX_ACTIVE } from '../utils/groupChat/npc';
 import { arrangeRound } from '../utils/groupChat/arrangeRound';
 import { draftLetter, parseMemberDraft, type MemberDraft } from '../utils/groupChat/orchestrate';
@@ -132,10 +133,9 @@ import {
     GROUP_TOPIC_BUFFER_THRESHOLD,
     GROUP_TOPIC_HOT_ZONE,
     normalizeGroupTopicThreshold,
-    groupTopicPendingCount,
     groupTopicSummaryText,
     makeGroupTopicBox,
-    planGroupTopicBatch,
+    readGroupTopicWindow,
 } from '../utils/groupChat/topicBoxes';
 
 const TWEMOJI_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/twemoji/14.0.2/72x72';
@@ -1668,8 +1668,8 @@ const GroupChat: React.FC = () => {
 
     const loadTopicBoxStats = async (group: GroupProfile) => {
         try {
-            const allMsgs = await DB.getGroupMessages(group.id);
-            setTopicPendingCount(groupTopicPendingCount(allMsgs, group.archivedThroughMessageId || 0));
+            const {pendingCount} = await readGroupTopicWindow(await openDB(), group.id, group.archivedThroughMessageId || 0, 'count');
+            setTopicPendingCount(pendingCount);
         } catch {
             setTopicPendingCount(0);
         }
@@ -1837,9 +1837,11 @@ ${memberTimeline || '(暂无互动记录)'}
         topicArchiveLockRef.current = true;
         if (force) setIsSummarizing(true);
         try {
-            const allMsgs = await DB.getGroupMessages(groupForArchive.id);
-            const batchPlan = planGroupTopicBatch(allMsgs, groupForArchive.archivedThroughMessageId || 0, force, groupForArchive.topicArchiveThreshold);
-            setTopicPendingCount(groupTopicPendingCount(allMsgs, groupForArchive.archivedThroughMessageId || 0));
+            const {pendingCount, batch: batchPlan} = await readGroupTopicWindow(
+                await openDB(), groupForArchive.id, groupForArchive.archivedThroughMessageId || 0,
+                force ? 'manual' : 'auto', groupForArchive.topicArchiveThreshold,
+            );
+            setTopicPendingCount(pendingCount);
             if (!batchPlan) {
                 if (force) addToast(`最近 ${GROUP_TOPIC_HOT_ZONE} 条会保留原文；热区以前暂无可整理记录`, 'info');
                 return false;
@@ -1850,12 +1852,12 @@ ${memberTimeline || '(暂无互动记录)'}
             const response = await fetch(`${llm.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${llm.apiKey || 'sk-none'}` },
-                body: JSON.stringify({ model: llm.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: MIN_FIXED_OUTPUT_TOKENS }),
+                body: JSON.stringify({ model: llm.model, messages: [{ role: 'user', content: prompt }], temperature: 0.3, max_tokens: taskMaxTokens(llm, MIN_FIXED_OUTPUT_TOKENS) }),
                 __sullyMeta: { appId: 'groupchat', appName: '群聊', purpose: '群话题归档总结' },
             } as RequestInit);
             if (!response.ok) throw new Error(`API 返回 ${response.status}`);
             const data = await safeResponseJson(response);
-            if (isOutputLimitReason(readFinishReason(data))) throw new Error(outputLimitIncompleteMessage(true));
+            if (isOutputLimitReason(readFinishReason(data))) throw new Error(outputLimitIncompleteMessage());
             const parsed = parseGroupTopicBox(data.choices?.[0]?.message?.content || '');
             if (!parsed) throw new Error('总结格式无法解析');
 
@@ -1884,7 +1886,7 @@ ${memberTimeline || '(暂无互动记录)'}
             })));
             // 话题盒卡片是直接写进成员私聊历史的，也就是 fire_pack 转写的直接来源
             markGroupMembersDirty(groupForArchive.members);
-            const remaining = groupTopicPendingCount(allMsgs, box.sourceEndMessageId);
+            const remaining = Math.max(0, pendingCount - batchPlan.messages.length);
             setTopicPendingCount(remaining);
             addToast(`「${box.title}」已成盒，并送达 ${groupForArchive.members.length} 位成员私聊`, 'success');
             return true;
