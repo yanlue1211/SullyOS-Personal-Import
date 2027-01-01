@@ -611,7 +611,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
                 recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
             }
             const parts = await buildStoryCharacterContextParts({
-                char: actor, user: userProfile, recalled, recent: topics ? topics.collect(actor.name, recent) : recent, identityName: mask.name,
+                relationshipsInCast: true, char: actor, user: userProfile, recalled, recent: topics ? topics.collect(actor.name, recent) : recent, identityName: mask.name,
                 header: `[剧情角色：${actor.name}]`, skipWorldbookIds: allBookIds,
                 realTime: entry.writesToCharacterMemory,
             });
@@ -862,9 +862,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
             const scheduling = await prepareInPersonScheduling(actors, promptEntry.writesToCharacterMemory, !isReroll, meetingEncounters.current);
             let compiled!: ReturnType<typeof compileStoryPreset>;
             await DB.refreshWorldbookDeletions();
+            const castRelations = await loadGroupRelationshipContext(actors.map(c=>c.id), {performers:actors});
             const payload = ContextBuilder.buildWorldbookRequest<StoryApiMessage>({
                 scene: 'apps.storyTheater',
-                relationshipContext: await loadGroupRelationshipContext(actors.map(c=>c.id)),
                 books: selectedBooks, userName: promptIdentityName, charName: actors.map(actor => actor.name).join('、'),
                 history: [...(effectivePreset.document.prompts.some(prompt => prompt.enabled && prompt.marker === 'history') ? historyMessages : []), pendingTurn],
                 render: slots => {
@@ -883,6 +883,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
                     });
                     const timeline = storyTimelinePrompt(promptEntry, current);
                     const payloadBeforeTurn = [
+                    // Independent of the optional world_after marker in imported presets.
+                    ...(castRelations ? [{role:'system' as const, content:castRelations}] : []),
                     ...compiled.messages,
                     { role: 'system' as const, content: OFFLINE_RECOLLECTION },
                     ...(groupBackground ? [{role: 'system' as const, content: groupBackground}] : []),

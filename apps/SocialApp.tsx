@@ -438,7 +438,7 @@ const SocialApp: React.FC = () => {
     const buildGenerationMessages = async (members: CharacterProfile[], context: string, prompt: string) => {
         await DB.refreshWorldbookDeletions();
         const history = [{ role: 'user', content: prompt }];
-        return ContextBuilder.buildGroupWorldbookRequest({ scene: 'apps.spark', members, user: userProfile, history, relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id)),
+        return ContextBuilder.buildGroupWorldbookRequest({ scene: 'apps.spark', members, user: userProfile, history, relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id), {performers:members}),
             render: (slots, turns) => [{ role: 'system', content: slots.before + context + slots.after }, ...turns],
         });
     };
