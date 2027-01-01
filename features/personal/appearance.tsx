@@ -29,11 +29,15 @@ const alternate:Record<PersonalTheme,StitchName>={green:'wreath-sheep',blue:'bub
 export function PersonalMotif({theme,className,variant='primary',weight=0.16}:{theme:PersonalTheme;weight?:number;className?:string;variant?:'primary'|'alternate'|'accent'}){
   const pattern=variant==='accent'?stitchAccents[theme]:stitchMotifs[(variant==='alternate'?alternate:primary)[theme]];
   return <svg className={className} data-stitch-motif={variant==='accent'?`${theme}-accent`:(variant==='alternate'?alternate:primary)[theme]} viewBox={`0 0 ${pattern.width} ${pattern.height}`} aria-hidden="true" focusable="false" fill="none">
-    {/* The cloud has its own fabric. Leave the rest of the sky transparent. */}
-    {variant==='primary' && theme==='green' &&
-      <path fill="#fff5d8" d="M2 22Q1 18 7 18.5Q11 12 15 19Q19 18 19 22L17 23H3Z"/>}
-    {variant==='primary' && theme==='blue' &&
-      <path fill="#ebf8ff" d="M26 9Q26 5 31 6Q34 0 38 6Q43 6 42 10H27Z"/>}
+    {/* 浅色衬布只铺在针脚内，保留天空和轮廓外的透明区域。 */}
+    {variant==='primary' && theme==='green' && <>
+      <path fill="#fff6e0" fillOpacity=".34" d="M4 34H6V32H9V28H11V27H16V26H24V28H28V30H31V32H33V40H32V42H30V44H28V46H26V45H22V46H18V45H14V47H12V44H11V42H9V39H6V38H4Z"/>
+      <path fill="#fff2ce" fillOpacity=".72" d="M2 20H4V19H7V18H9V17H13V18H14V19H17V20H18V23H2Z"/>
+    </>}
+    {variant==='primary' && theme==='blue' && <>
+      <path fill="#fff4e0" fillOpacity=".36" d="M19 18H21V17H26V18H28V20H30V22H31V24H29V26H26V27H19ZM16 33H20V34H22V36H25V35H27V34H28V37H26V38H24V42H22V39H19V38H17V40H18V42H15V40H14V36H15V34H16Z"/>
+      <path fill="#d9eff8" fillOpacity=".72" d="M27 8H28V7H29V6H31V5H32V4H36V5H37V6H39V7H41V10H27Z"/>
+    </>}
     {pattern.paths.map(({color,d})=><path key={color} d={d} stroke={color} strokeWidth={weight} strokeLinecap="round"/>)}
   </svg>;
 }
