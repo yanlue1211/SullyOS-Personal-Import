@@ -76,11 +76,11 @@ export default function DialogueApiFields({ value, onChange, fetchModels, isLoad
                             <label className="block text-xs text-slate-600"><input type="checkbox" className="mr-2 accent-primary" checked={value.currentTurnCompat===true} onChange={e=>onChange({currentTurnCompat:e.target.checked})}/>当前轮次兼容模式<span className="block mt-1 text-[10px] text-slate-400">经常重复回答上一轮时可开启。将本轮输入放到背景资料之后，剧情预填充转为说明。默认关闭。</span></label>
                             <ReasoningEffortField value={value.reasoningEffort} onChange={reasoningEffort => onChange({reasoningEffort})} />
                             <label className="block text-[10px] text-slate-400">
-                                私聊最大生成 Token（max_tokens）
+                                最大生成 Token（max_tokens）
                                 <input type="number" min={1} step={1} value={value.maxTokens ?? ''} placeholder="跟随全局，默认 8000"
                                     onChange={e => { const n = Number(e.target.value); if (!e.target.value || (Number.isSafeInteger(n) && n > 0)) onChange({ maxTokens: e.target.value ? n : undefined }); }}
                                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
-                                <span className="block mt-1 text-[9px] leading-relaxed">限制一次回复的输出量，不是历史消息条数。较小值可减少预留额度，过小可能截断回复；历史输入超限仍需调整上下文或归档。需在模型支持范围内填写。</span>
+                                <span className="block mt-1 text-[9px] leading-relaxed">控制单次输出量。日程、归档等长任务跟随对话 API 时，至少使用任务默认值。独立 API 可单独设置。数值过小可能截断回复。</span>
                             </label>
                             <div className="flex items-center justify-between">
                                 <div>

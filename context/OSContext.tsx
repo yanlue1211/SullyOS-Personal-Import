@@ -430,7 +430,7 @@ interface OSContextType {
   characters: CharacterProfile[];
   activeCharacterId: string;
   addCharacter: () => Promise<CharacterProfile>;
-  updateCharacter: (id: string, updates: Partial<CharacterProfile> | ((prev: CharacterProfile) => Partial<CharacterProfile>)) => void;
+  updateCharacter: (id: string, updates: Partial<CharacterProfile> | ((prev: CharacterProfile) => Partial<CharacterProfile>), receipt?: { saved: () => void; failed: (error: unknown) => void }) => void;
   /**
    * 删角色。名下有 amsg2 任务的角色会先 await 云端任务取消 + client_state 清理，
    * 清不掉返回 cloud-cleanup-failed 且**不删本地**（调用方弹「重试 / 仍然删除」，
@@ -4038,7 +4038,7 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     await DB.saveCharacter(newChar);
     return newChar;
   };
-  const updateCharacter = async (id: string, updates: Partial<CharacterProfile> | ((prev: CharacterProfile) => Partial<CharacterProfile>)) => {
+  const updateCharacter = async (id: string, updates: Partial<CharacterProfile> | ((prev: CharacterProfile) => Partial<CharacterProfile>), receipt?: { saved: () => void; failed: (error: unknown) => void }) => {
     if (typeof updates !== 'function' && Object.keys(updates).some(key => ['chatAppearance','chatFineTune','bubbleStyle','chatBackground','chromeCustomCss','chatSound','chatSoundBound','chatDecorationCssIsolated'].includes(key))) stopBeautyUsage('chat:' + id);
     setCharacters(prev => {
       const updated = prev.map(c => c.id === id ? preserveMemoryOverwrite(c, reconcileWorldbookMounts(normalizeCharacterImpression({ ...c, ...decorationSelection(c, typeof updates === 'function' ? updates(c) : updates, 'character') }), worldbooks)) : c);
@@ -4048,7 +4048,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         // 落库成功后给 amsg2 云端快照打脏：改人设 / 改记忆 / 面板取消任务等所有落库路径都
         // 汇到这里，不打的话云端 fire_pack 停在上一轮聊天，角色到点拿旧世界说话。
         // markDirty 内部自带「没开 2.0 / 没挂 AI 任务就 return」的门，普通角色零成本。
+        // 可选回执仅等待原有写入，不重复保存，也不等待后续云端同步。
         DB.saveCharacter(target).then(() => {
+          receipt?.saved();
           void processHomeMemoryAfterSave(before, target, memoryPalaceConfigRef.current, apiConfig, userProfile?.name || '').catch(error => {
             console.error('[Home3D MemoryPalace] 后台处理失败', error);
             addToast('家园记忆整理失败', 'error');
@@ -4089,7 +4091,9 @@ export const OSProvider: React.FC<{ children: React.ReactNode }> = ({ children }
               console.warn('[amsg2] 角色资料变更后刷新远端任务行失败', target.id, error);
             });
           }
-        });
+        }, receipt?.failed);
+      } else if (receipt) {
+        receipt.failed(new Error('角色已不存在，无法保存'));
       }
       return updated;
     });

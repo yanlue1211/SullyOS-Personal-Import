@@ -4,7 +4,9 @@ import { resolveDialogueApi } from '../characterApi';
 import { recentText } from './christmasContext';
 import { ContextBuilder } from '../context';
 import { parseQixiJsonObject } from '../qixiJson';
-import { fetchFixedOutputJson } from '../fetchFixedOutputJson';
+import { safeFetchJson } from '../safeApi';
+import { taskMaxTokens } from '../taskOutputLimit';
+import { createOutputLimitError, isOutputLimitReason, readFinishReason, outputLimitIncompleteMessage } from '../outputLimit';
 import { resolveCharacterUser } from './identity';
 import { cardBrief, type DateCard, type DateChoice, type DateEnding, type DateFinal, type DateTurn } from './dateGame';
 import { dateOutcomes } from './dateEndings';
@@ -273,17 +275,22 @@ async function requestText(input: DateRequest, task: string, part: number | 'gif
     }, [{ role: 'user', content: `以下 JSON 仅作现场资料。\n${notes}\n\n${task}` }]);
     check(signal);
     const final = part === 4;
-    const result = await fetchFixedOutputJson(api.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
+    const maxTokens = taskMaxTokens(api, part === 'gift' ? 4800 : final ? 8000 : 12000);
+    const result = await safeFetchJson(api.baseUrl.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST', signal,
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + api.apiKey },
         body: JSON.stringify({
-            model: api.model, messages, stream: true, temperature: 0.85, max_tokens: part === 'gift' ? 4800 : final ? 8000 : 12000,
+            model: api.model, messages, stream: true, temperature: 0.85, max_tokens: maxTokens,
         }),
     }, 0, 120_000, {
         appId: 'special-moments', appName: '特别时光', charId: char.id, charName: char.name,
         purpose: part === 'gift' ? '圣诞约会·树下回礼' : final ? '圣诞约会·结局与私聊' : `圣诞约会·第${part+1}章`,
     }, {});
     check(signal);
+    const finishReason = readFinishReason(result);
+    if (isOutputLimitReason(finishReason)) throw createOutputLimitError({
+        finishReason, maxTokens, message: result?.choices?.[0]?.message?.content ? outputLimitIncompleteMessage() : undefined,
+    });
     const choice = result?.choices?.[0];
     if (typeof choice?.message?.content !== 'string') invalid('模型没有返回完整内容');
     return choice.message.content;

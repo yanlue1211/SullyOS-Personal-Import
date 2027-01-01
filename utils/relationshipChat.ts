@@ -1,3 +1,4 @@
+import { ownOutputLimit } from './taskOutputLimit';
 import { loadCharacterContextMessages } from './chatContextRange';
 // 人际关系系统 · 核心引擎
 // 查手机「人际关系」模块的纯逻辑 + LLM 链路：真假甄别、好感、双 LLM 私下对话（A 发 B 回）、AI 玩 AI。
@@ -13,6 +14,7 @@ import { resolvePhoneTurnTimes } from './phoneTimeline';
 import { phoneTranscriptToText } from './phoneTranscript';
 
 export interface MiniApiConfig {
+    maxTokens?: number;
     baseUrl: string;
     apiKey: string;
     model: string;
@@ -246,7 +248,7 @@ async function chatCompletion(api: MiniApiConfig,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${api.apiKey}` },
         body: JSON.stringify({
-            model: api.model,
+            model: api.model, ...ownOutputLimit(api),
             messages: characterContext ? (await ContextBuilder.buildCharacterRequest({ ...characterContext, scene: 'group.charPrivate' }, [
                 { role: 'system', content: userContent }, ...history,
                 { role: 'user', content: '请按上述要求继续。' },

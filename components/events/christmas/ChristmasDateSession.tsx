@@ -21,7 +21,7 @@ type Props = {
     char:CharacterProfile; user:UserProfile; apiConfig:APIConfig;
     sample?:{ memories:string[]; invite:string };
     onClose:()=>void;
-    onSave:(book:DateBook)=>void;
+    onSave:(book:DateBook, waitForGlass?: boolean)=>void|Promise<void>;
     confirmAttempt?:(id:string,slot:number)=>Promise<boolean>;
     onReturn:(payload:{card:ReturnType<typeof createDateCard>;message:string})=>Promise<void>|void;
     onToast?:(message:string,type?:'info'|'success'|'error')=>void;
@@ -374,11 +374,12 @@ export function ChristmasDateSession({char,user,apiConfig,onClose,onSave,onRetur
         sessionMode="glass" glassDrawing={book.glass} glassReply={d?.glassReply}
         onGlassReply={r=>{glassAnswer.current=r;}}
         onClose={()=>setGlass(false)} onToast={onToast}
-        onPersistRecord={({replaySnapshot:{userPrayerText,userStrokes}})=>{
+        onPersistRecord={async ({replaySnapshot:{userPrayerText,userStrokes}})=>{
             const drawing={userPrayerText,userStrokes,reply:glassAnswer.current};
             const saved={...book,glass:drawing};
-            onSave(saved);savedGlass.current=drawing;
-            setBook(saved);setError(false);
+            await onSave(saved, true);
+            savedGlass.current=drawing;
+            setBook(previous=>({...previous,glass:drawing}));setError(false);
         }}/>;
     const paintTogether=<button type="button" className="xd-link" data-date="glass" onClick={()=>{
         if(sound.musicPlaying) sound.toggleMusic();
