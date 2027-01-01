@@ -979,7 +979,7 @@ function placePieceTools(x,y){
 let afterTouchDrag=false,buttonTap=null;
 document.addEventListener('touchstart',e=>{
   const button=e.target.closest('main button,header button,main .figure-layers > summary'),touch=e.touches[0];
-  buttonTap=e.touches.length===1 && button && button.id!=='panelResize' && (afterTouchDrag || button.closest('#editRail,#pieceTools,#changeEdge,#flipSelection,#deleteFigureLayer'))?{button,touch}:null;
+  buttonTap=e.touches.length===1 && button && button.id!=='panelResize' && (afterTouchDrag || button.closest('#sections,#editRail,#pieceTools,#changeEdge,#flipSelection,#deleteFigureLayer'))?{button,touch}:null;
   afterTouchDrag=false;
 },{passive:true});
 document.addEventListener('touchcancel',()=>{buttonTap=null;});
@@ -3635,6 +3635,17 @@ try {
   makePickButton,
     tailPanel,requestClosetDeletion,openArtwork,portraitArtMount:(part,meta)=>matrixValues(
       garmentArtPose(figureData,project.figure,meta.group).inverse().multiply(portraitArtFrame(part.garment).toWorld)),
+    visibleLayer:key=>{
+      if(key==='skin')return true;
+      if(['eyes','mouth','nose'].includes(key)){
+        if(project.hideFace)return false;
+        const hidden=project.hiddenFeatures || {};
+        if(key==='eyes'?hidden.eyes && (hidden.brows || activeArt(key)):hidden[key])return false;
+        if(key==='nose')return project.nose && project.nose.style!=='none';
+        if(key==='mouth')return activeArt(key) || project.mouthStyle!=='none';
+      }
+      return project.selected[key] || activeArt(key);
+    },
     onTouchDrag:()=>{afterTouchDrag=true;},
     closetHost:()=>portrait.matches?$('workspaceModes'):$('figurePanel'),
     data:figures,guides,placeFlip,placeEditRail,visibleRotation,panel:$('figurePanel'),shelf:$('figureLibrary'),navigation:$('figureNavigation'),stage:character,worePart,get:()=>project.figure || emptyFigure,

@@ -1,3 +1,5 @@
+import { fishSpeech, scribeSpeech } from './speechCues';
+import type {SpeechTone} from './companion/doubaoProtocol';
 /**
  * Unified speech-to-text (STT) — used by the Call app for voice input.
  *
@@ -28,7 +30,7 @@ export interface SttCallbacks {
   /** Native speech events, independent of the speed of transcript delivery. */
   onSpeechActivity?: (speaking: boolean) => void;
   /** Fired once with the final transcript when recognition settles. */
-  onFinal?: (text: string) => void;
+  onFinal?: (text: string, tones?: SpeechTone[]) => void;
   /** Explicit archive consumers receive the actual WAV and successful transcript together. */
   onRecordedTranscript?: (blob: Blob, text: string) => void;
   beforeTranscribe?: () => Promise<void>;
@@ -70,14 +72,14 @@ export const STT_PROVIDER_OPTIONS: SttProviderOption[] = ([
     id: 'fishaudio',
     label: '鱼声 Fish ASR',
     shortLabel: '鱼声 Fish',
-    desc: '官方 transcribe-1-pro · 口语与多语种转写准确',
+    desc: '官方 transcribe-1-pro · 多语种转写，可带语气和声音标签',
     keyHint: '需先填写鱼声 Fish Audio Key',
   },
   {
     id: 'elevenlabs',
     label: 'ElevenLabs Scribe',
     shortLabel: 'ElevenLabs',
-    desc: '官方 Scribe v2 · 90+ 语种高精度语音转写',
+    desc: '官方 Scribe v2 · 多语种转写，可标注笑声等声音事件',
     keyHint: '需先填写 ElevenLabs API Key',
   },
   {
@@ -364,8 +366,10 @@ export async function transcribeAudioWithProvider(
   provider: 'minimax' | 'fishaudio' | 'elevenlabs',
   lang: string,
   apiConfig?: Partial<APIConfig> | null,
-  options?: {noRetry?:boolean},
+  settings?: {noRetry?:boolean} | ((tones: SpeechTone[]) => void),
 ): Promise<string> {
+  const receiveTones = typeof settings === 'function' ? settings : undefined;
+  const options = typeof settings === 'function' ? undefined : settings;
   const normalizedLang = (lang || '').trim().toLowerCase();
 
   if (provider === 'minimax') {
@@ -429,7 +433,7 @@ export async function transcribeAudioWithProvider(
         const form = new FormData();
         form.append('audio', wavBlob, 'speech.wav');
         form.append('ignore_timestamps', 'true');
-        form.append('tag_audio_events', 'false');
+        form.append('tag_audio_events', receiveTones ? 'true' : 'false');
         if (normalizedLang === 'yue') {
           form.append('language', 'yue');
         }
@@ -453,7 +457,11 @@ export async function transcribeAudioWithProvider(
     } catch {
       throw new Error('鱼声 Fish ASR 返回格式异常');
     }
-    return cleanFishAsrText(String(data?.text || ''));
+    const text = cleanFishAsrText(String(data?.text || ''));
+    if (!receiveTones) return text;
+    const parsed = fishSpeech(text);
+    receiveTones(parsed.tones);
+    return parsed.text;
   }
 
   // provider === 'elevenlabs'
@@ -468,7 +476,7 @@ export async function transcribeAudioWithProvider(
     () => {
       const form = new FormData();
       form.append('model_id', 'scribe_v2');
-      form.append('tag_audio_events', 'false');
+      form.append('tag_audio_events', receiveTones ? 'true' : 'false');
       if (normalizedLang === 'yue') {
         form.append('language_code', 'yue');
       }
@@ -492,7 +500,11 @@ export async function transcribeAudioWithProvider(
   } catch {
     throw new Error('ElevenLabs Scribe 返回格式异常');
   }
-  return String(data?.text || '').trim();
+  const text = String(data?.text || '').trim();
+  if (!receiveTones) return text;
+  const parsed = scribeSpeech(text, data?.words);
+  receiveTones(parsed.tones);
+  return parsed.text;
 }
 
 const MIC_READY_TIMEOUT_MS = 3000;
@@ -624,11 +636,12 @@ const startApiStt = async (
       const wavBlob = encodeWavFromFloat32(merged, sampleRate, 16000);
       await cb.beforeTranscribe?.();
       if(cancelled)return;
-      const transcript = await transcribeAudioWithProvider(wavBlob, provider, lang, apiConfig, cb.beforeTranscribe ? {noRetry:true}:undefined);
+      let tones: SpeechTone[] | undefined;
+      const transcript = await transcribeAudioWithProvider(wavBlob, provider, lang, apiConfig, cb.beforeTranscribe ? {noRetry:true} : cb.onRecordedTranscript ? undefined : cues => { tones = cues; });
       if(cancelled)return;
       if (transcript) {
         cb.onRecordedTranscript?.(wavBlob,transcript);
-        cb.onFinal?.(transcript);
+        cb.onFinal?.(transcript, tones?.length ? tones : undefined);
       } else {
         cb.onError?.('没听清刚才那句话，请靠近麦克风再试一次');
       }

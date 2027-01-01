@@ -410,3 +410,15 @@ it('opens the viewfinder immediately from the dedicated camera, without the sour
     expect(document.querySelector('.chat-camera-chooser')).toBeNull();
     } finally { vi.unstubAllGlobals(); }
 });
+
+it('keeps the follow-up send and restores the cursor when focus drops between press and click', () => {
+    renderInput({autoReplyEnabled:true, sendButtonGenerates:true});
+    act(() => textarea().focus());
+    const send = primary();
+    expect(pointerdown(send).defaultPrevented).toBe(true);
+    act(() => textarea().blur());
+    act(() => send.click());
+    expect(document.activeElement).toBe(textarea());
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+    expect(props.onGenerate).not.toHaveBeenCalled();
+});

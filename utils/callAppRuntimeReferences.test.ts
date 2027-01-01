@@ -48,8 +48,11 @@ describe('CallApp runtime references', () => {
     const preferenceSource = readFileSync(path.resolve(__dirname, './callPreferences.ts'), 'utf8');
     const preferenceSheetSource = readFileSync(path.resolve(__dirname, '../components/call/CallPreferencesSheet.tsx'), 'utf8');
 
-    expect(source).toContain("onFinal: (t) => {\n            if (providerAtStart === 'browser') {\n              setDraftInput(t);");
-    expect(source).toContain("await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true)");
+    expect(source).toContain("const before = providerAtStart === 'browser' ? '' : latestDraft.current.trim();");
+    expect(source).toContain('const text = prefix + t;');
+    expect(source).toContain('setDraftInput(text);');
+    expect(source).toContain('retryVoice.current?.id === userBubble.id');
+    expect(source).toContain("await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true, voiceHint)");
     expect(source).toContain("{sendingBusy ? '…' : '发送'}");
     expect(source).toMatch(/const beginSelectedCall[\s\S]*?setViewMode\('in-call'\);[\s\S]*?setAmsgActiveCall\(selectedChar.id, true\);[\s\S]*?setCallStartedAt\(Date\.now\(\)\);\s+setCallState\('listening'\);/);
     expect(source).toContain('fireIdleNudge');
@@ -186,7 +189,7 @@ describe('CallApp runtime references', () => {
     expect(source).toContain('prepareUserCameraSnapshot(messages, userCameraSnapshot)');
     expect(source).toContain('userCameraSnapshot ? 0 : 2');
     expect(source).toContain('isVisionInputUnsupportedError(error)');
-    expect(source).toContain('await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true)');
+    expect(source).toContain('await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true, voiceHint)');
     expect(source).toContain('await pruneCallSnapshots(selectedChar.id, currentSessionId)');
     expect(source).toContain('cameraSnapshotExpired: true');
     expect(source).toContain('<CallSnapshotImage imageRef={item.cameraSnapshotRef} expired={item.cameraSnapshotExpired} />');

@@ -305,11 +305,31 @@ export function mountPuppet(host,model,flat){
 
   const pieces={};
   const group=(name,nodes)=>{const g=svg('g',{'data-rig':name});g.append(...nodes);pieces[name]=g;return g;};
-  group('headBack',kids.slice(0,figIdx).filter(n=>n.tagName!=='defs' && !n.dataset?.figure));
+  // Split head artwork only where clothing interrupts it. Each run still
+  // follows the same head matrix, independently of the garment's own bone.
+  const planes=new Map(clothNodes.map(node=>[node,[]]));
+  const headRuns=[];
+  function headOrder(nodes,base){
+    const order=[];
+    let run;
+    for(const node of nodes){
+      if(node.tagName==='defs')continue;
+      if(planes.has(node)){order.push(planes.get(node));run=null;continue;}
+      if(!run){
+        const name=pieces[base]?base+'-'+headRuns.length:base;
+        run=group(name,[]);headRuns.push(name);order.push(name);
+      }
+      run.append(node);
+    }
+    if(!pieces[base]){group(base,[]);headRuns.push(base);order.push(base);}
+    return order;
+  }
+  const rearOrder=headOrder(kids.slice(0,figIdx),'headBack');
+  const frontOrder=headOrder(kids.slice(figIdx+1),'headFront');
   const headFront=kids.slice(figIdx+1).filter(n=>n.tagName!=='defs' && !n.dataset?.figure);
   const mouthIdx=headFront.findIndex(n=>n.querySelector?.('[data-category="mouth"]') || n.dataset?.category==='mouth');
   const torsoNode=part('torso'),headNode=part('head');
-  group('headSkin',[headNode]);group('headFront',headFront);
+  group('headSkin',[headNode]);
   group('torso',[torsoNode]);group('neck',[part('neck')]);
   const mouthWrap=mouthIdx>=0?headFront[mouthIdx]:null;
 
@@ -336,12 +356,11 @@ export function mountPuppet(host,model,flat){
   // petScene already sorted every piece and its trims by plane and layer.
   // Movement and paint order are independent: only merge adjacent pieces
   // that follow the same bone. In particular, a coat tail stays behind skin.
-  const planes={clothesBack:[],clothesBackAccessory:[],clothes:[],clothesFront:[]};
   const attachments=[],sleeveLayers=new Map(),panelOwners=new Map(),glassCuts=new Map();
   const limbRuns=new Map();
   for(const layer of clothNodes){
-    const order=planes[layer.dataset.figurePlane];
-    const back=order===planes.clothesBack || order===planes.clothesBackAccessory;
+    const order=planes.get(layer);
+    const back=['clothesBack','clothesTail','clothesCrown','clothesBackAccessory'].includes(layer.dataset.figurePlane);
     let run;
     for(const piece of [...layer.children]){
       const host=piece.dataset.trimHost;
@@ -520,7 +539,7 @@ export function mountPuppet(host,model,flat){
       shadows.push({name,link,attached:source!==bone});
     }
   }
-  const fringe=pieces.headFront.querySelector('[id$="studio-fronthair"]');
+  const fringe=headRuns.map(key=>pieces[key].querySelector('[id$="studio-fronthair"]')).find(Boolean);
   const fringeRest=fringe?.getAttribute('transform')||'';
   const gaze=gazeFor(root);
   const editorMouth=mouthWrap?.querySelector('[data-category="mouth"]');
@@ -577,7 +596,7 @@ export function mountPuppet(host,model,flat){
     let H=rotAt(T,L.neck,p.head||0);
     if(p.headY || p.headX)H=T.translate(p.headX||0,p.headY||0).multiply(rotAt(I(),L.neck,p.head||0));
     local.torso=T;local.neck=T;
-    local.headBack=H;local.headSkin=H;local.headFront=H;
+    local.headSkin=H;for(const key of headRuns)local[key]=H;
     for(const k of ['armL','armR','legL','legR']){
       const arm=k.startsWith('arm'),m=L[k],base=arm?T:R0;
       if(!arm && p.footsteps){
@@ -657,10 +676,10 @@ export function mountPuppet(host,model,flat){
 
   // 默认顺序：四肢整条都在躯干后面，皮肤自然融合不断缝。
   const defaultOrder=[
-    ...planes.clothesBack,'headBack',...planes.clothesBackAccessory,
+    ...rearOrder.flat(),
     'legLp',...(lowerBody?[]:['legL1','legLj','legL2','legRp','legR1','legRj','legR2']),
     'armLp','armL1','armLj','armL2','armRp','armR1','armRj','armR2',
-    'torso','neck','headSkin',...planes.clothes,'headFront',...planes.clothesFront,
+    'torso','neck','headSkin',...frontOrder.flat(),
   ];
 
   // Use the solved wrists for placement only. As soon as the pose raises
@@ -708,7 +727,7 @@ export function mountPuppet(host,model,flat){
   }
   // Once planted, the floating idle pose changes only the head and eyes.
   // Include every head-mounted accessory and the separate skin outline.
-  const headLayers=[pieces.headBack,pieces.headSkin,pieces.headFront];
+  const headLayers=[pieces.headSkin,...headRuns.map(key=>pieces[key])];
   for(const [name,bone] of attachments)if(bone==='headSkin')headLayers.push(pieces[name]);
   for(const {name,link} of shadows)if(name==='headSkin')headLayers.push(link);
   function glance(p){

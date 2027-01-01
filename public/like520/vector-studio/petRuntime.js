@@ -483,11 +483,12 @@ export async function stickerLayers(raw) {
     if (!layers[key]) layers[key]=svg('g',{transform:stage.toString()});
     layers[key].append(node);
   }
+  const separateTuft=body.querySelector('[data-figure-plane="clothesCrown"]');
   for(const node of [...body.children]){
     if(node.localName==='defs')continue;
     if(!node.dataset.figure){
       const category=node.querySelector('[data-category]')?.dataset.category;
-      if(category)append(category==='nose'?'skin':category==='tuft'?'back1':category,node);
+      if(category)append(category==='nose'?'skin':category==='tuft' && !separateTuft?'back1':category,node);
       else if(node.querySelector('#studio-eyes'))append('eyes',node);
       continue;
     }
@@ -509,6 +510,7 @@ export async function stickerLayers(raw) {
         // The first items in the torso image sit above rear hair and below
         // skin in every reaction, with no extra bitmap or animation pass.
         if(plane==='clothesBackAccessory')key='torso';
+        else if(['clothesTail','clothesCrown','clothesEyes','clothesNose','clothesSide','clothesFringe'].includes(plane))key=plane;
         else if(part.slot==='face')key='faceWear';
         else if(onHead)key=plane==='clothes'?'skin':back?'hatBack':'hat';
         else key=back?'coatBack':'torso';
