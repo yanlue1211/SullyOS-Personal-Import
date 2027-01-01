@@ -282,6 +282,8 @@ const CheckPhone: React.FC = () => {
     const [phoneApiTestResult, setPhoneApiTestResult] = useState<string | null>(null);
     const effectiveApiConfig = resolveCheckPhoneApi(phoneApiConfig, apiConfig);
     const phoneApiFollowsDefault = !phoneApiConfig?.baseUrl;
+    // 人际关系原本不限输出，只使用查手机独立配置的额度。
+    const relationshipApi = { ...effectiveApiConfig, maxTokens: phoneApiFollowsDefault ? undefined : phoneApiConfig?.maxTokens };
 
     // Detail State
     const [selectedChatRecord, setSelectedChatRecord] = useState<PhoneEvidence | null>(null);
@@ -1921,8 +1923,8 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
             const aChunk = serializeTurns(aLines.slice(mark, mark + ARCHIVE_EVERY));
             const bChunk = flipTranscript(aChunk);
             const [aSum, bSum] = await Promise.all([
-                summarizeConversation({ api: effectiveApiConfig as any, speakerId: targetChar.id, speakerName: targetChar.name, otherName: b.name, transcript: aChunk }),
-                summarizeConversation({ api: effectiveApiConfig as any, speakerId: b.id, speakerName: b.name, otherName: targetChar.name, transcript: bChunk }),
+                summarizeConversation({ api: relationshipApi, speakerId: targetChar.id, speakerName: targetChar.name, otherName: b.name, transcript: aChunk }),
+                summarizeConversation({ api: relationshipApi, speakerId: b.id, speakerName: b.name, otherName: targetChar.name, transcript: bChunk }),
             ]);
             const ts = Date.now();
             const mk = () => `tp-${ts}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1972,7 +1974,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
             const archivedALines = aAllLines.slice(0, aArchived);            // 留着给用户看的原文
             const recentDetail = serializeTurns(aAllLines.slice(aArchived));  // 喂上下文的近段
             const result = await runRealConversation({
-                a: targetChar, b, user: userProfile, api: effectiveApiConfig as any,
+                a: targetChar, b, user: userProfile, api: relationshipApi,
                 affinityA: contact.affinity, affinityB: bToA?.affinity ?? 0,
                 existingDetail: recentDetail, observation: { at: observedAt, earliest, history: existing?.turnTimes?.slice(aArchived) },
                 // bNote = A 对 B 的备注（喂给 A）；aNote = B 对 A 的备注（喂给 B）。别接反。
@@ -2039,7 +2041,7 @@ ${nextTurn} 每段带对应前缀，直接输出对话。${recap}\n\n${session.t
                 ?? observedAt - 7 * 86_400_000;
             const { detail, learnedNew, times } = await runNpcConversation({
                 observation: { at: observedAt, earliest, history: existing?.turnTimes },
-                host: targetChar, user: userProfile, api: effectiveApiConfig as any,
+                host: targetChar, user: userProfile, api: relationshipApi,
                 npcName: contact.name, identity: contact.identity, note: contact.note,
                 learned: contact.learned, rounds: 4, existingDetail: existing?.detail,
             });

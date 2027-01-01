@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { CharacterProfile, Message } from '../types';
 import { DB } from './db';
+import { storyFloorArchived } from './storyTheaterMirrors';
+
+it('真实陪伴只等已开宫殿的镜像接收人，关闭时核对可读月份，分支隔离', () => {
+    const row = {timestamp: new Date(2026, 11, 1).getTime(), metadata:{theaterMirrorIds:{a:10,b:11,c:12}}} as Message;
+    const real = {writesToCharacterMemory:true};
+    const a = {id:'a',memoryPalaceEnabled:true}, b = {id:'b',memoryPalaceEnabled:true}, npc = {id:'c',memoryPalaceEnabled:false};
+    expect(storyFloorArchived(row, real, [a,b,npc], () => 10)).toBe(false);
+    expect(storyFloorArchived(row, real, [a,b,npc], () => 11)).toBe(true);
+    expect(storyFloorArchived(row, real, [], () => 99)).toBe(false);
+    expect(storyFloorArchived(row, real, [{...npc,hideBeforeMessageId:13}], () => 0)).toBe(false);
+    expect(storyFloorArchived(row, real, [{...npc,hideBeforeMessageId:13, activeMemoryMonths:['2026-12']}], () => 0)).toBe(true);
+    expect(storyFloorArchived(row, {...real,branch:{} as never}, [a], () => 99)).toBe(false);
+    expect(storyFloorArchived(row, {writesToCharacterMemory:false}, [a], () => 99)).toBe(false);
+});
 import { storyGroupTopics, buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
 
 it('多人陪伴按群与盒子合并相同原文，保留普通私聊、缺标识旧卡和版本差异', () => {

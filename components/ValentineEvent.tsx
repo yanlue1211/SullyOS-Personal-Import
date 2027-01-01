@@ -1554,12 +1554,16 @@ export const SpecialMomentsApp: React.FC = () => {
                 char={christmasChar}
                 user={resolveCharacterUser(userProfile, christmasChar)}
                 apiConfig={apiConfig}
-                onSave={book => updateCharacter(christmasCharId, prev => ({
-                    specialMomentRecords: {
-                        ...prev.specialMomentRecords,
-                        [CHRISTMAS_RECORD_KEY]: saveDateBook(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY], book),
-                    },
-                }))}
+                onSave={(book, waitForGlass) => {
+                    const patch = (prev: CharacterProfile) => ({
+                        specialMomentRecords: {
+                            ...prev.specialMomentRecords,
+                            [CHRISTMAS_RECORD_KEY]: saveDateBook(prev.specialMomentRecords?.[CHRISTMAS_RECORD_KEY], book),
+                        },
+                    });
+                    if (!waitForGlass) return updateCharacter(christmasCharId, patch);
+                    return new Promise<void>((saved, failed) => updateCharacter(christmasCharId, patch, { saved, failed }));
+                }}
                 onReturn={handleChristmasReturnToChat}
                 onClose={closeChristmas}
                 onToast={addToast}

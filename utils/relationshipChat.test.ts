@@ -1,6 +1,18 @@
-import { describe, it, expect } from 'vitest';
-import { normName, matchRealChar, clampAffinity, upsertContact, flipTranscript, parseTranscript, parseGeneratedAiTranscript, serializeTurns, appendLearned, topicText } from './relationshipChat';
+import { describe, it, expect, vi } from 'vitest';
+import { summarizeConversation, normName, matchRealChar, clampAffinity, upsertContact, flipTranscript, parseTranscript, parseGeneratedAiTranscript, serializeTurns, appendLearned, topicText } from './relationshipChat';
 import type { PhoneContact } from '../types';
+
+it('查手机私聊总结仅携带显式设置的输出额度', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        Response.json({choices:[{message:{content:'完成'}}]}));
+    try {
+        for (const maxTokens of [undefined, 1200]) {
+            const api = {baseUrl:'https://phone.invalid',model:'test',apiKey:'test',maxTokens};
+            await expect(summarizeConversation({api,speakerName:'甲',otherName:'乙',transcript:'今天好吗'})).resolves.toBe('完成');
+            expect(JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body)).max_tokens).toBe(maxTokens);
+        }
+    } finally { request.mockRestore(); }
+});
 
 describe('relationshipChat · 纯函数', () => {
     it('parseTranscript tolerates non-string deep-chat transcripts from generated or restored sessions', () => {

@@ -37,7 +37,7 @@ import { selectCurrentStoryMedia } from '../../../utils/storyTheaterVisionTurn';
 import {resolveBlobRefsInRequestBody} from '../../../utils/apiBlobRefs';
 import {meetingAppearance} from '../../../utils/meetingAppearance';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { collectStoryRelatedMessageIds, usesStoryMirrors } from '../../../utils/storyTheaterMirrors';
+import { collectStoryRelatedMessageIds, usesStoryMirrors, storyFloorArchived } from '../../../utils/storyTheaterMirrors';
 import { storyGroupTopics, buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import { generateStoryArchiveSummary } from '../../../utils/storyTheaterArchive';
 import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
@@ -155,16 +155,7 @@ const affinityInputsFromMessage = (message: Message | undefined, actors: Charact
 interface AffinityDraft { delta: number; reason: string; awareness: 'noticed' | 'unnoticed'; }
 const EMPTY_AFFINITY_DRAFT: AffinityDraft = { delta: 0, reason: '', awareness: 'unnoticed' };
 
-const mirrorArchived = (message: Message, entry: StoryTheaterEntry): boolean => {
-    if (!usesStoryMirrors(entry)) return message.metadata?.theaterArchived === true;
-    const mirrorIds = message.metadata?.theaterMirrorIds as Record<string, number> | undefined;
-    const recipientIds = Object.keys(mirrorIds || {});
-    if (!mirrorIds || recipientIds.length === 0) return false;
-    return recipientIds.every(charId => {
-        const mirrorId = Number(mirrorIds[charId] || 0);
-        return mirrorId > 0 && mirrorId <= getMemoryPalaceHighWaterMark(charId);
-    });
-};
+const LONG_STORY_TOKENS = 100_000;
 
 interface DisplayLine { label?: string; value: string; }
 
@@ -355,6 +346,8 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
         const recipientIds = new Set(storyTheaterMemoryRecipientIds(entry));
         return characters.filter(char => recipientIds.has(char.id));
     }, [characters, entry]);
+    const mirrorArchived = useCallback((message: Message, scope: StoryTheaterEntry) =>
+        storyFloorArchived(message, scope, memoryActors, getMemoryPalaceHighWaterMark), [memoryActors]);
     const mask = useMemo(() => resolveStoryTheaterMask(entry.mask, userProfile, characters, masks), [characters, entry.mask, masks, userProfile]);
     const youLabel = mask.selection.type === 'user' ? '你' : `你（${mask.name}）`;
     const promptIdentityName = mask.name.trim() && mask.name.trim() !== '你' ? mask.name.trim() : '当前用户侧角色';
@@ -516,7 +509,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
     const pageCount = Math.max(1, Math.ceil(messages.length / STORY_PAGE_SIZE));
     useEffect(() => { setMessagePage(Math.max(0, pageCount - 1)); }, [messages.length, pageCount]);
     const pageMessages = useMemo(() => messages.slice(messagePage * STORY_PAGE_SIZE, (messagePage + 1) * STORY_PAGE_SIZE), [messagePage, messages]);
-    const pageArchivedIds = useMemo(() => pageMessages.filter(message => mirrorArchived(message, entry)).map(message => message.id), [entry, pageMessages]);
+    const pageArchivedIds = useMemo(() => pageMessages.filter(message => mirrorArchived(message, entry)).map(message => message.id), [entry, mirrorArchived, pageMessages]);
     const allPageArchivesExpanded = pageArchivedIds.length > 0 && pageArchivedIds.every(id => expandedArchivedIds.has(id));
     const togglePageArchives = useCallback(() => {
         setExpandedArchivedIds(current => {
@@ -1015,11 +1008,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
             sendLock.current = false;
             releaseStoryTurn(entry.id, generation);
         }
-    }, [userProfile,groups,realtimeConfig,apiConfig,updateCharacter,mediaDraft,mediaPreparing,canStart,historyState, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
+    }, [userProfile,groups,realtimeConfig,apiConfig,updateCharacter,mediaDraft,mediaPreparing,canStart,historyState, actors, addToast, affinityDrafts, affinityEnabled, applyActorMemoryPipeline, archiveIfNeeded, buildActorContexts, buildMaskMemoryContext, callCompletion, effectivePreset, entry, independentRecall, input, loadMessages, mask, mirrorArchived, promptIdentityName, saveCentralAndMirrors, selectedBooks, threadId]);
 
     const waitingRows=messages.filter(m=>!m.metadata?.theaterArchived);
     const due=waitingRows.length>=entry.archiveAfter;
     const batchReady=due&&selectStoryArchiveBatch(waitingRows,entry.archiveAfter,entry.archiveKeepRecent??5).length>0;
+    const companionAutoSummarizes = Boolean(memoryPalaceConfig.embedding?.baseUrl && memoryPalaceConfig.embedding?.apiKey)
+        && memoryActors.some(actor => actor.memoryPalaceEnabled);
+    const pendingTokens = useMemo(() => !usesStoryMirrors(entry) || companionAutoSummarizes ? 0
+        : messages.reduce((sum, m) => sum + (m.role === 'system' || mirrorArchived(m, entry) ? 0 : estimateStoryTokens(m.content || '')), 0),
+        [entry, companionAutoSummarizes, messages, mirrorArchived]);
     const archivedCount = messages.filter(message => mirrorArchived(message, entry)).length;
     const pendingRetryInput = getPendingStoryRetryInput(messages);
     const canWriteOpening = messages.length === 0 && entry.openingMode === 'assistant';
@@ -1135,6 +1133,9 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
 
         <footer className='story-safe-footer shrink-0 px-4 pt-3 bg-stone-100/95 backdrop-blur border-t border-slate-200'>
             <div className='max-w-2xl mx-auto'>
+                {pendingTokens >= LONG_STORY_TOKENS && !memoryStatus && <p role="status" className="mb-2 text-[10px] text-slate-500">
+                    未整理正文约 {Math.floor(pendingTokens / 10000)} 万 tokens，每轮都会发送。可为参演角色开启记忆宫殿并配置 Embedding API 自动整理。
+                </p>}
                 {memoryStatus && <div className='mb-2 flex items-center gap-2 text-[10px] text-violet-600'><SpinnerGap size={13} className='animate-spin' />{memoryStatus}</div>}
                 {!sending && !memoryStatus && !input.trim() && pendingRetryInput && <div className='mb-2 text-[10px] text-violet-600'>上次续写可能中断了，点击推进即可继续</div>}
                 {!sending && !memoryStatus && canWriteOpening && <div className='mb-2 text-[10px] text-violet-600'>准备好了，点击推进让故事写下第一幕</div>}
