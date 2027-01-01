@@ -1,3 +1,4 @@
+import { nextPrinting } from '../apps/dream/dreamLayout';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
@@ -136,6 +137,22 @@ describe('v2 真实链路：分片 → 组装 → importFullData', () => {
         expect(rendered.every(p=>p.src==='data:image/png;base64,iVBORw=='&&p.shadowSrc===p.src)).toBe(true);
         expect(homeFigureSeed(figure.state,false)).toMatchObject(state);
     });
+    it('失物梦的装帧和旧梦残页、两期收藏册一起通过 V2 备份', async () => {
+        const character = { id: 'dream-test', name: '梦', dreamLogs: [
+            { id: 'new', archetype: 'loop', script: { archetype: 'loop', printing: nextPrinting('loop') } },
+            { id: 'old', title: '旧梦', archetype: 'sweet' },
+        ] };
+        const dreamCollection = { loop: { firstAt: 5, count: 2 }, sweet: { firstAt: 3, count: 1 } };
+        await seedStore('characters', [character]);
+        const zip = new FakeZip();
+        const manifest = await writeV2Backup(zip, { ...await DB.exportFullData(), dreamCollection } as any);
+        const restored = await assembleV2Backup(zip, manifest) as any;
+        expect(restored.dreamCollection).toEqual(dreamCollection);
+        await seedStore('characters', []);
+        await DB.importFullData(restored);
+        expect((await DB.getRawStoreData('characters'))[0]).toMatchObject(character);
+    });
+
     it('聊天备注开关与相机成片在清库后完整恢复，不依赖原设备图片', async () => {
         const photo = new Blob([new Uint8Array([255, 216, 255, 217])], { type: 'image/jpeg' });
         const token = await putImageBlob(photo);

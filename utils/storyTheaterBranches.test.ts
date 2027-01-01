@@ -52,6 +52,16 @@ async function seed(legacy = false) {
 const floors = (entry: StoryTheaterEntry) => DB.getMessagesByCharId(storyTheaterThreadId(entry.id), true);
 
 describe('fictional story branches', () => {
+    it('keeps explicit carry preferences on fictional forks and normalizes missing flags', async () => {
+        const { entry, ids } = await seed();
+        const parent = await saveStoryTheaterPreservingArchives({ ...entry, carryCharacterMemory: true });
+        const fork = await forkStoryBranch({ entryId: parent.id, afterMessageId: ids[4], name: '沿用' });
+        expect(fork.carryCharacterMemory).toBe(true);
+        expect(fork.writesToCharacterMemory).toBe(false);
+        const legacy = { ...fork };
+        Reflect.deleteProperty(legacy, 'carryCharacterMemory');
+        expect((await saveStoryTheaterPreservingArchives(legacy)).carryCharacterMemory).toBe(false);
+    });
     it('forks a historical floor with only complete prefix summaries and vectors; a partial box remains original text', async () => {
         const { entry, ids } = await seed();
         const fork = await forkStoryBranch({ entryId: entry.id, afterMessageId: ids[4], name: '梦境' });

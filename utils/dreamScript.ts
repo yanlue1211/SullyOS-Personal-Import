@@ -7,11 +7,9 @@ import type { ApiCallMeta } from './apiCallLog';
 import { extractContent, safeFetchJson } from './safeApi';
 import { isOutputLimitReason, readFinishReason } from './outputLimit';
 
-const types = new Set<DreamArchetype>([
-    'sweet', 'nightmare', 'flower', 'flying', 'falling', 'starry', 'ocean',
-    'childhood', 'anxiety', 'forgotten', 'prophetic', 'lucid', 'deepsleep',
-]);
-export const isDreamType = (value: unknown): value is DreamArchetype => types.has(value as DreamArchetype);
+import { isDreamType, isLostDream } from './dreamWeave';
+import { nextPrinting } from '../apps/dream/dreamLayout';
+export { isDreamType };
 
 export interface DreamApiConfig { apiKey: string; baseUrl: string; model: string; }
 
@@ -74,6 +72,9 @@ export function validateDreamResponse(data: any, selected?: DreamArchetype): Dre
     if (parsed.archetype !== 'deepsleep' && !parsed.fragments.length) throw new Error('梦境为空');
     // 云端任务标识只能由落地端提供。
     delete parsed.cloudGenJobId;
+    // 装帧只在新剧本通过校验后抽一次，本机与云端领取共用。
+    if (isLostDream(parsed.archetype)) parsed.printing = nextPrinting(parsed.archetype);
+    else delete parsed.printing;
     return parsed;
 }
 

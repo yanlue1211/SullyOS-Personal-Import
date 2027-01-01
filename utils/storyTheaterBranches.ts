@@ -188,6 +188,7 @@ export async function forkStoryBranch(options: {
         const openingDate = currentStoryAnchor(parent, []);
         child = {
             ...parent, id, createdAt: now, updatedAt: now, writesToCharacterMemory: false,
+            carryCharacterMemory: parent.carryCharacterMemory === true,
             branch: { rootId: familyId(parent), parentId: parent.id, name, forkFloor: end,
                 ...(storyDate ? { storyDate } : {}), ...(openingDate ? { openingDate } : {}) },
             archives: shared.map(archive => ({
