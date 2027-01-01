@@ -1511,6 +1511,35 @@ export const formatActorRecentMessages = (
     return `### ${char.name} 最近携带的专属原文上下文（${messages.length} 条）\n以下记录只属于「${char.name}」与原互动对象「${originalUser}」，不得并入其他角色的经历。${identityReminder}\n${rows.join('\n')}`;
 };
 
+/** 只精简发给模型的剧情历史。原始楼层仍供显示、重写、世界书和记忆使用。 */
+export function compactStoryAffinityHistory(history: StoryApiMessage[], actorCount: number): StoryApiMessage[] {
+    if (actorCount < 5) return history;
+    const result: StoryApiMessage[] = [];
+    let kept = false;
+    for (let i = history.length - 1; i >= 0; i--) {
+        const row = history[i];
+        if (row.role !== 'assistant') {
+            result.push(row);
+            continue;
+        }
+        // 从后往前找最近一份闭合面板。遇到截断的标签不跨面板或楼层吞掉正文。
+        const panels = Array.from(row.content.matchAll(/<affinity_panel\b[^>]*>((?:(?!<affinity_panel\b)[\s\S])*?)<\/affinity_panel\s*>/gi));
+        let content = row.content;
+        for (let j = panels.length - 1; j >= 0; j--) {
+            const panel = panels[j];
+            if (!kept && panel[1].trim()) {
+                kept = true;
+                continue;
+            }
+            const start = panel.index!;
+            content = content.slice(0, start) + content.slice(start + panel[0].length);
+        }
+        if (content === row.content) result.push(row);
+        else if (content.trim()) result.push({ ...row, content });
+    }
+    return result.reverse();
+}
+
 export const buildStoryHistory = (messages: Message[], includeStoryDates = false): StoryApiMessage[] => messages
     .filter(message => !message.metadata?.theaterArchived && (message.role !== 'system'||message.metadata?.sceneWish===true))
     .sort((a, b) => a.timestamp - b.timestamp)

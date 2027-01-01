@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { CharacterProfile, Message, StoryTheaterPreset, UserProfile } from '../types';
 import { STORY_PRESET_SIMPLE_CHOICES } from '../components/date/story/StoryPresetMaker';
 import {
+    compactStoryAffinityHistory,
     appendStoryAffinityInput,
     appendStoryAffinityInputs,
     appendStoryUserTurn,
@@ -844,4 +845,23 @@ describe('日常群像可选文风', () => {
             expect(compile(applyStoryPresetChoice(selected,choice.ids,'nmj-v3-style-soda'))).not.toContain('【日常群像】');
         });
     }
+});
+
+it('五人起只向模型发送最近闭合温度面板，保留其他内容和源楼层', () => {
+    const panel = (n: number) => '<affinity_panel>' + n + '</affinity_panel>';
+    const story = '<story_text>正文</story_text><backstage>幕后</backstage><shot_debts>余波</shot_debts>';
+    const history = [
+        {role:'assistant' as const, content:panel(0)},
+        {role:'assistant' as const, content:story + panel(1) + '尾部'},
+        {role:'user' as const, content:panel(2)},
+        {role:'assistant' as const, content:panel(3) + panel(4)},
+        {role:'assistant' as const, content:'正文<affinity_panel>未完成'},
+    ];
+    expect(compactStoryAffinityHistory(history, 4)).toBe(history);
+    for (const count of [5, 7]) {
+        expect(compactStoryAffinityHistory(history, count).map(m => m.content))
+            .toEqual([story + '尾部', panel(2), panel(4), history[4].content]);
+    }
+    expect(history[1].content).toBe(story + panel(1) + '尾部');
+    expect(compactStoryAffinityHistory(history.slice(0, 2), 5)[0].content).toBe(history[1].content);
 });

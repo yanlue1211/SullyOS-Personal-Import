@@ -57,6 +57,7 @@ import {
     buildStoryArchiveMemoryEnvelope,
     buildStoryMultiAffinityGuide,
     buildStoryHistory,
+    compactStoryAffinityHistory,
     buildStoryIdentityGuard,
     buildStoryMiniTheaterReminder,
     buildTheaterPersona,
@@ -855,10 +856,13 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
             const yiyuEnabled=promptEntry.writesToCharacterMemory&&!isReroll;
             const yiyuPrompt=await yiyuSceneContext(actors,yiyuEnabled);
             const modelInput = appendStoryAffinityInputs(modelText, affinityInputs);
-            const historyMessages = buildStoryHistory(visibleHistory, !promptEntry.writesToCharacterMemory).map(message => ({
+            const rawHistory = buildStoryHistory(visibleHistory, !promptEntry.writesToCharacterMemory);
+            const labelHistory = (message: StoryApiMessage) => ({
                 ...message,
                 content: message.name==='sully_history_context'?message.content:'[' + (message.role === 'user' ? promptIdentityName + '给出的推进（用户侧）' : '上一层剧场正文') + ']\n' + message.content,
-            }));
+            });
+            const historyMessages = rawHistory.map(labelHistory);
+            const sentHistory = compactStoryAffinityHistory(rawHistory, actors.length).map(labelHistory);
             const forceLast=promptEntry.forceUserLastMessage===true || apiConfig.currentTurnCompat===true;
             const pendingTurn = { role: 'user' as const, content: modelInput };
             const scheduling = await prepareInPersonScheduling(actors, promptEntry.writesToCharacterMemory, !isReroll, meetingEncounters.current);
@@ -872,7 +876,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
                 render: slots => {
                     compiled = compileStoryPreset({
                         preset: effectivePreset, userName: promptIdentityName, characterNames: actors.map(actor => actor.name),
-                        historyMessages,
+                        historyMessages: sentHistory,
                         slots: {
                             actors: actorContext.stable,
                             persona: [buildTheaterPersona(mask), maskMemoryContext.stable].filter(Boolean).join('\n\n'),
