@@ -211,3 +211,34 @@ it('typing while the photo saves holds a new reply until the image is ready',()=
   act(()=>photo());advance(1999);expect(options.onGenerate).not.toHaveBeenCalled();
   advance(1);expect(options.onGenerate).toHaveBeenCalledTimes(1);
 });
+
+it('after a photo and follow-up text, a missed focus event cannot start a countdown over the composer', () => {
+    const field = document.createElement('textarea');
+    field.className = 'sully-chat-textarea';
+    document.body.append(field);
+    try {
+        act(() => controls.beginPhoto('a')());
+        act(() => field.focus());
+        send(); advance(3000);
+        expect(controls.seconds).toBeNull();
+        expect(options.onGenerate).not.toHaveBeenCalled();
+        act(() => field.blur());
+        advance(1999); expect(options.onGenerate).not.toHaveBeenCalled();
+        advance(1); expect(options.onGenerate).toHaveBeenCalledTimes(1);
+    } finally { field.remove(); }
+});
+it('waits for keyboard dismissal after picker blur and resets on reopening', () => {
+    const viewport = Object.assign(new EventTarget(), {scale:1, height:window.innerHeight-300});
+    vi.stubGlobal('visualViewport',viewport);
+    const resize = (delta:number) => act(() => {
+        viewport.height=window.innerHeight-delta;
+        viewport.dispatchEvent(new Event('resize'));
+    });
+    try {
+        act(() => controls.beginPhoto('a')());
+        send(); advance(4000); expect(controls.seconds).toBeNull();
+        resize(0); advance(1500); resize(300); advance(3000);
+        expect(options.onGenerate).not.toHaveBeenCalled();
+        resize(0); advance(2000); expect(options.onGenerate).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+});

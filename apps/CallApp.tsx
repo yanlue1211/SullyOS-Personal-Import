@@ -16,6 +16,7 @@ import { editRecordingText } from '../features/personal/chatMedia/editRecording'
 import { recordingText, recordingContext } from '../features/personal/chatMedia/transcript';
 import { takeIncomingCallLaunch, INCOMING_CALL_LAUNCH, setLocalCallPresence, type IncomingCall } from '../features/personal/calls/incoming';
 import HandsFreeCallControl, { type HandsFreeUtterance } from '../features/personal/calls/HandsFreeCallControl';
+import { speechToneHint, shiftedTones, type SpeechTone } from '../utils/companion/doubaoProtocol';
 import { transcribeAudioWithProvider } from '../utils/speechToText';
 import { captureSpeechTurn } from '../features/personal/calls/handsFree';
 import CallRecordingMeter from '../features/personal/calls/CallRecordingMeter';
@@ -641,6 +642,10 @@ const CallApp: React.FC = () => {
   useEffect(() => () => { callTextAbortRef.current?.abort(); }, [selectedCharId, currentSessionId, viewMode]);
   useEffect(() => () => { streamedCallAudio.current.clear(); streamedAutoPlayed.current.clear(); }, [selectedCharId, currentSessionId]);
   const [draftInput, setDraftInput] = useState('');
+  const latestDraft = useRef(draftInput);
+  latestDraft.current = draftInput;
+  const draftVoice = useRef<{text:string; tones:SpeechTone[]}>({text:'',tones:[]});
+  const retryVoice = useRef<{id:string; hint:string}>();
   const [isListening, setIsListening] = useState(false);
   const recordingInput = isListening || handsFreeRecording;
   const [isTranscribing, setIsTranscribing] = useState(false);
@@ -1601,12 +1606,15 @@ const CallApp: React.FC = () => {
         {
           onAudioLevel: rms => {callMeter.current={rms,elapsedMs:performance.now()-meterStarted};},
           onPartial: (t) => setDraftInput(t),
-          onFinal: (t) => {
-            if (providerAtStart === 'browser') {
-              setDraftInput(t);
-            } else {
-              setDraftInput(prev => (prev.trim() ? `${prev.trim()} ${t}` : t));
-            }
+          onFinal: (t, tones) => {
+            const before = providerAtStart === 'browser' ? '' : latestDraft.current.trim();
+            const prefix = before ? before + ' ' : '';
+            const previous = draftVoice.current;
+            const text = prefix + t;
+            draftVoice.current = {text, tones:[
+              ...(previous.text === before ? previous.tones : []), ...shiftedTones(tones,prefix.length),
+            ]};
+            setDraftInput(text);
           },
           onTranscribing: (busy) => {setIsTranscribing(busy);if(busy){setIsListening(false);callMeter.current=null;}},
           onError: (m) => { if (m) addToast(m, 'info'); },
@@ -1754,6 +1762,7 @@ const CallApp: React.FC = () => {
     idleNudgeCountRef.current = 0;
     setCallState('idle');
     setBubbles([]);
+    retryVoice.current = undefined; draftVoice.current = {text:'',tones:[]};
     setDraftInput('');setRecordedDraft(null);setCallRecordingBusy(false);manualCallCapture.current?.controller.abort();
     setAudioUrl('');
     setTraceId('');
@@ -2221,6 +2230,7 @@ ${sentencePlan}`;
     includeUserCameraContext = false,
     userCameraSnapshotForTurn?: string,
     allowHangup = false,
+    voiceHint = '',
   ): Promise<ParsedCallReply> => {
     callTextAbortRef.current?.abort();
     const textAbort = new AbortController();
@@ -2238,7 +2248,7 @@ ${sentencePlan}`;
       const touchContext = selectedChar
         ? buildPendingAvatarTouchContext(pendingTouches, selectedChar.name, userName)
         : '';
-      const messages = await buildHistoryMessages(input, skipDbId, touchContext);
+      const messages = await buildHistoryMessages(voiceHint ? input + '\n[' + voiceHint + ']' : input, skipDbId, touchContext);
       const thinkingPrompt = selectedChar?.showThinkingChain
         ? applyThinkingChainPrompt(
             buildThinkingChainPrompt(selectedChar.name, userName),
@@ -2915,7 +2925,7 @@ ${sentencePlan}`;
     avatarTouchEffectTimersRef.current.forEach(timer => window.clearTimeout(timer));
     avatarTouchEffectTimersRef.current = [];
   }, []);
-  const handleTurn = async (recorded?: { text: string; ref: string; duration: number; description: string; transcript: string; analysis: string }, automaticText?: string) => {
+  const handleTurn = async (recorded?: { text: string; ref: string; duration: number; description: string; transcript: string; analysis: string; voiceHint?: string }, automaticText?: string) => {
     if (turnStartingRef.current) return;
     turnStartingRef.current = true;
     try {
@@ -2925,7 +2935,7 @@ ${sentencePlan}`;
     }
   };
 
-  const runTurn = async (recorded?: { text: string; ref: string; duration: number; description: string; transcript: string; analysis: string }, automaticText?: string) => {
+  const runTurn = async (recorded?: { text: string; ref: string; duration: number; description: string; transcript: string; analysis: string; voiceHint?: string }, automaticText?: string) => {
     if (callRecordingBusy && !recorded) return;
     if (isListening) { sttSessionRef.current?.stop(); setIsListening(false); }
     const typedInput = recorded?.text || automaticText?.trim() || draftInput.trim();
@@ -2976,6 +2986,12 @@ ${sentencePlan}`;
     } else if (!isRetry) {
       setBubbles(prev => [...prev, userBubble]);
     }
+    if (!isRetry) {
+      const hint = recorded ? recorded.voiceHint || '' : !automaticText && draftVoice.current.text === input ? speechToneHint(draftVoice.current.tones) : '';
+      retryVoice.current = {id:userBubble.id,hint};
+    }
+    const voiceHint = retryVoice.current?.id === userBubble.id ? retryVoice.current.hint : '';
+    draftVoice.current = {text:'',tones:[]};
     if (!recorded) setDraftInput('');
     setShowInputPanel(false);
     let userDbId: number | undefined = isRetry ? userBubble.dbId : undefined;
@@ -3047,7 +3063,7 @@ ${sentencePlan}`;
     try {
       setCallState('thinking');
       const reply = prepareCallAssistantReply(
-        await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true),
+        await requestAssistantReply(input, userDbId, pendingTouchesForTurn, true, userCameraSnapshotForTurn, true, voiceHint),
         callMode === 'video' && selectedChar?.videoCallPerformanceQuality !== 'high',
       );
       if (pendingTouchesForTurn.length) {
@@ -3202,10 +3218,11 @@ ${sentencePlan}`;
     } else {
       const provider = resolveSttProvider(apiConfig);if(provider === 'browser') return;
       if (!provider) throw new Error('请先配置语音转文字 API');
-      const transcript = await transcribeAudioWithProvider(utterance.audio,provider,voiceLang === 'yue' ? 'yue' : 'zh-CN',apiConfig);
+      let hint = '';
+      const transcript = await transcribeAudioWithProvider(utterance.audio,provider,voiceLang === 'yue' ? 'yue' : 'zh-CN',apiConfig, tones => {hint=speechToneHint(tones);});
       signal.throwIfAborted();if(!transcript.trim()) return;
       const ref = await putImageBlob(utterance.audio);signal.throwIfAborted();
-      await handleTurn({text:transcript,ref,duration:utterance.duration || 0,description:'',transcript,analysis:''});
+      await handleTurn({text:transcript,ref,duration:utterance.duration || 0,description:'',transcript,analysis:'',voiceHint:hint});
     }
   };
   const sendingBusy = ['connecting', 'thinking'].includes(callState);
@@ -4501,7 +4518,7 @@ ${sentencePlan}`;
             {recordingInput ? <CallRecordingMeter meter={callMeter}/> : <input
               ref={draftInputRef}
               value={draftInput}
-              onChange={(e) => setDraftInput(e.target.value)}
+              onChange={(e) => {draftVoice.current={text:'',tones:[]}; setDraftInput(e.target.value);}}
               className="flex-1 min-w-0 bg-transparent px-2 text-sm outline-none placeholder:text-white/35"
               placeholder={isTranscribing ? (callInputMode==='real'?'正在识别原话与语气…':`正在转写语音（${getSttProviderLabel(activeSttProvider)}）……`) : isListening ? '在听你说，说完再点一下麦克风……' : sendingBusy ? `${selectedChar?.name || '对方'}正在想……` : pendingCallRetryText ? '上次回复中断，可直接重试' : `想对${selectedChar?.name || '对方'}说什么？`}
             />}

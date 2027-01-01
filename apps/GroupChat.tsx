@@ -1702,6 +1702,7 @@ const GroupChat: React.FC = () => {
     const [recordManagerOpen, setRecordManagerOpen] = useState(false);
     const handlePanelAction = (type: string, payload?: any) => {
         switch (type) {
+            case 'html-mode-settings': setTempHtmlPrompt(activeGroup?.htmlModeCustomPrompt || ''); setModalType('html-prompt'); setShowPanel('none'); break;
             case 'voice-close':if(!busyVoice)setMedia(undefined);break;
             case 'voice-input':if(!busyVoice){setShowPanel('none');setMedia(old=>old==='voice'?undefined:'voice');}break;
             case 'virtual-media':setMedia('visual');setShowPanel('none');break;
@@ -2824,22 +2825,22 @@ ${memberTimeline || '(暂无互动记录)'}
                 acnh={acnh}
                 actionsContent={
                     <div role="group" aria-label="群聊功能面板" className="px-3 py-5 grid grid-cols-4 gap-x-1 gap-y-5">
-                        <button type="button" disabled={busyVoice} onClick={() => { autoReply.cancel(); handlePanelAction('virtual-media'); }}
+                        <button data-chat-action="virtual-media" type="button" disabled={busyVoice} onClick={() => { autoReply.cancel(); handlePanelAction('virtual-media'); }}
                             className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600 disabled:opacity-50">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-amber-50 text-amber-500 border-amber-100">
                                 <ImageIcon className="w-6 h-6" weight="bold"/>
                             </div>
                             <span className="text-xs font-bold">虚拟影像</span>
                         </button>
-                        <button disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><VideoCamera className="w-6 h-6" weight="bold"/></div><span className="text-xs font-bold">视频</span></button>
-                        <button onClick={() => {autoReply.cancel(); fileInputRef.current?.click();}} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
+                        <button data-chat-action="video" disabled={!!videoProgress||isTyping} onClick={()=>videoInputRef.current?.click()} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600"><div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-400 border-sky-100"><VideoCamera className="w-6 h-6" weight="bold"/></div><span className="text-xs font-bold">视频</span></button>
+                        <button data-chat-action="image" onClick={() => {autoReply.cancel(); fileInputRef.current?.click();}} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-pink-50 text-pink-400 border-pink-100">
                                 <ImageIcon className="w-6 h-6" weight="bold" />
                             </div>
                             <span className="text-xs font-bold">相册</span>
                         </button>
 
-                        <button onClick={() => { setModalType('transfer'); setShowPanel('none'); trackEvent('打开发红包面板'); }} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
+                        <button data-chat-action="red-packet" onClick={() => { setModalType('transfer'); setShowPanel('none'); trackEvent('打开发红包面板'); }} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-orange-50 text-orange-400 border-orange-100">
                                 <Money className="w-6 h-6" weight="bold" />
                             </div>
@@ -2847,7 +2848,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         </button>
 
 
-                        <button
+                        <button data-chat-action="reroll"
                             onClick={() => { if (canReroll) { setShowPanel('none'); handleReroll(); } }}
                             disabled={!canReroll}
                             className={`flex flex-col items-center gap-2 active:scale-95 transition-transform ${canReroll ? 'text-slate-600' : 'text-slate-300 opacity-50'}`}
@@ -2858,14 +2859,14 @@ ${memberTimeline || '(暂无互动记录)'}
                             <span className="text-xs font-bold">重新生成</span>
                         </button>
 
-                        <button onClick={() => { setModalType('chrome-css'); setShowPanel('none'); }} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
+                        <button data-chat-action="chrome-css" onClick={() => { setModalType('chrome-css'); setShowPanel('none'); }} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-sky-50 text-sky-500 border-sky-100">
                                 <PaintBrush className="w-6 h-6" weight="bold" />
                             </div>
                             <span className="text-xs font-bold">白框</span>
                         </button>
 
-                        <button onClick={() => { setModalType('chrome-sound'); setShowPanel('none'); }} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
+                        <button data-chat-action="chrome-sound" onClick={() => { setModalType('chrome-sound'); setShowPanel('none'); }} className="flex flex-col items-center gap-2 active:scale-95 transition-transform text-slate-600">
                             <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm border bg-amber-50 text-amber-500 border-amber-100">
                                 <BellSimpleRinging className="w-6 h-6" weight="bold" />
                             </div>
@@ -2873,7 +2874,7 @@ ${memberTimeline || '(暂无互动记录)'}
                         </button>
 
                         {/* HTML 模式：tap 切换开关；右键/长按打开自定义提示词（交互对齐私聊） */}
-                        <button
+                        <button data-chat-action="html-mode-toggle"
                             onClick={() => {
                                 if (!activeGroup) return;
                                 const next = !activeGroup.htmlModeEnabled;

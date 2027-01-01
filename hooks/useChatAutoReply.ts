@@ -28,6 +28,13 @@ export function useChatAutoReply(options: Options) {
     // The composer owns its focus UI. Don't re-render the whole conversation
     // while the keyboard opens unless there is a countdown to pause or resume.
     const inputFocused = useRef(false);
+    // A native photo picker or the send button can report blur while the IME
+    // is still on screen. Recheck the actual editor at both timer boundaries.
+    const editing = () => {
+        if (inputFocused.current || document.activeElement?.matches('textarea.sully-chat-textarea')) return true;
+        const viewport = window.visualViewport;
+        return !!viewport && viewport.scale === 1 && window.innerHeight - viewport.height > 140;
+    };
     const onInputFocusChange = useCallback((focused: boolean) => {
         if (inputFocused.current === focused) return;
         inputFocused.current = focused;
@@ -86,6 +93,24 @@ export function useChatAutoReply(options: Options) {
         return () => finish(false);
     }, [beginSend, cancel]);
 
+    useEffect(() => {
+        if (!workRef.current.pending) return;
+        let wasEditing = editing();
+        const sync = () => {
+            const next = editing();
+            if (next !== wasEditing) { wasEditing = next; refresh(); }
+        };
+        const viewport = window.visualViewport;
+        viewport?.addEventListener('resize', sync);
+        document.addEventListener('focusin', sync);
+        document.addEventListener('focusout', sync);
+        return () => {
+            viewport?.removeEventListener('resize', sync);
+            document.removeEventListener('focusin', sync);
+            document.removeEventListener('focusout', sync);
+        };
+    }, [revision]);
+
     // Only changes between empty and nonempty drafts can affect a pending
     // countdown. While editing, blur already schedules the readiness check.
     useEffect(() => {
@@ -104,7 +129,7 @@ export function useChatAutoReply(options: Options) {
         const ready = () => {
             const latest = current.current;
             return workRef.current === work && work.pending && work.sends.size === 0
-                && latest.enabled && latest.active && !latest.blocked && !latest.mediaComposerOpen && !inputFocused.current && !latest.draft?.hasText() && !latest.generating
+                && latest.enabled && latest.active && !latest.blocked && !latest.mediaComposerOpen && !editing() && !latest.draft?.hasText() && !latest.generating
                 && !document.hidden;
         };
         if (!visible || !ready()) {

@@ -3635,6 +3635,17 @@ try {
   makePickButton,
     tailPanel,requestClosetDeletion,openArtwork,portraitArtMount:(part,meta)=>matrixValues(
       garmentArtPose(figureData,project.figure,meta.group).inverse().multiply(portraitArtFrame(part.garment).toWorld)),
+    visibleLayer:key=>{
+      if(key==='skin')return true;
+      if(['eyes','mouth','nose'].includes(key)){
+        if(project.hideFace)return false;
+        const hidden=project.hiddenFeatures || {};
+        if(key==='eyes'?hidden.eyes && (hidden.brows || activeArt(key)):hidden[key])return false;
+        if(key==='nose')return project.nose && project.nose.style!=='none';
+        if(key==='mouth')return activeArt(key) || project.mouthStyle!=='none';
+      }
+      return project.selected[key] || activeArt(key);
+    },
     onTouchDrag:()=>{afterTouchDrag=true;},
     closetHost:()=>portrait.matches?$('workspaceModes'):$('figurePanel'),
     data:figures,guides,placeFlip,placeEditRail,visibleRotation,panel:$('figurePanel'),shelf:$('figureLibrary'),navigation:$('figureNavigation'),stage:character,worePart,get:()=>project.figure || emptyFigure,

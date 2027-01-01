@@ -50,7 +50,7 @@ const accessoryGroups=new Map([
 ].flatMap(([key,ids])=>ids.map(id=>['cloth-'+id,key])));
 const accessoryType=item=>item.art?'custom':accessoryGroups.get(item.id) || (item.slot==='back'?'garments':'ornaments');
 
-export function figureEditor({makePickButton,data,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount,tailPanel=()=>{}}){
+export function figureEditor({makePickButton,data,visibleLayer,closetHost,requestClosetDeletion,guides,placeFlip,placeEditRail,visibleRotation,panel,shelf,navigation,stage,worePart,get,set,render,active,canDrag,onTouchDrag,mode,upload,report,selectBody,previewBody,olderBody,bodyTab,bindOriginalSkin,openSection,openAdjust,openColor,openBodyTab,openArtwork,portraitArtMount,tailPanel=()=>{}}){
   function colorPicker(input){
     return makePickButton(input.getAttribute('aria-label') || '部件颜色',hex=>{
       input.value=hex;input.dispatchEvent(new Event('change',{bubbles:true}));
@@ -271,7 +271,7 @@ export function figureEditor({makePickButton,data,closetHost,requestClosetDeleti
       bindColor(input,'',field,p);list.append(input);
     }
   }
-  const trimUI=trimEditor({data,get,set,select,render,show,button,attachedColors,worePart});
+  const trimUI=trimEditor({data,get,visibleLayer,set,select,render,show,button,attachedColors,worePart});
   function downloadGarmentStyle(id,slot=wardrobeSlot){
     if(!id)return;
     const snap=garmentSnapshot(get(),{[slot]:id});

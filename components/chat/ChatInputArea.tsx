@@ -1,3 +1,4 @@
+import ChatActionPages from "./ChatActionPages";
 import { bindGroupInput } from './groupInput';
 import SearchField from '../os/SearchField';
 import { FIELD_CLASS } from '../os/fieldStyles';
@@ -23,7 +24,6 @@ import { useEmojiThumbnailCache } from '../../utils/useEmojiThumbnailCache';
 import { useReducedBlur } from '../../utils/blurPolicy';
 
 const EMOJI_PAGE_SIZE = 40;
-const ACTION_PAGE_SIZE = 8;
 
 interface ChatInputAreaProps {
     nativeGroupInput?: boolean;
@@ -165,7 +165,7 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     unreadMessages = {},
     customThemes = [], onUpdateTheme = () => {}, onRemoveTheme = () => {}, activeThemeId = '',
     actionsContent,
-    previewActionsPage=0,
+    previewActionsPage,
     onPanelAction, onImageSelect, photoProcessingHint, onVideoSelect, isSummarizing,
     categories = [], activeCategory = 'default',
     onReroll, canReroll,
@@ -201,6 +201,8 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     }, [voiceBusy]);
     const sendButtonRef = useRef<HTMLButtonElement>(null);
     const suggestionsRef = useRef<HTMLDivElement>(null);
+    // Android can move focus between pointerdown and click after a file picker.
+    const sendingFromField = useRef(false);
     const [isInputFocused, setIsInputFocused] = useState(false);
     const canSwitchToGenerate = sendButtonGenerates && !!onGenerate;
     const canEndEditing = canSwitchToGenerate || autoReplyEnabled;
@@ -236,12 +238,13 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
             const target = event.target;
             if (!(target instanceof Node)) return;
             if ((target instanceof Element&&target.closest('[data-chat-panel-toggle]')) || textareaRef.current?.contains(target) || sendButtonRef.current?.contains(target) || suggestionsRef.current?.contains(target)) return;
+            sendingFromField.current = false;
             textareaRef.current?.blur();
         };
         document.addEventListener('pointerdown', blurOnOutsidePointer, true);
         return () => document.removeEventListener('pointerdown', blurOnOutsidePointer, true);
     }, [canEndEditing, isInputFocused]);
-    const [actionsPage, setActionsPage] = useState(previewActionsPage);
+    const [actionsPage, setActionsPage] = useState(previewActionsPage ?? 0);
     // 气泡样式面板：搜索 + 两步确认删除（防止 hover 小 × 误删）
     const [sessionSearch,setSessionSearch]=useState('');
     useEffect(()=>{if(showPanel!=='chars') setSessionSearch('');},[showPanel]);
@@ -303,8 +306,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const startPos = useRef({ x: 0, y: 0 });
     const isLongPressTriggered = useRef(false); // Track if long press action fired
-    const actionsSwipeStart = useRef<{ x: number; y: number } | null>(null);
-    const actionsSwipeMoved = useRef(false);
     const useIOSStandaloneInputFix = isIOSStandaloneWebApp();
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -386,47 +387,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
     };
 
     // --- Actions Panel Swipe (left/right page switch) ---
-    const handleActionsSwipeStart = (e: React.TouchEvent) => {
-        const t = e.touches[0];
-        actionsSwipeStart.current = { x: t.clientX, y: t.clientY };
-        actionsSwipeMoved.current = false;
-    };
-
-    const handleActionsSwipeMove = (e: React.TouchEvent) => {
-        if (!actionsSwipeStart.current) return;
-        const t = e.touches[0];
-        const dx = t.clientX - actionsSwipeStart.current.x;
-        const dy = t.clientY - actionsSwipeStart.current.y;
-        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-            actionsSwipeMoved.current = true;
-        }
-    };
-
-    const handleActionsSwipeEnd = (e: React.TouchEvent) => {
-        if (!actionsSwipeStart.current) return;
-        const t = e.changedTouches[0];
-        const dx = t.clientX - actionsSwipeStart.current.x;
-        const dy = t.clientY - actionsSwipeStart.current.y;
-        actionsSwipeStart.current = null;
-        const SWIPE_THRESHOLD = 40;
-        if (Math.abs(dx) > SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
-            if (dx < 0 && actionsPage < actionPageCount - 1) {
-                setActionsPage(actionsPage + 1);
-            } else if (dx > 0 && actionsPage > 0) {
-                setActionsPage(actionsPage - 1);
-            }
-        }
-    };
-
-    const handleActionsClickCapture = (e: React.MouseEvent) => {
-        if (actionsSwipeMoved.current) {
-            e.stopPropagation();
-            e.preventDefault();
-            actionsSwipeMoved.current = false;
-        }
-    };
-
-
     // Wrapper for Click to prevent conflicts
     const handleItemClick = (e: React.MouseEvent, item: any, type: 'emoji' | 'category') => {
         // If long press action triggered, block the click event (do not send)
@@ -815,9 +775,6 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
           <span className="text-xs font-bold">记录管理</span>
         </button>
     ].filter(tile=>!compactHome||['voice-input','virtual-media','transfer','poke','image','reroll','memory-link','favorites'].includes(String(tile.key))).sort((a,b) => { if(a.key==='archived-cleanup')return 1;if(b.key==='archived-cleanup')return -1;if (!personalMediaEnabled) return 0; const rank = (key: string) => key==='archived-cleanup'?10000:key === 'schedule' ? 8 : firstPageOrder.includes(key) ? firstPageOrder.indexOf(key) : 9; return rank(String(a.key)) - rank(String(b.key)); });
-    const actionPageCount = Math.max(1, Math.ceil(actionTiles.length / ACTION_PAGE_SIZE));
-    useEffect(() => setActionsPage(page => Math.min(page, actionPageCount - 1)), [actionPageCount]);
-
     const panels = (
         <>
             {/* Panels — always mounted, height transitions for smooth open/close */}
@@ -988,34 +945,12 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                         </div>
                     )}
 
-                    {/* Actions Panel：外部提供 actionsContent 时整体替换内置双页网格 */}
-                    {showPanel === 'actions' && actionsContent && (
-                        <div className="overflow-y-auto no-scrollbar">
-                            {actionsContent}
-                        </div>
+                    {showPanel === 'actions' && (
+                        <ChatActionPages panel={actionsContent ? 'group' : compactHome ? 'home' : 'private'}
+                            tiles={actionTiles} group={actionsContent} dark={isDiscordStyle}
+                            page={actionsPage} setPage={setActionsPage} preview={previewActionsPage !== undefined}
+                            htmlSettings={() => onPanelAction('html-mode-settings')} />
                     )}
-                    {/* Actions Panel: eight entries per page, with a stable two-row height */}
-                    {showPanel === 'actions' && !actionsContent && (
-                        <div
-                            className="overflow-y-auto no-scrollbar"
-                            onTouchStart={handleActionsSwipeStart}
-                            onTouchMove={handleActionsSwipeMove}
-                            onTouchEnd={handleActionsSwipeEnd}
-                            onClickCapture={handleActionsClickCapture}
-                        >
-                          {Array.from({length: actionPageCount}, (_, page) => (
-                            <div key={page} role="group" aria-label={`聊天功能第 ${page + 1} 页`} className={`sully-chat-action-page p-6 grid grid-cols-4 grid-rows-[repeat(2,96px)] gap-x-4 gap-y-8 ${actionsPage === page ? '' : 'hidden'}`}>
-                              {actionTiles.slice(page * ACTION_PAGE_SIZE, (page + 1) * ACTION_PAGE_SIZE)}
-                            </div>
-                          ))}
-                          <div className="flex items-center justify-center gap-3 pb-3 -mt-2">
-                            {Array.from({length: actionPageCount}, (_, page) => (
-                              <button key={page} type="button" aria-label={`第 ${page + 1} 页`} aria-current={actionsPage === page ? 'page' : undefined} data-active={actionsPage === page ? 'true' : undefined} onClick={() => setActionsPage(page)}
-                                className={`sully-chat-page-dot w-2 h-2 rounded-full transition-all ${actionsPage === page ? (isDiscordStyle ? 'bg-slate-200 w-5' : 'bg-slate-500 w-5') : (isDiscordStyle ? 'bg-slate-600' : 'bg-slate-300')}`} />
-                            ))}
-                          </div>
-                        </div>
-                     )}
                      {showPanel === 'chars' && (
                         <div className="p-5 space-y-6 overflow-y-auto no-scrollbar">
                             <div>
@@ -1213,7 +1148,10 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                     <div className={`sully-chat-input-wrap flex-1 min-w-0 flex items-center px-1 transition-all ${useIOSStandaloneInputFix ? 'overflow-visible' : 'overflow-hidden'} ${inputWrapClass} ${isPixelStyle ? 'focus-within:bg-[#fff7ed]' : isDiscordStyle ? 'focus-within:bg-slate-800 focus-within:border-white/20' : 'border border-transparent focus-within:bg-white focus-within:border-primary/30'}`}>
                         <textarea
                             ref={textareaRef}
-                            onInputCapture={noteComposerInput}
+                            onInputCapture={e => {
+                                noteComposerInput();
+                                if (e.currentTarget === document.activeElement) setIsInputFocused(true);
+                            }}
                             onCompositionUpdate={noteComposerInput}
                             rows={1}
                             value={nativeGroupInput && typeof inputSource !== 'string' ? undefined : input}
@@ -1242,9 +1180,19 @@ const ChatInputArea: React.FC<ChatInputAreaProps> = ({
                         type="button"
                         onPointerDown={e => {
                             // 保留点下时的发送模式与光标，避免 blur 先于 click 把这一下变成生成。
-                            if (canEndEditing && isInputFocused && e.button === 0) e.preventDefault();
+                            sendingFromField.current = canEndEditing && e.button === 0
+                                && (isInputFocused || document.activeElement === textareaRef.current);
+                            if (sendingFromField.current) e.preventDefault();
                         }}
-                        onClick={isGenerateButton ? onGenerate : onSend}
+                        onPointerCancel={() => { sendingFromField.current = false; }}
+                        onMouseDown={e => { if (sendingFromField.current) e.preventDefault(); }}
+                        onClick={() => {
+                            const keepEditing = sendingFromField.current;
+                            sendingFromField.current = false;
+                            if (keepEditing) textareaRef.current?.focus({preventScroll:true});
+                            if (isGenerateButton && !keepEditing) onGenerate?.();
+                            else onSend();
+                        }}
                         disabled={primaryButtonDisabled}
                         aria-label={isGenerateButton ? (isTyping ? '停止回复' : '生成回复') : '发送文字'}
                         title={isGenerateButton ? (isTyping ? '停止回复' : '让对方回复已发送的消息') : '发送文字'}
