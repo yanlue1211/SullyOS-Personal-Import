@@ -1,3 +1,4 @@
+import { CollectionPatch } from '../features/personal/appearance';
 import { shareOrDownloadBlob } from '../utils/shareExport';
 import { StoryArt } from '../features/personal/StoryArt';
 import YiyuCardPlayer from '../components/YiyuCardPlayer';
@@ -1000,7 +1001,8 @@ export default function YiyuApp() {
             panel,
           ) && (
             <>
-              <h2>
+              <h2 style={collectionView && !customCabinet ? {display:'flex',alignItems:'center',gap:12,overflowWrap:'anywhere'} : undefined}>
+                {collectionView && !customCabinet && <CollectionPatch theme={theme} size={54}/>}
                 {
                   (
                     {

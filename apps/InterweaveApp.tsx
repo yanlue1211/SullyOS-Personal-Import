@@ -1,3 +1,4 @@
+import { CollectionPatch } from '../features/personal/appearance';
 import { shareOrDownloadBlob } from '../utils/shareExport';
 import Popcorn from '../features/personal/Popcorn';
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -1527,7 +1528,8 @@ export default function InterweaveApp() {
                   characters={characters}
                 />
               </button>
-              <strong>
+              <strong style={!entity ? {textAlign:'center'} : undefined}>
+                {!entity && <span style={{display:'block',marginBottom:4}}><CollectionPatch theme="yellow" size={56}/></span>}
                 {entity ? endpointLabel(entity.a) : name(pair!.a)} ↔{" "}
                 {entity ? endpointLabel(entity.b) : name(pair!.b)}
               </strong>

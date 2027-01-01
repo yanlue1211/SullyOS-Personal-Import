@@ -26,9 +26,9 @@ export function usePersonalTheme(app:string,owner:string,fallback:PersonalTheme=
 /** Original cross-stitch motifs; large patterns and compact corner accents. */
 const primary:Record<PersonalTheme,StitchName>={green:'moon-sheep',blue:'ocean-dog',yellow:'star-fox'};
 const alternate:Record<PersonalTheme,StitchName>={green:'wreath-sheep',blue:'bubble-dog',yellow:'heart-fox'};
-export function PersonalMotif({theme,className,variant='primary',weight=0.16}:{theme:PersonalTheme;weight?:number;className?:string;variant?:'primary'|'alternate'|'accent'}){
+export function PersonalMotif({theme,className,variant='primary',weight=0.16,size}:{theme:PersonalTheme;size?:number;weight?:number;className?:string;variant?:'primary'|'alternate'|'accent'}){
   const pattern=variant==='accent'?stitchAccents[theme]:stitchMotifs[(variant==='alternate'?alternate:primary)[theme]];
-  return <svg className={className} data-stitch-motif={variant==='accent'?`${theme}-accent`:(variant==='alternate'?alternate:primary)[theme]} viewBox={`0 0 ${pattern.width} ${pattern.height}`} aria-hidden="true" focusable="false" fill="none">
+  return <svg style={size ? {width:size,height:size,maxWidth:"100%",flexShrink:0,verticalAlign:"middle"} : undefined} className={className} data-stitch-motif={variant==='accent'?`${theme}-accent`:(variant==='alternate'?alternate:primary)[theme]} viewBox={`0 0 ${pattern.width} ${pattern.height}`} aria-hidden="true" focusable="false" fill="none">
     {/* 浅色衬布只铺在针脚内，保留天空和轮廓外的透明区域。 */}
     {variant==='primary' && theme==='green' && <>
       <path fill="#fff6e0" fillOpacity=".34" d="M4 34H6V32H9V28H11V27H16V26H24V28H28V30H31V32H33V40H32V42H30V44H28V46H26V45H22V46H18V45H14V47H12V44H11V42H9V39H6V38H4Z"/>
@@ -40,4 +40,9 @@ export function PersonalMotif({theme,className,variant='primary',weight=0.16}:{t
     </>}
     {pattern.paths.map(({color,d})=><path key={color} d={d} stroke={color} strokeWidth={weight} strokeLinecap="round"/>)}
   </svg>;
+}
+
+/** 书封款仅作装饰，不写入封面字段。 */
+export function CollectionPatch({theme,size=56}:{theme:PersonalTheme;size?:number}) {
+  return <PersonalMotif variant="alternate" theme={theme} size={size} weight={size<52 ? 0.42 : 0.34}/>;
 }
