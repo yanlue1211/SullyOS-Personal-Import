@@ -20,11 +20,12 @@ interface Props {
   onSave: (value?: DialogueApiConfig) => void | Promise<void>;
   title: string;
   help: string;
+  translationLimit?: boolean;
   kind?: 'proactive' | 'moments';
 }
 const validAddress=(value:string)=>{try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password;}catch{return false;}};
 const empty:DialogueApiConfig={baseUrl:'',apiKey:'',model:'',apiType:'openai'};
-export const BackgroundApiEditor:React.FC<Props>=({value,inheritedApi,presets=[],onSave,title,help,kind='proactive'})=>{
+export const BackgroundApiEditor:React.FC<Props>=({value,inheritedApi,presets=[],onSave,title,help,translationLimit,kind='proactive'})=>{
   const id=useId(),version=useRef(0),request=useRef<AbortController>();
   const [open,setOpen]=useState(false),[draft,setDraft]=useState<DialogueApiConfig>(empty);
   const [showPresets,setShowPresets]=useState(false),[picker,setPicker]=useState(false),[pickerModel,setPickerModel]=useState('');
@@ -33,7 +34,7 @@ export const BackgroundApiEditor:React.FC<Props>=({value,inheritedApi,presets=[]
   const invalidate=()=>{version.current++;request.current?.abort();request.current=undefined;};
   useEffect(()=>()=>invalidate(),[]);
   const close=()=>{if(saving)return;invalidate();setLoading(false);setOpen(false);setPicker(false);};
-  const begin=()=>{invalidate();setDraft(pickDialogueApi(value||inheritedApi||empty));setModels([]);setLoading(false);setShowPresets(false);setPicker(false);setStatus('');setError('');setOpen(true);};
+  const begin=()=>{invalidate();setDraft(pickDialogueApi(value || (translationLimit ? {...(inheritedApi || empty), maxTokens: undefined} : inheritedApi || empty)));setModels([]);setLoading(false);setShowPresets(false);setPicker(false);setStatus('');setError('');setOpen(true);};
   const change=(patch:Partial<DialogueApiConfig>,replace=false)=>{
     invalidate();setLoading(false);setError('');setStatus('');
     if(patch.baseUrl!==undefined||patch.apiKey!==undefined||patch.apiType!==undefined)setModels([]);
@@ -78,6 +79,14 @@ export const BackgroundApiEditor:React.FC<Props>=({value,inheritedApi,presets=[]
         <label>API Key<ApiSecretInput value={draft.apiKey} onApply={next => change({apiKey:next})} placeholder="填写该接口的 Key"/></label>
         <div className="sully-background-api__model-heading"><span>模型</span><button type="button" disabled={loading} onClick={()=>void fetchModels()}><ArrowClockwise size={13} className={loading?'animate-spin':''}/>{loading?'正在拉取…':'拉取模型'}</button></div>
         <button type="button" className="sully-background-api__model-picker" onClick={()=>{invalidate();setLoading(false);setPickerModel(draft.model);setPicker(true);}} title={draft.model||'选择或手动填写模型'}><span>{draft.model||'选择或手动填写模型'}</span><CaretDown size={14}/></button>
+        {translationLimit && <label>翻译最大生成 Token
+          <input type="number" min={1} step={1} value={draft.maxTokens ?? ''} placeholder="留空默认 8000"
+            onChange={event => {
+              const raw = event.target.value;
+              const n = Number(raw);
+              if (!raw || (Number.isSafeInteger(n) && n > 0)) change({maxTokens: raw ? n : undefined});
+            }} />
+        </label>}
       </fieldset>
       {status&&<p role="status" className="sully-background-api__status">{status}</p>}
       {error&&<p role="alert" className="sully-background-api__error">{error}</p>}

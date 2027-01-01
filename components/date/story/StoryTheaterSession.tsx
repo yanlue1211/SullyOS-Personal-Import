@@ -38,7 +38,7 @@ import {resolveBlobRefsInRequestBody} from '../../../utils/apiBlobRefs';
 import {meetingAppearance} from '../../../utils/meetingAppearance';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { collectStoryRelatedMessageIds, usesStoryMirrors } from '../../../utils/storyTheaterMirrors';
-import { buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
+import { storyGroupTopics, buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply, STORY_REROLL_INSTRUCTION } from '../../../utils/storyTheaterReply';
 import { generateStoryArchiveSummary } from '../../../utils/storyTheaterArchive';
 import { Archive, ArrowBendDownRight, ArrowClockwise, ArrowLeft, Broadcast, CaretDown, CaretLeft, CaretRight, ChatCircleDots, Clock, Database, DownloadSimple, Eye, EyeSlash, FilmSlate, GearSix, HeartStraight, Key, MapPin, PaperPlaneTilt, PencilSimple, SlidersHorizontal, SpinnerGap, Trash, X } from '@phosphor-icons/react';
 import { useOS } from '../../../context/OSContext';
@@ -601,6 +601,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
     const buildActorContexts = useCallback(async (query: string, sceneRecallMessages: Message[], omitted?:string,omitHealth?:number): Promise<{stable: string; live: string}> => {
         const allBookIds = new Set(actors.flatMap(actor => (actor.mountedWorldbooks || []).map(book => book.id)));
         const blocks: string[] = [], liveBlocks: string[] = [];
+        const topics = entry.writesToCharacterMemory && !entry.branch && actors.length > 1 ? storyGroupTopics() : undefined;
         for (const originalActor of actors) {
             const actor={...originalActor};
             if(entry.writesToCharacterMemory)await healthPrompt(actor.id,actor,omitHealth,false);
@@ -617,14 +618,16 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
                 recalled = buildStoryActorMemoryEnvelope(actor.name, rawRecall, userProfile.name, mask.name);
             }
             const parts = await buildStoryCharacterContextParts({
-                char: actor, user: userProfile, recalled, recent, identityName: mask.name,
+                char: actor, user: userProfile, recalled, recent: topics ? topics.collect(actor.name, recent) : recent, identityName: mask.name,
                 header: `[剧情角色：${actor.name}]`, skipWorldbookIds: allBookIds,
                 realTime: entry.writesToCharacterMemory,
             });
             blocks.push(parts.stable); liveBlocks.push(parts.live);
         }
+        const topicText = topics?.render();
+        if (topicText) blocks.push(topicText);
         return {stable: blocks.join('\n\n---\n\n'), live: liveBlocks.filter(Boolean).join('\n\n---\n\n')};
-    }, [actors, entry.id, entry.writesToCharacterMemory, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
+    }, [actors, entry.id, entry.branch, entry.writesToCharacterMemory, entry.carryCharacterMemory, entry.characterContextLimits, mask.name, memoryPalaceConfig.embedding, remoteVectorConfig, userProfile]);
 
     const buildMaskMemoryContext = useCallback(async (query: string, sceneRecallMessages: Message[], omitted?:string): Promise<{stable: string; live: string}> => {
         if (!entry.carryCharacterMemory || !mask.characterId) return {stable: '', live: ''};

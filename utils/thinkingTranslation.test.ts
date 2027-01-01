@@ -17,6 +17,14 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+it.each([
+    [api, 8000],
+    [{...api, maxTokens: 640}, 640],
+    [undefined, 16000],
+] as const)('翻译独立配置和跟随对话分别取输出上限 %j', async (slot, expected) => {
+    await translateThinkingMessage(message, slot, '小秋', {...api, maxTokens: 16000});
+    expect(JSON.parse(vi.mocked(safeFetchJson).mock.calls[0][1].body as string).max_tokens).toBe(expected);
+});
 it('requires an explicit translation API without falling back to chat credentials', async () => {
     await expect(translateThinkingMessage(message, undefined)).rejects.toThrow('配置翻译 API');
     expect(safeFetchJson).not.toHaveBeenCalled();
@@ -79,6 +87,8 @@ it('does not automatically retry network errors or save an empty/truncated resul
     vi.mocked(safeFetchJson).mockResolvedValueOnce(completion(''));
     await expect(translateThinkingMessage(message, api)).rejects.toThrow('未返回正文');
     vi.mocked(safeFetchJson).mockResolvedValueOnce({ choices: [{ message: { content: '半段' }, finish_reason: 'length' }] });
+    await expect(translateThinkingMessage(message, api)).rejects.toThrow('未完成');
+    vi.mocked(safeFetchJson).mockResolvedValueOnce({ choices: [{ message: { content: '半段' }, native_finish_reason: 'MAX_TOKENS' }] });
     await expect(translateThinkingMessage(message, api)).rejects.toThrow('未完成');
     expect((await DB.getMessageById(message.id))!.metadata.thinkingChainTranslation).toBeUndefined();
 });
