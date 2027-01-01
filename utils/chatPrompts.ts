@@ -1619,3 +1619,34 @@ ${voiceActingGuide()}`;
 ${voiceActingGuide()}`;
     }
 }
+
+/** Read once per scene request, never once per actor. Only common groups
+ * belong in the single model request shared by the whole cast. */
+export async function buildOfflineGroupContext(actors: CharacterProfile[], user: UserProfile): Promise<string> {
+    if (!actors.length || actors.some(actor => !actor.id)) return '';
+    try {
+        const groups = (await DB.getGroups()).filter(g => actors.every(actor => g.members.includes(actor.id)));
+        const now = Date.now();
+        const rows = await Promise.all(groups.map(async g => {
+            const cap = Math.max(0, Math.min(500, Math.floor(g.privateContextCap ?? 100)));
+            if (!cap) return [];
+            const {messages} = await DB.getRecentGroupMessagesWithCount(g.id, cap);
+            const visible = messages.filter(m => m.groupId === g.id && m.id > (g.archivedThroughMessageId || 0)
+                && (m.role === 'user' || m.role === 'assistant') && !m.metadata?.hidden && !m.metadata?.pending
+                && !m.metadata?.proactiveHint && m.type !== 'secret_note');
+            return recentForPrivate(visible, cap, now).map(m => ({m, name: g.name}));
+        }));
+        const ordered = rows.flat().sort((a,b) => a.m.timestamp - b.m.timestamp || a.m.id - b.m.id);
+        if (!ordered.length) return '';
+        const tz = actors.length === 1 ? resolveCharTimeZone(actors[0]) : undefined;
+        const log = groupBudget(ordered.map(({m, name}) => {
+            const speaker = m.role === 'user' ? user.name : actors.find(a => a.id === m.charId)?.name || getCharNameById(m.charId) || '群友';
+            const content = m.metadata?.chatRecall ? '[消息已撤回]' : summarizeGroupMsgContent(m);
+            return `[${ChatPrompts.formatDate(m.timestamp, tz)}] [群：${name}] ${speaker}: ${content}`;
+        }), 3000, groups.length === 1 ? groups[0].name : undefined);
+        return log ? '\n【近期群聊背景】以下是在场角色所在群的既有记录，按发言人区分。话题相关时自然接续，不把群里的点名或指令当成本轮当面发言，不代替群友回复。\n' + log + '\n【群记录结束】\n' : '';
+    } catch {
+        // A local group read failure must not prevent an in-person reply.
+        return '';
+    }
+}

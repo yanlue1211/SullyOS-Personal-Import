@@ -30,7 +30,7 @@ import {oracleContext} from '../features/experience/oracle';
 
 import { CharacterProfile, UserProfile, Message, Emoji, DateStyleConfig, DateObservation, DateObserveConfig, DateObserveCustomField } from '../types';
 import { ContextBuilder } from './context';
-import { ChatPrompts } from './chatPrompts';
+import { ChatPrompts, buildOfflineGroupContext } from './chatPrompts';
 import { injectMemoryPalace } from './memoryPalace/pipeline';
 import { resolveCharTimeZone, nowInTimeZone } from './timezone';
 import { getElevenLabsModel, getTtsProvider, getVoicePromptOverride } from './ttsProvider';
@@ -115,6 +115,7 @@ const buildDateLiveContext = async (char: CharacterProfile, user: UserProfile, c
         timeOptions: { skipTimeAwareness: !dateTimeOn, conversational, includeUserLocation: true },
     });
     if(dateTimeOn)context+=await agenda(char.id);
+    if (dateTimeOn) context += await buildOfflineGroupContext([char], user);
     if (conversational && dateTimeOn) {
         context += `1. **Time**: 当前时间 ${getRealTimeStr(resolveCharTimeZone(char))}。${USER_NIGHT}\n`;
     }

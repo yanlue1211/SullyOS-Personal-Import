@@ -341,6 +341,10 @@ export function requestErrorAdvice(routes: ErrorRoutes, request: string, returne
             : '请检查文件链接是否有效，或联系 API 服务商排查下载权限。';
         return advice((meta?.purpose ? meta.purpose+'：' : '')+label+' 下载外链文件被拒绝（403）',hint);
     }
+    if ((status === 400 || status === 422) && /max_?(?:completion_?|output_?)?tokens/i.test(body)
+        && !/unsupported|not support|instead|budget_tokens|unknown parameter|unrecognized|minimum|too small|at least|不支持|过小|余额不足|insufficient_quota/i.test(body)) {
+        return advice(label+' 不接受当前输出上限', '请检查 API 配置「高级」中的最大输出 Token。若超过模型允许值，请调小或留空使用默认值。');
+    }
     const action = status===401 ? '请检查这套 API 的 Key。' : status===402 || /insufficient_quota|insufficient.balance|余额不足/i.test(body) ? '请检查这套 API 的余额或额度。' : status===429 ? '请求太频繁或额度受限，请稍后重试。' : status===0 ? '请检查网络后重试，仍连不上请联系这套 API 的服务商。' : '请重试一次，持续出现请联系这套 API 的服务商。';
     return advice((meta?.purpose ? meta.purpose+'：' : '')+label+' 请求失败',action);
 }

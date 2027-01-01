@@ -1,3 +1,4 @@
+import {buildOfflineGroupContext} from '../../../utils/chatPrompts';
 import { OFFLINE_RECOLLECTION } from '../../../utils/offlineRecollection';
 import {prompt as healthPrompt,record as healthRecord} from '../../../features/anyu/store';
 import {parse as healthParse} from '../../../features/anyu/model';
@@ -824,10 +825,11 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
             const visibleHistory = history.filter(message => !mirrorArchived(message, promptEntry));
 
             const sceneRecallMessages = [...visibleHistory, ...current.filter(message => message.id === userMessageId)];
-            const [actorContext, maskMemoryContext, vectorRecall] = await Promise.all([
+            const [actorContext, maskMemoryContext, vectorRecall, groupBackground] = await Promise.all([
                 buildActorContexts(modelText, sceneRecallMessages, omitted,rerollTarget?.id),
                 buildMaskMemoryContext(modelText, sceneRecallMessages, omitted),
                 independentRecall(modelText, visibleHistory.slice(-8), promptEntry),
+                promptEntry.writesToCharacterMemory && !promptEntry.branch ? buildOfflineGroupContext(actors, userProfile) : '',
             ]);
             const summaries = storySummaryBoxes(promptEntry.archives).map((archive, index) => `事件盒 ${index + 1}：${archive.summary}`).join('\n\n');
             const scenario = [
@@ -887,6 +889,7 @@ const StoryTheaterSession: React.FC<Props> = ({ entry: sourceEntry, preset, mask
                     const payloadBeforeTurn = [
                     ...compiled.messages,
                     { role: 'system' as const, content: OFFLINE_RECOLLECTION },
+                    ...(groupBackground ? [{role: 'system' as const, content: groupBackground}] : []),
                     ...(timeline ? [{role: 'system' as const, content: timeline}] : []),
                     ...(promptEntry.writesToCharacterMemory ? [{ role: 'system' as const, content: REAL_COMPANION_MEMORY_GUARD }] : []),
                     ...(backstageAftermathReminder ? [{ role: 'system' as const, content: backstageAftermathReminder }] : []),
