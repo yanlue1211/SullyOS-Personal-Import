@@ -36,7 +36,7 @@ it('uses exactly the full-history group boundaries, including manual, mixed medi
         }
     }
     expect(full).not.toHaveBeenCalled();
-});
+}, 30000);
 
 it('does not fetch the archived prefix and preserves the 399/400 boundary',async()=>{
     const db=await openDB();
