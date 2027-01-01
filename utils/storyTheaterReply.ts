@@ -5,6 +5,34 @@ import { collectStoryRelatedMessageIds, type StoryMirrorScope } from './storyThe
 import { openDB } from './db';
 import { loadCharacterContextMessages } from './chatContextRange';
 
+/** 每轮独立。只合并实际携带的相同卡片，私聊原文和召回输入保持原样。 */
+export function storyGroupTopics() {
+    const topics = new Map<string, { names: Set<string>; body: string }>();
+    return {
+        collect(name: string, messages: Message[]) {
+            return messages.filter(message => {
+                const box = message.metadata?.groupTopicBox;
+                if (message.type !== 'group_topic_card' || !box?.groupId || !box.id || !message.content) return true;
+                const key = JSON.stringify([box.groupId, box.id, message.content]);
+                let item = topics.get(key);
+                if (!item) {
+                    const body = message.content.replace(/<scene_header\b[^>]*>[\s\S]*?<\/scene_header\s*>/gi, '')
+                        .replace(/data:\S+/gi, '[媒体]').replace(/blobref:\S+/gi, '[媒体]').trim();
+                    item = { names: new Set<string>(), body };
+                    topics.set(key, item);
+                }
+                item.names.add(name);
+                return false;
+            });
+        },
+        render() {
+            return Array.from(topics.values(), ({names, body}) =>
+                '【群聊话题盒，仅以下角色知情：' + Array.from(names).join('、') + '】\n' + body
+            ).join('\n\n');
+        },
+    };
+}
+
 /** 本剧情原文已有独立历史槽位，角色镜像不得重复注入或带回待重写回复。 */
 export async function loadStoryActorContext(char: CharacterProfile, theaterId: string, limit?: number): Promise<Message[]> {
     if (limit !== undefined && limit <= 0) return [];

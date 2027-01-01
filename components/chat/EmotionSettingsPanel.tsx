@@ -87,7 +87,7 @@ const EmotionSettingsPanel: React.FC<EmotionSettingsPanelProps> = ({
                         情绪独立于日程。只有主动开启后才进行情绪评估，不会为了生成日程自动开启。
                     </p>
                     <p className="text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
-                        ⚙️ 下方不填 = 自动用主 API。想细腻点就填个 <b>Claude 系列</b>模型。
+                        ⚙️ 下方不填 = 自动用主 API。想细腻点就填个 <b>Claude 系列</b>模型。云端情绪评估不使用最大生成 Token 设置。
                     </p>
                 </div>
             </div>

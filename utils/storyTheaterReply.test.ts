@@ -1,7 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import type { CharacterProfile, Message } from '../types';
 import { DB } from './db';
-import { buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
+import { storyGroupTopics, buildStoryActorRecallMessages, loadStoryActorContext, replaceStoryTheaterReply } from './storyTheaterReply';
+
+it('多人陪伴按群与盒子合并相同原文，保留普通私聊、缺标识旧卡和版本差异', () => {
+    const topics = storyGroupTopics();
+    const card = (groupId: string, id: string, content: string) => ({
+        type: 'group_topic_card', content, metadata: { groupTopicBox: { groupId, id } },
+    } as unknown as Message);
+    const chat = {type: 'text', content: '约饭'} as Message;
+    const old = card('g', '', '旧卡');
+    for (let i = 1; i <= 7; i++) {
+        const rows = [chat, card('g', 'b', '约饭'), old];
+        expect(topics.collect('成员'+i, rows)).toEqual([chat, old]);
+        expect(rows).toHaveLength(3);
+    }
+    expect(topics.render().match(/约饭/g)).toHaveLength(1);
+    expect(topics.render()).toContain('成员7');
+    topics.collect('成员1', [card('g2','b','约饭'), card('g','b2','约饭'), card('g','b','改期')]);
+    expect(topics.render().match(/约饭/g)).toHaveLength(3);
+    expect(topics.render()).toContain('成员1】\n改期');
+    expect(storyGroupTopics().render()).toBe('');
+});
 
 describe('剧情重写上下文和保存', () => {
     it('本剧情的用户/助手镜像都不回流，仍保留其他来源和剧情的可见原文', async () => {
