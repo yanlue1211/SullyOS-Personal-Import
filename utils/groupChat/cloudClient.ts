@@ -173,7 +173,7 @@ async function snapshot(
         content: messageLogText(m),
       })),
       relationshipContext: await loadGroupRelationshipContext(
-        actors.map((c) => c.id),
+        actors.map((c) => c.id), {performers:actors},
       ),
       render: (slots) => [
         { role: 'system', content: slots.before + prompt + '\n' + slots.after },

@@ -69,7 +69,7 @@ export function groupApi(
     : { ...global, baseUrl: '', model: '', apiKey: '' };
 }
 export const groupInteraction =
-  '以交织中自己知情的相处方式和真实经历理解彼此。成员之间可以直接接梗、拆台、互相提问、聊自己的近况，话题可交错或冷场。已有别人接住的问题不用逐个点评。尊重每人绑定的世界书和短句拆分。仅公开群消息是共同经历，私聊不向别人公开。不得代替用户说话。' + groupVisualGuide;
+  '以交织中自己知情的相处方式和真实经历理解彼此。根据双方当前的关系决定是否互动，熟悉且愿意互动的成员可以接梗、拆台、互相提问、聊自己的近况，话题可交错或冷场。已有别人接住的问题不用逐个点评。尊重每人绑定的世界书和短句拆分。仅公开群消息是共同经历，私聊不向别人公开。不得代替用户说话。' + groupVisualGuide;
 export function groupRoster(members: CharacterProfile[]) {
   return (
     '群内身份（用网名艾特）\n' +

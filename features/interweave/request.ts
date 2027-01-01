@@ -1,14 +1,18 @@
 import {readState} from './storage';
-import {buildRelationshipContext,buildRelationshipBlocks} from './context';
-export interface RelationshipRequestOptions {networkIds?:string[]; audience?:string[]; sharedOnly?:boolean}
+import {buildCastRelationships, type Performer, buildRelationshipContext,buildRelationshipBlocks} from './context';
+export interface RelationshipRequestOptions {networkIds?:string[]; audience?:string[]; sharedOnly?:boolean; performers?:readonly Performer[]}
 /** Requests read authoritative IDB every time; never trust a saved character/Worker mirror of these records. */
 export async function loadRelationshipContext(charId:string,options:RelationshipRequestOptions={}):Promise<string>{
  const state=await readState();if(!state.networks.length)return '';
  return buildRelationshipContext(state,charId,options);
 }
-/** Multi-actor model calls only receive information known to every participating actual Char. */
+/** Only explicit acting requests get separate perspectives. Summaries keep the audience intersection. */
 export async function loadGroupRelationshipContext(charIds:string[],options:RelationshipRequestOptions={}):Promise<string>{
  if(!charIds.length)return '';const state=await readState();const audience=[...new Set(charIds)].sort();
+ if(options.performers && !options.sharedOnly && !options.audience){
+  const active = new Set(charIds);
+  return buildCastRelationships(state, options.performers.filter(c=>active.has(c.id)), options.networkIds);
+ }
  const common=new Set<string>(),personal:string[]=[];
  for(const id of audience){
   for(const block of buildRelationshipBlocks(state,id,{...options,audience,sharedOnly:true}))common.add(block.text);

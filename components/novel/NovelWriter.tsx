@@ -479,7 +479,7 @@ const NovelWriter: React.FC<NovelWriterProps> = ({
             await DB.refreshWorldbookDeletions();
             const messages = ContextBuilder.buildGroupWorldbookRequest({scene: 'apps.novel',
                 members, user: getNovelRequestUser(activeBook, userProfile), history,
-                relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id), {networkIds:activeBook.relationshipNetworkIds || []}),
+                relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id), {networkIds:activeBook.relationshipNetworkIds || [], performers:members}),
                 scanMessages: [
                     { role: 'user', content: storyContext },
                     ...recent,

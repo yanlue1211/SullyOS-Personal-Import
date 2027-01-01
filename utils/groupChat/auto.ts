@@ -179,7 +179,7 @@ export async function automaticGroupTick(current: () => Session) {
       }
       await DB.refreshWorldbookDeletions();
       const relationshipContext = await loadGroupRelationshipContext(
-        actors.map((c) => c.id),
+        actors.map((c) => c.id), {performers:actors},
       );
       const prompt = [
         groupInteraction,

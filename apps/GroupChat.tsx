@@ -743,7 +743,7 @@ const GroupChat: React.FC = () => {
         return ContextBuilder.buildGroupWorldbookRequest<{ role: string; content: any }>({
             scene: 'group.groupChat',
             members, user: userProfile, history: history.messages || [],
-            relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id)),
+            relationshipContext: await loadGroupRelationshipContext(members.map(c=>c.id), {performers:members}),
             render: (slots, messages) => [
                 { role: 'system', content: slots.before + prompt + slots.after },
                 ...messages,
@@ -2290,7 +2290,7 @@ ${memberTimeline || '(暂无互动记录)'}
                     request: async (tail, id) => {
                         const member = groupMembers.find(c => c.id === id);
                         const api = member ? route('single',member) : route('arrange');
-                        if(!member)tail=[{role:'user',content:await loadGroupRelationshipContext(groupMembers.map(m=>m.id))+'\n'+groupInteraction},...tail];
+                        if(!member)tail=[{role:'user',content:await loadGroupRelationshipContext(groupMembers.map(m=>m.id), {performers:groupMembers})+'\n'+groupInteraction},...tail];
                         if (!isRunnableAuxiliaryApi(api)) throw Error('请配置 API');
                         const purpose = member ? '群聊点名补答' : '群聊编排';
                         setMcpStatus(member ? member.name + ' 正在补答' : '正在安排发言顺序');
