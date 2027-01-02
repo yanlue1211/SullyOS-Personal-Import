@@ -15,6 +15,16 @@ describe('方言语音条',()=>{
     });
     const d={enabled:true,language:'重庆话',voiceId:'f',rates:{重庆话:1.2},plusVoiceId:'p',plusRates:{重庆话:0.95}} as const;
     const plus={...d,model:'plus'} as const;
+    it('武汉口音只允许千问 Plus，切换模型时不误用',()=>{
+        const cfg:import('./dialectVoice').SecondVoice={...plus,languages:['武汉话','山东话'],plusRates:{武汉话:.85}};
+        const input=dialectInput('你过早了冒？','武汉话',cfg);
+        expect(input).toMatchObject({voice:'p',rate:.85,instruction:expect.stringMatching(/湖北话.*武汉/)});
+        for(const model of [undefined,'flash','cosyFlash','cosyPlus','seed'] as const){
+            expect(selectedDialects({...cfg,model})).toEqual(['山东话']);
+            expect(()=>dialectInput('你好','武汉话',{...cfg,model})).toThrow('不支持');
+        }
+        expect(selectedDialects(cfg)).toEqual(['武汉话','山东话']);
+    });
     it('旧数据保留 Flash，Plus 不借用旧 ID 或语速',()=>{
         expect(dialectProfile(d).id).toBe('f');
         expect(dialectProfile({...plus,plusVoiceId:undefined}).id).toBe('');

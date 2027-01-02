@@ -11,6 +11,7 @@ const examples:Record<Dialect,[string,string,string]>={
     重庆话:['你在搞啥子哦？我在这点等你好久了。','莫慌嘛，我马上就过来，等我哈。','哈哈，你啷个楞个好耍哦！'],
     山东话:['哎，你这是上哪儿去啊？等我会儿呗。','俺今儿个可高兴了，咱一块吃点儿好的。','你可别急眼啊，我这就过去找你。'],
     青岛话:['你上哪儿逛荡来？等我一块儿走呗。','俺今儿去海边溜达，好不自在。','哎呀你可真行，别磨蹭了哈。'],
+    武汉话:['你过早了冒？我去买碗热干面。','你在搞么事咧？我在楼底下等你。','外头蛮热，等太阳下山了再去江滩走哈子。'],
     河南话:['你搁哪儿嘞？俺等你半天了。','中！俺这就过去，你甭慌。','哎呀，你咋恁会逗我笑嘞？'],
 };
 const storageKey='personal.dialectLab.ids.v1';
@@ -109,7 +110,7 @@ function Lab(){
             <div className="row"><button disabled={!id||!canRequest} className="secondary" onClick={()=>void run(check)}>查询音色状态</button><button disabled={!id} className="secondary" onClick={()=>void run(async()=>{await navigator.clipboard.writeText(id);setStatus('音色 ID 已复制')})}>复制 ID</button></div>
           </section>
           <section><h2>3. 三句方言试听</h2>
-            <label>方言<select aria-label="方言" value={lang} onChange={e=>changeLang(e.target.value as Dialect)}>{dialects.map(d=><option value={d} key={d} disabled={!supportsDialect(config,d)}>{d}{!supportsDialect(config,d)?'（不支持）':''}</option>)}</select></label>
+            <label>方言<select aria-label="方言" value={lang} onChange={e=>changeLang(e.target.value as Dialect)}>{dialects.filter(d=>d!=='武汉话'||model==='plus').map(d=><option value={d} key={d} disabled={!supportsDialect(config,d)}>{d}{d==='武汉话'?'（试验）':''}{!supportsDialect(config,d)?'（不支持）':''}</option>)}</select></label>
             <label>语速 {speed.toFixed(2)}×<input type="range" min=".5" max="1.5" step=".05" value={speed} onChange={e=>{clearClips();setStatus('');setSpeed(Number(e.target.value))}}/></label>
             {lines.map((line,i)=><div key={i}><label>第 {i+1} 句<textarea aria-label={'第 '+(i+1)+' 句'} rows={2} value={line} onChange={e=>{const value=e.target.value;clearClips();setStatus('');setLines(old=>old.map((x,j)=>j===i?value:x))}}/></label>{clips[i]?.url&&<audio controls preload="metadata" src={clips[i].url}/>}
                 {clips[i]?.error&&<p className="error">{clips[i].error}</p>}</div>)}

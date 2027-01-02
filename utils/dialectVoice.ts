@@ -2,7 +2,7 @@ import {spokenSchedule} from './dialectParentheses';
 import type { CharacterProfile } from '../types';
 import { seedReady, seedInput, seedSpeech, seedVoiceStatus, seedLanguageCodes, SEED_MODEL, blobDataUrl, sampleFormat, type SeedDialect } from './seedDialect';
 
-export const dialects = ['重庆话','四川话','山东话','青岛话','河南话'] as const;
+export const dialects = ['重庆话','四川话','山东话','青岛话','河南话','武汉话'] as const;
 export type Dialect = typeof dialects[number];
 export type SecondVoice = {
     enabled?: boolean;
@@ -63,6 +63,7 @@ export function configure(workspace: string, key: string) {
 export function forgetCredentials() { localStorage.removeItem(slot); }
 const cosyDialects: readonly Dialect[] = ['四川话','山东话','河南话'];
 export function supportsDialect(d:SecondVoice|undefined,lang:Dialect) {
+    if(lang==='武汉话')return d?.model==='plus';
     const p=dialectProfile(d);
     return p.seed ? Object.prototype.hasOwnProperty.call(seedLanguageCodes,lang) : (p.cosy ? cosyDialects : dialects).includes(lang);
 }
@@ -156,7 +157,7 @@ export function dialectInput(raw:string,lang:Dialect,d:SecondVoice,_emotion?:str
     if(profile.cosy){
         return {voice:profile.id,rate,...cosyScript(raw,lang),format:'mp3',sample_rate:24000};
     }
-    return {voice:profile.id,rate,instruction:lang==='青岛话'?'请讲地道的青岛话，青岛本地口音明显一些，像街坊日常聊天。':'请讲'+lang+'。',
+    return {voice:profile.id,rate,instruction:lang==='武汉话'?'请讲湖北话，用武汉市区本地口音，像武汉人平时聊天一样自然。':lang==='青岛话'?'请讲地道的青岛话，青岛本地口音明显一些，像街坊日常聊天。':'请讲'+lang+'。',
         text:punctuate(text),enable_ssml:true,format:'mp3',sample_rate:24000};
 }
 export function punctuate(text: string) {

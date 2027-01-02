@@ -7,10 +7,10 @@
 | 模型 | 音色注册/查询 | 已开放的方言 |
 |---|---|---|
 | 千问 3.1 Flash | 阿里云百炼北京，`qwen-audio-3.1-tts-flash` | 重庆、四川、山东、青岛、河南 |
-| 千问 3.1 Plus | 阿里云百炼北京，`qwen-audio-3.1-tts-plus` | 重庆、四川、山东、青岛、河南 |
+| 千问 3.1 Plus | 阿里云百炼北京，`qwen-audio-3.1-tts-plus` | 重庆、四川、山东、青岛、河南、武汉（试验，使用湖北话指令指定武汉市区口音） |
 | CosyVoice 3.5 Flash | 阿里云百炼北京，`cosyvoice-v3.5-flash` | 四川、山东、河南 |
 | CosyVoice 3.5 Plus | 阿里云百炼北京，`cosyvoice-v3.5-plus` | 四川、山东、河南 |
-| 豆包 Seed TTS 3.0 | 火山引擎豆包语音独立账号，`doubao-seed-tts-3.0` | 四川、山东、河南（当前应用已有的五项中与官方方言代码对应的三种） |
+| 豆包 Seed TTS 3.0 | 火山引擎豆包语音独立账号，`doubao-seed-tts-3.0` | 四川、山东、河南（当前应用已有的六项中与官方方言代码对应的三种） |
 
 百炼四种模型均采用 `voice-enrollment` 下的 `create_voice` / `query_voice`，指定各自的 `target_model`；音色 ID 不可跨模型复用。方言样本可以直接上传，创建音色时 `language_hints: ["zh"]`，这是录音的中文语种提示，不是输出口音代码。合成仍按已验证的模型指令/断句方式。
 
