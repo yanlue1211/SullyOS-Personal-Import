@@ -18,6 +18,7 @@ import {
 import { readPlan, savePlan } from "./store";
 import { calendarMonth, festivalPosts } from "./festivalPosts";
 import { shootBounds,performanceOf,planPreparations,reconcilePreparations,preserveEditedPreparation,cancelledPreparations } from "./performances";
+import { supplementSongs, type Release } from "./plan";
 import { importMonth } from "./import";
 const card = "p-3 rounded-2xl bg-white border border-stone-200 space-y-2";
 const btn =
@@ -39,6 +40,8 @@ export default function Calendar({ date }: { date: string }) {
     [editing, edit] = useState<Entry>(),
     [raw, text] = useState(""),
     [preset, pick] = useState("");
+  const [songName,nameSong]=useState(""),[releaseDate,dateSong]=useState(""),
+    [singers,chooseSingers]=useState<string[]>([]),[songNotes,annotate]=useState("");
   const [batch, preview] = useState<Entry[]>(),
     [info, describe] = useState(""),
     [batchMonthly,setBatchMonthly]=useState(true),
@@ -161,7 +164,15 @@ export default function Calendar({ date }: { date: string }) {
       end: d + "T12:00",
     });
   }
-  async function parse() {
+  function previewSongs(releases:Release[],notes:string[]=[]){
+    const out=supplementSongs(month,plan,releases);
+    setBatchMonthly(false);
+    preview(out.entries);
+    describe(["只补新歌宣传，不重排其他工作",...notes,
+      ...releases.map(r=>r.date+" "+r.title+" · "+r.members.map(role).join("、")),
+      ...out.warnings].join(" · "));
+  }
+  async function parse(songsOnly=false) {
     if (busy || abort.current) return;
     lock(true);
     error("");
@@ -173,13 +184,18 @@ export default function Calendar({ date }: { date: string }) {
       if (!api) throw Error("预设已变更");
       const parsed = await importMonth(
         month,
-        raw,
+        songsOnly?songNotes:raw,
         plan.members,
         api,
         userProfile.name,
         controller.signal,
+        songsOnly,
       );
       if (controller.signal.aborted) return;
+      if(songsOnly){
+        previewSongs(parsed.releases,["已读取相关世界书 "+parsed.bookCount+" 条",...parsed.warnings]);
+        return;
+      }
       const entries = [
         ...plan.entries,
         ...unique([...plan.entries, ...parsed.entries]).filter((e) =>
@@ -507,6 +523,37 @@ export default function Calendar({ date }: { date: string }) {
               </div>)}
             </details>
             <button className={gold+" w-full"} onClick={()=>void commit(p)}>保存设置</button>
+          </details>
+          <details className={card}>
+            <summary>根据新歌补行程</summary>
+            <p className="text-xs text-stone-600">只补 {month} 从明天起的空档，优先发行后，前后各 7 天。安排短视频宣传，个人单曲按设置可加专业物料。先预览，确认后才写入。</p>
+            <label className="block text-xs">歌名
+              <input className={input} maxLength={90} value={songName} placeholder="输入新歌名称" onChange={e=>nameSong(e.target.value)}/>
+            </label>
+            <label className="block text-xs">发行日期
+              <input className={input} type="date" value={releaseDate} onChange={e=>dateSong(e.target.value)}/>
+            </label>
+            <div className="flex items-center gap-2 flex-wrap">
+              <b className="text-xs">演唱成员</b>
+              <button className={btn} onClick={()=>chooseSingers(roster.map(c=>c.id))}>全团</button>
+              <button className={btn} onClick={()=>chooseSingers([])}>清空</button>
+            </div>
+            <div className="flex flex-wrap gap-2">{roster.map(c=>
+              <button key={c.id} className={singers.includes(c.id)?gold:btn} aria-pressed={singers.includes(c.id)} onClick={()=>chooseSingers(toggle(singers,c.id))}>{c.name}</button>
+            )}</div>
+            {!roster.length&&<p className="text-xs">请先在成员设置中选择行程成员。</p>}
+            <button className={gold+" w-full"} disabled={!songName.trim()||!valid(releaseDate+"T00:00")||!roster.some(c=>singers.includes(c.id))}
+              onClick={()=>{error("");previewSongs([{title:songName.trim(),date:releaseDate,members:roster.filter(c=>singers.includes(c.id)).map(c=>c.id)}])}}>手填预览 · 不调用 API</button>
+            <details className="border-t border-stone-100 pt-2 space-y-2">
+              <summary className="text-sm">从世界书或发歌通知补排</summary>
+              <p className="text-xs text-stone-500">发送成员人设节选、相关日程世界书和下方资料，可一次识别多首。留空只查世界书。</p>
+              <textarea className={input} rows={3} placeholder="可选，粘贴发歌通知或指定要查的歌曲" value={songNotes} onChange={e=>annotate(e.target.value)}/>
+              <select className={input} aria-label="新歌解析预设" value={preset} onChange={e=>pick(e.target.value)}>
+                <option value="">当前 API</option>
+                {apiPresets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+              <button className={gold+" w-full"} disabled={!roster.length} onClick={()=>void parse(true)}>{busy?"正在识别…":"识别新歌并预览 · 1 次调用"}</button>
+            </details>
           </details>
           <details className={card}>
             <summary>{month} 月度导入</summary>

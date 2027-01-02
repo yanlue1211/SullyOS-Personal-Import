@@ -97,9 +97,10 @@ export function scheduleMonth(
   rand = Math.random,
   essentialsOnly=false,
   roster:BirthdayRole[]=[],
+  songsOnly=false,
 ) {
-  p=reconcilePreparations(p,now);
-  const prep=planPreparations(p,month,now,rand);
+  if(!songsOnly)p=reconcilePreparations(p,now);
+  const prep=songsOnly?{entries:[],warnings:[]}:planPreparations(p,month,now,rand);
   const result: Entry[] = prep.entries.slice(),
     days: string[] = [];
   for (let i = 0; i < 31; i++) {
@@ -126,7 +127,7 @@ export function scheduleMonth(
       }
   };
   [...p.entries,...result].forEach(occupy);
-  const birthdayWarnings=reserveBirthdays(month,p,roster,days,busy,now,e=>{result.push(e);occupy(e)});
+  const birthdayWarnings=songsOnly?[]:reserveBirthdays(month,p,roster,days,busy,now,e=>{result.push(e);occupy(e)});
   // Keep genuine free days, not just free hours: fixed imports are never dropped.
   // For remaining non-holiday dates, reserve about one third for each member;
   // also reserve up to four existing completely free days for the whole roster.
@@ -224,8 +225,29 @@ export function scheduleMonth(
   ).getUTCDate();
   const amount = (range: number[]) =>
     Math.round((between(range) * days.length) / monthDays);
-  for (const r of essentialsOnly?[]:releases) {
-    if (rand() > 0.85) continue;
+  const songWarnings:string[]=[];
+  const normalize=(s:string)=>s.normalize("NFKC").replace(/[《》\s]/g,"").toLowerCase();
+  for (const release of essentialsOnly?[]:releases) {
+    const r={...release,title:release.title.trim().replace(/^《(.*)》$/,"$1").trim(),members:[...new Set(release.members)]};
+    if(!normalize(r.title)||!valid(r.date+"T00:00")||!r.members.length||r.members.some(id=>!p.members.includes(id))){
+      songWarnings.push("歌曲信息不完整，已跳过 "+release.title);
+      continue;
+    }
+    if(!songsOnly && rand() > 0.85) continue;
+    const tag="《"+r.title+"》";
+    const from=day(r.date,-7),to=day(r.date,7);
+    const matches=[...p.entries,...result].filter(e=>
+      e.start.slice(0,10)>=from && e.start.slice(0,10)<=to &&
+      e.members.some(id=>r.members.includes(id)) &&
+      (e.kind==="工作"||e.kind==="模拟") &&
+      (e.title.includes("《")?normalize(e.title.split("《")[1].split("》")[0])===normalize(r.title):normalize(e.title).includes(normalize(r.title))) &&
+      /宣传|推广|打歌|宣发|挑战|抖音|短视频/.test(e.title));
+    // Keep manual edits and cancellations. Never re-roll an existing campaign.
+    if(matches.length){
+      songWarnings.push(tag+"已有相关宣传安排或取消记录，未重复添加");
+      continue;
+    }
+    const before=result.length;
     const when = days.filter(
       (d) => d >= day(r.date, -7) && d <= day(r.date, 7),
     );
@@ -246,10 +268,12 @@ export function scheduleMonth(
       for (let i=0;i<1+Math.floor(rand()*2);i++)
         place("《"+r.title+"》个人宣传物料（专业策划拍摄）", r.members, 1, 1, 3, [...shuffled(when.filter(d=>d>=r.date)),...shuffled(when.filter(d=>d<r.date))], false, true);
     }
+    if(songsOnly && result.length===before)songWarnings.push(tag+"发行前后七天内，本月没有合适的共同空档");
   }
+  if(songsOnly)return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings:songWarnings};
   const social=planPersonalSocial(month,{...p,entries:[...p.entries,...result]},now,rand,essentialsOnly,groupRest);
   result.push(...social.entries);social.entries.forEach(occupy);
-  const warnings=[...prep.warnings,...birthdayWarnings,...social.warnings];
+  const warnings=[...songWarnings,...prep.warnings,...birthdayWarnings,...social.warnings];
   if(essentialsOnly)return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
   const limits={...p.limits,...(p.ordinaryLimits||ordinaryRates)};
   const keys=(Object.keys(limits) as (keyof typeof limits)[]).filter(k=>k!=="短视频营业"&&k!=="微博营业");
@@ -290,3 +314,8 @@ export function scheduleMonth(
   return {entries:result.sort((a,b)=>a.start.localeCompare(b.start)),warnings};
 }
 export function simulate(month:string,p:Plan,releases:Release[],now=clock(),rand=Math.random){return scheduleMonth(month,p,releases,now,rand).entries;}
+
+/** Only explicit release campaigns. The caller previews and merges without locking the month. */
+export function supplementSongs(month:string,p:Plan,releases:Release[],now=clock(),rand=Math.random){
+  return scheduleMonth(month,p,releases,now,rand,false,[],true);
+}
