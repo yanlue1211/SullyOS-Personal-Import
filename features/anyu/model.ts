@@ -437,15 +437,33 @@ export function context(b: Book, actions = true, tz?: string | null) {
     )
       ? "可自主安排、邀请陪同或请求护理" +
         b.care.join("、").slice(0, 90) +
-        guidance + pendingSleepHint(b, now, tz)
+        guidance +
+        "护理只报本人实际接受的新护理，附“护理结果”:“已实施”，详情写清已做的动作。护理中断、膏药脱落或撕除、仅描述酸痛或原有贴敷状态均不报护理，也不据此报过劳。脱落后确已重新贴好，只报新贴这一次。" +
+        pendingSleepHint(b, now, tz)
       : "") +
     (actions && b.auto ? incidentHint : "") +
     "\n"
   );
 }
+// Only veto contradictory care receipts. Never infer an event from chat text.
+function interruptedCare(a: Record<string,string>) {
+  if (a.事件 !== "护理" || typeof a.详情 !== "string") return false;
+  if (a.护理结果 != null && a.护理结果 !== "已实施") return true;
+  if (a.分类 && a.分类 !== "膏药") return false;
+  const detail = a.详情.slice(0,400);
+  const lost = /(?:膏药|药膏贴|药贴|贴膏)[^，。！？；\n没未不防免怕]{0,18}(?:脱落|掉了|扯掉|撕掉|弄掉|蹭掉|揭掉|被扯下|撕下|揭下|掉落)|(?:没有|无|未有)膏药覆盖/.exec(detail);
+  if (!lost) return false;
+  const after = detail.slice(lost.index + lost[0].length);
+  return !after.split(/[，。！？；\n]/).some(part =>
+    !/没|未|不|准备|打算|计划|待|想|要|等会|稍后/.test(part) &&
+    /(?:重新|又|补|换|再)贴(?:好|上|了)|贴(?:好|上|了)(?:了)?(?:一张|一片)?新(?:的)?(?:膏药|药贴)|换上了?新(?:的)?(?:膏药|药贴)/.test(part)
+  );
+}
+
 export function parse(raw: string) {
   const receipt=splitCare(raw);
-  return {...receipt,actions:receipt.actions.filter(validAction)};
+  const actions = receipt.actions.filter(a => !interruptedCare(a));
+  return {text: receipt.text, action: actions[0], actions: actions.filter(validAction)};
 }
 
 function completedSleep(b:Book,a:Record<string,string>,now:number,gap?:{start:number;at:number;minutes:number}) {
@@ -483,7 +501,7 @@ export function fromAction(
   )
     return;
   const structured = a.主体!=null || a.状态!=null || a.分类!=null;
-  if(structured && !validAction(a))return;
+  if ((structured && !validAction(a)) || interruptedCare(a)) return;
   const c = b.cases.find((c) => c.name === a.病项);
   if (
     !c ||
