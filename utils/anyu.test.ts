@@ -350,3 +350,21 @@ it("待确认睡眠跨轮提示实际病项，结算撤销后恢复，在线线�
   expect(await prompt(b.charId,char,id)).toContain(hint);
   expect(await prompt(b.charId,char)).not.toContain(hint);
 });
+
+it("护理中断不占次数，重新护理仍按原值结算", () => {
+  const {b,c}=setup();
+  const a={主体:"角色本人",病项:c.name,事件:"护理",分类:"膏药",状态:"已完成",详情:"膏药被尾巴连带扯掉，右后腰目前无膏药覆盖，开始发紧发酸"};
+  expect(context(b)).toContain("护理中断");
+  for(const row of [a,{...a,详情:"膏药脱落"},{...a,分类:"热敷",护理结果:"中断",详情:"临时离开"}]){
+    const parsed = parse("好<安愈>"+JSON.stringify(row)+"</安愈>");
+    expect(parsed.actions).toEqual([]);
+    expect(parsed.action).toBeUndefined();
+    expect(fromAction(b,row,1)).toBeUndefined();
+  }
+  expect(fromAction(b,{病项:c.name,事件:"护理",详情:"膏药被扯掉"},1)).toBeUndefined();
+  expect(fromAction(b,{...a,详情:"旧膏药掉了，已经重新贴好新膏药"},2)?.delta).toBe(0.08);
+  expect(fromAction(b,{...a,详情:"膏药脱落后还没重新贴好"},3)).toBeUndefined();
+  expect(fromAction(b,{...a,护理结果:"已实施",详情:"贴好新膏药并固定防止脱落"},4)?.delta).toBe(0.08);
+  expect(fromAction(b,{...a,分类:"热敷",详情:"膏药掉了，随后完成热敷"},4)?.delta).toBe(0.12);
+  expect(fromAction(b,{...a,事件:"工作",分类:"普通排练",详情:"排练"},5)?.delta).toBe(-0.04);
+});
