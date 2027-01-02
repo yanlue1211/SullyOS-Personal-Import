@@ -74,13 +74,15 @@ export function DialectSettings({char,config,change}:{
             <p>角色方言 · 可多选，同一模型共用一个音色</p>
             {(profile.cosy||profile.seed) && <p>灰色方言暂不可选，切回千问会恢复原来的勾选。</p>}
             <div className="grid grid-cols-2 gap-2">
-                {dialects.map(lang=><label key={lang} className={field+' flex items-center gap-2'+(supportsDialect(d,lang)?'':' opacity-50 cursor-not-allowed')}>
+                {dialects.filter(lang=>lang!=='武汉话'||d.model==='plus').map(lang=><label key={lang} className={field+' flex items-center gap-2'+(supportsDialect(d,lang)?'':' opacity-50 cursor-not-allowed')}>
                     <input type="checkbox" className="accent-primary w-4 h-4" disabled={!supportsDialect(d,lang)} checked={languages.includes(lang)}
                         onChange={e=>{
                             const next=e.target.checked?[...languages,lang]:languages.filter(x=>x!==lang);
+                            // 两款千问共用选择列表，编辑 Flash 时保留 Plus 专属项。
+                            if((d.model??'flash')==='flash' && selectedDialects({...d,model:'plus'}).includes('武汉话'))next.push('武汉话');
                             patch(profile.seed?{seedLanguages:next}:profile.cosy?{cosyLanguages:next}:{languages:next,language:next[0]});
                         }}/>
-                    {lang}
+                    {lang}{lang==='武汉话'?'（试验）':''}
                 </label>)}
             </div>
             {languages.includes('四川话') && languages.includes('重庆话') && <p>川渝用词可混用，每条语音选一种主口音。</p>}
