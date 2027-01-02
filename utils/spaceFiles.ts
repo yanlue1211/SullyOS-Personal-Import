@@ -5,6 +5,30 @@ import {scanSpace,actionable,type Entry} from './spaceReview';
 import type {CharacterProfile} from '../types';
 
 export const selectable=(p:Picture)=>!!p.entry&&!p.protected&&actionable(p.entry);
+export function readOnlyReason(p:Picture):string{
+ const s=p.source,e=p.entry;
+ if(selectable(p))return '';
+ if(p.protected)return '收藏保护：此文件或同一份原件已被收藏。';
+ if(p.missing)return '原件缺失：没有可移除的本地文件。';
+ if(e?.reason)return e.reason;
+ if(e?.title==='一隅'||e?.title==='一隅语音')return '一隅附件：此处不提供单独删除。';
+ if(e?.group==='语音')return e.app==='其他音频'?'来源待核实：无法确认音频用途或是否可以重建。':'不可重建：未找到符合重新合成条件的本地缓存。';
+ if(e?.group==='图片与视频')return '无相同副本：未找到可保留的相同文件，不能删除唯一原件。';
+ if(p.pair)return '相册共用：这张照片同时关联聊天消息，不能单独清理。';
+ if(s.hasNotes)return '关联纸条：消息还有秘密纸条引用。';
+ if(p.context==='active')return '聊天使用中：仍在当前聊天上下文中。';
+ if(s.store==='messages'){
+  if(s.group)return '群聊附件：此处不提供群聊附件的单独清理。';
+  if(s.storyArchived===false)return '剧情未归档：消息没有剧场归档标记，记忆总结不能替代该标记。';
+  if(s.storyArchived)return '剧情附件：未匹配到可清理的剧场归档附件或对应原件。';
+  if(p.context==='unknown')return '范围未知：无法核实这条消息是否已退出聊天上下文。';
+  if(s.path.includes('realMedia'))return '消息附件：识别原件和截帧按消息一起处理，当前项不能单独清理。';
+  return '聊天附件：未匹配到可清理的归档消息和对应原件。';
+ }
+ if(s.action==='gallery')return '相册照片：请在相册中管理，空间管家不删除相册原件。';
+ if(s.action==='cover'||s.action==='music'||s.action==='card')return '封面引用：请在对应应用中管理封面。';
+ return '应用引用：仍关联「'+p.title+'」，此处不提供单独删除。';
+}
 export async function inventory(group:Entry['group'],characters:CharacterProfile[],signal:AbortSignal,progress:(n:number)=>void){
  const pics=group==='图片与视频'?await scanPictures(characters,signal,(n,total)=>progress(n/total*.7)):[];
  signal.throwIfAborted();
