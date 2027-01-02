@@ -4,15 +4,15 @@ import {DB} from './db';
 import {scanArchivedMedia,clearArchivedMedia} from '../features/experience/cleanup';
 import {settingsMedia} from '../features/yiyu/settingsMedia';
 import {inspectAllVoices} from './voiceCleanup';
-import {voiceIndex,regenerable,clearAudioFiles,type RecordingPair,type VoiceFile} from './spaceAudio';
+import {voiceIndex,recognizedRecording,regenerable,clearAudioFiles,type RecordingPair,type VoiceFile} from './spaceAudio';
 import type {UserRecording} from '../features/personal/chatMedia/cleanup';
 import type {ArchivedMediaCandidate} from '../features/experience/cleanup';
 import {inspectMusic,clearMusic,type MusicCandidate} from './downloadableMusic';
 import type {MediaFile} from './mediaReclaim';
 
 export type Entry={group:'图片与视频'|'语音'|'音乐';title:string;bytes:number;load:()=>Promise<unknown>;
- music?:MusicCandidate;app?:string;charId?:string;timestamp?:number;protected?:boolean;video?:boolean;ref?:string;archive?:ArchivedMediaCandidate;moment?:MomentTarget;tts?:VoiceFile;pair?:RecordingPair;image?:MediaFile};
-export const actionable=(r:Entry)=>!r.protected&&!!(r.music||r.tts||r.pair||r.moment||r.archive||r.image?.backup);
+ recording?:UserRecording;reason?:string;music?:MusicCandidate;app?:string;charId?:string;timestamp?:number;protected?:boolean;video?:boolean;ref?:string;archive?:ArchivedMediaCandidate;moment?:MomentTarget;tts?:VoiceFile;pair?:RecordingPair;image?:MediaFile};
+export const actionable=(r:Entry)=>!r.protected&&!!(r.recording||r.music||r.tts||r.pair||r.moment||r.archive||r.image?.backup);
 const asset=(id:string)=>()=>DB.getAssetRaw(id);
 const blob=(id:string)=>()=>DB.getBlobAsset(id);
 export async function scanSpace(report:(s:string)=>void,group?:Entry["group"],signal?:AbortSignal){
@@ -89,12 +89,17 @@ export async function scanSpace(report:(s:string)=>void,group?:Entry["group"],si
  for(const r of voices.recordings){
   signal?.throwIfAborted();
   const load=r.ref.startsWith('blobref:')?blob(r.ref.slice(8)):async()=>r.ref;
-  const entry:Entry={group:'语音',app:'聊天录音',title:r.transcript||r.description||'聊天录音',bytes:r.bytes,load,charId:r.charId,timestamp:r.timestamp,ref:r.ref,protected:saved.has(String(r.id))};
+  const entry:Entry={group:'语音',app:'聊天录音',title:r.transcript||r.description||r.analysis||'聊天录音',bytes:r.bytes,load,charId:r.charId,timestamp:r.timestamp,ref:r.ref,protected:!!r.favorite||saved.has(String(r.id))};
+  if(recognizedRecording(r)&&!entry.protected){
+   entry.recording=r;
+
+  }
+  entry.reason=r.role==='user'?'未识别：没有可保留的识别文字，也未找到可合并的副本。':'角色原声：仅可合并同一角色的重复录音。';
   const value=await load();
   if(value instanceof Blob&&value.size){
-   const digest=await hashBlob(value),key=r.charId+':'+digest,anchor=copies.get(key);
+   const digest=await hashBlob(value),key=r.role+':'+r.charId+':'+digest,anchor=copies.get(key);
    if(!anchor)copies.set(key,r);
-   else if(anchor.ref!==r.ref)entry.pair={item:r,anchor,digest};
+   else if(!entry.recording&&anchor.ref!==r.ref)entry.pair={item:r,anchor,digest};
   }
   rows.push(entry);
  }
@@ -107,7 +112,7 @@ export async function scanSpace(report:(s:string)=>void,group?:Entry["group"],si
  }
  return rows.sort((a,b)=>Number(actionable(b))-Number(actionable(a))||b.bytes-a.bytes);
 }
-export async function releaseSelected(rows:Entry[],report:(s:string)=>void,musicResult?:(cleared:number,failed:number,changed:number)=>void){
+export async function releaseSelected(rows:Entry[],report:(s:string)=>void,musicResult?:(cleared:number,failed:number,changed:number)=>void,onRecordings?:(removed:number)=>void){
  rows=rows.filter(actionable);
  const orphans=rows.flatMap(r=>r.image?.backup?[r.image]:[]);
  const moments=rows.flatMap(r=>r.moment?[r.moment]:[]);
@@ -115,7 +120,7 @@ export async function releaseSelected(rows:Entry[],report:(s:string)=>void,music
  const music=rows.flatMap(r=>r.music?[r.music]:[]);
  let bytes=0;
  if(orphans.length||archives.length||moments.length)bytes+=(await clearArchivedMedia({orphans,rows:archives,moments,images:0,videos:0,characters:0,bytes:0},report)).freedBytes;
- bytes+=await clearAudioFiles(rows.flatMap(r=>r.tts?[r.tts]:[]),rows.flatMap(r=>r.pair?[r.pair]:[]));
+ bytes+=await clearAudioFiles(rows.flatMap(r=>r.tts?[r.tts]:[]),rows.flatMap(r=>r.pair?[r.pair]:[]),rows.flatMap(r=>r.recording?[r.recording]:[]),onRecordings);
  if(music.length){
    const result=await clearMusic(music,report);
    bytes+=result.bytes;

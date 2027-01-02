@@ -4,6 +4,7 @@ import {idbResult,transactionDone} from '../features/workroom/schema';
 import {VOICE_FAVORITES_INDEX_ASSET_ID} from './voiceFavorites';
 import {isAudioKey} from './messageVoiceStorage';
 import {reclaimUnreferencedVoiceBlobs} from './voiceBlobBatchCleanup';
+import { recordingText } from '../features/personal/chatMedia/transcript';
 import type {UserRecording} from '../features/personal/chatMedia/cleanup';
 
 export type VoiceFile={key:string;digest:string;links:string[]};
@@ -42,8 +43,24 @@ async function checkDigest(store:IDBObjectStore,key:string,blobs:Blob[],digest:s
  while(valid===undefined)await idbResult(store.getKey(key));
  return valid;
 }
-export async function clearAudioFiles(files:VoiceFile[],pairs:RecordingPair[]){
- if(!files.length&&!pairs.length)return 0;
+export function recognizedRecording(r:UserRecording){
+ return r.role==='user' && !r.favorite && !!(r.transcript?.trim() || r.analysis?.trim() || (typeof r.description==='string' && r.description.trim()));
+}
+
+// Re-read both the recognition and the attachment inside the write transaction.
+export function detachRecognized(current:any,r:UserRecording){
+ if(!recognizedRecording(r)||current?.role!=='user'||current.type!=='audio'||current.id!==r.id||
+    current.charId!==r.charId||current.timestamp!==r.timestamp||current.content!==r.ref||
+    current.metadata?.audioCleared||current.metadata?.favorite||
+    !/^(blobref:.+|data:audio\/)/i.test(r.ref))return;
+ const {transcript,analysis}=recordingText(current.metadata);
+ if(transcript!==(r.transcript||'')||analysis!==(r.analysis||'')||
+    (current.metadata?.audioDescription||'')!==r.description)return;
+ return {...current,content:'[用户录音已清理]',metadata:{...current.metadata,audioCleared:true}};
+}
+export async function clearAudioFiles(files:VoiceFile[],pairs:RecordingPair[],recordings:UserRecording[]=[],
+ onRecordings?:(removed:number)=>void){
+ if(!files.length&&!pairs.length&&!recordings.length)return 0;
  const db=await openDB();
  const tx=db.transaction(['assets','messages','blob_assets'],'readwrite');
  const done=transactionDone(tx);void done.catch(()=>{});
@@ -85,7 +102,18 @@ export async function clearAudioFiles(files:VoiceFile[],pairs:RecordingPair[]){
    if(!values.every(v=>v instanceof Blob)||!await checkDigest(blobs,item.ref.slice(8),values,digest))continue;
    messages.put({...a,content:anchor.ref});loose.set(item.ref,item.bytes);
   }
+  let removed=0;
+  for(const r of recordings){
+   if(saved.has(String(r.id))||(await idbResult(store.get('voice_msg_'+r.id)))?.data?.favorite)continue;
+   const next=detachRecognized(await idbResult(messages.get(r.id)),r);
+   if(!next)continue;
+   messages.put(next);
+   if(r.ref.startsWith('blobref:'))loose.set(r.ref,r.bytes);
+   else bytes+=r.bytes;
+   removed++;
+  }
   await done;
+  onRecordings?.(removed);
  }catch(e){try{tx.abort()}catch{}throw e}
  if(loose.size)for(const ref of await reclaimUnreferencedVoiceBlobs(loose.keys()))bytes+=loose.get(ref)||0;
  return bytes;

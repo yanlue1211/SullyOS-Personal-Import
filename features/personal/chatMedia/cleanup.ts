@@ -5,7 +5,7 @@ import { getBlobForRef, isBlobRef } from '../../../utils/blobRef';
 import { reclaimUnreferencedVoiceBlobs } from '../../../utils/voiceBlobBatchCleanup';
 import { currentMaintenanceHolder, releaseMaintenanceLock, tryAcquireMaintenanceLock } from '../../../utils/maintenanceLock';
 
-export interface UserRecording { id: number; charId: string; charName?: string; ref: string; timestamp: number; duration: number; bytes: number; description: string; transcript?: string; }
+export interface UserRecording { role?: Message["role"]; favorite?: boolean; analysis?: string; id: number; charId: string; charName?: string; ref: string; timestamp: number; duration: number; bytes: number; description: string; transcript?: string; }
 export async function listUserRecordings(charId?: string, includeCharacterVoices = false): Promise<UserRecording[]> {
   const result: UserRecording[] = [];
   let after: IDBValidKey | null = null;
@@ -15,7 +15,7 @@ export async function listUserRecordings(charId?: string, includeCharacterVoices
       if ((message.role !== 'user' && !(includeCharacterVoices && message.role === 'assistant')) || message.type !== 'audio' || message.metadata?.audioCleared || !(isBlobRef(message.content) || (includeCharacterVoices && /^data:audio\//i.test(message.content))) || (charId && message.charId !== charId)) continue;
       const blob = isBlobRef(message.content) ? await getBlobForRef(message.content) : null;
       const inlineBytes = blob ? 0 : /^data:audio\//i.test(message.content) ? Math.floor((message.content.length - message.content.indexOf(',') - 1) * .75) : 0;
-      result.push({ id: message.id, charId: message.charId, ref: message.content, timestamp: message.timestamp, duration: message.metadata?.duration || 0, bytes: blob?.size || inlineBytes, description: message.metadata?.audioDescription || '', transcript: recordingText(message.metadata).transcript });
+      result.push({ role: message.role, favorite: !!message.metadata?.favorite, analysis: recordingText(message.metadata).analysis, id: message.id, charId: message.charId, ref: message.content, timestamp: message.timestamp, duration: message.metadata?.duration || 0, bytes: blob?.size || inlineBytes, description: message.metadata?.audioDescription || '', transcript: recordingText(message.metadata).transcript });
     }
     if (lastKey === null || rows.length < 200) break;
     after = lastKey;

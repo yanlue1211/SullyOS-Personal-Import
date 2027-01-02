@@ -13,7 +13,7 @@ export type PictureAction = 'chat' | 'gallery' | 'cover' | 'music' | 'card' | 'p
 type Source = {
     store: string; key: string | number; path: string[]; action: PictureAction;
     timestamp?: number; charId?: string; sourceMessageId?: number; group?: string;
-    reviewKey?: string; hasNotes?: boolean; scheduleDate?: string;
+    storyArchived?:boolean; reviewKey?: string; hasNotes?: boolean; scheduleDate?: string;
 };
 export interface Picture {
     entry?: import('./spaceReview').Entry;
@@ -206,6 +206,7 @@ export async function scanPictureInventory(characters:CharacterProfile[], signal
                 const source:Source={store,key,path,action,charId:owner,timestamp:sourceTime(row),
                     group,
                     sourceMessageId:store==='gallery' && Number.isSafeInteger(row.sourceMessageId)?row.sourceMessageId:undefined};
+                if(store==='messages' && owner?.startsWith('story-theater:'))source.storyArchived=row.metadata?.theaterArchived===true;
                 if(action==='gallery')source.reviewKey=galleryReviewKey(row);
                 if(store==='daily_schedule' && action==='cover') {
                     if(typeof row.date==='string')source.scheduleDate=row.date;
